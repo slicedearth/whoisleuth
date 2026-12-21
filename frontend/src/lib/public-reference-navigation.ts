@@ -11,7 +11,7 @@ export type PublicReferenceDestination = Readonly<{
 }>;
 
 export type PublicReferenceGroup = Readonly<{
-  label: string;
+  label: 'Start' | 'Learn' | 'Reference';
   items: readonly PublicReferenceDestination[];
 }>;
 
@@ -28,7 +28,7 @@ const evidenceGuides = Object.freeze(PUBLIC_RESOURCES.map((resource) => Object.f
 })));
 
 export const PUBLIC_REFERENCE_GROUPS: readonly PublicReferenceGroup[] = Object.freeze([
-  Object.freeze({ label: 'Try', items: Object.freeze([destination('/resources'), destination('/cli'), destination('/examples'), destination('/link-inspector')]) }),
+  Object.freeze({ label: 'Start', items: Object.freeze([destination('/resources'), destination('/cli'), destination('/examples'), destination('/link-inspector')]) }),
   Object.freeze({ label: 'Learn', items: evidenceGuides }),
   Object.freeze({
     label: 'Reference',
@@ -44,6 +44,22 @@ export const PUBLIC_REFERENCE_DESTINATIONS: readonly PublicReferenceDestination[
   PUBLIC_REFERENCE_GROUPS.flatMap((group) => group.items),
 );
 
+/** On the hub itself, route readers to the existing sections rather than repeating
+ * the hub link or the complete, filterable topic list. */
+export const PUBLIC_RESOURCE_HUB_GROUPS = PUBLIC_REFERENCE_GROUPS.map(({ label, items }) => {
+  if (label === 'Start') return { label, items: [
+    { href: '#start', label: 'Choose a task' },
+    ...items.filter(item => item.href !== '/resources'),
+  ] };
+  if (label === 'Learn') return { label, items: [
+    { href: '#topics', label: 'Evidence guides' },
+    { href: '#practice', label: 'Practice exercises' },
+    { href: '#tools', label: 'Investigation tools' },
+    { href: '#results', label: 'Read results' },
+  ] };
+  return { label, items: [...items, { href: '#keys', label: 'Keyboard shortcuts' }] };
+});
+
 export const publicReferenceCommandNavigation: readonly NavigationItem[] = Object.freeze(
   PUBLIC_REFERENCE_DESTINATIONS.map((item) => Object.freeze({
     ...item,
@@ -55,6 +71,16 @@ export const publicReferenceCommandNavigation: readonly NavigationItem[] = Objec
 
 export function publicReferenceDestination(pathname: string): PublicReferenceDestination | null {
   return PUBLIC_REFERENCE_DESTINATIONS.find((item) => item.href === pathname) ?? null;
+}
+
+/** Group captions organise the index; only pages belong in the breadcrumb and its structured data. */
+export function publicBreadcrumbTrail(pathname: string, title: string) {
+  return [
+    { href: '/', label: 'Home' },
+    ...(pathname === '/resources' ? [] : [destination('/resources')]),
+    ...(pathname === '/cli/commands' ? [destination('/cli')] : []),
+    { href: pathname, label: publicReferenceDestination(pathname)?.label ?? title },
+  ];
 }
 
 export function relatedPublicReferences(pathname: string): readonly PublicReferenceDestination[] {

@@ -6,16 +6,24 @@
 
 ### Choose what to collect
 
-![Lookup form showing the target and current mode beside Run lookup, then the Fast and Deep choices above Collection preflight.](assets/lookup-scope.png)
+On the Dashboard, **Open Lookup** carries your target and selected depth
+into Lookup. No collection starts until you choose **Run lookup**.
+
+![Lookup with a practice domain, Fast and Deep choices, Run lookup and Collection preflight.](assets/lookup-scope.png)
 
 1. Enter a domain, IP address or autonomous system number (ASN). A list opens
    in Bulk. For a normal domain lookup, a pasted web address supplies the
    hostname. Addresses with credentials, unsupported schemes and ambiguous
    inputs are rejected.
 2. Choose **Fast** for registration first. A domain may need a DNS fallback.
-   Choose **Deep** for detailed evidence. Check the mode beside **Run lookup**
-   and open **Collection preflight** to review the requests before you start.
-   The reserved name in the illustration is for practice only.
+   Choose **Deep** for detailed evidence. The choices sit beside the target
+   or below it on narrower screens.
+3. For extra Deep checks, open **Optional sources**. If you paste a web
+   address, **Collect the selected URL instead of the homepage** sends its
+   path and query to the application server and the website, but not the
+   fragment. Leave it off to use the hostname alone.
+4. Review the planned requests under **Collection preflight**, then choose
+   **Run lookup**. The reserved name in the illustration is for practice only.
 
 ### Read the result
 
@@ -34,14 +42,24 @@ section. Use the subject link to return to the overview. When comparing
 two answers, read both values: highlighted parts show where the text
 differs. An unavailable answer is not an empty value.
 
+For an unfamiliar abbreviation, open **Terms used here**. Choose **Browse
+the full glossary** to search definitions. Press Escape to return to the
+same place without leaving the result.
+
 ### Compare or present a few facts
 
-1. Tick a label under **Key facts**. The comparison shelf keeps those values
-   beside their source and observation time while you read other sections.
-2. For a presentation, choose **Present facts** before sharing the tab. Only
-   the labels appear until you choose **Reveal**. **Hide all** or switching to
-   another window conceals the values again.
-3. Stop sharing before choosing **Return to full Lookup**. The shelf clears on
+1. Tick a label under **Key facts**. On a narrow or short screen, choose
+   **Review** to read the selected facts. **Go to field** focuses that fact
+   in the overview. **Return to shelf** brings you back to the same item.
+   Use **Remove** for one fact or **Clear shelf** for the whole selection.
+2. Read **Checked** as the time the source was observed. A creation or expiry
+   date describes an event, not the check. **Check time not recorded** means
+   there is no usable source timestamp.
+3. Choose **Present facts** before sharing the tab. Only labels appear until
+   you choose **Reveal**. Select **One at a time** to move with **Previous**
+   and **Next**. Changing facts or layouts, choosing **Hide all** or leaving
+   the tab conceals the values and sources again.
+4. Stop sharing before choosing **Return to full Lookup**. The shelf clears on
    a new result. It doesn't edit saved evidence or redact an export.
 
 Use **Highlight source** in **Maps and timeline** to follow the same source

@@ -2,8 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import PublicReferenceSidebar from '#lib/components/PublicReferenceSidebar.svelte';
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
-  import { publicReferenceDestination, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
-  import { publicReferenceSection } from '#lib/workspaces.ts';
+  import { publicBreadcrumbTrail, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { WHOISLEUTH_SITE_ORIGIN } from '../../../../packages/analysis/project-metadata.mts';
@@ -28,20 +27,13 @@
     children: Snippet;
   } = $props();
 
-  const section = $derived(publicReferenceSection(currentHref));
   const scenes = {
     '/resources': 'records', '/examples': 'compare', '/methodology': 'timeline',
     '/coverage': 'connections', '/link-inspector': 'message',
     '/cli': 'terminal', '/cli/commands': 'terminal',
   } as const;
   const scene = $derived(Object.hasOwn(scenes, currentHref) ? scenes[currentHref as keyof typeof scenes] : 'search');
-  const parent = $derived(section?.href === currentHref ? null : section);
-  const breadcrumbLabel = $derived(publicReferenceDestination(currentHref)?.label ?? title);
-  const breadcrumbTrail = $derived([
-    { href: '/', label: 'Home' },
-    ...(parent ? [parent] : []),
-    { href: currentHref, label: breadcrumbLabel },
-  ]);
+  const breadcrumbTrail = $derived(publicBreadcrumbTrail(currentHref, title));
   const breadcrumbJson = $derived(JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -95,11 +87,11 @@
 {#snippet breadcrumbs()}
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     {#each breadcrumbTrail as item, index (item.href)}
-      {#if index > 0}<span class:breadcrumb-current-separator={Boolean(parent) && item.href === currentHref} aria-hidden="true">/</span>{/if}
+      {#if index > 0}<span class:breadcrumb-current-separator={index >= 2} aria-hidden="true">/</span>{/if}
       {#if item.href === currentHref}
-        <span class:breadcrumb-current={Boolean(parent)} aria-current="page">{item.label}</span>
+        <span class:breadcrumb-current={index >= 2} aria-current="page">{item.label}</span>
       {:else}
-        <a href={item.href}>{item.label}</a>
+        <a class:breadcrumb-parent={index >= 2} href={item.href}>{item.label}</a>
       {/if}
     {/each}
   </nav>
@@ -190,8 +182,11 @@
     .breadcrumbs a{min-height:44px}
   }
   @media(max-width:760px){
-    .breadcrumb-current-separator{display:none}
+    .breadcrumb-current-separator,.breadcrumbs .breadcrumb-parent{display:none}
     .breadcrumb-current{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  }
+  @media(max-width:620px){
+    .breadcrumbs>:first-child,.breadcrumbs>:nth-child(2){display:none}
   }
   @media(max-width:520px){
     .tool .reference-heading{padding-bottom:4px}

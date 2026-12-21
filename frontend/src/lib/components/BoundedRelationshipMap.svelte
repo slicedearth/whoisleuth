@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
+  import { forceGraphCurve } from '../analysis/visualization-force-graph.ts';
   import {
     FORCE_GRAPH_LABEL_FONT_SIZE,
     FORCE_GRAPH_LABEL_LINE_HEIGHT,
@@ -108,26 +109,6 @@
     activeGroup = '';
     activeLinkKind = 'all';
   };
-  const linkPath = (link: (typeof graph.links)[number]) => {
-    const deltaX = link.targetX - link.sourceX;
-    const deltaY = link.targetY - link.sourceY;
-    const distance = Math.max(1, Math.hypot(deltaX, deltaY));
-    const direction = [...link.id].reduce((total, character) => total + character.charCodeAt(0), 0) % 2 ? 1 : -1;
-    const curve = Math.min(22, distance * 0.08) * direction;
-    const controlX = (link.sourceX + link.targetX) / 2 - deltaY / distance * curve;
-    const controlY = (link.sourceY + link.targetY) / 2 + deltaX / distance * curve;
-    const targetNode = nodesById.get(link.targetId);
-    // Intersect the final curve tangent with the padded node rectangle. Using
-    // label width as a circular radius leaves vertical arrows far from a box.
-    const halfWidth = targetNode?.kind === 'target' ? (targetNode.labelWidth + 20) / 2 + 4 : 22;
-    const halfHeight = targetNode?.kind === 'target'
-      ? (targetNode.labelLines.length * FORCE_GRAPH_LABEL_LINE_HEIGHT + 17) / 2 + 4 : 22;
-    const tangentX = link.targetX - controlX, tangentY = link.targetY - controlY;
-    const inset = directed ? Math.min(0.5, halfWidth / Math.abs(tangentX), halfHeight / Math.abs(tangentY)) : 0;
-    const targetX = link.targetX - tangentX * inset;
-    const targetY = link.targetY - tangentY * inset;
-    return `M ${link.sourceX} ${link.sourceY} Q ${controlX} ${controlY} ${targetX} ${targetY}`;
-  };
 </script>
 
 {#if graph.nodes.length > 1 && graph.links.length}
@@ -194,15 +175,16 @@
       aria-label={`${title}. ${graph.nodes.length} nodes and ${graph.links.length} relationships.${graph.truncated ? ` ${omittedInputCount} visual inputs omitted after bounded normalisation.` : ''} Exact evidence follows the visual.`}
     >
       <svg class="data-chart" width={graph.width} height={graph.height} viewBox={`0 0 ${graph.width} ${graph.height}`} aria-hidden="true">
-        {#if directed}<defs><marker id={markerId} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" class="direction-marker" /></marker></defs>{/if}
+        {#if directed}<defs><marker id={markerId} markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 L8 4 L0 8 Z" class="direction-marker" /></marker></defs>{/if}
         <rect width={graph.width} height={graph.height} class="background"></rect>
         {#each graph.nodes.filter((node) => node.kind === 'target') as node (node.id)}
           <circle cx={node.x} cy={node.y} r="96" class="focus-halo"></circle>
         {/each}
         <g class="links chart-fade">
           {#each graph.links as link (link.id)}
+            {@const path = forceGraphCurve(nodesById.get(link.sourceId)!, nodesById.get(link.targetId)!, link.id, directed)}
             <path
-              d={linkPath(link)}
+              d={path}
               class:partial={link.kind === 'partial'}
               class:unknown={link.kind === 'unknown'}
               class:derived={link.kind === 'derived'}
@@ -213,18 +195,8 @@
             ><title>{link.detail || link.kind}</title></path>
             {#if directed && filtersActive && link.kind === 'observed' && !linkIsMuted(link)}
               <!-- Direction cue only on solid observed links; dashed states keep their own meaning. -->
-              <path d={linkPath(link)} class="link-flow chart-flow"></path>
+              <path d={path} class="link-flow chart-flow"></path>
             {/if}
-            <circle
-              cx={link.targetX}
-              cy={link.targetY}
-              r="2.4"
-              class:partial={link.kind === 'partial'}
-              class:unknown={link.kind === 'unknown'}
-              class:derived={link.kind === 'derived'}
-              class:summary={link.kind === 'summary'}
-              class:muted={linkIsMuted(link)}
-            ></circle>
           {/each}
         </g>
         <g class="nodes chart-fade" style="--chart-index:3">
@@ -338,19 +310,17 @@
   .map-mobile{display:none}
   .background{fill:transparent}
   .focus-halo{fill:color-mix(in srgb,var(--accent) 5%,transparent);stroke:color-mix(in srgb,var(--accent) 12%,transparent);stroke-width:1;pointer-events:none}
-  .links path{fill:none;stroke:color-mix(in srgb,var(--muted) 46%,transparent);stroke-width:1.35}
+  .links path{fill:none;stroke:color-mix(in srgb,var(--muted) 62%,transparent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
   .links path.partial{stroke:color-mix(in srgb,var(--amber) 66%,var(--border));stroke-dasharray:5 5}
   .links path.unknown{stroke-dasharray:2 5}
   .links path.derived{stroke:color-mix(in srgb,var(--accent) 56%,var(--border));stroke-dasharray:7 4}
   .links path.summary{stroke-dasharray:2 4}
   .links path.highlighted{stroke:var(--interface-accent);stroke-width:3.75}
-  .links path.muted,.links circle.muted{opacity:.1}
-  .links :is(path,circle),.node{transition:opacity .2s var(--ease-out)}
+  .links path.muted{opacity:.1}
+  .links path,.node{transition:opacity .2s var(--ease-out)}
   .links .link-flow{stroke:var(--accent);stroke-width:1.6;opacity:.75}
   .node-halo{fill:color-mix(in srgb,var(--cluster-tone) 10%,transparent);stroke:color-mix(in srgb,var(--cluster-tone) 30%,transparent);stroke-width:1;pointer-events:none}
-  @media (prefers-reduced-motion: reduce){.links :is(path,circle),.node{transition:none}}
-  .links circle{fill:color-mix(in srgb,var(--muted) 64%,transparent)}
-  .links circle.partial,.links circle.unknown,.links circle.derived,.links circle.summary{fill:var(--panel-raised);stroke:color-mix(in srgb,var(--muted) 64%,transparent);stroke-width:1}
+  @media (prefers-reduced-motion: reduce){.links path,.node{transition:none}}
   .node{--cluster-tone:var(--accent);color:var(--cluster-tone)}
   .cluster-0{--cluster-tone:var(--cluster-0)}.cluster-1{--cluster-tone:var(--cluster-1)}.cluster-2{--cluster-tone:var(--cluster-2)}.cluster-3{--cluster-tone:var(--cluster-3)}
   .cluster-4{--cluster-tone:var(--cluster-4)}.cluster-5{--cluster-tone:var(--cluster-5)}.cluster-6{--cluster-tone:var(--cluster-6)}.cluster-7{--cluster-tone:var(--cluster-7)}

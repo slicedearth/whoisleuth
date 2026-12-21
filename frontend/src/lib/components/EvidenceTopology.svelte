@@ -172,10 +172,6 @@
         <pattern id={`${id}-grid`} width="22" height="22" patternUnits="userSpaceOnUse">
           <path d="M 22 0 L 0 0 0 22" class="grid-line" />
         </pattern>
-        <filter id={`${id}-glow`} x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="3" result="blur" />
-          <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-        </filter>
       </defs>
       <rect width={graph.width} height={graph.height} class="graph-background" />
       <rect width={graph.width} height={graph.height} fill={`url(#${id}-grid)`} />
@@ -198,7 +194,7 @@
 
       <g class="target-node">
         <title>{graph.target.label}: {graph.target.detail || graph.target.status}</title>
-        <rect x={graph.target.x} y={graph.target.y} width={graph.target.width} height={graph.target.height} rx="12" filter={`url(#${id}-glow)`} class="node-surface" />
+        <rect x={graph.target.x} y={graph.target.y} width={graph.target.width} height={graph.target.height} rx="12" class="node-surface" />
         <text x={graph.target.x + 16} y={graph.target.y + 27} class="node-kicker">LOOKUP TARGET</text>
         <foreignObject
           x={graph.target.x + 16}
@@ -366,7 +362,7 @@
   .graph-background{fill:var(--panel-raised)}
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
   .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:var(--chart-line);stroke-linecap:round;stroke-linejoin:round;transition:opacity .16s,stroke-width .16s,filter .16s}
-  .topology-edges path.active{stroke-width:3;filter:drop-shadow(0 0 4px rgb(var(--accent-rgb) / .55))}
+  .topology-edges path.active{stroke-width:3}
   .topology-edges path.highlighted{stroke-width:3}
   .topology-edges path.dimmed{opacity:.18}
   .topology-edges path.derived{stroke-dasharray:6 5}
@@ -375,7 +371,7 @@
   .topology-edges path.failed{stroke:color-mix(in srgb,var(--danger) 56%,var(--border));stroke-dasharray:3 5}
   .topology-edges path.limited{stroke:color-mix(in srgb,var(--muted) 55%,var(--border));stroke-dasharray:2 6}
   .target-node rect{fill:color-mix(in srgb,var(--accent) 11%,var(--panel));stroke:var(--accent);stroke-width:2}
-  .node-kicker,.node-title,.node-detail{font-family:var(--mono)}
+  .node-kicker,.node-title,.node-detail{font-family:var(--font-sans)}
   .node-kicker{fill:var(--accent);font-size:12px;font-weight:750;letter-spacing:.04em}
   .node-copy{overflow:hidden}
   .node-copy div{display:block;min-width:0;overflow:hidden;color:var(--text);font-family:var(--font-sans);font-size:14px;font-weight:650;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
@@ -390,7 +386,7 @@
   :global(.source-icon){display:block;width:20px;min-width:0;max-width:20px;height:20px;max-height:20px;overflow:visible;color:var(--source-color)}
   .source-node.active .node-surface{stroke:var(--accent);stroke-width:2.5}
   .source-node.highlighted .node-surface{stroke:var(--interface-accent);stroke-width:3}
-  .source-node.active{filter:drop-shadow(0 0 7px rgb(var(--accent-rgb) / .4));transform:translateY(-1px)}
+  .source-node.active .node-surface{fill:color-mix(in srgb,var(--interface-accent) 6%,var(--panel))}
   .source-node.dimmed{opacity:.32}
   .source-node .status-dot{fill:var(--muted)}
   .source-node.state-success .status-dot{fill:var(--success)}
@@ -425,7 +421,7 @@
   .compact .source-copy small,.compact .source-glyph,.compact .source-family{display:none}
   .compact .source-copy strong{font-size:var(--text-xs)}
   .compact .source-state{margin-left:auto;padding:2px 4px;font-size:var(--text-2xs)}
-  @keyframes source-reveal{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes source-reveal{from{opacity:0}to{opacity:1}}
   @media(prefers-reduced-motion:reduce){.source-node{animation:none;transition:none}.topology-edges path,.source-rail a,.source-rail li>div{transition:none}}
   @media(max-width:700px){
     .topology-heading{align-items:stretch;flex-direction:column}.topology-summary{grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 7px;min-width:0;text-align:left}

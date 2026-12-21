@@ -603,12 +603,12 @@
      name; clicks pass through the hint to the button. */
   .command-trigger{grid-area:1/1/2/3;display:grid;grid-template-columns:subgrid;min-height:var(--console-control-height);align-items:center;padding:0 0 0 12px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
   .command-trigger:hover,.command-trigger:focus-visible{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .07)}
-  .shortcut-wide{display:flex;align-items:center;gap:.2em;grid-area:1/2;margin-inline:.65em 8px;padding:2px 5px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted);font:var(--text-2xs) var(--mono);white-space:nowrap;pointer-events:none}
+  .shortcut-wide{gap:.2em;grid-area:1/2;margin-inline:.65em 8px;color:var(--muted);pointer-events:none}
   .command-trigger:hover+.shortcut-wide,.command-trigger:focus-visible+.shortcut-wide{border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
   .command-icon{display:none}
   @media(max-width:900px){.command-trigger{display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
-    .shell>main{padding-top:8px}
+    .shell>main{padding-top:2px}
     .console-context{gap:0 14px;margin-bottom:10px}
     .console-top>.console-context{grid-column:1/-1}
     /* Only share the final row while it contains a single closed storage control. */
@@ -625,6 +625,21 @@
     /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
     .context-details{flex:1 1 100%}
     main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open]),:has(.context-storage-mode),:has(.tab-reference-disclosure[open])) .context-details{padding-inline-end:8.25rem}
+  }
+  /* A single utility row when all tools fit. Expanded panels, filesystem notices
+     and selected Cases keep their full-width rows; no action moves to a menu. */
+  @media(min-width:23rem) and (max-width:720px) {
+    main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open],.context-storage-mode,.tab-reference-disclosure[open])) {
+      .console-context{grid-column:1;gap:6px;margin-bottom:8px;padding-bottom:0;font-size:var(--text-2xs)}
+      .context-bar{flex:1;gap:4px;flex-wrap:nowrap}
+      .workspace-identity{display:flex;align-items:center;gap:5px;min-width:0}
+      .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}
+      .context-backend .separator{display:none}
+      .context-homepage{flex:0 0 min-content;line-height:1.4}
+      .context-details{flex:0 0 4.9rem;padding-inline-end:0}
+      .context-storage>summary,.tab-reference-disclosure>summary{width:100%;padding-block:3px;font:600 var(--text-2xs)/1.4 var(--font-sans);text-wrap:balance}
+      .tab-references{grid-column:2;max-width:4.75rem;align-self:stretch;display:flex;align-items:center;justify-self:stretch;margin-bottom:8px;padding-inline-start:6px;border-bottom:1px solid var(--border)}
+    }
   }
   @media(max-width:460px){
     .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}

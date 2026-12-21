@@ -64,7 +64,13 @@ for (const viewport of VIEWPORTS) {
           expect(left.x + left.width).toBeLessThanOrEqual(right.x);
           expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThanOrEqual(1);
         }
-        expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);
+        if (viewport.width >= 368) {
+          expect(Math.abs(settings.y + settings.height / 2 - home.y - home.height / 2)).toBeLessThanOrEqual(1);
+          expect(home.x + home.width).toBeLessThanOrEqual(settings.x);
+          expect((await boundingBox(context)).height).toBeLessThanOrEqual(56);
+        } else {
+          expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);
+        }
         expect((await boundingBox(context)).height).toBeLessThanOrEqual(96);
         await expect(header.getByRole('button', { name: 'Search console navigation', exact: true })).toBeVisible();
         await expect(signOutButton).toBeVisible();

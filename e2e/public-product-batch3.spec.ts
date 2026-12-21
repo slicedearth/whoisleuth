@@ -103,6 +103,10 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
     await expect(documentation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
   }
   const productReferences = page.getByRole('navigation', { name: 'Product references' });
+  await expect(productReferences.getByRole('heading')).toHaveText(['Start', 'Learn', 'Reference']);
+  const inPage = await productReferences.locator('a[href^="#"]').evaluateAll(links => links.map(link => link.getAttribute('href')!));
+  expect(inPage).toContain('#topics');
+  for (const fragment of inPage) await expect(page.locator(fragment)).toHaveCount(1);
   for (const href of ['/cli', '/cli/commands', '/methodology', '/coverage', '/examples']) {
     await expect(productReferences.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
@@ -127,7 +131,12 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await visitPublicPage(page, '/cli');
   await expect(page.locator('.reference-tree')).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  const toggle = page.locator('.page-sections summary');
+  await toggle.press('Enter');
   await expect(page.locator('.page-sections').getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(page.locator('.page-sections details')).not.toHaveAttribute('open');
   await expect(page.locator('.public-section-navigation')).toHaveCount(0);
   expect((await page.locator('.reference-document').boundingBox())?.width ?? 0).toBeGreaterThan(800);
   const configuration = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Configuration profiles$/u }) });
@@ -686,6 +695,8 @@ test('keeps the final CLI section current at the end of the document', async ({ 
   await page.goto('/cli');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const contents = page.locator('.page-sections');
+  await expect(contents.locator('summary')).toContainText('More documentation');
+  await contents.locator('summary').click();
   await expect(contents.getByRole('link', { name: 'More documentation' })).toHaveAttribute('aria-current', 'location');
 });
 
@@ -709,15 +720,23 @@ test('the reference sidebar keeps the current page and active section in view wi
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const sections = sidebar.getByRole('navigation', { name: 'Methodology sections' });
+  const trigger = sections.locator('summary');
+  await expect(trigger).toContainText('Analyst field cards');
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  const atEnd = await page.evaluate(() => window.scrollY);
+  await trigger.press('Enter');
   const last = sections.getByRole('link').last();
   await expect(last).toHaveAttribute('aria-current', 'location');
-  // This page's sections scroll in their own area above the page tree.
-  const sectionArea = sidebar.locator('.current-sections');
+  // The compact outline scrolls independently of the page tree.
+  const sectionArea = sections.locator('details ul');
   await expect.poll(async () => {
     const [outer, inner] = await Promise.all([sectionArea.boundingBox(), last.boundingBox()]);
     return Boolean(outer && inner && inner.y + inner.height <= outer.y + outer.height);
   }).toBe(true);
   await within(last, sectionArea);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(atEnd);
   await within(current);
 });
 

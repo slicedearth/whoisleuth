@@ -256,8 +256,11 @@ submitted. Saved positions are not included in backups or exports. Review dates
 and evidence times use UTC, and **Copy** keeps the exact stored value.
 
 Bulk saved views apply filters, List columns, grouping and sort order to the loaded
-results without collecting anything; choose **List columns** in the List view,
-then save the view. Hidden columns do not change exports. On wide screens,
+results without collecting anything. In **List columns**, choose **Hide empty
+columns** to hide Registrar or Mutation when blank across the filtered results, including
+other pages. **Not collected** counts as information, not a blank. Choose
+**Show all columns** to reset or save the view to reuse your choices.
+Hidden columns do not change exports. On wide screens,
 scroll inside a long list to keep the column headings and domain in view.
 The line under each domain describes source coverage, not registration
 confidence. A dashed line means at least one source was limited.

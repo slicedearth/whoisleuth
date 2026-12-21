@@ -34,6 +34,10 @@ test('a single domain can be entered normally', async ({ page }) => {
   await query.fill('https://portal.example.test/checkout');
   await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
   await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
+  const options = page.locator('.optional-sources > summary');
+  await options.click();
+  await expect(options).toContainText('1 selected for Deep');
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
   await openLookupOptionalSources(page);
   await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
   await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL · 1 optional source');
@@ -211,6 +215,17 @@ test('Check first names one existing unresolved item, links to its exact source 
   fixture = { ...registered('uncollected.invalid'),
     availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'uncollected.invalid',
       http: { status: 'skipped', source: 'http', scanMode: 'fast', complete: false, limitations: [reason] } } };
+  // Replacing an anchored result must settle even when the compact subject
+  // row would otherwise dock and undock around the Overview scroll margin.
+  await expect(page.locator('#result')).not.toHaveClass(/lookup-scroll-aligning/u);
+  await expect.poll(() => page.evaluate(async () => {
+    const start = window.scrollY;
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (Math.abs(window.scrollY - start) > 1) return false;
+    }
+    return true;
+  })).toBe(true);
   await run('uncollected.invalid');
   const uncollected = checkFirst.getByRole('link', { name: 'HTTP observation Not collected', exact: true });
   await expect(uncollected).toHaveAttribute('href', '#evidence-http');

@@ -104,7 +104,6 @@
   dt { font-weight:620;flex-basis:5rem }
   dd { flex:1 1 12rem }
   #keys dt { flex-basis:16rem }
-  kbd { padding:.1em .35em;border:1px solid var(--border-strong);border-radius:4px;background:var(--panel-raised);font-family:var(--mono) }
   @media print {
     :global(body:has(#keys.printing) :has(#keys.printing) > :not(:has(#keys.printing)):not(#keys)),
     :global(body:has(#keys.printing) > :not(:has(#keys.printing)):not(#keys)),

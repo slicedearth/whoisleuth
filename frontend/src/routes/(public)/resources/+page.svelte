@@ -20,7 +20,7 @@
   } from '#lib/public-guide.ts';
   import { PUBLIC_RESOURCES } from '#lib/public-resources.ts';
   import { documentationAnchor } from '#lib/documentation-anchors.ts';
-  import { publicResourceHubNavigation } from '#lib/workspaces.ts';
+  import { PUBLIC_RESOURCE_HUB_GROUPS } from '#lib/public-reference-navigation.ts';
   import { WHOISLEUTH_SITE_ORIGIN } from '../../../../../packages/analysis/project-metadata.mts';
 
   const structuredData = {
@@ -62,6 +62,7 @@
     };
   });
   const resourceSections = [
+    { href: '#directory', label: 'Directory' },
     { href: '#start', label: 'Start here' },
     { href: '#topics', label: 'Topics' },
     { href: '#practice', label: 'Practice exercises' },
@@ -95,6 +96,19 @@
   {#snippet actions()}
     <a class="primary" href="/demo">Try the synthetic demo</a><PublicConsoleCta />
   {/snippet}
+
+<nav id="directory" class="reference-pages" aria-label="Product references">
+  {#each PUBLIC_RESOURCE_HUB_GROUPS as group}
+    <div>
+      <h2>{group.label}</h2>
+      <ul>
+        {#each group.items as item}
+          <li><a href={item.href}>{item.label}<IntelligenceIcon name="arrow-right" size={15} /></a></li>
+        {/each}
+      </ul>
+    </div>
+  {/each}
+</nav>
 
 <section id="start" class="resource-section" aria-labelledby="start-title">
   <div class="section-intro"><h2 id="start-title">Choose a task</h2></div>
@@ -149,13 +163,8 @@
 <ReadingReference />
 
 <section id="reference" class="resource-section" aria-labelledby="reference-title">
-  <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>Commands, evidence rules, supported sources and example output.</p></div>
+  <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>See the <a href="#directory">directory</a> for commands, evidence rules, supported sources and example output.</p></div>
   <p><a class="text-link" href="/cli#task-examples">Follow a browser task through the terminal and read its output</a></p>
-  <nav class="reference-pages responsive-grid" aria-label="Product references">
-    {#each publicResourceHubNavigation as item}
-      <a href={item.href}><strong>{item.label}</strong><span>{item.detail}</span></a>
-    {/each}
-  </nav>
   <div class="reference-guide responsive-grid">
     {#each referenceGuides as resource}
       <article id={`reference-${resource.id}`}>
@@ -258,7 +267,18 @@
   .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px}
   .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}
   .resource-section{padding:var(--section-gap) 0;border-top:1px solid var(--border)}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:0 0 .65rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.25 var(--font-sans);letter-spacing:-.025em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
-  .reference-pages{--grid-min:180px;--grid-gap:8px;margin:0 0 12px}.reference-pages a{display:grid;min-width:0;gap:6px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.reference-pages a:hover,.reference-pages a:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}.reference-pages strong{color:var(--accent);font:700 var(--text-sm) var(--font-heading)}.reference-pages span{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45}
+  .reference-pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,3vw,44px);margin-bottom:var(--section-gap)}
+  .reference-pages h2{padding-top:14px;margin:0 0 8px;border-top:1px solid var(--border-strong);color:var(--muted);font:var(--nav-caption);letter-spacing:.07em;text-transform:uppercase}
+  .reference-pages ul{margin:0;padding:0;list-style:none}
+  .reference-pages a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;color:var(--text);font:600 var(--text-sm)/1.45 var(--font-sans);overflow-wrap:anywhere;text-decoration:none}
+  .reference-pages a :global(svg){flex:none;color:var(--interface-accent)}
+  .reference-pages a:is(:hover,:focus-visible){color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
+  @media(max-width:700px){
+    .reference-pages{grid-template-columns:minmax(0,1fr);gap:8px}
+    .reference-pages h2{margin-bottom:0}
+    .reference-pages ul{display:flex;flex-wrap:wrap;gap:0 20px}
+    .reference-pages a{font-size:var(--text-xs)}
+  }
   .tool-guide,.reference-guide{--grid-min:330px;--grid-gap:10px}.reference-guide article{padding:20px}.reference-guide article:only-child{grid-column:1 / -1}.reference-guide article:only-child dl{grid-template-columns:repeat(2,minmax(0,1fr))}.reference-guide h3{margin:0 0 16px;color:var(--accent);font:700 1.05rem var(--font-heading)}.tool-guide dl,.reference-guide dl{display:grid;gap:1px;margin:0;background:var(--border)}.tool-guide dl div,.reference-guide dl div{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;padding:10px;background:var(--panel)}.tool-guide dt,.reference-guide dt{color:var(--muted);font:650 var(--type-label-size) var(--mono)}.tool-guide dd,.reference-guide dd{margin:0;font-size:var(--type-supporting-size);line-height:1.5}
   .state-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:0 24px}.state-grid article{padding:16px 0;border-top:1px solid var(--border)}.state-grid h3{margin:0;color:var(--interface-accent);font:700 var(--text-sm) var(--mono)}.state-grid p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.interpretation{margin-top:12px;padding:19px;border-left:3px solid var(--amber)}.interpretation strong{font:700 var(--text-sm) var(--mono)}.interpretation p{margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .result-layout{margin-bottom:32px}.result-layout h3{margin:0 0 8px;font:700 1.125rem/1.4 var(--font-sans)}.result-layout p{margin:0;color:var(--muted);line-height:1.65}.result-layout ol{display:grid;gap:0;margin:20px 0;padding:0;list-style:none}.result-layout li{display:grid;grid-template-columns:190px minmax(0,1fr);gap:20px;padding:12px 0;border-bottom:1px solid var(--border)}.result-layout li strong{font-size:.9375rem}.result-layout li span{color:var(--muted);font-size:.9375rem;line-height:1.6}

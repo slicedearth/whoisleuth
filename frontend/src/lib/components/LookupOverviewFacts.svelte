@@ -98,20 +98,20 @@
   .diagnostics .error-state{color:var(--danger)}
   .diagnostics .limited-state{color:var(--amber)}
   .fact-inspector,.source-inspector{margin-top:9px;border-top:1px solid var(--border)}
-  .fact-inspector>summary,.source-inspector>summary{min-height:32px;padding:8px 0;box-sizing:border-box;color:var(--accent);font:650 var(--text-2xs) var(--font-heading);cursor:pointer}
+  .fact-inspector>summary,.source-inspector>summary{min-height:44px;align-content:center;padding:8px 0;box-sizing:border-box;color:var(--accent);font:650 var(--text-xs) var(--font-heading);cursor:pointer}
   .fact-inspector>summary:focus-visible,.source-inspector>summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   dl{display:grid;gap:6px;margin:9px 0 0}
   dl div{min-width:0}
-  dt{color:var(--muted);font:650 var(--text-2xs) var(--mono);text-transform:uppercase}
-  dd{margin:2px 0 0;color:var(--text);font-size:var(--text-2xs);line-height:1.5;overflow-wrap:anywhere}
+  dt{color:var(--muted);font:650 var(--text-xs) var(--font-sans)}
+  dd{font-variant-numeric:tabular-nums;margin:2px 0 0;color:var(--text);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
   .inspector-note{margin-top:9px;padding:8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .inspector-note.conflict{border-color:color-mix(in srgb,var(--danger) 42%,var(--border))}
-  .inspector-note h5{margin:0;font:700 var(--text-2xs) var(--mono)}
-  .inspector-note ul{margin:5px 0 0;padding-left:16px;color:var(--muted);font-size:var(--text-2xs);line-height:1.5}
+  .inspector-note h5{margin:0;font:700 var(--text-xs) var(--font-sans)}
+  .inspector-note ul{margin:5px 0 0;padding-left:16px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .attempts{display:grid;gap:6px;margin:9px 0 0;padding:0;list-style:none}
   .attempts li{min-width:0;padding:7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .attempts strong,.attempts span,.attempts small{display:block;overflow-wrap:anywhere}
-  .attempts strong{color:var(--text);font:650 var(--text-2xs) var(--mono);text-transform:capitalize}
-  .attempts span{margin-top:3px;font-size:var(--text-2xs)}
-  .attempts small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
+  .attempts strong{color:var(--text);font:650 var(--text-xs) var(--font-sans);text-transform:capitalize}
+  .attempts span{margin-top:3px;font-size:var(--text-xs)}
+  .attempts small{margin-top:3px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
 </style>

@@ -13,6 +13,7 @@ function analystQuestion(page: import('@playwright/test').Page) {
 }
 
 test('the comparison shelf follows one observation and a presentation never opens with facts revealed', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
   let lookups = 0;
   await page.route('**/api/lookup?*', route => {
     lookups++;
@@ -34,6 +35,7 @@ test('the comparison shelf follows one observation and a presentation never open
   await selected.first().check();
   await selected.nth(1).check();
   await expect(shelf).toContainText(registrar);
+  await expect(shelf.locator('dt').filter({ hasText: 'Created' }).locator('..')).toContainText('Check time not recorded');
   await shelf.getByRole('button', { name:'Hide shelf (2)' }).click();
   await expect(shelf.locator('dl')).toBeHidden();
   await shelf.getByRole('button', { name:'Show shelf (2)' }).click();
@@ -50,9 +52,31 @@ test('the comparison shelf follows one observation and a presentation never open
     await expect(page.locator('.command-palette')).toBeHidden();
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     await expect(room).not.toContainText(registrar);
+    await room.getByRole('button', { name: 'Reveal Registrar' }).press('Enter');
+    await room.getByRole('button', { name: 'One at a time' }).press('Enter');
+    await expect(room.getByRole('status')).toContainText('1 of 2');
+    await expect(room.getByText('Concealed')).toHaveCount(1);
+    await expect(room).not.toContainText(registrar);
+    await room.getByRole('button', { name: 'Reveal Registrar' }).press('Enter');
+    await expect(room).toContainText(registrar);
+    const next = room.getByRole('button', { name: 'Next', exact: true });
+    await next.press('Enter');
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await expect(room).not.toContainText(registrar);
+    await expect(room).not.toContainText('Registry RDAP');
+    await expect(room.getByRole('status')).toContainText('2 of 2');
+    await room.getByRole('button', { name: 'Reveal Created' }).press('Enter');
+    await expect(room).toContainText('Check time not recorded');
+    await room.getByRole('button', { name: 'Previous' }).press('Enter');
+    await expect(room.getByText('Concealed')).toBeVisible();
+    await expect(room).not.toContainText(registrar);
+    await room.getByRole('button', { name: 'All selected' }).press('Enter');
+    await expect(room.getByText('Concealed')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(room.getByRole('alert')).toContainText('Stop sharing');
     await room.getByRole('button', { name:'Stay in presentation' }).click();
+    await expect(room.getByRole('button', { name: 'Hide all' })).toBeFocused();
     await expect(room.getByText('Concealed')).toHaveCount(2);
     await room.getByRole('button', { name:'End presentation' }).click();
     await room.getByRole('button', { name:'Return to full Lookup' }).click();
@@ -69,6 +93,74 @@ test('the comparison shelf follows one observation and a presentation never open
   await expect.poll(() => lookups).toBe(2);
   await expect(shelf).toHaveCount(0);
   await expect(selected.first()).not.toBeChecked();
+});
+
+test('compact comparison and field return keep both ends of Key facts readable with a short or magnified viewport', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    requests++;
+    return route.fulfill({ json: sectionedLookupFixture('reading.example') });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill('reading.example');
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  const facts = page.getByRole('region', { name: 'Key facts', exact: true });
+  const shelf = page.getByRole('region', { name: 'Comparison shelf' });
+  const review = page.getByRole('dialog', { name: /^Review selected facts/u });
+  const controls = facts.getByRole('checkbox');
+  const first = controls.first();
+  const last = controls.last();
+  const readable = async (control: typeof first) => {
+    await expect(control).toBeFocused();
+    await expect.poll(() => control.evaluate(input => {
+      const row = input.closest('[data-fact-id]')!.getBoundingClientRect();
+      const checkbox = input.getBoundingClientRect();
+      const dock = document.querySelector('.local-nav-shell .shelf')!.getBoundingClientRect();
+      const windowBottom = (window.visualViewport?.height ?? innerHeight) + (window.visualViewport?.offsetTop ?? 0);
+      return dock.height > 0 && dock.height < 65 && row.top > dock.bottom && row.bottom < windowBottom
+        && document.elementFromPoint(checkbox.x + checkbox.width / 2, checkbox.y + checkbox.height / 2) === input;
+    })).toBe(true);
+  };
+  await expect(controls).toHaveCount(10);
+  await first.check();
+  await expect(shelf.getByRole('button', { name: 'Review (1)' })).toBeVisible();
+  await expect(shelf.getByRole('button', { name: 'Present facts' })).toBeVisible();
+  await expect(shelf.getByRole('region', { name: 'Selected facts', includeHidden: true })).toBeHidden();
+  await first.focus();
+  await readable(first);
+  await last.press('Space');
+  await expect(last).toBeChecked();
+  await readable(last);
+  for (const viewport of [{ width: 640, height: 320 }, { width: 320, height: 320 }, { width: 320, height: 740 }]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(zoom => { document.documentElement.style.fontSize = zoom; }, viewport.height > 500 ? '125%' : '100%');
+    await first.focus();
+    await readable(first);
+    await last.focus();
+    await readable(last);
+    await expectNoHorizontalOverflow(page);
+  }
+  await shelf.getByRole('button', { name: 'Review (2)' }).press('Enter');
+  await expect(review).toBeVisible();
+  const jump = review.getByRole('button', { name: 'Go to field: TLS expiry' });
+  await jump.press('Enter');
+  await expect(review).toHaveCount(0);
+  await readable(last);
+  // Include buttons in native keyboard navigation on macOS.
+  await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+  const back = facts.getByRole('button', { name: 'Return to shelf' });
+  await expect(back).toBeFocused();
+  await back.press('Enter');
+  await expect(jump).toBeFocused();
+  await review.getByRole('button', { name: 'Remove TLS expiry from shelf' }).press('Enter');
+  const remaining = review.getByRole('button', { name: 'Remove Registrar from shelf' });
+  await expect(remaining).toBeFocused();
+  await remaining.press('Enter');
+  await expect(first).toBeFocused();
+  await expect(shelf).toHaveCount(0);
+  await expect(facts.locator('input:checked')).toHaveCount(0);
+  expect(requests).toBe(1);
 });
 
 test('Lookup leads with scoped evidence and keeps a long subject readable across themes and widths', async ({ page }, testInfo) => {

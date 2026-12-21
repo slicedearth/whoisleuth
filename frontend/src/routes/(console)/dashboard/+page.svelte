@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LookupEntry from '#lib/components/LookupEntry.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
@@ -33,13 +34,14 @@
   const openSavedWorkSearch = getContext<(origin: HTMLElement) => Promise<void>>(CONSOLE_SAVED_WORK_SEARCH);
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
+  let lookupDepth = $state<'fast' | 'deep'>('fast');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
   let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
   const BULK_SESSION_STATE_LABELS = { complete: 'Complete', partial: 'Partial', cancelled: 'Cancelled' } as const;
 
   function openLookup(event: SubmitEvent) {
     event.preventDefault();
-    if (lookupTarget.trim()) void goto(`/lookup?${new URLSearchParams({ q: lookupTarget.trim() })}`);
+    if (lookupTarget.trim()) void goto(`/lookup?${new URLSearchParams({ q: lookupTarget.trim(), depth: lookupDepth })}`);
   }
 
 
@@ -262,7 +264,15 @@
 <div class="investigation-column">
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
-  <div class="dashboard-target"><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
+  <LookupEntry bind:depth={lookupDepth}>
+    {#snippet field()}
+      <input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false">
+    {/snippet}
+    {#snippet action()}
+      <button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button>
+    {/snippet}
+  </LookupEntry>
+  <p class="lookup-intent">{lookupDepth === 'fast' ? 'Registration first.' : 'Detailed evidence.'} Review the plan in Lookup before sending any requests.</p>
   <div class="dashboard-actions">
     <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
   </div>
@@ -362,16 +372,11 @@
     .dashboard-start.prioritised{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(355px,1fr);gap:var(--section-gap);align-items:start}
     .prioritised .dashboard-lookup{padding-block:12px;border-bottom:1px solid var(--border)}
     .prioritised .recent-cases{margin-top:16px}
-    .prioritised .dashboard-target{flex-wrap:wrap}
-    .prioritised .dashboard-target input{flex:1 1 14rem}
   }
   .dashboard-lookup{padding-block:clamp(16px,2vh,24px) 6px;border-top:1px solid var(--border)}
   .dashboard-start:not(.prioritised) .dashboard-lookup>label{font-size:var(--text-lg)}
-  .dashboard-start:not(.prioritised) .dashboard-target :is(input,button){min-height:50px}
-  .dashboard-target input{font-size:var(--text-md)}
+  .lookup-intent{font-size:var(--text-xs);color:var(--muted);margin:8px 0 0}
   .dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}
-  .dashboard-target{display:flex;gap:8px;max-width:52rem}
-  .dashboard-target input{min-width:0;flex:1}
   .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;font-size:var(--text-xs)}
   .dashboard-actions{margin-top:5px}
   .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:36px}
@@ -386,7 +391,7 @@
   .recent-cases time{font-variant-numeric:tabular-nums}
   .recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
-  @media(max-width:460px){.dashboard-target{flex-direction:column}.saved-actions,.dashboard-actions nav{column-gap:12px}}
+  @media(max-width:460px){.saved-actions,.dashboard-actions nav{column-gap:12px}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}

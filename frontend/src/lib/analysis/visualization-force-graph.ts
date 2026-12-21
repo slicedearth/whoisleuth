@@ -218,6 +218,51 @@ function forceGraphNodeBounds(node: ProjectedForceNode) {
   };
 }
 
+type LinkEndpoint = Pick<ProjectedForceNode, 'x' | 'y' | 'kind' | 'labelWidth' | 'labelLines'>;
+
+function roundedEdge(dx: number, dy: number, halfWidth: number, halfHeight: number, radius: number) {
+  const distance = Math.min(halfWidth / dx, halfHeight / dy);
+  const cx = halfWidth - radius;
+  const cy = halfHeight - radius;
+  if (distance * dx <= cx || distance * dy <= cy) return distance;
+  // A diagonal ray intersects a corner arc before the square bounding box.
+  const perpendicular = cx * dy - cy * dx;
+  return cx * dx + cy * dy + Math.sqrt(Math.max(0, radius * radius - perpendicular * perpendicular));
+}
+
+/** Distance along a unit ray to the visible edge of the glyph, including
+ * its caption when approached from below. Mirrors BoundedRelationshipMap. */
+function endpointDistance(node: LinkEndpoint, x: number, y: number): number {
+  const width = Math.abs(x);
+  const height = Math.abs(y);
+  const lines = node.labelLines.length * FORCE_GRAPH_LABEL_LINE_HEIGHT;
+  if (node.kind === 'target') return roundedEdge(width, height, (node.labelWidth + 20) / 2, (lines + 17) / 2, 9);
+  if (y > 0 && 25 * width <= y * node.labelWidth / 2) {
+    return Math.min((33 + lines) / y, node.labelWidth / 2 / width);
+  }
+  if (node.kind === 'technology') return 20 / (width + height);
+  if (node.kind === 'relationship') return roundedEdge(width, height, 18, 18, 6);
+  return node.kind === 'summary' ? 15 : 18;
+}
+
+export function forceGraphCurve(source: LinkEndpoint, target: LinkEndpoint, id: string, directed: boolean) {
+  const distance = Math.hypot(target.x - source.x, target.y - source.y);
+  if (!distance) return '';
+  const dx = (target.x - source.x) / distance;
+  const dy = (target.y - source.y) / distance;
+  const start = endpointDistance(source, dx, dy);
+  const end = distance - endpointDistance(target, -dx, -dy);
+  if (start >= end) return '';
+  // Leave a small, consistent gap for arrow tips; never reverse a short link.
+  const tip = end - (directed ? Math.min(4, (end - start) / 4) : 0);
+  const middle = (start + tip) / 2;
+  const sign = [...id].reduce((total, character) => total + character.charCodeAt(0), 0) % 2 ? 1 : -1;
+  const bend = Math.min(22, (tip - start) * 0.08) * sign;
+  const point = (offset: number, normal = 0) =>
+    (source.x + dx * offset - dy * normal) + ' ' + (source.y + dy * offset + dx * normal);
+  return 'M ' + point(start) + ' Q ' + point(middle, bend) + ' ' + point(tip);
+}
+
 function forceGraphNodeOverlap(left: ProjectedForceNode, right: ProjectedForceNode, margin = 0) {
   const a = forceGraphNodeBounds(left), b = forceGraphNodeBounds(right);
   return {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CommandTokens from '#lib/components/CommandTokens.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import HomepageProductPreview from '#lib/components/HomepageProductPreview.svelte';
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
@@ -26,7 +27,7 @@
 />
 
 <section class="hero">
-  <div class="hero-copy">
+  <div class="hero-copy lens-field">
     <p class="eyebrow page-kicker hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
     <p class="lede">Compare registration, DNS and website evidence. Decide what to check next.</p>
@@ -41,8 +42,20 @@
   </div>
   <div class="hero-actions start-options">
     <PublicConsoleCta />
-    <a class="text-link" href="/cli#quick-tasks">Use the CLI</a>
-    <a class="text-link" href="/cli#local-application">Run the console locally</a>
+  </div>
+</section>
+
+<section class="local-tools" aria-labelledby="local-title">
+  <div>
+    <h2 id="local-title">Work from your own computer</h2>
+    <div class="local-links">
+      <a class="text-link" href="/cli#quick-tasks">Use the CLI</a>
+      <a class="text-link" href="/cli#local-application">Run the console locally</a>
+    </div>
+  </div>
+  <div class="plan" aria-label="Fictional lookup plan" role="group">
+    <code><CommandTokens value="whoisleuth lookup example.test --deep --plan" /></code>
+    <samp>Network requests made: no</samp>
   </div>
 </section>
 
@@ -79,16 +92,27 @@
     container-type:inline-size;
     align-self:end;
     min-width:0;
-    padding-bottom:22px;
+    padding-bottom:6px;
+    --lens-centre:76% 41%;
   }
   /* The desktop masthead already carries the descriptor beside the wordmark. */
   .hero-kicker {display:none;margin:0 0 16px}
   .hero h1 {
     margin:0 0 18px;
-    font:700 clamp(1.6rem,9cqi,3.65rem)/1.09 var(--font-heading);
-    letter-spacing:-.02em;
+    font:660 clamp(1.6rem,9cqi,3.65rem)/1.105 var(--font-heading);
+    letter-spacing:-.016em;
   }
   .hero h1 span {display:block;color:var(--accent)}
+  @media screen and (forced-colors:none) {
+    @supports (background-clip:text) {
+      :global(:root:not([data-effects="minimal"])) .hero h1 span {
+        width:fit-content;
+        background:linear-gradient(105deg,var(--accent) 18%,var(--source-registrar-text));
+        background-clip:text;
+        color:transparent;
+      }
+    }
+  }
   .lede {margin:0;max-width:42ch;color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.6}
   .hero-actions {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px}
   .hero-copy .hero-actions a {flex:1 1 130px;min-width:0;padding:9px 6px;font-size:.915rem}
@@ -97,7 +121,16 @@
   .start-options {align-self:start;gap:0 clamp(.625rem,1.1vw,1rem);margin:0}
   .start-options :global(a) {display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--muted);font:550 var(--text-xs)/1.45 var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
   .start-options :global(a:is(:hover,:focus-visible)){color:var(--accent)}
-  .jobs,.evidence,.learn{padding:72px 0;border-top:1px solid var(--border)}
+  .local-tools{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:16px clamp(26px,4vw,54px);align-items:center;padding-block:30px;border-top:1px solid var(--rule-major)}
+  .local-tools h2{font:650 var(--text-lg)/1.35 var(--font-sans);margin:0}
+  .local-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 20px}
+  .local-links a{display:inline-flex;align-items:center;min-height:44px;font-size:var(--text-sm)}
+  .plan{display:grid;gap:8px;min-width:0;padding:16px 20px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel);font-size:var(--text-sm);line-height:1.45;overflow-wrap:anywhere}
+  .plan code{font-weight:650}
+  .plan samp{color:var(--muted);font-size:var(--text-xs)}
+  .jobs,.evidence,.learn{position:relative;padding:72px 0;border-top:1px solid var(--rule-major)}
+  .evidence::before,.learn::before{content:"";position:absolute;top:-2px;left:0;width:36px;height:3px;background:linear-gradient(to right,var(--brand-mark-primary) 55%,transparent 55% 63%,var(--brand-mark-secondary) 63%)}
+  :global(:root[data-effects="minimal"]) :is(.evidence,.learn)::before{display:none}
   .section-intro{max-width:780px;margin-bottom:30px}.section-intro h2,.principles h2{margin:.3rem 0 .7rem;font:700 clamp(1.65rem,3.5vw,2.55rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow),.principles p{color:var(--muted);line-height:1.65}
   .evidence{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,7vw,82px);align-items:start}.evidence .section-intro{margin:0}.evidence-grid{display:grid}.evidence-grid article{display:grid;grid-template-columns:minmax(130px,.42fr) minmax(0,1fr);gap:24px;padding:18px 0;border-top:1px solid var(--border)}.evidence-grid article:last-child{border-bottom:1px solid var(--border)}.evidence-grid h3{margin:0;font:700 1rem var(--font-heading)}.evidence-grid p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.65}
   .evidence-grid article>div{min-width:0}.evidence-guide{display:inline-flex;align-items:center;gap:5px;min-height:44px;margin-top:4px;color:var(--accent);font:700 var(--text-xs) var(--font-sans)}
@@ -111,6 +144,9 @@
     .start-options{margin-top:14px}
   }
   @media(max-width:680px){
+    .local-tools{grid-template-columns:minmax(0,1fr);gap:6px}
+    .local-links{column-gap:12px}
+    .plan{padding:12px}
     .hero-kicker{margin-bottom:10px}
     .hero h1{margin-bottom:12px}
     .hero-actions{margin-top:16px}

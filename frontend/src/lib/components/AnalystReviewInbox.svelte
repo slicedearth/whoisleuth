@@ -231,8 +231,9 @@
 <section class="review-inbox card" aria-label="Review inbox" bind:this={inboxElement}>
   {#if emptyInbox}
     <div class="empty-start empty-state">
-      <InvestigationSketch scene="records" />
+      <InvestigationSketch scene="inbox" />
       <h2 id="review-inbox-title" tabindex="-1">No retained review items</h2>
+      <p>Start a Lookup or open a Case to review the evidence behind a finding.</p>
       <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a><a href="/demo#case-practice">Practise with fictional evidence</a></div>
     </div>
   {/if}

@@ -41,8 +41,85 @@ import {
 } from '../frontend/src/lib/workspaces.ts';
 import {
   PUBLIC_REFERENCE_DESTINATIONS,
+  PUBLIC_REFERENCE_GROUPS,
+  PUBLIC_RESOURCE_HUB_GROUPS,
+  publicBreadcrumbTrail,
   publicReferenceCommandNavigation,
 } from '../frontend/src/lib/public-reference-navigation.ts';
+import { publicTerminalFields } from '../frontend/src/lib/analysis/public-terminal-fields.ts';
+import { commandTokens } from '../frontend/src/lib/command-tokens.ts';
+import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
+import { PUBLIC_TERMINAL_DEMO } from '../frontend/src/lib/generated/public-terminal-demo.ts';
+import { KEY_GUIDE } from '../frontend/src/lib/reading-reference.ts';
+import { buildLookupBrowserHelpFrame } from '../cli/lookup-browser-view.mts';
+
+test('the resource directory and breadcrumbs lead to real pages or existing guide sections', () => {
+  assert.deepEqual(PUBLIC_REFERENCE_GROUPS.map(group => group.label), ['Start', 'Learn', 'Reference']);
+  assert.deepEqual(PUBLIC_RESOURCE_HUB_GROUPS.map(group => group.label), PUBLIC_REFERENCE_GROUPS.map(group => group.label));
+  const links = PUBLIC_RESOURCE_HUB_GROUPS.flatMap(group => group.items.map(item => item.href));
+  assert.equal(new Set(links).size, links.length);
+  for (const page of publicResourceHubNavigation) assert.ok(links.includes(page.href));
+  assert.ok(links.includes('#topics'));
+  for (const { href, label } of PUBLIC_REFERENCE_DESTINATIONS) {
+    const trail = publicBreadcrumbTrail(href, 'fallback');
+    assert.deepEqual(trail.at(-1), { href, label });
+    assert.deepEqual(trail.map(item => item.href), [
+      '/', '/resources', ...(href === '/cli/commands' ? ['/cli'] : []), ...(href === '/resources' ? [] : [href]),
+    ]);
+  }
+});
+
+test('the printable shortcut reference covers the actual CLI browser help, including local actions', () => {
+  const help = buildLookupBrowserHelpFrame(null, { width: 100, height: 36, diffFocus: true, color: false });
+  const rows = KEY_GUIDE.filter(([area]) => area === 'CLI browser');
+  for (const [line, keys] of [
+    ['←/→ h/l Tab', ['← / → or h / l']],
+    ['1-9 select', ['1–9']],
+    ['↑/↓ j/k PgUp/PgDn Home/End', ['↑ / ↓ or k / j', 'PgUp / PgDn', 'Home / End']],
+    ['/ search panels · n/N next/previous', ['/ then Enter', 'n / N']],
+    [':  find a panel or local action', [':']],
+    ['f  All → Differences → Unresolved', ['f']],
+    ['b  switch to the previous position', ['b']],
+    ['? / Esc  return · q quit', ['?', 'Esc', 'q']],
+  ] as const) {
+    assert.ok(help.includes(line), line);
+    for (const key of keys) assert.equal(rows.filter(row => row[1] === key).length, 1, key);
+  }
+  assert.match(rows.find(row => row[1] === ':')![2], /panel or local action/u);
+});
+
+test('the browser field examples agree with the rendered terminal and the saved JSON or give no match', async () => {
+  const sample = await PUBLIC_EXAMPLE_LOADERS['saved-lookup-earlier']();
+  assert.equal(sample.command, PUBLIC_TERMINAL_DEMO.command);
+  const rows = publicTerminalFields(sample.content);
+  assert.deepEqual(rows.map(row => row?.panel), ['target', 'key-facts', 'registration', 'dns', 'collection']);
+  for (const row of rows) {
+    assert.ok(row);
+    const terminal = PUBLIC_TERMINAL_DEMO.panels.find(panel => panel.id === row.panel)!;
+    assert.ok(terminal.wide.split('\n').includes(row.line));
+    assert.ok(row.line.toLowerCase().includes(row.value.toLowerCase()));
+    assert.ok(sample.content.includes(JSON.stringify(row.value)));
+  }
+  const address = rows.find(row => row?.panel === 'dns')!;
+  assert.equal(address.path, 'availability.dns.records.a[0]');
+  assert.equal(address.value, JSON.parse(sample.content).availability.dns.records.a[0]);
+  const later = await PUBLIC_EXAMPLE_LOADERS['saved-lookup-later']();
+  assert.equal(publicTerminalFields(later.content).find(row => row?.panel === 'dns'), undefined);
+  assert.ok(publicTerminalFields('{}').every(row => row === null));
+  assert.throws(() => publicTerminalFields(' '.repeat(16_384) + '{}'));
+});
+
+test('command colour hints preserve whitespace, quotes, filenames, long arguments and manual copies', async () => {
+  const command = "whoisleuth lookup 'example.test' --output earlier.json";
+  assert.deepEqual(commandTokens(command).filter(item => item.kind !== 'space').map(item => item.kind),
+    ['command', 'command', 'value', 'flag', 'file']);
+  const commands = (await Promise.all(Object.values(PUBLIC_EXAMPLE_LOADERS).map(load => load()))).map(example => example.command);
+  for (const text of [command, ...commands, "  & whoisleuth\t'view' '--' '--report.json'\n", 'whoisleuth view ' + 'x'.repeat(18_000), 'a '.repeat(800)]) {
+    const tokens = commandTokens(text);
+    assert.ok(tokens.length <= 1024);
+    assert.equal(tokens.map(token => token.text).join(''), text);
+  }
+});
 
 function unique<T>(values: readonly T[]): boolean {
   return new Set(values).size === values.length;

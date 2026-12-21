@@ -78,7 +78,7 @@
     <ol class="steps">
       {#each resource.steps as step, index (step.title)}
         <li>
-          <span>{String(index + 1).padStart(2, '0')}</span>
+          <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
           <div>
             <h3>{step.title}</h3>
             <p>{step.body}</p>
@@ -136,7 +136,13 @@
 
 <style>
   .resource-page{display:grid;gap:0}.resource-page>section{padding:36px 0;border-top:1px solid var(--border)}.resource-page>section:first-child{padding-top:22px}.section-intro{max-width:780px;margin-bottom:25px}.section-intro h2,.repository h2{margin:.3rem 0 .65rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans);letter-spacing:-.025em}
-  .steps{display:grid;margin:0;padding:0;list-style:none}.steps li{display:grid;grid-template-columns:clamp(2ch,5vw,54px) minmax(0,1fr);gap:clamp(10px,2vw,18px);padding:20px 0;border-top:1px solid var(--border)}.steps li:last-child{border-bottom:1px solid var(--border)}.steps>li>span{color:var(--accent);font:700 var(--text-xs)/1.54rem var(--mono)}.steps h3{margin:0;font:700 1.1rem/1.4 var(--font-sans)}.steps p{max-width:78ch;margin:7px 0 0;color:var(--muted);font-size:1rem;line-height:1.7}
+  .steps{margin:0;padding:0;list-style:none}
+  .steps li{display:grid;grid-template-columns:clamp(2rem,4.5vw,3.75rem) minmax(0,1fr);gap:clamp(10px,2vw,24px);padding-block:24px;border-top:1px solid var(--border)}
+  .steps li:last-child{border-bottom:1px solid var(--border)}
+  .steps>li>span{display:flex;flex-direction:column;align-items:center;gap:12px;color:var(--interface-accent);font:550 clamp(1.2rem,2.4vw,1.65rem)/1 var(--font-heading);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .steps>li:not(:last-child)>span::after{content:'';flex:1;min-height:1.5rem;border-inline-start:1px solid var(--border-strong)}
+  .steps h3{margin:0;font:680 1.15rem/1.4 var(--font-sans)}
+  .steps p{max-width:72ch;margin:8px 0 0;color:var(--muted);font-size:1rem;line-height:1.7}
   .evidence-table{border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden}.evidence-table>div{display:grid;grid-template-columns:.7fr 1fr 1.3fr;gap:18px;padding:14px 16px;border-top:1px solid var(--border);font-size:.9375rem;line-height:1.6}.evidence-table>div:first-child{border-top:0}.evidence-table .table-head{background:var(--panel-raised);color:var(--muted);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}.evidence-table>div:not(.table-head)>span{color:var(--muted)}
   .primary-references .section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}.primary-references ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px;margin:0;padding:0;list-style:none}.primary-references a{display:grid;height:100%;gap:8px;padding:16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}.primary-references a:hover,.primary-references a:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}.primary-references strong{color:var(--accent);font:650 .9375rem var(--font-sans);line-height:1.5}.primary-references span:not(.sr-only){color:var(--muted);font-size:.9375rem;line-height:1.6}
   .questions ul{display:grid;gap:12px;max-width:72ch;margin:0;padding-left:20px}.questions li{padding-left:4px;font-size:var(--text-sm);line-height:1.6}

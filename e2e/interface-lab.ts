@@ -187,7 +187,7 @@ test('keyboard task budget: find launcher shortcuts and reach print', async ({ p
   await search.focus();
   await measureTask(page, info, 'shortcut-task', 9, async () => {
     await page.keyboard.type('launcher');
-    await expect(page.locator('#keys dt')).toHaveCount(2);
+    await expect(page.locator('#keys dt')).toHaveCount(4);
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name: 'Print listed shortcuts' })).toBeFocused();
   });

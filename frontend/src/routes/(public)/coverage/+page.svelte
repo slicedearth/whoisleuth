@@ -53,10 +53,10 @@
 <section class="snapshot" id="snapshot" aria-labelledby="snapshot-title">
   <div class="section-intro"><h2 id="snapshot-title">Tools and registry coverage</h2><p>Registry counts reflect the recorded review date.</p></div>
   <div class="snapshot-grid">
-    <article><span>Capabilities</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.capabilityFamilies}</strong><small>Groups of related checks</small></article>
-    <article><span>CLI commands</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.cliOperations}</strong><small><a href="/cli/commands">Browse the commands</a></small></article>
-    <article><span>Active domain endings</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.counts.activeTlds}</strong><small>Reviewed {PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.verifiedAt}</small></article>
-    <article><span>RDAP service groups</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.counts.rdapBootstrapServiceGroups}</strong><small>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.exceptionCount} snapshot exceptions</small></article>
+    <article><span>Capabilities</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.capabilityFamilies.toLocaleString('en-AU')}</strong><small>Groups of related checks</small></article>
+    <article><span>CLI commands</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.cliOperations.toLocaleString('en-AU')}</strong><small><a href="/cli/commands">Browse the commands</a></small></article>
+    <article><span>Active domain endings</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.counts.activeTlds.toLocaleString('en-AU')}</strong><small>Reviewed {PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.verifiedAt}</small></article>
+    <article><span>RDAP service groups</span><strong>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.counts.rdapBootstrapServiceGroups.toLocaleString('en-AU')}</strong><small>{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.exceptionCount} snapshot exceptions</small></article>
   </div>
   <p class="snapshot-interpretation">{PUBLIC_COVERAGE_SUMMARY.summary.registrySnapshot.interpretation}</p>
 </section>
@@ -69,7 +69,7 @@
 
 <style>
   .distinctions,.snapshot,.exclusions{padding:var(--section-gap) 0;border-top:1px solid var(--border)}.section-intro{max-width:790px;margin-bottom:22px}.section-intro h2,.full-catalogue h2{margin:.3rem 0 .6rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro p:not(.eyebrow),.full-catalogue p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}.distinction-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 24px}.distinction-grid article{padding:14px 0;border-top:1px solid var(--border)}.distinction-grid h3{margin:0;font:650 var(--text-sm) var(--font-sans)}.distinction-grid p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
-  .snapshot-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border)}.snapshot-grid article{display:grid;gap:6px;padding:16px;background:var(--panel)}.snapshot-grid span,.snapshot-grid small{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.snapshot-grid strong{color:var(--interface-accent);font:750 1.7rem var(--mono)}.snapshot-interpretation{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.exclusions ul{margin:0;padding:18px 18px 18px 42px}.exclusions li{color:var(--muted);line-height:1.55}.exclusions li+li{margin-top:7px}
+  .snapshot-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border)}.snapshot-grid article{display:grid;gap:6px;padding:16px;background:var(--panel)}.snapshot-grid span,.snapshot-grid small{color:var(--muted);font:650 var(--text-2xs)/1.45 var(--font-sans)}.snapshot-grid small{font-weight:450}.snapshot-grid strong{color:var(--interface-accent);font:700 1.7rem var(--font-sans);font-variant-numeric:tabular-nums}.snapshot-interpretation{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.exclusions ul{margin:0;padding:18px 18px 18px 42px}.exclusions li{color:var(--muted);line-height:1.55}.exclusions li+li{margin-top:7px}
   .full-catalogue{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:58px 0 24px;border-top:1px solid var(--border)}.full-catalogue>div{max-width:760px}.full-catalogue button{flex:0 0 auto;min-height:42px;padding:10px 14px}
   @media(max-width:850px){.distinction-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.snapshot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.full-catalogue{align-items:flex-start;flex-direction:column}}
   .snapshot-grid article{grid-template-rows:1fr auto 1fr;align-items:center;overflow-wrap:anywhere}

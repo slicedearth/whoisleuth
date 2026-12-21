@@ -324,6 +324,8 @@
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
+  let factShelf = $state<ReturnType<typeof LookupFactShelf>>();
+  let factFields = $state<ReturnType<typeof LookupKeyFacts>>();
   let shelf = $state.raw<{ facts: typeof keyFacts; ids: string[] } | null>(null);
   const selectedFacts = $derived(shelf?.facts === keyFacts ? shelf.ids : []);
   $effect(() => {
@@ -333,11 +335,13 @@
     const ids = selectedFacts.includes(id) ? selectedFacts.filter(key => key !== id) : [...selectedFacts, id];
     shelf = ids.length ? { facts: keyFacts, ids } : null;
   }
-  function clearShelf() {
+  function clearShelf(id?: string) {
+    const origin = id ?? selectedFacts[0];
     shelf = null;
-    const anchor = document.querySelector<HTMLElement>('.reading-subject');
-    if (anchor?.getClientRects().length) anchor.focus({ preventScroll: true });
-    else document.querySelector<HTMLInputElement>('.key-facts input[type=checkbox]')?.focus();
+    if (origin) {
+      pageLifecycle.anchor?.stop();
+      void factFields?.focusFact(origin);
+    }
   }
   // Key facts are a display summary; registration history and the archive
   // comparison use only a creation date from a successful, complete source.
@@ -789,7 +793,9 @@
 
     {#snippet comparisonShelf()}
       {#if selectedFacts.length}
-        <LookupFactShelf items={keyFacts.filter(fact => selectedFacts.includes(fact.id))} clear={clearShelf} />
+        <LookupFactShelf bind:this={factShelf} items={keyFacts.filter(fact => selectedFacts.includes(fact.id))}
+          clear={clearShelf} remove={toggleShelfFact}
+          jump={id => { pageLifecycle.anchor?.stop(); void factFields?.focusFact(id, true); }} />
       {/if}
     {/snippet}
 
@@ -816,7 +822,8 @@
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
 
-        <LookupKeyFacts facts={keyFacts} selected={selectedFacts} toggle={toggleShelfFact} />
+        <LookupKeyFacts bind:this={factFields} facts={keyFacts} selected={selectedFacts} toggle={toggleShelfFact}
+          returnToShelf={id => void factShelf?.reviewAt(id)} />
         <FieldGuide terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
 
         {#if availability.applicable !== false}
@@ -1164,6 +1171,16 @@
   }
   .missing-source h4 { margin:0; font-size:var(--text-md); }
   .missing-source p { margin:var(--space-2) 0 0; max-width:65ch; font-size:var(--text-sm); }
+  .reading-grid { --subject-row:max(36px, calc(1.35 * var(--text-xs) + 11px)); }
+  /* Reserve the docked subject row when resolving anchors, even before it
+     appears. Otherwise a jump to Overview can repeatedly dock and undock. */
+  @container lookup (width < 73rem) {
+    @media (min-height:441px) {
+      .reading-grid:has(:global(.reading-subject:not(.condensed):not(:focus))) .evidence-sections {
+        --result-nav-height:calc(var(--index-height,60px) + var(--subject-row));
+      }
+    }
+  }
   .evidence-sections {
     --result-nav-height: var(--index-height,60px);
     display: flow-root;
@@ -1183,6 +1200,20 @@
   }
   .reading-grid > :global(.local-nav-shell) {
     margin-top: 8px;
+  }
+  /* On a short visual viewport keep just the comparison controls docked.
+     Section links and question return stay in normal reading order. */
+  @container lookup (width < 73rem) {
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)) { display:contents; }
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)::before),
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)::after),
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short) .reading-subject) { display:none; }
+    .reading-grid :global(.shelf.short) {
+      position:sticky;
+      z-index:15;
+      top:var(--console-toolbar-height);
+      border-bottom:1px solid var(--border);
+    }
   }
   .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }
   @media(max-width:520px) {

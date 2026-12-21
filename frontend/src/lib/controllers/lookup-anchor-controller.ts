@@ -192,8 +192,10 @@ export class LookupAnchorController {
 
   #expectedScroll(geometry: Geometry): number {
     const maximumScroll = Math.max(0, geometry.documentHeight - window.innerHeight);
+    // Use the nearest CSS pixel. Engines that truncate fractional scroll
+    // positions can otherwise stay almost a pixel away and never settle.
     return Math.min(
-      Math.max(0, geometry.targetDocumentTop - geometry.scrollMarginTop),
+      Math.max(0, Math.round(geometry.targetDocumentTop - geometry.scrollMarginTop)),
       maximumScroll,
     );
   }

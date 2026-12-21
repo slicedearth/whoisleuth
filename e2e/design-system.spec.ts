@@ -159,12 +159,16 @@ test('the console command palette filters destinations and remains keyboard oper
   // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
   const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await search.press(nextControl);
+  const local = dialog.getByRole('group', { name: 'On this page' });
+  const reading = local.getByRole('button', { name: 'Reading mode' });
+  await expect(reading).toBeFocused();
+  await reading.press(nextControl);
   const shortcuts = dialog.locator('.shortcut-help > summary');
   await expect(shortcuts).toBeFocused();
   await shortcuts.press('Enter');
   await expect(dialog.locator('.shortcut-help')).toContainText('Select the first or last destination');
   await shortcuts.press('Enter');
-  for (const name of ['Close command palette', 'Pages and tools', 'Saved work', 'Documentation', 'Reading mode']) {
+  for (const name of ['Close command palette', 'Pages and tools', 'Saved work', 'Documentation']) {
     await page.keyboard.press(nextControl);
     await expect(dialog.getByRole('button', { name, exact: true })).toBeFocused();
   }

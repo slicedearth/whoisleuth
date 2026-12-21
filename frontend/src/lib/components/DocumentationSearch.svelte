@@ -1,10 +1,12 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import DocumentationSearchContent from './DocumentationSearchContent.svelte';
 
   let { initialQuery = '', label = 'Search documentation' }: { initialQuery?: string; label?: string } = $props();
   const id = $props.id();
+  let ready = $state(false);
+  onMount(() => { ready = true; });
   let dialog: HTMLDialogElement;
   let opened = $state(false);
 
@@ -17,7 +19,7 @@
   onDestroy(() => dialog?.close());
 </script>
 
-<button class="search-trigger" type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={opened} onclick={event => open(event.currentTarget)}><span class="desktop-label">{label}</span><span class="mobile-label">{label === 'Search documentation' ? 'Search' : label}</span></button>
+<button class="search-trigger" type="button" disabled={!ready} aria-label={label} aria-haspopup="dialog" aria-expanded={opened} onclick={event => open(event.currentTarget)}><span class="desktop-label">{label}</span><span class="mobile-label">{label === 'Search documentation' ? 'Search' : label}</span></button>
 <dialog class="documentation-search" bind:this={dialog} aria-labelledby={`${id}-title`} onclose={() => { opened = false; }} onkeydown={event => {
   // Search inputs consume Escape to clear their value before the dialog's
   // default cancellation. The containing interaction owns closing instead.

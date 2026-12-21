@@ -89,7 +89,7 @@
   .workspace-scope .workspace-link strong{color:inherit}
   @media(max-width:720px),(pointer:coarse){.workspace-link{min-height:44px}}
   .workspace-scope.compact strong{font-weight:600;text-decoration:underline;text-underline-offset:.2em}
-  @media(max-width:460px){
+  @media(max-width:720px){
     .workspace-link{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;line-height:1.4}
     .workspace-label{font-size:var(--text-2xs)}
     .separator{display:none}

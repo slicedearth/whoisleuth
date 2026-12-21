@@ -24,6 +24,7 @@
   let {
     rows,
     columns = DEFAULT_BULK_RESULT_COLUMNS,
+    emptyListColumns = [],
     setColumns,
     caseGroups,
     selectIncident,
@@ -51,6 +52,7 @@
   }: {
     rows: readonly BulkResultDisplayRow[];
     columns?: readonly BulkResultColumn[];
+    emptyListColumns?: readonly BulkResultColumn[];
     setColumns: (value: BulkResultColumn[]) => void;
     /** The page's one exact-domain grouping of its loaded Case snapshot. */
     caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
@@ -143,6 +145,8 @@
       disposition?.focus();
     });
   });
+  const removableColumns = $derived(BULK_RESULT_COLUMNS.filter(({id}) =>
+    columns.includes(id) && emptyListColumns.includes(id)));
   const hasDraftActions = $derived(rows.some(row => row.outreach || row.responseHref));
   const shortlistAvailable = $derived(shortlistSourceState === 'ready');
   const caseAvailable = $derived(caseSourceState === 'ready');
@@ -182,7 +186,7 @@
 {/if}
 <label class="compact-reading"><input type="checkbox" bind:checked={compactReading}> Compact reading</label>
 <details class="column-picker">
-  <summary>List columns</summary>
+  <summary>List columns{#if columns.length < BULK_RESULT_COLUMNS.length}{` · ${BULK_RESULT_COLUMNS.length - columns.length} hidden`}{/if}</summary>
   <fieldset>
     <legend>Show in the result list</legend>
     {#each BULK_RESULT_COLUMNS as column}
@@ -190,7 +194,13 @@
     {/each}
   </fieldset>
   <p>Domain and actions stay available. This only changes the List view, not evidence or exports. Save a review view to reuse these choices.</p>
-  <button type="button" class="btn small" onclick={() => setColumns([...DEFAULT_BULK_RESULT_COLUMNS])}>Show all columns</button>
+  <div class="toolbar">
+    <button type="button" class="btn small" onclick={() => setColumns([...DEFAULT_BULK_RESULT_COLUMNS])}>Show all columns</button>
+    <button type="button" class="btn small" disabled={!removableColumns.length}
+      onclick={() => setColumns(columns.filter(id => !emptyListColumns.includes(id)))}>
+      Hide empty columns{#if removableColumns.length}{` (${removableColumns.map(({label}) => label).join(', ')})`}{/if}
+    </button>
+  </div>
 </details>
 {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort for all {rows.length} rows on this page</p>{/if}
 <div class="result-layout">
@@ -208,7 +218,7 @@
       {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {#if sortKey === 'mutation'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('review')}<th>Row review</th>{/if}
       {#if columns.includes('case')}<th>Case disposition</th>{/if}
-      {#if hasDraftActions}<th>Actions</th>{/if}
+      {#if hasDraftActions}<th class="actions-heading">Actions</th>{/if}
     </tr></thead>
     <tbody>
       {#each rows as row}
@@ -306,7 +316,8 @@
   tbody tr{scroll-margin-top:calc(var(--console-toolbar-height, 0px) + 80px)}
   tbody tr:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
   .comparison-target{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;margin-bottom:8px}.comparison-target p{min-width:0;margin:0;font-size:var(--text-xs);font-weight:600;overflow-wrap:anywhere}
-  .draft-actions{display:grid;grid-template-columns:auto auto;gap:4px;align-items:center}
+  .actions-heading{text-align:end}
+  .draft-actions{display:grid;justify-content:end;grid-template-columns:auto auto;gap:4px;align-items:center}
   .draft-actions a,.draft-actions button{min-height:30px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--font-sans);text-align:center}
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}

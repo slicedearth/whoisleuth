@@ -802,7 +802,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 
       <div class="manage-cases card" class:populated={cases.length > 0} role="group" aria-label="Case tools">
         {#if !cases.length}
-          <div class="case-welcome">
+          <div class="case-welcome empty-state">
             <InvestigationSketch scene="records" />
             <div>
               <h2>No cases yet</h2>
@@ -890,8 +890,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .list-tools .advanced-case-tools>summary{min-height:44px;align-content:center;font-size:inherit}
   .manage-cases { min-width:0; padding:var(--card-pad); }
   .manage-cases.populated { margin-top:var(--section-gap); }
-  .case-welcome { display:flex; align-items:center; gap:var(--space-3); margin-bottom:var(--section-gap); }
-  .case-welcome :global(svg) { width:clamp(3rem,9cqi,6rem); flex-shrink:0; }
+  .case-welcome { display:grid; justify-items:start; gap:var(--space-2); margin-bottom:var(--section-gap); }
   .case-welcome h2 { margin:0; font-size:var(--text-lg); }
   .case-welcome p { margin:5px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.55; }
   .case-welcome a { color:var(--interface-accent); }
@@ -899,7 +898,6 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .manage-cases > :global(details[open]) { padding-bottom:var(--space-3); }
   .manage-cases > :global(details > summary) { cursor:pointer; min-height:48px; padding:12px 0; align-content:center; font:650 var(--text-sm)/1.5 var(--font-sans); }
   .manage-cases > :global(details > summary:hover) { color:var(--interface-accent); }
-  @container case-space (width < 30rem) { .case-welcome { align-items:flex-start; flex-direction:column; } }
   .refresh-status { margin: 10px 2px; color: var(--muted); font-size: var(--text-xs); }
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
   .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }

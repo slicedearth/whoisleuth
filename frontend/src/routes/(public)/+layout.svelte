@@ -165,7 +165,9 @@
 </div>
 
 <style>
-  .public-shell{--public-width:1280px;--public-gutter:clamp(20px,4vw,48px);width:min(var(--public-width),100%);min-height:100vh;margin:auto;padding-inline:var(--public-gutter)}
+  .public-shell{display:flex;flex-direction:column;--public-width:1280px;--public-gutter:clamp(20px,4vw,48px);width:min(var(--public-width),100%);min-height:100vh;margin:auto;padding-inline:var(--public-gutter)}
+  .public-body{display:flex;flex-direction:column;flex:1 0 auto;min-width:0}
+  .public-body .public-content{flex:1 0 auto}
   .public-shell.documentation-shell{--public-width:1528px;background:var(--reading-surface)}
   .site-header{position:relative;z-index:31}
   .public-header{max-width:calc(var(--public-width) - 2 * var(--public-gutter));margin-inline:auto;display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
@@ -176,17 +178,18 @@
   .public-brand{display:flex;min-height:44px;align-items:center;gap:10px;font-family:var(--font-sans)}
   /* The combined wordmark carries the magnifier, so the header shows no separate mark. On wider
      screens the tagline sits beside it after a thin rule, keeping the header to one line. */
-  .public-brand .brand-copy{display:flex;align-items:center;gap:12px}
+  .public-brand .brand-copy{display:flex;align-items:center;gap:var(--descriptor-inset)}
   .public-brand strong,.public-brand small{display:block}
   .public-brand strong{font-size:1.4rem}
-  .public-brand small{max-width:24ch;padding-left:12px;border-left:1px solid var(--border);color:var(--muted);font-size:var(--text-2xs);line-height:1.3}
+  .public-brand small{max-width:26ch;padding-left:var(--descriptor-inset);border-left:1px solid var(--rule-major);color:var(--muted);font:550 var(--text-2xs)/1.55 var(--font-sans)}
   .public-navigation-desktop{--public-nav-control-h:38px;position:relative;display:flex;align-items:center;gap:5px;margin:0}
   .public-navigation-desktop a,.public-navigation-desktop button,.public-navigation-mobile>a,.site-menu>summary{display:inline-flex;position:static;width:auto;height:var(--public-nav-control-h,44px);min-height:var(--public-nav-control-h,44px);align-items:center;justify-content:center;margin:0;padding:0 11px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-xs) var(--font-sans);white-space:nowrap}
   .public-navigation-desktop :global(.theme-selector){height:var(--public-nav-control-h);margin:0 5px;font-size:var(--text-xs)}
   .public-navigation-desktop :global(.theme-control),.public-navigation-desktop :global(.theme-trigger){height:100%}
   .public-navigation-desktop :global(.theme-trigger){min-height:100%;font-size:inherit}
   .public-navigation-desktop a::before{content:none}
-  .public-navigation-desktop a[data-public-route][aria-current]{color:var(--text);text-decoration:underline 2px var(--interface-accent);text-underline-offset:.45em}
+  .public-navigation-desktop a[data-public-route][aria-current]{position:relative;color:var(--text);border-bottom-color:transparent}
+  .public-navigation-desktop a[data-public-route][aria-current]::after{content:'';position:absolute;inset:auto 11px 3px;height:2px;background:var(--interface-accent)}
   .public-navigation-desktop a:hover,.public-navigation-desktop button:hover,.public-navigation-mobile>a:hover,.site-menu>summary:hover{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
@@ -196,7 +199,7 @@
   .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:28px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);cursor:pointer}
   .resource-menu summary::-webkit-details-marker{display:none}
   .resource-menu summary:is(:hover,:focus-visible),.resource-menu[open] summary{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface)}
-  .resource-panel{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:0 16px 42px rgb(var(--shadow-rgb) / .24)}
+  .resource-panel{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
   .resource-panel strong{display:block;margin:4px 10px 8px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
   .public-navigation-desktop .resource-panel a{display:flex;height:auto;min-height:44px;padding:8px 10px;justify-content:flex-start;white-space:normal;line-height:1.4}
   .resource-panel a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.2em}
@@ -210,7 +213,7 @@
   .site-menu:not([open]) .close-icon,.site-menu[open] .menu-icon{display:none}
   .site-menu>summary::-webkit-details-marker{display:none}
   .site-menu[open]>summary{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .08)}
-  .site-menu nav{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;width:min(250px,calc(100vw - 24px));gap:4px;padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:0 16px 42px rgb(var(--shadow-rgb) / .32)}
+  .site-menu nav{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;width:min(250px,calc(100vw - 24px));gap:4px;padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}
   .site-menu nav a,.site-menu nav button{display:flex;min-height:44px;align-items:center;padding:8px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans);text-align:left}
   .site-menu nav a:hover,.site-menu nav a:focus-visible,.site-menu nav a.active,.site-menu nav button:hover,.site-menu nav button:focus-visible{border-color:var(--border);color:var(--text);background:rgb(var(--accent-rgb) / .07)}
   .site-menu nav button{width:100%}

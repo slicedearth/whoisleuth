@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CommandTokens from './CommandTokens.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
@@ -153,7 +154,7 @@
         <header><span class="synthetic-chip">Synthetic</span><span>{example.format} · {example.direction}{example.large ? ' · larger output' : ''}</span></header>
         <h3>{example.title}</h3>
         <p>{example.summary}</p>
-        <code>{example.command}</code>
+        <code><CommandTokens value={example.command} /></code>
         <button type="button" disabled={!clientReady || Boolean(loadError)} aria-expanded={openedId === example.id} aria-controls={openedId === example.id && outputFor(example.id) ? `example-output-${example.id}` : undefined} onpointerenter={() => preloadOutput(example.id)} onfocus={() => preloadOutput(example.id)} aria-label={`${loadingId === example.id ? `Loading synthetic ${example.direction}` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`} for ${example.title}`} onclick={() => void toggleOutput(example.id)}>{loadingId === example.id ? `Loading synthetic ${example.direction}…` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`}</button>
         {#if openedId === example.id && outputFor(example.id)}
           {@const output = outputFor(example.id)!}

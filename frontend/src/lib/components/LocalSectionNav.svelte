@@ -165,7 +165,6 @@
 </div>
 
 <style>
-  .local-nav-shell { --subject-row: max(36px, calc(1.35 * var(--text-xs) + 11px)); }
   /* Docking adds a row above navigation without moving the evidence
      under the pointer. The wide sidebar already has its own column. */
   @container lookup (width < 73rem) {

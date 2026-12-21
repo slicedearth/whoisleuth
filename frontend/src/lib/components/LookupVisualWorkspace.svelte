@@ -194,8 +194,11 @@
   .source-times ol{margin:12px 0 0;padding:0;list-style:none}
   .source-times li{position:relative;padding-left:22px}
   .source-times li:not(.undated)::before{content:'';position:absolute;inset:0 auto 0 7px;border-left:1px solid var(--border-strong)}
+  .source-times li:first-child::before{top:50%}
+  .source-times li:not(:has(+ li:not(.undated)))::before{bottom:50%}
   .source-times button{display:grid;align-items:center;gap:4px 12px;grid-template-columns:13rem minmax(0,1fr) auto;width:100%;min-height:48px;text-align:left;background:none;border:0;border-bottom:1px solid var(--border);padding:9px;color:var(--muted);font:inherit;cursor:pointer;overflow-wrap:anywhere}
-  .source-times button::before{content:'';position:absolute;left:2px;top:calc(50% - 5px);width:11px;height:11px;border-radius:50%;background:var(--panel);border:2px solid var(--interface-accent)}
+  .source-times button::before{content:'';position:absolute;box-sizing:border-box;left:2px;top:50%;transform:translateY(-50%);width:11px;height:11px;border-radius:50%;background:var(--panel);border:2px solid var(--interface-accent)}
+  .source-times time{font-variant-numeric:tabular-nums}
   .source-times .undated button::before{border-radius:0;border-color:var(--muted)}
   .source-times button[aria-pressed=true]::before{background:var(--interface-accent)}
   .source-times button:hover,.source-times button[aria-pressed=true]{background:var(--selection-surface)}

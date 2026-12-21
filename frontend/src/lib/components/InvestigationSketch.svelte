@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { scene = 'search' }: { scene?: 'search' | 'compare' | 'timeline' | 'records' | 'message' | 'terminal' | 'connections' } = $props();
+  let { scene = 'search' }: { scene?: 'search' | 'compare' | 'timeline' | 'records' | 'message' | 'terminal' | 'connections' | 'inbox' } = $props();
 </script>
 
 <svg viewBox="0 0 100 56" aria-hidden="true" focusable="false" data-sketch={scene}>
@@ -44,6 +44,12 @@
     <rect class="paper" x="70" y="6" width="16" height="16" rx="4"/>
     <circle class="paper" cx="78" cy="42" r="8"/>
     <path class="detail" d="m74 42 3 3 5-6"/>
+  {:else if scene === 'inbox'}
+    <rect class="paper" x="23" y="6" width="54" height="32" rx="4" />
+    <path d="M32 15h23m-23 8h16M23 21H17l-9 13v11q0 5 5 5h74q5 0 5-5V34l-9-13h-6"/>
+    <path class="paper" d="M8 34h28l5 7h18l5-7h28v11q0 5-5 5H13q-5 0-5-5Z"/>
+    <circle class="lens" cx="66" cy="18" r="7"/>
+    <path class="detail" d="M66 15v4m0 2v.1"/>
   {:else}
     <rect class="paper" x="13" y="6" width="60" height="35" rx="5" />
     <rect class="paper" x="27" y="15" width="60" height="35" rx="5" />
@@ -55,9 +61,11 @@
 <style>
   svg{display:block;width:5.5rem;max-width:100%;height:auto;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   path,rect,circle{vector-effect:non-scaling-stroke;stroke-width:1.5}
-  .paper{fill:var(--panel)}
+  .paper{fill:color-mix(in srgb,var(--interface-accent) 5%,var(--panel))}
+  rect.paper+rect.paper{fill:var(--panel)}
+  .paper:first-of-type{fill:color-mix(in srgb,var(--interface-accent) 9%,var(--panel))}
   .guide{stroke:var(--border-strong);stroke-dasharray:2 4;stroke-width:1}
-  .lens{fill:color-mix(in srgb,var(--brand-mark-secondary) 6%,var(--panel))}
+  .lens{fill:color-mix(in srgb,var(--brand-mark-secondary) 15%,var(--panel))}
   .lens,.detail{stroke:var(--brand-mark-secondary);stroke-width:2}
   @media(forced-colors:active){svg,.lens,.detail{stroke:CanvasText}.paper,.lens{fill:Canvas}}
 </style>

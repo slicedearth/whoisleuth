@@ -466,11 +466,17 @@ export function projectEvidenceTopology(targetInput: EvidenceTopologyTarget, raw
     height: NODE_HEIGHT,
   }));
   const edges = nodes.map((node) => {
+    // Give each source a separate terminal on its side of the target.
+    // Preserve the column order so the horizontal curves do not cross.
+    const column = node.side === 'left' ? leftIds : rightIds;
+    const spacing = Math.min(14, (target.height - 26) / Math.max(1, column.length - 1));
+    const offset = (column.indexOf(node.id) - (column.length - 1) / 2) * spacing;
+    const targetY = target.y + target.height / 2 + offset;
     const source = node.side === 'left'
       ? { x: node.x + node.width, y: node.y + node.height / 2 }
-      : { x: target.x + target.width, y: target.y + target.height / 2 };
+      : { x: target.x + target.width, y: targetY };
     const destination = node.side === 'left'
-      ? { x: target.x, y: target.y + target.height / 2 }
+      ? { x: target.x, y: targetY }
       : { x: node.x, y: node.y + node.height / 2 };
     return {
       id: `edge-${node.id}`,

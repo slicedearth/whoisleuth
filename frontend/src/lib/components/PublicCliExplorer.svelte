@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
+  import CommandTokens from './CommandTokens.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import PublicExampleGallery from './PublicExampleGallery.svelte';
   import { findCommands, suggestCommand } from '#lib/command-search.ts';
@@ -425,7 +426,7 @@
             <h3>Command options</h3>
             <dl class="option-descriptions">{#each detail.options.filter(option => option.scope === 'command') as option}<div><dt><code>{option.usage}</code></dt><dd>{option.description}{#if option.defaultDescription}<small>Default: {option.defaultDescription}.</small>{/if}{#if option.repeatable}<small>May be repeated.</small>{/if}{#each option.ranges as range}<small>{range.whenOptionPresent ? `With ${range.whenOptionPresent}: ` : 'Range: '}{range.minimum}–{range.maximum}.</small>{/each}{#if option.values.length && !option.values.every(value => option.usage.includes(value))}<details class="compact-disclosure"><summary>Accepted values</summary><p>{option.values.join(', ')}</p></details>{/if}</dd></div>{/each}</dl>
             <details class="common-options compact-disclosure"><summary>Common options</summary><dl class="option-descriptions">{#each detail.options.filter(option => option.scope === 'common') as option}<div><dt><code>{option.usage}</code></dt><dd>{option.description}</dd></div>{/each}</dl></details>
-            <p><code>whoisleuth {command.id} --help</code> describes the version installed on your machine. This reference covers {PUBLIC_CLI_INDEX.version}. Check yours with <code>whoisleuth --version</code>.</p>
+            <p><code><CommandTokens value={`whoisleuth ${command.id} --help`} /></code> describes the version installed on your machine. This reference covers {PUBLIC_CLI_INDEX.version}. Check yours with <code>whoisleuth --version</code>.</p>
           </section>
         </div>
         <section class="command-output" id={`command-${command.id}--output`} tabindex="-1">
@@ -481,7 +482,7 @@
               <span class="command-action" class:sr-only={loadingId !== command.id}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
             </a>
           </div>
-          {#if !clientReady}<code class="offline-help">whoisleuth {command.id} --help</code>{/if}
+          {#if !clientReady}<code class="offline-help"><CommandTokens value={`whoisleuth ${command.id} --help`} /></code>{/if}
         </article>
       {:else}
         <div class="empty" role="status"><p>No commands match all selected filters.</p><button type="button" onclick={resetFilters}>Clear filters</button></div>

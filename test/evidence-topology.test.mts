@@ -12,6 +12,29 @@ import {
 import type { EvidenceTopologyInput } from '../frontend/src/lib/analysis/evidence-topology.ts';
 
 describe('evidence topology projection', () => {
+  test('topology lines meet their node and spread evenly inside the straight edges of the target', () => {
+    for (const side of ['left', 'right'] as const) {
+      const inputs = Array.from({ length: MAX_EVIDENCE_TOPOLOGY_NODES }, (_, index) => ({
+        id: 'sample-' + index, label: 'Sample ' + index, side,
+      }));
+      const { target, nodes, edges } = projectEvidenceTopology({ label: 'sample.example' }, inputs);
+      const ports = edges.map((edge, index) => {
+        const node = nodes[index]!;
+        const coordinates = edge.path.slice(1).split(/[,C]/u).map(Number);
+        const [nodeX, nodeY, portX, portY] = side === 'left'
+          ? [coordinates[0]!, coordinates[1]!, coordinates[6]!, coordinates[7]!]
+          : [coordinates[6]!, coordinates[7]!, coordinates[0]!, coordinates[1]!];
+        assert.equal(nodeY, node.y + node.height / 2);
+        assert.equal(nodeX, side === 'left' ? node.x + node.width : node.x);
+        assert.equal(portX, side === 'left' ? target.x : target.x + target.width);
+        assert.ok(portY >= target.y + 12 && portY <= target.y + target.height - 12);
+        return portY;
+      });
+      assert.equal(ports.length, MAX_EVIDENCE_TOPOLOGY_NODES);
+      assert.ok(ports.every((y, index) => !index || y - ports[index - 1]! >= 5));
+    }
+  });
+
   test('uses bounded deterministic D3 geometry without changing source attribution', () => {
     const nodes: EvidenceTopologyInput[] = [
       { id: 'registry-rdap', label: 'Registry RDAP', detail: 'Authoritative registry publication', status: 'success', href: '#evidence-registry', side: 'left', glyph: 'R', family: 'registry' },

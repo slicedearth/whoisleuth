@@ -6,7 +6,27 @@ import { MAX_PROFILE_VALUES } from '../packages/contracts/workspace-portability.
 import { MAX_LOOKUP_ASSET_EDGES, MAX_LOOKUP_ASSET_INPUT_ROWS, MAX_LOOKUP_ASSET_NODES } from '../packages/contracts/investigation-portability.mts';
 import { parseLookupHttpResponse, createLookupViewModel } from '../lib/lookup-response-contract.mts';
 import { lookupGraphCapacityFixture } from './lookup-graph-capacity-fixture.mts';
-import { FORCE_GRAPH_LABEL_LINE_HEIGHT, MAX_FORCE_GRAPH_NODES, projectBoundedForceGraph } from '../frontend/src/lib/analysis/visualization-force-graph.ts';
+import { FORCE_GRAPH_LABEL_LINE_HEIGHT, MAX_FORCE_GRAPH_NODES, projectBoundedForceGraph, forceGraphCurve } from '../frontend/src/lib/analysis/visualization-force-graph.ts';
+
+test('relationship ends account for glyphs, captions, rounded corners and directed tips', () => {
+  const source = { x: 0, y: 0, kind: 'address', labelWidth: 80, labelLines: ['sample'] };
+  const terminal = { ...source, x: 200, kind: 'target' };
+  const ends = (path: string) => path.split(' ').filter(token => token !== 'M' && token !== 'Q').map(Number);
+  const horizontal = ends(forceGraphCurve(source, terminal, 'test', true));
+  assert.deepEqual(horizontal.slice(0, 2), [18, 0]);
+  assert.deepEqual(horizontal.slice(-2), [146, 0]);
+  const above = { ...terminal, x: 0, y: -150 };
+  const vertical = ends(forceGraphCurve(above, source, 'test', false));
+  assert.deepEqual(vertical.slice(0, 2), [0, -133]);
+  assert.deepEqual(vertical.slice(-2), [0, -18]);
+  const below = { ...source, y: 200 };
+  assert.deepEqual(ends(forceGraphCurve(below, source, 'test', true)).slice(-2), [0, 54]);
+  const diagonal = { ...source, x: 200, y: 200, kind: 'relationship' };
+  const corner = ends(forceGraphCurve(source, diagonal, 'test', false));
+  assert.ok(Math.abs(corner[4]! - (188 - 6 / Math.SQRT2)) < 0.001);
+  assert.equal(corner[4], corner[5]);
+  assert.equal(forceGraphCurve(source, source, 'test', true), '');
+});
 
 test('the graph retains every relationship from full admitted source cohorts', () => {
   const response = lookupGraphCapacityFixture();
@@ -33,6 +53,12 @@ test('the graph retains every relationship from full admitted source cohorts', (
   assert.equal(visual.nodes.length, MAX_FORCE_GRAPH_NODES);
   assert.ok(visual.nodes.some(node => node.id === graph.targetId), 'The lookup target must survive visual truncation.');
   assert.ok(visual.links.some(link => link.sourceId === graph.targetId || link.targetId === graph.targetId));
+  const byId = new Map(visual.nodes.map(node => [node.id, node]));
+  for (const link of visual.links) {
+    const path = forceGraphCurve(byId.get(link.sourceId)!, byId.get(link.targetId)!, link.id, false);
+    assert.match(path, /^M .+ Q .+$/u);
+    assert.doesNotMatch(path, /Infinity|NaN/u);
+  }
   assert.deepEqual(projection, original, 'Visual layout must not discard exact relationships.');
   const boxes = visual.nodes.map(node => ({
     id: node.id,

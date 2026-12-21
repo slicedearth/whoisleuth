@@ -50,6 +50,20 @@ test('minimal effects preserve the disabled state of the Dashboard action', asyn
   }
 });
 
+test('the Dashboard hands off the selected depth without collecting', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', async route => { requests++; await route.abort(); });
+  await page.goto('/dashboard');
+  await page.getByRole('radio', { name: 'Deep', exact:true }).check();
+  await page.locator('#dashboard-target').fill('sample.example');
+  await page.locator('#dashboard-target').press('Enter');
+  await expect(page.locator('#query')).toHaveValue('sample.example');
+  await expect(page.getByRole('radio', { name:'Deep', exact:true })).toBeChecked();
+  await expect(page.getByRole('button', {name:'Run lookup'})).toBeEnabled();
+  await expect(page.locator('.collection-preflight')).toBeVisible();
+  expect(requests).toBe(0);
+});
+
 test('reading preferences persist without touching saved work and synchronise between tabs', async ({ page }) => {
   await page.goto('/resources');
   const trigger = page.getByRole('button', { name: /^Colour theme,/u });
