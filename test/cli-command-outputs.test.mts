@@ -59,6 +59,15 @@ test('presentation flags retain their command-specific executable meaning', () =
   assert.throws(() => parseCliArguments(['lookup', 'example.test', '--sarif']), /Unknown option/u);
 });
 
+test('option corrections are command-specific and never reflect private input', () => {
+  assert.throws(() => parseCliArguments(['lookup', 'example.test', '--browes']),
+    /^.*Unknown option\. Did you mean --browse\? Run/u);
+  assert.throws(() => parseCliArguments(['lookup', 'example.test', '--browes=private']),
+    /^.*Unknown option\. Run "whoisleuth lookup --help" for supported options\.$/u);
+  assert.equal(parseCliArguments(['lookup', 'example.test', '--browse']).action, 'lookup');
+  assert.equal(parseCliArguments(['diff', 'first.json', 'second.json', '--browse']).action, 'diff');
+});
+
 test('catalogue collection labels derive from execution effects without changing scope text', () => {
   for (const [networkEffect, expected] of [
     ['offline', 'offline'], ['always_network', 'network'], ['conditional_network', 'network'],

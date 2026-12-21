@@ -96,6 +96,7 @@ describe('interactive CLI launcher', () => {
     assert.match(lookup, /Preview only · POSIX shell · nothing executed\nIf run: offline/u);
     assert.ok(lookup.endsWith(`whoisleuth 'lookup' '--deep' '--plan' '--observer' 'Sam'"'"'s $(value)' 'example.test'\n`));
     const view = await preview(['view', 'powershell', '"C:\\Saved Files\\Sam\'s file.json"', '--json', 'undo', '--plain', '']);
+    assert.doesNotMatch(view.slice(view.lastIndexOf('If run:')), /--(?:browse|previous|source-cache|source-digest)/u);
     assert.ok(view.endsWith("& whoisleuth 'view' '--plain' 'C:\\Saved Files\\Sam''s file.json'\n"));
     assert.doesNotMatch(await preview(['lookup', '', 'example.test', 'q']), /If run:/u);
     const requirement = await preview(['lookup', 'posix', 'example.test', '--save-lookup', 'saved.json', '', '--browse', '']);
@@ -129,6 +130,7 @@ describe('interactive CLI launcher', () => {
       assert.deepEqual(await run(group[0]!, '1'), [HELP_COMMANDS_BY_GROUP[group][0], '--help']);
     }
     assert.deepEqual(await run('i', 'b', 's', '--browse'), ['commands', '--find', '--browse']);
+    assert.deepEqual(await run('i', '', 's', '--browse'), ['commands', '--find', '--browse']);
     assert.equal(await run('a', 'q'), null);
     assert.equal(await run('s', ''), null);
     assert.equal(await run('v', ''), null);

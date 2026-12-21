@@ -34,15 +34,16 @@ export function explainCommandOption(commands: readonly CliCommand[], key: strin
   for (const command of commands) {
     const lines = optionGuide(command, key);
     if (!lines.length) continue;
-    const { grammar, reference } = commandDefinition(command);
-    const spec = grammar.options.find(option => option.option === key)!;
-    const sample = spec.values[0] ?? spec.integerRanges[0]?.minimum
-      ?? (spec.valueKind === 'file' ? 'example.json' : key === '--explain' ? '--browse' : 'example');
-    const example = reference.example.split('\n').find(line => line.split(/\s+/u).includes(key));
+    const { reference } = commandDefinition(command);
+    let example = reference.example.split('\n').find(line => line.split(/\s+/u).includes(key));
+    if (key === '--browse' && !example) {
+      if (command === 'lookup') example = 'whoisleuth lookup example.test --browse';
+      if (command === 'diff') example = 'whoisleuth diff first.json second.json --browse';
+    }
     sections.push([
       `${command} [${commandNetworkLabel(command)}]`,
       ...lines.map(line => '  ' + line),
-      example ? `  Example: ${example.trim()}` : `  Example option: ${key}${spec.arity ? ' ' + sample : ''}`,
+      ...(example ? [`  Example: ${example.trim()}`] : []),
       `  Full syntax: whoisleuth ${command} --help`,
     ].join('\n'));
   }

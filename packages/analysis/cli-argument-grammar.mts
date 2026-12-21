@@ -1,5 +1,7 @@
 import type { CliCommandGrammar, CliGrammarConstraint, CliOptionSpec } from '../contracts/cli-grammar.mts';
 
+import { suggestTerm } from './command-search.mts';
+
 export class CliGrammarError extends Error {
   constructor(message: string) { super(message); this.name = 'CliGrammarError'; }
 }
@@ -63,7 +65,11 @@ function parseTokens(grammar: CliCommandGrammar, argv: readonly string[]): Mutab
     const key = literal?.[1] ?? argument;
     const specification = specificationByOption.get(key);
     if (!specification || specification.metaAction !== null) {
-      throw new CliGrammarError(`Unknown option. Run "whoisleuth ${grammar.parserKey} --help" for supported options.`);
+      const suggestion = /^--[a-z0-9-]{3,62}$/u.test(key)
+        ? suggestTerm(key, grammar.options.filter(option => option.metaAction === null).map(option => option.option))
+        : null;
+      const hint = suggestion ? ` Did you mean ${suggestion}?` : '';
+      throw new CliGrammarError(`Unknown option.${hint} Run "whoisleuth ${grammar.parserKey} --help" for supported options.`);
     }
     const existing = options.get(key);
     if (existing && specification.occurrence === 'once') {

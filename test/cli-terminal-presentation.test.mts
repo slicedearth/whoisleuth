@@ -52,6 +52,9 @@ describe('CLI terminal presentation', () => {
     assert.equal(result.code, EXIT_CODES.SUCCESS);
     assert.match(result.out, /lookup \[network unless --plan\][\s\S]*Requires a positional target\.[\s\S]*Incompatible with: .*--json/u);
     assert.match(result.out, /Example: whoisleuth view lookup\.json --browse/u);
+    assert.match(result.out, /Example: whoisleuth lookup example\.test --browse/u);
+    assert.match(result.out, /Example: whoisleuth diff first\.json second\.json --browse/u);
+    assert.doesNotMatch(result.out, /Example option:/u);
     const save = await capture('--save-lookup');
     assert.match(save.out, /--save-lookup <file>[\s\S]*Requires: --browse\./u);
     const missing = await capture('--private-flag');

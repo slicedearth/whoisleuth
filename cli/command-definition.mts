@@ -124,9 +124,7 @@ Common options (where supported):
   --output <file>    Save privately and atomically; --force replaces a file
   --no-color         Disable terminal colours
   --config <file>    Read explicit defaults; --profile selects a named set
-
-For registry-scaffold, --profile selects a fixture; --config is not accepted.
-
+                     For registry-scaffold, --profile selects a fixture; --config is not accepted.
 
 Copyright 2026 slicedearth. Licensed under AGPL-3.0-only.
 Source and licence: ${WHOISLEUTH_SOURCE_REPOSITORY_URL}

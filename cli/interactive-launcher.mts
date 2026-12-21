@@ -226,12 +226,12 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     let page = 0;
     for (;;) {
       write(`\nHelp · ${group} · ${page + 1}/${pages.length}\n${pages[page]!.join('\n')}\n`);
-      const choice = (await promptUntilValid(`No.  ${pages.length > 1 ? 'n/p page  ' : ''}b back  q exit: `,
+      const choice = (await promptUntilValid(`No.  ${pages.length > 1 ? 'n/p page  ' : ''}Enter back  q exit: `,
         value => /^[bq]?$/iu.test(value) || (pages.length > 1 && /^[np]$/iu.test(value))
           || (/^[1-9]\d*$/u.test(value) && Number(value) <= commands.length),
-        'Choose a listed number for help, b to go back or q to quit.')).toLowerCase();
-      if (choice === 'b') break;
-      if (!choice || choice === 'q') return leave();
+        'Choose a listed number for help, Enter to go back or q to quit.')).toLowerCase();
+      if (!choice || choice === 'b') break;
+      if (choice === 'q') return leave();
       if (choice === 'n' || choice === 'p') page = (page + (choice === 'n' ? 1 : -1) + pages.length) % pages.length;
       else return [commands[Number(choice) - 1]!, '--help'];
     }

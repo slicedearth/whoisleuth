@@ -119,7 +119,9 @@ whoisleuth doctor
 whoisleuth lookup example.test --plan --json
 ```
 
-**[Run and compare Lookups](cli-lookup.md)**
+## Lookup and local tools
+
+### 1. [Run and compare Lookups](cli-lookup.md)
 
 - <a name="compare-saved-answers"></a>[Compare saved answers](cli-lookup.md#compare-saved-answers)
 - <a name="identify-a-saved-file"></a>[Identify a saved file](cli-lookup.md#identify-a-saved-file)
@@ -132,7 +134,7 @@ whoisleuth lookup example.test --plan --json
 - <a name="choose-a-retained-source-edition"></a>[Choose a retained source edition](cli-lookup.md#choose-a-retained-source-edition)
 - <a name="move-a-lookup-to-the-browser"></a>[Move a Lookup to the browser](cli-lookup.md#move-a-lookup-to-the-browser)
 
-**[Specialist checks and local tools](cli-specialist.md)**
+### 2. [Specialist checks and local tools](cli-specialist.md)
 
 - <a name="specialist-reviews-and-local-tools"></a>[Specialist reviews and local tools](cli-specialist.md#specialist-reviews-and-local-tools)
 - <a name="local-read-only-tool-adapter"></a>[Local read-only tool adapter](cli-specialist.md#local-read-only-tool-adapter)
@@ -174,7 +176,7 @@ For a guided choice run `whoisleuth` in an interactive terminal:
 
 - Pick **i** Investigate, **r** Respond, **a** Assure or **u** Utilities.
   Use **n** and **p** for the next and previous pages, a number for that
-  command's help, or **b** to go back.
+  command's help, or **Enter** to go back. **q** exits the launcher.
 - **s** searches the catalogue. **v** verifies a file you select.
 - **1–9** on the main menu open the usual shortcuts. You can correct a mistyped
   number or Lookup target twice. Check the proposed plan: only **y** or **yes**
@@ -184,7 +186,9 @@ The website command reference separates **Conditional network** from
 **Network required**. Its **Network-capable** filter includes both. Check the
 command's options for the exact boundary: `doctor` runs offline by default.
 
-**[Choose sources and collection boundaries](cli-collection.md)**
+## Workflow guides
+
+### 3. [Choose sources and collection boundaries](cli-collection.md)
 
 - <a name="collection-boundaries"></a>[Collection boundaries](cli-collection.md#collection-boundaries)
 - <a name="compare-selected-resolvers-and-archive-records"></a>[Compare selected resolvers and archive records](cli-collection.md#compare-selected-resolvers-and-archive-records)
@@ -196,7 +200,7 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="registrar-reporting-routes"></a>[Registrar reporting routes](cli-collection.md#registrar-reporting-routes)
 - <a name="message-header-review"></a>[Message-header review](cli-collection.md#message-header-review)
 
-**[Manage local Cases](cli-cases.md)**
+### 4. [Manage local Cases](cli-cases.md)
 
 - <a name="output-and-automation"></a>[Output and automation](cli-cases.md#output-and-automation)
 - <a name="local-case-files"></a>[Local case files](cli-cases.md#local-case-files)
@@ -204,7 +208,7 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="record-an-assessment-and-recheck"></a>[Record an assessment and recheck](cli-cases.md#record-an-assessment-and-recheck)
 - <a name="compare-a-response-with-recorded-deliveries"></a>[Compare a response with recorded deliveries](cli-cases.md#compare-a-response-with-recorded-deliveries)
 
-**[Check portable evidence files](cli-packages.md)**
+### 5. [Check portable evidence files](cli-packages.md)
 
 - <a name="portable-evidence-files"></a>[Portable evidence files](cli-packages.md#portable-evidence-files)
 - <a name="reproduce-a-claim-from-a-package"></a>[Reproduce a claim from a package](cli-packages.md#reproduce-a-claim-from-a-package)
@@ -212,7 +216,7 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="check-which-observations-are-comparable"></a>[Check which observations are comparable](cli-packages.md#check-which-observations-are-comparable)
 - <a name="exchange-folders-and-encrypted-packages"></a>[Exchange folders and encrypted packages](cli-packages.md#exchange-folders-and-encrypted-packages)
 
-**[Exchange workflows and manage indicators](cli-workflows.md)**
+### 6. [Exchange workflows and manage indicators](cli-workflows.md)
 
 - <a name="exporting-a-fixed-workflow-for-review"></a>[Exporting a fixed workflow for review](cli-workflows.md#exporting-a-fixed-workflow-for-review)
 - <a name="resuming-a-fixed-workflow"></a>[Resuming a fixed workflow](cli-workflows.md#resuming-a-fixed-workflow)
@@ -220,7 +224,7 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="reuse-a-collection-without-extracting-files"></a>[Reuse a collection without extracting files](cli-workflows.md#reuse-a-collection-without-extracting-files)
 - <a name="managed-indicator-revisions"></a>[Managed indicator revisions](cli-workflows.md#managed-indicator-revisions)
 
-**[Automate output and act on results](cli-automation.md)**
+### 7. [Automate output and act on results](cli-automation.md)
 
 - <a name="formats-and-exit-behaviour"></a>[Formats and exit behaviour](cli-automation.md#formats-and-exit-behaviour)
 - <a name="act-on-a-policy-result"></a>[Act on a policy result](cli-automation.md#act-on-a-policy-result)

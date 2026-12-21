@@ -71,7 +71,7 @@ export async function previewInteractiveCommand(ask: InteractiveQuestion, write:
     parseCliArguments([command, ...built.args]);
     const effect = cliInvocationNetworkEffect(command, built.args);
     write(`\nPreview only · ${shell === 'powershell' ? 'PowerShell' : 'POSIX shell'} · nothing executed\n`);
-    write(`If run: ${effect === 'network' ? 'network requests possible' : 'offline'}. ${reference.boundary}\n`);
+    write(`If run: ${effect === 'network' ? 'network requests possible' : 'offline'}. See "whoisleuth ${command} --help" for limits.\n`);
     write(built.command + '\n');
   };
   for (let step = 0; step < MAX_CLI_ARGUMENTS; step++) {
