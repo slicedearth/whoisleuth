@@ -195,6 +195,27 @@ describe('cross-case relationships', () => {
     assert.equal(requiredValue(result.groups[0]).value, 'ns.new.invalid');
   });
 
+  test('tied or undated latest evidence never decides a pivot and uncovered Cases remain in the workspace count', () => {
+    const shared = snapshot({ nameservers: ['ns.shared.invalid'] });
+    const one = caseRecord('case-a', 'a.invalid', [shared]);
+    const two = caseRecord('case-b', 'b.invalid', [shared]);
+    const empty = caseRecord('case-c', 'c.invalid', []);
+    for (const capturedAt of [CAPTURED, 'unknown']) {
+      const conflicting = snapshot({ capturedAt, nameservers: ['ns.other.invalid'] });
+      for (const history of [[shared, conflicting], [conflicting, shared]]) {
+        const ambiguous = caseRecord('case-d', 'd.invalid', history);
+        const summary = buildCaseRelationships([one, two, empty, ambiguous]);
+        assert.equal(summary.truncated, true);
+        const group = requiredValue(summary.groups[0]);
+        assert.deepEqual(group.cases.map(item => item.id), ['case-a', 'case-b']);
+        assert.equal(group.workspaceCaseCount, 4);
+        assert.equal(group.localFrequencyPercent, 100);
+        assert.match(group.commonalityExplanation ?? '', /Coverage: 2 of 4 workspace cases/);
+        assert.deepEqual(buildCaseRelationships([one, ambiguous]).groups, []);
+      }
+    }
+  });
+
   test('revalidates malformed case ids, domains, and snapshots at the comparison boundary', () => {
     const valid = caseRecord('case-a', 'a.invalid', [snapshot({ nameservers: ['ns.shared.invalid'] })]);
     const malformed = [

@@ -227,6 +227,10 @@ export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'wr
   }
   const normalized = normalizeWatchlistEntry(input);
   if (normalized.membershipRecovery) return null;
+  if (intent === 'write' && (normalized.results.length !== input.results.length
+    || input.results.some(row => typeof plainRecord(row)?.domain !== 'string'))) {
+    throw new TypeError('Scheduled watchlists require valid, distinct observed domains.');
+  }
   const observed = intent === 'recover' ? normalized.results.slice(0, MAX_SCHEDULED_DOMAINS) : normalized.results;
   const results = observed.map(projectHostedCompactRecord);
   if (results.length === 0) return null;

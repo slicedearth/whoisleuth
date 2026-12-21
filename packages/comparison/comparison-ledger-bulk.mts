@@ -1,5 +1,6 @@
 import {
   MAX_BULK_SESSIONS,
+  areBulkActivitiesComparable,
   areBulkRiskScoresComparable,
   compareBulkSessions,
   normalizeBulkSession,
@@ -7,7 +8,7 @@ import {
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
-import { bulkTechnologyAllowsComparison } from '../evidence/collection-quality.mts';
+import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
 import {
   MAX_COMPARISON_LEDGER_BULK_PAIRS,
   boundedComparisonLedgerId,
@@ -85,7 +86,10 @@ function settledBulkCoverageState(value: BulkSessionSourceState | undefined): bo
 
 function bulkFieldState(field: BulkField, row: BulkSessionResult): string {
   const coverage = field.source ? namedBulkSourceState(row, field.source) : 'not_reported';
-  return coverage === 'complete' || coverage === 'not_reported' ? field.sourceState?.(row) ?? coverage : coverage;
+  const embedded = field.sourceState?.(row);
+  // Keep a partial embedded observation distinct from the coverage ledger.
+  if (embedded === 'partial') return embedded;
+  return coverage === 'complete' || coverage === 'not_reported' ? embedded ?? coverage : coverage;
 }
 
 function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: BulkSessionResult, before: unknown, after: unknown): BulkFieldDecision {
@@ -93,9 +97,15 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
   const laterState = bulkFieldState(field, later);
   if (earlier.scanDepth !== later.scanDepth) return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Unlike Fast and Deep result rows are not compared as an observed field change.' };
   if (field.kind === 'registrar') return { state: 'not_compared', completeness: 'not_reported', earlierState, laterState, limitation: 'The exact retained registrar texts are shown, but saved Bulk rows do not retain field-level registrar provenance; these values are not compared as a publication or target change.' };
+  if (earlier.status !== 'complete' || later.status !== 'complete') {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A failed lookup cannot establish a field change.' };
+  }
   if (field.kind === 'model') {
     if (field.field === 'Risk score' && !areBulkRiskScoresComparable(earlier, later)) {
       return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Risk scores require the same ready Brand Profile provenance, scan depth, and versioned Risk model before comparison.' };
+    }
+    if (field.field === 'Opportunity score' && [earlier, later].some(row => !webCollectionAllowsComparison('opportunityScore', row.webCollectionQuality, row.scanDepth))) {
+      return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Deep Opportunity scores require complete page and favicon collection on both sides.' };
     }
     const comparable = comparisonLedgerValuePresent(before) && comparisonLedgerValuePresent(after);
     return { state: comparable ? 'different' : 'not_compared', completeness: comparable ? 'complete' : 'partial', earlierState, laterState, limitation: comparable ? null : 'A score absent from either retained row is not represented as an observed score change.' };
@@ -107,6 +117,12 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
   }
   if (field.family === 'technology' && [earlier, later].some(row => !bulkTechnologyAllowsComparison(row.comparisonEvidence?.technology, row.webCollectionQuality))) {
     return { state: 'incomplete', completeness: 'partial', earlierState, laterState, limitation: 'Incomplete or truncated technology collection; retained identifiers are not comparable.' };
+  }
+  if (field.family === 'website' && !areBulkActivitiesComparable(earlier, later)) {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Website activity requires complete page collection and a conclusive status on both sides.' };
+  }
+  if (field.family === 'certificate' && (!comparisonLedgerValuePresent(before) || !comparisonLedgerValuePresent(after))) {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A missing TLS field does not establish an addition or removal.' };
   }
   return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState, limitation: null };
 }

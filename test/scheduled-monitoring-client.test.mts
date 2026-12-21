@@ -265,6 +265,23 @@ test('hosted creation and replacement admit every observed member or send nothin
   }
 });
 
+test('scheduled creation and replacement reject conflicting aliases and mixed valid/invalid rows before sending', async () => {
+  const hosted = publicWatchlist();
+  let requests = 0;
+  const fetcher: typeof fetch = async () => { requests++; throw new Error('Unexpected request'); };
+  const valid = required(entry('alpha.example').results[0]);
+  for (const domain of ['HTTPS://ALPHA.EXAMPLE/path', 'invalid']) {
+    const other = { ...valid, domain, availability: 'available' };
+    for (const results of [[valid, other], [other, valid]]) {
+      const local = { ...entry(), results };
+      assert.throws(() => planHostedWatchlistReplacement({ hosted, localEntry: local, now: NOW }), /valid, distinct/);
+      await assert.rejects(mutateScheduledMonitoring({ action: 'create', name: hosted.name, entry: local, intervalHours: 24 }, fetcher), /valid, distinct/);
+      await assert.rejects(mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local }, fetcher), /valid, distinct/);
+    }
+  }
+  assert.equal(requests, 0);
+});
+
 test('bounds server error text and rejects malformed successful responses', async () => {
   await assert.rejects(fetchScheduledMonitoring(async () => new Response(JSON.stringify({
     error: 'Expected management failure',

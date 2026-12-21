@@ -62,7 +62,7 @@ test('saved-session text keeps conflicting source states apart from observed fie
   const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
   const baseline = session('first', { results: [result('priority.invalid', { sourceCoverage: sources, webCollectionQuality: quality })] });
   const next = (sourceCoverage: unknown[], truncated = false) => session('last', {
-    results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality, availability: 'available', activity: 'Parked',
+    results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality, availability: 'available', activityStatus: 'parked', activity: 'Parked',
       comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['other'], truncated },
         tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'c'.repeat(64) } } })],
   });
@@ -75,6 +75,49 @@ test('saved-session text keeps conflicting source states apart from observed fie
     assert.equal(rows.length, 4);
     assert.ok(rows.every(text => text.includes('source: complete → unavailable')));
   }
+});
+
+test('clipped coverage preserves partial embedded evidence across a store round trip in either order', () => {
+  const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+  const previous = session('previous', { results: [result('priority.invalid', { webCollectionQuality: quality })] });
+  for (const size of [MAX_BULK_SESSION_SOURCES, MAX_BULK_SESSION_SOURCES * 4]) {
+    const coverage = Array.from({ length: size }, (_, i) => ({ source: `source-${i}`, state: 'complete' }));
+    coverage.push({ source: 'tls', state: 'error' }, { source: 'technology', state: 'error' });
+    for (const sourceCoverage of [coverage, [...coverage].reverse()]) {
+      const next = session('next', { results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality,
+        comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['other'], truncated: false },
+          tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'c'.repeat(64) } } })] });
+      const store = normalizeBulkSessionStore([next]);
+      const reloaded = normalizeBulkSessionStore(JSON.parse(serializeBulkSessionStore(store)));
+      assert.deepEqual(reloaded, store);
+      const row = reloaded.sessions[0]!.results[0]!;
+      assert.equal(row.comparisonEvidence?.tls.state, 'partial');
+      assert.equal(row.comparisonEvidence?.tls.issuerLabel, 'Other CA');
+      assert.equal(row.comparisonEvidence?.technology.state, 'partial');
+      assert.deepEqual(row.comparisonEvidence?.technology.ids, ['other']);
+      for (const value of [next, reloaded.sessions[0]!]) {
+        const changes = compareBulkSessions(previous, value)!.rows.flatMap(item => item.changes);
+        assert.ok(changes.length);
+        assert.ok(!changes.some(change => /^(TLS |Technology IDs:)/u.test(change)));
+      }
+    }
+  }
+});
+
+test('session summaries compare eligible website statuses, not mail text, failed rows or missing TLS data', () => {
+  const saved = (id: string, overrides: Record<string, unknown>) => session(id, { results: [result('priority.invalid', {
+    sourceCoverage: [{ source: 'http', state: 'complete' }],
+    webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
+    ...overrides,
+  })] });
+  const earlier = saved('earlier', { activity: 'Active site · MX' });
+  const changes = (overrides: Record<string, unknown>) => compareBulkSessions(earlier, saved('later', overrides))!.rows.flatMap(row => row.changes);
+  assert.deepEqual(changes({ activity: 'Active site · MX+SPF' }), []);
+  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Website: active → parked']);
+  assert.deepEqual(changes({ activityStatus: 'parked', webCollectionQuality: undefined }), []);
+  assert.deepEqual(changes({ status: 'error', registrar: '—', activityStatus: 'parked', risk: 40 }), ['Lookup status: complete → error']);
+  assert.deepEqual(changes({ comparisonEvidence: { ...result().comparisonEvidence,
+    tls: { state: 'success', issuerLabel: null, spkiSha256: null } } }), []);
 });
 
 test('admitted Bulk storage formatting preserves exact compact bytes while unknown-input serialization retains admission', () => {

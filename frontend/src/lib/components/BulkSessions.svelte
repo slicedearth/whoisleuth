@@ -202,14 +202,14 @@
         {#if baselineId && currentId && baselineId === currentId}
           <p class="session-status">Choose two different sessions.</p>
         {:else if comparison}
-          <p><strong>{comparison.changed}</strong> changed, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> unchanged.</p>
+          <p><strong>{comparison.changed}</strong> with differences, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> with no comparable differences recorded.</p>
           {#if comparison.rows.length}
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Domain</th><th>Observed change</th></tr></thead>
+                <thead><tr><th>Domain</th><th>Recorded difference</th></tr></thead>
                 <tbody>
                   {#each comparison.rows as row}
-                    <tr><th scope="row" data-label="Domain">{row.domain}</th><td data-label="Observed change">{row.changes.join(' ')}</td></tr>
+                    <tr><th scope="row" data-label="Domain">{row.domain}</th><td data-label="Recorded difference">{row.changes.join(' ')}</td></tr>
                   {/each}
                 </tbody>
               </table>

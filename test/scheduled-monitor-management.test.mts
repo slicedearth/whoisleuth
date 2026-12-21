@@ -301,6 +301,25 @@ test('maps invalid compact evidence and exhausted revisions to stable management
   assert.equal(harness.repository.writes, 0);
 });
 
+test('invalid or duplicate observed domains block managed creates and updates but stored recovery remains available', async () => {
+  const existing = watchlist();
+  const harness = manager(state([existing]));
+  for (const domain of ['HTTPS://ALPHA.INVALID/path', 'invalid']) {
+    const mixed = entry(['alpha.invalid', domain]);
+    mixed.results[1]!.availability = 'available';
+    for (const results of [mixed.results, [...mixed.results].reverse()]) {
+      const input = { ...mixed, results };
+      await assert.rejects(harness.manager.execute({ action: 'create', name: 'Second', entry: input, intervalHours: 24 }),
+        managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+      await assert.rejects(harness.manager.execute({ action: 'update', id: existing.id, entry: input }),
+        managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+      const restored = normalizeScheduledMonitorState({ ...emptyScheduledMonitorState(), watchlists: [{ ...existing, entry: input }] });
+      assert.deepEqual(restored.watchlists[0]?.sources.map(row => row.domain), ['alpha.invalid']);
+    }
+  }
+  assert.equal(harness.repository.writes, 0);
+});
+
 test('rejects duplicate names and the watchlist count limit without changing stored state', async () => {
   const duplicateHarness = manager(state([watchlist()]));
   await assert.rejects(duplicateHarness.manager.execute({

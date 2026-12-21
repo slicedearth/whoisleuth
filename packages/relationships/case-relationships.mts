@@ -7,7 +7,7 @@ import type { CaseEvidenceSnapshot } from '../cases/case-model.mts';
 import { MAX_CASES, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { isNonPublicAddressRelationship, NON_PUBLIC_RELATIONSHIP_LIMITATION, FAVICON_RELATIONSHIP_DESCRIPTION } from '../comparison/relationship-provenance.mts';
-import { normalizeSnapshot } from '../cases/case-evidence-model.mts';
+import { currentCaseEvidence, normalizeSnapshot } from '../cases/case-evidence-model.mts';
 import {
   INVESTIGATION_SCHEMA_VERSION_FIELDS,
   MAX_PROJECTION_LIMITATIONS,
@@ -279,15 +279,14 @@ function normalizedOrigin(value: unknown): string {
   }
 }
 
-function latestNormalizedSnapshot(value: unknown, caseDomain: string): CaseEvidenceSnapshot | null {
-  if (!Array.isArray(value)) return null;
-  let latest: CaseEvidenceSnapshot | null = null;
-  for (const candidate of value.slice(0, MAX_EVIDENCE_SNAPSHOTS_PER_CASE)) {
+function latestNormalizedSnapshot(value: unknown[], caseDomain: string): CaseEvidenceSnapshot | null {
+  const evidenceHistory: CaseEvidenceSnapshot[] = [];
+  for (const candidate of value) {
     const snapshot = normalizeSnapshot(candidate, { caseDomain });
-    if (!snapshot) continue;
-    if (!latest || Date.parse(snapshot.capturedAt) > Date.parse(latest.capturedAt)) latest = snapshot;
+    if (!snapshot) return null;
+    evidenceHistory.push(snapshot);
   }
-  return latest;
+  return currentCaseEvidence({ evidenceHistory }).snapshot;
 }
 
 function addBucket(
@@ -364,32 +363,42 @@ function withLocalCommonality(
  * final-origin comparison requires a deep HTTP observation.
  * @param {unknown} rawCases
  */
-export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSummary {
+export function buildCaseRelationships(rawCases: unknown, selectedId?: string): CaseRelationshipSummary {
   const input = Array.isArray(rawCases) ? rawCases : [];
   let truncated = input.length > MAX_RELATIONSHIP_CASES;
   const nameserverSets = new Map<string, Map<string, string>>();
   const finalOrigins = new Map<string, Map<string, string>>();
-  const seenIds = new Set<string>();
-  const seenDomains = new Set<string>();
+  const cases = new Map<string, { domain: string; history: unknown } | null>();
+  const domainCounts = new Map<string, number>();
 
+  // Count identities independently of coverage. An empty Case is still in the workspace.
   for (const raw of input.slice(0, MAX_RELATIONSHIP_CASES)) {
     const item = plainRecord(raw);
     if (!item) continue;
     const id = safeCaseId(item.id);
     const domain = normalizeDomain(item.domain);
-    if (!id || !domain || seenIds.has(id) || seenDomains.has(domain)) {
-      if (id && domain) truncated = true;
+    if (!id || !domain) continue;
+    domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
+    cases.set(id, cases.has(id) ? null : { domain, history: item.evidenceHistory });
+  }
+
+  let ambiguous = false;
+  for (const [id, item] of cases) {
+    if (!item || (id !== selectedId && domainCounts.get(item.domain) !== 1)) {
+      ambiguous = true;
       continue;
     }
-    if (!Array.isArray(item.evidenceHistory)
-      || item.evidenceHistory.length > MAX_EVIDENCE_SNAPSHOTS_PER_CASE) {
-      if (Array.isArray(item.evidenceHistory)) truncated = true;
+    const { domain, history } = item;
+    if (!Array.isArray(history) || history.length > MAX_EVIDENCE_SNAPSHOTS_PER_CASE) {
+      truncated = true;
       continue;
     }
-    const snapshot = latestNormalizedSnapshot(item.evidenceHistory, domain);
-    if (!snapshot) continue;
-    seenIds.add(id);
-    seenDomains.add(domain);
+    if (!history.length) continue;
+    const snapshot = latestNormalizedSnapshot(history, domain);
+    if (!snapshot) {
+      ambiguous = true;
+      continue;
+    }
 
     if (snapshot.nameservers.length) {
       addBucket(nameserverSets, snapshot.nameservers.join(' · '), id, domain);
@@ -445,7 +454,7 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
     if (occurrenceCount > MAX_CASES_PER_RELATIONSHIP) truncated = true;
     return withLocalCommonality(
       { ...item, cases: item.cases.slice(0, MAX_CASES_PER_RELATIONSHIP) },
-      seenIds.size,
+      cases.size,
       item.type === 'nameserver_set' ? nameserverCount : originCount,
       occurrenceCount,
     );
@@ -454,11 +463,12 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   return {
     version: CASE_RELATIONSHIP_VERSION,
     groups,
-    truncated,
+    truncated: truncated || ambiguous,
     limitations: [
       'Cross-case relationships compare only the latest compact evidence already stored in this browser and make no new network requests.',
       'Shared infrastructure or destinations are investigation pivots, not proof of common ownership, coordination, intent, or maliciousness.',
       'Older evidence snapshots may contain different observations; this comparison is not a historical campaign reconstruction.',
+      ...(ambiguous ? ['Some Cases had no unique latest capture or shared an identity or domain with another incident. Only a selected incident can represent a shared domain.'] : []),
     ],
   };
 }

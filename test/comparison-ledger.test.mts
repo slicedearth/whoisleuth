@@ -23,6 +23,7 @@ import { buildLookupWebsiteSnapshot } from '../frontend/src/lib/analysis/lookup-
 import type { JsonRecord } from '../frontend/src/lib/analysis/lookup-display-model.ts';
 import type { PageBaseline } from '../frontend/src/lib/analysis/page-baseline.ts';
 import { normalizeWebsiteSnapshotStore } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
+import { MAX_BULK_SESSION_SOURCES } from '../packages/workspace/bulk-session-model.mts';
 
 const EARLIER = '2026-06-01T00:00:00.000Z';
 const MIDDLE = '2026-06-01T12:00:00.000Z';
@@ -1328,6 +1329,54 @@ describe('retained comparison adapters', () => {
       assert.equal(detail.later.observedAt, null);
       assert.equal(detail.earlier.retainedAt, MIDDLE);
       assert.equal(detail.later.retainedAt, LATER);
+    }
+  });
+
+  test('coverage loss cannot fall back to successful embedded TLS or technology fields', () => {
+    const comparisonEvidence = { version: 1, technology: { state: 'success', ids: ['other'], truncated: false },
+      tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'b'.repeat(64) } };
+    for (const size of [MAX_BULK_SESSION_SOURCES, MAX_BULK_SESSION_SOURCES * 4]) {
+      const coverage = Array.from({ length: size }, (_, i) => ({ source: `source-${i}`, state: 'complete' }));
+      coverage.push({ source: 'tls', state: 'error' }, { source: 'technology', state: 'error' });
+      for (const sourceCoverage of [coverage, [...coverage].reverse()]) {
+        const candidate = { sourceCoverage, comparisonEvidence };
+        for (const { item, rows } of [bulkPair(candidate, {}), bulkPair({}, candidate)]) {
+          assert.equal(item.completeness, 'partial');
+          for (const field of ['TLS issuer', 'TLS public key', 'Technology IDs']) {
+            const detail = rows.find(row => row.field === field);
+            assert.equal(detail?.state, 'collection_changed');
+            assert.equal(detail?.completeness, 'partial');
+            assert.ok([detail?.earlier.sourceState, detail?.later.sourceState].includes('partial'));
+          }
+        }
+      }
+    }
+  });
+
+  test('Website and Opportunity deltas require their respective collection quality on both sides', () => {
+    for (const webCollectionQuality of [undefined, { ...completeWeb, page: 'partial', combined: 'partial' },
+      { ...completeWeb, favicon: 'unavailable', combined: 'partial' }, completeWeb]) {
+      const candidate = { activityStatus: 'parked', opportunity: 70, webCollectionQuality };
+      for (const { rows } of [bulkPair(candidate, {}), bulkPair({}, candidate)]) {
+        const website = rows.find(row => row.field === 'Website activity');
+        const opportunity = rows.find(row => row.field === 'Opportunity score');
+        assert.equal(website?.state, webCollectionQuality?.page === 'complete' ? 'different' : 'not_compared');
+        assert.equal(opportunity?.state, webCollectionQuality?.combined === 'complete' ? 'different' : 'not_compared');
+      }
+    }
+  });
+
+  test('a missing TLS issuer or key is not a complete addition, removal or agreement', () => {
+    for (const [key, field] of [['issuerLabel', 'TLS issuer'], ['spkiSha256', 'TLS public key']] as const) {
+      const original = bulkResult('comparison.example').comparisonEvidence;
+      const missing = { comparisonEvidence: { ...original, tls: { ...original.tls, [key]: null } } };
+      for (const { rows, item } of [bulkPair(missing, {}), bulkPair({}, missing)]) {
+        const detail = rows.find(row => row.field === field);
+        assert.equal(detail?.state, 'not_compared');
+        assert.equal(detail?.completeness, 'partial');
+        assert.equal(item.completeness, 'partial');
+      }
+      assert.equal(bulkPair(missing, missing).rows[0]?.state, 'incomplete');
     }
   });
 

@@ -70,6 +70,21 @@ test('event rows keep destinations private and separate provider reports, unappl
   assert.match(activity.limitations.join(' '), /3 omitted events.*Closures: earlier history unavailable/u);
 });
 
+test('Case detail counts empty, ambiguous and same-domain incidents without borrowing their evidence', () => {
+  const current = retained(), duplicate = retained(), other = retained('other.example');
+  const empty = createCase({ domain: 'empty.example' }, at);
+  const ambiguous = retained('ambiguous.example');
+  ambiguous.evidenceHistory.push({ ...ambiguous.evidenceHistory[0]!, id: 'tied', nameservers: [] });
+  const records = [current, duplicate, other, empty, ambiguous];
+  for (const input of [records, [...records].reverse()]) {
+    const group = caseWorkspaceRelationships(input, current.id).groups[0]!;
+    assert.deepEqual(group.cases.map(item => item.id), [current.id, other.id]);
+    assert.equal(group.workspaceCaseCount, 5);
+    assert.equal(group.localFrequencyPercent, 100);
+    assert.match(group.commonalityExplanation ?? '', /Coverage: 2 of 5 workspace cases/);
+  }
+});
+
 test('related Case pivots exclude ambiguous latest observations and never choose between duplicate domains', () => {
   const current = retained();
   const other = retained('other.example');
