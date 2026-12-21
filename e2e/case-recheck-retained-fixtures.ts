@@ -20,6 +20,7 @@ const saved = JSON.parse(readFileSync(path.resolve(__dirname, '../test/fixtures/
 /** Real Lookup evidence exports from the existing writer, at chosen measured source times. */
 export function retainedEvidenceFile(name: string, fetchedAt: string, nameservers: readonly string[]) {
   const lookup = structuredClone(saved);
+  lookup.generatedAt = fetchedAt;
   lookup.diagnostics.rdap.fetchedAt = fetchedAt;
   lookup.rdap.parsed.nameservers = [...nameservers];
   return { name, mimeType: 'application/json', buffer: Buffer.from(`${JSON.stringify(buildLookupEvidence(lookup, { generatedAt: fetchedAt, idnAnalysis: null }))}\n`) };

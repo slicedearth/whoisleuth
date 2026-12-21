@@ -21,6 +21,7 @@ const NOW = '2026-08-20T00:00:00.000Z';
 /** A real browser-compatible Lookup evidence export, written by the existing writer. */
 function evidence(fetchedAt: string | null, change: (lookup: typeof saved) => void = () => {}) {
   const lookup = structuredClone(saved);
+  lookup.generatedAt = fetchedAt ?? BASELINE_AT;
   if (fetchedAt) lookup.diagnostics.rdap.fetchedAt = fetchedAt;
   change(lookup);
   const bytes = new TextEncoder().encode(`${JSON.stringify(buildLookupEvidence(lookup, { generatedAt: fetchedAt ?? BASELINE_AT, idnAnalysis: null }))}\n`);
@@ -78,6 +79,17 @@ describe('retained evidence for a Case recheck question', () => {
       assert.equal(fact?.completeness, 'partial');
       if (gap.nameservers === names) assert.equal(fact?.truncated, true);
     }
+  });
+
+  test('a later export cannot make post-capture nameservers eligible for a recheck', async () => {
+    const pins = [await baselinePin('registration.nameservers')];
+    const file = evidence('2026-08-10T00:00:00.000Z', lookup => { lookup.generatedAt = BASELINE_AT; });
+    const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+    assert.equal(read.state, 'facts');
+    assert.equal(read.facts.some(fact => fact.field === 'registration.nameservers'), false);
+    const result = retainedRecheckCandidate(question(), pins, read, NOW);
+    assert.equal(result.eligible, false);
+    assert.equal(result.fact, null);
   });
 
   test('equal, older, missing and future times are not a later observation', async () => {
