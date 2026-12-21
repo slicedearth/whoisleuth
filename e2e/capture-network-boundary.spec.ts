@@ -6,7 +6,10 @@ import { collectPageElements, installPageObservationBoundary } from '../packages
 
 test('the capture page admits complete inline scripts by aggregate UTF-8 bytes', async ({ context, page }) => {
   await installPageObservationBoundary(context);
-  await page.route('**/inline-capture-fixture', route => route.fulfill({ contentType: 'text/html', body: '<body></body>' }));
+  await page.route('**/inline-capture-fixture', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><meta charset="utf-8"><body></body>',
+  }));
   await page.goto('/inline-capture-fixture');
   await page.evaluate(() => {
     for (const text of ['界'.repeat(100_000), '界'.repeat(87_380), '😀', 'x']) {

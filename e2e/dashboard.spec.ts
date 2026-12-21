@@ -593,7 +593,7 @@ test('the Console navigation exposes semantic groups without changing link order
     '@journey-first-domain-assessment',
     '@journey-acquisition-uncertainty-review',
   ],
-}, async ({ page }) => {
+}, async ({ page, browserName }) => {
   await page.goto('/dashboard');
   const consoleNavigation = page.getByRole('navigation', { name: 'Console' });
   const start = consoleNavigation.getByRole('group', { name: 'Start' });
@@ -609,7 +609,8 @@ test('the Console navigation exposes semantic groups without changing link order
   ]);
 
   await investigate.getByRole('link', { name: /^Lookup/ }).focus();
-  await page.keyboard.press('Tab');
+  // On macOS, WebKit includes links in native keyboard navigation with Option–Tab.
+  await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   await expect(investigate.getByRole('link', { name: /^Discover/ })).toBeFocused();
 
   await page.setViewportSize({ width: 320, height: 700 });
@@ -627,14 +628,13 @@ test('the Console navigation exposes semantic groups without changing link order
 });
 
 test('the privacy-safe browser handoff previews exact third-party disclosure before opening', async ({ page }) => {
-  await page.goto('/dashboard');
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
       caseRecord('handoff-case', 'handoff.invalid', 'new'),
       caseRecord('handoff-case-two', 'handoff.invalid', 'new'),
       caseRecord('closed-case', 'closed.invalid', 'resolved'),
     ] },
-  });
+  }, { destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
   await page.getByLabel('Destination').selectOption('external_https');
