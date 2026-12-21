@@ -311,6 +311,39 @@ test('a completed run without changes does not report a summary', async () => {
   assert.deepEqual(summaries, []);
 });
 
+test('scheduled runs alert only for comparable nameserver changes after persisted reloads', async () => {
+  const domain = 'alpha.example';
+  const servers = Array.from({ length: 13 }, (_, i) => 'ns-' + i + '.example');
+  for (const initial of [servers, [...servers].reverse()]) {
+    const summaries: number[] = [];
+    let nameservers = initial;
+    const h = await harness({
+      lookup: async () => ({ availability: { state: 'registered', nameservers } }),
+      onRunCompleted: summary => { summaries.push(summary.changes); },
+    });
+    const first = scheduledLookupResult({ domain }, { availability: { state: 'registered', nameservers } });
+    assert.equal(first.nameservers.length, 12);
+    await h.seed([createScheduledWatchlist({
+      id: 'watchlist-00000001', name: 'Priority domains', intervalHours: 24,
+      now: new Date(START).toISOString(), entry: { results: [first] },
+    })]);
+    const run = async (next: string[]) => {
+      nameservers = next;
+      assert.equal(await h.dispatcher.tick(), 'queued');
+      assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+      h.advance(24 * 60 * 60 * 1000);
+      return required(required((await h.repository.read()).watchlists[0]).entry.history.at(-1));
+    };
+    assert.equal((await run([...initial].reverse())).changeCount, 0);
+    assert.equal((await run(['old.example'])).changeCount, 0);
+    assert.deepEqual(summaries, []);
+    const changed = await run(['new.example']);
+    assert.equal(changed.changes[0]?.field, 'nameservers');
+    assert.equal(changed.changes[0]?.kind, 'infrastructure_changed');
+    assert.deepEqual(summaries, [1]);
+  }
+});
+
 test('duplicate cursors resume current progress and expired leases can be reclaimed', async () => {
   const h = await harness();
   await h.seed([scheduledWatchlist()]);

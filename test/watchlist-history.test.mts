@@ -66,6 +66,60 @@ describe('watchlist history', () => {
     assert.equal(second.entry.history.length, 2);
   });
 
+  test('nameserver retention is order independent across storage and inspection limits', () => {
+    const cap = history.MAX_WATCHLIST_NAMESERVERS;
+    const servers = Array.from({ length: cap * 4 + 1 }, (_, index) => 'ns' + String(index).padStart(2, '0') + '.example');
+    const scan = (previous: unknown, nameservers: unknown) => history.appendWatchlistScan(previous,
+      [{ domain: 'brand.example', availability: 'registered', nameservers }], { mode: 'fast' });
+    for (const count of [cap - 1, cap, cap + 1, cap * 4, cap * 4 + 1]) {
+      const set = servers.slice(0, count);
+      const retained = count > cap * 4 ? [] : set.slice(0, cap);
+      for (const names of [set, [...set].reverse()]) {
+        const first = scan(null, names);
+        const second = scan(JSON.parse(JSON.stringify(first.entry)), [...names].reverse());
+        assert.deepEqual(first.entry.results[0]?.nameservers, retained);
+        assert.deepEqual(second.entry.results[0]?.nameservers, retained);
+        assert.deepEqual(second.changes, []);
+      }
+    }
+
+    const duplicates = Array<string>(cap * 4).fill('NS1.EXAMPLE.');
+    const complete = scan(null, duplicates);
+    assert.deepEqual(firstBaseline(complete.entry).nameservers, ['ns1.example']);
+    for (const names of [[...duplicates, 'ns2.example'], ['ns2.example', ...duplicates],
+      'ns1.example;ns2.example'.padEnd(4097), ['ns1.example', 'invalid name'],
+      ['ns2.example/path'], ['ns1.example', 'ns2.%65xample'], 'ns1.example; ns2.example?private']) {
+      const partial = scan(JSON.parse(JSON.stringify(complete.entry)), names);
+      assert.deepEqual(partial.entry.results[0]?.nameservers, []);
+      assert.deepEqual(firstBaseline(partial.entry).nameservers, ['ns1.example']);
+      assert.deepEqual(partial.changes, []);
+    }
+  });
+
+  test('legacy capped sets remain visible but never displace or compare against a usable baseline', () => {
+    const domain = 'brand.example';
+    const capped = Array.from({ length: history.MAX_WATCHLIST_NAMESERVERS }, (_, i) => 'ns-' + i + '.example').sort();
+    const usable = capped.slice(1);
+    const legacy = history.normalizeWatchlistEntry({
+      results: [{ domain, nameservers: capped }],
+      history: [{ changes: [{ domain, field: 'nameservers', before: usable, after: capped }] }],
+    });
+    assert.deepEqual(firstBaseline(legacy).nameservers, capped);
+    assert.equal(history.formatWatchlistValue('nameservers', firstEvent(legacy).changes[0]?.after), capped.join(', '));
+    const scan = (entry: history.WatchlistEntry, nameservers: string[]) => history.appendWatchlistScan(
+      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers }], { mode: 'fast' });
+    const first = scan(legacy, usable);
+    assert.deepEqual(first.changes, []);
+    const partial = scan(first.entry, capped);
+    assert.deepEqual(partial.changes, []);
+    assert.deepEqual(partial.entry.results[0]?.nameservers, capped);
+    assert.deepEqual(firstBaseline(partial.entry).nameservers, usable);
+    const changed = [...usable.slice(1), 'replacement.example'];
+    const last = scan(partial.entry, changed);
+    assert.deepEqual(last.changes, [{ domain, field: 'nameservers', before: usable, after: changed,
+      kind: 'infrastructure_changed', tone: 'warn' }]);
+  });
+
   test('fast scans retain the previous deep baseline and do not invent removed signals', () => {
     const deep = history.appendWatchlistScan(null, [{
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },

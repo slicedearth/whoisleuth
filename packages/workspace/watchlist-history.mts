@@ -5,7 +5,7 @@
 
 import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { HTTP_SECURITY_HEADER_TOKENS, normalizeHttpSummary } from '../cases/http-summary.mts';
-import { normalizeDomain } from '../evidence/domain-name.mts';
+import { normalizeDomain, normalizeEvidenceDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { registryDateIso } from '../evidence/registry-dates.mts';
 import { normalizeWatchDomainMetadata, type WatchDomainMetadata } from './brand-candidate-workflow.mts';
@@ -272,14 +272,17 @@ function inferredScanDepth(record: Record<string, unknown>): WatchlistScanDepth 
 }
 
 function normalizeNameservers(value: unknown): string[] {
-  const values = Array.isArray(value) ? value : String(value || '').slice(0, 4096).split(';');
+  const limit = MAX_WATCHLIST_NAMESERVERS * 4;
+  const values = typeof value === 'string' && value.length <= 4096 ? value.split(';', limit + 1) : value;
+  if (!Array.isArray(values) || values.length > limit) return [];
   const normalized = new Set<string>();
-  for (const item of values.slice(0, MAX_WATCHLIST_NAMESERVERS * 4)) {
-    const nameserver = normalizeDomain(item);
-    if (nameserver) normalized.add(nameserver);
-    if (normalized.size >= MAX_WATCHLIST_NAMESERVERS) break;
+  for (const item of values) {
+    if (typeof item !== 'string' || item.length > 4096) return [];
+    const nameserver = normalizeEvidenceDomain(typeof value === 'string' ? item.trim() : item);
+    if (!nameserver) return [];
+    normalized.add(nameserver);
   }
-  return [...normalized].sort();
+  return [...normalized].sort().slice(0, MAX_WATCHLIST_NAMESERVERS);
 }
 
 function normalizeRegistrar(value: unknown): string {
@@ -368,7 +371,8 @@ function isComparable(field: string, value: unknown, record: WatchlistComparable
   if (DEEP_FIELDS.has(field) && record.scanDepth !== 'deep') return false;
   if (!webCollectionAllowsComparison(field, record.webCollectionQuality, record.scanDepth)) return false;
   if (field === 'availability') return hasString(CONCLUSIVE_AVAILABILITY, value);
-  if (field === 'nameservers') return Array.isArray(value) && value.length > 0;
+  // Older records cannot distinguish exactly 12 names from a clipped set.
+  if (field === 'nameservers') return Array.isArray(value) && value.length > 0 && value.length < MAX_WATCHLIST_NAMESERVERS;
   if (field === 'httpSecurityHeaders') return Array.isArray(value);
   if (['httpSummaryVersion', 'riskModelVersion', 'httpResponseStatus', 'httpRedirectCount'].includes(field)) return Number.isInteger(value);
   if (['registrarName', 'createdDate', 'expiryDate', 'activityStatus', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpTransportSecurity', 'httpContentType'].includes(field)) return Boolean(value);

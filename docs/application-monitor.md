@@ -48,6 +48,12 @@ state. No background schedule is installed, and the resulting Watchlist export
 can be imported back here. Hosted monitoring is configured separately and uses
 Fast collection.
 
+Watchlists retain up to 12 distinct nameservers in sorted order. A list of
+12 may be a clipped observation, including in older exports. Watchlist history
+and scheduled alerts compare only sets of 1–11 names. A capped or unavailable
+set leaves the last usable nameserver baseline in place. Other fields can
+still record changes.
+
 **Relationships** finds groups and similar pairs across saved website snapshots,
 with paged results that keep every domain in each group.
 If the latest observations for a domain disagree at the same time, the
