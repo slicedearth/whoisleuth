@@ -34,6 +34,22 @@ section. Use the subject link to return to the overview. When comparing
 two answers, read both values: highlighted parts show where the text
 differs. An unavailable answer is not an empty value.
 
+### Compare or present a few facts
+
+1. Tick a label under **Key facts**. The comparison shelf keeps those values
+   beside their source and observation time while you read other sections.
+2. For a presentation, choose **Present facts** before sharing the tab. Only
+   the labels appear until you choose **Reveal**. **Hide all** or switching to
+   another window conceals the values again.
+3. Stop sharing before choosing **Return to full Lookup**. The shelf clears on
+   a new result. It doesn't edit saved evidence or redact an export.
+
+Use **Highlight source** in **Maps and timeline** to follow the same source
+between the map, relationship list and timeline. A matching name alone
+doesn't link records. **Clear highlight** returns to the full view.
+
+### Troubleshoot a result
+
 | If you see… | Check this first |
 |---|---|
 | No website details | Check the selected depth. Fast doesn't visit the site. |

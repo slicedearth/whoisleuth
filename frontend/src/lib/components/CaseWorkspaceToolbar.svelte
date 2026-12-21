@@ -45,7 +45,7 @@
 </script>
 
 <section class="case-workspace-controls" aria-label="Case workspace controls">
-<div class="case-toolbar card">
+<div class="case-toolbar">
   <form class="track" onsubmit={(event) => { event.preventDefault(); trackDomain(); }}>
     <label for="new-case">Open a Case for a domain</label>
     <div><input id="new-case" value={domain} oninput={(event) => setDomain(event.currentTarget.value)} placeholder="suspicious.example" autocomplete="off" spellcheck="false"><button class="primary" type="submit" disabled={!domain.trim() || openingCase}>Open or create Case</button></div>
@@ -62,7 +62,7 @@
 </section>
 
 <style>
-  .case-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;align-items:end;padding:16px}
+  .case-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;align-items:end;padding-bottom:var(--card-pad)}
   .case-workspace-controls{min-width:0}
   #new-case,#case-files{scroll-margin-top:calc(var(--console-toolbar-height,54px) + 56px)}
   #case-files:focus-visible{outline:2px solid var(--focus);outline-offset:4px}

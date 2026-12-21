@@ -401,8 +401,8 @@
   .inspection-handoff{display:flex;flex-wrap:wrap;align-items:center;gap:9px}.inspection-handoff span{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .official-lookup{padding-top:12px;border-top:1px solid var(--border)}
   .filters{display:flex;min-width:0;flex-wrap:wrap;gap:12px;align-items:end;padding:15px}
-  .filters legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
-  .filters label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--mono)}
+  .filters legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--font-sans)}
+  .filters label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--font-sans)}
   .filters .search{flex:1;min-width:240px}.filters input,.filters select{min-height:var(--control-h)}
   .filter-actions{display:flex;min-width:150px;align-items:center;gap:9px}.filter-actions span{color:var(--muted);font:600 var(--text-2xs) var(--mono);white-space:nowrap}
   .result-count{margin:12px 2px;color:var(--muted);font-size:var(--text-xs)}

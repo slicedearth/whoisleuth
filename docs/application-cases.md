@@ -237,6 +237,11 @@ records into registration, DNS, TLS and certificate, HTTP and page, external
 report and decision lanes; select a lane to read its records. The earliest and
 latest times describe saved records, not continuous coverage.
 
+For eight or more matching records, choose a UTC period to narrow the
+timeline. **All periods** restores the filtered list. Undated records have a
+separate choice. In the Case evidence timeline a repeated snapshot counts
+once, at its last recorded observation.
+
 The review inbox explains why each item is queued, and **Earlier decisions** shows
 past reasoning and dates. Expand an item to review it, or move through the
 filtered queue with **Previous item** and **Next item**; unfinished decision forms
@@ -252,7 +257,10 @@ and evidence times use UTC, and **Copy** keeps the exact stored value.
 
 Bulk saved views apply filters, List columns, grouping and sort order to the loaded
 results without collecting anything; choose **List columns** in the List view,
-then save the view. Hidden columns do not change exports.
+then save the view. Hidden columns do not change exports. On wide screens,
+scroll inside a long list to keep the column headings and domain in view.
+The line under each domain describes source coverage, not registration
+confidence. A dashed line means at least one source was limited.
 
 Evidence gaps uses each source's own date and pages through every record.
 

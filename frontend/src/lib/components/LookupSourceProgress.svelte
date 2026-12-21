@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.mts';
   import type { LookupProgressState } from '../../../../lib/lookup-progress.mts';
   import { LOOKUP_SOURCE_LABELS } from '#lib/analysis/lookup-source-labels.ts';
@@ -21,7 +22,7 @@
     <ul>
       {#each snapshot.plannedSources as source}
         {@const settled = snapshot.settledSources.find(item => item.source === source)}
-        <li><span>{LOOKUP_SOURCE_LABELS[source]}</span>{' '}<strong>{settled ? states[settled.state] : 'Waiting'}</strong></li>
+        <li><span>{LOOKUP_SOURCE_LABELS[source]}</span>{' '}<strong class="evidence-status {settled ? evidenceStatusTone(settled.state) : 'loading'}" data-source-state={settled?.state ?? 'pending'}>{settled ? states[settled.state] : 'Waiting'}</strong></li>
       {/each}
     </ul>
   {:else}
@@ -36,5 +37,6 @@
   ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.4rem 1.5rem;list-style:none;margin:0;padding:0}
   li{display:flex;gap:1rem;justify-content:space-between;align-items:baseline;min-width:0;font-size:.8rem}
   li span{min-width:0;overflow-wrap:anywhere}
-  strong{flex-shrink:0;font-weight:500}
+  strong.evidence-status{font-weight:600;flex:0 1 auto;overflow-wrap:anywhere;white-space:normal;text-align:end}
+  [data-source-state="skipped"] { border-style:solid; border-color:var(--border-strong) }
 </style>

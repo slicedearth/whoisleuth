@@ -252,13 +252,14 @@
     bind:this={dialog}
   >
     <header>
-      <div>
-        <p class="eyebrow">Navigation</p>
-        <h2 id="command-palette-title">Go to</h2>
-      </div>
+      <h2 id="command-palette-title">Go to</h2>
       <button type="button" class="palette-close" aria-label="Close command palette" onclick={close}>Close <kbd aria-hidden="true">Esc</kbd></button>
     </header>
-    <div class="search-modes" role="group" aria-label="Search scope"><button type="button" aria-pressed={mode === 'pages'} onclick={() => void selectMode('pages')}>Pages and tools</button><button type="button" aria-pressed={mode === 'saved'} onclick={() => void selectMode('saved')}>Saved work</button><button type="button" aria-pressed={mode === 'documentation'} onclick={() => void selectMode('documentation')}>Documentation</button></div>
+    <div class="search-modes" role="group" aria-label="Search scope">
+      <button type="button" aria-pressed={mode === 'pages'} onclick={() => void selectMode('pages')} aria-label="Pages and tools">Pages<span class="long-mode"> and tools</span></button>
+      <button type="button" aria-pressed={mode === 'saved'} onclick={() => void selectMode('saved')}>Saved work</button>
+      <button type="button" aria-pressed={mode === 'documentation'} onclick={() => void selectMode('documentation')}>Documentation</button>
+    </div>
     {#if mode === 'saved'}
       <div class="saved-search"><DeferredSurface load={() => import('./SavedWorkSearch.svelte')} props={{compact:true,onopen:openSaved}} loadingLabel="Opening saved-work search…" unavailableLabel="Saved-work search could not be opened." /></div>
     {:else if mode === 'documentation'}
@@ -273,7 +274,7 @@
     </div>
     <label for="command-search">Search pages and tools</label>
     <div class="command-search">
-      <span aria-hidden="true">❯</span>
+      <span aria-hidden="true">›</span>
       <input
         id="command-search"
         bind:this={searchInput}
@@ -350,14 +351,18 @@
 </div>
 
 <style>
-  .documentation-search{min-height:0;overflow:auto;padding:14px;overscroll-behavior:contain}.search-modes{flex-wrap:wrap}
-  .search-modes{display:flex;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border)}.search-modes button{min-height:40px;padding:6px 12px;border:1px solid transparent;background:transparent;color:var(--muted);font:inherit}.search-modes button[aria-pressed='true']{border-color:var(--border);background:var(--panel-raised);color:var(--text)}.saved-search{min-height:0;overflow:auto;overscroll-behavior:contain}
+  .documentation-search{min-height:0;overflow:auto;padding:14px;overscroll-behavior:contain}
+  .search-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px;margin:0 14px 4px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md)}
+  .search-modes button{min-height:42px;padding:4px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
+  .search-modes button[aria-pressed='true']{color:var(--text);border-color:var(--interface-accent);background:var(--selection-surface)}
+  .saved-search{min-height:0;overflow:auto;overscroll-behavior:contain}
   .palette-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:start center;padding:clamp(72px,12vh,130px) 14px 24px}
   .palette-backdrop{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:rgb(var(--shadow-rgb) / .76);backdrop-filter:blur(4px)}
   .command-palette{position:relative;display:flex;flex-direction:column;width:min(650px,100%);max-height:min(620px,calc(100dvh - 100px));padding:0;overflow:hidden;border-color:var(--border-strong);box-shadow:0 32px 100px rgb(var(--shadow-rgb) / .5)}
-  header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 17px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025)}
-  header p{margin:0}h2{margin:2px 0 0;font:700 var(--text-lg) var(--font-heading)}
-  .palette-close{min-height:30px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 14px}
+  h2{margin:0;font:650 var(--text-md) var(--font-heading)}
+  .palette-close{min-height:40px;padding:4px;border:0;background:transparent;color:var(--text);font:600 var(--text-xs) var(--font-sans)}
+  .palette-close:hover{text-decoration:underline}
   label[for='command-search']{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .brief-hints{display:flex;flex:none;flex-wrap:wrap;gap:4px 14px;margin:-4px 14px 10px;color:var(--muted);font:var(--text-2xs)/1.6 var(--font-sans)}
   .brief-hints span{min-width:0;overflow-wrap:anywhere}
@@ -379,6 +384,7 @@
   .command-copy{min-width:0}strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font:650 var(--text-sm) var(--font-sans)}small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}
   .command-meta{display:flex;flex:0 0 auto;align-items:center;gap:8px}
   em,.command-current,.command-new-tab{color:var(--accent);font:650 var(--text-2xs) var(--font-sans)}
+  em[data-command-group]{color:var(--muted);font-weight:500}
   .command-current{color:var(--interface-accent)}
   .command-new-tab{color:var(--muted)}
   .open-error{margin:0 14px 10px;color:var(--danger);font-size:var(--text-xs)}
@@ -394,7 +400,13 @@
   @media(max-width:600px){
     .palette-layer{place-items:start center;padding:10px}
     .command-palette{width:100%;max-height:calc(100dvh - 20px)}
-    header{padding:12px 13px 10px}
+    header{padding:2px 10px}
+    .search-modes{margin-inline:10px;grid-template-columns: .8fr 1.2fr 1.65fr}
+    .search-modes button{font-size:var(--text-xs);min-height:44px;padding-inline:1px}
+    .long-mode{display:none}
+    .local-actions{padding-inline:10px}
+    .local-actions span{position:absolute;clip-path:inset(50%)}
+    .local-actions button{flex:auto;min-height:44px;padding-inline:6px}
     .command-search{margin:10px}
     ul{grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;padding:0 8px 12px;overflow-y:auto}
     li button{min-height:44px;padding:7px 9px}

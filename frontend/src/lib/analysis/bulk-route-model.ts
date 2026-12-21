@@ -1,7 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import type { BulkTriageRow } from './bulk-triage.ts';
 import type { ScanResult } from './bulk-result-model.ts';
-import { bulkSourceName } from './bulk-source-coverage.ts';
+import { bulkSourceName, classifyBulkSourceCoverage, type BulkSourceCoverageClass } from './bulk-source-coverage.ts';
 import { RISK_MODEL_VERSION } from './scoring.ts';
 import { outreachAction } from '../drafts.ts';
 import { webCollectionScoreLimitation } from '../../../../packages/evidence/collection-quality.mts';
@@ -83,6 +83,7 @@ export type BulkResultDisplayRow = Readonly<{
   error: string;
   availability: string;
   confidence: string;
+  coverage: BulkSourceCoverageClass;
   risk: BulkRiskPresentation;
   highRisk: boolean;
   opportunity: number | null;
@@ -414,6 +415,7 @@ export function buildBulkResultDisplayRows(input: {
       error: row.error,
       availability: row.availability,
       confidence: row.confidence,
+      coverage: classifyBulkSourceCoverage(row.domain, row.sourceCoverage),
       risk: buildBulkRiskPresentation(row, riskComparison),
       highRisk: (comparableBulkRiskScore(row, riskComparison) ?? -1) >= 70 && !row.trusted,
       opportunity: row.opportunity,

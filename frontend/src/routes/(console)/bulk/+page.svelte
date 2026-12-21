@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { HANDOFF_SOURCE_LABELS, handoffMatchesNavigationSource } from '#lib/candidate-handoff-core.ts';
   import DisclosureToggleIcon from '#lib/components/DisclosureToggleIcon.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
@@ -1835,6 +1836,7 @@
   onsummarychanged={summary => { queueSummary = summary; }}
 />
 
+{#if results.length}<FieldGuide terms={['Fast lookup', 'Deep lookup', 'Authoritative evidence']} />{/if}
 <p class="local-context-status" role="status">{localContextStatus}</p>
 
 <section class="bulk-workspace-shell" aria-label="Bulk workspace tools">

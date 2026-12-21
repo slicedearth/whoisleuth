@@ -8,6 +8,7 @@
   import { page } from '$app/state';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import CoverageTrack from '#lib/components/CoverageTrack.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
@@ -309,7 +310,7 @@
   {#if recentBulkSessions.length}
     <section class="recent-bulk" aria-labelledby="recent-bulk-title">
       <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
-      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
+      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><CoverageTrack complete={session.results.length} total={session.domains.length} /><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
     </section>
   {/if}
   <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>
@@ -364,7 +365,10 @@
     .prioritised .dashboard-target{flex-wrap:wrap}
     .prioritised .dashboard-target input{flex:1 1 14rem}
   }
-  .dashboard-lookup{padding-block:var(--section-gap);border-top:1px solid var(--border)}
+  .dashboard-lookup{padding-block:clamp(16px,2vh,24px) 6px;border-top:1px solid var(--border)}
+  .dashboard-start:not(.prioritised) .dashboard-lookup>label{font-size:var(--text-lg)}
+  .dashboard-start:not(.prioritised) .dashboard-target :is(input,button){min-height:50px}
+  .dashboard-target input{font-size:var(--text-md)}
   .dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}
   .dashboard-target{display:flex;gap:8px;max-width:52rem}
   .dashboard-target input{min-width:0;flex:1}
@@ -388,9 +392,9 @@
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}
   .summary-error:empty{display:none}
   .secondary-launcher{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:20px;margin-top:28px;padding:18px 20px}.secondary-launcher>div{min-width:0}.secondary-launcher h2{margin:3px 0 0;font:700 var(--text-lg) var(--font-heading)}.secondary-launcher>div>p:not(.eyebrow){max-width:74ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}.secondary-launcher button{flex:0 0 auto}
-  .dashboard-section{margin-top:34px}
+  .dashboard-section{margin-top:20px}
   .dashboard-state{margin-top:28px;padding:20px}.dashboard-state h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.dashboard-state>p:not(.eyebrow){max-width:760px;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
-  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:700 var(--text-sm) var(--mono)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
+  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:650 var(--text-sm) var(--font-sans)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
   .section-intro{max-width:760px;margin-bottom:14px}
   .section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}
   .section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}

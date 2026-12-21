@@ -52,7 +52,8 @@
     {:else}
       <path d={strokes[mark]} />
       {#if mark === 'plus'}<path d="M8 4.5v7" data-plus-stroke />{/if}
-      {#if mark === 'warning' || mark === 'unknown'}<circle class="solid" cx="8" cy="11.6" r=".85" />{/if}
+      {#if mark === 'warning'}<circle class="solid" cx="8" cy="11.6" r=".85" />{/if}
+      {#if mark === 'unknown'}<circle class="solid" cx="8" cy="11.75" r="1.05" />{/if}
     {/if}
   </g>
 </svg>

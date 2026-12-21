@@ -289,6 +289,7 @@
     if(event.defaultPrevented)return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
       event.preventDefault();
+      if(document.querySelector('dialog:modal'))return;
       if(event.repeat)return;
       if(commandOpen)void closeCommandPalette();
       else void openCommandPalette();
@@ -425,8 +426,10 @@
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
           <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
+          <div class="workspace-identity">
           {@render identity()}
           <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend<span aria-hidden="true" class="separator">·</span></span> <strong>{capabilityStatus()}</strong></p>
+          </div>
           <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">Public homepage</a>
         </div>
         <div class="context-details">
@@ -531,11 +534,17 @@
   /* Keep workspace actions together. The page title and active navigation already name the task. */
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:0 18px;flex-wrap:wrap;min-width:0}
+  .workspace-identity{display:flex;align-items:center;gap:0 12px;min-width:0;max-width:100%;flex-wrap:wrap}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
+  @media(min-width:721px){
+    .workspace-identity{padding-inline:10px;background:var(--panel);border-radius:var(--radius-sm)}
+    .context-homepage{margin-left:auto}
+    .console-top .console-context,main:not([data-presentation='bench']) .console-top .tab-references:not(:has(details[open])){margin-bottom:10px}
+    .shell>main{padding-top:10px}
+  }
   @media(min-width:1200px){
     .context-bar{gap:0 14px}
     .context-bar .context-backend{border-inline-start:1px solid var(--border-strong);padding-inline-start:14px}
-    .context-homepage{margin-left:auto}
     .console-context{column-gap:18px}
     main[data-workspace='triage']{padding-inline:clamp(22px,2.4vw,44px)}
     main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
@@ -608,6 +617,7 @@
     main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
     .context-bar{gap:0 10px;justify-content:space-between}
+    .workspace-identity{display:contents}
     .context-backend{font-size:var(--text-2xs)}
     .context-bar :global(.workspace-scope.compact){font-weight:500}
     .context-homepage,.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:44px}

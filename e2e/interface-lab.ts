@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { expectNoHorizontalOverflow, openBulkFilters, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, openBulkFilters, runBulkScan, selectBulkResultView, statusMarkWeights, useTheme } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { readingProblems } from './interface-reading';
 
@@ -11,6 +11,19 @@ test('reading checks reject a broken example of each rule', async ({ page }) => 
   expect(problems.map(message => message.replace(/ \d+$/u, ''))).toEqual([
     'Repeated heading', 'Unclear link', 'Unexplained disabled control', 'Inconsistent terminology',
   ]);
+});
+
+test('a centred outline cannot hide a heavily weighted left side', async ({ page }) => {
+  await page.setContent(`<main><svg class="status-mark" viewBox="0 0 16 16" width="16" height="16">
+    <g class="ink"><circle cx="5" cy="8" r="4"/><circle cx="14" cy="8" r="1"/></g>
+  </svg></main>`);
+  const ink = page.locator('.ink');
+  expect(await ink.evaluate((node: SVGGraphicsElement) => {
+    const bounds = node.getBBox();
+    return bounds.x + bounds.width / 2;
+  })).toBe(8);
+  const [mark] = await statusMarkWeights(page.locator('main'));
+  expect(mark?.offset).toBeGreaterThan(2);
 });
 
 // Emulate the effective CSS canvas and physical pixel density together.
@@ -60,6 +73,14 @@ for (const [label, scale, width, theme, density] of [
       await capture(page.locator('#try-evidence'),'exercise',true);
       await page.locator('#keys input').fill('launcher');
       await capture(page.locator('#keys'),'shortcuts',true);
+      await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: { writeText: async () => { throw new Error('Unavailable'); } },
+      }));
+      await page.goto('/cli');
+      const sample = page.locator('.start-steps .copyable-command').first();
+      await sample.getByRole('button', { name:'Copy run-once help command' }).click();
+      await expect(sample.locator('.copy-fallback')).toBeVisible();
+      await capture(sample, 'manual-copy');
       await page.goto('/lookup');
       await expect(page.getByLabel('Backend')).not.toContainText('Loading');
       const root = page.locator('html');
@@ -76,6 +97,8 @@ for (const [label, scale, width, theme, density] of [
         await root.evaluate(node => {node.style.fontSize = '125%';});
       }
       await capture(page.locator('form.search'),'entry');
+      await page.locator('#query').focus();
+      await capture(page.locator('form.search'), 'focused');
       const domain = 'visual.example';
       const host = 'customer-service-'+'n'.repeat(39)+'.'+domain;
       await page.route('**/api/lookup?*', route => {
@@ -101,6 +124,13 @@ for (const [label, scale, width, theme, density] of [
       await palette.getByRole('button',{name:'Focus on findings'}).click();
       await capture(page.locator('#result .at-a-glance .metrics'),'findings',true);
       await page.goto('/bulk');
+      const scan = page.getByRole('button', { name:'Scan domains', exact:true });
+      await expect(scan).toBeDisabled();
+      await capture(page.locator('.queue-actions'), 'disabled');
+      await page.locator('#domains').fill(Array.from({ length: 1001 }, (_, i) => 'item' + i + '.example').join('\n'));
+      await expect(page.locator('.input-limit').first()).toBeVisible();
+      await capture(page.locator('.input-limit').first(), 'validation');
+      await page.locator('#domains').fill('');
       await runBulkScan(page,[domain,'second.example']);
       await selectBulkResultView(page,'List');
       await openBulkFilters(page);
@@ -116,6 +146,8 @@ for (const [label, scale, width, theme, density] of [
         await expect(other.locator('.case-track')).toHaveCSS('opacity', '1');
       }
       await capture(page.locator('.results-table'),'table');
+      await page.locator('.results-table .row-primary-actions button').first().hover();
+      await capture(page.locator('.results-table'), 'hover');
       await writeFile(info.outputPath('gallery.html'),'<!doctype html><meta charset="utf-8"><title>Control gallery</title>'+
         '<style>body{font:16px system-ui;background:#222;color:white;padding:18px}figure{margin:24px 0}img{display:block;max-width:100%;margin-top:10px}</style>'+
         '<h1>'+label+' · '+density+' · '+theme+'</h1>'+captions.join(''));

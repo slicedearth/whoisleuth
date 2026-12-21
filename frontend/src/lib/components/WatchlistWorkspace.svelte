@@ -143,7 +143,7 @@
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
   </section>
 {:else}
-  <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><a id="empty-watchlist-open-bulk" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a></section>
+  <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}
 
 {#if entry}

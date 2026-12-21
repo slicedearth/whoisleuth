@@ -108,6 +108,12 @@ machine under the existing request policy; `--offline` disables collection.
 
 ## Browser-local processing
 
+The Lookup comparison shelf keeps selected facts in page memory for the
+current result. Presentation mode conceals values and sources until you
+reveal them. Leaving that view shows the full result again. Neither feature
+sends the selection anywhere or redacts saved files, exports or the rest of
+your screen.
+
 The default workspace and unencrypted named workspaces store bounded
 collections in IndexedDB as plaintext JSON. These include Cases, Brand Profiles, watchlists, shortlist
 entries, campaigns, certificate-search history, custom rules, retained

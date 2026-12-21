@@ -78,6 +78,7 @@
   const panes = ['Subjects', 'Case', 'Workpad'] as const;
   type Pane = typeof panes[number];
   let pane = $state<Pane>('Case');
+  let workpadCollapsed = $state(false);
   let paneGroup = $state<HTMLDivElement>();
   const panePositions = new Map<Pane, number>();
   const readingLocation = $derived(bench ? page.url.href : null);
@@ -90,6 +91,7 @@
   });
 
   async function changePane(target: Pane) {
+    if (target === 'Workpad') workpadCollapsed = false;
     if (target === pane) return;
     panePositions.set(pane, window.scrollY);
     pane = target;
@@ -303,7 +305,7 @@
   </form>
 {/snippet}
 
-<article class="case-detail" class:bench data-case-detail={record.id} data-pane={pane}>
+<article class="case-detail" class:bench class:workpadCollapsed data-case-detail={record.id} data-pane={pane}>
   <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
     <PageHeading eyebrow="Case" title={record.title || record.domain} description={record.title ? record.domain : ''} />
@@ -327,6 +329,12 @@
       <span title={record.domain}>{record.domain}</span>
       {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
       {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
+      {#if bench}
+        <button class="toggle-workpad btn" type="button" aria-expanded={!workpadCollapsed}
+          aria-controls={`workpad-${record.id}`} onclick={() => workpadCollapsed = !workpadCollapsed}>
+          {workpadCollapsed ? 'Show' : 'Hide'} Workpad{workpadCollapsed && noteDraft.trim() ? ' · Unsaved note' : ''}
+        </button>
+      {/if}
     </div>
     {#if bench}
       <div class="pane-controls" role="group" aria-label="Evidence Bench views">
@@ -398,7 +406,7 @@
   </CaseResponseWorkspace>
   </div>
   {#if bench}
-    <aside class="case-sidebar workpad" data-case-pane="Workpad" aria-label="Case workpad">
+    <aside class="case-sidebar workpad" id={`workpad-${record.id}`} data-case-pane="Workpad" aria-label="Case workpad">
       <CaseBenchWorkpad {record} next={response?.nextStage()} openStage={stage => void response?.openStage(stage)}
         {inspectNote} openQuestions={() => void response?.openStage('questions')}>
         {#snippet editor()}
@@ -425,24 +433,29 @@
   .workpad textarea { min-width:0; max-width:100%; min-height:88px; resize:vertical; }
   .bench-comparison summary { min-height:44px; cursor:pointer; align-content:center; font-size:var(--text-sm); font-weight:650; }
   .bench-comparison[hidden] { display:none; }
-  .pane-controls { display:none; }
+  .pane-controls,.toggle-workpad.btn { display:none; }
   @container case-space (width >= 61rem) {
     .bench .case-panes { display:grid; grid-template-columns:clamp(12rem,18%,17rem) minmax(0,1fr) clamp(15rem,23%,22rem); align-items:start; gap:var(--space-3); }
+    .bench.workpadCollapsed .case-panes { grid-template-columns:clamp(12rem,18%,17rem) minmax(0,1fr); }
+    .workpadCollapsed .workpad { display:none; }
+    .toggle-workpad.btn { display:inline-flex; min-height:44px; font-size:var(--text-xs); }
+    .case-sidebar :global(h2) { display:flex; align-items:center; min-height:38px; }
     .case-sidebar { --pane-top:calc(var(--console-toolbar-height) + var(--case-navigation-height, 96px) + 8px); position:sticky; top:var(--pane-top); overflow:auto; max-height:max(14rem,calc(100dvh - var(--pane-top) - 12px)); margin-block:8px; scrollbar-gutter:stable; }
     .subjects { border-inline-end:1px solid var(--border); padding-inline-start:4px; }
   }
   @container case-space (width < 61rem) {
-    .pane-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; margin-block:4px; }
-    .pane-controls .btn { padding-inline:3px; min-height:44px; white-space:normal; overflow-wrap:anywhere; }
-    .pane-controls .btn[aria-pressed='true'] { background:var(--selection-surface); color:var(--text); border-color:var(--interface-accent); box-shadow:inset 0 -3px var(--interface-accent); }
+    .pane-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px; padding:2px; margin-block:4px; border-radius:var(--radius-sm); background:var(--panel-raised); }
+    .pane-controls .btn { padding-inline:3px; min-height:44px; font:650 var(--text-xs) var(--font-sans); white-space:normal; overflow-wrap:anywhere; border-color:transparent; background:none; }
+    .pane-controls .btn[aria-pressed='true'] { background:var(--selection-surface); color:var(--text); border-color:var(--interface-accent); }
     .bench:not([data-pane='Subjects']) .subjects, .bench:not([data-pane='Workpad']) .workpad,
     .bench:not([data-pane='Case']) :is(.case-content, .case-sections .workspace-view-nav) { display:none; }
   }
   @media (max-height:540px) { .case-detail .case-sidebar { position:static; max-height:none; } }
-  @media print { .case-sidebar, .pane-controls { display:none!important; } .bench .case-panes, .bench .case-content { display:block!important; } }
+  @media print { .case-sidebar, .pane-controls, .toggle-workpad { display:none!important; } .bench .case-panes, .bench .case-content { display:block!important; } }
   .case-sections { position: sticky; top: var(--console-toolbar-height, 0px); z-index: 16; margin-top: 0; padding-block: 4px; background: var(--bg); border-bottom: 1px solid var(--border); }
   .case-detail :global(:is(input, select, textarea, button, summary, [tabindex])) { scroll-margin-top: calc(var(--console-toolbar-height, 0px) + var(--case-navigation-height, 96px) + 12px); }
-  .case-sections .workspace-view-nav { border:0; margin:0; }
+  .case-sections .workspace-view-nav { border:0; margin:0; padding-bottom:0; }
+  .case-sections .workspace-view-nav a:is([aria-current='page'],:hover) { background:none; }
   .case-return, .case-actions, .case-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .case-return { width:100%; min-width:0; gap:4px var(--space-3); font-size:var(--text-xs); }
   .case-return a { min-height:32px; display:inline-flex; align-items:center; font-weight:650; text-decoration:underline; text-underline-offset:.2em; }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { onDestroy, tick } from 'svelte';
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
@@ -80,6 +81,11 @@
 
   let compactReading = $state(false);
   let tableRoot: HTMLDivElement;
+  let frameWidth = $state(0);
+  let frameHeight = $state(0);
+  let tableWidth = $state(0);
+  let tableHeight = $state(0);
+  const scrollable = $derived(tableWidth > frameWidth || tableHeight > frameHeight);
 
   // Only the server's own invalid-query rejection removes Case creation; a
   // valid target whose collection failed keeps the action.
@@ -188,8 +194,11 @@
 </details>
 {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort for all {rows.length} rows on this page</p>{/if}
 <div class="result-layout">
-<div class="table-wrap results-table" class:compact-reading={compactReading} bind:this={tableRoot}>
-  <table>
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
+<div class="table-wrap results-table" class:compact-reading={compactReading} bind:this={tableRoot}
+  role="region" aria-label="Scrollable result columns" tabindex={scrollable ? 0 : undefined} use:horizontalKeyboardScroll
+  bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
+  <table bind:offsetWidth={tableWidth} bind:offsetHeight={tableHeight}>
     <thead><tr>
       <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><span class="sort-label" aria-hidden="true">Sort by</span><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
       {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {#if sortKey === 'availability'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
@@ -210,6 +219,9 @@
         <tr id={`bulk-result-${row.resultIndex}`} tabindex="-1" class:error-row={row.errorRow} class:trusted-row={Boolean(row.trusted)}
           class:mobile-expanded={expanded} class:risk-expanded={riskOpen} class:chosen={shortlistAvailable && row.shortlisted}>
           <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain"><button class="star" class:unavailable={!shortlistAvailable} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content"><strong><DomainReading name={row.domain} /></strong>{#if shortlistSourceState === 'loading'}<small class="source-unavailable">Shortlist loading</small>{:else if shortlistSourceState === 'idle'}<small class="source-unavailable">Shortlist not loaded</small>{:else if !shortlistAvailable}<small class="source-unavailable">Shortlist unavailable</small>{/if}{#if row.unicodeDomain}<small class="idn-label">Unicode: {row.unicodeDomain}</small>{/if}{#if row.mixedScript}<small class="warn-label">Mixed writing scripts</small>{/if}{#if row.referenceMatch}<small class="warn-label">Official-domain skeleton match</small>{/if}{#if row.trusted}<small class="trusted-label">{row.trusted}</small>{/if}{#if !row.profileContextReady}<small class="warn-label">Brand Profile context unevaluated{row.profileContextLimitation ? ` — ${row.profileContextLimitation}` : ''}</small>{/if}{#if row.faviconMatch}<small class="danger-label">Favicon match</small>{:else if row.faviconNearMatch}<small class="warn-label">Favicon near-match</small>{/if}{#if row.reusesOfficialAssets}<small class="warn-label">Observed official-asset relationship</small>{/if}{#if row.hasPasswordField}<small class="warn-label">Password field</small>{/if}{#if row.phishingLanguageMatch}<small class="danger-label">Matched phishing-language pattern</small>{/if}{#if row.ct?.priorRegistration.state === 'earlier_observation'}<small class="warn-label">Certificate logged before current registration</small>{/if}{#if row.popularity}<small class="popularity-label">Ranked #{row.popularity.rank.toLocaleString()} in selected list · <span class="list-digest">sha256:{row.popularity.listSha256.slice(0, 12)}</span></small>{/if}{#if row.ct}<details class="ct-source"><summary>Certificate Transparency</summary><div class="ct-source-detail">{#if row.ct.firstObservedAt}<span>{CT_DATE_LABELS.firstObserved} <time datetime={row.ct.firstObservedAt}>{row.ct.firstObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.lastObservedAt}<span>{CT_DATE_LABELS.lastObserved} <time datetime={row.ct.lastObservedAt}>{row.ct.lastObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.validityRange}<span>{CT_DATE_LABELS.validityRange} <time datetime={row.ct.validityRange.first}>{row.ct.validityRange.first.slice(0, 10)}</time>{#if row.ct.validityRange.last !== row.ct.validityRange.first} to <time datetime={row.ct.validityRange.last}>{row.ct.validityRange.last.slice(0, 10)}</time>{/if} (context only)</span>{/if}<span>{row.ct.hostnameCount} observed hostname{row.ct.hostnameCount === 1 ? '' : 's'}</span><span>{row.ct.certificateCount} distinct certificate{row.ct.certificateCount === 1 ? '' : 's'}</span>{#if row.ct.chronologyContradicted}<span>Not compared with the registration date: {EVIDENCE_INELIGIBLE_LABELS.chronology_contradictory}.</span>{/if}{#each row.ct.priorRegistration.observations as observation (observation.source)}{#if observation.daysBeforeRegistration !== null}<span>{observation.label}: {observation.daysBeforeRegistration} days before the current registration was created{observation.context ? ' (context only)' : ''}</span>{/if}{/each}{#if row.ct.priorRegistration.state !== 'not_comparable'}<span>{row.ct.priorRegistration.limitations[0]}</span>{/if}</div></details>{/if}{#if row.error}<small>{row.error}</small>{/if}</div></div>
+            <small class="source-label" data-coverage={row.coverage}>
+              {row.coverage === 'complete' ? 'Sources complete' : row.coverage === 'limited' ? 'Limited sources' : 'Sources not recorded'}
+            </small>
             <div class="row-primary-actions">
               <button class="open-lookup" data-open-lookup type="button" aria-label={`Open Lookup for ${row.domain}`} onclick={() => inspectDomain(row.resultIndex)}>Open Lookup</button>
               <button class="mobile-row-toggle" type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} details for ${row.domain}`} onclick={() => changeDisclosure('row', row.domain, !expanded)}>{expanded ? 'Hide details' : 'Show details'}</button>
@@ -218,8 +230,8 @@
           {#if columns.includes('registration')}<td data-label="Registration"><span class="state" data-registration-state={row.availability}>{tokenLabel(row.availability)}</span><small class="confidence">{tokenLabel(row.confidence)} confidence</small></td>{/if}
           {#if columns.includes('risk')}<td data-label="Risk" class:high={row.highRisk}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={riskOpen} {panelId} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
           {#if columns.includes('website')}<td class="mobile-secondary" data-label="Website">{row.activity}</td>{/if}
-          {#if columns.includes('registrar')}<td class="mobile-secondary" data-label="Registrar">{row.registrar}</td>{/if}
-          {#if columns.includes('mutation')}<td class="mobile-secondary" data-label="Mutation">{row.mutationLabel}</td>{/if}
+          {#if columns.includes('registrar')}<td class="mobile-secondary" data-label="Registrar" class:placeholder={row.registrar === '—'}>{row.registrar}</td>{/if}
+          {#if columns.includes('mutation')}<td class="mobile-secondary" data-label="Mutation" class:placeholder={row.mutationLabel === '—'}>{row.mutationLabel}</td>{/if}
           {#if columns.includes('review')}<td class="mobile-secondary" data-label="Review">{#if reviewAvailable}<select class="review-state" aria-label={`Review state for ${row.domain}`} value={row.reviewState} onchange={(event) => setReviewState(row.resultIndex, event.currentTarget.value)}><option value="unreviewed">Unreviewed</option><option value="reviewing">Reviewing</option><option value="reviewed">Reviewed</option><option value="deferred">Deferred</option></select>{:else if reviewSourceState === 'loading'}<span class="source-unavailable">Review loading</span>{:else if reviewSourceState === 'idle'}<span class="source-unavailable">Not loaded</span>{:else}<span class="source-unavailable">Review unavailable</span>{/if}</td>{/if}
           {#if columns.includes('case')}<td class="mobile-secondary" data-label="Case">
             {#if caseSourceState === 'loading'}<span class="source-unavailable">Case loading</span>
@@ -299,7 +311,7 @@
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}
   .case-cell select{width:100%}
-  .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel-raised);font-size:var(--text-2xs)}
+  .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel);border-color:var(--border-strong);font-size:var(--text-2xs)}
   @media (hover:hover) {
     .results-table tbody tr:not(.risk-row):hover { background:var(--control-hover); }
   }
@@ -310,10 +322,42 @@
   .risk-row td { padding:0 var(--space-3) var(--space-3); border-top:0; }
   .result-layout { container: bulk-list / inline-size; min-width: 0; }
   .sort-label { display:none; }
+  .placeholder { color:var(--muted); }
+  td .source-label { display:flex; gap:.45em; align-items:center; color:var(--muted); }
+  .source-label::before { content:""; flex:0 0 1.2em; border-block-start:2px solid var(--accent2); }
+  .source-label[data-coverage="limited"]::before { border-block-start:2px dashed var(--amber); }
+  .source-label[data-coverage="unrecorded"]::before { border-block-start:1px dotted currentColor; }
+  @media screen and (min-height:32rem) {
+    @container bulk-list (width >= 66rem) {
+      .results-table {
+        --domain-width:clamp(16rem, 24cqi, 24rem);
+        max-block-size:min(72dvh, 56rem);
+        overflow:auto;
+        scroll-padding:4rem 8px 8px calc(var(--domain-width) + 8px);
+      }
+      .results-table table { border-collapse:separate; border-spacing:0; }
+      .results-table th { position:sticky; inset-block-start:0; z-index:2; background:var(--panel-raised); box-shadow:0 1px var(--border); }
+      .results-table th:first-child { z-index:3; inset-inline-start:0; width:var(--domain-width); }
+      .results-table td[data-label="Domain"] {
+        position:sticky;
+        inset-inline-start:0;
+        z-index:1;
+        background:var(--panel);
+        box-shadow:1px 0 var(--border);
+      }
+      .error-row td[data-label="Domain"] { background:color-mix(in srgb, var(--danger) 4%, var(--panel)); }
+      .trusted-row td[data-label="Domain"] { background:color-mix(in srgb, var(--accent2) 4%, var(--panel)); }
+      tbody tr:hover td[data-label="Domain"] { background:var(--control-hover); }
+      tbody tr.risk-expanded td[data-label="Domain"] {
+        background:linear-gradient(var(--selection-surface),var(--selection-surface)),var(--panel);
+        box-shadow:inset 3px 0 var(--interface-accent), 1px 0 var(--border);
+      }
+    }
+  }
   td[data-label="Website"] { overflow-wrap: normal; }
   @container bulk-list (width >= 56rem) {
     .mobile-row-toggle { display:none; }
-    .row-primary-actions { padding-left:31px; }
+    .row-primary-actions, td .source-label { padding-left:31px; }
   }
   @container bulk-list (width >= 66rem) {
     td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }

@@ -800,13 +800,23 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           currentPage={currentCasePage} pageCount={casePageCount} setPage={setCasePage} />
       {/if}
 
-      <div class="manage-cases" class:populated={cases.length > 0}>
+      <div class="manage-cases card" class:populated={cases.length > 0} role="group" aria-label="Case tools">
+        {#if !cases.length}
+          <div class="case-welcome">
+            <InvestigationSketch scene="records" />
+            <div>
+              <h2>No cases yet</h2>
+              <p>Enter a domain to start a Case or import saved work. <a href="/lookup">Open Lookup</a> to collect evidence.</p>
+              <a href="/demo#case-practice">Practise with fictional Case forms</a>
+            </div>
+          </div>
+        {/if}
         <CaseWorkspaceToolbar
           domain={newDomain} setDomain={(value) => { newCaseDraft.changed(); newDomain = value; }}
           {trackDomain} {openingCase} caseCount={cases.length} calibrationSelectedCount={calibrationCaseIds.length}
           {downloadCases} {reviewCalibrationDataset} {onCasesImported} />
-        <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
         {@render drafts()}
+        <CaseIncidentForm records={cases} initialDomain={newDomain} create={createIncident} created={openCreatedIncident} ondirty={(dirty) => incidentDraftDirty = dirty} />
         <details class="draft-inventory-disclosure" ontoggle={e => { if (e.currentTarget.open) evidenceCasesVisited = true; }}>
           <summary>Evidence-first Cases</summary>
           {#if evidenceCasesVisited && isLocalApplication()}<p>Evidence-first Cases are available in browser workspaces only. This filesystem workspace supports domain Cases and their attachments.</p>
@@ -819,26 +829,19 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
             props={{ preview: calibrationReview, busy: calibrationExportBusy, confirm: downloadCalibrationDataset,
               cancel: () => calibrationWorkspace.cancel() }} />
         {/if}
+        <DeferredSurface load={() => import('#lib/components/ExternalFindingsImport.svelte')}
+          loadingLabel="Loading external-findings import…" unavailableLabel="External-findings import could not be loaded."
+          props={{ cases, oncomplete: refreshCases, oncommitted: installCommittedCaseSnapshot, onmessage: (value: string) => caseMessage = value }} />
+        <details class="advanced-case-tools">
+          <summary>Advanced Case tools</summary>
+          {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
+          <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
+            loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
+        </details>
         {#if cases.length}
           <button type="button" class="btn return-to-filter" onclick={() => focusControl('case-search')}>Back to Case search</button>
         {/if}
       </div>
-      {#if !cases.length}
-        <section class="empty-state card"><InvestigationSketch scene="records" />
-          <h2>No cases yet</h2>
-          <p>Retain evidence from Lookup or Bulk, or enter a domain above.</p>
-          <a href="/lookup">Open Lookup <IntelligenceIcon name="arrow-right" size={16} /></a>
-        </section>
-      {/if}
-      <details class="advanced-case-tools">
-        <summary>Advanced Case tools</summary>
-        {#if cases.length}<button class="btn" type="button" aria-pressed={calibrationMode} onclick={() => { calibrationWorkspace.cancel(); calibrationMode = !calibrationMode; }}>{calibrationMode ? 'Finish selecting calibration Cases' : 'Select Cases for calibration export'}</button>{/if}
-        <DeferredSurface load={() => import('#lib/components/RiskCalibrationDashboard.svelte')} props={{}}
-          loadingLabel="Loading risk-calibration reference…" unavailableLabel="Risk-calibration reference could not be loaded." />
-      </details>
-      <DeferredSurface load={() => import('#lib/components/ExternalFindingsImport.svelte')}
-        loadingLabel="Loading external-findings import…" unavailableLabel="External-findings import could not be loaded."
-        props={{ cases, oncomplete: refreshCases, oncommitted: installCommittedCaseSnapshot, onmessage: (value: string) => caseMessage = value }} />
     {/if}
   {:else}
     <LocalCollectionState state={casesSourceState}
@@ -885,7 +888,18 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .list-tools .advanced-case-tools{border:0;margin:0;padding:0;min-width:0}
   .list-tools .advanced-case-tools[open]{flex-basis:100%}
   .list-tools .advanced-case-tools>summary{min-height:44px;align-content:center;font-size:inherit}
-  .manage-cases.populated{margin-top:var(--section-gap);padding-top:var(--section-gap);border-top:1px solid var(--border)}
+  .manage-cases { min-width:0; padding:var(--card-pad); }
+  .manage-cases.populated { margin-top:var(--section-gap); }
+  .case-welcome { display:flex; align-items:center; gap:var(--space-3); margin-bottom:var(--section-gap); }
+  .case-welcome :global(svg) { width:clamp(3rem,9cqi,6rem); flex-shrink:0; }
+  .case-welcome h2 { margin:0; font-size:var(--text-lg); }
+  .case-welcome p { margin:5px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.55; }
+  .case-welcome a { color:var(--interface-accent); }
+  .manage-cases > :global(details) { min-width:0; margin:0; padding:0; border:0; border-top:1px solid var(--border); }
+  .manage-cases > :global(details[open]) { padding-bottom:var(--space-3); }
+  .manage-cases > :global(details > summary) { cursor:pointer; min-height:48px; padding:12px 0; align-content:center; font:650 var(--text-sm)/1.5 var(--font-sans); }
+  .manage-cases > :global(details > summary:hover) { color:var(--interface-accent); }
+  @container case-space (width < 30rem) { .case-welcome { align-items:flex-start; flex-direction:column; } }
   .refresh-status { margin: 10px 2px; color: var(--muted); font-size: var(--text-xs); }
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
   .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }

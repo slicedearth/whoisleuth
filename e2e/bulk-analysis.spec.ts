@@ -172,6 +172,46 @@ test('refreshing selected Cases appends dated Bulk evidence to the existing inci
   expect(refreshed?.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered', capturedAt: observedAt });
   expect(saved.records.find(item => item.value.id === undated.id)?.value.evidenceHistory).toEqual([]);
 });
+test('a long list keeps column labels visible without taking over the phone editor', async ({ page }) => {
+  await page.setViewportSize({ width:375, height:844 });
+  const input = page.locator('#domains');
+  const domains = Array.from({ length:10 }, (_, i) => 'entry-' + i + '.example');
+  await input.fill(domains.join('\n'));
+  const scan = page.getByRole('button', { name:'Scan 10 domains' });
+  await expect(scan).toBeEnabled();
+  await expect(scan).not.toHaveCSS('position', 'sticky');
+  await input.blur();
+  await expect(scan).toHaveCSS('position', 'sticky');
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width:1536, height:740 });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json:{
+      availability:{ applicable:true, domain, state:'registered', confidence:'high', registrarName:'Fixture registrar' },
+      diagnostics:{ version:7, rdap:{ status:'complete' }, whois:{ status:'skipped' }, availability:{ status:'complete' } },
+    } });
+  });
+  await scan.click();
+  await expect(page.locator('.status')).toHaveText('Completed 10 of 10 lookups.', { timeout:20_000 });
+  await selectBulkResultView(page, 'List');
+  const frame = page.locator('.results-table');
+  await expect(frame.locator('td[data-label="Domain"]')).toHaveCount(10);
+  await expect(frame.locator('.source-label').first()).toHaveText('Sources complete');
+  await expect(frame).toHaveAttribute('tabindex','0');
+  await frame.focus();
+  const heading = frame.getByRole('columnheader').first();
+  await expect(heading).toBeVisible();
+  const offset = async () => (await boundingBox(heading)).y - (await boundingBox(frame)).y;
+  const top = await offset();
+  await frame.press('PageDown');
+  await expect.poll(() => frame.evaluate(box => box.scrollTop)).toBeGreaterThan(80);
+  expect(Math.abs(await offset() - top)).toBeLessThan(2);
+  await expect(frame.locator('td[data-label="Domain"]').first()).toHaveCSS('position', 'sticky');
+  await page.setViewportSize({ width:375, height:740 });
+  await expect(frame).not.toHaveAttribute('tabindex', '0');
+  await expectNoHorizontalOverflow(page);
+});
+
 test('the scan action is available only when the queue contains a target', async ({ page }) => {
   const scanButton = page.getByRole('button', { name: /^Scan(?: \d+)? domains?$/u });
   await expect(scanButton).toBeDisabled();

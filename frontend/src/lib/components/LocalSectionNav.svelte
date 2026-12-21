@@ -6,21 +6,27 @@
     label,
     links,
     subject,
+    coverage,
     trackCurrent = false,
     onnavigate,
     action,
+    shelf,
     height = $bindable(0),
   }: {
     label: string;
     links: Array<{ href: `#${string}`; label: string }>;
     subject?: string;
+    coverage?: { complete: number; limited: number };
     trackCurrent?: boolean;
     onnavigate?: (href: `#${string}`) => void;
     action?: Snippet | undefined;
+    shelf?: Snippet;
     height?: number;
   } = $props();
 
   let activeHref = $state('');
+  let condensed = $state(false);
+  let shell: HTMLDivElement;
   let navigation = $state<HTMLElement>();
   let showStartFade = $state(false);
   let showEndFade = $state(false);
@@ -86,6 +92,10 @@
     const update = () => {
       frame = 0;
       updateOverflowCues();
+      if (subject) {
+        // The result heading already identifies the subject until this index docks.
+        condensed = shell.getBoundingClientRect().top <= parseFloat(getComputedStyle(shell).top) + 1;
+      }
       if (trackCurrent && links.length > 0) {
         const sections = links
           .map((link) => ({ link, element: document.getElementById(link.href.slice(1)) }))
@@ -118,10 +128,17 @@
   });
 </script>
 
-<div class="local-nav-shell" bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
+<div class="local-nav-shell" bind:this={shell} bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
   {#if subject}
-    <a class="reading-subject" href="#overview" onclick={event => activateLink(event, '#overview')}>
-      <bdi dir="ltr">{subject}</bdi><span>Back to summary</span>
+    <a class="reading-subject" class:condensed href="#overview" onclick={event => activateLink(event, '#overview')}>
+      <bdi dir="ltr">{subject}</bdi>
+      {#if coverage && coverage.complete + coverage.limited > 0}
+        <span class="coverage" aria-label="Check coverage">
+          <span>{coverage.complete} complete</span>
+          <span>{coverage.limited} limited</span>
+        </span>
+      {/if}
+      <span>Back to summary</span>
     </a>
   {/if}
   {#if trackCurrent}
@@ -144,30 +161,44 @@
     {/each}
   </nav>
   {#if action}<div class="local-nav-action">{@render action()}</div>{/if}
+  {@render shelf?.()}
 </div>
 
 <style>
+  .local-nav-shell { --subject-row: max(36px, calc(1.35 * var(--text-xs) + 11px)); }
+  /* Docking adds a row above navigation without moving the evidence
+     under the pointer. The wide sidebar already has its own column. */
+  @container lookup (width < 73rem) {
+    @media (min-height:441px) {
+      .local-nav-shell:has(.reading-subject:is(.condensed,:focus)) {
+        margin-bottom:calc(4px - var(--subject-row));
+      }
+    }
+  }
   .reading-subject {
     grid-column:1/-1; display:flex; align-items:center; justify-content:space-between;
-    min-width:0; min-height:36px; padding:5px 10px; gap:10px;
+    min-width:0; min-height:var(--subject-row); padding:5px 10px; gap:10px;
     color:var(--text); background:var(--panel); border-bottom:1px solid var(--border);
     font:650 var(--text-xs)/1.35 var(--mono); text-decoration:none;
   }
   .reading-subject bdi { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .reading-subject span { color:var(--interface-accent); font-family:var(--font-sans); }
-  .reading-subject:hover span { text-decoration:underline; text-underline-offset:.2em; }
+  .reading-subject:not(.condensed):not(:focus) { position:absolute; width:1px; height:1px; min-height:0; padding:0; clip-path:inset(50%); overflow:hidden }
+  .reading-subject > span { flex:none; color:var(--interface-accent); font-family:var(--font-sans); }
+  .reading-subject:hover > span:last-child { text-decoration:underline; text-underline-offset:.2em; }
+  .reading-subject .coverage { display:flex; gap:10px; color:var(--muted); font-weight:550; font-size:var(--text-2xs); white-space:nowrap }
+  .coverage span { border-bottom:2px solid var(--interface-accent) }
+  .coverage span+span { border-bottom:2px dashed var(--amber) }
+  @media(max-width:820px) { .reading-subject .coverage { display:none } }
   .reading-subject:focus-visible { outline-offset:-3px; }
-  @media(max-width:600px) and (min-height:441px) {
-    .local-nav-shell:not(.with-action):has(.reading-subject) { display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1fr); align-items:center }
-    .local-nav-shell:not(.with-action) .reading-subject { grid-column:1; display:grid; gap:0; border:0; background:none; min-height:44px }
-    .local-nav-shell:not(.with-action):has(.reading-subject) .local-nav-select { grid-template-columns:minmax(0,1fr); min-width:0 }
-    .local-nav-shell:not(.with-action):has(.reading-subject) .local-nav-select > span { display:none }
-  }
-  @media (max-height:440px) { .reading-subject { display:none; } }
+  @media (max-height:440px), print { .reading-subject { display:none !important; } }
   .with-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .local-nav-action { padding-inline: 4px 6px; }
   @media (max-width: 600px) {
     .with-action.track-current .local-nav-select { grid-template-columns: minmax(0, 1fr); }
     .with-action .local-nav-select span { display: none; }
+  }
+  @media (max-width:520px) {
+    .with-action { grid-template-columns:minmax(0,1fr); }
+    .local-nav-action { padding:0 6px 6px; }
   }
 </style>

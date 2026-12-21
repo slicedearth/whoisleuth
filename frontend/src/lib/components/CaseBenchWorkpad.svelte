@@ -23,10 +23,21 @@
 <h2>Workpad</h2>
 <strong>{record.domain}</strong>
 <p>Case …{caseNumber(record.id).slice(-8)}</p>
+{#if next}
+  <div class="next">
+    <h3>{next.status === 'complete' ? 'Review' : 'Next action'} · {next.label}</h3>
+    <p>{next.nextRequirement}</p>
+    <button class="primary" type="button" onclick={() => openStage(next!.id)}>
+      {next.id === 'assessment' ? 'Open decision editor' : 'Review ' + next.label.toLowerCase() + ' stage'}
+    </button>
+  </div>
+{/if}
 {@render editor()}
-<button class="btn" type="button" onclick={() => openStage('assessment')}>Open decision editor</button>
+{#if next?.id !== 'assessment'}
+  <button class="btn" type="button" onclick={() => openStage('assessment')}>Open decision editor</button>
+{/if}
 <details>
-  <summary>Saved notes · {notes.length}</summary>
+  <summary class:empty={!notes.length}>Saved notes · {notes.length}</summary>
   {#each notes as item, index}
     <div>
       <small><EvidenceTimestamp value={item.createdAt} copyable={false} /></small>
@@ -36,7 +47,7 @@
   {:else}<p>No saved notes.</p>{/each}
 </details>
 <details>
-  <summary>Open questions and assertions · {questions.length}</summary>
+  <summary class:empty={!questions.length}>Open questions and assertions · {questions.length}</summary>
   {#each questions as item}
     <div>
       <small>{item.provenance ? 'Imported' : 'Analyst'} · {item.kind.replaceAll('_', ' ')}</small>
@@ -46,7 +57,7 @@
   <button class="btn small" type="button" onclick={openQuestions}>Edit assertions</button>
 </details>
 <details>
-  <summary>Evidence pins · {record.evidencePins.length}</summary>
+  <summary class:empty={!record.evidencePins.length}>Evidence pins · {record.evidencePins.length}</summary>
   {#each record.evidencePins as pin, index}
     <details><summary>Pin {index + 1}: {caseExcerpt(pin.label)}</summary>
       <CaseEvidenceFact {pin} copyable />
@@ -55,7 +66,7 @@
   <button class="btn small" type="button" onclick={() => openStage('observation')}>Open observation editor</button>
 </details>
 <details>
-  <summary>Analyst decisions · {decisions.length}</summary>
+  <summary class:empty={!decisions.length}>Analyst decisions · {decisions.length}</summary>
   {#each decisions as item}
     <div>
       <strong>{caseExcerpt(item.summary)}</strong>
@@ -65,13 +76,6 @@
     </div>
   {:else}<p>No recorded decisions.</p>{/each}
 </details>
-{#if next}
-  <div>
-    <h3>{next.status === 'complete' ? 'Review' : 'Next action'} · {next.label}</h3>
-    <p>{next.nextRequirement}</p>
-    <button class="btn small" type="button" onclick={() => openStage(next!.id)}>Review {next.label.toLowerCase()} stage</button>
-  </div>
-{/if}
 
 <style>
   h2, h3, p { margin:0 0 6px; }
@@ -82,6 +86,9 @@
   div, details { min-width:0; border-top:1px solid var(--border); }
   summary { min-height:44px; align-content:center; font-weight:650; cursor:pointer; padding-block:8px; }
   details details summary { font-weight:500; }
+  .empty:not(:hover) { color:var(--muted); font-weight:500; }
+  .next { margin-top:12px; padding-bottom:0; }
+  .next button { width:100%; }
   div { padding:12px 0; }
   button { max-width:100%; min-height:44px; margin-block:6px; white-space:normal; }
 </style>

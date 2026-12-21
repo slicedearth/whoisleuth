@@ -165,14 +165,14 @@
   .generation-presets button:hover{border-color:rgb(var(--interface-accent-rgb) / .55)}
   .generation-presets button.active{border-color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .08);box-shadow:inset 3px 0 0 var(--interface-accent)}
   .generation-presets strong,.generation-presets small{display:block}
-  .generation-presets strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .generation-presets strong{color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .generation-presets button.active strong{color:var(--interface-accent)}
   .generation-presets small{margin-top:4px;font-size:var(--text-2xs);line-height:1.5}
   .generation-options{display:flex;align-items:end;gap:12px;margin-top:10px}
   .generation-options label{min-width:170px}
   .generation-options span{padding-bottom:10px;color:var(--muted);font-size:var(--text-xs)}
   .family-selection{margin:12px 0 0;padding:11px 12px;border:1px solid var(--border);border-radius:var(--radius-md)}
-  .family-selection legend{padding:0 5px;color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .family-selection legend{padding:0 5px;color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .family-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 12px}
   .family-grid label{display:flex;align-items:flex-start;gap:7px;min-width:0;color:var(--muted);font-size:var(--text-xs);line-height:1.4}
   .family-grid input{flex:0 0 auto;margin-top:2px}

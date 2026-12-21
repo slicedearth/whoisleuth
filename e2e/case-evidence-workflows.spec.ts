@@ -18,6 +18,33 @@ import { caseRecord, openSeededTimelineCase, snapshot } from './case-test-fixtur
 
 
 test.describe('evidence timeline', () => {
+  test('period selection keeps snapshot details, comparison context and the full reset accessible', async ({ page }) => {
+    const evidenceHistory = Array.from({ length: 8 }, (_, index) => {
+      const capturedAt = new Date(Date.UTC(2026, 5, index + 1)).toISOString();
+      return snapshot({ id: 'period-' + index, capturedAt, firstCapturedAt: capturedAt, registrar: 'Example registrar ' + index });
+    });
+    await openSeededTimelineCase(page, 'period.invalid', [caseRecord({
+      id: 'period-case', domain: 'period.invalid', evidenceHistory, updatedAt: evidenceHistory[7]!.capturedAt,
+    })], CASE_SCHEMA_VERSION);
+    const controls = page.getByRole('group', { name: 'Timeline periods', exact: true });
+    const periods = controls.getByRole('button', { name: /UTC · 2 records$/u });
+    await expect(periods).toHaveCount(4);
+    const entries = page.locator('.timeline-entry');
+    await expect(entries).toHaveCount(8);
+    await entries.first().locator('.timeline-toggle').press('Enter');
+    await periods.last().press('Enter');
+    await expect(entries).toHaveCount(2);
+    await expect(entries.last().locator('.timeline-changes')).toContainText('Example registrar 5');
+    await expect(entries.first().locator('.timeline-detail')).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await periods.first().press('Space');
+    await expect(entries.last().locator('.timeline-baseline')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await controls.getByRole('button', { name: 'All periods' }).press('Enter');
+    await expect(entries).toHaveCount(8);
+    await expect(entries.first().locator('.timeline-detail')).toBeVisible();
+  });
+
   test('an incomplete web check stays visible without claiming removed signals or reduced Risk', async ({ page }, testInfo) => {
     await openSeededTimelineCase(page, 'quality.invalid', [caseRecord({ id: 'quality-case', domain: 'quality.invalid', evidenceHistory: [
       snapshot({ id: 'quality-before', capturedAt: '2026-06-01T00:00:00.000Z', riskScore: 80, hasPasswordField: true,
@@ -213,7 +240,9 @@ test.describe('evidence timeline', () => {
 
     await expect(page.locator('.timeline-header small')).toHaveText('1 snapshot');
     const lastObserved = page.getByRole('button', { name: /Last observed/u });
-    await expect(lastObserved.locator('time')).toHaveAttribute('datetime', '2026-07-01T00:00:00.000Z');
+    await expect(lastObserved.locator('time')).toHaveCount(2);
+    await expect(lastObserved.locator('time').first()).toHaveAttribute('datetime', '2026-07-01T00:00:00.000Z');
+    await expect(lastObserved.locator('time').last()).toHaveAttribute('datetime', '2026-05-01T00:00:00.000Z');
     await expect(page.getByText(/^First observed\b/u)).toBeVisible();
   });
 
@@ -439,7 +468,7 @@ test.describe('cross-case comparison', () => {
     await expect(region).toContainText('2 observed relationships');
     await expect(region.getByText('Shared nameserver set', { exact: true })).toBeVisible();
     await expect(region.getByText('Shared final website origin', { exact: true })).toBeVisible();
-    await expect(region).toContainText('not ownership or maliciousness conclusions');
+    await expect(region).toContainText('A match alone doesn’t establish who runs the sites or why.');
 
     await region.getByRole('button', { name: 'Open dns-related.invalid' }).click();
     await expect(page.getByRole('heading', { name: 'dns-related.invalid', exact: true })).toBeVisible();

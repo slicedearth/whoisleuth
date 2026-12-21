@@ -483,7 +483,7 @@ function reviewTimelineItems(
   });
 }
 
-function eventTime(item: RetainedTimelineItem): string | null {
+export function eventTime(item: RetainedTimelineItem): string | null {
   return item.eventType === 'activity' ? item.activityAt ?? null : item.observedAt;
 }
 

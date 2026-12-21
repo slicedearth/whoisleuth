@@ -1,10 +1,13 @@
 <script lang="ts">
+  import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { goto } from '$app/navigation';
   import { getContext, onDestroy, onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import LocalSectionNav from '#lib/components/LocalSectionNav.svelte';
+  import { buildLookupAtAGlanceModel } from '#lib/analysis/lookup-at-a-glance-model.ts';
   import LookupAtAGlance from '#lib/components/LookupAtAGlance.svelte';
   import LookupKeyFacts from '#lib/components/LookupKeyFacts.svelte';
+  import LookupFactShelf from '#lib/components/LookupFactShelf.svelte';
   import DisclosureToggleIcon from '#lib/components/DisclosureToggleIcon.svelte';
   import { availabilityStatusDisplay } from '#lib/analysis/availability-status-display.ts';
   import { buildLookupKeyFacts, lookupRegistrationCreatedObservations } from '../../../../../lib/lookup-key-facts.mts';
@@ -302,6 +305,11 @@
   );
   const evidenceObservedAtById = $derived(lookupAnalysis.evidenceObservedAtById);
   const lookupDecisionFacts = $derived(lookupAnalysis.lookupDecisionFacts);
+  const glance = $derived(buildLookupAtAGlanceModel(lookupDecisionFacts));
+  const coverage = $derived({
+    complete: glance.groups.find(group => group.id === 'complete')?.count ?? 0,
+    limited: glance.groups.find(group => group.id === 'limited')?.count ?? 0,
+  });
   const lookupClaimReadiness = $derived(lookupAnalysis.lookupClaimReadiness);
   const lookupReviewActionModel = $derived(lookupAnalysis.lookupReviewActionModel);
   const lookupSummary = $derived(lookupAnalysis.lookupSummary);
@@ -316,6 +324,21 @@
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
+  let shelf = $state.raw<{ facts: typeof keyFacts; ids: string[] } | null>(null);
+  const selectedFacts = $derived(shelf?.facts === keyFacts ? shelf.ids : []);
+  $effect(() => {
+    if (shelf && shelf.facts !== keyFacts) shelf = null;
+  });
+  function toggleShelfFact(id: string) {
+    const ids = selectedFacts.includes(id) ? selectedFacts.filter(key => key !== id) : [...selectedFacts, id];
+    shelf = ids.length ? { facts: keyFacts, ids } : null;
+  }
+  function clearShelf() {
+    shelf = null;
+    const anchor = document.querySelector<HTMLElement>('.reading-subject');
+    if (anchor?.getClientRects().length) anchor.focus({ preventScroll: true });
+    else document.querySelector<HTMLInputElement>('.key-facts input[type=checkbox]')?.focus();
+  }
   // Key facts are a display summary; registration history and the archive
   // comparison use only a creation date from a successful, complete source.
   const registrationObservations = $derived(session.observation.response
@@ -755,12 +778,20 @@
     <LocalSectionNav
       label="Result sections"
       {subject}
+      {coverage}
       bind:height={resultNavHeight}
       links={resultSectionLinks()}
       trackCurrent
       onnavigate={(href) => void sectionNavigation.navigate(href)}
       action={currentQuestionOrigin ? questionReturn : undefined}
+      shelf={comparisonShelf}
     />
+
+    {#snippet comparisonShelf()}
+      {#if selectedFacts.length}
+        <LookupFactShelf items={keyFacts.filter(fact => selectedFacts.includes(fact.id))} clear={clearShelf} />
+      {/if}
+    {/snippet}
 
     {#snippet questionReturn()}
       <button type="button" class="btn small question-return" aria-label="Back to question"
@@ -779,13 +810,14 @@
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
         <LookupAtAGlance
           reviewActions={lookupReviewActionModel}
-          {lookupDecisionFacts}
+          {glance}
           signals={lookupSummary.signals}
           readiness={lookupClaimReadiness}
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
 
-        <LookupKeyFacts facts={keyFacts} />
+        <LookupKeyFacts facts={keyFacts} selected={selectedFacts} toggle={toggleShelfFact} />
+        <FieldGuide terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
 
         {#if availability.applicable !== false}
           <LookupAssessment
@@ -1153,6 +1185,9 @@
     margin-top: 8px;
   }
   .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }
+  @media(max-width:520px) {
+    .question-return { max-inline-size:100%; width:100%; }
+  }
   .question-return small { color: var(--muted); font: 500 var(--text-2xs)/1.35 var(--font-sans); overflow-wrap: anywhere; }
   .detailed-assessment {
     margin-top: 12px;

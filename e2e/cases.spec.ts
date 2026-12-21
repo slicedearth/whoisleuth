@@ -1008,6 +1008,18 @@ test('timeline family coverage preserves source clocks, same-time records and un
   expect(before.records[0]?.value.evidencePins).toHaveLength(7);
   const timeline = page.getByRole('region', { name: 'Investigation timeline', exact: true });
   await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
+  const periods = timeline.getByRole('group', { name: 'Timeline periods' });
+  const firstPeriod = periods.getByRole('button', { name: /UTC · 6 records$/u });
+  await firstPeriod.press('Enter');
+  await expect(firstPeriod).toHaveAttribute('aria-pressed', 'true');
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(6);
+  await expect(timeline.locator('.timeline-list')).toContainText('Resolver one answer');
+  await expect(timeline.locator('.timeline-list')).toContainText('Resolver two answer');
+  await periods.getByRole('button', { name: 'Undated (1)' }).press('Space');
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(1);
+  await expect(timeline.locator('.timeline-list')).toContainText('Undated mail check');
+  await periods.getByRole('button', { name: 'All periods' }).click();
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
   const coverage = timeline.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'Evidence family coverage' }) });
   await coverage.locator(':scope > summary').focus();
   await page.keyboard.press('Enter');

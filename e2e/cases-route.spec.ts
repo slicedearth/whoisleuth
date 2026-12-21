@@ -56,6 +56,17 @@ test('Evidence Bench keeps the active Case, earlier evidence and working draft t
   expect(middle!.x + middle!.width).toBeLessThanOrEqual(right!.x);
   const note = workpad.getByRole('textbox', { name: 'Add note', exact: true });
   await note.fill('Pending Case note');
+  await expect(subjects).toContainText('Other Cases · 1 of 1');
+  const rail = page.getByRole('button', { name: /^(Hide|Show) Workpad/u });
+  await rail.press('Enter');
+  await expect(rail).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail).toContainText('Unsaved note');
+  await expect(page.locator('[data-case-pane="Workpad"]')).toHaveCount(1);
+  await expect(page.locator('[data-case-pane="Workpad"]')).toBeHidden();
+  expect((await evidence.boundingBox())!.width).toBeGreaterThan(middle!.width);
+  await rail.press('Enter');
+  await expect(rail).toHaveAttribute('aria-expanded', 'true');
+  await expect(note).toHaveValue('Pending Case note');
   await evidence.getByText('Compare checkpoints in this Case', { exact: true }).click();
   const comparison = evidence.getByRole('region', { name: 'Compare Case checkpoints' });
   await expect(comparison.getByRole('checkbox')).toHaveCount(2);
@@ -224,6 +235,11 @@ test('the command palette includes the direct Cases destination', async ({ page 
   await expect(page.getByRole('heading', { name: 'No cases yet' })).toBeVisible();
   // Filters, saved views and tag tools act on existing Cases, so an empty workspace has no choices to make.
   const workspace = page.getByRole('region', { name: 'Cases', exact: true });
+  const tools = workspace.getByRole('group', { name: 'Case tools', exact: true });
+  await expect(tools.locator('svg[data-sketch="records"]')).toBeVisible();
+  await expect(tools.locator('summary').filter({ hasText: /^Draft inventory$/u })).toBeVisible();
+  await expect(tools.locator('label').filter({ hasText: 'Import Cases JSON' })).toBeVisible();
+  await expect(tools.locator('summary').filter({ hasText: 'Import external observations and claims' })).toBeVisible();
   await expect(workspace.getByRole('combobox')).toHaveCount(0);
   await expect(workspace.getByRole('button', { name: /export/iu }).first()).toBeDisabled();
 });

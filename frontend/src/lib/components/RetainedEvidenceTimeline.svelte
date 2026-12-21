@@ -7,7 +7,10 @@
   import EmptyTask from './EmptyTask.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import RetainedTimelineEntities from './RetainedTimelineEntities.svelte';
+  import TimelineOverview from './TimelineOverview.svelte';
+  import { inTimelinePeriod, type TimelinePeriod } from '../analysis/timeline-periods.ts';
   import {
+    eventTime,
     filterRetainedEvidenceTimeline,
     retainedTimelineLanes,
     RETAINED_TIMELINE_AREAS,
@@ -31,17 +34,20 @@
   let time = $state<RetainedTimelineTimeFilter>('all');
   let family = $state<'' | RetainedTimelineFamily>('');
   let page = $state(1);
+  let period = $state<TimelinePeriod | null>(null);
   let journal = $state(false);
   const presentation = getContext<ConsolePresentationContext | undefined>(CONSOLE_PRESENTATION_CONTEXT);
   const journalLayout = $derived(presentation ? presentation.current === 'journal' : journal);
   const matching = $derived(filterRetainedEvidenceTimeline(timeline, { entity, caseId, source, area, freshness, eventType, time }));
   const lanes = $derived(retainedTimelineLanes(matching));
-  const filtered = $derived(family ? matching.filter(item => item.family === family) : matching);
+  const scoped = $derived(family ? matching.filter(item => item.family === family) : matching);
+  const filtered = $derived(period ? scoped.filter(item => inTimelinePeriod(eventTime(item), period!)) : scoped);
   const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
   const currentPage = $derived(Math.min(page, pageCount));
   const visible = $derived(filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
 
   function resetPage(): void {
+    period = null;
     page = 1;
   }
   const applied = $derived([
@@ -63,7 +69,7 @@
     eventType = 'all';
     time = 'all';
     family = '';
-    page = 1;
+    resetPage();
   }
   function formatDate(value: string | null): string {
     return formatEvidenceDate(value, 'Unknown time');
@@ -92,7 +98,7 @@
   </header>
   {#if !presentation}<label class="journal-choice"><input type="checkbox" bind:checked={journal}> Field journal reading layout</label>{/if}
 
-  {#if recordNavigation && !timeline.items.length && !timeline.truncated && timeline.evaluatedAt && !applied.length}
+  {#if recordNavigation && !timeline.items.length && !timeline.truncated && timeline.evaluatedAt && !applied.length && !period}
     <EmptyTask title="No events retained yet" detail="Save an observation from Lookup to a Case to start your timeline.">
       <a class="btn" href="/lookup">Open Lookup</a>
     </EmptyTask>
@@ -105,7 +111,7 @@
     <label>Freshness<select bind:value={freshness} onchange={resetPage}><option value="all">Any freshness</option><option value="current">Current</option><option value="stale">Stale</option><option value="unknown">Unknown</option></select></label>
     <label>Type<select bind:value={eventType} onchange={resetPage}><option value="all">All events</option><option value="evidence">Evidence</option><option value="change">Changes</option><option value="activity">Local activity</option></select></label>
     <label>Event time<select bind:value={time} onchange={resetPage}><option value="all">Any time</option><option value="undated">Time unavailable</option><option value="7d" disabled={!timeline.evaluatedAt}>Last 7 days</option><option value="30d" disabled={!timeline.evaluatedAt}>Last 30 days</option><option value="90d" disabled={!timeline.evaluatedAt}>Last 90 days</option></select></label>
-    <button type="button" class="btn" onclick={clearFilters} disabled={!entity&&!caseId&&!source&&!area&&!family&&freshness==='all'&&eventType==='all'&&time==='all'}>Clear filters</button>
+    <button type="button" class="btn" onclick={clearFilters} disabled={!period && !applied.length}>Clear filters</button>
   </div>
 
   <ActiveFilters label="Timeline filters in use" filters={applied} clear={clearFilters} returnTo="retained-evidence-timeline-title" />
@@ -132,6 +138,8 @@
 
   {#if timeline.truncated}<div class="partial"><p>Partial timeline. Source omissions are listed below.</p><ul>{#each timeline.omissions as omission}<li>{omission.source}: {omission.count === Number.MAX_SAFE_INTEGER ? 'at least ' : ''}{omission.count}</li>{/each}</ul></div>{/if}
   {#if !timeline.evaluatedAt}<p class="partial" role="status">Review time unavailable. Source freshness and relative-date filters cannot be evaluated.</p>{/if}
+  <TimelineOverview times={scoped.map(eventTime)} selected={period} choose={value => { period = value; page = 1; }}
+    clock="Counts use observation or local activity times, never storage dates." partial={timeline.truncated} />
   <p class="result-count" role="status">{filtered.length} matching event{filtered.length === 1 ? '' : 's'}{family ? ` · ${RETAINED_TIMELINE_FAMILIES[family]}` : ''}</p>
 
   {#if visible.length}

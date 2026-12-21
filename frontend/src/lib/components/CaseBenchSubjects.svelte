@@ -66,7 +66,7 @@
   <p>Shared evidence first, then recent visits. Neither proves a common owner.</p>
   {#if relationships.truncated}<p>Partial comparison. Not every Case or match is represented.</p>{/if}
   <label>Find another Case<input type="search" bind:value={search} oninput={() => page = 1} maxlength="120" autocomplete="off" /></label>
-  <p role="status">{filtered.length} of {subjects.length} other Cases</p>
+  <p role="status">Other Cases · {filtered.length} of {subjects.length}</p>
   {#each filtered.slice((currentPage - 1) * size, currentPage * size) as row (row.item.id)}
     <a href={caseWorkspaceHref(row.item.id, 'evidence')}>
       <strong>{row.item.domain}</strong>

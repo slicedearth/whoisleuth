@@ -46,8 +46,8 @@
   }
 </script>
 
-<details class="incident-form card">
-  <summary><span class="disclosure-heading"><span>Create a separate incident Case</span></span></summary>
+<details class="incident-form">
+  <summary>Create a separate incident Case</summary>
   <form oninput={changed} onsubmit={(event) => { event.preventDefault(); void submit(); }}>
     <fieldset disabled={busy}>
       <label>Domain<input bind:value={domain} required autocomplete="off" spellcheck="false" oninput={() => { sourceId = ''; snapshotId = ''; }}></label>
@@ -71,8 +71,6 @@
 </details>
 
 <style>
-  .incident-form { margin-block: 12px; padding: 0; min-width: 0; }
-  form { padding: 0 var(--card-pad) var(--card-pad); }
   fieldset { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
   label { display: grid; gap: 6px; min-width: 0; font-size: var(--text-sm); }
   input, select { width: 100%; min-width: 0; min-height: 44px; }

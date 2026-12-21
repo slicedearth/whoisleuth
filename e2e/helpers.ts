@@ -215,6 +215,40 @@ export async function expectFocusedResultsVisible(page: Page, results: Locator, 
   await expect(firstResult).toBeInViewport({ ratio: 1 });
 }
 
+// Bounds alone miss a visually lopsided mark. Sample the painted union in
+// StatusMark's 16-unit drawing space. Ignore the common circular frame and
+// sample each distinct drawing just once, even in a long evidence table.
+export async function statusMarkWeights(scope: Locator) {
+  return scope.locator('svg.status-mark:visible .ink').evaluateAll(groups => {
+    const measured = new Set<string>();
+    return groups.flatMap(group => {
+      const shapes = [...group.querySelectorAll<SVGGeometryElement>('path,circle')].map(shape => {
+        const style = getComputedStyle(shape);
+        return { shape, fill: style.fill !== 'none', stroke: style.stroke !== 'none', width: style.strokeWidth };
+      });
+      const key = shapes.map(({ shape, fill, stroke, width }) =>
+        [shape.outerHTML, fill, stroke, width].join(':')).join('|');
+      if (measured.has(key)) return [];
+      measured.add(key);
+      let count = 0;
+      let totalX = 0;
+      let totalY = 0;
+      for (let y = 0.25; y < 16; y += 0.5) {
+        for (let x = 0.25; x < 16; x += 0.5) {
+          const point = new DOMPoint(x, y);
+          if (!shapes.some(({ shape, fill, stroke }) =>
+            (fill && shape.isPointInFill(point)) || (stroke && shape.isPointInStroke(point)))) continue;
+          count++;
+          totalX += x;
+          totalY += y;
+        }
+      }
+      return [{ name: group.closest('svg')?.getAttribute('data-icon'),
+        offset: count ? Math.hypot(totalX / count - 8, totalY / count - 8) : null }];
+    });
+  });
+}
+
 export async function expectCentredStatusMarks(scope: Locator) {
   const marks = scope.locator('svg.status-mark:visible');
   await expect(marks.first()).toBeVisible();
@@ -229,6 +263,10 @@ export async function expectCentredStatusMarks(scope: Locator) {
       offsetY: Math.abs(glyph.y - (box.top + box.height / 2)) };
   }));
   expect(geometry.filter(value => !value || value.offsetX > 0.6 || value.offsetY > 0.6)).toEqual([]);
+  const weights = await statusMarkWeights(scope);
+  expect(weights.length).toBeGreaterThan(0);
+  // Allow for asymmetry (a question mark, for example), up to 10% of the frame.
+  expect(weights.filter(mark => mark.offset === null || mark.offset > 1.6)).toEqual([]);
 }
 
 export async function expectOptionTextFits(select: Locator, options: 'selected' | 'all' = 'selected') {

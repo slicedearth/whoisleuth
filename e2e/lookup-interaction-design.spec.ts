@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, openLookupOverviewReviews, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectNoHorizontalOverflow, expectOptionTextFits, openLookupOverviewReviews, useTheme } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { RISK_MODEL_VERSION } from '../packages/analysis/risk-scoring.mts';
 
@@ -11,6 +11,65 @@ function analystQuestion(page: import('@playwright/test').Page) {
   return page.getByRole('region', { name: 'Question and depth guidance' })
     .getByLabel('Analyst question');
 }
+
+test('the comparison shelf follows one observation and a presentation never opens with facts revealed', async ({ page }) => {
+  let lookups = 0;
+  await page.route('**/api/lookup?*', route => {
+    lookups++;
+    return route.fulfill({ json: sectionedLookupFixture('reading.example') });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill('reading.example');
+  const run = page.getByRole('button', { name: 'Run lookup', exact: true });
+  await run.click();
+  const facts = page.getByRole('region', { name:'Key facts', exact:true });
+  const selected = facts.getByRole('checkbox', { name: /Keep on comparison shelf:/u });
+  const shelf = page.getByRole('region', { name:'Comparison shelf' });
+  const present = shelf.getByRole('button', { name: 'Present facts' });
+  const room = page.getByRole('dialog', { name: 'Selected Lookup facts' });
+  const value = facts.locator('.value').first();
+  await expect(value).toBeVisible();
+  const registrar = await value.innerText();
+  // Exercise an unassisted pointer click as the first fact scrolls into view.
+  await selected.first().check();
+  await selected.nth(1).check();
+  await expect(shelf).toContainText(registrar);
+  await shelf.getByRole('button', { name:'Hide shelf (2)' }).click();
+  await expect(shelf.locator('dl')).toBeHidden();
+  await shelf.getByRole('button', { name:'Show shelf (2)' }).click();
+  for (const width of [320, 1366]) {
+    await page.setViewportSize({ width, height:740 });
+    await present.press('Enter');
+    await expect(room).toBeVisible();
+    await expect(room).not.toContainText(registrar);
+    await expect(room.getByText('Concealed')).toHaveCount(2);
+    await room.getByRole('button', { name: 'Reveal Registrar' }).press('Enter');
+    await expect(room).toContainText(registrar);
+    await expect(room.getByText('Concealed')).toHaveCount(1);
+    await page.keyboard.press('Control+k');
+    await expect(page.locator('.command-palette')).toBeHidden();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(room).not.toContainText(registrar);
+    await page.keyboard.press('Escape');
+    await expect(room.getByRole('alert')).toContainText('Stop sharing');
+    await room.getByRole('button', { name:'Stay in presentation' }).click();
+    await expect(room.getByText('Concealed')).toHaveCount(2);
+    await room.getByRole('button', { name:'End presentation' }).click();
+    await room.getByRole('button', { name:'Return to full Lookup' }).click();
+    await expect(present).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+  }
+  await shelf.getByRole('button', { name:'Clear shelf' }).click();
+  await expect(shelf).toHaveCount(0);
+  await expect(facts.locator('input:checked')).toHaveCount(0);
+  await selected.first().check();
+  await expect(shelf).toBeVisible();
+  expect(lookups).toBe(1);
+  await run.click();
+  await expect.poll(() => lookups).toBe(2);
+  await expect(shelf).toHaveCount(0);
+  await expect(selected.first()).not.toBeChecked();
+});
 
 test('Lookup leads with scoped evidence and keeps a long subject readable across themes and widths', async ({ page }, testInfo) => {
   const domain = 'example.test';
@@ -122,7 +181,21 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await expect(limited).toBeVisible();
   await expect(facts).toBeVisible();
   const readingLink = result.locator('.reading-subject');
-  await readingLink.focus();
+  // At intermediate widths the docked subject has its own row. Adding or
+  // removing that row must not move a fact while it is being targeted.
+  await page.setViewportSize({ width: 1100, height: 740 });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(readingLink).not.toHaveClass(/condensed/u);
+  const documentTop = () => facts.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
+  const initialTop = await documentTop();
+  await facts.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await expect(readingLink).toHaveClass(/condensed/u);
+  expect(Math.abs(await documentTop() - initialTop)).toBeLessThanOrEqual(1);
+  for (const width of [600, 521, 520, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await readingLink.focus();
+    await expectOptionTextFits(result.getByLabel('Jump to section'), 'all');
+  }
   await readingLink.press('Enter');
   await expect(page).toHaveURL(/#overview$/u);
   await expect(overview).toBeInViewport();

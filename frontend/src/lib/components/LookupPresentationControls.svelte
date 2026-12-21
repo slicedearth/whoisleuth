@@ -24,12 +24,11 @@
 </section>
 
 <style>
-  .presentation{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-block:8px}
+  .presentation{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;justify-content:space-between;margin-block:6px 0}
   .presentation h3{margin:0;font:650 var(--text-sm) var(--font-sans)}
-  .section-visibility{display:grid;gap:5px;color:var(--muted);font:600 var(--text-xs) var(--mono)}
-  .section-visibility>div{display:flex;flex-wrap:wrap;gap:6px}
-  .section-visibility button{min-height:var(--control-h);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:650 var(--text-xs) var(--font-sans);white-space:nowrap}
-  .section-visibility button:hover:not([aria-disabled='true']),.section-visibility button:focus-visible{border-color:var(--accent);color:var(--accent)}
-  .section-visibility button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .section-visibility button[aria-disabled='true']{cursor:not-allowed;opacity:.45}
+  .section-visibility>div{display:flex;flex-wrap:wrap;gap:14px}
+  button{min-height:var(--control-h);padding:0;border:none;background:none;color:var(--interface-accent);font:600 var(--text-xs) var(--font-sans);white-space:nowrap;text-underline-offset:.2em}
+  button[aria-disabled='false']{text-decoration:underline;cursor:pointer}
+  button:hover:not([aria-disabled='true']){text-decoration-thickness:2px}
+  button[aria-disabled='true']{cursor:not-allowed;color:var(--muted)}
 </style>

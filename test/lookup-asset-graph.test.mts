@@ -7,6 +7,37 @@ import {
   LOOKUP_ASSET_GRAPH_VERSION,
 } from '../frontend/src/lib/analysis/lookup-asset-graph.ts';
 import { buildTlsObservation } from '../lib/tls-intelligence.mts';
+import { lookupSourceTraces } from '../frontend/src/lib/analysis/lookup-source-traces.ts';
+
+test('source traces join exact graph IDs, not shared evidence destinations, labels or times', () => {
+  const graph = fixture();
+  const sections = [
+    { id: 'dns', label: 'DNS', href: '#evidence-dns' },
+    { id: 'registry-rdap', label: 'Registry', href: '#evidence-registry' },
+    { id: 'whois', label: 'WHOIS', href: '#evidence-registry' },
+  ];
+  const traces = lookupSourceTraces(graph, sections);
+  const dns = traces.find(trace => trace.source.label === 'DNS');
+  assert.ok(dns);
+  assert.equal(dns.section?.id, 'dns');
+  assert.equal(dns.observedAt, '2026-07-31T00:00:01.000Z');
+  assert.equal(traces.find(trace => trace.source.label === 'Registry RDAP')?.section?.id, 'registry-rdap');
+  assert.ok(dns.edgeIds.size > 1);
+  for (const edge of graph.edges) assert.equal(dns.edgeIds.has(edge.id), edge.sourceId === dns.source.id);
+  const ambiguous = lookupSourceTraces(graph, [...sections, sections[0]!]);
+  assert.equal(ambiguous.find(trace => trace.source.id === dns.source.id)?.section, null);
+  const edge = graph.edges.find(edge => dns.edgeIds.has(edge.id))!;
+  const otherEdges = graph.edges.filter(item => item !== edge);
+  const mixed = lookupSourceTraces({ ...graph, edges: [...otherEdges, { ...edge, observedAt: null }] }, sections);
+  assert.equal(mixed.find(trace => trace.source.id === dns.source.id)?.observedAt, null);
+  assert.equal(mixed.at(-1)?.observedAt, null);
+  for (const altered of [
+    { ...graph, edges: [...graph.edges, edge] },
+    { ...graph, sources: [...graph.sources, dns.source] },
+    { ...graph, edges: [...otherEdges, { ...edge, sourceLabel: 'Other' }] },
+    { ...graph, edges: [...otherEdges, { ...edge, target: 'missing' }] },
+  ]) assert.equal(lookupSourceTraces(altered, sections).some(trace => trace.source.id === dns.source.id), false);
+});
 
 function fixture() {
   return buildLookupAssetGraph({

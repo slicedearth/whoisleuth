@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { onDestroy, tick, type ComponentProps } from 'svelte';
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
   import { restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
@@ -229,9 +230,10 @@
 
 <section class="review-inbox card" aria-label="Review inbox" bind:this={inboxElement}>
   {#if emptyInbox}
-    <div class="empty-start">
+    <div class="empty-start empty-state">
+      <InvestigationSketch scene="records" />
       <h2 id="review-inbox-title" tabindex="-1">No retained review items</h2>
-      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a></div>
+      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a><a href="/demo#case-practice">Practise with fictional evidence</a></div>
     </div>
   {/if}
   {#if reviewDrafts.length}
@@ -406,7 +408,7 @@
 <style>
   .review-inbox{padding:var(--card-pad)}
   .current-drafts{margin-block:12px}.current-drafts li{overflow-wrap:anywhere;margin-block:12px}.current-drafts p{white-space:pre-wrap}
-  .empty-start{max-width:70ch;margin:0 0 20px}
+  .empty-start{display:grid;justify-items:start;gap:8px;margin:0 0 20px}
   .empty-start h2{font-size:var(--text-lg)}
   .review-scope{margin-top:16px;padding-top:10px;border-top:1px solid var(--border)}
   .review-scope summary{cursor:pointer;font-size:var(--text-sm)}

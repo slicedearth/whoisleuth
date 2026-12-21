@@ -168,7 +168,7 @@
   <p class="input-help">Separate entries with new lines, commas, semicolons or tabs, or import a CSV with a domain column. Up to {queryLimit} unique targets per {mode === 'deep' ? 'Deep' : 'Fast'} job.{#if duplicateCount} {duplicateCount} duplicate{duplicateCount === 1 ? '' : 's'} removed.{/if}{#if implausibleEntries.length} {implausibleEntries.length} entr{implausibleEntries.length === 1 ? 'y' : 'ies'} may not be a domain, IP address or ASN; the server checks every entry.{/if}{#if equivalentCount} {equivalentCount} equivalent hostname entr{equivalentCount === 1 ? 'y was' : 'ies were'} combined by registrable target.{/if}</p>
   {#if entryCount > queryLimit}<p class="input-limit" role="alert">Remove {entryCount - queryLimit} domain{entryCount - queryLimit === 1 ? '' : 's'} before starting this {mode === 'deep' ? 'Deep' : 'Fast'} job.</p>{/if}
   {#if inputTooLarge}<p class="input-limit" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before scanning.</p>{/if}
-  <div class="queue-actions">
+  <div class="queue-actions" class:ready={canStart}>
     <label class="field">Scan mode<select value={mode} onchange={(event) => setMode(event.currentTarget.value as ScanMode)} disabled={running}><option value="fast">Fast · registration</option><option value="deep">Deep · compact web and mail triage</option></select></label>
     <label class="field">Request pacing<select value={pacing} onchange={(event) => setPacing(event.currentTarget.value as BulkPacing)} disabled={running}>{#each pacingOptions as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
     <button class="primary" onclick={start} disabled={!canStart}>{scanLabel}</button>
@@ -229,5 +229,18 @@
     .queue-actions{align-items:stretch;flex-direction:column}
     .queue-actions .field{flex:0 0 auto;margin:0}
     .queue-actions select{width:100%;min-width:0}
+  }
+  /* Only after scrolling past the request controls. Never float a start
+     button over the editor, native keyboard or validation notices. */
+  @media screen and (max-width:700px) and (min-height:42rem) {
+    .queue-actions.ready { display:contents; }
+    .queue-actions.ready .field { margin-block-start:12px; }
+    .queue-actions.ready .primary {
+      z-index:2;
+      width:100%;
+      margin-top:10px;
+    }
+    .queue:not(:has(textarea:focus, select:focus)) .queue-actions.ready .primary { position:sticky; top:calc(var(--console-toolbar-height) + 4px); }
+    .queue :global(.collection-preflight summary) { scroll-margin-top:calc(var(--console-toolbar-height) + 64px); }
   }
 </style>

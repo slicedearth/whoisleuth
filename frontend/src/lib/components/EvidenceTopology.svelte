@@ -14,6 +14,7 @@
     nodes,
     embedded = false,
     compact = false,
+    highlightedSection = '',
     headingLevel = 4,
     onnavigate,
   }: {
@@ -24,6 +25,7 @@
     nodes: EvidenceTopologyInput[];
     embedded?: boolean;
     compact?: boolean;
+    highlightedSection?: string;
     headingLevel?: 2 | 3 | 4;
     onnavigate?: ((href: string) => void) | undefined;
   } = $props();
@@ -183,7 +185,8 @@
           <path
             d={edge.path}
             class:active={activeNodeId === edge.nodeId}
-            class:dimmed={Boolean(activeNodeId) && activeNodeId !== edge.nodeId}
+            class:highlighted={highlightedSection === edge.nodeId}
+            class:dimmed={Boolean(activeNodeId) && activeNodeId !== edge.nodeId && highlightedSection !== edge.nodeId}
             class:derived={edge.provenance === 'derived'}
             class:success={edge.status === 'success'}
             class:partial={edge.status === 'partial' || edge.status === 'warning' || edge.status === 'inconclusive' || edge.status === 'rate_limited'}
@@ -232,7 +235,8 @@
             <g
               class={`source-node family-${node.family} state-${node.status}`}
               class:active={activeNodeId === node.id}
-              class:dimmed={Boolean(activeNodeId) && activeNodeId !== node.id}
+              class:highlighted={highlightedSection === node.id}
+              class:dimmed={Boolean(activeNodeId) && activeNodeId !== node.id && highlightedSection !== node.id}
               data-source-id={node.id}
               style={`--source-color:${sourceColour(node.family)}`}
             >
@@ -291,6 +295,7 @@
       <li
         class={`family-${node.family} state-${node.status}`}
         class:active={activeNodeId === node.id}
+        class:highlighted={highlightedSection === node.id}
         data-source-id={node.id}
         style={`--source-color:${sourceColour(node.family)}`}
         onmouseenter={() => setHoveredNode(node.id)}
@@ -362,6 +367,7 @@
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
   .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:var(--chart-line);stroke-linecap:round;stroke-linejoin:round;transition:opacity .16s,stroke-width .16s,filter .16s}
   .topology-edges path.active{stroke-width:3;filter:drop-shadow(0 0 4px rgb(var(--accent-rgb) / .55))}
+  .topology-edges path.highlighted{stroke-width:3}
   .topology-edges path.dimmed{opacity:.18}
   .topology-edges path.derived{stroke-dasharray:6 5}
   .topology-edges path.success{stroke:color-mix(in srgb,var(--success) 72%,var(--border))}
@@ -383,6 +389,7 @@
   .node-source-icon{color:var(--source-color)}
   :global(.source-icon){display:block;width:20px;min-width:0;max-width:20px;height:20px;max-height:20px;overflow:visible;color:var(--source-color)}
   .source-node.active .node-surface{stroke:var(--accent);stroke-width:2.5}
+  .source-node.highlighted .node-surface{stroke:var(--interface-accent);stroke-width:3}
   .source-node.active{filter:drop-shadow(0 0 7px rgb(var(--accent-rgb) / .4));transform:translateY(-1px)}
   .source-node.dimmed{opacity:.32}
   .source-node .status-dot{fill:var(--muted)}
@@ -393,6 +400,7 @@
   .mobile-target{display:none}
   .source-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:7px;margin:10px 0 0;padding:0;list-style:none}
   .source-rail li{display:grid;min-width:0;--source-color:var(--muted)}
+  .source-rail li.highlighted a{box-shadow:inset 4px 0 var(--interface-accent);background:var(--selection-surface)}
   .source-rail a,.source-rail li>div{display:grid;grid-template-columns:26px minmax(0,1fr);gap:7px;align-items:center;min-height:44px;padding:6px 7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);text-decoration:none;transition:border-color .16s,background .16s,box-shadow .16s}
   .source-rail a:hover,.source-rail a:focus-visible,.source-rail li.active a,.source-rail li.active>div{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06);box-shadow:inset 2px 0 var(--accent)}
   .source-glyph{display:grid;grid-row:1 / span 2;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}

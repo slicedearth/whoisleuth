@@ -24,6 +24,7 @@
     description,
     nodes,
     links,
+    highlightedLinks,
     focusNodeId = '',
     layout = 'force',
     directed = false,
@@ -35,6 +36,7 @@
     description: string;
     nodes: ForceGraphNodeInput[];
     links: ForceGraphLinkInput[];
+    highlightedLinks?: ReadonlySet<string> | undefined;
     focusNodeId?: string;
     layout?: 'force' | 'grouped';
     directed?: boolean;
@@ -96,7 +98,10 @@
     node.id !== tracedNode?.id && !focusedNodeIds.has(node.id) && filtersActive
   );
   const linkIsMuted = (link: (typeof graph.links)[number]) => !linkMatchesFocus(link);
-  const mobileLinks = $derived(focusedLinks);
+  const sourceSelected = (link: (typeof graph.links)[number]) => link.kind !== 'summary' && !!highlightedLinks?.has(link.id);
+  const mobileLinks = $derived(highlightedLinks?.size
+    ? [...focusedLinks].sort((a, b) => Number(sourceSelected(b)) - Number(sourceSelected(a)))
+    : focusedLinks);
   const filtersActive = $derived(Boolean(tracedNode || selectedGroup) || activeLinkKind !== 'all');
   const resetVisualFilters = () => {
     traceId = '';
@@ -179,6 +184,9 @@
         <button type="button" onclick={resetVisualFilters}>Reset visual filters</button>
       </div>
     {/if}
+    {#if highlightedLinks?.size}
+      <p class="focus-note">Matching individual links in this map: {focusedLinks.filter(sourceSelected).length}. Visual limits and filters can hide relationships; the exact list remains below.</p>
+    {/if}
     <div
       class="map-frame"
       style:max-width={`${graph.width}px`}
@@ -200,6 +208,7 @@
               class:derived={link.kind === 'derived'}
               class:summary={link.kind === 'summary'}
               class:muted={linkIsMuted(link)}
+              class:highlighted={sourceSelected(link) && !linkIsMuted(link)}
               marker-end={directed ? `url(#${markerId})` : undefined}
             ><title>{link.detail || link.kind}</title></path>
             {#if directed && filtersActive && link.kind === 'observed' && !linkIsMuted(link)}
@@ -272,11 +281,11 @@
     >
       <ul aria-hidden="true">
         {#each mobileLinks.slice(0, 12) as link (link.id)}
-          <li class:partial={link.kind === 'partial'} class:unknown={link.kind === 'unknown'} class:derived={link.kind === 'derived'} class:summary={link.kind === 'summary'}>
+          <li class:highlighted={sourceSelected(link)} class:partial={link.kind === 'partial'} class:unknown={link.kind === 'unknown'} class:derived={link.kind === 'derived'} class:summary={link.kind === 'summary'}>
             <span>{nodeLabel(link.sourceId)}</span>
             <b aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></b>
             <span>{nodeLabel(link.targetId)}</span>
-            <small>{link.detail || link.kind}</small>
+            <small>{sourceSelected(link) ? 'Highlighted · ' : ''}{link.detail || link.kind}</small>
           </li>
         {/each}
       </ul>
@@ -334,6 +343,7 @@
   .links path.unknown{stroke-dasharray:2 5}
   .links path.derived{stroke:color-mix(in srgb,var(--accent) 56%,var(--border));stroke-dasharray:7 4}
   .links path.summary{stroke-dasharray:2 4}
+  .links path.highlighted{stroke:var(--interface-accent);stroke-width:3.75}
   .links path.muted,.links circle.muted{opacity:.1}
   .links :is(path,circle),.node{transition:opacity .2s var(--ease-out)}
   .links .link-flow{stroke:var(--accent);stroke-width:1.6;opacity:.75}
@@ -366,6 +376,7 @@
     .map-mobile ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}
     .map-mobile li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:3px 8px;align-items:center;min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
     .map-mobile li.partial{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));border-style:dashed}
+    .map-mobile li.highlighted{box-shadow:inset 4px 0 var(--interface-accent);background:var(--selection-surface)}
     .map-mobile li.unknown,.map-mobile li.summary{border-style:dotted}
     .map-mobile li.derived{border-color:color-mix(in srgb,var(--accent) 44%,var(--border));border-style:dashed}
     .map-mobile li span{min-width:0;color:var(--text);font:650 var(--text-2xs) var(--mono);line-height:1.35;overflow-wrap:anywhere;white-space:normal}

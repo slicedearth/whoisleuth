@@ -121,12 +121,14 @@ this tab**:
   checkpoints beside the current task on wide screens. In a Case, use
   **Subjects** for other incidents and saved observations, the centre to
   inspect evidence, and **Workpad** for notes, decisions and next actions.
-  At smaller widths, switch between those panes without leaving the Case.
+  **Hide Workpad** gives the inspector more space without discarding a
+  draft. Choose **Show Workpad** to resume. At smaller widths, switch
+  between those panes without leaving the Case.
 - **Field Journal** stacks the inspector and gives timelines a more spacious
   reading layout.
 
 The layout lasts while the console is open in this tab and changes nothing else.
-**View public homepage**, next to the task, backend and workspace, opens the public site
+**Public homepage**, next to the workspace controls, opens the public site
 in a new tab.
 
 ### Review candidate patterns
