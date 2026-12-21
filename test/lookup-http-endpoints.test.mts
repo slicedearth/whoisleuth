@@ -145,6 +145,29 @@ async function active() {
 }
 
 for (const kind of ['express', 'native'] as const) {
+  test(`${kind} rejects invalid Lookup modes before starting a collector or opening retained editions`, async () => {
+    let calls = 0, reads = 0;
+    const server = await fixture(kind, async () => { calls++; return {} as Awaited<ReturnType<LookupHandlerDependencies['runUnifiedLookup']>>; },
+      async () => { reads++; return {}; });
+    try {
+      for (const mode of ['&fast=TRUE', '&fast=yes', '&fast=', '&compact=TRUE', '&compact=', '&fast=1&compact=yes']) {
+        for (const init of [{}, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: 'https://example.test/review' }) }]) {
+          const response = await server.response(mode, init);
+          assert.equal(response.status, 400, mode);
+          assert.doesNotMatch(await response.text(), /example\.test/u);
+        }
+      }
+      assert.equal(calls, 0);
+      assert.equal(reads, 0);
+      const explicitDeep = await server.response('&fast=false&compact=0', { headers: { Accept: 'application/json' } });
+      assert.equal(explicitDeep.status, 200);
+      assert.deepEqual(await explicitDeep.json(), RESULT);
+      assert.equal(calls, 1);
+      assert.equal(reads, 1);
+    } finally { await server.close(); }
+  });
+
   test(`${kind} delivers a real source frame before the held final response and retains its lease`, async () => {
     const release = deferred<void>(); const seen = deferred<void>(); let calls = 0;
     const server = await fixture(kind, async (classified, options) => {

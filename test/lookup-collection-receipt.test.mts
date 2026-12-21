@@ -76,6 +76,22 @@ test('receipt review distinguishes impossible attempts from filtered selections 
   }
 });
 
+test('an unknown start cannot override the plan, admission or independent diagnostics', () => {
+  const original = createLookupCollectionReceiptTracker(classifyQuery('AS64496'), { fast: true }).finish();
+  const sources = original.sources.map(row => row.source === 'whois' || row.source === 'rdap'
+    ? { ...row, intent: 'requested', admission: 'unknown', attempt: 'unknown', settlement: 'success' } : row);
+  const value = { ...original, sources };
+  const planned = lookupCollectionReceiptReview(value)!;
+  assert.match(planned.sources.find(row => row.id === 'whois')!.explanation, /not eligible/u);
+  assert.match(planned.sources.find(row => row.id === 'rdap')!.summary, /Collector start unknown/u);
+  const diagnostic = lookupCollectionReceiptReview(value, { rdap: 'skipped', whois: 'skipped' })!;
+  assert.match(diagnostic.sources.find(row => row.id === 'rdap')!.explanation, /conflicts with the source diagnostics/u);
+  assert.match(diagnostic.sources.find(row => row.id === 'whois')!.outcome, /unconfirmed/u);
+  const disabled = lookupCollectionReceiptReview({ ...value, sources: sources.map(row => ({ ...row, admission: 'disabled' })) })!;
+  assert.match(disabled.sources.find(row => row.id === 'rdap')!.summary, /Inconsistent/u);
+  assert.deepEqual(parseLookupCollectionReceipt(value), value);
+});
+
 test('the final receipt accounts for field limits discovered after WHOIS transport', () => {
   const tracker = createLookupCollectionReceiptTracker(classifyQuery('example.test'), {});
   tracker.started('whois');

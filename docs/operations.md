@@ -509,9 +509,10 @@ addresses with HTTP 404. Express serves the same page and returns bounded JSON
 for unknown `/api/` endpoints. Neither response reflects the requested address;
 the page needs no client runtime and is excluded from search indexing.
 
-For `/api/availability`, supply `q` once. Use `fast=1` or `fast=true` for Fast.
-Omitting `fast`, or supplying `0` or `false`, selects Deep. Repeated parameters
-for the target or depth and unrecognised depth values are rejected before collection.
+For `/api/availability` and `/api/lookup`, supply `q` once. Use `fast=1` or
+`fast=true` for Fast. Omitting `fast`, or supplying `0` or `false`, selects Deep.
+Lookup also accepts `compact` with the same four values; it defaults to off.
+Repeated targets or mode flags and unrecognised mode values are rejected before collection.
 
 Bulk makes one compact `/api/lookup` call per domain with bounded browser
 concurrency. It does not hold one serverless invocation open for the complete

@@ -7,6 +7,12 @@ import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from './security-headers.mts';
 const MAX_API_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_API_REQUEST_BODY_READ_MS = 10_000;
 
+/** Only omission selects the default mode. Invalid input must not expand collection. */
+function parseCollectionFlag(value: unknown): boolean | null {
+  if (value === undefined || value === '0' || value === 'false') return false;
+  return value === '1' || value === 'true' ? true : null;
+}
+
 const API_REQUEST_ERROR_CODES = Object.freeze({
   INVALID_REQUEST_BODY: 'INVALID_REQUEST_BODY',
   REQUEST_TOO_LARGE: 'REQUEST_TOO_LARGE',
@@ -250,6 +256,7 @@ export {
   httpResponseInterruptedError,
   json,
   netlifyJsonToResponse,
+  parseCollectionFlag,
   readRequestTextCapped,
   withNetlifyApiErrorBoundary,
   withNetlifyFetchApiErrorBoundary,

@@ -5,6 +5,7 @@
 
 import { isRedactionMarker } from '../packages/evidence/redaction-markers.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
+import { registryDateIso } from './registry-dates.mts';
 
 type UnknownRecord = Record<string, unknown>;
 type PublishedState = 'absent' | 'redacted' | 'value';
@@ -51,7 +52,7 @@ function sourceCondition(status: unknown, legacy: boolean): SourceCondition {
   return 'complete';
 }
 
-function fieldState(value: unknown, condition: SourceCondition, source: UnknownRecord, key: string, legacy: boolean): FieldState {
+function fieldState(value: unknown, condition: SourceCondition, source: UnknownRecord, key: string, legacy: boolean, companion?: unknown): FieldState {
   const state = publishedState(value);
   if (!legacy) {
     if (condition === 'unavailable') return condition;
@@ -60,7 +61,13 @@ function fieldState(value: unknown, condition: SourceCondition, source: UnknownR
     if (source.serverTruncated === true || source.truncated === true || source[`${key}Truncated`] === true
       || Array.isArray(source.fieldsTruncated) && (source.fieldsTruncated.length > 64 || source.fieldsTruncated.includes(key))
       || key.endsWith('Date') && source.eventsTruncated === true
-      || key === 'dnssec' && state === 'value' && !['signed', 'unsigned'].includes(normalizeDnssec(value) ?? '')) return 'incomplete';
+      || key === 'dnssec' && state === 'value' && !normalizeDnssec(value)) return 'incomplete';
+    if (key.endsWith('Date') && state === 'value') {
+      // A missing ISO companion can mean that the original failed calendar
+      // validation. Never recover it by comparing an unchecked date prefix.
+      const iso = registryDateIso(value);
+      if (!iso || companion != null && registryDateIso(companion) !== iso) return 'incomplete';
+    }
     if (key === 'nameservers' || key === 'statuses') {
       if (condition !== 'complete' || source.chainStatus === 'partial') return 'incomplete';
       if (state === 'value' && (!Array.isArray(value) || value.length > (key === 'statuses' ? 100 : 200)
@@ -100,11 +107,9 @@ function normalizeDomain(value: unknown): string | null {
   return typeof value === 'string' ? value.trim().toLowerCase().replace(/\.+$/, '') : null;
 }
 
-// Registry timestamps may be a date, an ISO timestamp, or a timestamp with
-// different precision. Registration lifecycle comparisons only need the UTC
-// calendar date; comparing milliseconds would turn equivalent publication
-// formats into false conflicts.
-function normalizeDate(value: unknown): string | null {
+// Only exact historical evidence verification may replay the former
+// permissive date and substring derivations.
+function legacyDate(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const trimmed = value.trim();
   const ymd = trimmed.match(/^(\d{4})[-/.](\d{2})[-/.](\d{2})/);
@@ -114,12 +119,20 @@ function normalizeDate(value: unknown): string | null {
   return normalizeText(trimmed);
 }
 
-function normalizeDnssec(value: unknown): string | null {
+function legacyDnssec(value: unknown): string | null {
   const normalized = normalizeText(value);
   if (!normalized) return null;
   if (/unsigned|not signed|insecure/.test(normalized)) return 'unsigned';
   if (/signed|secure/.test(normalized)) return 'signed';
   return normalized;
+}
+
+function normalizeDnssec(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const state = value.trim().toLowerCase();
+  if (['signed', 'signeddelegation', 'signed delegation', 'secure', 'yes', 'true', 'active'].includes(state)) return 'signed';
+  if (['unsigned', 'not signed', 'insecure', 'no', 'false', 'inactive'].includes(state)) return 'unsigned';
+  return null;
 }
 
 function normalizeStatus(value: unknown): string | null {
@@ -233,8 +246,8 @@ function compareField(
   if (rdapPublishedState === 'absent' && whoisPublishedState === 'absent') return null;
 
   const whoisKey = key === 'domain' ? 'domainName' : key === 'handle' ? 'registryDomainId' : key;
-  const rdapState = fieldState(rdapValue, sourceHealth.rdapCondition, sourceHealth.rdap, key, sourceHealth.legacy);
-  const whoisState = fieldState(whoisValue, sourceHealth.whoisCondition, sourceHealth.whois, whoisKey, sourceHealth.legacy);
+  const rdapState = fieldState(rdapValue, sourceHealth.rdapCondition, sourceHealth.rdap, key, sourceHealth.legacy, comparisonValues.rdap);
+  const whoisState = fieldState(whoisValue, sourceHealth.whoisCondition, sourceHealth.whois, whoisKey, sourceHealth.legacy, comparisonValues.whois);
 
   return {
     label,
@@ -268,14 +281,15 @@ export function compareRegistrySources(
     whoisCondition: sourceCondition(options.whoisStatus, legacy),
   };
   const statusNormalizer = options.statusNormalizer || normalizeStatus;
+  const normalizeDate = legacy ? legacyDate : (value: unknown) => registryDateIso(value)?.slice(0, 10);
   const dateField = (label: string, field: string, fallbackAction: string) => {
     const rdapLifecycle = record(rdap.lifecycle);
     const whoisLifecycle = record(whois.lifecycle);
     const rdapValue = rdapLifecycleDate(rdap, field, fallbackAction);
     const whoisValue = whois[field] || whoisLifecycle[field] || null;
     return compareField(label, field, rdapValue, whoisValue, normalizeDate, sourceHealth, {
-      rdap: rdapLifecycle[`${field}Iso`] || rdapValue,
-      whois: whois[`${field}Iso`] || whoisLifecycle[`${field}Iso`] || whoisValue,
+      rdap: rdapLifecycle[`${field}Iso`] || undefined,
+      whois: whois[`${field}Iso`] || whoisLifecycle[`${field}Iso`] || undefined,
     });
   };
   const fields = [
@@ -286,7 +300,7 @@ export function compareRegistrySources(
     dateField('Created', 'createdDate', 'registration'),
     dateField('Expires', 'expiryDate', 'expiration'),
     dateField('Last updated', 'updatedDate', 'last changed'),
-    compareField('DNSSEC', 'dnssec', rdap.dnssec, whois.dnssec, normalizeDnssec, sourceHealth),
+    compareField('DNSSEC', 'dnssec', rdap.dnssec, whois.dnssec, legacy ? legacyDnssec : normalizeDnssec, sourceHealth),
     compareField('Statuses', 'statuses', rdap.statuses, whois.statuses, (values) => normalizeSet(values, statusNormalizer, 100), sourceHealth),
     compareField('Name servers', 'nameservers', rdap.nameservers, whois.nameservers, (values) => normalizeSet(values, normalizeNameserver, 200), sourceHealth),
   ].filter((field) => field !== null);

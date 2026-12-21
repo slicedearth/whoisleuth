@@ -244,7 +244,9 @@ describe('website activity classification', () => {
     let iconRequest: { html?: string; htmlAnalysis?: object } | undefined;
     const observation = checkDomainAvailability('example.test', {
       ...registeredLookupOptions(async () => fetchHomepage('example.test', {
-        fetcher: async () => new Response('<link rel=icon href="/brand.ico"><form><input type=password></form>'),
+        fetcher: async () => new Response('<link rel=icon href="/brand.ico"><form><input type=password></form>', {
+          headers: { 'content-type': 'text/html' },
+        }),
       })),
       fetchFaviconHash: async (_domain, options) => {
         iconRequest = options;

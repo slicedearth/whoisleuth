@@ -65,6 +65,42 @@ describe('compareRegistrySources', () => {
     assert.equal(field(result, 'Registrar IANA ID').status, 'equivalent');
   });
 
+  test('requires a complete recognised DNSSEC publication, not keywords in uncertain prose', () => {
+    const rdap = { dnssec: 'Signed' };
+    for (const dnssec of ['not secure', 'not yet signed', 'signed status unknown', 'unsigned or signed', 'signature pending']) {
+      const result = comparison.compareRegistrySources(rdap, { dnssec });
+      assert.equal(field(result, 'DNSSEC').status, 'whois_incomplete', dnssec);
+      assert.equal(field(result, 'DNSSEC').whoisDisplay, dnssec);
+      assert.equal(field(comparison.compareRdapPublications(rdap, { dnssec }), 'DNSSEC').status, 'registrar_incomplete');
+    }
+    for (const dnssec of ['Signed', 'signedDelegation', 'signed delegation', ' Secure ', 'yes', 'active']) {
+      assert.equal(field(comparison.compareRegistrySources(rdap, { dnssec }), 'DNSSEC').status, 'equivalent', dnssec);
+    }
+    for (const dnssec of ['Unsigned', 'not signed', 'insecure', 'no', 'inactive']) {
+      assert.equal(field(comparison.compareRegistrySources(rdap, { dnssec }), 'DNSSEC').status, 'conflict', dnssec);
+    }
+  });
+
+  test('checks the calendar and companion before comparing dates in either publication', () => {
+    const lifecycle = { createdDate: '2024-02-29' };
+    for (const createdDate of ['2025-02-31', '2025-02-29T00:00:00Z', '2024-02-29 unknown', '31.02.2024']) {
+      const result = comparison.compareRegistrySources({ lifecycle }, { createdDate, createdDateIso: null });
+      assert.equal(field(result, 'Created').status, 'whois_incomplete', createdDate);
+      assert.equal(field(result, 'Created').whoisDisplay, createdDate);
+      const invalid = { events: [{ action: 'registration', date: createdDate }] };
+      assert.equal(field(comparison.compareRegistrySources(invalid, { createdDate }), 'Created').status, 'rdap_incomplete');
+      const publication = comparison.compareRdapPublications({ lifecycle }, { lifecycle: { createdDate } });
+      assert.equal(field(publication, 'Created').status, 'registrar_incomplete');
+    }
+    for (const createdDate of ['29.02.2024', '29-Feb-2024', '20240229', '2024/02/29', '2024-03-01T00:30:00+02:00']) {
+      assert.equal(field(comparison.compareRegistrySources({ lifecycle }, { createdDate }), 'Created').status, 'equivalent', createdDate);
+    }
+    for (const createdDate of ['2025-02-31', '2024-02-28']) {
+      const result = comparison.compareRegistrySources({ lifecycle }, { createdDate, createdDateIso: '2024-02-29T00:00:00.000Z' });
+      assert.equal(field(result, 'Created').status, 'whois_incomplete');
+    }
+  });
+
   test('compares lifecycle dates without false conflicts from timestamp precision', () => {
     const result = comparison.compareRegistrySources(
       { events: [{ action: 'registration', date: '2025-04-03T00:00:00.000Z' }] },

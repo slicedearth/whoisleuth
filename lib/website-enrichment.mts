@@ -329,7 +329,12 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
   const [homepage, dnsIntelligence, tlsIntelligence] = await Promise.all(pending)
     .finally(() => Promise.allSettled(pending));
   options.signal?.throwIfAborted();
-  const page = homepage.text;
+  // Apply the same representation boundary before parsing any document
+  // signals, including icon links that would otherwise trigger requests.
+  const contentType = homepage.http?.response?.contentType;
+  const htmlEligible = homepage.status === 'fetched' && (contentType == null || contentType === ''
+    || typeof contentType === 'string' && /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(contentType.trim()));
+  const page = htmlEligible ? homepage.text : null;
   const pageBaseUrl = homepage.analysisBaseUrl ?? (typeof homepage.http?.finalUrl === 'string' ? homepage.http.finalUrl : `https://${observationHostname}/`);
   let pageAnalysis = page ? analyzeStaticHtml(page, { baseUrl: pageBaseUrl, includeVisibleText: true }) : undefined;
 
@@ -350,41 +355,32 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
     clientBehaviorProfile: null,
   };
 
-  let salePageInspected = false;
-  if (homepage.status === 'fetched') {
-    if (page) {
-      const responseContentType = homepage.http?.response?.contentType;
-      const pageIdentityEligible = typeof responseContentType !== 'string'
-        || responseContentType.trim() === ''
-        || /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(responseContentType.trim());
-      salePageInspected = pageIdentityEligible;
-      htmlSignals = await extractHtmlSignals(page, observationHostname, {
-        ...(options.signal ? { signal: options.signal } : {}),
-        ...(pageAnalysis ? { htmlAnalysis: pageAnalysis } : {}),
-        baseUrl: pageBaseUrl,
-        ...(typeof homepage.http?.observedAt === 'string' ? { observedAt: homepage.http.observedAt } : {}),
-        sourceTruncated: homepage.http?.response?.bodyTruncated === true,
-        exactBodyHash: homepage.http?.response?.bodyHash,
-        httpServer: homepage.http?.response?.server,
-        responseHeaders: homepage.technologyHeaders,
-        activityStatus,
-        includePageIdentity: pageIdentityEligible,
-        includePublicationMetadata: options.includePublicationMetadata !== false,
-        ...(options.includeCredentialSurfaceProfile !== undefined
-          ? { includeCredentialSurfaceProfile: options.includeCredentialSurfaceProfile }
-          : {}),
-        ...(options.includeStructuredDataIdentity !== undefined
-          ? { includeStructuredDataIdentity: options.includeStructuredDataIdentity }
-          : {}),
-        ...(options.includeTechnologyProfile !== undefined
-          ? { includeTechnologyProfile: options.includeTechnologyProfile }
-          : {}),
-        knownExploitedEdition: options.knownExploitedEdition,
-      });
-      if (pageIdentityEligible && htmlSignals.domainSaleSignal) {
-        if (!selectedUrl && observationHostname === domain) forSaleSignal = forSaleSignal || htmlSignals.domainSaleSignal;
-        activityStatus = 'parked';
-      }
+  if (page && pageAnalysis) {
+    htmlSignals = await extractHtmlSignals(page, observationHostname, {
+      ...(options.signal ? { signal: options.signal } : {}),
+      htmlAnalysis: pageAnalysis,
+      baseUrl: pageBaseUrl,
+      ...(typeof homepage.http?.observedAt === 'string' ? { observedAt: homepage.http.observedAt } : {}),
+      sourceTruncated: homepage.http?.response?.bodyTruncated === true,
+      exactBodyHash: homepage.http?.response?.bodyHash,
+      httpServer: homepage.http?.response?.server,
+      responseHeaders: homepage.technologyHeaders,
+      activityStatus,
+      includePublicationMetadata: options.includePublicationMetadata !== false,
+      ...(options.includeCredentialSurfaceProfile !== undefined
+        ? { includeCredentialSurfaceProfile: options.includeCredentialSurfaceProfile }
+        : {}),
+      ...(options.includeStructuredDataIdentity !== undefined
+        ? { includeStructuredDataIdentity: options.includeStructuredDataIdentity }
+        : {}),
+      ...(options.includeTechnologyProfile !== undefined
+        ? { includeTechnologyProfile: options.includeTechnologyProfile }
+        : {}),
+      knownExploitedEdition: options.knownExploitedEdition,
+    });
+    if (htmlSignals.domainSaleSignal) {
+      if (!selectedUrl && observationHostname === domain) forSaleSignal = forSaleSignal || htmlSignals.domainSaleSignal;
+      activityStatus = 'parked';
     }
   }
 
@@ -404,7 +400,7 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
   const faviconEvidence = pageAnalysis ? {
     iconLinks: pageAnalysis.iconLinks, effectiveBaseUrl: pageAnalysis.effectiveBaseUrl,
   } : undefined;
-  const pageCollectionComplete = homepage.status === 'fetched' && homepage.http?.complete === true
+  const pageCollectionComplete = homepage.http?.complete === true
     && homepage.http.response?.bodyTruncated !== true && Boolean(pageAnalysis)
     && !pageAnalysis?.inputLimitReached && !pageAnalysis?.tagLimitReached
     && !pageAnalysis?.visibleTextLimitReached && !pageAnalysis?.forms.truncated;
@@ -456,7 +452,7 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
         ? 'Authoritative DNS delegation confirms the domain is registered, but RDAP/WHOIS registration details were unavailable.'
         : selectedUrl ? 'The domain is registered. Website observations concern the explicitly selected URL.'
         : observationHostname !== domain ? 'The domain is registered. Website observations concern the separately identified hostname.'
-        : salePageInspected && pageCollectionComplete ? 'Domain is registered and shows no for-sale signals.'
+        : pageCollectionComplete ? 'Domain is registered and shows no for-sale signals.'
           : 'The domain is registered. Website evidence was insufficient to assess a for-sale listing.',
     } : {
     ...registration,
@@ -475,7 +471,7 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
     deepScanComplete: allDeepSourcesEnabled,
     webCollectionQuality: capturedWebCollectionQuality(
       !websiteProbeEnabled ? 'not_collected' : pageCollectionComplete ? 'complete'
-        : homepage.status === 'fetched' ? 'partial' : 'unavailable',
+        : htmlEligible ? 'partial' : 'unavailable',
       // The bounded favicon collector returns no result for both failed and
       // non-image candidates. A miss therefore cannot prove an icon was removed.
       !websiteProbeEnabled ? 'not_collected' : favicon ? 'complete' : 'unknown',

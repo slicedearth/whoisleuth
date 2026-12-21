@@ -1,4 +1,5 @@
 import { classifyQuery } from './classify.mts';
+import { parseCollectionFlag } from './http.mts';
 import { runUnifiedLookup, LOOKUP_ERROR_CODES, type LookupOptions } from './lookup.mts';
 import { createLookupHttpResponse, LOOKUP_INVALID_QUERY_MESSAGE } from './lookup-response-contract.mts';
 import { parseLookupWebSelection } from './lookup-selected-request.mts';
@@ -38,12 +39,17 @@ export function prepareLookupHttpOperation(request: Readonly<{
   }
   const q = parameters.get('q')?.trim() ?? '';
   if (!q) return { ok: false as const, status: 400, body: { error: 'Missing query parameter "q"', errorCode: LOOKUP_ERROR_CODES.MISSING_QUERY } };
+  const fast = parseCollectionFlag(parameters.get('fast')), compact = parseCollectionFlag(parameters.get('compact'));
+  if (fast === null || compact === null) return {
+    ok: false as const, status: 400,
+    body: { error: 'Use 1, true, 0 or false for fast and compact.', errorCode: LOOKUP_ERROR_CODES.INVALID_QUERY },
+  };
   let classified;
   try { classified = classifyQuery(q); }
   catch { return { ok: false as const, status: 400, body: { error: LOOKUP_INVALID_QUERY_MESSAGE, errorCode: LOOKUP_ERROR_CODES.INVALID_QUERY } }; }
   const enabled = (key: string) => parameters.get(key) === '1' || parameters.get(key) === 'true';
   const options = {
-    fast: enabled('fast'), compact: enabled('compact'), externalIntelligence: enabled('intelligence'),
+    fast, compact, externalIntelligence: enabled('intelligence'),
     malwareHostIntelligence: enabled('malware'), malwareIocIntelligence: enabled('ioc'), securityTxt: enabled('security_txt'),
     featurePolicy: request.featurePolicy,
   };

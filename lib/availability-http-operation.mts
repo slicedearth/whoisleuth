@@ -1,4 +1,5 @@
 import { classifyQuery } from './classify.mts';
+import { parseCollectionFlag } from './http.mts';
 import type { checkDomainAvailability } from './availability.mts';
 import type { NetworkFeaturePolicy } from './feature-policy.mts';
 
@@ -22,8 +23,8 @@ export function prepareAvailabilityHttpOperation(
       || params[key] !== undefined && params[key] !== value) return null;
     return value;
   };
-  const query = single('q'), mode = single('fast');
-  if (query === null || mode !== undefined && mode !== '1' && mode !== 'true' && mode !== '0' && mode !== 'false') {
+  const query = single('q'), fast = parseCollectionFlag(single('fast'));
+  if (query === null || fast === null) {
     return immediate(400, { error: 'Supply one query and at most one fast value (1, true, 0 or false).' });
   }
   const q = typeof query === 'string' ? query.trim() : '';
@@ -33,7 +34,6 @@ export function prepareAvailabilityHttpOperation(
   catch { return immediate(400, { error: 'Invalid query' }); }
   if (classified.type !== 'domain') return immediate(200, { applicable: false, type: classified.type });
 
-  const fast = mode === '1' || mode === 'true';
   return {
     collect: true as const, fast,
     async run(check: typeof checkDomainAvailability, options: { featurePolicy?: NetworkFeaturePolicy; signal?: AbortSignal }) {

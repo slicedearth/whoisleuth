@@ -73,11 +73,17 @@ export function lookupCollectionReceiptReview(raw: unknown, diagnostics: Readonl
       // Successful transport can still deliver a partial publication.
       const mismatch = state && row.settlement !== 'unknown' && canonical(state) !== canonical(row.settlement)
         && !(canonical(state) === 'success' && row.settlement === 'partial');
-      if (row.attempt === 'started' && (!eligible.includes(id) || mismatch)) return {
+      // An unknown start does not make an affirmative result possible for
+      // an excluded source, nor override independent source diagnostics.
+      const claimsExecution = row.attempt === 'started'
+        || ['success', 'complete', 'not_found', 'partial', 'stale'].includes(row.settlement);
+      const excluded = !eligible.includes(id) || row.intent !== 'requested'
+        || (row.admission !== 'admitted' && row.admission !== 'unknown');
+      if (mismatch || claimsExecution && excluded) return {
         id, label, summary: 'Inconsistent collection receipt', outcome: 'Execution and result unconfirmed',
-        explanation: eligible.includes(id)
+        explanation: !excluded
           ? 'The recorded outcome conflicts with the source diagnostics or retained quality.'
-          : 'This collector was not eligible for the recorded target, depth and choices.',
+          : 'This collector was not eligible for the recorded target, depth, choices or admission.',
       };
       return {
         id, label,

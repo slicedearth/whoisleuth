@@ -230,13 +230,15 @@ describe('CLI Lookup schema lifecycle', () => {
     assert.equal(serializeCliLookupDocument(parsed), domain);
 
     const saved = JSON.parse(await fixture(FIXTURE_URLS.currentAsn));
-    saved.collectionReceipt.sources[1] = { ...saved.collectionReceipt.sources[0], source: 'whois' };
-    const result = parseCliLookupDocument(JSON.stringify(saved));
-    const text = formatTerminalLookup(result, { detail: 'verbose' });
-    assert.match(text, /WHOIS chain: Inconsistent collection receipt/u);
-    assert.match(text, /not eligible for the recorded target/u);
-    assert.doesNotMatch(text, /WHOIS chain: Requested.*success/u);
-    assert.deepEqual(result.collectionReceipt, saved.collectionReceipt);
+    for (const execution of [{}, { attempt: 'unknown', complete: null, truncated: null }]) {
+      saved.collectionReceipt.sources[1] = { ...saved.collectionReceipt.sources[0], source: 'whois', ...execution };
+      const result = parseCliLookupDocument(JSON.stringify(saved));
+      const text = formatTerminalLookup(result, { detail: 'verbose' });
+      assert.match(text, /WHOIS chain: Inconsistent collection receipt/u);
+      assert.match(text, /not eligible for the recorded target/u);
+      assert.doesNotMatch(text, /WHOIS chain: Requested.*success/u);
+      assert.deepEqual(result.collectionReceipt, saved.collectionReceipt);
+    }
   });
 
   test('reads every emitted query type while retaining the domain-only compatibility facade', async () => {

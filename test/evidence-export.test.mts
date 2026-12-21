@@ -417,6 +417,34 @@ describe('lookup evidence export', () => {
     }
   });
 
+  test('checks earlier DNSSEC and calendar comparisons without repeating those conclusions on new exports', () => {
+    const response = fixtureResponse();
+    const whois = recordValue(recordValue(response.whois).parsed);
+    const options = { generatedAt: '2026-09-03T12:00:00.000Z' };
+    Object.assign(whois, { dnssec: 'Signed', createdDate: '2025-03-03' });
+    // Historical comparison matched a substring and compared the raw date
+    // prefix. Its derived counts and states were equivalent and conflict.
+    const historical = evidence.buildLookupEvidence(response, options);
+    const published = { dnssec: 'not secure', createdDate: '2025-02-31' };
+    Object.assign(recordValue(historical.sources.whois.parsed), published);
+    const fields = historical.analysis.registryComparison.fields;
+    const dnssec = fields.find(field => field.label === 'DNSSEC')!;
+    const created = fields.find(field => field.label === 'Created')!;
+    assert.equal(dnssec.status, 'equivalent');
+    assert.equal(created.status, 'conflict');
+    dnssec.whoisDisplay = published.dnssec;
+    created.whoisDisplay = published.createdDate;
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(historical));
+    Object.assign(whois, published);
+    const current = evidence.buildLookupEvidence(response, options);
+    for (const label of ['DNSSEC', 'Created']) {
+      assert.equal(current.analysis.registryComparison.fields.find(field => field.label === label)?.status, 'whois_incomplete');
+    }
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
+    current.analysis.registryInsights = historical.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(current), /registry insight derivation/u);
+  });
+
   test('restoration qualifiers apply to new publications, never to the interpretation of an earlier export', async () => {
     const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-pending-delete.json', import.meta.url), 'utf8');
     const earlier = JSON.parse(bytes);
