@@ -244,9 +244,12 @@ test('the console command palette filters destinations and remains keyboard oper
   const compactIcon = trigger.locator('.command-icon');
   await expect(compactIcon).toBeVisible();
   const compactIconSvg = compactIcon.locator('svg');
-  await expect(compactIconSvg).toHaveAttribute('data-icon', 'command');
+  await expect(compactIconSvg).toHaveAttribute('data-icon', 'search');
   await expect(compactIconSvg).toHaveAttribute('width', '18');
   await expect(compactIconSvg).toHaveAttribute('height', '18');
+  const [buttonBox, iconBox] = await Promise.all([boundingBox(trigger), boundingBox(compactIconSvg)]);
+  expect(Math.abs(iconBox.x + iconBox.width / 2 - buttonBox.x - buttonBox.width / 2)).toBeLessThanOrEqual(0.6);
+  expect(Math.abs(iconBox.y + iconBox.height / 2 - buttonBox.y - buttonBox.height / 2)).toBeLessThanOrEqual(0.6);
   await trigger.click();
   await expect(dialog).toBeVisible();
   await expect.poll(async () => dialog.evaluate((element) => {

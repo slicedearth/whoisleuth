@@ -77,7 +77,15 @@
   }
 
   async function login(event:SubmitEvent){
-    event.preventDefault();busy=true;error='';
+    event.preventDefault();
+    if(checking||busy)return;
+    if(!password){
+      error='Enter your password to continue.';
+      await tick();
+      passwordInput?.focus();
+      return;
+    }
+    busy=true;error='';
     try{
       const { response, body }=await requestJsonCapped('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})},{maximumBytes:SMALL_JSON_RESPONSE_BYTES,timeoutMs:15_000});
       const record=body&&typeof body==='object'&&!Array.isArray(body)?body as Record<string,unknown>:{};
@@ -113,7 +121,7 @@
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" bind:value={password} bind:this={passwordInput} disabled={checking||busy} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'password-error' : undefined}>
         {#if error}<p id="password-error" class="error" role="alert">{error}</p>{/if}
-        <button class="primary" disabled={checking||busy||!password}>{checking?'Checking session…':busy?'Signing in…':'Sign in'}</button>
+        <button class="primary" disabled={checking||busy}>{checking?'Checking session…':busy?'Signing in…':'Sign in'}</button>
       </form>
     {/if}
     <a class="login-demo" href="/demo">Explore the synthetic demo first <IntelligenceIcon name="arrow-right" size={16} /></a>

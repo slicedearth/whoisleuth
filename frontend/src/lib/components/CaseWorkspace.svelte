@@ -695,7 +695,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       {#if casesSourceState === 'ready' && cases.length}
         <div class="case-start">
           <button type="button" class="primary" onclick={() => focusControl('new-case')}>New Case</button>
-          <button type="button" class="btn" onclick={() => focusControl('case-files')}>Import or export</button>
+          <button type="button" class="btn" onclick={() => focusControl('case-files')}>Import or export <IntelligenceIcon name="arrow-down" size={16} /></button>
         </div>
       {/if}
     </PageHeading>

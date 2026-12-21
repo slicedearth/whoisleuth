@@ -406,6 +406,8 @@ For a PDF, compare the code's destination with the link over the same part of
 the page. The page and placement matter: the same code can appear under
 different links. An overlapping rectangle is a review lead, not a click test.
 
+#### Trace a page request in a HAR file
+
 HAR files show request order, origins, statuses and timings without replaying
 anything, and the report leaves out headers, cookies, bodies and private URL
 parts. **Request order** switches between archive order and reported start time,
@@ -448,6 +450,8 @@ OCR. For an advert or search result, you can compare the displayed destination
 with separately supplied destination evidence. See
 [selected-input review](offline-intake-context.md) for supported formats and
 disclosure controls.
+
+#### Compare a reported sign-in
 
 **Identity events** accepts an Entra sign-in export (`value` array) or an Okta
 System Log array and replaces actor identifiers with labels local to that file.
@@ -506,6 +510,8 @@ Check those differences against the application registration. To review access
 after a password reset, use the post-reset inventory with aliases and dated
 events. Check application grants and sessions separately. A password change
 does not establish which of those routes still works.
+
+#### Check expected permissions and replay observations
 
 **Expected scopes** takes the scope tokens your source lists, separated by
 spaces. They are compared with the link's declared scopes as exact,
@@ -657,6 +663,8 @@ choosing another file replaces the previous one. The earlier file is read in a
 local worker that returns only its NS and DS values and times; it is not
 uploaded, kept or rewritten, and nothing is collected.
 
+#### Read the result header and key facts
+
 The result header shows the completed target, collection depth and observation
 time, even after you edit the form. **Open saved Case** opens the matching Case,
 and its **Return to Lookup** link brings back this result without collecting again
@@ -665,6 +673,16 @@ and its **Return to Lookup** link brings back this result without collecting aga
 The **Checks and disagreements** panel shows the coverage counts by default. Select a count
 to inspect its evidence, or open **Observations and next reviews** for the
 observations, open questions and suggested checks.
+
+If you submit a subdomain, the registration status belongs to the domain
+named beside it. Check the observation target and final website host before
+using a page as evidence about the submitted name.
+
+| What you see | What to do |
+| --- | --- |
+| Not collected | Check the lookup depth and source settings. No result is available from this check. |
+| Conflicting results | Compare the sources and their observation times before drawing a conclusion. |
+| Review the website destination | Follow the recorded redirect steps. A different destination by itself is not a disagreement between sources. |
 
 **Key facts** shows the registrar, registration dates, statuses
 and nameservers, then the IP addresses, final website origin, HTTP status and TLS
@@ -691,6 +709,8 @@ a Case is a separate choice. To collect a specific page, select Deep and
 query (not the fragment) to the website. Editing the input or depth clears the
 choice. Compact Case and website snapshots record that a selected page was used
 but leave out its path and query, so they cannot show a change on that exact page.
+
+#### Follow a website destination
 
 In **HTTP evidence**, **Requested URL** and **Final URL** are shown separately; a
 failed attempt may have a requested URL and no final URL. Both omit query strings.
@@ -729,6 +749,8 @@ only when you select **Read archive history**. If the earliest capture is more
 than 48 hours before the creation date, the panel says the name was observed
 before the current registration; that suggests an earlier registration, not who
 owned it.
+
+#### Compare saved evidence and check source limits
 
 A full Deep domain result can include:
 
@@ -978,6 +1000,8 @@ tokens or recovery codes. These checks leave the profile unchanged.
   raw logs. Inspect unexplained pairs against expected embeds and partners.
   A referring origin can be missing or misleading.
 
+### Check certificates and brand identity
+
 For certificate renewal, open **Did the new certificate reach each destination?**
 and select a plan for HTTPS on port 443. Choose the destination for each
 saved domain Lookup from your records. The review reads the hostname, SNI,
@@ -1018,6 +1042,8 @@ observation time distinct from the saved-file export time. File identities and
 duplicates are based on the selected bytes. The ledger neither checks renewal
 or billing nor treats a past observation as current. Select up to 24
 files with 20 MiB total; nothing is imported or collected.
+
+### Rehearse DNS changes and review domain lists
 
 **Plan a DNS migration** (under **Tools**) reviews up to 12 official domains
 and service hostnames using the active profile’s asset register and expected
@@ -1063,6 +1089,8 @@ Profile values are your expectations, not live observations. Settings reviews
 show each target with the time and completeness of its DNS and registry sources,
 and filters only change what is displayed, not what is exported.
 
+### Understand mail and nameserver checks
+
 **SPF.** Collection completeness is reported separately from whether the policy
 is sound. A completed expansion that can reach a permissive `+all` through an
 include or redirect needs review even if the root record ends in `-all`. The
@@ -1107,6 +1135,8 @@ Other Brand views include:
   domain's latest reviewed transfer lock, DNSSEC and CAA state. It makes no
   request. Registry expiry is not part of the settings review. **Prepare expiry
   Lookup** fills an exact official domain in Fast Lookup without starting it.
+
+### Compare mail reports
 
 Mail reports stay in the current tab; their rows and policies are searchable,
 and exports keep every parsed row. Resends are grouped by reporter, report ID,
@@ -1444,6 +1474,8 @@ distribution. They are kept in private Case and workspace backups and internal
 packs, and left out of ordinary reports and shared packs. If the capture file is
 later removed, the sighting shows it as unavailable.
 
+#### Follow a decision across the workspace
+
 The **Decision overview** suggests reviews for the open conclusion, such as missing
 links, opposing observations, incomplete or undated evidence, and unclassified
 relationships, and takes you to the matching section to act on them.
@@ -1645,6 +1677,8 @@ only to the objects you select. Closing one object leaves the others and the Cas
 status unchanged, and closing the whole Case remains a separate decision. No
 control submits a report or starts collection.
 
+#### Trace an incident and review provider responses
+
 In **Trace an incident**, review the retained sequence and optionally link
 each stage to an exact Case response object. **What can customers still
 encounter?** puts the selected stage, recorded provider response and latest
@@ -1694,6 +1728,8 @@ packets. Any reseller the registration sources
 name is listed with the sources that named it. Reviewed routes for detected site builders, commerce platforms and edge
 services work the same way. The CLI shows the registrar route in terminal Lookup
 output, and `registrar-route` lists the catalogue offline.
+
+#### Check evidence before handing it over
 
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available
@@ -1752,6 +1788,8 @@ the request, named objects, selected evidence and checks that still need review.
 An older packet can leave any of these fields unrecorded.
 Supporting file matches and local receipt checks stay separate. The same
 reading view works for a standalone verified packet JSON, with no Case import.
+
+#### Follow up or correct a delivery
 
 In **Compare with a sent packet**, select the delivery and either its standalone
 packet or the ZIP or encrypted evidence package you kept. For a package, unlock

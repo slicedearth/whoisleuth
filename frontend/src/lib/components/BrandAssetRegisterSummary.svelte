@@ -67,7 +67,7 @@
   .metrics article{display:grid;min-width:0;gap:4px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .metrics span{color:var(--muted);font-size:var(--text-2xs);font-weight:600;overflow-wrap:anywhere}
   .metrics strong{color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere}
-  .metrics strong.numeric,.metrics article:first-child strong,.metrics article:nth-child(2) strong{color:var(--accent2);font-size:var(--text-xl)}
+  .metrics strong.numeric,.metrics article:first-child strong,.metrics article:nth-child(2) strong{color:var(--text);font-size:var(--text-xl)}
   .source-state{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--text-sm)}
   .partial{color:var(--amber);font-size:var(--text-xs)}
   @container asset-summary (max-width:700px){header{display:grid}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

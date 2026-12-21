@@ -90,6 +90,8 @@
       {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
     </nav>
     <div class="public-navigation-mobile">
+      <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}>Console</a>
+      <ThemeSelector />
       <details class="site-menu" bind:this={siteMenu}>
         <summary><span class="sr-only">Menu</span><span class="menu-icon"><IntelligenceIcon name="menu" size={18} /></span><span class="close-icon"><IntelligenceIcon name="close" size={18} /></span></summary>
         <nav aria-label="Public navigation">
@@ -100,8 +102,6 @@
           {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
         </nav>
       </details>
-      <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}>Console</a>
-      <ThemeSelector />
     </div>
     {#if logoutError}<p class="session-error" role="alert">{logoutError}</p>{/if}
   </header>
@@ -119,11 +119,11 @@
 <style>
   .public-shell{--public-width:1280px;--public-gutter:clamp(20px,4vw,48px);width:min(var(--public-width),100%);min-height:100vh;margin:auto;padding-inline:var(--public-gutter)}
   .public-shell.documentation-shell{--public-width:1680px;background:var(--reading-surface)}
-  .public-header{display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
+  .public-header{--public-width:1280px;max-width:calc(var(--public-width) - 2 * var(--public-gutter));margin-inline:auto;display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
   :global(:root[data-theme='light']) .public-shell{width:100%;padding-inline:0}
   :global(:root[data-theme='light']) :is(.public-body,.public-header){width:min(var(--public-width),100%);margin:auto;padding-inline:var(--public-gutter)}
   :global(:root[data-theme='light']) .site-header{border-bottom:1px solid var(--border);background:var(--panel);color:var(--text)}
-  :global(:root[data-theme='light']) .public-header{border-bottom:0}
+  :global(:root[data-theme='light']) .public-header{max-width:var(--public-width);border-bottom:0}
   .public-brand{display:flex;min-height:44px;align-items:center;gap:10px;font-family:var(--font-sans)}
   /* The combined wordmark carries the magnifier, so the header shows no separate mark. On wider
      screens the tagline sits beside it after a thin rule, keeping the header to one line. */
@@ -147,7 +147,7 @@
   .public-navigation-mobile :global(.theme-trigger){height:44px;justify-content:center;gap:0;padding:0}
   .public-navigation-mobile :global(.theme-trigger-label),.public-navigation-mobile :global(.theme-trigger .chevron){display:none}
   .site-menu{position:static}
-  .site-menu>summary{list-style:none;width:44px}
+  .site-menu>summary{list-style:none;width:44px;border-color:var(--border-strong);color:var(--text);background:var(--panel)}
   .menu-icon,.close-icon{display:grid;place-items:center}
   .site-menu:not([open]) .close-icon,.site-menu[open] .menu-icon{display:none}
   .site-menu>summary::-webkit-details-marker{display:none}

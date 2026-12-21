@@ -214,7 +214,6 @@
 <style>
   .reference-sidebar{position:sticky;top:18px;display:flex;flex-direction:column;min-width:0;max-height:calc(100dvh - 36px);padding-right:18px;border-right:1px solid var(--border)}
   .reference-search{flex:none;padding-bottom:16px}
-  /* Only the page tree scrolls, so no link can pass underneath the search field. */
   .desktop-navigation{min-height:0;overflow-y:auto;scrollbar-width:thin}
   /* This page's sections and the page tree scroll separately, so each keeps its own place. */
   .current-sections{flex:none;max-height:38%;overflow-y:auto;scrollbar-width:thin;margin-bottom:16px;border-bottom:1px solid var(--border)}
@@ -224,13 +223,13 @@
   ul{margin:0;padding:0;list-style:none}
   .page-link{display:block;padding:9px 10px;border-radius:var(--radius-sm);color:var(--muted);font:500 var(--text-sm)/1.45 var(--font-sans);overflow-wrap:anywhere}
   .page-link:hover,.page-link:focus-visible{color:var(--text);background:var(--control-hover)}
-  .page-link[aria-current='page']{color:var(--accent);background:rgb(var(--accent-rgb) / .08);font-weight:700}
+  .page-link[aria-current='page']{color:var(--interface-accent);background:var(--panel-raised);font-weight:700}
   .page-sections{margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid var(--border)}
-  .page-sections p,.tree-title{margin:0 10px 6px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
+  .page-sections p,.tree-title{margin:0 10px 6px;color:var(--muted);font:600 var(--text-2xs)/1.45 var(--mono);letter-spacing:.06em;text-transform:uppercase}
   .tree-title{margin-bottom:14px}
   .page-sections a{display:flex;min-height:32px;align-items:center;padding:6px 8px;color:var(--muted);font:400 var(--text-xs)/1.45 var(--font-sans);overflow-wrap:anywhere}
   .page-sections a:hover,.page-sections a:focus-visible{color:var(--text);text-decoration:underline;text-underline-offset:3px}
-  .page-sections a[aria-current='location']{color:var(--accent);font-weight:650;box-shadow:inset 2px 0 var(--accent);background:rgb(var(--accent-rgb) / .055)}
+  .page-sections a[aria-current='location']{color:var(--interface-accent);font-weight:600;box-shadow:inset 2px 0 currentColor}
   .reference-browser{display:none}
   .reference-navigator{width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0 20px 20px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg);color:var(--text);overscroll-behavior:contain}
   .reference-navigator::backdrop{background:rgb(0 0 0 / .55)}

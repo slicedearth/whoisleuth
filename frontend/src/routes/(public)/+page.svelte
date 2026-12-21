@@ -27,7 +27,7 @@
 
 <section class="hero lens-field">
   <div class="hero-copy">
-    <p class="eyebrow hero-kicker">Domain intelligence console</p>
+    <p class="eyebrow page-kicker hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
     <p class="lede">Compare registration, DNS and website evidence. Decide what to check next.</p>
     <div class="hero-actions">
@@ -81,12 +81,11 @@
     min-width:0;
     padding-bottom:22px;
   }
-  .hero-kicker {display:flex;align-items:center;gap:.75rem;margin:0 0 16px}
-  .hero-kicker::before {content:"";width:2.25rem;height:3px;background:linear-gradient(to right,var(--brand-mark-primary) 55%,transparent 55% 63%,var(--brand-mark-secondary) 63%);border-radius:2px}
+  .hero-kicker {margin:0 0 16px}
   .hero h1 {
     margin:0 0 18px;
-    font:740 clamp(1.6rem,9.12cqi,3.65rem)/1.09 var(--font-heading);
-    letter-spacing:-.032em;
+    font:700 clamp(1.6rem,9cqi,3.65rem)/1.09 var(--font-heading);
+    letter-spacing:-.02em;
   }
   .hero h1 span {display:block;color:var(--accent)}
   .lede {margin:0;max-width:42ch;color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.6}

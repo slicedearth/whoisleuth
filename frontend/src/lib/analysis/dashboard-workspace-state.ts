@@ -102,7 +102,7 @@ export function buildDashboardAttentionSummary(input: Readonly<{
     bySubject.set(item.subjectKey, {
       subjectKey: item.subjectKey,
       title: item.title,
-      detail: item.detail,
+      detail: item.kind === 'case' ? 'Awaiting an analyst decision.' : item.detail,
       href: analystReviewAttentionHref(item.subjectKey),
       ...(item.kind === 'case' && item.caseId && withNotes.has(item.caseId)
         ? { savedNotesHref: caseSavedNotesHref(item.caseId) } : {}),

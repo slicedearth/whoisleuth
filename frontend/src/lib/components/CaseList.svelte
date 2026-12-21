@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import { caseNumber, caseTypeRecords } from '../../../../packages/cases/case-workflow-metadata.mts';
   import {
@@ -58,7 +59,7 @@
         if (handlesLocalLink(event)) { event.preventDefault(); selectCase(record); }
       }}>
         {#if covers}<span class="cover-icon" aria-hidden="true"><IntelligenceIcon name="case" size={28} /></span>{/if}
-        <span class="case-domain"><strong>{record.title || record.domain}</strong>{#if record.title}<small>{record.domain}</small>{/if}<small title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}{record.notes.length ? ` · ${record.notes.length} note${record.notes.length === 1 ? '' : 's'}` : ''}</small></span>
+        <span class="case-domain"><strong>{#if record.title}{record.title}{:else}<DomainReading name={record.domain} />{/if}</strong>{#if record.title}<small><DomainReading name={record.domain} /></small>{/if}<small title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}{record.notes.length ? ` · ${record.notes.length} note${record.notes.length === 1 ? '' : 's'}` : ''}</small></span>
         <span class="badges"><span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span><span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span></span>
         <time class="updated" datetime={record.updatedAt}>{formatDate(record.updatedAt)}</time>
       </a>
@@ -123,6 +124,15 @@
   .case.inspected{border-inline-start:3px solid var(--interface-accent)}
   .case-head:focus-visible{outline-offset:-3px}
   .case-domain strong{color:var(--interface-accent)}
+  .case:not(.cover) .case-head{grid-template-columns:fit-content(55%) minmax(0,1fr);gap:8px 18px}
+  .case:not(.cover) .case-domain{grid-row:1 / span 2}
+  .case:not(.cover) .badges{align-self:end}
+  .case:not(.cover) .updated{align-self:start;grid-column:2}
+  .case:not(.cover) .badges .badge:first-child{background:none;border-color:transparent;padding-inline:0 5px;color:var(--muted)}
+  @container case-list (max-width: 650px) {
+    .case:not(.cover) .case-head{grid-template-columns:minmax(0,1fr);gap:6px}
+    .case:not(.cover) .case-domain,.case:not(.cover) .updated{grid-area:auto}
+  }
   .peek { margin: 0 var(--review-row-inset) .5rem; }
   .case:not(.cover) { display:flex;flex-wrap:wrap;align-items:center;box-shadow:none }
   .case:not(.cover) .case-head { flex-basis:100%;min-width:0;padding-bottom:4px }

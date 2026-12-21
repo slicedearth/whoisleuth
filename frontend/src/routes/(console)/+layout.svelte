@@ -346,7 +346,7 @@
       <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
       <div class="console-header-actions">
         <div class="command-control">
-          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><span class="command-label">Search</span></button>
+          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="search" size={18} /></span><span class="command-label">Search</span></button>
           <kbd class="shortcut-wide" aria-hidden="true">Ctrl/<CommandKey /> K</kbd>
         </div>
         <span class="sign-out-control">
@@ -563,6 +563,9 @@
     main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
     .context-bar{gap:0 10px;justify-content:space-between}
+    .context-backend{padding:2px 7px;border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-2xs)}
+    .context-backend span{display:none}
+    .context-bar :global(.workspace-scope.compact){font-weight:500}
     .context-homepage{min-height:44px}
     .context-details{gap:0 14px}
     /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */

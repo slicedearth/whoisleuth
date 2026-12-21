@@ -102,6 +102,7 @@
   });
   const example=$derived(exampleIds.length===1 ? syntheticDemoCandidate(exampleIds[0] ?? '') : null);
   let exampleHandled=$state(false);
+  const lookalike = syntheticDemoCandidate('character-edit');
   const selected=$derived(syntheticDemoCandidate(demoState.selectedCandidateId));
   const selectedRiskBand=$derived(selected?(selected.risk>=70?'Elevated review priority':selected.risk>=40?'Review priority':'Lower triage band'):'');
   const candidates=$derived(candidateFilter==='high'
@@ -390,7 +391,13 @@
 />
 
 <section class="demo-hero" class:started={demoState.started}>
-  <p class="eyebrow">Demo</p>
+  {#if !demoState.started && !practiceOpen && lookalike}
+    <dl class="example-pair" aria-label="Spot the difference">
+      <div><dt>Example brand</dt><dd><DomainReading name={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} compare={lookalike.domain} /></dd></div>
+      <div><dt>Lookalike</dt><dd><DomainReading name={lookalike.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></dd></div>
+    </dl>
+  {/if}
+  <p class="eyebrow" class:page-kicker={!demoState.started}>Demo</p>
   <h1><span class="hero-full-title">Explore a domain investigation.</span><span class="hero-compact-title">Domain investigation</span></h1>
   {#if demoState.started || practiceOpen}
     <details class="demo-scope"><summary>About this demo</summary><p>{demoScope}</p></details>
@@ -469,7 +476,7 @@
   <section class="demo-panel task-picker" aria-labelledby="dashboard-heading">
     <h2 id="dashboard-heading" data-stage-heading tabindex="-1">Choose a walkthrough</h2>
     {#if demoState.started}<p>Switching walkthroughs replaces your progress in this tab.</p>{/if}
-    <div class="scenario-grid independent-grid">
+    <div class="scenario-grid">
       <article><InvestigationSketch /><h3>Suspicious domain</h3><p>Find out what the records and a sample sign-in page can tell you, then decide whether to follow up.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>start('suspicious-domain')}>Inspect suspicious domain</button></article>
       <article><InvestigationSketch scene="compare" /><h3>Brand lookalike</h3><p>Start with a brand profile, compare three similar names and choose one to investigate.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('brands')} onfocus={()=>void ensureStage('brands')} onclick={()=>start('brand-lookalike')}>Begin with Brands</button></article>
       <article><InvestigationSketch scene="timeline" /><h3>Reported change</h3><p>Open an example Case and see what changed between checks.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={()=>start('reported-change')}>Compare a reported change</button></article>
@@ -499,16 +506,16 @@
     <p class="eyebrow">Bulk</p><h2 id="bulk-heading" data-stage-heading tabindex="-1">Choose a candidate to investigate</h2>
     <p>Use the scores to decide what to look at first. Open <strong>Why this score</strong> to see the reasons before choosing a name.</p>
     <div class="filter-bar" role="group" aria-label="Candidate filters"><button class:active={candidateFilter==='all'} aria-pressed={candidateFilter==='all'} onclick={()=>candidateFilter='all'}>All candidates · 3</button><button class:active={candidateFilter==='high'} aria-pressed={candidateFilter==='high'} onclick={()=>candidateFilter='high'}>High priority · 1</button>{#if candidateFilter==='related'}<button class="active" aria-pressed="true">Related domains · {relatedDomains.length}</button>{/if}</div>
-    <div class="candidate-grid independent-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
+    <div class="candidate-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class:review={candidate.risk>=40} class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
     {#if BulkRelationshipsView}<BulkRelationshipsView groups={relationshipGroups} truncated={false} limitations={[]} loadDomains={loadRelated} sourceContextId="synthetic-demo-v1" />{/if}
   </section>
 {:else if view==='lookup'&&selected&&lookupView}
   <section class="demo-panel" aria-labelledby="lookup-heading">
-    <p class="eyebrow">Lookup</p><h2 id="lookup-heading" data-stage-heading tabindex="-1">{selected.domain}</h2>
+    <p class="eyebrow">Lookup</p><h2 id="lookup-heading" data-stage-heading tabindex="-1"><DomainReading name={selected.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></h2>
     <h3 class="sr-only">Synthetic lookup evidence</h3>
 
     <section class="demo-decision-brief card" aria-labelledby="demo-decision-title">
-      <header><h3 id="demo-decision-title">What to check first</h3><span class="priority-cue">{selectedRiskBand}</span></header>
+      <header><h3 id="demo-decision-title">What to check first</h3><span class="priority-cue" class:review={selected.risk>=40}>{selectedRiskBand}</span></header>
       <div class="decision-layout">
         <div class="key-observations">
           <h4>What the evidence shows</h4>
@@ -712,7 +719,7 @@
   .source-cover circle { fill: currentColor; }
   @media print { .source-cover, .source-cover-controls { display: none; } }
   .case-practice-entry{padding:16px 22px;margin-top:24px;min-width:0;scroll-margin-top:24px}.case-practice-entry>summary{min-height:44px;align-content:center;font-weight:650}.case-practice-entry[open]>summary{margin-bottom:18px}
-  .practice-jump{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;color:var(--accent)}
+  .practice-jump{display:inline-flex;text-decoration:underline;text-underline-offset:.2em;align-items:center;min-height:44px;margin-top:8px;color:var(--accent)}
   .demo-panel.task-picker{min-height:0;padding-block:24px}
   .example-entry{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin-block:16px 24px;padding:var(--card-pad);background:var(--selection-surface);border-radius:var(--radius-md)}
   .example-entry div{flex:1 1 18rem;min-width:0;overflow-wrap:anywhere}
@@ -721,15 +728,21 @@
   .example-entry button{min-height:44px}
   .key-observations a{display:inline-flex;align-items:center;min-height:36px;font-weight:650;text-decoration:underline;text-underline-offset:.22em}
   @media(pointer:coarse){.key-observations a{min-height:44px}}
-  .scenario-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:24px}
+  .scenario-grid{display:grid;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:24px}
   .scenario-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto 1fr auto;align-items:center;min-width:0;padding-top:16px;border-top:1px solid var(--border)}
-  .scenario-grid article :global(svg){grid-area:1/2;width:4.25rem;margin-inline-start:10px}
+  .scenario-grid article :global(svg){grid-area:1/2;width:clamp(4.25rem,7vw,5.25rem);margin-inline-start:10px}
   .scenario-grid h3{margin:0;font-size:var(--text-md)}
   .scenario-grid p{grid-column:1/-1;align-self:start;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .scenario-grid button{grid-column:1/-1;justify-self:start;max-width:100%;min-height:44px;white-space:normal}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
   .demo-actions button,.candidate button,.case-actions button,.filter-bar button,.lookup-handoff button,.profile-handoff button{padding:9px 13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);font:700 var(--text-xs) var(--mono)}
-  .demo-hero{max-width:900px}
+  .example-pair{display:none}
+  @media(min-width:1040px){
+    .demo-hero:has(.example-pair){display:grid;grid-template-columns:minmax(0,1fr) minmax(18rem,30%);column-gap:6%;justify-items:start}
+    .example-pair{display:grid;grid-area:1/2/5;gap:16px;align-self:center;width:100%;margin:0;padding:6px 0 6px 15%;border-left:1px solid var(--border)}
+    .example-pair dt{color:var(--muted);font:600 var(--text-xs) var(--font-sans)}
+    .example-pair dd{margin:5px 0 0;font:600 clamp(.94rem,1.3vw,1.2rem) var(--mono)}
+  }
   .demo-hero .eyebrow{margin:0 0 8px}
   .demo-hero h1{margin:0;font:700 clamp(1.65rem,3.3vw,2.4rem)/1.2 var(--font-heading);letter-spacing:var(--title-tracking)}
   .hero-compact-title{display:none}
@@ -753,7 +766,7 @@
   .fixture-source-title{margin:0 0 6px;font:700 var(--text-sm) var(--mono)}
   .return-to-brief{margin:4px 0 10px}
   .page-fixture{padding:var(--card-pad);overflow-wrap:anywhere}
-  .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{flex:0 0 auto;padding:7px 10px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);font:750 var(--text-2xs) var(--mono)}.decision-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:var(--space-3) var(--space-4);margin-top:16px}
+  .demo-decision-brief{margin-top:22px;padding:var(--card-pad)}.demo-decision-brief header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.demo-decision-brief h3{margin:2px 0 0;font:700 var(--text-lg) var(--mono)}.priority-cue{padding:6px 9px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);color:var(--muted);font:600 var(--text-2xs) var(--mono)}.priority-cue.review{color:var(--amber);border-color:currentColor}.decision-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:var(--space-3) var(--space-4);margin-top:16px}
   @media(width > 900px) {
     .decision-facts { grid-area:1 / 2 / 3 / 3; }
   }
@@ -763,7 +776,7 @@
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{display:flex;gap:8px;align-items:center;margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg) var(--mono)}.demo-result-section>h3::before{content:'//';color:var(--muted)}
   .lookup-family-stack{display:grid;gap:12px;margin-top:30px}.lookup-family{min-width:0;scroll-margin-top:24px}.lookup-family>h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}.family-details{padding:clamp(14px,2.5vw,22px);border-top:0;border-top-left-radius:0;border-top-right-radius:0}.family-intro{max-width:78ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.coverage-note{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:14px;padding:12px 13px;border:1px dashed var(--border);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.coverage-note strong{color:var(--text);font-family:var(--mono)}.coverage-note span{text-align:right}
   .demo-visual-switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:13px;padding:5px}.demo-visual-switcher button{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--mono)}.demo-visual-switcher button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--text);font-size:var(--text-2xs)}.demo-visual-switcher button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .07);color:var(--accent)}.demo-visual-panel{min-width:0;margin-top:10px}
-  .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 12px}.filter-bar button.active{border-color:var(--accent2);color:var(--accent2);background:rgb(var(--accent2-rgb) / .08)}.candidate-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.candidate{display:flex;min-width:0;flex-direction:column;padding:18px}.candidate>div{display:flex;align-items:flex-start;flex-direction:column;gap:8px}.candidate code{overflow-wrap:anywhere;font-size:.9rem}.candidate span{color:var(--amber);font:700 var(--text-xs) var(--mono)}.candidate span.high{color:var(--danger)}.candidate ul{padding-left:19px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.candidate details{margin-bottom:12px}.candidate summary{color:var(--accent);cursor:pointer;font-size:var(--text-xs)}.candidate .provenance{padding:9px;border-left:2px solid var(--border);font-size:var(--text-2xs)}.candidate button{width:100%;margin-top:auto;color:var(--text)}
+  .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 12px}.filter-bar button.active{border-color:var(--interface-accent);color:var(--text);background:var(--selection-surface);box-shadow:inset 0 -2px var(--interface-accent)}.candidate-grid{display:grid;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.candidate{display:flex;min-width:0;flex-direction:column;padding:18px}.candidate>div{display:flex;align-items:flex-start;flex-direction:column;gap:8px}.candidate code{overflow-wrap:anywhere;font-size:.9rem}.candidate span{color:var(--muted);font:700 var(--text-xs) var(--mono)}.candidate span.review{color:var(--amber)}.candidate span.high{color:var(--danger)}.candidate ul{padding-left:19px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.candidate details{margin-bottom:12px}.candidate summary{color:var(--accent);cursor:pointer;font-size:var(--text-xs)}.candidate .provenance{padding:9px;border-left:2px solid var(--border);font-size:var(--text-2xs)}.candidate button{width:100%;margin-top:auto;color:var(--text)}
   .limitation{margin:20px 0;padding:14px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .04)}.limitation.info{border-left-color:var(--accent)}.limitation p{margin:5px 0 0;color:var(--muted)}
   .case-grid{display:grid;grid-template-columns:minmax(180px,.45fr) minmax(0,1fr);gap:12px;margin-top:22px}.demo-panel label{display:block;color:var(--muted);font-size:var(--text-xs)}.demo-panel select,.demo-panel textarea{display:block;margin-top:7px;padding-block:10px}.demo-panel textarea{min-height:110px;resize:vertical}.follow-up{margin-top:22px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.follow-up p{margin:0 0 10px}.case-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.case-actions .primary{color:var(--primary-text);background:linear-gradient(135deg,var(--primary-start),var(--primary-end))}
   .retained-case{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,.8fr);gap:18px;margin-top:18px;padding:var(--card-pad)}.retained-case h3,.change-review h3{margin:2px 0 0;font:700 var(--text-md) var(--mono)}.retained-case>div>p:not(.eyebrow){max-width:62ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.retained-case dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border)}.retained-case dl div{padding:10px;border:0;background:var(--panel-raised)}.change-review{margin-top:18px;padding:var(--card-pad)}.change-review>header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}.change-review>header>span{padding:6px 9px;border:1px solid var(--border);border-radius:999px;color:var(--muted);font:700 var(--text-2xs) var(--mono)}.change-list{display:grid;gap:9px;margin-top:14px}.change-list>article{padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.change-list>article>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.change-list time{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.change-list article>p{margin:9px 0 0;color:var(--muted);font-size:var(--text-xs)}.change-list dl{display:grid;gap:7px;margin:10px 0 0}.change-list dl div{padding:9px 10px;border:1px solid var(--border);background:var(--panel)}.change-list dd{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:5px;font-size:var(--text-xs)}.change-list dd b{display:grid;place-items:center;color:var(--accent)}.change-list dd span{overflow-wrap:anywhere}

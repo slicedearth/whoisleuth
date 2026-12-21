@@ -31,7 +31,7 @@
     Object.freeze({
       id: 'credential-lure', domain: SYNTHETIC_BRAND.loginDomain, mutation: 'Brand + login term', availability: 'Registered', risk: 78,
       nextAction: 'Review the limited website evidence', compactAction: 'Review website',
-      signals: [{ label: 'Recently observed registration', kind: 'Observed' }, { label: 'Password form present', kind: 'Observed' }] as const,
+      signals: [{ label: 'Recent registration', kind: 'Observed' }, { label: 'Password form present', kind: 'Observed' }] as const,
       evidence: Object.freeze({
         registry: Object.freeze({ status: 'Complete' }), dns: Object.freeze({ status: 'Complete' }),
         website: Object.freeze({ status: 'Limited' }), certificate: Object.freeze({ status: 'Complete' }),
@@ -151,7 +151,7 @@
 <div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Synthetic</span></div>
 <section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
   <article class="preview-panel discover-panel">
-    <header><span>Candidates</span></header>
+    <header><span>Candidates</span><small>Sources</small></header>
     <div class="candidate-list">
       {#each previewCandidates as candidate}
         <button
@@ -287,7 +287,9 @@
   .preview-panel header{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025);font-family:var(--mono)}
   .preview-panel header span{color:var(--accent);font-size:var(--text-xs);font-weight:750}
   .preview-panel header small{min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--mono);text-align:end;overflow-wrap:anywhere}
-  .monitor-panel header small{font-size:var(--text-2xs)}
+  .monitor-panel header{flex-wrap:wrap;gap:4px 12px}
+  .monitor-panel header small{font-size:var(--text-2xs);text-align:start}
+  .discover-panel header small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}
   .candidate-list{display:grid;gap:4px;padding:8px}
   .candidate-row{display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
   .candidate-row:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel-raised))}.candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}

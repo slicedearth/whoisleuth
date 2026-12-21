@@ -30,10 +30,10 @@
 <bdi dir="ltr" class="domain-reading" class:encoded={name.startsWith('xn--')}>{#if parts}<span class:prefix={!parts.change}>{parts.before}</span><span class:change={parts.change} class:base={!parts.change}>{parts.focus}</span><span class:suffix={!parts.change}>{parts.after}</span>{:else}{name}{/if}</bdi>
 
 <style>
-  bdi{overflow-wrap:anywhere;font-variant-ligatures:none;letter-spacing:normal}
+  bdi{overflow-wrap:anywhere;font-family:var(--mono);font-variant-ligatures:none;font-variant-numeric:slashed-zero;letter-spacing:normal}
   .encoded{line-break:anywhere}
   .encoded .change + span{display:inline-block;max-width:100%;line-break:auto}
-  .change{background:rgb(var(--accent-rgb) / .15);color:var(--text);text-decoration:underline var(--accent) .13em;text-underline-offset:.16em;text-decoration-skip-ink:none}
+  .change{color:var(--text);text-decoration:underline var(--interface-accent) .11em;text-underline-offset:.16em;text-decoration-skip-ink:none}
   .prefix,.suffix{color:var(--muted);font-weight:500}
   .base{color:var(--text);text-decoration:underline var(--evidence-derived) .09em;text-underline-offset:.19em;text-decoration-skip-ink:none}
   @media(forced-colors: active){.change,.base{text-decoration-color:currentColor}}

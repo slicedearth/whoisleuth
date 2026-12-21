@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import PublicExampleGallery from './PublicExampleGallery.svelte';
@@ -47,9 +48,12 @@
   const runnableWorkflows = PUBLIC_CLI_INDEX.workflows.filter((recipe) => recipe.runnableByWorkflowRun);
   const planningWorkflows = PUBLIC_CLI_INDEX.workflows.filter((recipe) => !recipe.runnableByWorkflowRun);
 
+  let filtersOpen = $state(false);
+  const filterCount = $derived([group !== 'all', mode !== 'all', commonOnly, exampleInput, exampleOutput].filter(Boolean).length);
+  const orderedCommands = [...PUBLIC_CLI_INDEX.commands].sort((a, b) => Number(b.common) - Number(a.common));
   const filtered = $derived.by(() => {
     const needle = query.trim().toLowerCase();
-    return PUBLIC_CLI_INDEX.commands.filter((command) => (
+    return orderedCommands.filter((command) => (
       (group === 'all' || command.group === group)
       && (mode === 'all' || (mode === 'network' ? command.networkEffect !== 'offline' : command.networkEffect === mode))
       && (!commonOnly || command.common)
@@ -159,7 +163,7 @@
   function navigateToCommand(event: MouseEvent, id: string): void {
     if (event.currentTarget instanceof HTMLAnchorElement && !handlesLocalLink(event)) return;
     event.preventDefault();
-    void selectCommandLocation(id);
+    if (!loadError) void selectCommandLocation(id);
   }
 
   function selectCommand(event: Event): void {
@@ -190,7 +194,7 @@
     await tick();
     requestAnimationFrame(() => {
       if (!currentSelection(request)) return;
-      const target = document.querySelector<HTMLButtonElement>(`article[data-command="${CSS.escape(returnId)}"] .command-open`);
+      const target = document.querySelector<HTMLAnchorElement>(`article[data-command="${CSS.escape(returnId)}"] .command-open`);
       const control = target ?? document.querySelector<HTMLInputElement>('.filters input[type=search]');
       control?.focus();
       control?.scrollIntoView({ block: 'center' });
@@ -339,6 +343,10 @@
   <div class="filter-pane">
   <form class="filters" onsubmit={(event) => event.preventDefault()} aria-label="Filter CLI commands">
     <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Name, task or option" autocomplete="off"></label>
+    <button type="button" class="btn filter-toggle" disabled={!clientReady} aria-expanded={filtersOpen} aria-controls="command-extra-filters" onclick={() => filtersOpen = !filtersOpen}>
+      Filters{filterCount ? ` (${filterCount} active)` : ''}<DisclosureToggleIcon expanded={filtersOpen} />
+    </button>
+    <div id="command-extra-filters" class="extra-filters" class:expanded={filtersOpen}>
     <label><span>Group</span><select bind:value={group} disabled={!clientReady}><option value="all">All groups</option>{#each PUBLIC_CLI_INDEX.groups as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
     <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each Object.entries(CLI_REFERENCE_NETWORK_LABELS) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" bind:checked={commonOnly} disabled={!clientReady}><span>Common commands only</span></label>
@@ -347,6 +355,7 @@
       <label><span>Example input</span><select bind:value={exampleInput} disabled={!clientReady}><option value="">Any input</option>{#each exampleInputs as value}<option {value}>{value}</option>{/each}</select></label>
       <label><span>Example output</span><select bind:value={exampleOutput} disabled={!clientReady}><option value="">Any output</option>{#each exampleOutputs as value}<option {value}>{value}</option>{/each}</select></label>
     </details>
+    </div>
   </form>
   <p class="filter-status" role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
   {#if expandedId}
@@ -454,11 +463,11 @@
       {#each filtered as command (command.id)}
         <article id={`command-${command.id}`} data-command={command.id}>
           <div class="command-row">
-            <button
+            <a
               class="command-open"
-              type="button"
+              href={`#command-${command.id}`}
               aria-busy={loadingId === command.id}
-              disabled={!clientReady || Boolean(loadError)}
+              aria-disabled={loadError ? 'true' : undefined}
               onfocus={preloadCatalogue}
               onpointerenter={preloadCatalogue}
               onclick={(event) => navigateToCommand(event, command.id)}
@@ -468,8 +477,9 @@
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
               </span>
               <span class="command-action">{loadingId === command.id ? 'Loading…' : 'View command'}</span>
-            </button>
+            </a>
           </div>
+          {#if !clientReady}<code class="offline-help">whoisleuth {command.id} --help</code>{/if}
         </article>
       {:else}
         <div class="empty" role="status"><p>No commands match all selected filters.</p><button type="button" onclick={resetFilters}>Clear filters</button></div>
@@ -501,8 +511,18 @@
   .command-list { border-block: 1px solid var(--border); }
   .command-list article { min-width: 0; }
   .command-list article + article { border-top: 1px solid var(--border); }
+  .extra-filters{display:contents}
+  button.filter-toggle,.offline-help{display:none}
+  article:target .offline-help{display:block;margin:0 12px 12px;overflow-wrap:anywhere}
+  @media(max-width:640px){
+    .filters .search{grid-column:1/-1}
+    .command-identity small{flex-basis:100%}
+    button.filter-toggle{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;min-height:44px;font-size:var(--text-xs)}
+    .extra-filters:not(.expanded){display:none}
+  }
   .command-open {
     display: grid;
+    text-decoration: none;
     width: 100%;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 20px;

@@ -537,9 +537,10 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
   test(`the Dashboard withholds attention counts when ${unavailableSource} cannot be read`, async ({ page }) => {
     await page.goto('/dashboard');
     await seedDashboardAttentionSources(page);
-    const attentionMetric = page.locator('.attention-grid article').filter({ hasText: 'Attention needed' });
+    const attentionMetric = page.getByRole('region', { name: 'Attention needed', exact: true })
+      .getByText('3 retained review items awaiting attention.', { exact: true });
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toBeVisible();
-    await expect(attentionMetric.locator('strong')).not.toHaveText('0');
+    await expect(attentionMetric).toBeVisible();
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('Review custom-rule match for attention-source.invalid');
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('attention-source.invalid · adjacent website profiles');
 
@@ -549,6 +550,7 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
     await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
 
     await expect(page.getByRole('heading', { name: 'Attention summary unavailable' })).toBeVisible();
+    await expect(attentionMetric).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toHaveCount(0);
     await expect(page.getByText(/No current Review Item requires attention/u)).toHaveCount(0);
     await expect(page.getByText('The review summary is unavailable. Open the available saved work below.')).toBeVisible();

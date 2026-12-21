@@ -8,6 +8,7 @@
   import { page } from '$app/state';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
@@ -299,7 +300,7 @@
 <section class="recent-cases" aria-labelledby="recent-cases-title">
   <header><h2 id="recent-cases-title" tabindex="-1">Recent Cases</h2><a href="/cases">All Cases</a></header>
   {#if recentCases.length}
-    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong>{record.domain}</strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
+    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong><DomainReading name={record.domain} /></strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
   {:else if counts.cases === null}<p>Cases could not be read.</p>
   {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
   {#if recentBulkSessions.length}
@@ -318,7 +319,6 @@
 
 {#if workspaceState === 'returning'}<section class="secondary-launcher card" aria-labelledby="secondary-launcher-title">
   <div>
-    <p class="eyebrow">Open when needed</p>
     <h2 id="secondary-launcher-title">Saved-work and guided tools</h2>
     <p>Search local work, hand off a browser target, manage templates, follow a guide, or import and export the local workspace.</p>
   </div>
@@ -366,6 +366,8 @@
   .resume-list a strong{font-family:var(--mono);font-size:var(--text-xs);font-weight:600;color:var(--text)}
   .resume-list a:hover strong,.resume-list a:focus-visible strong{color:var(--interface-accent)}
   .dashboard-work-grid.single .resume-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:0 24px}
+  .recent-cases :is(header,nav) a,.recent-cases .resume-list a strong{color:var(--interface-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 52%,transparent)}
+  .recent-cases :is(header,nav) a:hover,.recent-cases .resume-list a:hover strong{text-decoration-color:currentColor}
   .recent-cases time{font-variant-numeric:tabular-nums}
   .recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}

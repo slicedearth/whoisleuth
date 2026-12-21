@@ -457,7 +457,7 @@ async function prepareCaseResponseFixture(page: Page, caseId: string): Promise<v
 
 test('measures a deferred public CLI command detail without collection', async ({ page }, testInfo) => {
   const command = page.locator('article[data-command="commands"]');
-  const open = command.locator(':scope > .command-row > button');
+  const open = command.locator(':scope > .command-row > a');
   const workspace = page.locator('article[data-command-detail="commands"]');
   const detail = workspace.locator('.command-detail');
 
@@ -475,7 +475,7 @@ test('measures a deferred public CLI command detail without collection', async (
       await page.keyboard.press('Enter');
     },
     browserReadiness: {
-      start: { event: 'click', selector: 'article[data-command="commands"] .command-row > button' },
+      start: { event: 'click', selector: 'article[data-command="commands"] .command-row > a' },
       targets: [
         { selector: '#command-detail-commands' },
         { selector: 'article[data-command-detail="commands"] .back-to-results', requireEnabled: true },
@@ -512,11 +512,11 @@ test('measures request-free local filtering of the public CLI catalogue', async 
       start: { event: 'input', selector: '.filters input[type="search"]' },
       targets: [
         { selector: '.filter-status', exactText: `Showing 1 of ${CLI_COMMANDS.length} commands.` },
-        { selector: 'article[data-command="workflow-plan"] .command-row > button', requireEnabled: true },
+        { selector: 'article[data-command="workflow-plan"] .command-row > a', requireEnabled: true },
       ],
     },
     ready: filteredStatus,
-    readyControl: workflowPlan.locator(':scope > .command-row > button'),
+    readyControl: workflowPlan.locator(':scope > .command-row > a'),
     requireAsset: false,
   });
   await expect(search).toBeFocused();

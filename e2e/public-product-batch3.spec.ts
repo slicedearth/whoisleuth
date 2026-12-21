@@ -365,7 +365,8 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${CLI_COMMANDS.length} commands.`);
 
   const command = catalogue.locator('article[data-command="workflow-plan"]');
-  const open = command.getByRole('button');
+  const open = command.getByRole('link');
+  await expect(open).toHaveAttribute('href', '#command-workflow-plan');
   await expect(open).toHaveAccessibleName(/^workflow-plan\b.*View command$/u);
   await expect(open).toContainText('View command');
   await open.focus();
@@ -503,6 +504,30 @@ test('opens a directly linked CLI command without loading unrelated command deta
   expect(investigationRequests).toEqual([]);
 });
 
+test('narrow command filters stay in place when a result opens in a separate tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cli/commands');
+  const catalogue = page.getByTestId('public-cli-catalogue');
+  const filters = catalogue.getByRole('button', { name: /^Filters/u });
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await filters.click();
+  await catalogue.getByRole('combobox', { name: 'Group' }).selectOption('utilities');
+  await filters.click();
+  await expect(filters).toHaveAccessibleName('Filters (1 active)');
+  await expect(page).toHaveURL(/group=utilities/u);
+  const result = catalogue.locator('article[data-command="doctor"]').getByRole('link');
+  const destination = await openNativeLinkInNewTab(page, result);
+  try {
+    await expect(destination).toHaveURL(/group=utilities#command-doctor$/u);
+    await expect(destination.locator('[data-command-detail="doctor"]')).toBeVisible();
+  } finally {
+    await destination.close();
+    await page.bringToFront();
+  }
+  await expect(result).toBeVisible();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('command and return links preserve open-in-new-tab activation @timing-sensitive', { tag: '@cross-browser-critical' }, async ({ page }) => {
   await page.goto('/cli/commands#command-lookup');
   const command = page.locator('[data-command-detail="lookup"]');
@@ -630,7 +655,7 @@ test('reveals related CLI commands even when the current filters exclude them', 
   const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
   await search.fill('lookup');
   const source = catalogue.locator('article[data-command="lookup"]');
-  await source.locator(':scope > .command-row > button').click();
+  await source.locator(':scope > .command-row > a').click();
   const sourceDetail = catalogue.locator('article[data-command-detail="lookup"]');
   const related = sourceDetail.locator('.related-commands a').first();
   const targetId = (await related.getAttribute('href'))?.replace('#command-', '') ?? '';

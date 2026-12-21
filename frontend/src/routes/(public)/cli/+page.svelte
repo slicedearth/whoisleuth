@@ -128,7 +128,7 @@
   <ul>
     {#each quickTasks as task (task.id)}
       <li>
-        <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'compare' : 'connections'} /><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
+        <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'records' : 'connections'} /><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
         {#if task.samples.length}
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
@@ -139,7 +139,7 @@
             {/each}
           </div>
         {:else if task.id === 'plan'}
-          <a href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
+          <a class="text-link" href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
         {/if}
         <CopyableCommand command={task.command} compact showCopy={false} />
       </li>
@@ -286,7 +286,7 @@
 <style>
   .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:20px;margin:0;padding:0;list-style:none}
   .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
-  .quick-tasks li header > :global(svg){width:3.125rem;flex:none}
+  .quick-tasks li header > :global(svg){width:clamp(3.25rem,5vw,4.5rem);flex:none}
   .quick-tasks h3{margin:0 auto 0 0;font:680 var(--text-md)/1.35 var(--font-sans)}
   .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
   .quick-tasks li header :global(button){min-height:44px}

@@ -192,7 +192,10 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'Public overview' })).toHaveCount(0);
   const passwordField = page.getByLabel('Password');
   const signInButton = page.getByRole('button', { name: 'Sign in' });
-  await expect(signInButton).toBeDisabled();
+  await expect(signInButton).toBeEnabled();
+  await signInButton.click();
+  await expect(passwordField).toBeFocused();
+  await expect(passwordField).toHaveAccessibleDescription('Enter your password to continue.');
 
   await passwordField.fill(TEST_SITE_PASSWORD);
   await expect(signInButton).toBeEnabled();
@@ -351,6 +354,13 @@ test.describe('rejected sign-in', () => {
     await page.goto('/login');
     const passwordField = page.getByLabel('Password');
     await expect(passwordField).toBeEnabled();
+    let submitted = false;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/login') submitted = true; });
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Enter your password to continue.');
+    await expect(passwordField).toBeFocused();
+    await expect(passwordField).toHaveAttribute('aria-describedby', 'password-error');
+    expect(submitted).toBe(false);
     await passwordField.fill('not-the-test-password');
     await passwordField.press('Enter');
     const error = page.getByRole('alert').filter({ hasText: 'Incorrect password' });

@@ -103,7 +103,7 @@
   <article class="reference-document" bind:this={article}>
     {#if !tool}{@render breadcrumbs()}{/if}
     <header class="reference-heading">
-      <p class="eyebrow">{eyebrow}</p>
+      <p class="eyebrow page-kicker">{eyebrow}</p>
       <h1>{title}</h1>
       {#each summary as paragraph}<p>{paragraph}</p>{/each}
       {#if actions}<div class="reference-actions">{@render actions()}</div>{/if}
@@ -127,8 +127,6 @@
   /* Keep breadcrumb links at least 24px tall for pointer and touch targets. */
   .breadcrumbs a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent)}
   .reference-heading{max-width:900px;padding:0 0 var(--section-gap)}
-  .reference-heading .eyebrow{display:flex;align-items:center;gap:.65rem}
-  .reference-heading .eyebrow::before{content:"";width:1.6rem;height:.18rem;background:var(--brand-mark-secondary)}
   .reference-document :global(.section-intro > p:not(.eyebrow)){max-width:65ch;text-wrap:pretty}
   .reference-body :global(article > p){line-height:1.65}
   .reference-heading h1{max-width:820px;margin:.35rem 0 .8rem;font:680 clamp(1.9rem,4vw,2.65rem)/1.16 var(--font-heading);letter-spacing:var(--title-tracking)}

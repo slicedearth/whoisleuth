@@ -250,10 +250,16 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(search).toBeVisible();
     await expect(search).toBeDisabled();
-    await expect(catalogue.getByRole('combobox', { name: 'Group', exact: true })).toBeDisabled();
-    await expect(catalogue.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled();
-    await expect(catalogue.getByRole('checkbox', { name: 'Common commands only', exact: true })).toBeDisabled();
-    await expect(catalogue.locator('article[data-command="workflow-plan"]').getByRole('button')).toBeDisabled();
+    const filters = catalogue.getByRole('button', { name: 'Filters', exact: true });
+    await expect(filters).toBeDisabled();
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
+    const extraControls = catalogue.locator('#command-extra-filters').locator('select, input');
+    await expect(extraControls).toHaveCount(5);
+    for (const control of await extraControls.all()) {
+      await expect(control).toBeDisabled();
+      await expect(control).toBeHidden();
+    }
+    await expect(catalogue.locator('article[data-command="workflow-plan"]').getByRole('link')).toHaveAttribute('href', '#command-workflow-plan');
     await expect(catalogue).toHaveAttribute('data-client-ready', 'false');
     await waitForAnimationFrames(page);
     expect(await isNavigationReadinessMarked(page)).toBe(false);
@@ -271,6 +277,11 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     expect(await readNavigationReadinessMark(page)).toBeGreaterThan(0);
     await expect(catalogue).toHaveAttribute('data-client-ready', 'true');
     await expect(search).toBeEnabled();
+    await filters.click();
+    await expect(catalogue.getByRole('combobox', { name: 'Group', exact: true })).toBeEnabled();
+    await expect(catalogue.getByRole('combobox', { name: 'Mode', exact: true })).toBeEnabled();
+    await expect(catalogue.getByRole('checkbox', { name: 'Common commands only', exact: true })).toBeEnabled();
+    await filters.click();
 
     await search.fill('');
     await search.focus();
@@ -278,7 +289,7 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     await expect(search).toBeFocused();
     await expect(status).toHaveText(`Showing 1 of ${CLI_COMMANDS.length} commands.`);
     const command = catalogue.locator('article[data-command="workflow-plan"]');
-    const open = command.locator(':scope > .command-row > button');
+    const open = command.locator(':scope > .command-row > a');
     await expect(open).toBeEnabled();
     await open.focus();
     await page.keyboard.press('Enter');
@@ -485,7 +496,7 @@ test('a cached CLI module failure recovers only after the accessible reload acti
   const alert = page.getByRole('alert').filter({ hasText: 'Command details are unavailable.' });
   await expect(alert).toBeVisible();
   const command = page.locator('article[data-command="commands"]');
-  await expect(command.locator(':scope > .command-row > button')).toBeDisabled();
+  await expect(command.locator(':scope > .command-row > a')).toHaveAttribute('aria-disabled', 'true');
   await expect(page).toHaveURL('/cli/commands#command-commands');
 
   await alert.getByRole('button', { name: 'Reload page' }).click();

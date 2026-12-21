@@ -260,10 +260,10 @@
   @container(max-width:32rem){.source-story ul{grid-template-columns:minmax(0,1fr)}}
   .task-index{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px;padding:0;list-style:none}
   .task-index a{display:flex;flex-wrap:wrap;gap:12px;align-items:center;align-content:center;height:100%;padding:14px;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-md);text-decoration:none;font:650 var(--text-sm)/1.35 var(--font-sans);overflow-wrap:anywhere}
-  .task-index a :global(svg){width:4rem}
+  .task-index a :global(svg){width:4.75rem}
   .task-index a span{flex:1 1 7rem}
   .task-index a:hover,.task-index a:focus-visible{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface);text-decoration:underline;text-underline-offset:.18em}
-  @media(max-width:880px){.task-index{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.task-index a{padding:10px;gap:5px}.task-index a :global(svg){width:3rem}}
+  @media(max-width:880px){.task-index{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.task-index a{flex-direction:column;align-items:flex-start;align-content:stretch;gap:6px;padding:12px 10px}.task-index a span{flex:auto}.task-index a :global(svg){width:3.75rem}}
   .tool-guide{display:grid;gap:8px}.tool-entry{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px}
   .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}

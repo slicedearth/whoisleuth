@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
-import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls } from './console-navigation';
+import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls, openTabFavourites } from './console-navigation';
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
 import { caseRecord, createCase, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -538,11 +538,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   const open = async () => {
     const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
     if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-    const summary = sidebar.getByText('Favourites in this tab', { exact: true });
-    if (await summary.locator('..').getAttribute('open') === null) await summary.click();
-    const favourites = sidebar.getByRole('region', { name: 'Favourites in this tab', exact: true });
-    await expect(favourites.getByRole('button', { name: 'Add destination favourite', exact: true })).toBeEnabled();
-    return favourites;
+    return openTabFavourites(page);
   };
   let favourites = await open();
   await expect(favourites.getByRole('button', { name: 'Add selected Case favourite', exact: true })).toBeEnabled();
