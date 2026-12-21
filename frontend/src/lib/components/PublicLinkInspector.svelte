@@ -135,8 +135,8 @@
   form {display:grid;gap:7px;max-width:76ch}
   fieldset {display:flex;flex-wrap:wrap;gap:4px 18px;min-width:0;border:0;border-bottom:1px solid var(--border);padding:0;margin:0 0 8px}
   label {font-size:var(--text-sm);font-weight:600}
-  .choice {display:flex;align-items:center;gap:7px;min-height:44px;padding-inline:2px;border-bottom:3px solid transparent;color:var(--muted);cursor:pointer}
-  .choice:has(:checked) {color:var(--interface-accent);border-color:currentColor}
+  .choice {display:flex;align-items:center;gap:7px;min-height:44px;padding-inline:2px;color:var(--muted);cursor:pointer}
+  .choice:has(:checked) {color:var(--interface-accent)}
   textarea,input {max-width:100%;min-width:0}
   textarea {width:100%;resize:vertical}
   .input-help {margin:0 0 6px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}

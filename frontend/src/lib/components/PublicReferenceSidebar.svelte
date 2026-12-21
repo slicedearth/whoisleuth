@@ -230,7 +230,7 @@
   .tree-title{margin-bottom:14px}
   .page-sections a{display:flex;min-height:32px;align-items:center;padding:6px 8px;color:var(--muted);font:400 var(--text-xs)/1.45 var(--font-sans);overflow-wrap:anywhere}
   .page-sections a:hover,.page-sections a:focus-visible{color:var(--text);text-decoration:underline;text-underline-offset:3px}
-  .page-sections a[aria-current='location']{color:var(--accent);font-weight:650}
+  .page-sections a[aria-current='location']{color:var(--accent);font-weight:650;box-shadow:inset 2px 0 var(--accent);background:rgb(var(--accent-rgb) / .055)}
   .reference-browser{display:none}
   .reference-navigator{width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0 20px 20px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg);color:var(--text);overscroll-behavior:contain}
   .reference-navigator::backdrop{background:rgb(0 0 0 / .55)}
@@ -244,10 +244,11 @@
   .tool .reference-browser button{background:transparent;color:var(--interface-accent);border-color:transparent;padding-inline:3px;text-decoration:underline;text-underline-offset:.2em}
 
   @media(max-width:1080px){
-    .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:22px;padding:8px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
+    .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:10px;padding:2px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
     .reference-search{position:static;padding:0;order:2}
     .desktop-navigation,.current-sections{display:none}
     .reference-browser{display:block}
+    .reference-sidebar .reference-browser button{border-color:transparent;background:none;padding-inline:0;color:var(--accent)}
   }
   .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
   .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}

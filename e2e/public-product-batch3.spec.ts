@@ -307,7 +307,7 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
 
     for (const width of [1920, 3840]) {
       await page.setViewportSize({ width, height: 1080 });
-      await page.goto('/resources/lookalike-domain-checker');
+      await visitPublicPage(page, '/resources/lookalike-domain-checker');
       const paragraph = page.locator('.reference-heading > p:not(.eyebrow)');
       await expect(paragraph).toContainText('Similar spelling is a lead');
       const proseBox = await paragraph.boundingBox();

@@ -171,6 +171,7 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   const row = (term: string) => summary.locator('dl > div').filter({ has: page.getByText(term, { exact: true }) }).locator('dd');
   await expect(row('Name shown to you')).toHaveText('help.example');
   await expect(row('Site named by the link')).toHaveText('login.example');
+  await expect(summary.locator('code .change')).toHaveText(['help', 'login']);
   await expect(row('Addresses written inside it')).toHaveText('payments.example · link 2, found in the link’s text');
   await expect(summary).toContainText('are different. This compares names only. It isn’t a safety or ownership check.');
   await expect(summary).toContainText('It wasn’t followed, so it doesn’t show where a browser would be sent.');
@@ -187,6 +188,7 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Site named by the link' }).locator('dd')).toHaveText('signin.example');
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Addresses written inside it' }).locator('dd')).toHaveText('accounts.example · example link 2, found in the link’s text');
   await expect(example.getByRole('article', { name: 'Example link 2 · inside another link', exact: true })).toContainText('Found insideExample link 1');
+  await expect(exampleSummary.locator('code .change')).toHaveText(['portal', 'signin']);
   await expect(example.getByRole('link')).toHaveCount(0);
   // The visitor's input, displayed text and review are untouched by the example.
   await expect(singleLink).toHaveValue(visitorLink);

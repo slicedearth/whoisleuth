@@ -33,5 +33,5 @@
   .documentation-search{width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:20px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--bg);color:var(--text)}
   .documentation-search::backdrop{background:rgb(0 0 0 / .6)}:global(body:has(.documentation-search[open])){overflow:hidden}
   header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:20px}h2{margin:0;font:700 var(--text-lg)/1.3 var(--font-sans)}header button{min-height:44px}
-  @media(max-width:1080px){.search-trigger{width:auto;max-width:100%;padding-inline:8px;font-size:var(--text-xs)}.desktop-label{display:none}.mobile-label{display:inline}}
+  @media(max-width:1080px){.search-trigger{width:auto;max-width:100%;padding-inline:4px;border-color:transparent;background:none;color:var(--accent);font-size:var(--text-xs)}.desktop-label{display:none}.mobile-label{display:inline}}
 </style>

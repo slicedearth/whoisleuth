@@ -51,6 +51,9 @@ test('reading preferences persist without touching saved work and synchronise be
     await other.goto('/cli');
     await expect(other.locator('html')).toHaveAttribute('data-density', 'compact');
     await trigger.click();
+    await page.getByLabel('Reading density').selectOption('spacious');
+    await expect(other.locator('html')).toHaveAttribute('data-density', 'spacious');
+    expect(await page.evaluate(() => localStorage.getItem('whoisleuth:appearance:v1'))).toBe('spacious:minimal');
     await page.getByLabel('Reading density').selectOption('comfortable');
     await expect(other.locator('html')).toHaveAttribute('data-density', 'comfortable');
     expect(await page.evaluate(() => localStorage.getItem('whoisleuth:appearance:v1'))).toBe('comfortable:minimal');

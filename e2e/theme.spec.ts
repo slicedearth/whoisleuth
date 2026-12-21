@@ -488,6 +488,14 @@ test('terminal headers are optional, reversible and independent of other appeara
       }
     };
     await tabToTerminal();
+    const density = page.getByLabel('Reading density');
+    const rowSpacing = () => page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--review-row-padding'));
+    const compact = await rowSpacing();
+    await density.selectOption('spacious');
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'spacious');
+    expect(await rowSpacing()).not.toEqual(compact);
+    await density.selectOption('compact');
+    await terminal.focus();
     await expect(terminal).not.toBeChecked();
     await page.keyboard.press('Shift+Tab');
     await expect(effects).toBeFocused();

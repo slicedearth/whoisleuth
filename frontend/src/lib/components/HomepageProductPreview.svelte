@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import { SYNTHETIC_BRAND } from '#lib/synthetic-brand.ts';
   import { evidenceStatusChipClass } from '#lib/analysis/evidence-status-tone.ts';
 
@@ -146,7 +147,7 @@
 </script>
 
 <div class="preview-frame">
-<div class="frame-bar" aria-hidden="true"><span class="frame-path">console <i>/</i> lookup</span><span class="frame-chip">Synthetic</span></div>
+<div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Synthetic</span></div>
 <section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
   <article class="preview-panel discover-panel">
     <header><span>Candidates</span></header>
@@ -159,7 +160,7 @@
           aria-pressed={candidate.id === selected.id}
           onclick={() => selectedCandidateId = candidate.id}
         >
-          <span><strong>{candidate.domain}</strong><small>{candidate.mutation}</small></span>
+          <span><strong><DomainReading name={candidate.domain} compare={SYNTHETIC_BRAND.officialDomain} /></strong><small>{candidate.mutation}</small></span>
           <b>{candidateCompleteSourceCount(candidate)}/{directSourceCount}<span class="sr-only"> direct evidence sources complete</span></b>
         </button>
       {/each}
@@ -167,7 +168,7 @@
   </article>
 
   <article class="preview-panel lookup-panel">
-    <header><span>Lookup</span><small>{selected.domain}</small></header>
+    <header><span>Lookup</span><small><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} /></small></header>
     <label class="mobile-domain-picker">
       <span>Example domain</span>
       <select bind:value={selectedCandidateId}>
@@ -269,16 +270,22 @@
   .preview-frame{position:relative;isolation:isolate;min-width:0;padding:10px;border:1px solid color-mix(in srgb,var(--interface-accent) 26%,var(--border));border-radius:calc(var(--radius-lg) + 4px);background:linear-gradient(180deg,rgb(var(--panel-rgb) / .55),rgb(var(--bg-rgb) / .4));box-shadow:var(--elevation-frame)}
   .preview-frame::before{content:"";position:absolute;z-index:-1;inset:10% 8%;border-radius:inherit;background:radial-gradient(closest-side,rgb(var(--interface-accent-rgb) / var(--frame-glow-alpha)),transparent);filter:blur(40px);pointer-events:none}
   .frame-bar{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 9px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
-  .frame-path{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.frame-path::before{display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:2px;background:var(--interface-accent);content:"";vertical-align:1px}.frame-path i{color:var(--muted-subtle);font-style:normal}
-  .frame-chip{flex:0 0 auto;padding:2px 8px;border:1px solid var(--border);border-radius:999px;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
+  .frame-path{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-family:var(--font-sans)}
+  .frame-path strong{color:var(--text);font-family:var(--mono);overflow-wrap:anywhere}
+  .frame-path::before{content:"";width:.6em;height:.6em;border:2px solid var(--brand-mark-secondary);border-radius:50%;margin-right:3px}
+  @media(prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects='minimal'])) .candidate-row{transition:background-color .16s,border-color .16s}
+  }
+  .frame-chip{color:var(--muted);flex:0 0 auto;padding:2px 8px;border:1px solid var(--border);border-radius:999px;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
   .product-preview{display:grid;grid-template-columns:.88fr 1.22fr;grid-template-rows:auto auto;gap:10px;align-items:start}
   .discover-panel{grid-column:1;grid-row:1}.monitor-panel{grid-column:1;grid-row:2}.lookup-panel{grid-column:2;grid-row:1 / 3}
-  .preview-panel{min-width:0;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--elevation-1)}
+  .preview-panel{min-width:0;overflow:hidden;border-radius:var(--radius-md);background:var(--panel)}
   .preview-panel header{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025);font-family:var(--mono)}
   .preview-panel header span{color:var(--accent);font-size:var(--text-xs);font-weight:750}
-  .preview-panel header small{min-width:0;color:var(--muted);font-size:var(--text-2xs);text-align:end;overflow-wrap:anywhere}
-  .candidate-list{display:grid;gap:6px;padding:10px}
-  .candidate-row{display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--text);text-align:left;cursor:pointer}
+  .preview-panel header small{min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--mono);text-align:end;overflow-wrap:anywhere}
+  .monitor-panel header small{font-size:var(--text-2xs)}
+  .candidate-list{display:grid;gap:4px;padding:8px}
+  .candidate-row{display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
   .candidate-row:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel-raised))}.candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
   .candidate-row.selected{border-left-color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .065)}
   .candidate-row>span{min-width:0}.candidate-row strong,.candidate-row small{display:block;overflow-wrap:anywhere}

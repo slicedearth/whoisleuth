@@ -279,13 +279,13 @@
 </PublicReferenceDocument>
 
 <style>
-  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
-  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:20px;margin:0;padding:0;list-style:none}
+  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
   .quick-tasks h3{margin:0;font:680 var(--text-md)/1.35 var(--font-sans)}
   .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
   .quick-tasks li header :global(button){min-height:44px}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .quick-tasks dl{display:grid;gap:6px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
+  .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
   .sample-downloads button{min-height:44px}

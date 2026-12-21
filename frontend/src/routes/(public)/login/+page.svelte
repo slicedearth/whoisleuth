@@ -101,18 +101,15 @@
 
 <section class="login-view" aria-labelledby="login-title">
   <div class="login-copy">
-    <p class="eyebrow">{localApplication ? 'Local application' : 'Protected console'}</p>
+    {#if localApplication}<p class="eyebrow">Local application</p>{/if}
     <h1 id="login-title">Continue to WHOISleuth</h1>
-    <p>{localApplication ? 'Open the filesystem workspace selected in your terminal.' : 'Sign in to investigate domains and manage browser-local work.'}</p>
+    <p>{localApplication ? 'Open the filesystem workspace selected in your terminal.' : 'Use your deployment password to open the investigation console.'}</p>
   </div>
   <div class="login-actions">
     {#if localApplication}
       <section class="login card" aria-labelledby="local-session-title"><div class="mark"><BrandMark /></div><h2 id="local-session-title">Open local workspace</h2><p class="muted">Use the private launch link shown in the terminal. It works only while that application instance is running; a hosting password is not needed.</p>{#if checking}<p role="status">Opening local session…</p>{/if}{#if error}<p class="error" role="alert">{error}</p>{/if}</section>
     {:else}
-      <form class="login card" onsubmit={login}>
-        <div class="mark"><BrandMark /></div>
-        <h2>Console sign-in</h2>
-        <p class="muted">Enter the deployment password.</p>
+      <form class="login card" aria-label="Console sign-in" onsubmit={login}>
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" bind:value={password} bind:this={passwordInput} disabled={checking||busy} aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'password-error' : undefined}>
         {#if error}<p id="password-error" class="error" role="alert">{error}</p>{/if}

@@ -8,7 +8,7 @@
     type ThemePreference,
   } from '#lib/theme.ts';
   import {
-    observeAppearancePreference, parseAppearancePreference, readAppearancePreference, setAppearancePreference,
+    observeAppearancePreference, parseAppearancePreference, readAppearancePreference, readingDensity, setAppearancePreference,
     type AppearancePreference,
   } from '#lib/appearance.ts';
 
@@ -165,11 +165,12 @@
       </div>
       <label class="appearance-field" for={`${id}-density`}>Reading density
         <select id={`${id}-density`} value={appearance.density}
-          onchange={(event) => chooseAppearance({ ...appearance, density: event.currentTarget.value === 'compact' ? 'compact' : 'comfortable' })}>
+          onchange={(event) => chooseAppearance({ ...appearance, density: readingDensity(event.currentTarget.value) })}>
           <option value="comfortable">Comfortable</option>
           <option value="compact">Compact</option>
+          <option value="spacious">Spacious</option>
         </select>
-        <small>Compact uses denser rows and the full width of console workspaces.</small>
+        <small>Compact fits more rows across the full workspace. Spacious adds room between records.</small>
       </label>
       <label class="appearance-effects"><input type="checkbox" checked={appearance.effects === 'full'}
         onchange={(event) => chooseAppearance({ ...appearance, effects: event.currentTarget.checked ? 'full' : 'minimal' })} />Decorative effects</label>

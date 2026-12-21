@@ -126,7 +126,11 @@
   .breadcrumbs{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin:0 0 16px;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);line-height:1.4}
   /* Keep breadcrumb links at least 24px tall for pointer and touch targets. */
   .breadcrumbs a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent)}
-  .reference-heading{max-width:900px;padding:0 0 32px}
+  .reference-heading{max-width:900px;padding:0 0 var(--section-gap)}
+  .reference-heading .eyebrow{display:flex;align-items:center;gap:.65rem}
+  .reference-heading .eyebrow::before{content:"";width:1.6rem;height:.18rem;background:var(--brand-mark-secondary)}
+  .reference-document :global(.section-intro > p:not(.eyebrow)){max-width:65ch;text-wrap:pretty}
+  .reference-body :global(article > p){line-height:1.65}
   .reference-heading h1{max-width:820px;margin:.35rem 0 .8rem;font:680 clamp(1.9rem,4vw,2.65rem)/1.16 var(--font-heading);letter-spacing:var(--title-tracking)}
   .reference-shell.tool{grid-template-columns:minmax(0,1fr);gap:0;max-width:900px;margin-inline:auto}
   .tool .breadcrumbs{min-width:0;margin:0}
@@ -142,14 +146,14 @@
   .reference-content :global([id]){scroll-margin-top:var(--reference-anchor-offset)}
   .reference-content :global(.section-intro h2){font:700 clamp(1.45rem,2.5vw,1.9rem)/1.25 var(--font-sans);letter-spacing:-.025em}
   .reference-pagination{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:58px;padding-top:22px;border-top:1px solid var(--border)}
-  .reference-pagination a{display:grid;gap:5px;min-width:0;padding:18px;border:1px solid var(--border);border-radius:var(--radius-sm)}
+  .reference-pagination a{display:grid;gap:5px;min-width:0;padding:10px 0}
   .reference-pagination a:hover,.reference-pagination a:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
   .reference-pagination span{color:var(--muted);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .reference-pagination strong{color:var(--accent);font:700 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .print-document{margin-top:24px;min-height:44px}
   @media(max-width:1080px){.reference-shell{grid-template-columns:1fr;gap:0;--reference-anchor-offset:72px}.reference-document{width:100%;margin-inline:auto}}
   @media(max-width:520px){
-    .breadcrumbs{margin-bottom:10px}
+    .breadcrumbs{margin-bottom:6px}
     .tool .reference-heading{padding-bottom:4px}
     .breadcrumb-current-separator,.reference-heading .eyebrow{display:none}
     .breadcrumb-current{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

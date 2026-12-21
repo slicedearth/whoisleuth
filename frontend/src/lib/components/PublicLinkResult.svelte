@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
 
@@ -33,9 +34,9 @@
   <div class="summary" role="group" aria-label={summaryLabel}>
     <dl>
       {#if displayedSupplied}
-        <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code>{link.displayedHostname}</code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
+        <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
       {/if}
-      <div><dt>Site named by the link</dt><dd><code>{link.hostname}</code></dd></div>
+      <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
       <div><dt>Addresses written inside it</dt><dd>
         {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}, found in the link’s text</li>{/each}</ul>
         {:else}None found{/if}
@@ -58,7 +59,7 @@
   <article aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
     <dl>
-      <div><dt>Hostname</dt><dd><code>{link.hostname}</code><button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button></dd></div>
+      <div><dt>Hostname</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code><button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button></dd></div>
       <div><dt>Registrable domain</dt><dd><code>{link.registrationDomain}</code></dd></div>
       {#if link.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{link.displayedHostname}</code> · {link.displayedDestination === 'same_host' ? 'Same hostname' : 'Different hostname'}</dd></div>{/if}
       {#if displayedSupplied && !link.parentId && !link.displayedHostname}<div><dt>Displayed text</dt><dd>No site name could be read from this text.</dd></div>{/if}
@@ -80,7 +81,8 @@
   .summary dl>div{grid-template-columns:minmax(0,1fr);align-content:start;gap:4px;overflow-wrap:anywhere}
   .summary dl>div:last-child{grid-column:1/-1;border-top:1px solid var(--border);padding-top:10px}
   .summary dt{font-size:var(--text-sm)}
-  .summary dd>code{font:650 1rem/1.4 var(--mono)}
+  .summary dd>code{font:650 clamp(1.06rem,2.2vw,1.4rem)/1.5 var(--mono)}
+  .summary dl>div:not(:last-child){background:var(--panel-raised);border-radius:var(--radius-sm);padding:10px 12px}
   .summary p{margin:0}.summary ul{margin:0;padding-inline-start:1.2rem}
   article{border-top:1px solid var(--border);padding-block:18px}
   .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}

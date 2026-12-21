@@ -358,9 +358,11 @@ test('homepage preview follows its column width and preserves the chosen evidenc
   const candidates = preview.locator('.discover-panel');
   const monitor = preview.locator('.monitor-panel');
   const candidate = candidates.getByRole('button', { name: /^examplesh0p\.example\b/u });
-  const longName = candidates.getByText('exampleshop-login.example', { exact: true });
+  const longName = candidates.locator('strong').filter({ hasText: 'exampleshop-login.example' });
   await candidate.click();
   await expect(candidate).toHaveAttribute('aria-pressed', 'true');
+  await expect(lookup.locator('header .change')).toHaveText('0');
+  await expect(lookup.locator('header small')).toHaveText('examplesh0p.example');
 
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

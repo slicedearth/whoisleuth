@@ -198,9 +198,9 @@
 </PublicReferenceDocument>
 
 <style>
-  .task-index{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px;margin:0 0 18px;padding:0;list-style:none}
-  .task-index a{display:flex;align-items:center;min-height:44px;padding:10px 14px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font:650 var(--text-sm)/1.35 var(--font-sans);overflow-wrap:anywhere}
-  .task-index a:hover,.task-index a:focus-visible{border-color:var(--accent);color:var(--accent)}
+  .task-index{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:4px 14px;margin:0 0 12px;padding:0;list-style:none}
+  .task-index a{display:flex;align-items:center;min-height:44px;padding:5px 0;color:var(--accent);text-decoration:underline;text-underline-offset:.25em;font:650 var(--text-sm)/1.35 var(--font-sans);overflow-wrap:anywhere}
+  .task-index a:hover,.task-index a:focus-visible{color:var(--text);text-decoration-thickness:2px}
   .tool-guide{display:grid;gap:8px}.tool-entry{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px}
   .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}

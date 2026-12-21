@@ -469,7 +469,7 @@ test.describe('anonymous login accessibility', () => {
     await useTheme(page, 'dark');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/login');
-    await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible();
+    await expect(page.getByRole('form', { name: 'Console sign-in' })).toBeVisible();
     await expectNoAccessibilityViolations(page, testInfo, 'public-login-dark-mobile', { headingOrder: true });
   });
 });

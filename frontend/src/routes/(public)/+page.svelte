@@ -81,7 +81,8 @@
     min-width:0;
     padding-block:22px;
   }
-  .hero-kicker {margin:0 0 16px}
+  .hero-kicker {display:flex;align-items:center;gap:.75rem;margin:0 0 16px}
+  .hero-kicker::before {content:"";width:2.25rem;height:3px;background:linear-gradient(to right,var(--brand-mark-primary) 55%,transparent 55% 63%,var(--brand-mark-secondary) 63%);border-radius:2px}
   .hero h1 {
     margin:0 0 18px;
     font:700 clamp(1.6rem,8.85cqi,3.55rem)/1.1 var(--font-heading);

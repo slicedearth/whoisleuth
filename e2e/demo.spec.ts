@@ -1021,7 +1021,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   const discovery = page.getByRole('region', { name: 'Where the three names came from' });
   const candidateRows = discovery.getByRole('article');
   await expect(candidateRows).toHaveCount(3);
-  const loggedCandidate = candidateRows.filter({ has: page.getByText('exampleshop-login.example', { exact: true }) });
+  const loggedCandidate = candidateRows.filter({ has: page.locator('code').filter({ hasText: /^exampleshop-login\.example$/u }) });
   await expect(loggedCandidate).toContainText(/Certificate logs.*2 entries/iu);
   await expect(candidateRows.filter({ hasText: 'Generated from the brand name' })).toHaveCount(2);
   await expect(page.getByRole('button', { name: /Bulk.*Upcoming/ })).toBeDisabled();

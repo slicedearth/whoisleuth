@@ -141,9 +141,13 @@
   .placeholder-shape span:nth-child(2){width:min(72%,420px)}
   .placeholder-shape span:nth-child(3){width:min(44%,260px)}
   .reserved>.deferred-state{position:absolute;right:12px;bottom:12px;left:12px}
-  .deferred-state{margin:0;padding:12px;border-left:2px solid var(--accent);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .deferred-state.unavailable{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;border-left-color:var(--muted);border-left-style:dotted}
-  .deferred-state.unavailable p{min-width:0;margin:0}
+  .deferred-state{margin:0;padding:12px;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--type-supporting-size);line-height:1.5}
+  .deferred-state.unavailable{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;border:1px dashed var(--border-strong)}
+  .deferred-state.unavailable p{min-width:0;margin:0;color:var(--text);font-weight:650}
+  @media(prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects="minimal"])) .placeholder-shape{animation:arrive .2s var(--ease-out)}
+  }
+  @keyframes arrive{from{opacity:.4}to{opacity:1}}
   .deferred-state.unavailable small{min-width:0;grid-column:1;color:var(--muted);overflow-wrap:anywhere}
   .deferred-state.unavailable button{grid-column:2;grid-row:1/3}
   .deferred-state button{flex:0 0 auto}

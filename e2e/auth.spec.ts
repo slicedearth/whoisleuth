@@ -185,8 +185,8 @@ test('signs in through the login form and back out again', async ({ page }) => {
   const loginForm = page.locator('form.login');
   await expect(loginForm).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Continue to WHOISleuth' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible();
-  await expect(page.getByText('Protected console', { exact: true })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Console sign-in' })).toBeVisible();
+  await expect(loginForm.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Source and licence' })).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Public overview' })).toHaveCount(0);

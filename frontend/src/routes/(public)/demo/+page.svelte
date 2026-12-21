@@ -1,4 +1,6 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { page } from '$app/state';
@@ -444,11 +446,11 @@
 {:else if view==='dashboard'}
   <section class="demo-panel task-picker" aria-labelledby="dashboard-heading">
     <h2 id="dashboard-heading" data-stage-heading tabindex="-1">Choose a walkthrough</h2>
-    <p>Start anywhere. Choosing another walkthrough replaces your progress in this tab.</p>
+    <p>Switching walkthroughs replaces your progress in this tab.</p>
     <div class="scenario-grid independent-grid">
-      <article><h3>Suspicious domain</h3><p>Find out what the records and a sample sign-in page can tell you, then decide whether to follow up.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>start('suspicious-domain')}>Inspect suspicious domain</button></article>
-      <article><h3>Brand lookalike</h3><p>Start with a brand profile, compare three similar names and choose one to investigate.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('brands')} onfocus={()=>void ensureStage('brands')} onclick={()=>start('brand-lookalike')}>Begin with Brands</button></article>
-      <article><h3>Reported change</h3><p>Open an example Case and see what changed between checks.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={()=>start('reported-change')}>Compare a reported change</button></article>
+      <article><InvestigationSketch /><h3>Suspicious domain</h3><p>Find out what the records and a sample sign-in page can tell you, then decide whether to follow up.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>start('suspicious-domain')}>Inspect suspicious domain</button></article>
+      <article><InvestigationSketch scene="compare" /><h3>Brand lookalike</h3><p>Start with a brand profile, compare three similar names and choose one to investigate.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('brands')} onfocus={()=>void ensureStage('brands')} onclick={()=>start('brand-lookalike')}>Begin with Brands</button></article>
+      <article><InvestigationSketch scene="timeline" /><h3>Reported change</h3><p>Open an example Case and see what changed between checks.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={()=>start('reported-change')}>Compare a reported change</button></article>
     </div>
   </section>
 {:else if view==='brands'}
@@ -467,7 +469,7 @@
     {#if !discoverPreviewReady&&!demoState.candidatesReady}
       <button class="primary" type="button" onclick={generate}>Show example candidates</button>
     {:else}
-      <section class="discover-review" aria-labelledby="discover-review-title"><div class="review-heading"><h3 id="discover-review-title">Where the three names came from</h3></div><div class="discover-candidates">{#each SYNTHETIC_DEMO_CANDIDATES as candidate}<article><code>{candidate.domain}</code><strong>{candidate.mutation}</strong><p>{candidate.provenance.certificateCount?'Certificate logs · '+candidate.provenance.certificateCount+' entries':'Generated from the brand name'}</p></article>{/each}</div><div class="handoff-row"><p>Compare these examples side by side in Bulk.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('bulk')} onfocus={()=>void ensureStage('bulk')} onclick={handoffCandidates}>Review 3 candidates in Bulk</button></div></section>
+      <section class="discover-review" aria-labelledby="discover-review-title"><div class="review-heading"><h3 id="discover-review-title">Where the three names came from</h3></div><div class="discover-candidates">{#each SYNTHETIC_DEMO_CANDIDATES as candidate}<article><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><strong>{candidate.mutation}</strong><p>{candidate.provenance.certificateCount?'Certificate logs · '+candidate.provenance.certificateCount+' entries':'Generated from the brand name'}</p></article>{/each}</div><div class="handoff-row"><p>Compare these examples side by side in Bulk.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('bulk')} onfocus={()=>void ensureStage('bulk')} onclick={handoffCandidates}>Review 3 candidates in Bulk</button></div></section>
     {/if}
   </section>
 {:else if view==='bulk'}
@@ -475,7 +477,7 @@
     <p class="eyebrow">Bulk</p><h2 id="bulk-heading" data-stage-heading tabindex="-1">Choose a candidate to investigate</h2>
     <p>Use the scores to decide what to look at first. Open <strong>Why this score</strong> to see the reasons before choosing a name.</p>
     <div class="filter-bar" role="group" aria-label="Candidate filters"><button class:active={candidateFilter==='all'} aria-pressed={candidateFilter==='all'} onclick={()=>candidateFilter='all'}>All candidates · 3</button><button class:active={candidateFilter==='high'} aria-pressed={candidateFilter==='high'} onclick={()=>candidateFilter='high'}>High priority · 1</button>{#if candidateFilter==='related'}<button class="active" aria-pressed="true">Related domains · {relatedDomains.length}</button>{/if}</div>
-    <div class="candidate-grid independent-grid">{#each candidates as candidate}<article class="candidate card"><div><code>{candidate.domain}</code><span class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
+    <div class="candidate-grid independent-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
     {#if BulkRelationshipsView}<BulkRelationshipsView groups={relationshipGroups} truncated={false} limitations={[]} loadDomains={loadRelated} sourceContextId="synthetic-demo-v1" />{/if}
   </section>
 {:else if view==='lookup'&&selected&&lookupView}
@@ -690,6 +692,7 @@
   .demo-panel.task-picker{min-height:0;padding-block:24px}
   .scenario-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px;margin-top:24px}
   .scenario-grid article{min-width:0;padding-top:16px;border-top:1px solid var(--border)}
+  .scenario-grid article :global(svg){float:right;width:4.25rem;margin:0 0 8px 10px}
   .scenario-grid h3{margin:0;font-size:var(--text-md)}
   .scenario-grid p{color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .scenario-grid button{max-width:100%;min-height:44px;white-space:normal}
