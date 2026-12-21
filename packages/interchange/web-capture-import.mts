@@ -10,6 +10,7 @@ import {
   type ExternalFindingsDocument,
 } from './external-findings-import.mts';
 import {
+  captureLimitationLimit,
   MAX_WEB_CAPTURE_DOM_DIGEST_BYTES,
   MAX_WEB_CAPTURE_SCREENSHOT_BYTES,
   WEB_CAPTURE_MANIFEST_SCHEMA,
@@ -309,7 +310,8 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     const completeness = ['complete', 'inconclusive', 'partial', 'unknown'].includes(String(capture.completeness))
       ? capture.completeness
       : 'unknown';
-    const limitations = stringList(capture.limitations, 8, 240, `Web capture manifest ${index + 1} limitations`);
+    const limit = captureLimitationLimit(root.schemaVersion);
+    const limitations = stringList(capture.limitations, limit, 240, `Web capture manifest ${index + 1} limitations`);
     const pageBehaviour = readManifestPageBehaviour(capture.pageBehaviour, root.schemaVersion);
     if (pageBehaviour?.state === 'partial' && completeness === 'complete') throw new Error('Partial page observations cannot declare a complete capture.');
     const page = record(capture.page);
@@ -384,7 +386,7 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     findingCounts.set(domain, priorFindingCount + summaries.length);
     const retainedLimitations = retainExternalFindingLimitations(limitations, [
       'Imported capture metadata, not independently collected website evidence; artefact bytes and separate byte checks are not retained in these findings.',
-    ]);
+    ], limit);
     for (const summary of summaries) {
       findings.push({
         domain,

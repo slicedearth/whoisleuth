@@ -26,6 +26,26 @@ test('capture observations minimise URLs and hash inline scripts without retaini
   assert.doesNotMatch(JSON.stringify(result), /private|sentinel|secret|script text|Verify you/u);
 });
 
+test('inline hashes require the entire UTF-8 value to fit the remaining byte allowance', () => {
+  const project = (...values: string[]) => buildPageBehaviour({
+    partial: false, clipboardWriteAttempts: 0,
+    elements: values.map((inlineText, index) => ({
+      kind: 'script', inline: true, inlineText, position: index + 1, integrity: false,
+      url: null, base: null, method: null, passwordFields: 0,
+    })),
+  }, [], '', false, emptyCaptureCoverage());
+  const exact = 'é'.repeat(131_072);
+  const complete = project(exact);
+  assert.equal(complete.state, 'observed');
+  assert.equal(complete.elements[0]!.scriptSha256, createHash('sha256').update(exact).digest('hex'));
+  for (const values of [['界'.repeat(100_000)], [exact, 'x'], ['界'.repeat(87_380), '😀', 'é']]) {
+    const summary = project(...values);
+    assert.equal(summary.state, 'partial');
+    assert.equal(summary.elements.at(-1)?.scriptSha256, null);
+    assert.ok(summary.elements.slice(0, -1).every(row => row.scriptSha256));
+  }
+});
+
 test('page observation reader rejects extra raw fields, full URLs, invalid kinds, duplicate positions and bounds', () => {
   for (const value of [
     { ...empty(), rawText: 'private' }, { ...empty(), version: 2 },

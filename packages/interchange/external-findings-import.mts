@@ -176,10 +176,10 @@ function iso(value: unknown, label: string, optional = false): string | null {
   return normalized;
 }
 
-function limitations(value: unknown, index: number): string[] {
+function limitations(value: unknown, index: number, maximum = MAX_EXTERNAL_FINDING_LIMITATIONS): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > MAX_EXTERNAL_FINDING_LIMITATIONS) {
-    throw new Error(`Finding ${index + 1} limitations must be an array with no more than ${MAX_EXTERNAL_FINDING_LIMITATIONS} entries.`);
+  if (!Array.isArray(value) || value.length > maximum) {
+    throw new Error(`Finding ${index + 1} limitations must be an array with no more than ${maximum} entries.`);
   }
   const unique = new Set<string>();
   for (const item of value) unique.add(requiredText(item, MAX_EXTERNAL_FINDING_LIMITATION_LENGTH, `Finding ${index + 1} limitation`));
@@ -190,9 +190,10 @@ function limitations(value: unknown, index: number): string[] {
 export function retainExternalFindingLimitations(
   supplied: readonly string[],
   mandatory: readonly string[],
+  sourceLimit: 8 | 9 = MAX_EXTERNAL_FINDING_LIMITATIONS,
 ): readonly string[] {
   const required = limitations(mandatory, 0);
-  const optional = limitations(supplied, 0).filter((entry) => !required.includes(entry));
+  const optional = limitations(supplied, 0, sourceLimit).filter((entry) => !required.includes(entry));
   const available = MAX_EXTERNAL_FINDING_LIMITATIONS - required.length;
   if (optional.length <= available) return Object.freeze([...required, ...optional]);
   if (available < 1) throw new TypeError('Mandatory finding limitations leave no room to disclose omitted supplied limitations.');

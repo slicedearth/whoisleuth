@@ -12,6 +12,7 @@ import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { readManifestPageBehaviour, comparePageBehaviour, type PageBehaviour } from '../investigation/page-behaviour.mts';
 import {
+  captureLimitationLimit,
   MAX_WEB_CAPTURE_MANIFEST_BYTES,
   MAX_WEB_CAPTURE_DOM_DIGEST_BYTES,
   MAX_WEB_CAPTURE_DOM_ELEMENTS,
@@ -183,9 +184,9 @@ function technologyList(value: unknown, label: string): string[] {
   return [...output].sort();
 }
 
-function limitationList(value: unknown, label: string): string[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 8) {
-    throw new Error(`${label} must contain between 1 and 8 bounded statements.`);
+function limitationList(value: unknown, label: string, maximum = 8): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > maximum) {
+    throw new Error(`${label} must contain between 1 and ${maximum} bounded statements.`);
   }
   return value.map((item, index) => boundedText(item, 300, `${label} ${index + 1}`) ?? '');
 }
@@ -257,7 +258,7 @@ function parseManifest(value: unknown, selectedIndex?: number): CaptureManifest 
   const completeness = capture.completeness === 'complete' || capture.completeness === 'partial'
     ? capture.completeness
     : (() => { throw new Error('Rendered capture completeness must be complete or partial.'); })();
-  const limitations = limitationList(capture.limitations, 'Rendered capture limitations');
+  const limitations = limitationList(capture.limitations, 'Rendered capture limitations', captureLimitationLimit(root.schemaVersion));
   const page = record(capture.page);
   if (!page || !onlyKeys(page, PAGE_KEYS)) throw new Error('Rendered capture page metadata is invalid.');
   if (completeness === 'partial' && page.finalOrigin === null && Array.isArray(capture.artifacts)

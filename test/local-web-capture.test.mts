@@ -797,7 +797,10 @@ describe('optional local rendered capture package', () => {
     try {
       for (const method of ['POST', 'GET']) {
         const manifest = await captureFixturePage({ targetUrl: 'https://example.test/', outputDirectory: path.join(parent, method), timeoutMs: 5000 }, {
-          launchBrowser: async () => fakeBrowser({ finalUrl: 'chrome-error://chromewebdata/', subresourceRequests: [{ url: 'https://refused.example.test/private?secret=value', method, navigation: true }] }),
+          launchBrowser: async () => ({
+            ...fakeBrowser({ finalUrl: 'chrome-error://chromewebdata/', subresourceRequests: [{ url: 'https://refused.example.test/private?secret=value', method, navigation: true }] }),
+            blockedDirectConnections: () => method === 'GET' ? 1 : 0,
+          }),
           resolveAddresses: async hostname => { if (hostname === 'refused.example.test') throw new Error('refused fixture destination'); return [{ address: '192.0.2.1', family: 4 }]; },
           fetchResource: async (url, options) => { assert.equal(options.method, 'GET'); assert.equal(new URL(url).hostname, 'example.test'); return fakeFetchResource(url); },
         });
@@ -811,10 +814,20 @@ describe('optional local rendered capture package', () => {
         assert.equal(captured.pageBehaviour.coverage.attempts.filter(row => row.channel === 'navigation' && row.state !== 'observed').length, 1);
         assert.match(captured.limitations.join(' '), /screenshot shows the resulting browser state/u);
         assert.doesNotMatch(JSON.stringify(manifest), /secret=value|refused\.example/u);
-        assert.ok(parseWebCaptureManifest(manifest).findings.length > 0);
+        const findings = parseWebCaptureManifest(manifest).findings;
+        assert.ok(findings.length > 0);
+        if (method === 'GET') {
+          assert.equal(captured.limitations.length, 9);
+          assert.match(findings[0]!.limitations.join(' '), /screenshot shows the resulting browser state/);
+          assert.match(findings[0]!.limitations.join(' '), /Additional direct browser/);
+          assert.equal(findings[0]!.limitations.length, 8);
+          assert.throws(() => parseWebCaptureManifest({
+            ...manifest, captures: [{ ...captured, limitations: [...captured.limitations, 'Extra statement'] }],
+          }), /item bound/);
+        }
         await assert.rejects(readFile(path.join(parent, method, 'dom-digest.json')), { code: 'ENOENT' });
       }
-      await assert.rejects(compareRenderedCaptures(path.join(parent, 'POST', 'manifest.json'), path.join(parent, 'GET', 'manifest.json')),
+      await assert.rejects(compareRenderedCaptures(path.join(parent, 'GET', 'manifest.json'), path.join(parent, 'POST', 'manifest.json')),
         /partial capture has no target-page DOM evidence/u);
       for (const [name, finalUrl, requests] of [
         ['unexplained-error', 'chrome-error://chromewebdata/', []],

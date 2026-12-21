@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { BrowserContext, Page } from 'playwright';
 import { MAX_PAGE_OBSERVATIONS, PAGE_BEHAVIOUR_VERSION, pageObservationOrigin, readPageBehaviour, type PageBehaviour, type PageRequestObservation } from '../investigation/page-behaviour.mts';
-import { MAX_WEB_CAPTURE_DOM_ELEMENTS, MAX_WEB_CAPTURE_DOM_PROJECTION_CHARACTERS } from '../contracts/web-capture.mts';
+import { MAX_WEB_CAPTURE_DOM_ELEMENTS, MAX_WEB_CAPTURE_INLINE_SCRIPT_BYTES } from '../contracts/web-capture.mts';
 import { requestedActionHints } from '../investigation/requested-action-hints.mts';
 import { captureCoverageIsPartial, type CaptureCoverage } from '../investigation/capture-coverage.mts';
 
@@ -10,9 +10,11 @@ type RawProjection = { elements: RawElement[]; partial: boolean; clipboardWriteA
 const BOUNDARY = '__whoisleuthPageObservationsV1';
 
 /** Runs before page scripts; retain native accessors rather than page-overridden methods. */
-export function installPageObservationIntrinsics({ name, elements: maximumElements, observations: maximumObservations, characters: maximumCharacters }: {
-  name: string; elements: number; observations: number; characters: number;
+export function installPageObservationIntrinsics({ name, elements: maximumElements, observations: maximumObservations, scriptBytes }: {
+  name: string; elements: number; observations: number; scriptBytes: number;
 }) {
+  const encoder = new TextEncoder(), encodeInto = TextEncoder.prototype.encodeInto;
+  const Bytes = Uint8Array;
   const apply = Reflect.apply, push = Array.prototype.push, lower = String.prototype.toLowerCase;
   const walk = Document.prototype.createTreeWalker, next = TreeWalker.prototype.nextNode, attr = Element.prototype.getAttribute;
   const tag = Object.getOwnPropertyDescriptor(Element.prototype, 'tagName')!.get!;
@@ -33,7 +35,8 @@ export function installPageObservationIntrinsics({ name, elements: maximumElemen
   }
   Object.defineProperty(globalThis, name, { configurable: false, writable: false, value: (): RawProjection => {
     const result: RawElement[] = [], walker = apply(walk, documentValue, [documentValue, 1]);
-    let node = apply(next, walker, []), position = 0, retainedCharacters = 0, controlVisits = 0, partial = false;
+    let buffer: Uint8Array | undefined;
+    let node = apply(next, walker, []), position = 0, remainingBytes = scriptBytes, controlVisits = 0, partial = false;
     const bounded = (value: string, maximum: number) => { if (value.length > maximum) { partial = true; return null; } return value; };
     while (node && position < maximumElements) {
       position++;
@@ -47,8 +50,11 @@ export function installPageObservationIntrinsics({ name, elements: maximumElemen
         let inlineText: string | null = null;
         if (kind === 'script' && attributeUrl === null) {
           const value = apply(content, node, []) ?? '';
-          if (value.length <= maximumCharacters - retainedCharacters) { inlineText = value; retainedCharacters += value.length; }
-          else partial = true;
+          const size = value.length <= remainingBytes ? apply(encodeInto, encoder, [value, buffer ??= new Bytes(scriptBytes)]) : null;
+          if (size && size.read === value.length && size.written <= remainingBytes) {
+            inlineText = value;
+            remainingBytes -= size.written;
+          } else partial = true;
         }
         let passwordFields = 0;
         if (kind === 'form') {
@@ -74,7 +80,7 @@ export function installPageObservationIntrinsics({ name, elements: maximumElemen
 
 export async function installPageObservationBoundary(context: BrowserContext) {
   await context.addInitScript(installPageObservationIntrinsics, { name: BOUNDARY, elements: MAX_WEB_CAPTURE_DOM_ELEMENTS,
-    observations: MAX_PAGE_OBSERVATIONS, characters: MAX_WEB_CAPTURE_DOM_PROJECTION_CHARACTERS });
+    observations: MAX_PAGE_OBSERVATIONS, scriptBytes: MAX_WEB_CAPTURE_INLINE_SCRIPT_BYTES });
 }
 
 export async function collectPageElements(page: Page): Promise<RawProjection> {
@@ -86,12 +92,23 @@ export async function collectPageElements(page: Page): Promise<RawProjection> {
 }
 
 export function buildPageBehaviour(raw: RawProjection, requests: readonly PageRequestObservation[], bodyText: string, partial: boolean, coverage: CaptureCoverage): PageBehaviour {
+  let remainingBytes = MAX_WEB_CAPTURE_INLINE_SCRIPT_BYTES;
+  function inlineDigest(value: string | null) {
+    if (value === null) return null;
+    const size = value.length <= remainingBytes ? Buffer.byteLength(value) : Infinity;
+    if (size > remainingBytes) {
+      partial = true;
+      return null;
+    }
+    remainingBytes -= size;
+    return createHash('sha256').update(value).digest('hex');
+  }
   const elements = raw.elements.map(value => ({ position: value.position, kind: value.kind,
     origin: value.inline || value.url === null || value.base === null || value.kind === 'frame' && !value.url ? null : pageObservationOrigin(value.url, value.base), inline: value.inline,
     integrity: value.kind === 'script' ? value.integrity ? 'present' as const : 'absent' as const : 'not_applicable' as const,
     method: value.method === null ? null : value.method === 'get' || value.method === 'post' ? value.method : 'other' as const,
     passwordFields: value.passwordFields,
-    scriptSha256: value.inlineText === null ? null : createHash('sha256').update(value.inlineText).digest('hex') }));
+    scriptSha256: inlineDigest(value.inlineText) }));
   const actionHints = requestedActionHints(bodyText);
   return readPageBehaviour({ version: PAGE_BEHAVIOUR_VERSION, state: partial || raw.partial || captureCoverageIsPartial(coverage) ? 'partial' : 'observed', requests: [...requests].sort((a, b) => a.position - b.position), elements, actionHints, clipboardWriteAttempts: raw.clipboardWriteAttempts, coverage });
 }
