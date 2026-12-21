@@ -345,6 +345,31 @@ Remove the directory after reviewing it. Successful suites remove their entire
 temporary workspace. A cleanup error is reported as a failure and leaves the
 workspace for manual inspection.
 
+### Compare the rendered interface locally
+
+Use the same machine, installed browser and fonts for both runs. Build the
+version you trust first. The opt-in suite uses the normal fixture sign-in
+and blocks external requests. It captures small regions of the page, not
+whole scrolling documents.
+
+```sh
+npx --no-install playwright test --config=e2e/visual.config.ts --update-snapshots=missing
+```
+
+Inspect the images in `playwright/visual-baselines`. After a change, run
+the comparison **without** updating those images:
+
+```sh
+npx --no-install playwright test --config=e2e/visual.config.ts
+node --test test/cli-lookup-browser.test.mts
+```
+
+The browser checks cover narrow and wide layouts, light, dark and forced
+colours. The terminal checks compare complete frames at 40 and 100 columns.
+Inspect the expected, actual and difference images before replacing a
+reference. The local images are ignored by Git. They complement, rather than
+replace, the portable accessibility, geometry and workflow tests.
+
 ## Maintainer checks
 
 The less common commands below each have one narrow purpose:
