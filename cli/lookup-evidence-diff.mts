@@ -7,6 +7,7 @@ import {
 import { CliUsageError } from './errors.mts';
 import { readCliLookupEvidenceReplay } from './lookup-evidence-replay.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
+import { observationRows, replayStamps } from './formatters/lookup-reading.mts';
 import type { LookupBrowserPanel } from './lookup-browser-view.mts';
 
 // Compares two exported evidence files with the same replay validation and
@@ -49,6 +50,12 @@ export async function buildCliLookupEvidenceDiff(
   rightRaw: string,
   generatedAt = new Date().toISOString(),
 ): Promise<CliLookupEvidenceDiffDocument> {
+  return (await reviewCliLookupEvidenceDiff(leftRaw, rightRaw, generatedAt)).document;
+}
+
+export async function reviewCliLookupEvidenceDiff(
+  leftRaw: string, rightRaw: string, generatedAt: string,
+): Promise<{ document: CliLookupEvidenceDiffDocument; observations: readonly string[] }> {
   const [left, right] = await Promise.all([
     readCliLookupEvidenceReplay(leftRaw, 'Left evidence export', { includePublishedNameservers: true }),
     readCliLookupEvidenceReplay(rightRaw, 'Right evidence export', { includePublishedNameservers: true }),
@@ -60,7 +67,7 @@ export async function buildCliLookupEvidenceDiff(
     throw new CliUsageError(error instanceof Error ? error.message : 'The evidence exports cannot be compared.');
   }
   const { target, left: _left, right: _right, limitations, ...rest } = comparison;
-  return Object.freeze({
+  const document = Object.freeze({
     schema: CLI_LOOKUP_EVIDENCE_DIFF_SCHEMA,
     version: CLI_LOOKUP_EVIDENCE_DIFF_VERSION,
     generatedAt,
@@ -70,16 +77,28 @@ export async function buildCliLookupEvidenceDiff(
     comparison: rest,
     limitations,
   });
+  return { document, observations: observationRows(replayStamps(left), replayStamps(right)) };
 }
 
-export function formatCliLookupEvidenceDiff(document: CliLookupEvidenceDiffDocument): string {
+export function formatCliLookupEvidenceDiff(
+  document: CliLookupEvidenceDiffDocument, observations: readonly string[] = [], plain = false,
+): string {
   const { counts } = document.comparison;
+  if (plain) return [
+    `target: ${safeTerminalValue(document.target)}`,
+    `left exported: ${safeTerminalValue(document.left.exportedAt)}`,
+    `right exported: ${safeTerminalValue(document.right.exportedAt)}`,
+    ...observations,
+    ...Object.entries(counts).map(([label, count]) => `${label}: ${count}`),
+    `truncated: ${document.comparison.truncated}`,
+  ].join('\n') + '\n';
   const rows = document.comparison.rows.filter((row) => row.kind !== 'unchanged');
   const output = [
     'Lookup evidence comparison',
     `Target           ${safeTerminalValue(document.target)}`,
     `Left export      exported ${safeTerminalValue(document.left.exportedAt)} · sha256:${safeTerminalValue(document.left.digestSha256.slice(0, 12))}`,
     `Right export     exported ${safeTerminalValue(document.right.exportedAt)} · sha256:${safeTerminalValue(document.right.digestSha256.slice(0, 12))}`,
+    ...observations,
     `Observed         ${counts.observedChanges}`,
     `Collection limits  ${counts.collectionDifferences}`,
     `Interpretation   ${counts.interpretationDifferences}`,
@@ -121,7 +140,7 @@ function rowPanel(id: string, label: string, rows: readonly DiffRow[], empty: st
  * the existing observed, collection and interpretation classes. Rows the
  * classification marks not comparable stay apart from collection differences.
  */
-export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiffDocument): readonly LookupBrowserPanel[] {
+export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiffDocument, observations: readonly string[] = []): readonly LookupBrowserPanel[] {
   const rows = document.comparison.rows.filter((row) => row.kind !== 'unchanged');
   const notComparable = rows.filter((row) => lookupEvidenceReplayDiffLabel(row) === 'not comparable');
   const of = (kind: DiffRow['kind']) => rows.filter((row) => row.kind === kind && !notComparable.includes(row));
@@ -136,6 +155,7 @@ export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiff
       `Left export      exported ${safeTerminalValue(document.left.exportedAt)} · sha256:${safeTerminalValue(document.left.digestSha256.slice(0, 12))}`,
       `Right export     exported ${safeTerminalValue(document.right.exportedAt)} · sha256:${safeTerminalValue(document.right.digestSha256.slice(0, 12))}`,
       'Export times show when each file was made, not when evidence was observed; the sides keep the order given.',
+      ...observations,
       // Totals come from the same disjoint rows the panels list, so a not-comparable
       // row is never also counted as a collection difference.
       `${truncated ? 'Listed: o' : 'O'}bserved changes ${observed.length} · collection differences ${collection.length} · interpretation differences ${interpretation.length} · not comparable ${notComparable.length}`,

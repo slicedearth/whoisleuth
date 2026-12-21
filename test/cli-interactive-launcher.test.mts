@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canReadInteractiveLine } from '../cli/terminal-input.mts';
+import { canReadInteractiveLine, interactivePath } from '../cli/terminal-input.mts';
 import { HELP_COMMANDS_BY_GROUP } from '../cli/command-reference.mts';
 import { terminalDisplayWidth } from '../cli/lookup-browser-view.mts';
 
@@ -45,6 +45,78 @@ function questionAnswers(values: readonly string[]) {
 }
 
 describe('interactive CLI launcher', () => {
+  test('filters by typing, navigates split arrow keys and only opens command help from text matches', async () => {
+    for (const [chunks, expected] of [
+      [['\u001b', '[', 'B', '\u001b[B', '\u001b[B\r'], ['commands']],
+      [['3', '\u007f4\r'], ['commands']],
+      [['doct', 'or\r'], ['doctor', '--help']],
+      [['\u001b[A\r'], null],
+    ] as const) {
+      const { input, output } = launcherFixture();
+      output.columns = 40;
+      output.rows = 12;
+      const pending = launchInteractiveCli({ input, output, environment: { TERM: 'xterm' } });
+      assert.match(output.value, /Type to filter/u);
+      output.emit('resize');
+      for (const chunk of chunks) input.emit('data', chunk);
+      assert.deepEqual(await pending, expected);
+      assert.equal(input.isRaw, false);
+      assert.equal(input.paused, true);
+      assert.equal(input.listenerCount('data'), 0);
+      assert.equal(output.listenerCount('resize'), 0);
+      assert.ok(output.value.includes('\u001b[?1049l'));
+      for (const frame of output.value.split('\u001b[2J\u001b[H').slice(1)) {
+        const lines = frame.split('\u001b[?1049l')[0]!.split('\n');
+        assert.ok(lines.length <= 12 && lines.every(line => terminalDisplayWidth(line) < 40));
+      }
+    }
+  });
+
+  test('bounded launcher search cancels cleanly on interrupted or unsupported key sequences', async () => {
+    for (const chunk of ['\u001b[99~', '\u0003', 'a'.repeat(81)]) {
+      const { input, output } = launcherFixture();
+      const pending = launchInteractiveCli({ input, output, environment: { TERM: 'xterm' } });
+      input.emit('data', chunk);
+      await assert.rejects(pending, { name: chunk.startsWith('a') ? 'CliUsageError' : 'AbortError' });
+      assert.equal(input.isRaw, false);
+      assert.equal(output.listenerCount('resize'), 0);
+      assert.ok(output.value.endsWith('\u001b[?1049l'));
+    }
+  });
+
+  test('previews a shell-safe command with compatible flags without returning executable arguments', async () => {
+    const preview = async (answers: readonly string[]) => {
+      const { input, output } = launcherFixture();
+      const argv = await launchInteractiveCli({ input, output, question: questionAnswers(['b', ...answers]), environment: { TERM: 'xterm' } });
+      assert.equal(argv, null);
+      return output.value;
+    };
+    const lookup = await preview(['lookup', 'posix', 'example.test', '--deep', '--fast', '--plan', '--observer', "Sam's $(value)", '']);
+    assert.match(lookup, /Choose a compatible option/u);
+    assert.match(lookup, /Preview only · POSIX shell · nothing executed\nIf run: offline/u);
+    assert.ok(lookup.endsWith(`whoisleuth 'lookup' '--deep' '--plan' '--observer' 'Sam'"'"'s $(value)' 'example.test'\n`));
+    const view = await preview(['view', 'powershell', '"C:\\Saved Files\\Sam\'s file.json"', '--json', 'undo', '--plain', '']);
+    assert.ok(view.endsWith("& whoisleuth 'view' '--plain' 'C:\\Saved Files\\Sam''s file.json'\n"));
+    assert.doesNotMatch(await preview(['lookup', '', 'example.test', 'q']), /If run:/u);
+    const requirement = await preview(['lookup', 'posix', 'example.test', '--save-lookup', 'saved.json', '', '--browse', '']);
+    assert.match(requirement, /Needed: --browse/u);
+    assert.match(requirement, /Cannot preview: --save-lookup requires --browse/u);
+    assert.match(requirement, /If run: network requests possible/u);
+  });
+
+  test('treats a quoted or dropped path as one literal and rejects ambiguous selections', async () => {
+    assert.equal(interactivePath('"C:\\My Files\\a.json" '), 'C:\\My Files\\a.json');
+    assert.equal(interactivePath("'/Saved Files/$(literal).json' "), '/Saved Files/$(literal).json');
+    assert.equal(interactivePath('/Saved\\ Files/a\\ \\(copy\\).json '), '/Saved Files/a (copy).json');
+    assert.equal(interactivePath('~/folder/$NAME.json'), '~/folder/$NAME.json');
+    for (const value of ['"unfinished', '"one" "two"', '""', 'https://example.test/a', '\\\\server\\file', 'bad\npath']) {
+      assert.throws(() => interactivePath(value), { name: 'CliUsageError' });
+    }
+    assert.deepEqual(await launchInteractiveCli({
+      ...launcherFixture(), question: questionAnswers(['6', '"-one file.json"', '/Saved\\ Files/two.json']), environment: { TERM: 'xterm' },
+    }), ['diff', '--browse', '--', '-one file.json', '/Saved Files/two.json']);
+  });
+
   test('opens offline help by task, returns to the launcher and requires a named file for verification', async () => {
     const run = async (...answers: string[]) => {
       const terminal = launcherFixture();

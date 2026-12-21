@@ -41,6 +41,7 @@ import { admitParsedCliLookupDocument, requireSavedDomainLookup, SAVED_LOOKUP_SC
 import { LOOKUP_EVIDENCE_SCHEMA } from '../packages/contracts/lookup-evidence.mts';
 import { isLookupEvidenceText } from './lookup-evidence-format.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
+import { observationRows, savedLookupStamps } from './formatters/lookup-reading.mts';
 import {
   CLI_COMPARISON_LEDGER_SCHEMA,
   CLI_COMPARISON_LEDGER_VERSION,
@@ -453,20 +454,25 @@ export function prepareCliRetainedArtifactDiff(
   if (left.schema !== right.schema) throw new CliUsageError('diff requires two retained documents from the same supported artefact family.');
   return {
     kind: 'retained' as const,
-    compare(generatedAt: string): CliRetainedArtifactDiffDocument {
+    review(generatedAt: string): { document: CliRetainedArtifactDiffDocument; observations: readonly string[] } {
       if (left.schema === SAVED_LOOKUP_SCHEMA) {
         if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
         const saved = (value: UnknownRecord, bytes: number, label: string) => (
           requireSavedDomainLookup(admitParsedCliLookupDocument(value, bytes, label), label)
         );
-        return compareSavedLookupDocuments(
-          saved(left, leftBytes, 'Left lookup input'), saved(right, rightBytes, 'Right lookup input'), generatedAt, { domainMode: 'auto' },
-        );
+        const a = saved(left, leftBytes, 'Left lookup input');
+        const b = saved(right, rightBytes, 'Right lookup input');
+        return {
+          document: compareSavedLookupDocuments(a, b, generatedAt, { domainMode: 'auto' }),
+          observations: observationRows(savedLookupStamps(a), savedLookupStamps(b)),
+        };
       }
-      if (left.schema === BULK_SESSION_SCHEMA) return buildBulkLedger(leftRaw, rightRaw, left, right, options, generatedAt);
+      if (left.schema === BULK_SESSION_SCHEMA) {
+        return { document: buildBulkLedger(leftRaw, rightRaw, left, right, options, generatedAt), observations: [] };
+      }
       if (left.schema === DOMAIN_PORTFOLIO_REVIEW_SCHEMA) {
         if (options.leftSessionId || options.rightSessionId) throw new CliUsageError('Saved-session selectors apply only to Bulk session exports.');
-        return buildPortfolioLedger(leftRaw, rightRaw, left, right, generatedAt);
+        return { document: buildPortfolioLedger(leftRaw, rightRaw, left, right, generatedAt), observations: [] };
       }
       throw new CliUsageError('diff supports saved Lookups, Lookup evidence exports, Bulk session exports, or retained domain portfolio reviews.');
     },
@@ -478,11 +484,21 @@ export function buildCliRetainedArtifactDiff(
 ): CliRetainedArtifactDiffDocument {
   const prepared = prepareCliRetainedArtifactDiff(leftRaw, rightRaw, options);
   if (prepared.kind !== 'retained') throw new CliUsageError('Lookup evidence exports require replay comparison.');
-  return prepared.compare(generatedAt);
+  return prepared.review(generatedAt).document;
 }
 
-export function formatCliRetainedArtifactDiff(document: CliRetainedArtifactDiffDocument): string {
-  if (document.schema !== CLI_COMPARISON_LEDGER_SCHEMA) return formatCliLookupDiff(document);
+export function formatCliRetainedArtifactDiff(
+  document: CliRetainedArtifactDiffDocument, observations: readonly string[] = [], plain = false,
+): string {
+  if (document.schema !== CLI_COMPARISON_LEDGER_SCHEMA) return formatCliLookupDiff(document, observations, plain);
+  if (plain) return [
+    `family: ${document.artifactFamily}`,
+    `left retained: ${document.left.retainedAt}`,
+    `right retained: ${document.right.retainedAt}`,
+    `candidates: ${document.index.counts.retained}`,
+    `listed rows: ${document.details.rows.length} of ${document.details.totalRows}`,
+    `omitted rows: ${document.details.omissions.detailRows}`,
+  ].join('\n') + '\n';
   const lines = [
     'Retained artefact comparison ledger',
     `Family           ${safeTerminalValue(document.artifactFamily).replaceAll('_', ' ')}`,

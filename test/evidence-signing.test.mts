@@ -266,7 +266,8 @@ describe('optional local Ed25519 evidence-package signing', () => {
       readArtifactInput: async () => JSON.stringify(await manifest()),
       readPrivateKeyFile: async () => { throw new Error('Key read failed'); },
     }), EXIT_CODES.USAGE);
-    assert.match(keyError, /Could not read private key file: Key read failed/u);
+    assert.match(keyError, /Could not read private key file: input unavailable\. Next: Check the file/u);
+    assert.doesNotMatch(keyError, /Key read failed|private\.pem/u);
 
     const signed = await signEvidencePackage(JSON.stringify(await manifest()), pair.privatePem, NOW);
     let terminal = '';

@@ -115,6 +115,8 @@ the target to additional sources.
 const HELP_FOOTER = `
 Run "whoisleuth commands" for the full list, including specialist tools.
 Search by task, format or flag: whoisleuth commands --find "compare saved lookups"
+Explain a flag offline: whoisleuth commands --explain --browse
+In a terminal, run whoisleuth with no arguments and choose b to build a command without running it.
 Run "whoisleuth <command> --help" for usage, examples and limits.
 
 Common options (where supported):
@@ -263,6 +265,8 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--summary': flag('Show a concise terminal result.'),
   '--verbose': flag('Show the detailed terminal result.'),
   '--browse': flag('Open the interactive terminal evidence browser.'),
+  '--plain': flag('Print a compact text summary for pipelines without colour, wrapping or progress. Use --json for a versioned document.'),
+  '--linear': flag('Read the report in order, without columns, colour, moving progress or screen redraws.'),
   '--interactive': flag('Prompt for missing supported inputs on an interactive terminal.'),
   '--save-lookup': file('After a normal evidence-browser close, save the completed private Lookup JSON to a new file.'),
   '--strict-exit': flag('Use the command’s strict outcome policy when deciding the exit status.'),
@@ -462,6 +466,15 @@ function grammarConstraints(
     ...(commandOptions.includes('--browse') && commonOptions.includes('--output')
       ? [constraint({ kind: 'mutually_exclusive', options: ['--browse', '--output'] })]
       : []),
+    ...(commandOptions.includes('--plain') && commandOptions.includes('--linear')
+      ? [
+          constraint({ kind: 'mutually_exclusive', options: ['--plain', '--linear'] }),
+          ...['--plain', '--linear'].map(option => constraint({
+            kind: 'excludes_all', option,
+            excludedOptions: [...machineOutputOptions, ...commandOptions.filter(item =>
+              ['--browse', '--summary', '--verbose', '--quiet', '--events', '--recover-output'].includes(item))],
+          })),
+        ] : []),
     ...commandConstraints,
   ]);
 }

@@ -627,9 +627,10 @@ export function browseOfflinePanels(
   return runLookupBrowserSession({ ...options, document: { query, mode }, panels }).then(() => undefined);
 }
 
-function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions): Promise<void> {
+function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions, observations: readonly string[] = []): Promise<void> {
   return runLookupBrowserSession({ ...options, document: { query: `${document.left.domain} ↔ ${document.right.domain}`, mode: 'offline comparison' },
-    panels: buildLookupDiffBrowserPanels(document), diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus) }).then(() => undefined);
+    panels: buildLookupDiffBrowserPanels(document, 'all', observations),
+    diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus, observations) }).then(() => undefined);
 }
 
 function browseLookupOperation(options: LookupBrowserOperationOptions): Promise<UnknownRecord> {

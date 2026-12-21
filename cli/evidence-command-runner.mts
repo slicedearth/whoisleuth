@@ -14,7 +14,7 @@ import {
 } from './evidence-signing.mts';
 import type { CliArguments } from './arguments.mts';
 import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
-import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { boundedCliErrorMessage, CliReviewError, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { formatJsonDocument } from './formatters/json.mts';
 import { readCliTextInput } from './input.mts';
@@ -184,7 +184,11 @@ async function runVerifySignatureCommand(
       dependencies,
     )
     : null;
-  const report = await verifyEvidencePackageSignature(input, publicKey);
+  const report = await verifyEvidencePackageSignature(input, publicKey).catch((cause: unknown) => {
+    if (cause instanceof TypeError && cause.message.startsWith('Trusted public key file '))
+      throw new CliReviewError('Trusted public key file must contain one readable Ed25519 public key within the file limit.');
+    throw cause;
+  });
   let trustReport: SignerTrustReport | null = null;
   if (args.trustStoreSource) {
     const trustRaw = await readArtifact(args.trustStoreSource, 'Signer trust store', dependencies, MAX_SIGNER_TRUST_STORE_BYTES);

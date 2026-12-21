@@ -513,6 +513,7 @@ describe('bulk output and runner', () => {
     });
     assert.equal(code, EXIT_CODES.USAGE);
     assert.equal(called, false);
-    assert.match(stderr.value(), /^Usage error: Could not read bulk input: ENOENT secret detail/);
+    assert.match(stderr.value(), /^Usage error: Could not read bulk input: ENOENT\. Next: Check the file/u);
+    assert.doesNotMatch(stderr.value(), /secret detail/u);
   });
 });

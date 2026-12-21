@@ -124,8 +124,8 @@ async function runVerifyArtifactCommand(
     try { files = await (args.bagit ? readBagItFolder : readInvestigationFolder)(args.folder, dependencies.signal); }
     catch (cause) {
       dependencies.signal?.throwIfAborted();
-      const reason = cause instanceof TypeError ? boundedCliErrorMessage(cause) : 'The selected folder is unavailable or could not be read.';
-      throw new CliUsageError(`Could not read evidence folder: ${reason}`);
+      if (!(cause instanceof TypeError)) throw new CliUsageError('The selected folder is unavailable or could not be read.', 'input_unavailable');
+      throw new CliUsageError('The selected folder is unavailable or does not meet the evidence folder requirements.');
     }
     const report = args.bagit ? await verifyOfflineBagIt(files) : await verifyOfflineInvestigationFolder(files, args.claim);
     dependencies.signal?.throwIfAborted();

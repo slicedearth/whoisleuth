@@ -1,7 +1,9 @@
 import { openFileForInspection } from '../lib/bounded-file.mts';
 import { classifyQuery, isDirectLookupTarget } from '../lib/classify.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
-import { HELP_COMMANDS_BY_GROUP, commandDefinition, commandNetworkLabel, type CliHelpGroup } from './command-reference.mts';
+import { CLI_COMMAND_REGISTRY, HELP_COMMANDS_BY_GROUP, commandDefinition, commandNetworkLabel, isCliCommand, type CliHelpGroup } from './command-reference.mts';
+import { selectCliCommands } from './command-catalogue.mts';
+import { clipTerminalLine } from './lookup-browser-view.mts';
 import {
   INVESTIGATION_PLAN_RECIPE_LABELS,
   INVESTIGATION_PLAN_RECIPES,
@@ -13,7 +15,7 @@ import {
   type LookupBrowserOutput,
 } from './lookup-browser.mts';
 import { wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
-import { MAX_INTERACTIVE_ANSWER_BYTES, MAX_INTERACTIVE_ANSWER_SCALARS, boundedInteractiveAnswer, readBoundedInteractiveLine } from './terminal-input.mts';
+import { MAX_INTERACTIVE_ANSWER_BYTES, MAX_INTERACTIVE_ANSWER_SCALARS, boundedInteractiveAnswer, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 
 type InteractiveLauncherInput = LookupBrowserInput;
 
@@ -33,6 +35,62 @@ const GROUPS: ReadonlyMap<string, CliHelpGroup> = new Map([
   ['i', 'investigate'], ['r', 'respond'], ['a', 'assure'], ['u', 'utilities'],
 ]);
 
+const ACTIONS: readonly (readonly [string, string])[] = [
+  ['1', 'Fast Lookup · check plan first'], ['2', 'Deep Lookup · check plan first'],
+  ['3', 'Workflow plan'], ['4', 'List commands'], ['5', 'Browse a saved Lookup'],
+  ['6', 'Compare two saved Lookups'], ['7', 'Certificate-log proof files'],
+  ['8', 'Timestamp proof files'], ['9', 'Check a Case claim'], ['v', 'Verify a file'],
+  ['b', 'Build command · preview only'], ['s', 'Search by task, format or flag'],
+  ...Array.from(GROUPS, ([key, group]) => [key, 'Help · ' + group] as const),
+  ['q', 'Exit'],
+];
+
+/** Search the installed catalogue, but never execute a command selected by text. */
+async function navigateLauncher(options: InteractiveLauncherOptions): Promise<string> {
+  const { output } = options;
+  let query = '';
+  let index = 0;
+  let choices = ACTIONS;
+  const render = (text: string, movement: number) => {
+    const next = text.trim().toLowerCase();
+    if (next !== query) {
+      query = next;
+      index = 0;
+      const shortcut = ACTIONS.find(([key]) => key === (query === 'quit' || query === 'exit' ? 'q' : query));
+      const actions = ACTIONS.filter(([, label]) => label.toLowerCase().includes(query));
+      const matches = query ? selectCliCommands(CLI_COMMAND_REGISTRY, { common: false, group: null, mode: null, find: query }) : [];
+      choices = shortcut ? [shortcut] : [
+        ...actions,
+        ...matches.map(command => [command, `Help · ${command} · ${commandDefinition(command).help.summary}`] as const),
+      ];
+    }
+    const width = Math.max(1, Math.min(160, (output.columns ?? 80) - 1));
+    const height = Math.max(1, Math.min(80, output.rows ?? 24) - 4);
+    if (choices.length) index = (index + movement + choices.length) % choices.length;
+    const start = Math.max(0, Math.min(choices.length - height, index - Math.floor(height / 2)));
+    const items = choices.slice(start, start + height).map(([key, label], slot) =>
+      `${start + slot === index ? '›' : ' '} ${key.length === 1 ? key + '  ' : ''}${label}`);
+    const frame = [
+      `WHOISleuth · ${choices.length ? index + 1 : 0}/${choices.length}`,
+      'Type to filter · ↑↓ move · Enter open',
+      ...(items.length ? items : ['No matches. Backspace to edit.']),
+      'Numbers or letters · Esc cancel',
+      `Search: ${text}`,
+    ].map(line => clipTerminalLine(line, width)).join('\n');
+    output.write('\u001b[2J\u001b[H' + frame);
+  };
+  try {
+    output.write('\u001b[?1049h');
+    return await readBoundedInteractiveLine('', { ...options, navigation: {
+      render, select: () => choices[index]?.[0] ?? null,
+      listen: callback => output.on?.('resize', callback),
+      unlisten: callback => output.off?.('resize', callback),
+    } });
+  } finally {
+    output.write('\u001b[?1049l');
+  }
+}
+
 function launchMenu(output: InteractiveLauncherOutput): string {
   if ((output.columns ?? 80) < 66 || (output.rows ?? 24) < 24) return [
     'WHOISleuth · check plan before Lookup',
@@ -45,7 +103,7 @@ function launchMenu(output: InteractiveLauncherOutput): string {
     'Command help',
     ' i Investigate      r Respond',
     ' a Assure           u Utilities',
-    ' s Search           q Exit',
+    ' b Build command   s Search   q Exit',
     '',
   ].join('\n');
   return [
@@ -64,6 +122,7 @@ function launchMenu(output: InteractiveLauncherOutput): string {
     '  8  Review timestamp-token files',
     '  9  Check one Case claim in a local evidence ZIP',
     '  v  Identify and verify a saved file',
+    '  b  Build a command without running it',
     '',
     'Browse command help · nothing runs',
     '  i  Investigate       r  Respond',
@@ -153,10 +212,13 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   };
   let selection: string;
   for (;;) {
-    write(launchMenu(options.output));
-    selection = (await promptUntilValid('Select a number or letter: ',
-      value => GROUPS.has(value.toLowerCase()) || /^(?:[1-9svq]|quit|exit)?$/iu.test(value),
-      'Choose a listed number or letter, or q to quit.')).toLowerCase();
+    if (options.question) {
+      write(launchMenu(options.output));
+      selection = (await promptUntilValid('Select a number or letter: ',
+        value => ACTIONS.some(([key]) => key === value.toLowerCase()) || /^(?:quit|exit)?$/iu.test(value),
+        'Choose a listed number or letter, or q to quit.')).toLowerCase();
+    } else selection = await navigateLauncher(options);
+    if (isCliCommand(selection)) return [selection, '--help'];
     const group = GROUPS.get(selection);
     if (!group) break;
     const commands = HELP_COMMANDS_BY_GROUP[group];
@@ -174,12 +236,17 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
       else return [commands[Number(choice) - 1]!, '--help'];
     }
   }
+  if (selection === 'b') {
+    const { previewInteractiveCommand } = await import('./interactive-command.mts');
+    await previewInteractiveCommand(ask, write);
+    return null;
+  }
   if (selection === 's') {
     const term = await ask('Search (for example, --browse): ');
     return term ? ['commands', '--find', term] : leave();
   }
   if (selection === 'v') {
-    const path = await ask('Saved file (Enter to cancel): ');
+    const path = interactivePath(await ask('Saved file (Enter to cancel): '));
     if (!path) return leave();
     if (path === '-') throw new CliUsageError('Choose a named local file.');
     return savedFileCommand(path, options.signal);
@@ -188,17 +255,17 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   if (selection === '4') return ['commands'];
   if (selection === '7' || selection === '8') return ['review-evidence', '--assist-proof', selection === '7' ? 'ct' : 'timestamp'];
   if (selection === '9') {
-    const archive = await ask('Evidence package ZIP file: ');
+    const archive = interactivePath(await ask('Evidence package ZIP file: '));
     if (!archive || archive === '-') throw new CliUsageError('Choose a named local evidence package ZIP file.');
     return ['verify-artifact', '--package', '--pick-claim', '--', archive];
   }
   if (selection === '5' || selection === '6') {
     write(selection === '5' ? 'Choose a saved CLI Lookup or a portable Lookup evidence export.\n'
       : 'Choose two saved domain Lookups or two evidence exports of the same target. Do not mix formats.\n');
-    const left = await ask(selection === '5' ? 'Saved Lookup file: ' : 'Earlier or left Lookup file: ');
+    const left = interactivePath(await ask(selection === '5' ? 'Saved Lookup file: ' : 'Earlier or left Lookup file: '));
     if (!left || left === '-') throw new CliUsageError('Choose a named saved Lookup file.');
     if (selection === '5') return ['view', '--browse', '--', left];
-    const right = await ask('Later or right Lookup file: ');
+    const right = interactivePath(await ask('Later or right Lookup file: '));
     if (!right || right === '-') throw new CliUsageError('Choose a second named saved Lookup file.');
     return ['diff', '--browse', '--', left, right];
   }

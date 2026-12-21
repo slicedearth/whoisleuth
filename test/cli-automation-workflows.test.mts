@@ -1331,6 +1331,28 @@ describe('direct reports and saved Lookup diff', () => {
     assert.doesNotMatch(stdout.value(), /response|contact/iu);
   });
 
+  test('pairs only source observations and leaves document generation and JSON independent', async () => {
+    const stamp = (observedAt: string) => scopedLookup('example.test', '2026-02-08T00:00:00.000Z', '192.0.2.1', {
+      dns: { status: 'partial', complete: false, observedAt },
+    });
+    for (const flag of ['--plain', '--linear', '--json']) {
+      const stdout = capture();
+      assert.equal(await runCli(['diff', 'left.json', 'right.json', flag], {
+        stdout: stdout.stream, stderr: capture().stream, now: () => NOW,
+        readDiffInput: source => stamp(source === 'left.json' ? '2026-02-05T00:00:00.000Z' : '2026-02-02T00:00:00.000Z'),
+        runUnifiedLookup: () => assert.fail('An offline diff must not collect.'),
+      }), EXIT_CODES.SUCCESS);
+      if (flag === '--json') {
+        assert.deepEqual(Object.keys(JSON.parse(stdout.value()).left).sort(), ['domain', 'generatedAt', 'mode']);
+        assert.doesNotMatch(stdout.value(), /elapsed 3d|DNS coverage:/u);
+      } else {
+        assert.match(stdout.value(), /DNS coverage: left partial \(incomplete\) · right partial \(incomplete\)/u);
+        assert.match(stdout.value(), /Observed: left 2026-02-05.*right 2026-02-02.*elapsed 3d \(right earlier\)/u);
+        assert.doesNotMatch(stdout.value(), /observed.*2026-02-08|\u001b/iu);
+      }
+    }
+  });
+
   test('labels the saved freshness clock and distinguishes unchanged DNS from unavailable evidence', async () => {
     const captured = '2026-02-02T00:00:00.000Z';
     const addressOutcomes = { a: { status: 'success', detail: 'records' }, aaaa: { status: 'success', detail: 'records' } };
@@ -1350,7 +1372,7 @@ describe('direct reports and saved Lookup diff', () => {
       return stdout.value();
     }
     const terminal = await diff([]);
-    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
+    assert.match(terminal, /^Right generated\s+2026-02-02T00:00:00\.000Z[\s\S]*Source observation times not reported or invalid; elapsed unknown\.\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
     const browse = buildLookupDiffBrowserPanels(buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }));
     assert.ok(browse[0]?.lines.includes('Freshness clock: current · 0 days as of right-hand capture (offline)'));
     assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);

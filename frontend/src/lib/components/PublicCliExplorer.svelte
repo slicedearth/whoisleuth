@@ -6,6 +6,7 @@
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import PublicExampleGallery from './PublicExampleGallery.svelte';
+  import { findCommands, suggestCommand } from '#lib/command-search.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
   import { CLI_REFERENCE_FILTER_KEYS, CLI_REFERENCE_NETWORK_LABELS, commandReferenceSections, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
@@ -50,18 +51,18 @@
 
   let filtersOpen = $state(false);
   const filterCount = $derived([group !== 'all', mode !== 'all', commonOnly, exampleInput, exampleOutput].filter(Boolean).length);
-  const orderedCommands = [...PUBLIC_CLI_INDEX.commands].sort((a, b) => Number(b.common) - Number(a.common));
   const filtered = $derived.by(() => {
-    const needle = query.trim().toLowerCase();
+    const orderedCommands = findCommands(query).sort((a, b) => Number(b.common) - Number(a.common));
     return orderedCommands.filter((command) => (
       (group === 'all' || command.group === group)
       && (mode === 'all' || (mode === 'network' ? command.networkEffect !== 'offline' : command.networkEffect === mode))
       && (!commonOnly || command.common)
       && (!(exampleInput || exampleOutput) || PUBLIC_CLI_INDEX.examples.some(example => example.command === command.id
         && (!exampleInput || example.input === exampleInput) && (!exampleOutput || example.output === exampleOutput)))
-      && (!needle || `${command.id} ${command.summary} ${command.group} ${command.options} ${CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]} ${command.networkDefault ?? ''} ${PUBLIC_CLI_INDEX.examples.filter(example => example.command === command.id).map(example => example.input + ' ' + example.output).join(' ')}`.toLowerCase().includes(needle))
     ));
   });
+
+  const correction = $derived(filtered.length ? null : suggestCommand(query));
 
   function detailFor(id: string): CommandDetail | null {
     return catalogue?.commands.find((command) => command.id === id) ?? null;
@@ -357,6 +358,7 @@
     </details>
     </div>
   </form>
+  {#if correction}<p>Did you mean <button type="button" class="text-link" onclick={() => query = correction ?? query}>{correction}</button>?</p>{/if}
   <p class="filter-status" role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
   {#if expandedId}
     <nav class="command-index" aria-label="Filtered commands" bind:this={commandIndex}>
@@ -423,7 +425,7 @@
             <h3>Command options</h3>
             <dl class="option-descriptions">{#each detail.options.filter(option => option.scope === 'command') as option}<div><dt><code>{option.usage}</code></dt><dd>{option.description}{#if option.defaultDescription}<small>Default: {option.defaultDescription}.</small>{/if}{#if option.repeatable}<small>May be repeated.</small>{/if}{#each option.ranges as range}<small>{range.whenOptionPresent ? `With ${range.whenOptionPresent}: ` : 'Range: '}{range.minimum}–{range.maximum}.</small>{/each}{#if option.values.length && !option.values.every(value => option.usage.includes(value))}<details class="compact-disclosure"><summary>Accepted values</summary><p>{option.values.join(', ')}</p></details>{/if}</dd></div>{/each}</dl>
             <details class="common-options compact-disclosure"><summary>Common options</summary><dl class="option-descriptions">{#each detail.options.filter(option => option.scope === 'common') as option}<div><dt><code>{option.usage}</code></dt><dd>{option.description}</dd></div>{/each}</dl></details>
-            <p><code>whoisleuth {command.id} --help</code> describes the version installed on your machine.</p>
+            <p><code>whoisleuth {command.id} --help</code> describes the version installed on your machine. This reference covers {PUBLIC_CLI_INDEX.version}. Check yours with <code>whoisleuth --version</code>.</p>
           </section>
         </div>
         <section class="command-output" id={`command-${command.id}--output`} tabindex="-1">

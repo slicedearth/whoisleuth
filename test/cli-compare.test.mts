@@ -576,7 +576,8 @@ describe('comparison CLI runner', () => {
       loadRegistryComparison: async () => { throw new Error(`module failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Registry comparison failed: module failed /);
+    assert.match(stderr.value(), /^Registry comparison failed: .*Diagnostic details withheld\. Next: Run "whoisleuth compare --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: module failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

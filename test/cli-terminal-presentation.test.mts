@@ -6,7 +6,7 @@ import {
   appendDeliveryMetadataLines,
   appendPublicationMetadataLines,
 } from '../cli/formatters/terminal-metadata.mts';
-import { createTerminalProgress, safeProgressMessage } from '../cli/progress.mts';
+import { createTerminalProgress, lookupStage, safeProgressMessage } from '../cli/progress.mts';
 import { runCli } from '../cli/runner.mts';
 import {
   HTTP_DELIVERY_LIMITATIONS,
@@ -39,6 +39,84 @@ function captureTerminal({ isTTY = true, columns = 52 }: { isTTY?: boolean; colu
 }
 
 describe('CLI terminal presentation', () => {
+  test('explains installed, command-specific options offline, without printing unrecognised input', async () => {
+    const capture = async (...args: string[]) => {
+      const stdout = captureTerminal({ isTTY: false }), stderr = captureTerminal({ isTTY: false });
+      const code = await runCli(['commands', '--explain', ...args], {
+        stdout: stdout.stream, stderr: stderr.stream,
+        readDiffInput: () => assert.fail('No file inspection'), runUnifiedLookup: () => assert.fail('No collection'),
+      });
+      return { code, out: stdout.value(), err: stderr.value() };
+    };
+    const result = await capture('--browse');
+    assert.equal(result.code, EXIT_CODES.SUCCESS);
+    assert.match(result.out, /lookup \[network unless --plan\][\s\S]*Requires a positional target\.[\s\S]*Incompatible with: .*--json/u);
+    assert.match(result.out, /Example: whoisleuth view lookup\.json --browse/u);
+    const save = await capture('--save-lookup');
+    assert.match(save.out, /--save-lookup <file>[\s\S]*Requires: --browse\./u);
+    const missing = await capture('--private-flag');
+    assert.equal(missing.code, EXIT_CODES.USAGE);
+    assert.equal(missing.out, '');
+    assert.match(missing.err, /^Usage error: No matching option.*Next:/u);
+    assert.doesNotMatch(missing.err, /private-flag/u);
+    assert.equal((await capture('--browse', '--json')).code, EXIT_CODES.USAGE);
+    assert.equal((await capture('--save-lookup', '--mode', 'offline')).code, EXIT_CODES.USAGE);
+  });
+
+  test('plain pipeline output and linear reading require no styling, terminal control or extra collection', async () => {
+    const execute = async (args: string[], isTTY = true) => {
+      const stdout = captureTerminal({ isTTY, columns: 40 }), stderr = captureTerminal();
+      let calls = 0;
+      const code = await runCli(['lookup', 'example.test', '--deep', ...args], {
+        stdout: stdout.stream, stderr: stderr.stream, environment: { TERM: 'xterm' },
+        now: () => '2026-03-10T00:00:00.000Z',
+        runUnifiedLookup: async () => {
+          calls++;
+          return {
+            diagnostics: { rdap: { status: 'partial' }, whois: { status: 'unavailable' } },
+            availability: { applicable: true, state: 'unknown', confidence: 'low', source: 'rdap' },
+            rdap: { parsed: {}, raw: 'private body' },
+          };
+        },
+      });
+      return { code, calls, out: stdout.value(), err: stderr.value() };
+    };
+    const plain = await execute(['--plain']);
+    assert.deepEqual(plain, await execute(['--plain'], false));
+    const linear = await execute(['--linear']);
+    for (const item of [plain, linear]) {
+      assert.equal(item.code, EXIT_CODES.SUCCESS, item.err);
+      assert.equal(item.calls, 1);
+      assert.equal(item.err, '');
+      assert.doesNotMatch(item.out, /\u001b|\r|private body/u);
+    }
+    assert.match(plain.out, /^target: example\.test\ntype: domain\nmode: deep/u);
+    assert.match(plain.out, /rdap: partial; observed: unknown/u);
+    assert.match(linear.out, /Target:\nQuery: example\.test[\s\S]*Collection:\nGenerated:/u);
+    assert.ok(linear.out.length > plain.out.length);
+    for (const flag of ['--plain', '--linear']) {
+      const plan = await execute([flag, '--plan']);
+      assert.equal(plan.calls, 0);
+      assert.match(plan.out, /normalised target is sent/u);
+      for (const conflict of ['--json', '--events', '--browse', '--summary', '--quiet']) {
+        const result = await execute([flag, conflict]);
+        assert.equal(result.code, EXIT_CODES.USAGE);
+        assert.equal(result.calls, 0);
+      }
+    }
+  });
+
+  test('problem lines distinguish a command issue from a failed operation and never repeat raw details', async () => {
+    const error = captureTerminal();
+    const code = await runCli(['lookup', 'private.example.test'], {
+      stderr: error.stream, stdout: captureTerminal().stream,
+      runUnifiedLookup: () => { throw new Error('private.example.test: /private/input.json?key=value\nmessage text'); },
+    });
+    assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+    assert.match(error.value(), /^Lookup failed: .* Next: Run "whoisleuth lookup --help"\.\n$/u);
+    assert.doesNotMatch(error.value(), /private|key=value|message text/u);
+  });
+
   test('enables semantic colour and bounded wrapping only for an interactive terminal', () => {
     const output = captureTerminal({ columns: 48 });
     const presentation = terminalPresentation(output.stream, true, { TERM: 'xterm-256color' });
@@ -212,6 +290,14 @@ describe('CLI homepage metadata presentation', () => {
 });
 
 describe('CLI progress presentation', () => {
+  test('uses distinct stages and never calls a truncated or unsupported source complete', () => {
+    for (const [state, complete, truncated, expected] of [
+      ['pending', false, false, 'pending'], ['success', true, false, 'completed'],
+      ['success', true, true, 'limited'], ['partial', false, false, 'limited'],
+      ['unsupported', false, false, 'limited'], ['error', false, false, 'failed'],
+    ] as const) assert.equal(lookupStage({ state, complete, truncated }), expected);
+  });
+
   test('writes transient bounded status only to an enabled interactive stream', () => {
     const output = captureTerminal();
     const progress = createTerminalProgress(output.stream, {
@@ -273,7 +359,7 @@ describe('CLI progress presentation', () => {
       runUnifiedLookup,
     });
     assert.equal(code, EXIT_CODES.SUCCESS);
-    assert.match(terminalStderr.value(), /Collected 1 source · rdap success/u);
+    assert.match(terminalStderr.value(), /rdap completed · success · \d+ pending/u);
     assert.doesNotMatch(terminalStdout.value(), /\u001b\[/u);
 
     const jsonStdout = captureTerminal();

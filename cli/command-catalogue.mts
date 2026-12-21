@@ -2,7 +2,8 @@ import {
   CLI_COMMAND_CATALOGUE_SCHEMA,
   CLI_COMMAND_CATALOGUE_VERSION,
 } from '../packages/contracts/cli-command-catalogue.mts';
-import { commandDefinition, commandNetworkLabel } from './command-reference.mts';
+import { commandDefinition, commandNetworkLabel, CLI_COMMAND_REGISTRY } from './command-reference.mts';
+import { commandTerms, matchesCommandTerms, suggestTerm } from '../packages/analysis/command-search.mts';
 import type {
   CliCommand,
   CliCommandDefinition,
@@ -47,16 +48,14 @@ function matchesTerms(definition: CliCommandDefinition, terms: readonly string[]
     ...documentation.supportedSchemaIdentifiers, ...documentation.outputFormats,
     ...documentation.primaryEvidenceArtefacts, ...grammar.options.map(option => option.option),
   ].join(' ').toLowerCase();
-  return terms.every(term => term.startsWith('--')
-    ? grammar.options.some(option => option.option === term)
-    : text.includes(term));
+  return matchesCommandTerms(terms, text, grammar.options.map(option => option.option));
 }
 
 function selectCliCommands(
   definitions: readonly CliCommandDefinition[],
   filter: CliCommandCatalogueFilter,
 ): readonly CliCommand[] {
-  const terms = filter.find?.toLowerCase().split(/\s+/u) ?? [];
+  const terms = commandTerms(filter.find ?? '');
   return Object.freeze(definitions
     .filter((definition) => !filter.common || definition.documentation.common)
     .filter((definition) => filter.group === null || definition.help.group === filter.group)
@@ -107,7 +106,12 @@ function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCo
       `  ${commandDefinition(entry.command).help.summary}.`,
     );
   }
-  if (catalogue.commands.length === 0) lines.push('No commands match the selected filters. Try fewer words or omit the group or mode.');
+  if (catalogue.commands.length === 0) {
+    lines.push('No commands match the selected filters. Try fewer words or omit the group or mode.');
+    const suggestion = suggestTerm(filter.find ?? '', CLI_COMMAND_REGISTRY.flatMap(({command, grammar}) =>
+      [command, ...grammar.options.map(option => option.option)]));
+    if (suggestion) lines.push(`Did you mean ${suggestion}? Try: whoisleuth commands --find ${suggestion}`);
+  }
   return `${lines.join('\n')}\n`;
 }
 

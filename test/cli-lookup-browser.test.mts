@@ -523,7 +523,7 @@ describe('lookup terminal evidence browser', () => {
 
     await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(collectionCalls, 1);
-    assert.match(output.value, /rdap\s+success · complete · Fixture source settled\./u);
+    assert.match(output.value, /rdap\s+completed · success · Fixture source settled\./u);
     output.rows = 8;
     output.emit('resize');
     releaseCollection();
@@ -683,7 +683,7 @@ describe('lookup terminal evidence browser', () => {
     // The first match is the DNS source label in Key facts; the next is in the DNS panel.
     assert.match(output.value, /Key facts:/u);
     input.emit('data', 'n');
-    assert.match(output.value, /DNS:/u);
+    assert.match(output.value, /› \[DNS\]:/u);
     input.emit('data', 'Nq');
     await browsing;
   });
@@ -805,11 +805,27 @@ describe('lookup terminal evidence browser', () => {
     const frames = matches.map(searchMatch => buildLookupBrowserFrame({}, {
       panels: [panel], searchMatch, width: 40, height: 12, color: false,
     }).value);
-    assert.match(frames[0]!, /› DNS:/u);
-    assert.match(frames[1]!, /› DNS word/u);
-    assert.match(frames[2]!, /› [^\n]*dns/u);
+    assert.match(frames[0]!, /› \[DNS\]:/u);
+    assert.match(frames[1]!, /› \[DNS\] word/u);
+    assert.match(frames[2]!, /› [^\n]*\[dns\]/u);
     assert.ok(frames.every(frame => frame.split('\n').every(line => terminalDisplayWidth(line) <= 40)));
     assert.equal(findLookupBrowserMatches([{ ...panel, lines: ['a'.repeat(1000)] }], 'a').truncated, true);
+  });
+
+  test('highlights only the active characters, even in a repeated wide-cell match or reflowed pair', () => {
+    const panel = { id: 'dns', label: 'DNS', pairStarts: new Set([0]), lines: [
+      'Left: one 界A', 'Right: 界a and 界A',
+    ] };
+    const { matches } = findLookupBrowserMatches([panel], '界a');
+    assert.equal(matches.length, 3);
+    for (const width of [40, 120]) {
+      for (const color of [true, false]) {
+        const { value } = buildLookupBrowserFrame({}, { panels: [panel], searchMatch: matches[2]!, width, color });
+        assert.ok(value.includes(color ? '界a and [\u001b[7m界A\u001b[0m]' : '界a and [界A]'));
+        assert.ok(value.includes('Left: one 界A'));
+        assert.ok(value.split('\n').every(line => terminalDisplayWidth(line) <= width));
+      }
+    }
   });
 
   test('maps search results to wrapped display lines and recomputes that position after resize', async () => {

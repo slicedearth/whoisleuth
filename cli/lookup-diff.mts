@@ -255,17 +255,26 @@ export function compareLookupProjections(
   };
 }
 
-function formatCliLookupDiff(document: CliLookupDiffDocument): string {
+function formatCliLookupDiff(document: CliLookupDiffDocument, observations: readonly string[] = [], plain = false): string {
   const { rows, counts } = document.comparison;
+  if (plain) return [
+    `left: ${safeTerminalValue(document.left.domain)} (${document.left.mode})`,
+    `left generated: ${safeTerminalValue(document.left.generatedAt)}`,
+    `right: ${safeTerminalValue(document.right.domain)} (${document.right.mode})`,
+    `right generated: ${safeTerminalValue(document.right.generatedAt)}`,
+    ...observations,
+    ...Object.entries(counts).map(([state, count]) => `${state}: ${count}`),
+  ].join('\n') + '\n';
   const unchanged = rows.filter(row => row.state === 'equal');
   const unavailable = rows.filter(row => row.state === 'unavailable' || row.state === 'not_recorded');
   const observed = rows.filter(row => row.state === 'different' || row.state === 'conflicting' || row.state === 'missing');
   const output = [
     'Domain evidence diff',
-    `Left             ${safeTerminalValue(document.left.domain)}`,
-    `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
-    `Right            ${safeTerminalValue(document.right.domain)}`,
-    `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
+    `Left             ${safeTerminalValue(document.left.domain)} · ${document.left.mode}`,
+    `Left generated   ${safeTerminalValue(document.left.generatedAt)}`,
+    `Right            ${safeTerminalValue(document.right.domain)} · ${document.right.mode}`,
+    `Right generated  ${safeTerminalValue(document.right.generatedAt)}`,
+    ...observations,
     ...(document.freshnessReference ? [`Freshness clock  ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
     `Changed          ${counts.different}`,
     `Conflicting      ${counts.conflicting}`,

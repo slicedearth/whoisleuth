@@ -13,6 +13,7 @@ type CommandsArguments = {
   output: 'terminal' | 'json';
   common: boolean;
   find: string | null;
+  explain?: string;
   group: CliHelpGroup | null;
   mode: 'offline' | 'network' | null;
 } & TerminalOptions;
@@ -89,6 +90,7 @@ export const SUPPORT_ARGUMENT_PARSERS = Object.freeze({
     output: jsonOutput(parsed),
     common: parsed.hasOption('--common'),
     find: commandSearch(parsed.optionValue('--find')),
+    ...(parsed.hasOption('--explain') ? { explain: parsed.optionValue('--explain')! } : {}),
     group: parsed.optionValue('--group') as CliHelpGroup | null,
     mode: parsed.optionValue('--mode') as 'offline' | 'network' | null,
     ...terminalOptions(parsed),

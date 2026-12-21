@@ -8,6 +8,13 @@ export { CLI_SOURCE_EXECUTABLE } from './cli-source-executable.mts';
 export const CLI_PACKAGE_SUPPORT_FILES = Object.freeze([
   ['packages/cli/README.md', 'README.md'],
   ['docs/cli.md', 'docs/cli.md'],
+  ['docs/cli-lookup.md', 'docs/cli-lookup.md'],
+  ['docs/cli-specialist.md', 'docs/cli-specialist.md'],
+  ['docs/cli-collection.md', 'docs/cli-collection.md'],
+  ['docs/cli-cases.md', 'docs/cli-cases.md'],
+  ['docs/cli-packages.md', 'docs/cli-packages.md'],
+  ['docs/cli-workflows.md', 'docs/cli-workflows.md'],
+  ['docs/cli-automation.md', 'docs/cli-automation.md'],
   ['docs/cli-reference.md', 'docs/cli-reference.md'],
   ['docs/contextual-reviews.md', 'docs/contextual-reviews.md'],
   ['docs/offline-intake-context.md', 'docs/offline-intake-context.md'],

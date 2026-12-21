@@ -46,7 +46,7 @@ if (versionOnly) {
       onConfigRead: path => { configurationInput = path; },
     });
   } catch (error) {
-    process.stderr.write(`Usage error: ${errorsModule.boundedCliErrorMessage(error, 'Invalid CLI profile')}\n`);
+    process.stderr.write(errorsModule.formatCliProblem('Usage error', error, 'Invalid CLI profile'));
     process.exitCode = EXIT_CODES.USAGE;
     profileResolutionFailed = true;
     resolvedArgv = [];
@@ -89,7 +89,7 @@ if (versionOnly) {
     }
     process.exitCode = code;
   }).catch((error: unknown) => {
-    process.stderr.write(`Internal CLI error: ${errorsModule.boundedCliErrorMessage(error)}\n`);
+    process.stderr.write(errorsModule.formatCliProblem('Internal CLI error', error, 'Unexpected command failure'));
     process.exitCode = 70;
   }).finally(() => {
     closeActiveOutput = undefined;

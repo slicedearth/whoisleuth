@@ -25,6 +25,7 @@ import {
 import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
+import { plainReplay, plainSavedLookup } from './formatters/lookup-reading.mts';
 import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
 import { browseLookupDocument, browseLookupComparison, browseOfflinePanels, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
@@ -99,7 +100,8 @@ async function runViewCommand(
       return EXIT_CODES.SUCCESS;
     }
     if (!args.quiet) context.writeStdout(args.output === 'json'
-      ? formatJsonDocument(evidence) : context.terminal(formatCliLookupEvidenceView(evidence), args.color));
+      ? formatJsonDocument(evidence) : context.terminal(args.reading === 'plain'
+        ? plainReplay(evidence.replay) : formatCliLookupEvidenceView(evidence), args.color));
     return EXIT_CODES.SUCCESS;
   }
   const { document } = selected;
@@ -109,7 +111,8 @@ async function runViewCommand(
     if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
   } else if (browser) await browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
-    ? formatJsonDocument(document) : context.terminal(formatTerminalLookup(document, { detail: 'verbose' }), args.color));
+    ? formatJsonDocument(document) : context.terminal(args.reading === 'plain'
+      ? plainSavedLookup(document) : formatTerminalLookup(document, { detail: 'verbose' }), args.color));
   return EXIT_CODES.SUCCESS;
 }
 
@@ -165,27 +168,27 @@ async function runRetainedDiffCommand(
     leftInput, rightInput, { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId }, true,
   );
   if (selected.kind === 'lookup_evidence') {
-    const { buildCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
-    const evidenceDiff = await buildCliLookupEvidenceDiff(leftInput, rightInput, context.now());
+    const { reviewCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
+    const { document: evidenceDiff, observations } = await reviewCliLookupEvidenceDiff(leftInput, rightInput, context.now());
     if (browser) {
-      await browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff), browser);
+      await browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff, observations), browser);
       return EXIT_CODES.SUCCESS;
     }
     if (!args.quiet) {
       context.writeStdout(args.output === 'json'
         ? formatJsonDocument(evidenceDiff)
-        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff), args.color));
+        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff, observations, args.reading === 'plain'), args.color));
     }
     return EXIT_CODES.SUCCESS;
   }
-  const document = selected.compare(context.now());
+  const { document, observations } = selected.review(context.now());
   if (browser) {
     if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse supports two saved Lookups or two Lookup evidence exports. Omit it for other retained artefacts.');
-    await browseLookupComparison(document, browser);
+    await browseLookupComparison(document, browser, observations);
   } else if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
-      : context.terminal(formatCliRetainedArtifactDiff(document), args.color));
+      : context.terminal(formatCliRetainedArtifactDiff(document, observations, args.reading === 'plain'), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }

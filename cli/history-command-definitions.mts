@@ -34,7 +34,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     },
     collection: { scope: 'Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB.' },
     summary: 'Read or browse a saved Lookup or evidence export offline',
-    options: ['--source-cache', '--source-edition', '--browse', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
+    options: ['--source-cache', '--source-edition', '--browse', '--plain', '--linear', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
     optionOverrides: {
       '--source-cache': file('Recheck the saved certificate against a local SSLBL cache without refreshing it.'),
       '--source-edition': file('Recheck the saved certificate against a local SSLBL edition with --source-digest.'),
@@ -43,6 +43,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     positionals: OPTIONAL_FILE_POSITIONAL,
     constraints: Object.freeze([
       constraint({ kind: 'excludes_all', option: '--browse', excludedOptions: ['--json', '--quiet', '--source-cache', '--source-edition'] }),
+      constraint({ kind: 'excludes_all', option: '--plain', excludedOptions: ['--source-cache', '--source-edition'] }),
       constraint({ kind: 'mutually_exclusive', options: ['--source-cache', '--source-edition'] }),
       constraint({ kind: 'requires_all', option: '--source-edition', requiredOptions: ['--source-digest'] }),
       constraint({ kind: 'requires_all', option: '--source-digest', requiredOptions: ['--source-edition'] }),
@@ -65,7 +66,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     },
     collection: { scope: 'Reads two compatible retained artefacts capped at 8 MiB each, or 5 MiB for a Lookup evidence export, and retains no source paths.' },
     summary: 'Compare two compatible retained artefacts',
-    options: ['--left-session', '--right-session', '--browse', '--json', '--quiet', '--no-color'],
+    options: ['--left-session', '--right-session', '--browse', '--plain', '--linear', '--json', '--quiet', '--no-color'],
     positionals: Object.freeze([positional('sources', 'file', 2, 2)]),
     constraints: Object.freeze([
       constraint({ kind: 'excludes_all', option: '--browse', excludedOptions: ['--json', '--quiet', '--left-session', '--right-session'] }),

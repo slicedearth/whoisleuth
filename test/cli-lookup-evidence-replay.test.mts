@@ -95,6 +95,27 @@ test('evidence diff keeps the given order instead of inferring observation order
   assert.doesNotMatch(terminal.stdout, /Earlier|Later/u);
 });
 
+test('text profiles keep portable source clocks separate from export time and the submitted query', async t => {
+  const file = await files(t);
+  const prepare = (fetchedAt: string, generatedAt: string) => {
+    const lookup = structuredClone(saved);
+    lookup.rdap.fetchedAt = fetchedAt;
+    return JSON.stringify(buildLookupEvidence(lookup, { generatedAt, idnAnalysis: null }));
+  };
+  const left = await file('left.json', prepare('2026-07-22T00:00:00.000Z', EARLIER));
+  const right = await file('right.json', prepare('2026-07-22T04:00:00.000Z', LATER));
+  const view = await cli(['view', left, '--plain']);
+  assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+  assert.match(view.stdout, /exported: 2026-08-01[\s\S]*rdap: success; observed: 2026-07-22/u);
+  assert.doesNotMatch(view.stdout, /observed: 2026-08-01|submitted-query|left\.json/u);
+  for (const flag of ['--linear', '--plain']) {
+    const result = await cli(['diff', left, right, flag]);
+    assert.equal(result.code, EXIT_CODES.SUCCESS, result.stderr);
+    assert.match(result.stdout, /Observed: left 2026-07-22.*right 2026-07-22.*elapsed 4h/u);
+    assert.doesNotMatch(result.stdout, /elapsed 7d|submitted-query|\u001b/u);
+  }
+});
+
 test('portable diff qualifies the complete published nameserver set before comparing it', async t => {
   const file = await files(t);
   const common = Array.from({ length: 12 }, (_, index) => `ns${index}.example.test`);

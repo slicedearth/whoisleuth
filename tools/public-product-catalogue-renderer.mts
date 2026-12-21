@@ -404,6 +404,7 @@ function renderPublicCliGrammarModule(): string {
 function renderPublicCliIndexModule(): string {
   const catalogue = publicCliCatalogue();
   return moduleSource('PUBLIC_CLI_INDEX', Object.freeze({
+    version: ROOT_VERSION,
     commandCount: catalogue.commandCount,
     groups: catalogue.groups,
     commands: Object.freeze(catalogue.commands.map((command) => Object.freeze({

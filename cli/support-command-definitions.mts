@@ -53,9 +53,14 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
     },
     collection: { scope: 'Reads the embedded command catalogue and performs no collection.' },
     summary: 'List installed command contracts',
-    options: ['--common', '--find', '--group', '--mode', '--json', '--quiet', '--no-color'],
+    options: ['--common', '--find', '--explain', '--group', '--mode', '--json', '--quiet', '--no-color'],
+    optionOverrides: {
+      '--explain': text('Explain an exact flag offline, including syntax, dependencies, conflicts and examples. Try --explain --browse.', true),
+    },
     positionals: NO_POSITIONALS,
-    constraints: Object.freeze([]),
+    constraints: Object.freeze([
+      constraint({ kind: 'excludes_all', option: '--explain', excludedOptions: ['--json', '--quiet'] }),
+    ]),
     handlerOwner: 'support',
     networkEffect: 'offline',
     common: true,

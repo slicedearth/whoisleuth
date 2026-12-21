@@ -172,6 +172,11 @@ function completionExclusions(): ReadonlyMap<string, readonly string[]> {
 
 const COMPLETION_EXCLUSIONS = completionExclusions();
 
+/** The same transitive conflicts used by shell completion, including value-specific conflicts. */
+export function optionExclusions(command: CliCommand, selection: string): readonly string[] {
+  return COMPLETION_EXCLUSIONS.get(`${command}:${selection}`) ?? [];
+}
+
 function groupedCompletionExclusions(): readonly Readonly<{ keys: readonly string[]; excluded: string }>[] {
   const groups = new Map<string, string[]>();
   for (const [key, values] of COMPLETION_EXCLUSIONS) {

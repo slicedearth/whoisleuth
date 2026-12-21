@@ -53,6 +53,11 @@ function markdownHeadingAnchors(file: string): Set<string> {
   const anchors = new Set<string>();
 
   for (const { line } of sourceLinesOutsideFences(readFileSync(file, 'utf8'))) {
+    for (const link of line.matchAll(/<a name="([\w-]+)"><\/a>/gu)) {
+      const name = requiredValue(link[1]);
+      assert.ok(!anchors.has(name), `Duplicate bookmark in ${file}: ${name}`);
+      anchors.add(name);
+    }
     const match = line.match(/^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/);
     if (!match) continue;
     const base = githubHeadingSlug(requiredValue(match[1]));

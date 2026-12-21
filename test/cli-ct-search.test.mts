@@ -201,7 +201,8 @@ describe('ct-search runner', () => {
       searchCertificateTransparency: async () => { throw new Error(`overloaded\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Certificate Transparency search failed: overloaded /);
+    assert.match(stderr.value(), /^Certificate Transparency search failed: .*Diagnostic details withheld\. Next: Run "whoisleuth ct-search --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: overloaded |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

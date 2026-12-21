@@ -1,5 +1,6 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
+  "version": "2.14.0",
   "commandCount": 64,
   "groups": [
     "investigate",
@@ -33,7 +34,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --common --find --group --mode --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --common --find --explain --group --mode --json --quiet --no-color"
     },
     {
       "id": "manual",
@@ -87,7 +88,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "conditional_network",
       "networkDefault": "Network unless --plan",
-      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --save-lookup --recover-output --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --plain --linear --save-lookup --recover-output --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
     },
     {
       "id": "bulk",
@@ -519,7 +520,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --left-session --right-session --browse --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --left-session --right-session --browse --plain --linear --json --quiet --no-color"
     },
     {
       "id": "view",
@@ -528,7 +529,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --browse --source-digest --previous --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --browse --plain --linear --source-digest --previous --json --quiet --no-color"
     },
     {
       "id": "certificate-editions",

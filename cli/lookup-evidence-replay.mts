@@ -1,3 +1,4 @@
+import { replayPresentation } from '../lib/lookup-replay-presentation.mts';
 import { parseLookupEvidenceReplay, type LookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import type { HomepageMetadataDisplay } from '../lib/lookup-homepage-metadata-display.mts';
 import { tokenLabel } from '../packages/analysis/display-label.mts';
@@ -48,6 +49,20 @@ function metadataLines(label: string, metadata: HomepageMetadataDisplay | null):
   ];
 }
 
+function sourceLines(replay: LookupEvidenceReplay, indent = '') {
+  return replay.sources.map(source => {
+    const notes = source.limitations.map(note => safeTerminalValue(note)).join('; ');
+    return `${indent}${safeTerminalValue(source.label)} · ${safeTerminalValue(tokenLabel(source.state))}${source.complete === false ? ' · incomplete' : ''} · ${source.observedAt ? `observed ${safeTerminalValue(source.observedAt)}` : 'observation time not reported'}${notes ? ' · '+notes : ''}`;
+  });
+}
+
+function factLines(replay: LookupEvidenceReplay, indent = '') {
+  return replayPresentation(replay).facts.map(fact => {
+    const time = fact.observedAt ? 'observed '+safeTerminalValue(fact.observedAt) : 'observation time not reported';
+    return `${indent}${safeTerminalValue(fact.label)}: ${safeTerminalValue(fact.value)} (${safeTerminalValue(fact.source)} · ${safeTerminalValue(fact.sourceState)}${fact.sourceComplete === false ? ' · incomplete' : ''}) · ${time}${fact.limitationCount ? ' · see source limitations' : ''}`;
+  });
+}
+
 export function formatCliLookupEvidenceView(document: CliLookupEvidenceViewDocument): string {
   const { replay } = document;
   const exported = [replay.exportedAt, tokenLabel(replay.targetType), `schema ${replay.schemaVersion}`,
@@ -62,8 +77,8 @@ export function formatCliLookupEvidenceView(document: CliLookupEvidenceViewDocum
     '                 Calculated locally; compare it with a trusted checksum before relying on the file.',
   ];
   if (replay.webObservationMode) lines.push('Web evidence concerns a selected URL, not the homepage.');
-  appendSection(lines, 'Sources', replay.sources.map((source) => `  ${safeTerminalValue(source.label)} · ${safeTerminalValue(tokenLabel(source.state))}${source.complete === false ? ' · incomplete' : ''} · ${source.observedAt ? `observed ${safeTerminalValue(source.observedAt)}` : 'observation time not reported'}`));
-  appendSection(lines, 'Normalised facts', replay.facts.map((fact) => `  ${safeTerminalValue(fact.label)}: ${safeTerminalValue(fact.value)} (${safeTerminalValue(fact.source)} · ${safeTerminalValue(fact.sourceState)}${fact.sourceComplete === false ? ' · incomplete' : ''})`));
+  appendSection(lines, 'Sources', sourceLines(replay, '  '));
+  appendSection(lines, 'Normalised facts', factLines(replay, '  '));
   appendSection(lines, 'Retained homepage metadata', [
     ...metadataLines('Publication metadata', replay.pagePublicationMetadata),
     ...metadataLines('Delivery and cache metadata', replay.httpDeliveryMetadata),
@@ -101,8 +116,8 @@ export function buildCliLookupEvidenceViewPanels(document: CliLookupEvidenceView
       'Calculated locally; compare it with a trusted checksum before relying on the file.',
       ...(replay.webObservationMode ? ['Web evidence concerns a selected URL, not the homepage.'] : []),
     ], 'No overview is available.'),
-    panel('sources', 'Sources', replay.sources.map((source) => `${safeTerminalValue(source.label)} · ${safeTerminalValue(tokenLabel(source.state))}${source.complete === false ? ' · incomplete' : ''} · ${source.observedAt ? `observed ${safeTerminalValue(source.observedAt)}` : 'observation time not reported'}`), 'No sources were recorded.'),
-    panel('facts', 'Facts', replay.facts.map((fact) => `${safeTerminalValue(fact.label)}: ${safeTerminalValue(fact.value)} (${safeTerminalValue(fact.source)} · ${safeTerminalValue(fact.sourceState)}${fact.sourceComplete === false ? ' · incomplete' : ''})`), 'No normalised facts were recorded.'),
+    panel('sources', 'Sources', sourceLines(replay), 'No sources were recorded.'),
+    panel('facts', 'Facts', factLines(replay), 'No normalised facts were recorded.'),
     panel('unresolved', 'Unresolved', [
       ...replay.contradictions.map((item) => `Contradictory registration evidence: ${safeTerminalValue(item)}`),
       ...replay.unknowns.map((item) => `Unknown or incomplete: ${safeTerminalValue(item)}`),

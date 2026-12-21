@@ -5,7 +5,7 @@ import { link, lstat, open, rename, stat, unlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
-import { CliUsageError } from './errors.mts';
+import { CliOperationError, CliUsageError } from './errors.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
 import { MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts/investigation-package-limits.mts';
 
@@ -21,7 +21,7 @@ type OutputOptions = Readonly<{
 
 class OutputExistsError extends CliUsageError {}
 
-class OutputWriteError extends Error {
+class OutputWriteError extends CliOperationError {
   readonly code: string;
   readonly destination: string | null;
 
@@ -274,7 +274,7 @@ async function publishOutput(
           if (await replacementIdentity(temporary) !== source) {
             // Do not clean up another writer's file.
             temporaryCreated = false;
-            throw new Error('Temporary output changed or could not be verified. Inspect the output folder before trying again.');
+            throw new CliOperationError('Temporary output changed or could not be verified. Inspect the output folder before trying again.');
           }
           await requireSameOutput(target, destination);
         }

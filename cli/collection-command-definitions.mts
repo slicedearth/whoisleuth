@@ -39,6 +39,8 @@ export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
       '--summary',
       '--verbose',
       '--browse',
+      '--plain',
+      '--linear',
       '--save-lookup',
       '--recover-output',
       '--strict-exit',

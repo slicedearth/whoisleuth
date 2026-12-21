@@ -947,7 +947,8 @@ describe('evidence export CLI runner', () => {
       loadEvidenceExport: async () => { throw new Error(`module failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Evidence export failed: module failed /);
+    assert.match(stderr.value(), /^Evidence export failed: .*Diagnostic details withheld\. Next: Run "whoisleuth export --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: module failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

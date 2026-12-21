@@ -16,6 +16,7 @@ import {
 } from './terminal-presentation.mts';
 
 import { MIN_LOOKUP_BROWSER_HEIGHT, MIN_LOOKUP_BROWSER_WIDTH } from './terminal-input.mts';
+import { lookupStage } from './progress.mts';
 
 const MAX_LOOKUP_BROWSER_HEIGHT = 80;
 const MAX_LOOKUP_BROWSER_PANELS = 16;
@@ -44,6 +45,7 @@ type LookupBrowserSearchMatch = Readonly<{
   panelIndex: number;
   lineIndex: number;
   contentOffset: number;
+  contentLength: number;
   heading: boolean;
 }>;
 
@@ -90,7 +92,7 @@ function hardWrapTerminalLine(line: string, width: number): string[] {
   return lines;
 }
 
-function clipTerminalLine(line: string, width: number): string {
+export function clipTerminalLine(line: string, width: number): string {
   if (terminalDisplayWidth(line) <= width) return line;
   const maximumContentWidth = Math.max(1, width - 1);
   let clipped = '';
@@ -137,7 +139,9 @@ const LOOKUP_DIFF_FOCUS_LABELS: Readonly<Record<LookupDiffFocus, string>> = Obje
  * Panels for one saved Lookup diff in a review focus. The comparison is never recalculated: rows keep their existing
  * states, and the overview always keeps every count, so an empty Differences view does not read as equivalence.
  */
-function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: LookupDiffFocus = 'all'): LookupBrowserPanel[] {
+function buildLookupDiffBrowserPanels(
+  document: CliLookupDiffDocument, focus: LookupDiffFocus = 'all', observations: readonly string[] = [],
+): LookupBrowserPanel[] {
   const rows = document.comparison.rows.filter((row) => bulkComparisonStateInFocus(row.state, focus));
   const unresolved = unresolvedBulkComparisonCount(document.comparison.counts);
   const panels: LookupBrowserPanel[] = [{
@@ -148,8 +152,9 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: Lo
         ? [`No row is recorded as different. That is not equivalence: ${unresolved} row${unresolved === 1 ? ' is' : 's are'} unresolved.`] : []),
       `Showing: ${LOOKUP_DIFF_FOCUS_LABELS[focus]}${focus === 'all' ? '' : ` (${rows.length} of ${document.comparison.rows.length} rows)`} · f changes focus`,
       '',
-      `Left: ${safeTerminalValue(document.left.domain)} · ${safeTerminalValue(document.left.generatedAt)}`,
-      `Right: ${safeTerminalValue(document.right.domain)} · ${safeTerminalValue(document.right.generatedAt)}`,
+      `Left: ${safeTerminalValue(document.left.domain)} · ${document.left.mode} · generated ${safeTerminalValue(document.left.generatedAt)}`,
+      `Right: ${safeTerminalValue(document.right.domain)} · ${document.right.mode} · generated ${safeTerminalValue(document.right.generatedAt)}`,
+      ...observations,
       ...(document.freshnessReference ? [`Freshness clock: ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
       ...Object.entries(document.comparison.counts).map(([state, count]) => `${state.replaceAll('_', ' ')}: ${count}`),
       '', ...document.limitations.map((value) => safeTerminalValue(value)),
@@ -220,6 +225,7 @@ function findLookupBrowserMatches(
 ): { matches: LookupBrowserSearchMatch[]; truncated: boolean } {
   const normalized = boundedSearchText(query).trim().toLocaleLowerCase('en-US');
   if (!normalized) return { matches: [], truncated: false };
+  const contentLength = normalized.replace(/\s/gu, '').length;
   const matches: LookupBrowserSearchMatch[] = [];
   let truncated = false;
   outer: for (let panelIndex = 0; panelIndex < panels.length; panelIndex += 1) {
@@ -237,7 +243,7 @@ function findLookupBrowserMatches(
         // Count only content: spaces and indentation change when the terminal reflows.
         contentOffset += line.slice(previous, start).replace(/\s/gu, '').length;
         previous = start;
-        matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1), contentOffset, heading: !lineIndex }));
+        matches.push(Object.freeze({ panelIndex, lineIndex: Math.max(0, lineIndex - 1), contentOffset, contentLength, heading: !lineIndex }));
       }
     }
   }
@@ -248,24 +254,45 @@ export function searchBodyWidth(width: number): number {
   return width - 2; // Reserve the match pointer and its space before wrapping.
 }
 
+/** Resolve the active range against the rendered text, not raw evidence.
+ * Exclude indentation from offsets, but preserve spaces inside the match.
+ * Brackets remain legible with NO_COLOR and on monochrome terminals. */
+function markMatch(rows: string[], offset: number, length: number, color: boolean): number {
+  let hit = -1;
+  let position = 0;
+  for (let i = 0; i < rows.length && position < offset + length; i++) {
+    const row = rows[i]!;
+    let start = -1, end = 0, index = 0;
+    for (const character of row) {
+      if (!/\s/u.test(character)) {
+        const next = position + character.toLocaleLowerCase('en-US').length;
+        if (next > offset && position < offset + length) {
+          if (start < 0) start = index;
+          end = index + character.length;
+        }
+        position = next;
+      }
+      index += character.length;
+    }
+    if (start < 0) continue;
+    const text = row.slice(start, end);
+    const marked = color ? `\u001b[7m${text}\u001b[0m` : text;
+    rows[i] = `${hit < 0 ? '› ' : ''}${row.slice(0, start)}[${marked}]${row.slice(end)}`;
+    if (hit < 0) hit = i;
+  }
+  return Math.max(0, hit);
+}
+
 /** Wrap each side separately. Search keeps logical line indices even when a
  * terminal resize puts both sides on the same display row. */
-function layoutPanel(panel: LookupBrowserPanel, width: number, match?: Pick<LookupBrowserSearchMatch, 'lineIndex' | 'contentOffset'>) {
+function layoutPanel(panel: LookupBrowserPanel, width: number,
+  match?: Pick<LookupBrowserSearchMatch, 'lineIndex' | 'contentOffset' | 'contentLength'>, color = false) {
   const body: string[] = [];
   let hit = 0;
   function wrap(index: number, columns: number) {
-    const rows = wrapLookupBrowserLines(panel.lines[index]!, columns);
-    if (match && match.lineIndex === index) {
-      let remaining = match.contentOffset;
-      let line = 0;
-      while (line < rows.length - 1 && remaining > 0) {
-        remaining -= rows[line]!.toLocaleLowerCase('en-US').replace(/\s/gu, '').length;
-        if (remaining < 0) break;
-        line++;
-      }
-      hit = body.length + line;
-      rows[line] = `› ${rows[line]}`;
-    }
+    const active = match?.lineIndex === index;
+    const rows = wrapLookupBrowserLines(panel.lines[index]!, columns - (active ? 2 : 0));
+    if (active) hit = body.length + markMatch(rows, match.contentOffset, match.contentLength, color);
     return rows;
   }
   // Two 45-column cells, a three-column divider and room on either side
@@ -288,7 +315,7 @@ function layoutPanel(panel: LookupBrowserPanel, width: number, match?: Pick<Look
 }
 
 function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number, contentOffset = 0): number {
-  return layoutPanel(panel, width, { lineIndex, contentOffset }).hit;
+  return layoutPanel(panel, width, { lineIndex, contentOffset, contentLength: 1 }).hit;
 }
 
 function renderStandaloneBrowserFrame(
@@ -399,13 +426,14 @@ function buildLookupCollectionFrame(
         'Per-source states are not fabricated.',
       ]
     : sources.flatMap((source) => {
-        const state = source.state === 'pending'
-          ? 'pending'
-          : `${source.state}${source.complete ? ' · complete' : ' · incomplete'}${source.truncated ? ' · truncated' : ''}`;
+        const stage = lookupStage(source);
+        const state = stage === 'pending'
+          ? stage
+          : `${stage} · ${safeTerminalValue(source.state)}${source.truncated ? ' · truncated' : ''}`;
         const limitation = source.state !== 'pending' && source.limitation
           ? ` · ${source.limitation}`
           : '';
-        return [clipTerminalLine(`${source.source.replaceAll('_', ' ')}  ${state}${limitation}`, width)];
+        return [clipTerminalLine(`${safeTerminalValue(source.source).replaceAll('_', ' ')}  ${state}${limitation}`, width)];
       });
   const visible = body.slice(0, bodyCapacity);
   if (body.length > visible.length && visible.length) {
@@ -449,17 +477,19 @@ function buildLookupBrowserFrame(
   const panel = panels[activeIndex]!;
   const query = safeTerminalValue(document.query, 'unknown target');
   const mode = displayMode(document.mode);
+  const match = options.searchMatch;
+  const heading = [clipTerminalLine(panel.label, width - (match?.heading ? 5 : 1))];
+  if (match?.heading) markMatch(heading, match.contentOffset, match.contentLength, options.color === true);
   const header = [
     'WHOISleuth evidence browser',
     boundedTargetLine(query, width),
     `Mode    ${clipTerminalLine(mode, Math.max(1, width - 8))}`,
     browserTabLine(panels, activeIndex, width),
-    `${options.searchMatch?.heading ? '› ' : ''}${panel.label}:`,
+    `${heading[0]}:`,
   ];
   const footerLineCount = 2;
-  const match = options.searchMatch;
   const bodyWidth = match && !match.heading ? searchBodyWidth(width) : width;
-  const { body } = layoutPanel(panel, bodyWidth, match?.heading ? undefined : match);
+  const { body } = layoutPanel(panel, bodyWidth, match?.heading ? undefined : match, options.color === true);
   const bodyCapacity = Math.max(1, height - header.length - footerLineCount);
   const maximumScrollOffset = Math.max(0, body.length - bodyCapacity);
   const requestedScrollOffset = Number.isSafeInteger(options.scrollOffset) ? Number(options.scrollOffset) : 0;
@@ -479,7 +509,7 @@ function buildLookupBrowserFrame(
   // A comparison is not a key/value listing. Automatic status colouring
   // would give one side more weight than the other.
   const rendered = renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], {
-    ...options, color: options.color === true && !panel.pairStarts?.size,
+    ...options, color: options.color === true && !panel.pairStarts?.size && !match,
   });
   let value = rendered;
   if (options.color) {

@@ -69,6 +69,9 @@ describe('CLI configuration profiles', () => {
   });
 
   test('accepts only low-risk bounded defaults', () => {
+    assert.throws(() => parseProfileDocument(configuration(['--plain'])), /cannot set --plain/iu);
+    assert.throws(() => parseProfileDocument(configuration(['--confidential-name'])), error =>
+      error instanceof Error && error.message.includes('cannot set this argument') && !error.message.includes('confidential-name'));
     assert.throws(() => parseProfileDocument(configuration(['--deep'])), /cannot set --deep/iu);
     assert.throws(() => parseProfileDocument(configuration(['--output', 'evidence.json'])), /cannot set --output/iu);
     assert.throws(() => parseProfileDocument(configuration(['--concurrency', '99'])), /from 1 to 8/iu);

@@ -10,6 +10,15 @@ type CliInputOptions = Readonly<{
   signal?: AbortSignal;
 }>;
 
+function inputFailure(error: unknown, label: string): CliUsageError {
+  if (error instanceof TypeError) return new CliUsageError(error.message, 'invalid_input');
+  const code = error instanceof Error && 'code' in error ? error.code : null;
+  const known = typeof code === 'string' && /^(?:ENOENT|EACCES|EPERM|ENOTDIR|EISDIR|ELOOP)$/u.test(code);
+  const failure = new CliUsageError(`${label} could not be read${known ? ' (' + code + ')' : ''}.`, 'input_unavailable');
+  if (known) Object.assign(failure, { code });
+  return failure;
+}
+
 function headerEnd(bytes: Uint8Array): number {
   for (let index = 0; index < bytes.length - 1; index += 1) {
     if (bytes[index] === 0x0a && bytes[index + 1] === 0x0a) return index;
@@ -70,8 +79,7 @@ export async function readCliTextInput(
     } catch (error) {
       if (options.signal?.aborted) throw abortError(options.signal);
       if (error instanceof CliUsageError) throw error;
-      const message = error instanceof Error ? error.message : `${options.label} could not be read.`;
-      throw new CliUsageError(message, error instanceof TypeError ? 'invalid_input' : 'input_unavailable');
+      throw inputFailure(error, options.label);
     }
   }
   if (!stdin || stdin.isTTY) return '';
@@ -144,8 +152,7 @@ export async function readCliHeaderInput(
       return decodeHeaderStorage(storage, offset, options.maximumBytes, options.label);
     } catch (error) {
       if (error instanceof CliUsageError || options.signal?.aborted) throw error;
-      const message = error instanceof Error ? error.message : `${options.label} could not be read.`;
-      throw new CliUsageError(message, error instanceof TypeError ? 'invalid_input' : 'input_unavailable');
+      throw inputFailure(error, options.label);
     } finally {
       await handle?.close();
     }

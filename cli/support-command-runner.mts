@@ -56,6 +56,11 @@ async function runCommandCatalogueCommand(
 ): Promise<number> {
   const filter = { common: args.common, group: args.group, mode: args.mode, find: args.find };
   const selectedCommands = selectCliCommands(CLI_COMMAND_REGISTRY, filter);
+  if (args.explain) {
+    const { explainCommandOption } = await import('./option-guide.mts');
+    context.writeStdout(context.terminal(explainCommandOption(selectedCommands, args.explain), args.color));
+    return EXIT_CODES.SUCCESS;
+  }
   const catalogue = buildCliCommandCatalogue({
     commands: selectedCommands,
     collections: COMMAND_COLLECTION,

@@ -2,7 +2,7 @@ import { createCliProgressEvents } from './progress-events.mts';
 import type { CliArguments } from './arguments.mts';
 import { formatCliJunit } from './ci-report.mts';
 import { formatDomainControlMonitor, runDomainControlMonitor } from './domain-control-monitor.mts';
-import { boundedCliErrorMessage, createCliDiagnosticOutput, CliUsageError } from './errors.mts';
+import { boundedCliErrorMessage, createCliDiagnosticOutput, CliReviewError, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { evaluateCliFailPolicies, formatFailPolicyNotice } from './fail-policy.mts';
 import { formatJsonDocument } from './formatters/json.mts';
@@ -33,7 +33,7 @@ import { createBufferedOutput } from './output-file.mts';
 import type { CliWorkflowContext, LookupDependency, CliDependencies } from './runner-types.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
-import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
+import { boundedInteractiveAnswer, canReadInteractiveLine, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 import { WORKFLOW_INLINE_COMMANDS } from './inline-command-families.mts';
 import { reviewCandidateWatchInput, parseCandidateWatchInput } from './watchlist-review.mts';
 import { readDomainFeedFile } from './domain-feed.mts';
@@ -116,6 +116,10 @@ async function runDomainFeedCommand(args: Extract<WorkflowCommandArguments, { ac
   const selection = normalizeDomainFeedSelection({ ...args.selection, brandProfileId: watchSelection?.brandProfileId ?? null });
   const review = await scanDomainFeed((dependencies.readDomainFeedInput ?? readDomainFeedFile)(args.source, dependencies.signal), {
     feedId: args.feedId, selection, importedAt: context.now(), ...(dependencies.signal ? { signal: dependencies.signal } : {}),
+  }).catch((cause: unknown) => {
+    if (cause instanceof TypeError && cause.message === 'Feed rows must contain only plain domain names; no review was produced.')
+      throw new CliReviewError('Use one plain domain per row without a URL or path. No review was produced.');
+    throw cause;
   });
   const document = watchSelection && handoff
     ? buildDomainFeedWatchInput(review, review.matches.map(match => match.domain), watchSelection, handoff.watchlists)
@@ -278,7 +282,7 @@ async function runWorkflowRecipeCommand(
           : readBoundedInteractiveLine(prompt, { input: input!, output: context.stderr,
             ...(dependencies.signal ? { signal: dependencies.signal } : {}) })));
         if (!answer) break;
-        answers.push(answer);
+        answers.push(placeholder.endsWith('.json>') ? interactivePath(answer) : answer);
       }
       return answers;
     } } : {}),

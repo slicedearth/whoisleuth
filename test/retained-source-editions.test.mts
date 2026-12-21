@@ -760,7 +760,7 @@ test('a certificate edition batch needs a coherent measured TLS time and keeps r
   const missingLookup = join(dir, 'synthetic-missing-lookup.json'), missingEdition = join(dir, 'synthetic-missing-edition.json');
   await writeFile(join(dir, 'coherent.json'), files['coherent.json']!);
   for (const [args, slot] of [
-    [[missingLookup, ...editions], /^Usage error: Saved Lookup 1 could not be read: it was not found\.$/mu],
+    [[missingLookup, ...editions], /^Usage error: Saved Lookup 1 could not be read: it was not found\. Next: Run "whoisleuth certificate-editions --help"\.$/mu],
     [[join(dir, 'coherent.json'), missingLookup, ...editions], /Saved Lookup 2 could not be read: it was not found\./u],
     [[join(dir, 'coherent.json'), '--source-cache', missingEdition, '--previous', cache], /The selected SSLBL edition could not be used: it was not found\./u],
     [[join(dir, 'coherent.json'), '--source-edition', selected, '--source-digest', current.digest, '--previous', missingEdition], /The earlier SSLBL cache could not be used: it was not found\./u],

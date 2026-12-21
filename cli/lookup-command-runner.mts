@@ -4,6 +4,7 @@ import type { CliArguments } from './arguments.mts';
 import { CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { buildCliLookupPlan, formatCliLookupPlan } from './lookup-plan.mts';
+import { plainLookupPlan } from './formatters/lookup-reading.mts';
 import { createCliProgressEvents } from './progress-events.mts';
 import type { CliCommandContext, LookupDependency } from './runner-types.mts';
 import type { BoundedTextStream } from './bulk.mts';
@@ -72,7 +73,7 @@ async function runLookupCommand(
     const plan = buildCliLookupPlan(query, classified, args.deep, Boolean(selectedUrl));
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(plan)
-      : context.terminal(formatCliLookupPlan(plan), args.color));
+      : context.terminal(args.reading === 'plain' ? plainLookupPlan(plan) : formatCliLookupPlan(plan), args.color));
     return EXIT_CODES.SUCCESS;
   }
   const { runLookupCollection } = await import('./lookup-collection-runner.mts');

@@ -231,7 +231,8 @@ describe('fixed investigation execution', () => {
       stderr: { write(value) { stderr += value; } },
       readDiffInput: async () => { throw new Error('Resume read failed'); },
     }), EXIT_CODES.USAGE);
-    assert.match(stderr, /Could not read investigation resume state: Resume read failed/u);
+    assert.match(stderr, /Could not read investigation resume state: input unavailable\. Next: Check the file/u);
+    assert.doesNotMatch(stderr, /Resume read failed/u);
 
     let terminal = '';
     let calls = 0;
@@ -484,7 +485,8 @@ describe('fixed investigation execution', () => {
         runUnifiedLookup: async () => { throw error; },
       });
       assert.equal(code, expectedExit);
-      assert.match(stderr, /Fixture (collector unavailable|input is invalid)/u);
+      assert.match(stderr, expectedExit === 2 ? /Fixture input is invalid.*Next:/u : /Diagnostic details withheld\. Next:/u);
+      assert.doesNotMatch(stderr, /Fixture collector unavailable/u);
       assert.ok(stderr.length <= 350);
       assert.equal(JSON.parse(stdout).state, 'step_failed');
       assert.equal(stdout.includes(error.message), false);
