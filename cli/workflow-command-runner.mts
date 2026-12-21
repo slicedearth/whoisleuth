@@ -62,6 +62,9 @@ type WorkflowCommandArguments = Extract<CliArguments, { action: WorkflowInlineCo
 
 async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { action: 'monitor-tick' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
   context.setFailureLabel('Local monitoring');
+  const events = createCliProgressEvents(context.stderr, { command: 'monitor-tick', enabled: args.events === true, now: context.now });
+  context.setEventProgress(events);
+  events.emit({ event: 'started' });
   const { readLocalMonitoringPlan, prepareLocalMonitorState, previewLocalMonitorTick, runLocalMonitorTick } = await import('./local-monitor.mts');
   const { MAX_LOCAL_MONITOR_STATE_BYTES } = await import('../packages/contracts/monitoring-plan.mts');
   if (!args.approveNetwork) {
@@ -78,25 +81,25 @@ async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { a
   const checkpoint = await prepareLocalDocumentWrite({ destination: args.stateSource, source: args.source, force: true,
     allowSourceReplacement: false, maximumInputBytes: MAX_WATCHLIST_IMPORT_BYTES,
     maximumOutputBytes: MAX_LOCAL_MONITOR_STATE_BYTES, label: 'Monitor state', ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
+  let result: Awaited<ReturnType<typeof runLocalMonitorTick>>;
+  let dailyLimit: number;
   try {
     const plan = readLocalMonitoringPlan(checkpoint.sourceInput!, context.now());
+    dailyLimit = plan.localLimits.maxLookupsPerDay;
     const state = await prepareLocalMonitorState(plan, checkpoint.destinationInput, context.now());
     const lookup = dependencies.runUnifiedLookup ?? (await import('../lib/lookup.mts')).runUnifiedLookup;
-    const events = createCliProgressEvents(context.stderr, { command: 'monitor-tick', enabled: args.events === true, now: context.now });
-    context.setEventProgress(events);
-    events.emit({ event: 'started' });
-    const result = await runLocalMonitorTick({ plan, state, lookup, persist: checkpoint.checkpoint, now: context.now,
+    result = await runLocalMonitorTick({ plan, state, lookup, persist: checkpoint.checkpoint, now: context.now,
       onLookupSettled: ({ attempt, ok }) => events.emit({ event: 'item_settled', index: attempt - 1, ok }),
       ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
-    if (!args.quiet && !events.enabled) context.writeStderr(`Local monitoring: ${result.status}; ${result.lookupDeliveries} lookup attempt(s); ${result.stopReason}. Daily attempts: ${result.state.quota.attempts}/${plan.localLimits.maxLookupsPerDay}.\n`);
-    if (result.stopReason === 'cancelled') { events.emit({ event: 'cancelled', reason: result.stopReason }); return EXIT_CODES.CANCELLED; }
-    if (!args.quiet) context.writeStdout(formatJsonDocument(result.watchlists));
-    const exitCode = result.status === 'partial' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
-    events.emit({ event: 'completed', state: result.status, reason: result.stopReason, exitCode });
-    return exitCode;
   } finally {
-    if (await checkpoint.release()) throw new CliUsageError('Local monitoring completed, but file lease cleanup could not be confirmed. Inspect its state directory.');
+    if (await checkpoint.release()) throw new CliUsageError('Local monitor file lease cleanup could not be confirmed. Inspect its state directory.');
   }
+  if (!args.quiet && !events.enabled) context.writeStderr(`Local monitoring: ${result.status}; ${result.lookupDeliveries} lookup attempt(s); ${result.stopReason}. Daily attempts: ${result.state.quota.attempts}/${dailyLimit}.\n`);
+  if (result.stopReason === 'cancelled') { events.emit({ event: 'cancelled', reason: result.stopReason }); return EXIT_CODES.CANCELLED; }
+  if (!args.quiet) context.writeStdout(formatJsonDocument(result.watchlists));
+  const exitCode = result.status === 'partial' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
+  events.emit({ event: 'completed', state: result.status, reason: result.stopReason, exitCode });
+  return exitCode;
 }
 
 async function runWatchlistReviewCommand(args: Extract<WorkflowCommandArguments, { action: 'watchlist-review' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {

@@ -16,7 +16,11 @@ and machine output contains no ANSI or transient progress text.
 - `--events` writes versioned lifecycle events to stderr as JSON Lines. In
   `bulk` and `monitor-tick` each settled target or Lookup attempt adds one
   record with its index and outcome only; no target or evidence is included.
-  For `monitor-tick`, `ok` is false for a recorded inconclusive attempt, even
+  For `monitor-tick`, `started` means the command has begun, not that a
+  request was sent. If the plan, state or checkpoint cannot be used, expect
+  `started` followed by `failed` without any item events. A tick reports
+  completion only after releasing its file locks.
+  On a recorded inconclusive attempt, `ok` is false even
   when its Lookup returned a response. A Lookup using a source cache with no
   accepted edition emits a warning event and continues with bundled data.
 - `bulk --jsonl --stream` writes each selected record to stdout as its target

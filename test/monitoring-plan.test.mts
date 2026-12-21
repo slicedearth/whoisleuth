@@ -7,6 +7,7 @@ import { buildWatchlistExport, normalizeWatchlistStore } from '../packages/works
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CliUsageError } from '../cli/errors.mts';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -144,9 +145,9 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
   let collect = healthy;
   return { plan, state, root, calls, healthy, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
-    async run(extra: string[] = [], signal?: AbortSignal) {
+    async run(extra: string[] = [], signal?: AbortSignal, statePath = state) {
       stdout = ''; stderr = '';
-      const code = await runCli(['monitor-tick', plan, '--state', state, '--json', ...extra], { now: () => now,
+      const code = await runCli(['monitor-tick', plan, '--state', statePath, '--json', ...extra], { now: () => now,
         ...(signal ? { signal } : {}), stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } },
         runUnifiedLookup: async (target, options) => { calls.push({ domain: target.value, fast: options?.fast }); return collect(); } });
       return { code, stdout, stderr };
@@ -290,6 +291,27 @@ test('monitor-tick events stream attempt outcomes on stderr without domains or e
   assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
 });
 
+test('monitor-tick reports admission errors as one private event sequence before any lookup', async t => {
+  for (const failure of ['checkpoint', 'plan', 'state']) {
+    const h = await localHarness(t, failure === 'plan' ? { invalid: 'private.example' } : selection({ One: entry(['private.example']) }));
+    const path = failure === 'checkpoint' ? join(h.root, 'private.workflow.lock') : h.state;
+    if (failure === 'state') await writeFile(path, '{"invalid":"private.example"}');
+    const plain = await h.run(['--approve-network'], undefined, path);
+    assert.notEqual(plain.code, 0);
+    assert.match(plain.stderr, /Usage error|Local monitoring failed/u);
+    const run = await h.run(['--approve-network', '--events'], undefined, path);
+    assert.equal(run.code, plain.code);
+    assert.equal(run.stdout, '');
+    assert.doesNotMatch(run.stderr, /private|\.json|workflow\.lock|whoisleuth-local-monitor/u);
+    const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => [event.sequence, event.event]), [[0, 'started'], [1, 'failed']]);
+    assert.ok(events.every(event => event.command === 'monitor-tick' && event.schema === 'whoisleuth.cli.progress'));
+    assert.equal(events[1].exitCode, run.code);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual((await readdir(h.root)).sort(), failure === 'state' ? ['plan.json', 'state.json'] : ['plan.json']);
+  }
+});
+
 test('monitor-tick cancellation ends the event stream even if an active lookup finishes later', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
   const controller = new AbortController();
@@ -314,6 +336,21 @@ test('monitor-tick cancellation ends the event stream even if an active lookup f
     release.resolve();
     await pending;
   }
+});
+
+test('a monitor completion event is a safe boundary for the next state reader', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
+  const releases: string[][] = [];
+  const code = await runCli(['monitor-tick', h.plan, '--state', h.state, '--approve-network', '--events'], {
+    now: () => AT,
+    stdout: { write() {} },
+    stderr: { write(line) {
+      if (JSON.parse(line).event === 'completed') releases.push(readdirSync(h.root).sort());
+    } },
+    runUnifiedLookup: h.healthy,
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(releases, [['plan.json', 'state.json']]);
 });
 
 test('daily attempts, cancellation and exact configuration binding survive real file resumes', async t => {
