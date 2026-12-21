@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import IntelligenceIcon from './IntelligenceIcon.svelte';
   import {
     applyThemePreference,
     observeThemePreference,
@@ -144,7 +145,7 @@
       bind:this={trigger}
       onclick={() => { open = !open; }}
       onkeydown={handleTriggerKeydown}
-    ><span class="theme-trigger-label">{labelFor(preference)}</span>{@render themeSymbol(preference)}<span class="chevron" aria-hidden="true"></span></button>
+    ><span class="theme-trigger-label">{labelFor(preference)}</span>{@render themeSymbol(preference)}<IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></button>
     {#if open}
       <div class="appearance-panel" id={`${id}-appearance`} role="dialog" aria-label="Appearance" tabindex="-1"
         onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); open = false; trigger.focus(); } }}>
@@ -190,7 +191,6 @@
   .theme-trigger-label{color:var(--muted)}
   .theme-symbol{width:18px;height:18px;flex:0 0 auto;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .theme-symbol .moon-star{fill:currentColor;stroke:none}
-  .chevron{width:6px;height:6px;flex:0 0 auto;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
   .appearance-panel{display:grid;position:absolute;top:var(--theme-options-top,calc(100% + 6px));bottom:var(--theme-options-bottom,auto);right:var(--appearance-right,0);left:var(--appearance-left,auto);z-index:100;box-sizing:border-box;width:min(var(--appearance-width,248px),calc(100vw - 32px));min-width:0;gap:12px;padding:10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--theme-options-surface);box-shadow:0 12px 32px rgb(var(--shadow-rgb) / .24);white-space:normal}
   .theme-options{display:grid;gap:2px;background:var(--theme-options-surface)}
   .appearance-field{display:grid;gap:6px;font:600 var(--text-xs) var(--font-sans);color:var(--text)}

@@ -52,6 +52,7 @@ import { PUBLIC_CLI_CATALOGUE } from '../frontend/src/lib/generated/public-cli-c
 import { PUBLIC_CLI_GRAMMAR } from '../frontend/src/lib/generated/public-cli-grammar.ts';
 import { PUBLIC_CLI_GUIDANCE } from '../frontend/src/lib/generated/public-cli-guidance.ts';
 import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
+import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings.ts';
 
 const GENERATED_DIRECTORY = new URL('../frontend/src/lib/generated/', import.meta.url);
 const ROUTES_DIRECTORY = new URL('../frontend/src/routes/(public)/', import.meta.url);
@@ -64,6 +65,14 @@ function strings(value: unknown): string[] {
 }
 
 describe('public product catalogue', () => {
+  test('each interpretation points to a line in the generated example or its safe package summary', async () => {
+    for (const load of Object.values(PUBLIC_EXAMPLE_LOADERS)) {
+      const example = await load();
+      const reading = publicExampleReadings[example.id];
+      assert.ok(example.content.includes(reading.cue), example.id);
+      if ('binaryBase64' in example) assert.ok(!example.content.includes(example.binaryBase64));
+    }
+  });
   test('the two-command Lookup handoff retains a private original and creates a validated browser replay', async t => {
     const now = '2026-10-01T00:00:00.000Z';
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });

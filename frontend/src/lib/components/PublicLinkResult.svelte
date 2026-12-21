@@ -1,5 +1,6 @@
 <script lang="ts">
   import DomainReading from '#lib/components/DomainReading.svelte';
+  import { publicLinkParts } from '#lib/analysis/public-link-inspector.ts';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
   import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
 
@@ -17,7 +18,9 @@
     copy: (value: string) => void;
   } = $props();
 
-  const targets = $derived(new Map(intake.targets.map(target => [target.id, target.exactUrl])));
+  const targets = $derived(new Map(intake.targets.map(target => [target.id, target])));
+  let pathOpen = $state<Record<string, boolean>>({});
+  let urlOpen = $state<Record<string, boolean>>({});
   const position = $derived(new Map(intake.links.map((link, index) => [link.id, index + 1])));
   const topLevel = $derived(intake.links.filter(link => !link.parentId));
   const inside = (id: string) => intake.links.filter(link => link.parentId === id);
@@ -58,22 +61,54 @@
   </div>
 {/if}
 {#each intake.links as link, index (link.id)}
-  {@const exactUrl = targets.get(link.id)}
+  {@const target = targets.get(link.id)}
+  {@const parts = publicLinkParts(link, target)}
+  {@const children = inside(link.id)}
   {@const parent = link.parentId ? position.get(link.parentId) : undefined}
   <article class:embedded={Boolean(link.parentId)} aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
+    <div class="parts" role="group" aria-label={`Address parts for ${named(index + 1)}`}>
+      <details>
+        <summary>Protocol<code>{parts ? `${parts.protocol}//` : 'Unavailable'}</code></summary>
+        <p>The link requests this protocol. No connection was made or checked.</p>
+      </details>
+      <details class="host">
+        <summary>Hostname<code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code></summary>
+        <p>The full site name, including any subdomains. It may differ from the name in the message.</p>
+      </details>
+      <details>
+        <summary>Registrable domain<code>{link.registrationDomain ?? 'Unavailable'}</code></summary>
+        <p>The part of the hostname that can be registered. This doesn’t identify the operator or confirm registration.</p>
+      </details>
+      <details bind:open={pathOpen[link.id]}>
+        <summary>Path<code>{parts?.pathLabel ?? 'Unavailable'}</code></summary>
+        <p>The location on the site, without the query or fragment. It may contain private details.</p>
+        {#if pathOpen[link.id] && parts}<code dir="ltr">{parts.path}</code>{/if}
+      </details>
+      {#if children.length}
+        <details class="inside">
+          <summary>Embedded addresses
+            {#each children as child (child.id)}
+              <code>{child.hostname} · {named(position.get(child.id) ?? 0)}</code>
+            {/each}
+          </summary>
+          <p>These names came from addresses written in parameters of this link. They don’t establish where a visit would lead.</p>
+        </details>
+      {/if}
+    </div>
+    <button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button>
+    {#if link.displayedHostname || (displayedSupplied && !link.parentId) || parent}
     <dl>
-      <div><dt>Hostname</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code><button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button></dd></div>
-      <div><dt>Registrable domain</dt><dd><code>{link.registrationDomain}</code></dd></div>
       {#if link.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{link.displayedHostname}</code> · {link.displayedDestination === 'same_host' ? 'Same hostname' : 'Different hostname'}</dd></div>{/if}
       {#if displayedSupplied && !link.parentId && !link.displayedHostname}<div><dt>Displayed text</dt><dd>No site name could be read from this text.</dd></div>{/if}
       {#if parent}<div><dt>Found inside</dt><dd>{heading(parent)}</dd></div>{/if}
     </dl>
-    {#if exactUrl}<details>
+    {/if}
+    {#if parts && target}<details bind:open={urlOpen[link.id]}>
       <summary>Reveal parsed URL for {named(index + 1)}</summary>
       <p>This is the address as the inspector read it. It may differ from what you pasted and may contain private details.</p>
-      <pre>{exactUrl}</pre>
-      <button type="button" class="btn small" onclick={() => copy(exactUrl)} aria-label={`Copy parsed URL for ${named(index + 1)}`}>Copy parsed URL</button>
+      <pre>{urlOpen[link.id] ? target.exactUrl : ''}</pre>
+      <button type="button" class="btn small" onclick={() => copy(target.exactUrl)} aria-label={`Copy parsed URL for ${named(index + 1)}`}>Copy parsed URL</button>
     </details>{:else}<p>Parsed URL unavailable.</p>{/if}
     {#if link.authorisation}<details><summary>Sign-in settings in the link</summary><AuthorisationLinkFacts review={link.authorisation} /></details>{/if}
   </article>
@@ -96,7 +131,16 @@
   .embedded{margin-inline-start:8px;padding-inline-start:14px;border-inline-start:2px solid var(--border-strong)}
   article.embedded{margin-block:0 18px;border-top:none;padding-block:8px}
   .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
-  dt{color:var(--muted)}dd{margin:0;min-width:0}dd>button{margin-left:10px}
+  dt{color:var(--muted)}dd{margin:0;min-width:0}
+  .parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:6px;margin-block:10px;align-items:start}
+  .parts details{min-width:0;margin:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .parts .host{background:var(--selection-surface)}
+  .parts summary{padding:10px 12px;color:var(--interface-accent);font:650 var(--text-sm)/1.4 var(--font-sans)}
+  .parts code{display:block;margin-top:6px;color:var(--text);font:650 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .parts details>code{margin:0 12px 10px}
+  .parts p{margin:0 12px 12px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
+  .parts .inside{grid-column:1/-1;margin-inline-start:14px;border-inline-start:3px solid var(--border-strong)}
+  article>dl{margin-top:12px}
   details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-  @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}dd>button{display:block;margin:8px 0 0}}
+  @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}}
 </style>

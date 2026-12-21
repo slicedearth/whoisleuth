@@ -4,7 +4,7 @@
   --bg-rgb: 13 20 27;
   --panel: #161f29;
   --panel-rgb: 22 31 41;
-  --panel-raised: #1c2935;
+  --panel-raised: #202e3b;
   --surface: var(--panel);
   --reading-surface: var(--bg);
   --border: #30404e;
@@ -360,7 +360,10 @@ body {
 :where(figcaption, caption) { font-size:var(--type-caption-size); line-height:1.55; }
 :where(.shell .card > p, .shell .section-head p, .reading-layout p) { max-inline-size:74ch; }
 :where(.toolbar, .workspace-view-nav, .btn, .primary, summary) > svg { flex-shrink: 0; vertical-align: -.16em; }
-:where(.card) .card:not(a, button) { box-shadow: none; }
+:where(.card) .card:not(a, button) { box-shadow: none; border-radius:var(--radius-sm); }
+:where(.shell) :is(.metadata,.subtext,.context-backend,.source-time) { font-family:var(--font-sans) }
+:where(table) tbody tr:is([aria-selected="true"],:focus-within)>:where(td,th) { background:rgb(var(--interface-accent-rgb) / .065) }
+:where(.shell, .public) :where(li,dd) > a.text-link:focus-visible { text-decoration-thickness:2px }
 @media (prefers-reduced-motion: no-preference) {
   /* Change foreground and surface together, even during a theme switch. */
   :root:not([data-effects='minimal']) :where(.workspace-view-nav button, .workspace-view-nav a, summary, .chip, .badge, .btn, .shell aside nav a, .metric-trigger, .candidate, .results-table tbody tr) {
@@ -369,9 +372,11 @@ body {
   :root:not([data-effects='minimal']) .shell summary:has(> .disclosure-heading)::before {
     transition: transform .15s var(--ease-out);
   }
-  :root:not([data-effects='minimal']) :where(.comparison-result, .comparison-values, details.disclosure[open] > :nth-child(2)) {
-    animation: chart-fade .16s var(--ease-out);
+  :root:not([data-effects='minimal']) :where(.comparison-result, .comparison-values, .workbench-reading:not([hidden]), .bench .workpad, main[data-presentation] [role="tabpanel"]:not([hidden]), details.disclosure[open] > :nth-child(2)) {
+    animation: surface-enter .16s var(--ease-out);
   }
+  /* Keep text and controls at full contrast while the panel settles. */
+  @keyframes surface-enter { from { translate: 0 2px; } }
 }
 
 .sr-only {
@@ -416,6 +421,7 @@ button, input, select, textarea { color: var(--text); font: inherit; }
 button { cursor: pointer; }
 button, select { font-family: var(--font-sans); }
 input, select, textarea { caret-color: var(--interface-accent); }
+:where(input, textarea)::placeholder { color: var(--muted-subtle); opacity: 1; }
 
 .skip-link {
   position: fixed;
@@ -572,7 +578,7 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--muted);
-  font: 600 var(--type-label-size)/1.3 var(--mono);
+  font: 600 var(--type-label-size)/1.3 var(--font-sans);
   white-space: nowrap;
 }
 .chip.good, .badge.good { color: var(--accent2); border-color: rgb(var(--accent2-rgb) / var(--semantic-border-alpha)); background: rgb(var(--accent2-rgb) / var(--semantic-fill-alpha)); }
@@ -581,6 +587,7 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
 .chip.danger, .badge.danger { color: var(--danger); border-color: rgb(var(--danger-rgb) / var(--semantic-border-alpha)); background: rgb(var(--danger-rgb) / var(--semantic-fill-alpha)); }
 .chip.factual, .badge.factual { color: var(--text); border-color: var(--border-strong); background: transparent; }
 .chip.unavailable, .badge.unavailable { color: var(--muted); border-color: var(--muted); border-style: dotted; background: transparent; }
+.chip.incomplete, .badge.incomplete { border-style:dashed;color:var(--amber) }
 .chip.wrap { white-space: normal; overflow-wrap: anywhere; }
 
 /* ---------- Callouts ----------
@@ -624,7 +631,7 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
     background: var(--panel-raised);
   }
 }
-.stat-grid strong { display: block; margin-top: 6px; font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.stat-grid strong { display: block; margin-top: 6px; font-size: var(--text-md); font-variant-numeric:tabular-nums; letter-spacing:-.01em; line-height: 1.45; overflow-wrap: anywhere; }
 .stat-grid p { margin: 5px 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* ---------- Content grids ----------
@@ -698,6 +705,7 @@ a.card:hover, a.card:focus-visible { border-color: rgb(var(--accent-rgb) / .65);
   a.card:hover, a.card:focus-visible { transform: none; }
 }
 summary::marker { color: var(--interface-accent); }
+:is([aria-expanded="true"], details[open] > summary) > .menu-chevron { transform:rotate(180deg); }
 /* Give native disclosures the same marker gap in both states. Keep
    the rule low-specificity so bespoke summary controls still own their layout. */
 :where(details > summary) { list-style-type: "▶\2002\2009"; }

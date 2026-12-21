@@ -3,17 +3,22 @@
 </script>
 
 <svg viewBox="0 0 100 56" aria-hidden="true" focusable="false" data-sketch={scene}>
+  <path class="guide" d="M6 50h88M5 13h14m62 0h14"/>
   {#if scene === 'search'}
     <rect class="paper" x="12" y="6" width="66" height="40" rx="5" />
-    <path d="M12 17h66M20 11.5h2m5 0h2M21 26h23m-23 9h15" />
+    <path d="M12 17h66M20 11.5h2m5 0h2M32 26h12m-12 9h7" />
+    <circle cx="23" cy="31" r="5" />
+    <path d="m24 26 2-4m-2 14 2 4"/>
     <circle class="lens" cx="66" cy="30" r="14" />
-    <path class="detail" d="m76 40 11 11M61 30h10m-5-5v10" />
+    <circle cx="66" cy="30" r="9"/>
+    <path class="detail" d="m76 40 11 11M57 30h18m-9-9q-8 9 0 18q8-9 0-18"/>
   {:else if scene === 'compare'}
-    <rect class="paper" x="12" y="5" width="76" height="46" rx="5" />
-    <path d="M22 18h21m22 0h13M22 38h21m22 0h13"/>
-    <circle cx="54" cy="18" r="6"/>
-    <circle class="lens" cx="54" cy="38" r="6"/>
-    <path class="detail" d="m50 42 8-8"/>
+    <rect class="paper" x="7" y="5" width="72" height="20" rx="4" />
+    <rect class="paper" x="21" y="31" width="72" height="20" rx="4" />
+    <path d="M16 15h23m20 0h11M30 41h9m20 0h25M13 28v13h4m66-26h4v12" />
+    <circle cx="49" cy="15" r="6"/>
+    <circle class="lens" cx="49" cy="41" r="6"/>
+    <path class="detail" d="m45 45 8-8M49 25v6"/>
   {:else if scene === 'timeline'}
     <rect class="paper" x="12" y="6" width="76" height="44" rx="5" />
     <path d="M24 36h8l10-14h16l10 14h8" />
@@ -21,11 +26,14 @@
     <circle class="lens" cx="50" cy="22" r="10" />
     <path class="detail" d="M50 17v5l4 2" />
     <circle class="paper" cx="76" cy="36" r="4" />
+    <path d="M20 15h9m-9 6h5m46-6h9m-5 6h5"/>
+    <path class="detail" d="M38 41h24m-18-2v4m12-4v4"/>
   {:else if scene === 'message'}
     <rect class="paper" x="12" y="8" width="62" height="38" rx="5" />
     <path d="M14 10l29 21 29-21M14 44l21-19m16 0 11 10" />
     <circle class="lens" cx="74" cy="35" r="14"/>
-    <path class="detail" d="M68 35h12m-5-5 5 5-5 5"/>
+    <path class="detail" d="m72 32 3-3a4 4 0 1 1 6 6l-3 3m-2 0-3 3a4 4 0 1 1-6-6l3-3m0 7 8-8"/>
+    <path d="M5 22h14M8 29h9m-12 7h8M80 12h10m-5-5v10"/>
   {:else if scene === 'terminal'}
     <rect class="paper" x="12" y="6" width="76" height="44" rx="5"/>
     <path d="M12 17h76M20 12h2m5 0h2M22 26l7 6-7 6"/>
@@ -48,6 +56,7 @@
   svg{display:block;width:5.5rem;max-width:100%;height:auto;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   path,rect,circle{vector-effect:non-scaling-stroke;stroke-width:1.5}
   .paper{fill:var(--panel)}
+  .guide{stroke:var(--border-strong);stroke-dasharray:2 4;stroke-width:1}
   .lens{fill:color-mix(in srgb,var(--brand-mark-secondary) 6%,var(--panel))}
   .lens,.detail{stroke:var(--brand-mark-secondary);stroke-width:2}
   @media(forced-colors:active){svg,.lens,.detail{stroke:CanvasText}.paper,.lens{fill:Canvas}}

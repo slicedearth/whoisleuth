@@ -58,6 +58,13 @@ for (const authenticated of [false, true]) {
     const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
     await expect(results).toContainText('destination.example');
     await expect(results).toContainText('Different hostname');
+    const parts = results.getByRole('group', { name: 'Address parts for link 1', exact: true });
+    await expect(parts.locator('summary code')).toHaveText(['https://', 'destination.example', 'destination.example', '1 non-empty segment']);
+    await expect(results).not.toContainText(MARKER);
+    await expect(parts).not.toContainText('/private');
+    await parts.locator('summary').filter({ hasText: 'Path' }).press('Enter');
+    await expect(parts.getByText('/private', { exact: true })).toBeVisible();
+    await expect(parts).not.toContainText(MARKER);
     await expect(results.getByRole('link')).toHaveCount(0);
     await expect(results.locator('iframe,img,script')).toHaveCount(0);
     await expect(results.locator('pre')).not.toBeVisible();
@@ -66,6 +73,7 @@ for (const authenticated of [false, true]) {
     const reveal = results.locator('details').filter({ has: page.getByText('Reveal parsed URL for link 1', { exact: true }) });
     await reveal.locator('summary').focus(); await page.keyboard.press('Enter');
     await expect(reveal.locator('pre')).toHaveText(LINK);
+    await expect(parts).not.toContainText(MARKER);
     await reveal.getByRole('button', { name: 'Copy parsed URL for link 1', exact: true }).click();
     expect(await page.evaluate(() => (window as typeof window & { publicLinkState: PublicState }).publicLinkState.copies)).toEqual(['destination.example', LINK]);
     expect(await storageSnapshot(page)).toEqual(before);
@@ -119,6 +127,8 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   await review.click();
   const parent = results.getByRole('article', { name: 'Link 1', exact: true });
   await expect(parent).toContainText('signin.example');
+  await expect(parent.locator('summary').filter({ hasText: 'Embedded addresses' })).toContainText('accounts.example · link 2');
+  await expect(parent).not.toContainText('?next=');
   await expect(parent).toContainText('portal.example');
   await expect(parent).toContainText('Different hostname');
   const child = results.getByRole('article', { name: /^Link 2/u });

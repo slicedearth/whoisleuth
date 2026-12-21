@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import ReadingReference from '#lib/components/ReadingReference.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
@@ -65,6 +66,9 @@
     { href: '#topics', label: 'Topics' },
     { href: '#practice', label: 'Practice exercises' },
     { href: '#tools', label: 'Tools' },
+    { href: '#files', label: 'Files' },
+    { href: '#try-evidence', label: 'Try the evidence' },
+    { href: '#keys', label: 'Shortcuts' },
     { href: '#reference', label: 'Reference' },
     { href: '#privacy', label: 'Privacy' },
     { href: '#results', label: 'Read results' },
@@ -141,6 +145,8 @@
     {/each}
   </div>
 </section>
+
+<ReadingReference />
 
 <section id="reference" class="resource-section" aria-labelledby="reference-title">
   <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>Commands, evidence rules, supported sources and example output.</p></div>

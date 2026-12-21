@@ -878,6 +878,55 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
   await verifyIsolation();
 });
 
+test('independent walkthrough reveals interpretations only after a choice and keeps answers out of saved progress', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/demo');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const stored = () => page.evaluate(() => ({ local: Object.entries(localStorage).sort(), session: Object.entries(sessionStorage).sort() }));
+  const decide = async (option: RegExp, answer: RegExp) => {
+    const reveal = button('Reveal suggested interpretation');
+    await expect(reveal).toBeDisabled();
+    const choice = page.getByRole('radio', { name: option });
+    const before = await stored();
+    await choice.check();
+    await reveal.press('Enter');
+    await expect(button('Reconsider your choice')).toBeFocused();
+    await expect(choice).toBeChecked();
+    await expect(page.locator('.decision [role="status"]')).toContainText(answer);
+    expect(await stored()).toEqual(before);
+    await expectNoHorizontalOverflow(page);
+  };
+  await expect(button('Guided')).toHaveAttribute('aria-pressed', 'true');
+  await button('Independent').press('Enter');
+  await button('Begin with Brands').click();
+  await button('Use profile').click();
+  await button('Show example candidates').click();
+  await button('Review 3 candidates in Bulk').click();
+  await expect(page.getByRole('radio')).toHaveCount(3);
+  await expect(page.locator('.candidate-grid')).toHaveCount(0);
+  await decide(/^examplesh0p\.example/u, /password form/u);
+  await button('Inspect examplesh0p.example').click();
+  await expect(page.getByRole('heading', { name: 'What does this evidence support?' })).toBeVisible();
+  await expect(page.locator('#demo-assessment')).toHaveCount(0);
+  await decide(/common owner/u, /cannot identify an owner/u);
+  await expect(page.locator('#demo-assessment')).toBeVisible();
+  await button('Open walkthrough Case').click();
+  await button('Load later checks').click();
+  await expect(page.getByRole('radio').first()).toBeFocused();
+  await expect(page.locator('.change-review')).toHaveCount(0);
+  await decide(/2026-07-01/u, /27 June observation repeats/u);
+  await expect(page.locator('.change-review')).toBeVisible();
+  await button('Reconsider your choice').click();
+  await expect(page.locator('.change-review')).toHaveCount(0);
+  await button('Guided').click();
+  await expect(page.locator('.change-review')).toBeVisible();
+  await button('Independent').click();
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await button('Reset demo').click();
+  await expect(button('Guided')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('the suspicious-domain and change-review scenarios can start directly', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const apiRequests: string[] = [];

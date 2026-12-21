@@ -1,5 +1,4 @@
 <script lang="ts">
-  import CoverageTrack from '#lib/components/CoverageTrack.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import { SYNTHETIC_BRAND } from '#lib/synthetic-brand.ts';
@@ -100,21 +99,26 @@
     'M478 70 C430 70 420 101 374 108',
     'M374 118 C420 126 430 150 478 150',
   ].join(' ');
+  const sourceLabels = [
+    { key: 'registry', label: 'Registry' }, { key: 'dns', label: 'DNS' },
+    { key: 'website', label: 'Website' }, { key: 'certificate', label: 'Certificate' },
+  ] as const;
+  const directSources = $derived(sourceLabels.map(({ key, label }) => {
+    const detail = selected.evidence[key].status;
+    return { label, detail, status: sourceState(detail) };
+  }));
   const topologyNodes = $derived([
-    { id: 'registry', label: 'Registry', detail: selected.evidence.registry.status, status: sourceState(selected.evidence.registry.status), side: 'left' as const, glyph: 'R', family: 'registry' as const },
-    { id: 'dns', label: 'DNS', detail: selected.evidence.dns.status, status: sourceState(selected.evidence.dns.status), side: 'left' as const, glyph: 'D', family: 'network' as const },
-    { id: 'website', label: 'Website', detail: selected.evidence.website.status, status: sourceState(selected.evidence.website.status), side: 'right' as const, glyph: 'H', family: 'web' as const },
-    { id: 'certificate', label: 'Certificate', detail: selected.evidence.certificate.status, status: sourceState(selected.evidence.certificate.status), side: 'right' as const, glyph: 'T', family: 'web' as const },
-    { id: 'analysis', label: 'Review cues', detail: `${selected.signals.length} explainable cue${selected.signals.length === 1 ? '' : 's'}`, status: selected.signals.length ? 'warning' : 'success', side: 'right' as const, provenance: 'derived' as const, glyph: 'A', family: 'derived' as const },
+    ...directSources,
+    { label: 'Review cues', detail: `${selected.signals.length} explainable cue${selected.signals.length === 1 ? '' : 's'}`, status: selected.signals.length ? 'warning' : 'success' },
   ]);
-  const directSourceCount = 4;
-  const completeSourceCount = $derived(Object.values(selected.evidence).filter((source) => source.status === 'Complete').length);
+  const directSourceCount = sourceLabels.length;
+  const completeSourceCount = $derived(candidateCompleteSourceCount(selected));
   const materialChange = $derived(timeline.find((entry) => entry.changes.length > 0) ?? null);
   const monitorAction = $derived(selected.nextAction);
   const compactMonitorAction = $derived(selected.compactAction);
 
   function candidateCompleteSourceCount(candidate: PreviewCandidate): number {
-    return Object.values(candidate.evidence).filter((source) => source.status === 'Complete').length;
+    return sourceLabels.filter(({ key }) => candidate.evidence[key].status === 'Complete').length;
   }
 
   function sourceState(value: string): 'success' | 'partial' | 'inconclusive' | 'unavailable' {
@@ -122,7 +126,7 @@
     if (state.includes('inconclusive')) return 'inconclusive';
     if (state.includes('unavailable') || state.includes('not evaluated') || state.includes('not observed')) return 'unavailable';
     if (state.includes('partial') || state.includes('limited')) return 'partial';
-    return 'success';
+    return state === 'complete' ? 'success' : 'inconclusive';
   }
 
   function observationDate(value: string): string {
@@ -199,7 +203,6 @@
     <div
       id="homepage-preview-panel"
       class="preview-tab-panel"
-      class:source-view={previewView === 'sources'}
       role="tabpanel"
       tabindex="0"
       aria-labelledby={`homepage-preview-tab-${previewView}`}
@@ -208,7 +211,12 @@
       {#if previewView === 'overview'}
         <div class="assessment">
           <div><small>Registration</small><strong>{selected.availability}</strong></div>
-          <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong><CoverageTrack complete={completeSourceCount} total={directSourceCount} /></div>
+          <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong></div>
+          <ul class="source-segments" aria-label="Direct source status">
+            {#each directSources as source}
+              <li class={`state-${source.status}`}><span>{source.label}</span> <b>{source.detail}</b></li>
+            {/each}
+          </ul>
           <div><small>Next review</small><strong>{compactMonitorAction}</strong><span class="triage-score">Risk triage {selected.risk}/100</span></div>
         </div>
         <div class="preview-findings" role="group" aria-label="Synthetic lookup summary">
@@ -247,7 +255,7 @@
               <div>
                 <strong>{entry.label}</strong>
                 <small>{observationDate(entry.capturedAt)} · {index === 0 ? 'Latest observation' : entry.repeated ? 'Repeated observation' : 'Earlier observation'}</small>
-                {#if entry.changes.length > 0}<small class="change-summary">{entry.changes.length} changed field{entry.changes.length === 1 ? '' : 's'} · {entry.changes[0]?.field}</small>{/if}
+                {#if entry.changes.length > 0}<small class="change-summary">{entry.changes.length} changed field{entry.changes.length === 1 ? '' : 's'} · {entry.changes.map(change => change.field).join(', ')}</small>{/if}
               </div>
             </li>
           {/each}
@@ -297,15 +305,16 @@
   .monitor-panel header{flex-wrap:wrap;gap:4px 12px}
   .monitor-panel header small{font-size:var(--text-2xs);text-align:start}
   .discover-panel header small{color:var(--muted);font:600 var(--text-2xs)/1.25 var(--font-sans)}
-  .candidate-list{display:grid;gap:4px;padding:8px}
-  .candidate-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;min-width:0;align-items:baseline;gap:5px 8px;padding:10px 9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
+  .candidate-list{display:grid;gap:5px;padding:8px}
+  .candidate-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;min-width:0;align-items:baseline;gap:4px 6px;padding:8px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
   .candidate-row:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel-raised))}.candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
   .candidate-row:is(:hover,:focus-visible) strong{color:var(--interface-accent)}
-  .candidate-row.selected{border-left-color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .065)}
+  .candidate-row.selected{border-color:var(--interface-accent);background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent)}
   .candidate-row strong,.candidate-row small{min-width:0;overflow-wrap:anywhere}
   .candidate-row strong{grid-column:1/-1;font:650 var(--text-xs)/1.45 var(--mono)}
-  .candidate-row small{color:var(--muted);font-size:.75rem}
-  .candidate-row b{color:var(--muted);font:700 .75rem var(--mono)}
+  .candidate-row small{color:var(--muted);font:500 .75rem/1.4 var(--font-sans)}
+  .candidate-row b{color:var(--muted);font:700 .75rem var(--mono);font-variant-numeric:tabular-nums}
+  .candidate-row.selected b{color:var(--interface-accent)}
   .preview-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:6px;border-bottom:1px solid var(--border);background:var(--panel-raised)}
   .preview-tabs button{min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans);text-align:center;cursor:pointer}
   .preview-tabs button:hover,.preview-tabs button.active{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:var(--panel);color:var(--accent)}
@@ -318,6 +327,12 @@
   .assessment div:last-child{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;border-top:1px solid var(--border)}
   .assessment div:last-child small{grid-column:1/-1}
   .assessment div:first-child{padding-right:8px}
+  .source-segments{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 8px;margin:0;padding:0 0 12px;list-style:none}
+  .source-segments li{display:grid;gap:2px;align-content:start;border-top:4px dashed var(--border-strong);padding-top:4px;overflow-wrap:anywhere;font:600 .75rem/1.35 var(--font-sans)}
+  @container homepage-preview (440px <= width <= 640px){.source-segments{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  .source-segments b{font-weight:500;color:var(--muted)}
+  .source-segments .state-success{border-top:4px solid var(--interface-accent)}
+  .source-segments :is(.state-partial,.state-inconclusive){border-top-color:var(--amber)}
   .assessment div{display:grid;align-content:start;min-width:0;gap:4px;padding-block:12px;overflow-wrap:anywhere}
   .assessment small{color:var(--muted);font:550 var(--text-xs) var(--font-sans)}
   .assessment strong{color:var(--text);font:700 1rem var(--font-sans)}.assessment strong span{color:var(--muted);font-size:.75rem}.assessment .triage-score{color:var(--muted);font:600 var(--text-2xs) var(--mono)}
@@ -325,7 +340,6 @@
   .preview-findings p{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:center;margin:0;padding:7px 0;background:var(--panel)}
   .preview-findings strong{min-width:0;font:650 var(--text-xs) var(--font-sans);overflow-wrap:anywhere}
   .finding-state{justify-self:start;padding:3px 7px}
-  .mobile-source-summary{display:none}
   .preview-evidence-map{min-width:0;padding:10px 12px 7px;background:linear-gradient(145deg,var(--panel),color-mix(in srgb,var(--panel-raised) 84%,var(--accent) 3%))}
   .preview-evidence-map svg{display:block;width:100%;height:auto;max-height:238px;overflow:visible}
   .evidence-edge{fill:none;stroke:var(--border-strong);stroke-width:1.6;stroke-linecap:round}
@@ -335,24 +349,30 @@
   .map-node.state-success rect{stroke:var(--accent2)}.map-node.state-partial rect,.map-node.state-inconclusive rect{stroke:var(--amber)}.map-node.state-unavailable rect{stroke:var(--muted);stroke-dasharray:4 3}
   .assessment-node rect{fill:rgb(var(--accent-rgb) / .08);stroke:var(--accent)}.assessment-node text{fill:var(--accent)}
   .action-node rect{fill:rgb(var(--amber-rgb) / .06);stroke:var(--amber)}.action-node text{fill:var(--text)}.action-node .node-state{fill:var(--amber);font-size:8px}
-  .mobile-next-action{display:none}
   .lookup-timeline{display:grid;gap:0;margin:0;padding:16px 18px;list-style:none}.lookup-timeline li{display:grid;position:relative;grid-template-columns:12px minmax(0,1fr);gap:8px;min-height:68px}.lookup-timeline li::before{content:"";position:absolute;top:13px;bottom:-7px;left:4px;width:1px;background:var(--border)}.lookup-timeline li:last-child::before{display:none}.lookup-timeline li>span{z-index:1;width:9px;height:9px;margin-top:8px;border:2px solid var(--muted);border-radius:50%;background:var(--panel)}.lookup-timeline li.changed>span{border-color:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .32)}.lookup-timeline li strong,.lookup-timeline li small{display:block}.lookup-timeline li strong{font:650 var(--text-xs) var(--mono)}.lookup-timeline li small{margin-top:4px;color:var(--muted);font-size:.75rem;line-height:1.35}.lookup-timeline .change-summary{color:var(--accent)}
-  .monitor-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;padding:1px;background:var(--border)}.monitor-summary>div{display:grid;gap:5px;padding:11px;background:var(--panel)}.monitor-summary small{color:var(--muted);font:var(--text-2xs) var(--mono)}.monitor-summary>div strong{color:var(--text);font:750 1rem var(--mono)}.monitor-summary p{display:flex;grid-column:1 / -1;gap:8px;align-items:center;margin:0;padding:10px;background:var(--panel)}.monitor-summary p span{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .35)}.monitor-summary p strong{font:650 var(--text-2xs) var(--mono)}
+  .monitor-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; padding:1px; background:var(--border) }
+  /* Both totals follow the taller label, even at enlarged text sizes. */
+  .monitor-summary > div { display:grid; grid-row:span 2; grid-template-rows:subgrid; gap:5px; min-width:0; padding:10px 11px; background:var(--panel) }
+  .monitor-summary small { color:var(--muted); font:600 var(--text-2xs)/1.3 var(--font-sans); overflow-wrap:anywhere }
+  .monitor-summary > div strong { color:var(--text); font:750 1rem/1.2 var(--mono) }
+  .monitor-summary p{display:flex;grid-column:1 / -1;gap:8px;align-items:center;margin:0;padding:10px;background:var(--panel)}
+  .monitor-summary p span{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .35)}
+  .monitor-summary p strong{font:650 var(--text-2xs) var(--mono)}
   .preview-note a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
   .preview-note{display:flex;justify-content:flex-end;margin:4px 0 0}
   @container homepage-preview (width > 640px){
     .preview-frame{padding:14px}
     .product-preview{gap:12px}
     .frame-bar{padding-bottom:12px}
-    .candidate-list{gap:6px;padding:10px}
+    .candidate-list{padding:10px}
+    .discover-panel,.monitor-panel{display:flex;flex-direction:column;align-self:stretch}
+    .candidate-list,.monitor-summary{flex:1}
+    .candidate-row{align-content:center}
     .lookup-panel{display:flex;flex-direction:column;align-self:stretch}
-    .preview-tab-panel:has(.assessment){display:grid;grid-template-rows:auto 1fr}
-    .preview-findings{align-content:center;gap:12px}
-    .assessment div{gap:6px;padding-block:14px}
+    .preview-findings{gap:4px;padding-block:10px}
+    .assessment div{gap:5px;padding-block:12px}
     .preview-tab-panel{flex:1 1 auto}
-    .preview-tab-panel.source-view{display:flex}
-    .preview-tab-panel.source-view .preview-evidence-map{display:flex;width:100%;flex:1 1 auto;align-items:center}
-    /* The three-column summary narrows between the stacked and wide layouts;
+    /* The summary narrows between the stacked and wide layouts;
        scale its values and padding so single-word states are never clipped. */
     .assessment{padding-inline:clamp(9px,1.65cqi,13px)}
     .assessment strong{font-size:clamp(.88rem,2.2cqi,1.05rem)}
@@ -374,16 +394,17 @@
     .lookup-panel header .mutation{display:block;min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--font-sans);text-align:end;overflow-wrap:anywhere}
     .assessment div:last-child{display:flex;flex-wrap:wrap;justify-content:space-between}
     .assessment div:last-child small{flex:1 0 100%}
-    .mobile-source-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border);list-style:none}
-    .mobile-source-summary li{display:flex;min-height:44px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:8px 9px;background:var(--panel)}
-    .mobile-source-summary li:last-child{grid-column:1 / -1}
-    .mobile-source-summary span{min-width:0;overflow-wrap:anywhere;font:650 .75rem var(--font-sans)}
-    .mobile-source-summary strong{color:var(--muted);font:700 .68rem var(--mono);text-transform:uppercase}
-    .mobile-source-summary .state-success strong{color:var(--accent2)}
-    .mobile-source-summary .state-warning strong,.mobile-source-summary .state-partial strong,.mobile-source-summary .state-inconclusive strong{color:var(--amber)}
-    .mobile-source-summary .state-error strong{color:var(--danger)}
-    .mobile-source-summary .state-unavailable strong{color:var(--muted)}
-    .mobile-next-action{display:flex;min-width:0;align-items:flex-start;justify-content:space-between;gap:10px;margin:0;padding:10px;border-top:1px solid var(--border);background:rgb(var(--amber-rgb) / .04);font:650 .75rem var(--mono)}
-    .mobile-next-action strong{color:var(--amber);text-transform:uppercase}.mobile-next-action span{min-width:0;color:var(--text);text-align:right;overflow-wrap:anywhere}
   }
+  /* The evidence diagram and the text key use the same source states. */
+  .mobile-source-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border);list-style:none}
+  .mobile-source-summary li{display:flex;min-height:44px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:8px 9px;background:var(--panel)}
+  .mobile-source-summary li:last-child{grid-column:1 / -1}
+  .mobile-source-summary span{min-width:0;overflow-wrap:anywhere;font:650 .75rem var(--font-sans)}
+  .mobile-source-summary strong{color:var(--muted);font:700 .68rem var(--mono);text-transform:uppercase}
+  .mobile-source-summary .state-success strong{color:var(--accent2)}
+  .mobile-source-summary .state-warning strong,.mobile-source-summary .state-partial strong,.mobile-source-summary .state-inconclusive strong{color:var(--amber)}
+  .mobile-source-summary .state-error strong{color:var(--danger)}
+  .mobile-source-summary .state-unavailable strong{color:var(--muted)}
+  .mobile-next-action{display:flex;min-width:0;align-items:flex-start;justify-content:space-between;gap:10px;margin:0;padding:10px;border-top:1px solid var(--border);background:rgb(var(--amber-rgb) / .04);font:650 .75rem var(--mono)}
+  .mobile-next-action strong{color:var(--amber);text-transform:uppercase}.mobile-next-action span{min-width:0;color:var(--text);text-align:right;overflow-wrap:anywhere}
 </style>

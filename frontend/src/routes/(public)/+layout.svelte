@@ -8,8 +8,10 @@
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
   import {
     publicHeaderNavigation,
+    publicReferenceNavigation,
     publicReferenceSection,
   } from '#lib/workspaces.ts';
+  import type { PublicResourceSlug } from '../../../../lib/public-resource-routes.mts';
   import { clearConsoleWorkflowState } from '#lib/console-workflow-state.ts';
   import {
     PUBLIC_SESSION_CONTEXT,
@@ -24,6 +26,14 @@
   let logoutError = $state('');
   let logoutUnknown = $state(false);
   let siteMenu = $state<HTMLDetailsElement>();
+  let resourcesMenu = $state<HTMLDetailsElement>();
+  // Keep the full guide text out of the public shell.
+  const featuredGuides = [
+    { slug: 'domain-investigation-workflow', label: 'Investigate a domain' },
+    { slug: 'rdap-vs-whois', label: 'RDAP versus WHOIS' },
+    { slug: 'lookalike-domain-checker', label: 'Lookalike domain review' },
+    { slug: 'reporting-and-takedown-guidance', label: 'Reporting and takedown guidance' },
+  ] satisfies { slug: PublicResourceSlug; label: string }[];
   const referenceSection = $derived(publicReferenceSection(page.url.pathname));
   const referenceSectionActive = $derived(referenceSection !== null);
 
@@ -40,8 +50,23 @@
     if (siteMenu) siteMenu.open = false;
   }
 
-  function dismissSiteMenuOnOutsideClick(event: MouseEvent) {
-    if (siteMenu?.open && !event.composedPath().includes(siteMenu)) closeSiteMenu();
+  function closeResources() {
+    if (resourcesMenu) resourcesMenu.open = false;
+  }
+
+  function dismissOutside(event: Event) {
+    const path = event.composedPath();
+    if (siteMenu?.open && !path.includes(siteMenu)) closeSiteMenu();
+    if (resourcesMenu?.open && !path.includes(resourcesMenu)) closeResources();
+  }
+
+  function escapeMenu(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const open = resourcesMenu?.open ? resourcesMenu : siteMenu;
+    if (!open?.open) return;
+    event.preventDefault();
+    open.open = false;
+    open.querySelector('summary')?.focus();
   }
 
   async function checkSession(){
@@ -73,7 +98,8 @@
   }
 </script>
 
-<svelte:document onclickcapture={dismissSiteMenuOnOutsideClick} />
+<svelte:document onclickcapture={dismissOutside} onfocusin={dismissOutside} onkeydown={escapeMenu} />
+<svelte:window onresize={closeResources} />
 
 <div class="public-shell" class:documentation-shell={referenceSectionActive}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -84,6 +110,28 @@
       {#each publicHeaderNavigation as item}
         {@const current = publicItemCurrent(item.href)}
         <a data-public-route={item.href} class:active={Boolean(current)} aria-current={current} href={item.href}>{item.label}</a>
+        {#if item.href === '/resources'}
+          <details class="resource-menu" bind:this={resourcesMenu}>
+            <summary aria-label="Browse resources"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
+            <!-- A disclosure's links remain in the Tab sequence even when ordinary links are skipped. -->
+            <div class="resource-panel" role="group" aria-label="Resource shortcuts">
+              <div>
+                <strong>Investigation guides</strong>
+                {#each featuredGuides as guide}
+                  {@const href = `/resources/${guide.slug}`}
+                  <a tabindex="0" {href} aria-current={publicItemCurrent(href)} onclick={closeResources}>{guide.label}</a>
+                {/each}
+                <a tabindex="0" href="/resources#topics" onclick={closeResources}>All topics</a>
+              </div>
+              <div>
+                <strong>Reference and examples</strong>
+                {#each publicReferenceNavigation as reference}
+                  <a tabindex="0" href={reference.href} aria-current={publicItemCurrent(reference.href)} onclick={closeResources}>{reference.label}</a>
+                {/each}
+              </div>
+            </div>
+          </details>
+        {/if}
       {/each}
       <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}><span class="console-label-full" aria-hidden="true">Open console</span><span class="console-label-short" aria-hidden="true">Console</span></a>
       <ThemeSelector />
@@ -118,8 +166,9 @@
 
 <style>
   .public-shell{--public-width:1280px;--public-gutter:clamp(20px,4vw,48px);width:min(var(--public-width),100%);min-height:100vh;margin:auto;padding-inline:var(--public-gutter)}
-  .public-shell.documentation-shell{--public-width:1680px;background:var(--reading-surface)}
-  .public-header{--public-width:1280px;max-width:calc(var(--public-width) - 2 * var(--public-gutter));margin-inline:auto;display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
+  .public-shell.documentation-shell{--public-width:1528px;background:var(--reading-surface)}
+  .site-header{position:relative;z-index:31}
+  .public-header{max-width:calc(var(--public-width) - 2 * var(--public-gutter));margin-inline:auto;display:flex;position:static;inset:auto;z-index:auto;height:auto;align-items:center;justify-content:space-between;gap:12px 24px;padding:18px 0;border-bottom:1px solid var(--border);background:transparent;container:public-header/inline-size;flex-wrap:wrap}
   :global(:root[data-theme='light']) .public-shell{width:100%;padding-inline:0}
   :global(:root[data-theme='light']) :is(.public-body,.public-header){width:min(var(--public-width),100%);margin:auto;padding-inline:var(--public-gutter)}
   :global(:root[data-theme='light']) .site-header{border-bottom:1px solid var(--border);background:var(--panel);color:var(--text)}
@@ -131,7 +180,7 @@
   .public-brand strong,.public-brand small{display:block}
   .public-brand strong{font-size:1.4rem}
   .public-brand small{max-width:24ch;padding-left:12px;border-left:1px solid var(--border);color:var(--muted);font-size:var(--text-2xs);line-height:1.3}
-  .public-navigation-desktop{--public-nav-control-h:38px;display:flex;align-items:center;gap:5px;margin:0}
+  .public-navigation-desktop{--public-nav-control-h:38px;position:relative;display:flex;align-items:center;gap:5px;margin:0}
   .public-navigation-desktop a,.public-navigation-desktop button,.public-navigation-mobile>a,.site-menu>summary{display:inline-flex;position:static;width:auto;height:var(--public-nav-control-h,44px);min-height:var(--public-nav-control-h,44px);align-items:center;justify-content:center;margin:0;padding:0 11px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-xs) var(--font-sans);white-space:nowrap}
   .public-navigation-desktop :global(.theme-selector){height:var(--public-nav-control-h);margin:0 5px;font-size:var(--text-xs)}
   .public-navigation-desktop :global(.theme-control),.public-navigation-desktop :global(.theme-trigger){height:100%}
@@ -142,10 +191,19 @@
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
   .public-navigation-desktop button.sign-out{color:var(--muted)}
+  .public-navigation-desktop a[data-public-route="/resources"]{padding-inline-end:5px}
+  .resource-menu{position:static;margin-inline-start:-2px}
+  .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:28px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);cursor:pointer}
+  .resource-menu summary::-webkit-details-marker{display:none}
+  .resource-menu summary:is(:hover,:focus-visible),.resource-menu[open] summary{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface)}
+  .resource-panel{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:0 16px 42px rgb(var(--shadow-rgb) / .24)}
+  .resource-panel strong{display:block;margin:4px 10px 8px;color:var(--text);font:700 var(--text-sm)/1.4 var(--font-sans)}
+  .public-navigation-desktop .resource-panel a{display:flex;height:auto;min-height:44px;padding:8px 10px;justify-content:flex-start;white-space:normal;line-height:1.4}
+  .resource-panel a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.2em}
   .public-navigation-mobile{display:none}
   .public-navigation-mobile :global(.theme-selector){--theme-trigger-width:44px;height:44px;margin:0;font-size:var(--text-2xs)}
   .public-navigation-mobile :global(.theme-trigger){height:44px;justify-content:center;gap:0;padding:0}
-  .public-navigation-mobile :global(.theme-trigger-label),.public-navigation-mobile :global(.theme-trigger .chevron){display:none}
+  .public-navigation-mobile :global(.theme-trigger-label),.public-navigation-mobile :global(.theme-trigger .menu-chevron){display:none}
   .site-menu{position:static}
   .site-menu>summary{list-style:none;width:44px;border-color:var(--border-strong);color:var(--text);background:var(--panel)}
   .menu-icon,.close-icon{display:grid;place-items:center}

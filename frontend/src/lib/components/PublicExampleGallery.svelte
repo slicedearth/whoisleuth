@@ -2,6 +2,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { onDestroy, onMount, tick } from 'svelte';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
+  import { publicExampleReadings } from '#lib/analysis/public-example-readings.ts';
   import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleId, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import {
     DEFERRED_MODULE_RECOVERY_DETAIL,
@@ -18,6 +19,7 @@
   let format = $state('all');
   let direction = $state('all');
   let openedId = $state('');
+  let interpreting = $state(false);
   let loadingId = $state('');
   let loadError = $state('');
   let actionStatus = $state('');
@@ -67,6 +69,7 @@
     try {
       await ensureOutput(id);
       if (!active || request !== loadGeneration) return;
+      interpreting = false;
       openedId = id;
     } catch {
       if (!active || request !== loadGeneration) return;
@@ -130,10 +133,24 @@
         <button type="button" disabled={!clientReady || Boolean(loadError)} aria-expanded={openedId === example.id} aria-controls={openedId === example.id && outputFor(example.id) ? `example-output-${example.id}` : undefined} onpointerenter={() => preloadOutput(example.id)} onfocus={() => preloadOutput(example.id)} aria-label={`${loadingId === example.id ? `Loading synthetic ${example.direction}` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`} for ${example.title}`} onclick={() => void toggleOutput(example.id)}>{loadingId === example.id ? `Loading synthetic ${example.direction}…` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`}</button>
         {#if openedId === example.id && outputFor(example.id)}
           {@const output = outputFor(example.id)!}
+          {@const reading = publicExampleReadings[example.id]}
+          {@const binary = 'binaryBase64' in output}
           <div class="example-output" id={`example-output-${example.id}`}>
             <strong>{output.notice}</strong>
-            <textarea class="output-scroll" readonly aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
-            <div class="output-actions">{#if !('binaryBase64' in output)}<button type="button" onclick={() => void copyOutput(output)}>Copy example</button>{/if}<button type="button" onclick={() => downloadOutput(output)}>Download example</button></div>
+            <div class="switch" role="group" aria-label={`View ${output.title}`}>
+              <button type="button" aria-pressed={!interpreting} onclick={() => interpreting = false}>{binary ? 'ZIP summary' : 'Example data'}</button>
+              <button type="button" aria-pressed={interpreting} onclick={() => interpreting = true}>Interpretation</button>
+            </div>
+            <div class="views">
+              <textarea class="output-scroll" class:inactive={interpreting} readonly aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
+              <div class="reading" class:inactive={!interpreting} role="region" aria-label={`Interpretation of ${output.title}`}>
+                <code>{reading.cue}</code>
+                <p>{reading.meaning}</p>
+                <strong>Next step</strong>
+                <p>{reading.next}</p>
+              </div>
+            </div>
+            <div class="output-actions">{#if !binary}<button type="button" onclick={() => void copyOutput(output)}>Copy example<span class="sr-only"> data</span></button>{/if}<button type="button" onclick={() => downloadOutput(output)}>Download example</button></div>
           </div>
         {/if}
       </article>
@@ -147,5 +164,17 @@
   .load-error{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px;border-left:2px dotted var(--muted);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs)}.load-error p,.load-error small{margin:0;overflow-wrap:anywhere}.load-error p{color:var(--danger)}.load-error small{flex:1}.load-error button{flex:0 0 auto}.action-status{min-height:1.4em;color:var(--interface-accent);font-size:var(--text-xs)}
   .example-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.example-grid article{display:flex;min-width:0;align-items:flex-start;flex-direction:column;padding:18px}.example-grid header{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}.synthetic-chip{padding:4px 7px;border:1px solid var(--amber);border-radius:999px;color:var(--amber);text-transform:uppercase}.example-grid h3{margin:15px 0 7px;font:700 var(--text-md) var(--font-heading)}.example-grid>article>p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.example-grid>article>code{display:block;max-width:100%;margin:14px 0;color:var(--accent);font-size:var(--text-xs);overflow-wrap:anywhere}.example-grid button{padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:700 var(--text-xs) var(--mono)}.example-grid>article>button{margin-top:auto}.example-output{width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}.example-output>strong{display:block;color:var(--amber);font-size:var(--text-xs);line-height:1.5}.output-scroll{display:block;width:100%;height:320px;max-height:430px;margin:10px 0;padding:13px;resize:vertical;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--bg);color:var(--text);font:.72rem/1.55 var(--mono);white-space:pre}.output-scroll:focus-visible{outline:2px solid var(--focus);outline-offset:2px}.output-actions{display:flex;flex-wrap:wrap;gap:7px}
   .gallery{container-type:inline-size}
+  .switch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:12px 0 10px}
+  .switch button,.output-actions button{min-height:44px;font-family:var(--font-sans);padding-inline:6px;white-space:normal;overflow-wrap:anywhere}
+  .switch button[aria-pressed='true']{color:var(--interface-accent);border-color:currentColor;box-shadow:inset 0 -2px currentColor;background:var(--selection-surface)}
+  /* Keep both views in the same grid cell so changing views doesn't move
+     the page or reset the selection and scroll offsets in the data. */
+  .views{display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:10px}
+  .views>.output-scroll,.reading{grid-area:1/1;margin:0;min-width:0}
+  .inactive{visibility:hidden}
+  .reading{padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);font-size:var(--text-sm);line-height:1.55;overflow-wrap:anywhere}
+  @media print{.inactive{display:none}}
+  .reading code{display:block;padding:8px;background:var(--panel-raised);white-space:pre-wrap;color:var(--text);font-size:var(--text-xs)}
+  .reading p{margin:6px 0 14px;color:var(--muted)}
   @container(max-width:700px){.gallery-heading{align-items:flex-start;flex-direction:column}.gallery-heading label{width:100%;flex:auto}.example-grid{grid-template-columns:minmax(0,1fr)}.load-error{align-items:stretch;flex-direction:column}.load-error button{width:100%}}
 </style>

@@ -579,7 +579,7 @@ test('a theme still applies to the current tab when persistent storage is unavai
 
   await chooseTheme(page, 'Light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByRole('status')).toContainText('Theme applies to this tab only');
+  await expect(page.getByRole('banner').getByRole('status')).toContainText('Theme applies to this tab only');
 });
 
 test('the authenticated console reuses the same persisted selector', async ({ page }) => {
@@ -664,9 +664,10 @@ test('theme controls fit beside authenticated public navigation across common ph
     expect(Math.min(brandBottom, navigationBottom) - Math.max(brandBox!.y, navigationBox!.y)).toBeGreaterThan(0);
     expect(navigationBox!.x - brandRight).toBeGreaterThanOrEqual(2);
     expect(navigationRight).toBeLessThanOrEqual(width);
-    expect(menuTriggerBox!.x).toBeGreaterThanOrEqual(navigationBox!.x);
-    expect(consoleBox!.x).toBeGreaterThan(menuTriggerBox!.x + menuTriggerBox!.width);
+    expect(consoleBox!.x).toBeGreaterThanOrEqual(navigationBox!.x);
     expect(themeBox!.x).toBeGreaterThan(consoleBox!.x + consoleBox!.width);
+    expect(menuTriggerBox!.x).toBeGreaterThan(themeBox!.x + themeBox!.width);
+    expect(menuTriggerBox!.x + menuTriggerBox!.width).toBeLessThanOrEqual(navigationRight + 1);
     expect(themeTriggerBox!.x).toBeGreaterThanOrEqual(themeBox!.x);
     expect(themeTriggerBox!.width).toBeGreaterThanOrEqual(44);
     expect(themeTriggerBox!.height).toBeGreaterThanOrEqual(44);
@@ -674,6 +675,11 @@ test('theme controls fit beside authenticated public navigation across common ph
       (element) => parseFloat(getComputedStyle(element).width),
     );
     expect(themeSymbolSize).toBeLessThanOrEqual(16);
+    const chevron = themeTrigger.locator('.menu-chevron');
+    await expect(chevron).toHaveCount(1);
+    await expect(chevron).toBeHidden();
+    const symbolBox = await themeTrigger.locator('.theme-symbol').boundingBox();
+    expect(Math.abs(symbolBox!.x + symbolBox!.width / 2 - themeTriggerBox!.x - themeTriggerBox!.width / 2)).toBeLessThanOrEqual(1);
 
     await menuTrigger.click();
     const publicNavigation = menu.getByRole('navigation', { name: 'Public navigation' });

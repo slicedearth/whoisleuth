@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createDocumentationSearch, documentationSearchDocuments } from '../frontend/src/lib/documentation-search.ts';
+import { createDocumentationSearch, documentationSearchDocuments, suggestDocumentation } from '../frontend/src/lib/documentation-search.ts';
+import { findCommands } from '../frontend/src/lib/command-search.ts';
+import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
+import { selectCliCommands } from '../cli/command-catalogue.mts';
 import { resolveCommandReferenceHash, commandReferenceSections } from '../frontend/src/lib/public-cli-sections.ts';
 import { relatedPublicReferences } from '../frontend/src/lib/public-reference-navigation.ts';
 import { PUBLIC_PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
@@ -13,6 +16,24 @@ test('guide questions link to the section that answers the search', () => {
 });
 
 const publicRoutes = new Set<string>(PUBLIC_PRERENDERED_ROUTES);
+
+test('every installed option finds precisely the accepting commands in both search surfaces', () => {
+  const search = createDocumentationSearch();
+  const options = new Set(CLI_COMMAND_REGISTRY.flatMap(command => command.grammar.options.map(o => o.option)));
+  for (const find of options) {
+    const accepted = CLI_COMMAND_REGISTRY.filter(command => command.grammar.options.some(o => o.option === find))
+      .map(command => command.command).sort();
+    assert.deepEqual(search(find).map(item => item.href).sort(), accepted.map(id => `/cli/commands#command-${id}--inputs`).sort(), find);
+    assert.deepEqual(findCommands(find).map(item => item.id).sort(), accepted, find);
+    assert.deepEqual([...selectCliCommands(CLI_COMMAND_REGISTRY, { find, common: false, group: null, mode: null })].sort(), accepted, find);
+  }
+  assert.deepEqual(search('verify-artifact --pick-claim').map(r => r.title), ['verify-artifact']);
+  assert.deepEqual(search('--pick-cliam'), []);
+  assert.equal(suggestDocumentation('--pick-cliam'), '--pick-claim');
+  assert.equal(suggestDocumentation('verfiy-artifact'), 'verify-artifact');
+  assert.equal(suggestDocumentation('/personal/file'), null);
+  assert.ok(findCommands('email').some(item => item.id === 'mail-review'));
+});
 function isPublicDocumentationHref(href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//') || href.includes('?')) return false;
   const url = new URL(href, 'https://docs.example');

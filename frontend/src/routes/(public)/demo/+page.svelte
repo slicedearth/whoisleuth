@@ -8,6 +8,7 @@
   import type { CasePracticeScenario } from '#lib/analysis/case-practice.ts';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
+  import PublicDemoDecision from '#lib/components/PublicDemoDecision.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
@@ -36,6 +37,26 @@
 
   let demoState:ReturnType<typeof createSyntheticDemoState>=$state(createSyntheticDemoState());
   let view=$state<View>('dashboard');
+  // Practice answers belong to the current screen, never the stored walkthrough or its report.
+  let independent = $state(false);
+  let revealed = $state(false);
+  const showReading = $derived(!independent || revealed);
+  function chooseMode(value: boolean) {
+    if (value === independent) return;
+    independent = value;
+    revealed = false;
+    lookupFamily = null;
+    lookupCueOrigin = null;
+    candidateFilter = 'all';
+  }
+  function revealReading(value: boolean) {
+    revealed = value;
+    if (!value) {
+      lookupFamily = null;
+      lookupCueOrigin = null;
+      candidateFilter = 'all';
+    }
+  }
   let message=$state('');
   let practiceOpen=$state(false);
   let practiceStarted=$state(false);
@@ -137,7 +158,7 @@
     {id:'sslbl',label:'Certificate warning data',detail:lookupView.tls.complete?'No match in the sample list':'No certificate to check',status:lookupView.tls.complete?'success':'skipped',href:'#demo-family-web',side:'right' as const,glyph:'C',family:'web' as const},
     {id:'structured-identity',label:'Structured identity',detail:lookupView.structuredIdentity.status,status:lookupView.structuredIdentity.status,href:'#demo-family-web',side:'right' as const,glyph:'SI',family:'web' as const},
     {id:'technology',label:'Technology',detail:lookupView.technology.status,status:lookupView.technology.status,href:'#demo-family-web',side:'right' as const,glyph:'W',provenance:'derived' as const},
-    {id:'assessment',label:'Assessment',detail:selectedRiskBand,status:'warning',href:'#demo-assessment',side:'right' as const,glyph:'A',provenance:'derived' as const},
+    ...(showReading ? [{id:'assessment',label:'Assessment',detail:selectedRiskBand,status:'warning',href:'#demo-assessment',side:'right' as const,glyph:'A',provenance:'derived' as const}] : []),
   ]:[]);
   const lookupEvidenceCheckNodes=$derived(lookupTopologyNodes.filter((node)=>node.id!=='assessment'));
   $effect(()=>{if(view!=='lookup'||lookupFamily!=='relationships'||demoVisualView!=='evidence')coverGeometry=null;});
@@ -274,7 +295,11 @@
   async function goToStage(target:View){
     if(target!=='lookup')lookupCueOrigin=null;
     if(!available(target)||stageTransitioning)return;
-    if(target!==view)coverGeometry=null;
+    if(target!==view){
+      coverGeometry=null;
+      revealed=false;
+      if(independent)candidateFilter='all';
+    }
     clearWorkspaceRelease();
     stageTransitioning=true;
     heldWorkspaceHeight=Math.ceil(demoWorkspace?.getBoundingClientRect().height??0);
@@ -302,6 +327,7 @@
     if(reducedMotion||!needsScroll)releaseWorkspaceHeight();
   }
   function start(scenario:SyntheticDemoScenario, candidateId?:string){
+    revealed=false;
     exampleHandled=true;
     coverGeometry=null;
     const next={...startSyntheticDemoScenario(scenario),...(candidateId ? {selectedCandidateId:candidateId} : {})};
@@ -314,7 +340,13 @@
   function handoffCandidates(){save({candidatesReady:true},'Three candidates opened in Bulk.');void goToStage('bulk');}
   function inspect(id:string){coverGeometry=null;save({selectedCandidateId:id,caseReady:false,caseStatus:'new',note:'',followUpReady:false},'Evidence opened.');demoVisualView='evidence';lookupFamily=null;lookupCueOrigin=null;void goToStage('lookup');}
   function openCase(){save({caseReady:true},'Case opened for this tab.');void goToStage('monitor');}
-  function loadFollowUp(){save({followUpReady:true,caseStatus:'monitoring'},'Later observation loaded.');}
+  async function loadFollowUp(){
+    save({followUpReady:true,caseStatus:'monitoring'},'Later observation loaded.');
+    if (independent) {
+      await tick();
+      demoWorkspace?.querySelector<HTMLInputElement>('.decision input')?.focus();
+    }
+  }
   function loadRelated(domains:string[]){relatedDomains=[...domains];candidateFilter='related';message=`Focused ${domains.length} related domains.`;}
   function updateCase(patch:Record<string,unknown>,announce=true){save(patch,announce?'Case updated.':undefined);}
   function shortDate(value:string|null){return value?value.slice(0,10):'Not observed';}
@@ -334,7 +366,7 @@
     if(typeof value==='object')return 'Structured evidence changed';
     return String(value).replaceAll('_',' ').slice(0,300);
   }
-  function reset(){stepsOpen=false;coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
+  function reset(){independent=false;revealed=false;stepsOpen=false;coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
   function showLookupFamily(family:Exclude<LookupFamily,null>){lookupCueOrigin=null;lookupFamily=family;}
   function hideLookupFamily(family:Exclude<LookupFamily,null>){if(lookupFamily===family){lookupCueOrigin=null;lookupFamily=null;}}
   async function navigateLookupEvidence(href:string,origin:HTMLAnchorElement|null=null){
@@ -408,6 +440,16 @@
     <a class="practice-jump" href="#case-practice" onpointerenter={preloadCasePractice} onfocus={preloadCasePractice} onclick={jumpToPractice}>Jump to Case forms</a>
   {/if}
 </section>
+
+<div class="walkthrough-mode">
+  <div role="group" aria-label="Walkthrough mode" aria-describedby="mode-guidance">
+    <button type="button" aria-pressed={!independent} onclick={() => chooseMode(false)}>Guided</button>
+    <button type="button" aria-pressed={independent} onclick={() => chooseMode(true)}>Independent</button>
+  </div>
+  <p id="mode-guidance">{independent
+    ? 'Decide first, then compare your answer. Choices aren’t saved.'
+    : 'See the suggested interpretation as you go, or choose Independent to decide first.'}</p>
+</div>
 
 {#if example && !exampleHandled}
   {@const candidate = example}
@@ -504,16 +546,55 @@
 {:else if view==='bulk'}
   <section class="demo-panel" aria-labelledby="bulk-heading">
     <p class="eyebrow">Bulk</p><h2 id="bulk-heading" data-stage-heading tabindex="-1">Choose a candidate to investigate</h2>
+    {#if independent}
+      <PublicDemoDecision question="Which name would you check first?"
+        choices={SYNTHETIC_DEMO_CANDIDATES.map(candidate => ({ label: candidate.domain, context: candidate.signals.join(' · ') }))}
+        suggestion="Start with the page showing a password form. It gives you something specific to check against the official site. A similar name alone is weaker evidence."
+        {revealed} onreveal={revealReading} />
+    {/if}
+    {#if showReading}
     <p>Use the scores to decide what to look at first. Open <strong>Why this score</strong> to see the reasons before choosing a name.</p>
     <div class="filter-bar" role="group" aria-label="Candidate filters"><button class:active={candidateFilter==='all'} aria-pressed={candidateFilter==='all'} onclick={()=>candidateFilter='all'}>All candidates · 3</button><button class:active={candidateFilter==='high'} aria-pressed={candidateFilter==='high'} onclick={()=>candidateFilter='high'}>High priority · 1</button>{#if candidateFilter==='related'}<button class="active" aria-pressed="true">Related domains · {relatedDomains.length}</button>{/if}</div>
     <div class="candidate-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class:review={candidate.risk>=40} class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
     {#if BulkRelationshipsView}<BulkRelationshipsView groups={relationshipGroups} truncated={false} limitations={[]} loadDomains={loadRelated} sourceContextId="synthetic-demo-v1" />{/if}
+    {/if}
   </section>
 {:else if view==='lookup'&&selected&&lookupView}
   <section class="demo-panel" aria-labelledby="lookup-heading">
     <p class="eyebrow">Lookup</p><h2 id="lookup-heading" data-stage-heading tabindex="-1"><DomainReading name={selected.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></h2>
     <h3 class="sr-only">Synthetic lookup evidence</h3>
 
+    {#if independent}
+      {@const login = selected.facts.hasPasswordField === true}
+      {@const unknown = selected.availability === 'Unknown'}
+      {#key selected.id}
+        <PublicDemoDecision question="What does this evidence support?"
+          choices={login ? [
+            { label: 'Someone submitted a password.' },
+            { label: 'The page shows a password field. Its use is unknown.' },
+          ] : unknown ? [
+            { label: 'Registration is unresolved. Check the registry again.' },
+            { label: 'The domain is available to register.' },
+          ] : [
+            { label: 'The shared nameserver confirms a common owner.' },
+            { label: 'The shared nameserver is a lead worth comparing.' },
+          ]}
+          suggestion={login
+            ? 'Keep the form as a page observation. It does not show a submission or establish who operates the site.'
+            : unknown
+              ? 'Keep registration unknown. A website probe cannot resolve an inconclusive registry result.'
+              : 'Compare the nameserver records. Different operators can use the same provider, so a shared value cannot identify an owner.'}
+          {revealed} onreveal={revealReading}>
+          <ul class="decision-evidence">
+            <li><strong>Registry</strong> {selected.evidence.registry.status}</li>
+            <li><strong>Website</strong> {selected.evidence.website.status}</li>
+            {#if login}<li><strong>Page</strong> Password field present</li>{/if}
+            {#if selected.relationship}<li><strong>{selected.relationship.label}</strong> {selected.relationship.value} · {selected.relationship.relatedCandidates} candidates</li>{/if}
+          </ul>
+        </PublicDemoDecision>
+      {/key}
+    {/if}
+    {#if showReading}
     <section class="demo-decision-brief card" aria-labelledby="demo-decision-title">
       <header><h3 id="demo-decision-title">What to check first</h3><span class="priority-cue" class:review={selected.risk>=40}>{selectedRiskBand}</span></header>
       <div class="decision-layout">
@@ -542,6 +623,8 @@
       <h3 id="demo-overview-title">Why this score</h3>
       {#if LookupAssessmentView}<div class="shared-evidence" id="demo-assessment"><LookupAssessmentView {...lookupView.assessment} /></div>{/if}
     </section>
+
+    {/if}
 
     {#snippet returnToBrief()}
       {#if lookupCueOrigin}<button type="button" class="btn small return-to-brief" onclick={returnToDecisionBrief}>Back to decision brief</button>{/if}
@@ -587,7 +670,7 @@
               <h4 class="fixture-source-title" id="demo-page-fixture-title" tabindex="-1" data-evidence-focus>Page observation</h4>
               {@render returnToBrief()}
               {#if lookupObservationTime}<p class="family-intro">Lookup recorded <time datetime={lookupObservationTime.datetime}>{lookupObservationTime.readable}</time>.</p>{/if}
-              <p>The sample page for <code>{selected.domain}</code> shows a password field. It doesn’t show anyone entering or submitting a password.</p>
+              <p>The sample page for <code>{selected.domain}</code> shows a password field.{#if showReading} It doesn’t show anyone entering or submitting a password.{/if}</p>
             </section>
           {/if}
           {#if LookupTlsEvidenceView}<div class="shared-evidence" id="demo-evidence-tls"><LookupTlsEvidenceView {...lookupView.tls} /></div>{/if}
@@ -627,7 +710,7 @@
             </section>
           {/if}
         {:else if demoVisualView==='relationships'}
-          {#if selected.relationship}<div class="limitation info"><strong>Relationship lead</strong><p>{selected.relationship.relatedCandidates} names use <code>{selected.relationship.value}</code>. Using the same nameserver does not show that they have the same owner.</p></div>{:else}<div class="limitation info"><strong>No matching values in this example</strong></div>{/if}
+          {#if selected.relationship}<div class="limitation info"><strong>Shared value</strong><p>{selected.relationship.relatedCandidates} names use <code>{selected.relationship.value}</code>.{#if showReading} Using the same nameserver does not show that they have the same owner.{/if}</p></div>{:else}<div class="limitation info"><strong>No matching values in this example</strong></div>{/if}
         {:else}
           {#if LookupLifecycleView&&lookupLifecycleEvents.length}<div class="shared-evidence visual-summary"><LookupLifecycleView events={lookupLifecycleEvents} /></div>{:else}<p>No dated events were retained.</p>{/if}
         {/if}
@@ -654,6 +737,7 @@
       {/if}
     </section>
 
+    {#if showReading}
     <section class="lookup-family" id="demo-family-case" aria-labelledby="demo-case-title">
       <h3 id="demo-case-title">Acquisition review</h3>
       {#if LookupFamilySummaryView}<LookupFamilySummaryView
@@ -669,6 +753,7 @@
         </div>
       {/if}
     </section>
+    {/if}
     </div>
 
     <p class="lookup-guide-link"><a href="/resources#tool-lookup">Explore the full Lookup guide</a></p>
@@ -687,8 +772,21 @@
     </div>
     <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and choose <strong>Record a note without collecting</strong> in the new Case. No demo evidence is transferred.</p>
     <section class="retained-case card" aria-labelledby="retained-case-title"><div><p class="eyebrow">Retained baseline</p><h3 id="retained-case-title">Case evidence baseline</h3><p>The baseline preserves the separately attributed Lookup snapshot and analyst context.</p></div><dl><div><dt>Captured</dt><dd>2026-06-26</dd></div><div><dt>Source</dt><dd>Deep Lookup fixture</dd></div><div><dt>Priority</dt><dd>{selected.risk}/100</dd></div><div><dt>History entries</dt><dd>{caseRecord.evidenceHistory.length}</dd></div></dl></section>
-    {#if !demoState.followUpReady}<div class="follow-up"><p>One later check matched the first Lookup. Another found a difference.</p><button class="primary" type="button" onclick={loadFollowUp}>Load later checks</button></div>{/if}
+    {#if !demoState.followUpReady}<div class="follow-up">{#if !independent}<p>One later check matched the first Lookup. Another found a difference.</p>{/if}<button class="primary" type="button" onclick={loadFollowUp}>Load later checks</button></div>{/if}
     <h3 class="sr-only">Synthetic case evidence</h3>
+    {#if independent && demoState.followUpReady}
+      <PublicDemoDecision question="When did the recorded website detail first change?"
+        choices={selected.observations.slice(1).map(entry => ({ label: formatDate(entry.capturedAt) }))}
+        suggestion="The 27 June observation repeats the first. The 1 July detail differs. The dates tell us when the checks ran, not exactly when anything changed on the site."
+        {revealed} onreveal={revealReading}>
+        <ol class="decision-evidence">
+          {#each selected.observations as entry}
+            <li><strong>{formatDate(entry.capturedAt)}</strong> {entry.websiteProbeDetail ?? 'Detail unavailable'}</li>
+          {/each}
+        </ol>
+      </PublicDemoDecision>
+    {/if}
+    {#if showReading || !demoState.followUpReady}
     {#if EvidenceTimelineView}<div class="shared-timeline">{#key `${caseRecord.id}:${caseRecord.evidenceHistory.length}`}<EvidenceTimelineView record={caseRecord} />{/key}</div>{/if}
     {#if RetainedEvidenceTimelineView&&retainedTimeline}<details class="shared-timeline"><summary>Explore the retained investigation timeline</summary>
       <p>The timeline uses these same records. Their age is measured at the Case’s review date, <time datetime={caseRecord.updatedAt}>{formatDate(caseRecord.updatedAt)}</time>.</p>
@@ -698,6 +796,7 @@
       <section class="change-review card" aria-labelledby="change-review-title"><header><h3 id="change-review-title">What changed between checks?</h3><span>{caseRecord.evidenceHistory.length} distinct results from {selected.observations.length} checks</span></header><div class="change-list">{#each monitorTimeline as entry}<article><div><strong>{entry.label}</strong><time datetime={entry.capturedAt}>{formatDate(entry.capturedAt)}</time></div>{#if entry.repeated}<p>The result was seen again. It doesn’t count as a change.</p>{/if}{#if entry.changes.length}<dl>{#each entry.changes as change}<div><dt>{change.field}</dt><dd><span>{displayChangeValue(change.before)}</span><b aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></b><span>{displayChangeValue(change.after)}</span></dd></div>{/each}</dl>{:else if !entry.repeated}<p>No difference was recorded for this result.</p>{/if}</article>{/each}</div></section>
     {/if}
     {#if demoState.followUpReady}<div class="case-actions"><button class="primary" type="button" onclick={exportCase}>Export demo case report</button></div><p class="export-warning">The download includes this example and any note you typed. It’s not evidence for a real investigation.</p>{/if}
+    {/if}
   </section>
 {/if}
 </section>
@@ -714,6 +813,14 @@
 </section>
 
 <style>
+  .walkthrough-mode{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-block:14px}
+  .walkthrough-mode div{display:flex;align-items:stretch;gap:4px;max-width:100%}
+  .walkthrough-mode button{min-width:0;min-height:44px;padding:8px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
+  .walkthrough-mode button[aria-pressed='true']{background:var(--selection-surface);border-color:var(--interface-accent);box-shadow:inset 0 -2px var(--interface-accent)}
+  .walkthrough-mode p{margin:0;flex:1 1 18rem;max-width:58ch;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
+  .decision-evidence{margin:16px 0;padding:0;list-style:none;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
+  .decision-evidence li{display:flex;flex-wrap:wrap;gap:4px 12px;border-top:1px solid var(--border);padding:8px 0}
+  .decision-evidence strong{color:var(--text)}
   .demo-context { margin: 6px 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }
   .source-cover-controls { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
   .source-cover { border: 1px solid var(--border); border-radius: 12px; background: var(--panel-raised); padding: 16px; }

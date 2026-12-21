@@ -1,4 +1,7 @@
 import MiniSearch from 'minisearch';
+import { findCommands, suggestCommand } from './command-search.ts';
+import { suggestTerm } from '../../../packages/analysis/command-search.mts';
+import { FILE_GUIDE, KEY_GUIDE } from './reading-reference.ts';
 import { PUBLIC_CLI_INDEX } from './generated/public-cli-index.ts';
 import { PUBLIC_EXAMPLES_INDEX } from './generated/public-examples-index.ts';
 import { PUBLIC_METHODOLOGY } from './generated/public-methodology.ts';
@@ -50,6 +53,8 @@ function matchedSection(sections: readonly DocumentSection[] | undefined, terms:
 // already rendered by its page; queries and results remain in memory.
 export function documentationSearchDocuments(): SearchDocument[] {
   const documents: IndexedDocument[] = [
+    { href:'/resources#files', title:'File compatibility', category:'Documentation', description: FILE_GUIDE.map(row=>[row.name, row.from, ...Object.values(row.actions), row.note].join(' ')).join(' ') },
+    { href:'/resources#keys', title:'Keyboard shortcuts', category:'Documentation', description: KEY_GUIDE.flat().join(' ') },
     ...PUBLIC_REFERENCE_DESTINATIONS.map(item => ({ href: item.href, title: item.label, category: 'Documentation', description: item.detail })),
     ...PUBLIC_RESOURCES.map(resource => {
       // Each part keeps the anchor of the guide section that renders it.
@@ -76,6 +81,10 @@ export function documentationSearchDocuments(): SearchDocument[] {
   return [...new Map(documents.map(item => [item.href, item])).values()].map(item => ({ ...item, id: item.href, text: `${item.title} ${item.description}` }));
 }
 
+export function suggestDocumentation(query: string): string | null {
+  return suggestCommand(query) ?? suggestTerm(query, glossaryTerms.map(term => term.term));
+}
+
 export function createDocumentationSearch() {
   const documents = documentationSearchDocuments();
   const byId = new Map(documents.map(document => [document.id, document]));
@@ -84,7 +93,10 @@ export function createDocumentationSearch() {
   return (query: string): DocumentationResult[] => {
     const bounded = query.slice(0, 256).trim();
     if (!bounded) return [];
-    return index.search(bounded).slice(0, 12).flatMap(result => {
+    // Punctuation tokenisation loses the distinction between flags and ordinary words.
+    // A flag search is limited by the command list, even for options common to every command.
+    const flags = bounded.split(/\s+/u).some(word => word.startsWith('--'));
+    const results = flags ? [] : index.search(bounded).slice(0, 12).flatMap(result => {
       const document = byId.get(String(result.id));
       if (!document) return [];
       const terms = new Set(result.terms.map(term => term.toLowerCase()));
@@ -92,5 +104,10 @@ export function createDocumentationSearch() {
       return [{ href: anchor ? `${document.href}#${anchor}` : document.href, title: document.title, category: document.category,
         description: snippet(document.description, terms) }];
     });
+    if (results.length) return results;
+    return findCommands(bounded).slice(0, flags ? PUBLIC_CLI_INDEX.commandCount : 12).map(command => ({
+      href: `/cli/commands#command-${command.id}${flags ? '--inputs' : ''}`,
+      title: command.id, category: 'CLI command', description: command.summary,
+    }));
   };
 }

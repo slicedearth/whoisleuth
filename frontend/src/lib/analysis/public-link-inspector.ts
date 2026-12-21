@@ -1,5 +1,6 @@
 import { createLinkIntake, type LinkIntake } from '../../../../packages/investigation/link-intake.mts';
 import { MAX_INTAKE_URL_LENGTH } from '../../../../packages/contracts/message-intake.mts';
+import { parseCredentialFreeHttpUrl } from '../../../../packages/evidence/lookup-target.mts';
 
 // Plain pasted input is separate from the broader file/document intake budget.
 export const MAX_PUBLIC_LINK_TEXT_BYTES = 64 * 1024;
@@ -15,6 +16,24 @@ export type PublicLinkInspection = Readonly<
 
 export function publicLinkInputFits(value: string, maximum: number): boolean {
   return value.length <= maximum && new TextEncoder().encode(value).byteLength <= maximum;
+}
+
+/** Read only an admitted target. Escaping a byte can expand it to three characters.
+ * Keep path text behind a separate disclosure and never decode it as another URL. */
+export function publicLinkParts(link: LinkIntake['links'][number], target: LinkIntake['targets'][number] | undefined) {
+  if (!target || target.id !== link.id) return null;
+  const url = parseCredentialFreeHttpUrl(target.exactUrl, MAX_PUBLIC_LINK_URL_BYTES * 3);
+  if (!url || url.port || url.origin !== link.origin || url.hostname !== link.hostname) return null;
+  const path = url.pathname;
+  let segments = 0;
+  for (let i = 1; i < path.length; i++) {
+    if (path[i] !== '/' && path[i - 1] === '/') segments++;
+  }
+  return {
+    protocol: url.protocol,
+    path,
+    pathLabel: path === '/' ? '/ (root)' : `${segments} non-empty segment${segments === 1 ? '' : 's'}`,
+  };
 }
 
 /** Inert supplied input only: no resolution, collection, persistence or export. */

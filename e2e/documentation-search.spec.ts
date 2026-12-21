@@ -340,7 +340,7 @@ test('methodology field cards print independently without saved work and restore
 
   await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: 'Resources', exact: true }).click();
   await expect(page).toHaveURL('/resources');
-  await page.locator('a[href="/methodology"]').first().click();
+  await page.locator('a[href="/methodology"]:visible').first().click();
   await expect(page).toHaveURL('/methodology');
   await expect(choice).not.toBeChecked();
   await page.goto('/methodology#analyst-field-cards');

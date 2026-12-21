@@ -106,7 +106,7 @@
 {/snippet}
 
 <div class="reference-shell" class:tool>
-  <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={tool ? breadcrumbs : undefined} />
+  <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={breadcrumbs} {tool} />
   <article class="reference-document" bind:this={article}>
     {#if !tool}{@render breadcrumbs()}{/if}
     <div class="reference-intro">
@@ -170,12 +170,20 @@
   .reference-pagination span{color:var(--muted);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .reference-pagination strong{color:var(--accent);font:700 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .print-document{margin-top:24px;min-height:44px}
-  @media(max-width:1080px){.reference-shell{grid-template-columns:1fr;gap:0;--reference-anchor-offset:72px}.reference-document{width:100%;margin-inline:auto}}
-  @media(max-width:520px){
-    .breadcrumbs{margin-bottom:6px}
-    .tool .reference-heading{padding-bottom:4px}
-    .breadcrumb-current-separator,.reference-heading .eyebrow{display:none}
+  @media(max-width:1080px){
+    .reference-shell{grid-template-columns:minmax(0,1fr);gap:0;--reference-anchor-offset:64px}
+    .reference-document{width:100%;margin-inline:auto}
+    .reference-document>.breadcrumbs{display:none}
+    .breadcrumbs{min-width:0;gap:6px;margin:0;align-items:center}
+    .breadcrumbs a{min-height:44px}
+  }
+  @media(max-width:760px){
+    .breadcrumb-current-separator{display:none}
     .breadcrumb-current{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  }
+  @media(max-width:520px){
+    .tool .reference-heading{padding-bottom:4px}
+    .reference-heading .eyebrow{display:none}
     .reference-heading{padding-bottom:18px}
     .reference-heading h1{font-size:1.7rem;line-height:1.18;margin:0 0 .6rem}
     .reference-heading>p:not(.eyebrow){font-size:.9375rem;line-height:1.5}

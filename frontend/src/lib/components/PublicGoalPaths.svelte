@@ -45,7 +45,7 @@
           <div class="instructions">{@render instructions(goal)}</div>
         </details>
       {:else}
-        <h3 id={`goal-${goal.id}-title`}>{goal.title}</h3>
+        <h3 id={`goal-${goal.id}-title`}>{goal.title}<InvestigationSketch scene={goal.scene} /></h3>
         {@render instructions(goal)}
       {/if}
     </article>
@@ -69,6 +69,8 @@
   }
   :global(:root[data-effects='minimal']) .goal-paths:not(.guide) article{background:var(--panel)}
   h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--font-heading);letter-spacing:-.025em}
+  .goal-paths:not(.guide) h3{display:flex;align-items:center;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+  .goal-paths:not(.guide) h3 :global(svg){flex:none;width:clamp(4rem,7vw,6rem)}
   p{margin:9px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .requirements strong{color:var(--text);font-weight:650}
   ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:22px 0 0;padding:0;list-style:none}

@@ -33,6 +33,7 @@
     | 'ellipsis'
     | 'arrow-right'
     | 'arrow-up'
+    | 'chevron-down'
     | 'arrow-down'
     | 'arrow-up-right'
     | 'minus';
@@ -152,6 +153,8 @@
     <path d="M5 12h14m-6-6 6 6-6 6"/>
   {:else if name === 'arrow-up'}
     <path d="M12 19V5m-6 6 6-6 6 6"/>
+  {:else if name === 'chevron-down'}
+    <path d="M5 8.5l7 7 7-7"/>
   {:else if name === 'arrow-down'}
     <path d="M12 5v14m-6-6 6 6 6-6"/>
   {:else if name === 'arrow-up-right'}
