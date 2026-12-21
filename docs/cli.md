@@ -89,9 +89,17 @@ in quotes, too.
 
 ## Choose how to read results
 
-Run `whoisleuth` in an interactive terminal. Use the arrow keys and Enter,
-type part of a task to narrow the list, or enter the listed number. Choose
-**b** for an offline command preview. Start with **1** Lookup, **2** view
+Run `whoisleuth` in an interactive terminal. Move through the groups with
+the arrow keys or type a task to filter the list. The position counter
+appears while filtering. Press **Enter** to open the selection, or type a
+shortcut followed by **Enter**. **Esc** cancels and **q** then **Enter** exits.
+
+The footer shows the equivalent next command with placeholders, not your
+answers. For Fast and Deep Lookup, this is the offline plan. Collection
+still needs your confirmation. A matching command from the catalogue opens
+its help without running it.
+
+Choose **b** for a quoted command preview. Start with **1** Lookup, **2** view
 or **3** diff, or type another command or search term. Choose a shell and
 enter arguments. The draft shows which arguments you supplied and lists
 selected flags without repeating paths, targets or free text.
@@ -176,9 +184,13 @@ whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
 
-Root help lists common commands and their request behaviour. The offline
-heading describes help itself. A command labelled `network unless --plan`
+Root help and `commands --common` list the same commands in the same
+purpose groups. On narrow terminals the request label stays with its
+command. Set `NO_COLOR=1` to turn off colour without losing these labels.
+The offline heading describes help itself. A command labelled `network unless --plan`
 can contact sources without asking for confirmation when you run it.
+In `lookup --help`, the indented usage lines belong to one command.
+Read **Boundary** for what it sends, what stays local and what it retains.
 Run `whoisleuth commands` for the full list.
 Use **--find** for words in the command descriptions, file formats and options.
 Quote multiple words to require all of them. A term starting with `--` must

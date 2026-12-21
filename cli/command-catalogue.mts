@@ -2,7 +2,7 @@ import {
   CLI_COMMAND_CATALOGUE_SCHEMA,
   CLI_COMMAND_CATALOGUE_VERSION,
 } from '../packages/contracts/cli-command-catalogue.mts';
-import { commandDefinition, commandNetworkLabel, CLI_COMMAND_REGISTRY } from './command-reference.mts';
+import { groupedCommandList, CLI_COMMAND_REGISTRY } from './command-reference.mts';
 import { commandTerms, matchesCommandTerms, suggestTerm } from '../packages/analysis/command-search.mts';
 import type {
   CliCommand,
@@ -100,12 +100,7 @@ function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCo
     'Run "whoisleuth <command> --help" for syntax, examples and limits.',
     '',
   ];
-  for (const entry of catalogue.commands) {
-    lines.push(
-      `${entry.command} [${commandNetworkLabel(entry.command)}]`,
-      `  ${commandDefinition(entry.command).help.summary}.`,
-    );
-  }
+  if (catalogue.commands.length) lines.push(groupedCommandList(new Set(catalogue.commands.map(entry => entry.command)), 'catalogue'));
   if (catalogue.commands.length === 0) {
     lines.push('No commands match the selected filters. Try fewer words or omit the group or mode.');
     const suggestion = suggestTerm(filter.find ?? '', CLI_COMMAND_REGISTRY.flatMap(({command, grammar}) =>

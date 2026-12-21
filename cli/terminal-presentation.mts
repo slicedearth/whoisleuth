@@ -51,6 +51,11 @@ const ANSI_BY_PALETTE: Readonly<Record<TerminalPalette, Readonly<Record<Terminal
 const SECTION_LABELS = new Set([
   'Assure',
   'Boundary',
+  'Sends',
+  'Never sends',
+  'Retains',
+  'Interactive review',
+  'Failure policies',
   'Certificate warning data',
   'Command catalogue',
   'Command options',
@@ -240,6 +245,59 @@ function wrapTerminalOutput(value: string, width: number | null): string {
   return `${lines.join('\n')}${trailingNewline ? '\n' : ''}`;
 }
 
+// Usage is a synopsis, not a copyable command. Keep option arguments together,
+// and only split an oversized choice at an explicit alternative separator.
+function wrapSynopsis(line: string, width: number): string[] {
+  const rows: string[] = [];
+  let row = '    ';
+  for (const group of line.trim().split(/ (?=\[--)/u)) {
+    const parts = group.length + 4 <= width ? [group] : group.split(/(?<=\|)(?=--)/u);
+    for (const part of parts) {
+      if (row.trim() && row.length + part.length + 1 > width) {
+        rows.push(row);
+        row = '    ';
+      }
+      row += (row.trim() && !row.endsWith('|') ? ' ' : '') + part;
+    }
+  }
+  return [...rows, row];
+}
+
+const COMMAND_ROW = /^(\s*)([a-z][a-z-]*)(?: {2,}(.+?))? (\[(?:offline|network)[^\]]*\])$/u;
+
+function wrapGuidance(line: string, width: number): string[] {
+  if (line.length <= width) return [line];
+  const match = line.match(COMMAND_ROW);
+  if (match?.[3]) return [`${match[1]}${match[2]} ${match[4]}`, ...wrapLine('    ' + match[3], width)];
+  if (line.startsWith('    [--')) return wrapSynopsis(line, width);
+  if (line.startsWith('WHOISleuth CLI ')) return line.split(/ · (?=[^·]+ · offline$)/u);
+  // Keep the quick-start example runnable on a single line.
+  if (line === '  whoisleuth commands --find "compare saved lookups"') return ['  whoisleuth commands --find "compare"'];
+  if (line.startsWith('More: ')) return line.split(' · ');
+  if (line.startsWith('Flags: ')) return ['Flags:', line.slice(7)];
+  if (line.startsWith('Source and licence: https://')) {
+    const url = line.slice('Source and licence: '.length);
+    return ['Source and licence:', url.length > width ? url.slice('https://'.length) : url];
+  }
+  return wrapLine(line, width);
+}
+
+function colorizeGuidance(line: string, palette: TerminalPalette): string {
+  const match = line.match(COMMAND_ROW);
+  if (match) {
+    const name = match[2]!, effect = match[4]!;
+    return line.replace(name, tone(name, 'accent', palette))
+      .replace(effect, tone(effect, effect === '[offline]' ? 'info' : 'warning', palette));
+  }
+  if (/^  (?:Network|Offline unless)/u.test(line)) {
+    return line.replace(/^[^:]+:/u, label => tone(label, 'warning', palette));
+  }
+  if (/--[a-z]|<[^>]+>/u.test(line)) {
+    return line.replace(/--[a-z][a-z0-9-]*|<[^>]+>/gu, part => tone(part, part.startsWith('--') ? 'info' : 'dim', palette));
+  }
+  return colorizeLine(line, palette);
+}
+
 function colorizeLine(line: string, palette: TerminalPalette): string {
   const trimmed = line.trim();
   if (!trimmed) return line;
@@ -278,11 +336,18 @@ function neutralizeTerminalText(value: string): string {
 }
 
 function presentTerminalOutput(value: string, presentation: TerminalPresentation): string {
-  if (!presentation.color) return wrapTerminalOutput(value, presentation.width);
+  if (presentation.width === null && !presentation.color) return value;
+  const guidance = /^WHOISleuth CLI [^\n]*(?:\bhelp · offline|option guide · offline|\nCommand catalogue)\n/u.test(value);
+  const colorize = guidance ? colorizeGuidance : colorizeLine;
   return value.split('\n').map((line, index) => {
-    const header = index === 0 && line.startsWith('WHOISleuth CLI ') && line.endsWith(' · offline');
-    const rows = presentation.width === null ? [line] : wrapLine(line, presentation.width);
-    return rows.map(row => header ? tone(row, 'dim', presentation.palette) : colorizeLine(row, presentation.palette)).join('\n');
+    const header = index === 0 && line.startsWith('WHOISleuth CLI ') && (guidance || line.endsWith(' · offline'));
+    const wrap = guidance || header ? wrapGuidance : wrapLine;
+    const rows = presentation.width === null ? [line] : wrap(line, presentation.width);
+    if (!presentation.color) return rows.join('\n');
+    if (header) return rows.map(row => row.split(' · ').map(part =>
+      tone(part, part.startsWith('WHOISleuth CLI ') ? 'dim' : part === 'offline' ? 'info' : 'accent', presentation.palette),
+    ).join(' · ')).join('\n');
+    return rows.map(row => colorize(row, presentation.palette)).join('\n');
   }).join('\n');
 }
 

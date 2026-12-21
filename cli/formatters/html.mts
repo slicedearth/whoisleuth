@@ -1,4 +1,4 @@
-import { buildLookupEvidenceReport, cleanReportText } from './evidence-report.mts';
+import { REPORT_READING_NOTE, buildLookupEvidenceReport, cleanReportText } from './evidence-report.mts';
 import type { ComparisonField, LookupEvidenceReport, LookupEvidenceReportOptions, PublicationComparisonField, ReportField, ReportGroup } from './evidence-report.mts';
 
 function escapeHtml(value: unknown, fallback = 'Not reported'): string {
@@ -7,29 +7,44 @@ function escapeHtml(value: unknown, fallback = 'Not reported'): string {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function renderFields(fields: ReportField[]): string {
-  return `<dl class="fields">${fields.map((field) => `<div><dt>${escapeHtml(field.label)}</dt><dd>${escapeHtml(field.value)}</dd></div>`).join('')}</dl>`;
+// Only fixed presentation tokens reach attributes. Never infer a source
+// outcome from a registrar name, a score, a response code or other free text.
+function stateAttribute(value: string): string {
+  const state = value.toLowerCase();
+  if (/^(?:complete|success|current|equivalent)$/u.test(state)) return ' data-state="reported"';
+  if (/^(?:failed|error|conflict)$/u.test(state)) return ' data-state="attention"';
+  if (/^(?:(?:rdap|whois|registrar|registry) )?(?:only|redacted|incomplete|partial|stale|rate limited)$/u.test(state)) return ' data-state="limited"';
+  return ' data-state="neutral"';
+}
+
+function renderFields(fields: ReportField[], diagnostics = false): string {
+  const items = fields.map(({ label, value }) => {
+    const status = /^(?:Source status|DNS status|Probe status|TLS status|Reconciliation)$| health$/u.test(label)
+      || diagnostics && /^(?:RDAP|Registrar RDAP|WHOIS|Availability|Observed network context)$/u.test(label);
+    return `<div${status ? stateAttribute(value) : ''}><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`;
+  });
+  return `<dl class="fields">${items.join('')}</dl>`;
 }
 
 function renderGroups(groups: ReportGroup[]): string {
   return `<div class="card-grid">${groups.map((group) => `<section class="card"><h3>${escapeHtml(group.title)}</h3>${renderFields(group.fields)}</section>`).join('')}</div>`;
 }
 
-function renderComparison(comparison: { fields: ComparisonField[]; omitted: number }): string {
-  if (!comparison.fields.length) return '<p class="empty">No comparable normalised fields were published.</p>';
-  const rows = comparison.fields.map((field) => `<tr><th scope="row">${escapeHtml(field.label)}</th><td><span class="status">${escapeHtml(field.status)}</span></td><td>${escapeHtml(field.rdap)}</td><td>${escapeHtml(field.whois)}</td></tr>`).join('');
+function renderComparison(comparison: { fields: (ComparisonField | PublicationComparisonField)[]; omitted: number }): string {
+  const first = comparison.fields[0];
+  if (!first) return '<p class="empty">No comparable normalised fields were published.</p>';
+  const [caption, left, right] = 'rdap' in first
+    ? ['Normalised registry publication comparison', 'RDAP', 'WHOIS']
+    : ['Normalised registry and registrar RDAP publication comparison', 'Registry RDAP', 'Registrar RDAP'];
+  const rows = comparison.fields.map(field => {
+    const values = 'rdap' in field ? [field.rdap, field.whois] : [field.registry, field.registrar];
+    const result = `<span${stateAttribute(field.status)}>${escapeHtml(field.status)}</span>`;
+    return `<tr><th scope="row">${escapeHtml(field.label)}</th><td>${result}</td><td>${escapeHtml(values[0])}</td><td>${escapeHtml(values[1])}</td></tr>`;
+  }).join('');
   const omitted = comparison.omitted
     ? `<p class="omission">${escapeHtml(comparison.omitted)} additional comparison fields omitted.</p>`
     : '';
-  return `<div class="table-scroll"><table><caption>Normalised registry publication comparison</caption><thead><tr><th scope="col">Field</th><th scope="col">Result</th><th scope="col">RDAP</th><th scope="col">WHOIS</th></tr></thead><tbody>${rows}</tbody></table></div>${omitted}`;
-}
-
-function renderRegistrarComparison(comparison: { fields: PublicationComparisonField[]; omitted: number }): string {
-  const rows = comparison.fields.map((field) => `<tr><th scope="row">${escapeHtml(field.label)}</th><td><span class="status">${escapeHtml(field.status)}</span></td><td>${escapeHtml(field.registry)}</td><td>${escapeHtml(field.registrar)}</td></tr>`).join('');
-  const omitted = comparison.omitted
-    ? `<p class="omission">${escapeHtml(comparison.omitted)} additional comparison fields omitted.</p>`
-    : '';
-  return `<div class="table-scroll"><table><caption>Normalised registry and registrar RDAP publication comparison</caption><thead><tr><th scope="col">Field</th><th scope="col">Result</th><th scope="col">Registry RDAP</th><th scope="col">Registrar RDAP</th></tr></thead><tbody>${rows}</tbody></table></div>${omitted}`;
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${caption}"><table><caption>${caption}</caption><thead><tr><th scope="col">Field</th><th scope="col">Result</th><th scope="col">${left}</th><th scope="col">${right}</th></tr></thead><tbody>${rows}</tbody></table></div>${omitted}`;
 }
 
 function formatLookupEvidenceHtml(
@@ -47,11 +62,47 @@ function formatLookupEvidenceHtml(
   <meta name="referrer" content="no-referrer">
   <title>${escapeHtml(title)}</title>
   <style>
-    :root{color-scheme:dark;--bg:#07110d;--panel:#0d1b15;--panel2:#10241b;--line:#254837;--text:#d8f5e4;--muted:#91b7a0;--accent:#6dff9d;--shadow:rgba(0,0,0,.28)}
-    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}main{width:min(1120px,calc(100% - 32px));margin:0 auto;padding:42px 0 64px}header{border:1px solid var(--line);background:linear-gradient(145deg,var(--panel2),var(--panel));padding:28px;box-shadow:0 18px 50px var(--shadow)}h1,h2,h3{line-height:1.2;margin:0;color:var(--accent)}h1{font-size:clamp(1.5rem,4vw,2.35rem);overflow-wrap:anywhere}h2{font-size:1.22rem;margin-bottom:16px}h3{font-size:1rem;margin-bottom:12px}.eyebrow{margin:0 0 10px;color:var(--muted);letter-spacing:.12em;text-transform:uppercase}.notice{margin:18px 0 0;color:var(--muted);max-width:85ch}.block{margin-top:24px;border:1px solid var(--line);background:var(--panel);padding:22px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0}.fields div{display:grid;grid-template-columns:minmax(130px,.8fr) minmax(0,1.6fr);gap:12px;border-top:1px solid var(--line);padding:9px 0}.fields div:first-child,.fields div:nth-child(2){border-top:0}.fields dt{color:var(--muted)}.fields dd{margin:0;overflow-wrap:anywhere}.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}.card{border:1px solid var(--line);background:var(--panel2);padding:18px}.card .fields{display:block}.card .fields div{grid-template-columns:minmax(120px,.8fr) minmax(0,1.4fr)}.card .fields div:nth-child(2){border-top:1px solid var(--line)}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:720px}caption{text-align:left;color:var(--muted);padding:0 0 10px}th,td{border:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}thead th{background:var(--panel2);color:var(--accent)}tbody th{color:var(--text)}.status{white-space:nowrap;color:var(--accent)}.empty,.omission{color:var(--muted)}ul{margin:0;padding-left:22px}li+li{margin-top:8px}footer{margin-top:24px;color:var(--muted);font-size:.88rem;text-align:center}
-    footer{overflow-wrap:anywhere}
-    @media(max-width:700px){main{width:min(100% - 20px,1120px);padding-top:16px}header,.block{padding:17px}.fields{display:block}.fields div,.card .fields div{grid-template-columns:1fr;gap:2px}.fields div:nth-child(2){border-top:1px solid var(--line)}}
-    @media print{:root{color-scheme:light;--bg:#fff;--panel:#fff;--panel2:#f5f7f5;--line:#b9c5bd;--text:#17231b;--muted:#46564b;--accent:#155c2f;--shadow:transparent}body{font:10pt/1.42 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}main{width:100%;padding:0}header,.block,.card{box-shadow:none;break-inside:avoid}.block{margin-top:12px}}
+    :root{color-scheme:light;--paper:#f0f4f8;--sheet:#fff;--ink:#162638;--muted:#475e72;--rule:#c4d1db;--accent:#06617d;--limited:#875000;--attention:#a12c32}
+    @media(prefers-color-scheme:dark){
+      :root{color-scheme:dark;--paper:#0c1420;--sheet:#132131;--ink:#edf5ff;--muted:#afc5d8;--rule:#394f64;--accent:#7adef7;--limited:#ffd185;--attention:#ff9b95}
+    }
+    *{box-sizing:border-box;min-width:0}
+    body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,sans-serif;overflow-wrap:anywhere}
+    main{width:min(74rem,94%);margin:auto;padding:2rem 0}
+    header,.block{background:var(--sheet);padding:clamp(1rem,3vw,2rem);border:1px solid var(--rule)}
+    header{border-top:.36rem solid var(--accent)}
+    h1,h2,h3{line-height:1.2;margin:0 0 1rem}
+    h1{font-size:clamp(1.55rem,4vw,2.5rem);letter-spacing:-.025em}
+    h2{font-size:1.34rem}h3{font-size:1.08rem;color:var(--accent)}
+    .eyebrow{margin:0 0 .6rem;color:var(--accent);font-size:.82rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+    .notice,.reading{max-width:80ch}.notice,.empty,.omission,footer{color:var(--muted)}
+    .reading{border-left:.25rem solid var(--accent);padding-left:1rem}
+    .block,footer{margin-top:1rem}
+    .fields,.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:0 1.5rem;margin:0}
+    .fields div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.8rem;padding:.55rem 0;border-top:1px solid var(--rule)}
+    dt{color:var(--muted)}dd{margin:0}dd,td{font:.94rem/1.5 ui-monospace,monospace}
+    .card{margin-top:1rem}.card .fields{display:block}
+    .table-scroll{margin-top:1rem;overflow:auto}
+    table{width:100%;min-width:36rem;table-layout:fixed;border-collapse:collapse}
+    caption{text-align:left;color:var(--muted);padding-bottom:.5rem}
+    th,td{border:1px solid var(--rule);padding:.6rem;text-align:left;vertical-align:top}
+    thead th{background:var(--paper)}
+    [data-state]{--tone:var(--muted);--edge:dotted}
+    [data-state=reported]{--tone:var(--accent);--edge:solid}
+    [data-state=limited]{--tone:var(--limited);--edge:dashed}
+    [data-state=attention]{--tone:var(--attention);--edge:double}
+    [data-state] dd,span[data-state]{display:block;color:var(--tone);font-weight:700;border-left:.3rem var(--edge) currentColor;padding-left:.55rem}
+    ul{margin:0;padding-left:1.3rem}li+li{margin-top:.5rem}footer{font-size:.9rem}
+    @media screen and (max-width:35rem){main{padding-top:1rem}.fields div{grid-template-columns:1fr;gap:.1rem}}
+    @media print{
+      :root{color-scheme:light;--paper:white;--sheet:white;--ink:black;--muted:#333;--rule:#999;--accent:black;--limited:black;--attention:black}
+      body,dd,td{font-size:10pt;line-height:1.35}
+      main{width:100%;padding:0}header,.block{padding:.5rem 0;border:0;border-top:1pt solid}
+      h1{font-size:17pt}h2{font-size:14pt}h3{font-size:12pt}h1,h2,h3,caption{break-after:avoid}
+      .fields,.card-grid{display:block}.fields div{padding:.18rem 0;grid-template-columns:1fr 2fr}
+      .fields div,tr,li{break-inside:avoid}.table-scroll{overflow:visible}table{min-width:0}
+      thead{display:table-header-group}th,td{padding:.3rem}
+    }
   </style>
 </head>
 <body>
@@ -60,6 +111,7 @@ function formatLookupEvidenceHtml(
     <p class="eyebrow">WHOISleuth evidence</p>
     <h1>${escapeHtml(title)}</h1>
     <p class="notice">${escapeHtml(report.notice)}</p>
+    <p class="reading">${escapeHtml(REPORT_READING_NOTE)}</p>
     ${renderFields(report.metadata)}
   </header>
   <section class="block"><h2>Query</h2>${renderFields(report.query)}</section>
@@ -68,9 +120,9 @@ function formatLookupEvidenceHtml(
   ${report.registrarStanding.length ? `<section class="block"><h2>Registrar standing</h2>${renderFields(report.registrarStanding)}</section>` : ''}
   ${report.registryInterpretation.length ? `<section class="block"><h2>Registry interpretation</h2>${renderFields(report.registryInterpretation)}</section>` : ''}
   <section class="block"><h2>Registry-source comparison</h2>${renderFields(report.comparison.health)}${renderComparison(report.comparison)}</section>
-  ${report.registrarComparison.fields.length ? `<section class="block"><h2>Registry / registrar RDAP comparison</h2>${renderFields(report.registrarComparison.health)}${renderRegistrarComparison(report.registrarComparison)}</section>` : ''}
+  ${report.registrarComparison.fields.length ? `<section class="block"><h2>Registry / registrar RDAP comparison</h2>${renderFields(report.registrarComparison.health)}${renderComparison(report.registrarComparison)}</section>` : ''}
   <section class="block"><h2>Network evidence</h2>${renderGroups(report.networkGroups)}</section>
-  <section class="block"><h2>Collection diagnostics</h2>${renderFields(report.diagnostics)}</section>
+  <section class="block"><h2>Collection diagnostics</h2>${renderFields(report.diagnostics, true)}</section>
   <section class="block"><h2>Limitations</h2><ul>${report.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>
   <footer>Offline, self-contained report. No scripts, forms, external resources, or active links are included.${report.attribution ? `<br>${escapeHtml(report.attribution)}` : ''}</footer>
 </main>

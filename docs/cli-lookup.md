@@ -115,6 +115,20 @@ observed changes, collection differences, interpretation differences and
 not-comparable rows stay in separate panels. An export time shows when the file
 was made, not when its evidence was observed.
 
+For a readable report, start with a private CLI domain Lookup. These
+exports run offline:
+
+```bash
+whoisleuth export lookup.json --html --output report.html
+whoisleuth export lookup.json --markdown --output report.md
+```
+
+HTML is self-contained. Source states and comparison results keep their
+text and distinct border patterns in monochrome print. Markdown lists each
+source under the field being compared. A successful source is not a safety
+verdict. Review targets, paths and source details before sharing. Keep JSON
+for replay or structured processing.
+
 #### Reading a saved Lookup comparison
 
 In a `diff --browse` review of saved Lookups, `f` cycles All, Differences and

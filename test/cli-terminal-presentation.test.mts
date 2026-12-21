@@ -8,7 +8,7 @@ import {
 } from '../cli/formatters/terminal-metadata.mts';
 import { createTerminalProgress, lookupStage, safeProgressMessage } from '../cli/progress.mts';
 import { runCli, VERSION } from '../cli/runner.mts';
-import { CLI_COMMAND_REGISTRY, commandNetworkLabel, HELP } from '../cli/command-reference.mts';
+import { CLI_COMMAND_REGISTRY, commandDefinition, commandNetworkLabel, HELP } from '../cli/command-reference.mts';
 import { optionGuide } from '../cli/option-guide.mts';
 import {
   HTTP_DELIVERY_LIMITATIONS,
@@ -56,7 +56,52 @@ describe('CLI terminal presentation', () => {
     assert.doesNotMatch(HELP, /help all/u);
   });
 
-  test('uses a shared dim header and the classified registrable boundary only on colour terminals', async () => {
+  test('keeps catalogue purpose, lookup syntax and network disclosures legible at 40, 80 and 120 columns', async () => {
+    for (const columns of [40, 80, 120]) {
+      const render = async (args: string[], color = false) => {
+        const stdout = captureTerminal({ columns });
+        assert.equal(await runCli(args, {
+          stdout: stdout.stream, stderr: captureTerminal().stream, environment: { TERM: 'xterm', NO_COLOR: color ? '' : '1' },
+          runUnifiedLookup: () => assert.fail('Help must stay offline'),
+        }), EXIT_CODES.SUCCESS);
+        return stdout.value();
+      };
+      const outputs = [];
+      for (const args of [['--help'], ['commands', '--common'], ['lookup', '--help']]) {
+        const plain = await render(args), styled = await render(args, true);
+        outputs.push(plain);
+        assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), plain);
+        assert.doesNotMatch(plain, /\u001b/u);
+        for (const line of plain.split('\n')) assert.ok(line.length <= columns, line);
+        if (args[0] !== 'lookup') {
+          assert.ok(styled.includes('\u001b[33m[network unless --plan]\u001b[0m'));
+          assert.ok(styled.includes('\u001b[36m[offline]\u001b[0m'));
+        } else {
+          assert.ok(styled.includes('\u001b[1;36mNever sends:\u001b[0m'));
+          assert.ok(styled.includes('\u001b[36m--exact-url\u001b[0m'));
+        }
+      }
+      const [root, catalogue, lookup] = outputs as [string, string, string];
+      const rows = (text: string) => text.split('\n').flatMap(line =>
+        line.match(/^(?:Investigate|Respond|Assure|Utilities):$/u) ? [line]
+          : line.match(/^\s*([a-z-]+) .*(\[(?:network|offline).*\])$/u)?.slice(1) ?? []);
+      assert.deepEqual(rows(root), rows(catalogue));
+      assert.equal(rows(root).length, 4 + 2 * CLI_COMMAND_REGISTRY.filter(command => command.documentation.common).length);
+      assert.doesNotMatch(catalogue, /\boffline\./u);
+      assert.match(root, /whoisleuth commands --find "compare(?: saved lookups)?"/u);
+      const usage = lookup.split('Usage:\n')[1]!.split('\n\n')[0]!;
+      assert.ok(usage.split('\n').slice(1).every(row => row.startsWith('    ')));
+      assert.ok(usage.includes('[--fail-on <policy[,policy...]>]'));
+      assert.deepEqual(usage.match(/--[a-z-]+/gu)!.sort(),
+        commandDefinition('lookup').grammar.options.filter(option => option.scope === 'command').map(option => option.option).sort());
+      assert.match(lookup, /Sends:[\s\S]*Never sends:[\s\S]*Retains:[\s\S]*Interactive review:[\s\S]*Failure policies:/u);
+      for (const sentence of commandDefinition('lookup').reference.boundary.split(/\. (?=[A-Z]|--)/u)) {
+        assert.ok(lookup.replace(/\s+/gu, ' ').includes(sentence), sentence);
+      }
+    }
+  });
+
+  test('distinguishes header titles, offline status and the registrable boundary only on colour terminals', async () => {
     const render = async (args: string[], noColor = false) => {
       const stdout = captureTerminal({ columns: 100 }), stderr = captureTerminal();
       const result = await runCli(args, {
@@ -72,7 +117,7 @@ describe('CLI terminal presentation', () => {
       [['lookup', 'login.example.co.uk', '--plan'], 'lookup preflight'],
     ] as const) {
       const styled = await render([...args]);
-      assert.equal(styled.split('\n')[0], `\u001b[2mWHOISleuth CLI ${VERSION} · ${title} · offline\u001b[0m`);
+      assert.equal(styled.split('\n')[0], `\u001b[2mWHOISleuth CLI ${VERSION}\u001b[0m · \u001b[1;36m${title}\u001b[0m · \u001b[36moffline\u001b[0m`);
       assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), await render([...args], true));
       if (title === 'lookup preflight') {
         const domain = '\u001b[1;36mexample\u001b[0m\u001b[2m.co.uk\u001b[0m';

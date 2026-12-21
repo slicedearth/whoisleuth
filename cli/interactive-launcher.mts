@@ -1,7 +1,7 @@
 import { openFileForInspection } from '../lib/bounded-file.mts';
 import { classifyQuery, isDirectLookupTarget } from '../lib/classify.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
-import { CLI_COMMAND_REGISTRY, HELP_COMMANDS_BY_GROUP, commandDefinition, commandNetworkLabel, isCliCommand, type CliHelpGroup } from './command-reference.mts';
+import { CLI_COMMAND_REGISTRY, HELP_COMMANDS_BY_GROUP, commandDefinition, commandNetworkLabel, commandPurpose, isCliCommand, type CliHelpGroup } from './command-reference.mts';
 import { selectCliCommands } from './command-catalogue.mts';
 import { clipTerminalLine } from './lookup-browser-view.mts';
 import {
@@ -14,7 +14,7 @@ import {
   type LookupBrowserInput,
   type LookupBrowserOutput,
 } from './lookup-browser.mts';
-import { terminalPresentation, wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
+import { terminalPresentation, tone, wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
 import { MAX_INTERACTIVE_ANSWER_BYTES, MAX_INTERACTIVE_ANSWER_SCALARS, boundedInteractiveAnswer, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 
 type InteractiveLauncherInput = LookupBrowserInput;
@@ -35,19 +35,57 @@ const GROUPS: ReadonlyMap<string, CliHelpGroup> = new Map([
   ['i', 'investigate'], ['r', 'respond'], ['a', 'assure'], ['u', 'utilities'],
 ]);
 
-const ACTIONS: readonly (readonly [string, string])[] = [
-  ['1', 'Fast Lookup · check plan first'], ['2', 'Deep Lookup · check plan first'],
-  ['3', 'Workflow plan'], ['4', 'List commands'], ['5', 'Browse a saved Lookup'],
-  ['6', 'Compare two saved Lookups'], ['7', 'Certificate-log proof files'],
-  ['8', 'Timestamp proof files'], ['9', 'Check a Case claim'], ['v', 'Verify a file'],
-  ['b', 'Build command · preview only'], ['s', 'Search by task, format or flag'],
-  ...Array.from(GROUPS, ([key, group]) => [key, 'Help · ' + group] as const),
-  ['q', 'Exit'],
+// Templates describe the next step only. Neither a search term nor a later
+// answer can enter the equivalent command. Lookup starts with an offline plan.
+type Choice = readonly [key: string, label: string, group: string, template: string | null, detail?: string];
+const PLAN = 'Lookup · confirm before collecting';
+const OFFLINE = 'Plan and discover · offline';
+const REVIEW = 'Review saved evidence · offline';
+const HELP = 'Command help · offline';
+const ACTIONS: readonly Choice[] = [
+  ['1', 'Fast Lookup · registration first', PLAN, 'lookup "<target>" --fast --plan', ', DNS fallback for domains'],
+  ['2', 'Deep Lookup · more sources', PLAN, 'lookup "<target>" --deep --plan', ', including website and TLS'],
+  ['3', 'Workflow plan', OFFLINE, 'workflow-plan "<recipe>" "<subject>"'],
+  ['4', 'List commands', OFFLINE, 'commands'],
+  ['5', 'Browse a saved Lookup', REVIEW, 'view --browse -- "<file>"'],
+  ['6', 'Compare two saved Lookups', REVIEW, 'diff --browse -- "<left>" "<right>"'],
+  ['7', 'Certificate-log proof files', REVIEW, 'review-evidence --assist-proof ct'],
+  ['8', 'Timestamp proof files', REVIEW, 'review-evidence --assist-proof timestamp'],
+  ['9', 'Check a Case claim', REVIEW, 'verify-artifact --package --pick-claim -- "<zip>"'],
+  ['v', 'Verify a file', REVIEW, 'verify-artifact -- "<file>"\nFor ZIP, add --package before --'],
+  ['b', 'Build command · preview only', HELP, null],
+  ['s', 'Search by task, format or flag', HELP, 'commands --find "<term>"'],
+  ...Array.from(GROUPS, ([key, group]) => [key, 'Help · ' + group, HELP, 'commands --group ' + group] as const),
+  ['q', 'Exit', HELP, null],
 ];
+
+function launcherRows(choices: readonly Choice[], index: number, height: number, width: number, color: boolean): string[] {
+  const rows: { label: string; heading: string }[] = [];
+  let current = 0;
+  for (const [slot, [key, label, group, , detail = '']] of choices.entries()) {
+    const heading = tone(clipTerminalLine(group, width), 'info', color);
+    if (group !== choices[slot - 1]?.[2]) rows.push({ label: heading, heading });
+    const selected = slot === index;
+    if (selected) current = rows.length;
+    const item = clipTerminalLine(`${selected ? '›' : ' '} ${key.length === 1 ? key + '  ' : ''}${label}${width >= 65 ? detail : ''}`, width);
+    rows.push({ label: selected ? tone(item, 'accent', color) : item, heading });
+  }
+  if (!rows.length) return ['No matches. Backspace to edit.'];
+  // Repeat a clipped heading at the top when scrolling inside a group.
+  const start = Math.max(0, Math.min(rows.length - height, current - Math.floor(height / 2)));
+  const visible = rows.slice(start, start + height);
+  if (visible.length > 1 && current > start && visible[0]!.label !== visible[0]!.heading) {
+    if (visible[1]!.label === visible[1]!.heading) visible.shift();
+    else visible[0] = { ...visible[0]!, label: visible[0]!.heading };
+  }
+  if (visible.at(-1)!.label === visible.at(-1)!.heading) visible.pop();
+  return visible.map(row => row.label);
+}
 
 /** Search the installed catalogue, but never execute a command selected by text. */
 async function navigateLauncher(options: InteractiveLauncherOptions): Promise<string> {
   const { output } = options;
+  const { color } = terminalPresentation(output, true, options.environment);
   let query = '';
   let index = 0;
   let choices = ACTIONS;
@@ -57,26 +95,33 @@ async function navigateLauncher(options: InteractiveLauncherOptions): Promise<st
       query = next;
       index = 0;
       const shortcut = ACTIONS.find(([key]) => key === (query === 'quit' || query === 'exit' ? 'q' : query));
-      const actions = ACTIONS.filter(([, label]) => label.toLowerCase().includes(query));
+      const actions = ACTIONS.filter(([, label, group]) => label.toLowerCase().includes(query) || group.toLowerCase().includes(query));
       const matches = query ? selectCliCommands(CLI_COMMAND_REGISTRY, { common: false, group: null, mode: null, find: query }) : [];
       choices = shortcut ? [shortcut] : [
         ...actions,
-        ...matches.map(command => [command, `Help · ${command} · ${commandDefinition(command).help.summary}`] as const),
+        ...matches.map(command => [command, `Help · ${command} · ${commandPurpose(command)}`,
+          'Help · ' + commandDefinition(command).help.group, command + ' --help'] as const),
       ];
     }
     const width = Math.max(1, Math.min(160, (output.columns ?? 80) - 1));
-    const height = Math.max(1, Math.min(80, output.rows ?? 24) - 4);
     if (choices.length) index = (index + movement + choices.length) % choices.length;
-    const start = Math.max(0, Math.min(choices.length - height, index - Math.floor(height / 2)));
-    const items = choices.slice(start, start + height).map(([key, label], slot) =>
-      `${start + slot === index ? '›' : ' '} ${key.length === 1 ? key + '  ' : ''}${label}`);
+    const title = 'WHOISleuth' + (query ? ` · ${choices.length ? index + 1 : 0}/${choices.length}` : '');
+    const controls = 'Type to filter · ↑↓ move · Enter open';
+    const heading = width >= 64 ? [title + '   ' + controls] : [title, controls];
+    const choice = choices[index];
+    const hint = choice?.[3] ? 'Equivalent: whoisleuth ' + choice[3]
+      : choice?.[0] === 'b' ? 'Preview only · nothing runs' : 'No command selected';
+    const preview = wrapTerminalOutput(hint, width).split('\n');
+    const exit = 'Esc cancel · q + Enter quit';
+    const prompt = '› Select: ' + (choices.length ? text : '…');
+    const footer = width >= 64 ? [exit + '   ' + prompt] : [exit, prompt];
+    const height = Math.max(1, Math.min(80, output.rows ?? 24) - heading.length - preview.length - footer.length);
     const frame = [
-      `WHOISleuth · ${choices.length ? index + 1 : 0}/${choices.length}`,
-      'Type to filter · ↑↓ move · Enter open',
-      ...(items.length ? items : ['No matches. Backspace to edit.']),
-      'Esc cancel · q + Enter quit',
-      `› Select: ${text}`,
-    ].map(line => clipTerminalLine(line, width)).join('\n');
+      ...heading.map(line => tone(clipTerminalLine(line, width), 'accent', color)),
+      ...launcherRows(choices, index, height, width, color),
+      ...preview.map(line => tone(clipTerminalLine(line, width), 'info', color)),
+      ...footer.map(line => clipTerminalLine(line, width)),
+    ].join('\n');
     output.write('\u001b[2J\u001b[H' + frame);
   };
   try {
@@ -108,27 +153,7 @@ function launchMenu(output: InteractiveLauncherOutput): string {
   ].join('\n');
   return [
     'WHOISleuth interactive launch',
-    '',
-    'Collect after checking the plan',
-    '  1  Fast Lookup · registration first, DNS fallback for domains',
-    '  2  Deep Lookup · adds website and TLS checks for domains',
-    '',
-    'Work offline',
-    '  3  Build an investigation workflow plan',
-    '  4  List commands',
-    '  5  Browse a saved Lookup',
-    '  6  Compare two saved Lookups',
-    '  7  Review certificate-log proof files',
-    '  8  Review timestamp-token files',
-    '  9  Check one Case claim in a local evidence ZIP',
-    '  v  Identify and verify a saved file',
-    '  b  Build a command without running it',
-    '',
-    'Browse command help · nothing runs',
-    '  i  Investigate       r  Respond',
-    '  a  Assure            u  Utilities',
-    '  s  Search by task, format or flag',
-    '  q  Exit',
+    ...launcherRows(ACTIONS, -1, 22, (output.columns ?? 80) - 1, false),
     '',
   ].join('\n');
 }
@@ -141,7 +166,7 @@ function commandPages(group: CliHelpGroup, output: InteractiveLauncherOutput): s
   const pages = [page];
   for (const [index, command] of HELP_COMMANDS_BY_GROUP[group].entries()) {
     const title = `${String(index + 1).padStart(2)}  ${command} [${commandNetworkLabel(command)}]`;
-    const lines = wrapTerminalOutput(`${title}\n    ${commandDefinition(command).help.summary}`, width).split('\n');
+    const lines = wrapTerminalOutput(`${title}\n    ${commandPurpose(command)}`, width).split('\n');
     if (page.length + lines.length > height) {
       page = [];
       pages.push(page);

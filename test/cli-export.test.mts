@@ -561,6 +561,8 @@ describe('lookup evidence Markdown rendering', () => {
     assert.match(markdown, /## Registry interpretation/);
     assert.match(markdown, /Registry RDAP disclosure/);
     assert.match(markdown, /## Registry-source comparison/);
+    assert.match(markdown, /- \*\*Domain:\*\* Equivalent\n  - \*\*RDAP:\*\* [^\n]+\n  - \*\*WHOIS:\*\* /u);
+    assert.match(markdown, /Source status describes collection, not safety\./u);
     assert.match(markdown, /## Registry \/ registrar RDAP comparison/);
     assert.match(markdown, /Registry RDAP/);
     assert.match(markdown, /registrar RDAP/);
@@ -674,6 +676,30 @@ describe('lookup evidence Markdown rendering', () => {
 });
 
 describe('lookup evidence HTML rendering', () => {
+  test('labels source outcomes and comparison differences in text and by printable border style', async () => {
+    const report = buildCliEvidenceExport(JSON.stringify(savedLookup()), await evidenceModule());
+    const comparison = recordValue(recordValue(report.analysis).registryComparison);
+    const fields = arrayValue(comparison.fields);
+    recordValue(fields[0]).status = 'conflict';
+    recordValue(fields[1]).status = 'rdap_incomplete';
+    recordValue(fields[2]).status = 'success"><img src=x>';
+    recordValue(recordValue(recordValue(report.sources).rdap).parsed).registrar = { name: 'Complete' };
+    const html = formatLookupEvidenceHtml(report);
+    assert.ok(html.includes('Source status describes collection, not safety.'));
+    assert.ok(html.includes('<div data-state="reported"><dt>Source status</dt><dd>Success</dd>'));
+    assert.ok(html.includes('<div><dt>Registrar</dt><dd>Complete</dd>'));
+    assert.ok(html.includes('<span data-state="attention">Conflict</span>'));
+    assert.ok(html.includes('<span data-state="limited">Rdap Incomplete</span>'));
+    assert.match(html, /<span data-state="neutral">Success&quot;&gt;&lt;Img Src=X&gt;<\/span>/u);
+    assert.doesNotMatch(html, /<img|<script/iu);
+    assert.ok(html.includes('tabindex="0" role="region" aria-label="Normalised registry publication comparison"'));
+    for (const edge of ['solid', 'dashed', 'double', 'dotted']) assert.ok(html.includes('--edge:' + edge));
+    const print = html.split('@media print')[1]!.split('</style>')[0]!;
+    assert.match(print, /overflow:visible/u);
+    assert.match(print, /table\{min-width:0\}/u);
+    assert.match(print, /thead\{display:table-header-group\}/u);
+  });
+
   test('renders a self-contained semantic and printable report without active content', async () => {
     const result = buildCliEvidenceExport(
       JSON.stringify(savedLookup()),
@@ -727,6 +753,8 @@ describe('lookup evidence HTML rendering', () => {
     const html = formatLookupEvidenceHtml(report);
     assert.match(html, /<h2>Registrar standing<\/h2>/u);
     assert.match(html, /<dt>IANA source health<\/dt><dd>Stale<\/dd>/u);
+    assert.ok(html.includes('<div data-state="limited"><dt>IANA source health</dt><dd>Stale</dd>'));
+    assert.ok(html.includes('<div data-state="neutral"><dt>ICANN source health</dt><dd>Unavailable</dd>'));
     assert.match(html, /<dt>ICANN source health<\/dt><dd>Unavailable<\/dd>/u);
     assert.match(html, /<h2>Registry interpretation<\/h2>/u);
     assert.match(html, /<dt>Registry RDAP disclosure<\/dt><dd>Unavailable<\/dd>/u);

@@ -13,6 +13,7 @@ import {
   cliInvocationNetworkEffect,
   commandHelp,
 } from '../cli/command-reference.mts';
+import { LOOKUP_BOUNDARY } from '../cli/collection-command-definitions.mts';
 import { buildCliLookupPlan } from '../cli/lookup-plan.mts';
 import { capabilityReport } from '../lib/capabilities.mts';
 import { classifyQuery } from '../lib/classify.mts';
@@ -395,7 +396,22 @@ describe('privacy data-flow catalogue', () => {
       }
       assert.ok(help.includes(definition.collection.scope));
       const boundary = help.split('\nBoundary:\n  ')[1]?.split('\n\nCommon options:')[0];
-      assert.equal(boundary?.replaceAll('.\n  ', '. '), definition.reference.boundary, definition.command);
+      if (definition.command === 'lookup') {
+        // Lookup groups the same disclosures by purpose. Check the exact words,
+        // group order and extra Fast routing guidance, not just their presence.
+        const { defaults, sends, plan, profile, retains, save, browse, review } = LOOKUP_BOUNDARY;
+        assert.equal([defaults, sends, plan, retains, browse, save, review, profile].join(' '), definition.reference.boundary);
+        assert.deepEqual(boundary?.split('\n\n  ').map(section => section.replaceAll(/\n {2,4}/gu, ' ')), [
+          defaults,
+          'Sends: Live Lookup sends the normalised target to RDAP. Fast may also send the registrable domain to DNS resolvers when RDAP has no usable record. ' + sends,
+          'Never sends: ' + plan + ' Local --brand-profile: ' + profile,
+          'Retains: ' + retains + ' ' + save,
+          'Interactive review: ' + browse,
+          'Failure policies: ' + review,
+        ]);
+      } else {
+        assert.equal(boundary?.replaceAll('.\n  ', '. '), definition.reference.boundary, definition.command);
+      }
     }
 
     const lookupPlan = buildCliLookupPlan('catalogue.example.test', classifyQuery('catalogue.example.test'), true);

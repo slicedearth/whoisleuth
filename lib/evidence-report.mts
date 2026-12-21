@@ -16,6 +16,8 @@ const MAX_REPORT_LIST_ITEMS = 50;
 const MAX_REPORT_COMPARISON_FIELDS = 20;
 const MAX_REPORT_RISK_FACTORS = 20;
 
+export const REPORT_READING_NOTE = 'Source status describes collection, not safety. The “Generated” time marks the export. Check each source for its own observation time and limitations.';
+
 type UnknownRecord = Record<string, unknown>;
 type ReportField = { label: string; value: string };
 type ReportGroup = { title: string; fields: ReportField[] };

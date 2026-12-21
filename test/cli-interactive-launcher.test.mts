@@ -45,6 +45,51 @@ function questionAnswers(values: readonly string[]) {
 }
 
 describe('interactive CLI launcher', () => {
+  test('shows grouped shortcuts and a static command preview, with a position only when filtering', async () => {
+    for (const [columns, rows] of [[40, 12], [80, 24], [120, 32]] as const) {
+      for (const color of [false, true]) {
+        const { input, output } = launcherFixture();
+        Object.assign(output, { columns, rows });
+        const pending = launchInteractiveCli({ input, output, environment: { TERM: 'xterm', NO_COLOR: color ? '' : '1' } });
+        const frame = (chunk = '') => {
+          if (chunk) input.emit('data', chunk);
+          const raw = output.value.split('\u001b[2J\u001b[H').at(-1)!;
+          assert.equal(raw.includes('\u001b['), color);
+          const text = raw.replace(/\u001b\[[0-9;]+m/gu, '');
+          const lines = text.split('\n');
+          assert.ok(lines.length <= rows && lines.every(line => terminalDisplayWidth(line) < columns), text);
+          assert.ok(text.includes('Esc cancel · q + Enter quit'));
+          return text.replace(/\s+/gu, ' ');
+        };
+        const first = frame();
+        assert.doesNotMatch(first, /\d+\/\d+/u);
+        assert.match(first, /Lookup · confirm before collecting › 1 Fast Lookup/u);
+        assert.ok(first.includes('Equivalent: whoisleuth lookup "<target>" --fast --plan'));
+        const groups = new Set<string>();
+        for (const key of '23456789vbsirauq') {
+          const next = frame('\u001b[B');
+          assert.ok(next.includes('› ' + key + ' '), next);
+          assert.doesNotMatch(next, /\d+\/\d+/u);
+          if (key === '9') assert.ok(next.includes('verify-artifact --package --pick-claim -- "<zip>"'), next);
+          if (key === 'v') assert.ok(next.includes('verify-artifact -- "<file>" For ZIP, add --package before --'), next);
+          assert.doesNotMatch(next, /(?<!")<\w+>/u);
+          for (const title of ['Plan and discover', 'Review saved evidence', 'Command help']) {
+            if (next.includes(title + ' · offline')) groups.add(title);
+          }
+        }
+        assert.equal(groups.size, 3);
+        const filtered = frame('doctor');
+        assert.match(filtered, /WHOISleuth · 1\/\d+/u);
+        assert.ok(filtered.includes('Equivalent: whoisleuth doctor --help'));
+        const noMatch = frame('/private-example.json');
+        assert.match(noMatch, /No command selected/u);
+        assert.doesNotMatch(noMatch, /private-example|Equivalent:/u);
+        input.emit('data', '\u0003');
+        await assert.rejects(pending, { name: 'AbortError' });
+      }
+    }
+  });
+
   test('filters by typing, navigates split arrow keys and only opens command help from text matches', async () => {
     for (const [chunks, expected] of [
       [['\u001b', '[', 'B', '\u001b[B', '\u001b[B\r'], ['commands']],
