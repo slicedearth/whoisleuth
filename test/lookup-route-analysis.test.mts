@@ -79,6 +79,24 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('Lookup route analysis', () => {
+  test('the Case handoff cannot promote a truncated lifecycle or a repeated decision value', () => {
+    const result = response({ observedAt: '2026-07-01T01:05:00.000Z' });
+    const analyse = () => buildLookupRouteAnalysis({
+      now: '2026-08-01T00:00:00.000Z', result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    });
+    Object.assign(result.availability, { source: 'rdap', createdDate: '2024-01-01' });
+    const parsed = result.rdap.parsed!;
+    Object.assign(parsed, { lifecycle: { expiryDate: '2030-01-01' } });
+    assert.equal(analyse().caseEvidence.createdDate, '2024-01-01T00:00:00.000Z');
+    assert.equal(analyse().caseEvidence.expiryDate, '2030-01-01');
+    Object.assign(parsed, { eventsTruncated: true });
+    const limited = analyse();
+    assert.equal(limited.caseEvidence.createdDate, null);
+    assert.equal(limited.caseEvidence.expiryDate, null);
+    assert.equal(limited.checkpointFacts.find(item => item.field === 'registration.created')?.completeness, 'partial');
+  });
+
   test('an off-domain website destination leads back to HTTP without inventing a disagreement', () => {
     const result = response();
     Object.assign(result.availability!.http!, { finalUrl: 'https://checkout.example/offer' });

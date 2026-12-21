@@ -114,6 +114,9 @@ describe('CLI Lookup brief', () => {
     const brief = buildCliLookupBrief(JSON.stringify(source), NOW);
     assert.equal(brief.facts.find((item) => item.id === 'created')?.value, '2024-01-02T00:00:00.000Z');
     assert.equal(brief.facts.find((item) => item.id === 'expires')?.value, '2028-03-04T00:00:00.000Z');
+    Object.assign(source.rdap.parsed, { eventsTruncated: true });
+    const truncated = buildCliLookupBrief(JSON.stringify(source), NOW);
+    assert.equal(truncated.facts.some(item => item.id === 'created' || item.id === 'expires'), false);
 
     Object.assign(source.rdap, {
       parsed: { registrar: { name: 'Example Registrar' }, lifecycle: {} },

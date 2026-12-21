@@ -4,7 +4,7 @@ import { abortable } from './abort.mts';
 import { fetchRdapRecord } from './rdap.mts';
 import { buildWhoisChain, parseWhoisChain } from './whois.mts';
 import { featureDecision, networkFeaturePolicy } from './feature-policy.mts';
-import { parseRegistryDate, registryDateIso } from './registry-dates.mts';
+import { parseRegistryDate, registrationDate } from '../packages/evidence/registry-dates.mts';
 import { nonEmptyErrorMessage } from './error-detail.mts';
 import { registryServiceAdmissionFor } from './registry-capabilities.mts';
 import { recordOrEmpty as errorRecord } from './json-record.mts';
@@ -33,10 +33,6 @@ function registryStatusToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/gu, '');
 }
 
-function rdapEventDate(events: UnknownRecord[], action: string): string | null {
-  const date = events.find((event) => event.action === action)?.date;
-  return typeof date === 'string' ? date : null;
-}
 export type RegistrationOptions = {
   signal?: AbortSignal;
   fast?: boolean;
@@ -194,10 +190,8 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
   let registrar: CompactContact | null = null;
   let registrant: CompactContact | null = null;
   let abuse: CompactContact | null = null;
-  let createdDate: string | null = null;
-  let expiryDate: string | null = null;
-  let createdDateIso: string | null = null;
-  let expiryDateIso: string | null = null;
+  let publication: UnknownRecord = {};
+  let publicationTime: unknown;
   let registrationSource: RegistrationSource = null;
   let registrationConfidence: RegistrationConfidence = 'high';
   let dnssec: string | null = null;
@@ -246,22 +240,11 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
           registrar = compactContact(parsed.registrar);
           registrant = compactContact(parsed.registrant);
           abuse = compactContact(parsed.abuse);
-          const events = Array.isArray(parsed.events)
-            ? parsed.events.map(errorRecord)
-            : [];
-          const lifecycle = errorRecord(parsed.lifecycle);
-          createdDate = typeof lifecycle.createdDate === 'string'
-            ? lifecycle.createdDate
-            : rdapEventDate(events, 'registration');
-          expiryDate = typeof lifecycle.expiryDate === 'string'
-            ? lifecycle.expiryDate
-            : rdapEventDate(events, 'expiration');
-          createdDateIso = typeof lifecycle.createdDateIso === 'string'
-            ? lifecycle.createdDateIso
-            : registryDateIso(createdDate);
-          expiryDateIso = typeof lifecycle.expiryDateIso === 'string'
-            ? lifecycle.expiryDateIso
-            : registryDateIso(expiryDate);
+          if (record.complete !== false && record.truncated !== true
+            && (record.status == null || record.status === 'success' || record.status === 'complete')) {
+            publication = parsed;
+            publicationTime = record.fetchedAt;
+          }
           dnssec = typeof parsed.dnssec === 'string' ? parsed.dnssec : null;
           rdapFound = true;
           registrationSource = 'rdap';
@@ -332,10 +315,8 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
         if (parsed.abuseEmail || parsed.abusePhone) {
           abuse = { handle: null, name: null, org: parsed.registrar || null, email: parsed.abuseEmail || null, phone: parsed.abusePhone || null };
         }
-        createdDate = parsed.createdDate || null;
-        expiryDate = parsed.expiryDate || null;
-        createdDateIso = parsed.createdDateIso || parsed.lifecycle?.createdDateIso || registryDateIso(createdDate);
-        expiryDateIso = parsed.expiryDateIso || parsed.lifecycle?.expiryDateIso || registryDateIso(expiryDate);
+        publication = parsed;
+        publicationTime = whoisChain[0]?.queriedAt;
         if (!dnssec) dnssec = parsed.dnssec || null;
         registrationSource = 'whois';
       }
@@ -384,8 +365,13 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
     });
   }
 
-  const domainAgeDays = computeAgeDays(createdDateIso || createdDate);
-  const expiresInDays = computeDaysUntil(expiryDateIso || expiryDate);
+  const boundary = new Date().toISOString();
+  const creation = registrationDate(publication, 'createdDate', publicationTime, boundary);
+  const expiry = registrationDate(publication, 'expiryDate', publicationTime, boundary);
+  const createdDateIso = creation.complete ? creation.iso : null;
+  const expiryDateIso = expiry.complete ? expiry.iso : null;
+  const domainAgeDays = computeAgeDays(createdDateIso);
+  const expiresInDays = computeDaysUntil(expiryDateIso);
   // DNS proves delegation only; it says nothing about whether registry
   // contact data is privacy-protected or merely unavailable.
   const privacyProtected = registrationSource === 'dns' ? null : isPrivacyProtected(registrant);
@@ -396,8 +382,8 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
     registrar,
     registrant,
     abuse,
-    createdDate,
-    expiryDate,
+    createdDate: creation.complete ? creation.raw : null,
+    expiryDate: expiry.complete ? expiry.raw : null,
     createdDateIso,
     expiryDateIso,
     rdapServer,

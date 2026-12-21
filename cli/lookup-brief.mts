@@ -4,6 +4,7 @@ import { compareRdapPublications, compareRegistrySources } from '../lib/registry
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { eligibleLookupDate } from '../lib/lookup-key-facts.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
 
@@ -156,6 +157,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   ];
   const sourceById = new Map(sources.map((source) => [source.id, source]));
   const preferredRegistrationSource = Object.keys(rdap).length ? rdapSource : whoisSource;
+  const created = eligibleLookupDate(document, 'createdDate');
+  const expires = eligibleLookupDate(document, 'expiryDate');
   // The registration lookup retains this publication; it is not a service-host DNS check.
   const dnssecPublicationSource = availability.source === 'rdap' ? rdapSource
     : availability.source === 'whois' ? whoisSource : availabilitySource;
@@ -166,10 +169,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const facts = [
     ['registration-state', 'Registration state', availability.state, availabilitySource.id],
     ['registrar', 'Registrar', record(preferred.registrar).name ?? preferred.registrar, preferredRegistrationSource.id],
-    ['created', 'Created', record(preferred.lifecycle).createdDateIso
-      ?? record(preferred.lifecycle).createdIso ?? preferred.createdDateIso, preferredRegistrationSource.id],
-    ['expires', 'Expires', record(preferred.lifecycle).expiryDateIso
-      ?? record(preferred.lifecycle).expiryIso ?? preferred.expiryDateIso, preferredRegistrationSource.id],
+    ['created', 'Created', created?.value, created?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
+    ['expires', 'Expires', expires?.value, expires?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
     ['name-servers', 'Name servers', joinedText(preferred.nameservers), preferredRegistrationSource.id],
     ['dnssec', 'DNSSEC publication', availability.dnssec, dnssecPublicationSource.id],
     ['website-activity', 'Website activity', availability.activityStatus, httpSource.id],

@@ -7,7 +7,7 @@ import type { Candidate } from '../candidate-handoff-core.ts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { selectRegistrationCreation } from '../../../../packages/evidence/prior-registration.mts';
-import { lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
+import { eligibleLookupDate, lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import { compactHttpObservation } from './http-summary.ts';
@@ -197,6 +197,8 @@ export function normalizeBulkScanResult(
   const dns = normalizeBulkDnsEvidence(availability.dns, retention => {
     dnsQueryStates = projectBulkDnsQueryStates(availability, domain, retention.incompleteRecords);
   });
+  const registration = { type: 'domain', observedAt: body.observedAt, availability: body.availability, diagnostics: body.diagnostics };
+  const registrationCreation = selectRegistrationCreation(lookupRegistrationCreatedObservations(registration));
   const saved: SavedScanRecord = {
     domain,
     scanDepth: context.mode,
@@ -204,12 +206,8 @@ export function normalizeBulkScanResult(
     availability: body.availability.state,
     registrarName: entityDisplayName(availability.registrar) || '—',
     nameservers,
-    createdDate:
-      registryDateIso(boundedText(availability.createdDateIso, 64)) ??
-      registryDateIso(boundedText(availability.createdDate, 64)),
-    expiryDate:
-      registryDateIso(boundedText(availability.expiryDateIso, 64)) ??
-      registryDateIso(boundedText(availability.expiryDate, 64)),
+    createdDate: registrationCreation?.createdAt ?? null,
+    expiryDate: registryDateIso(eligibleLookupDate(registration, 'expiryDate')?.value),
     privacyProtected,
     hasMx,
     hasNullMx,
@@ -276,10 +274,7 @@ export function normalizeBulkScanResult(
     // The condensed response keeps the registration decision's source and each
     // source's diagnostic state, so the shared rule qualifies the creation date
     // exactly as Lookup does. It stays in page memory, not in a saved session.
-    registrationCreation: selectRegistrationCreation(
-      lookupRegistrationCreatedObservations({ type: 'domain', availability: body.availability, diagnostics: body.diagnostics })
-        .map((item) => ({ source: item.source, value: item.value, sourceState: item.sourceState, complete: item.complete })),
-    ),
+    registrationCreation,
     idn,
     dns,
     dnsQueryStates,

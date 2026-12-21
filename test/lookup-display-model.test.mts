@@ -125,23 +125,27 @@ test('qualifies incomplete homepage counts and malformed cache values without in
 });
 
 test('selects separately sourced lifecycle dates without treating missing values as dates', () => {
-  const dates = buildLookupLifecycleDates({
-    availability: { createdDate: '2025-01-02T03:04:05.000Z' },
-    rdapParsed: {
+  const lookup = {
+    type: 'domain' as const, query: 'example.test', observedAt: '2026-06-01T00:00:00.000Z',
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' } },
+    availability: { source: 'rdap', createdDate: '2025-01-02T03:04:05.000Z' },
+    rdap: { parsed: {
       events: [
         { action: 'expiration', date: '2027-01-02T03:04:05.000Z' },
         { action: 'last changed', date: '2026-01-02T03:04:05.000Z' },
       ],
       lifecycle: {},
-    },
-    whoisParsed: { lifecycle: {} },
-  });
+    } },
+    whois: { parsed: { lifecycle: {} } },
+  };
 
-  assert.deepEqual(dates, {
+  assert.deepEqual(buildLookupLifecycleDates(lookup), {
     created: '2025-01-02T03:04:05.000Z',
     expires: '2027-01-02T03:04:05.000Z',
     updated: '2026-01-02T03:04:05.000Z',
   });
+  Object.assign(lookup.rdap.parsed, { eventsTruncated: true });
+  assert.deepEqual(buildLookupLifecycleDates(lookup), { created: null, expires: null, updated: null });
 });
 
 test('bounds page, technology, and posture presentation models', () => {

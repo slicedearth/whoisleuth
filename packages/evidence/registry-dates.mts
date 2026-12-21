@@ -3,6 +3,8 @@
 // helpers only produce additive Date/ISO companions for comparison, storage,
 // and presentation.
 
+import { normalizeExplicitIsoTimestamp } from './observation.mts';
+
 const REGISTRY_MONTHS: Readonly<Record<string, number>> = Object.freeze({
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
@@ -253,6 +255,76 @@ function parseRegistryDate(input: unknown): Date | null {
 function registryDateIso(value: unknown): string | null {
   const date = parseRegistryDate(value);
   return date ? date.toISOString() : null;
+}
+
+type Publication = Readonly<Record<string, unknown>>;
+export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
+
+// Display can retain an incomplete publication's date. Compact projections,
+// comparisons and chronology must additionally require complete === true.
+// A repeated availability value belongs to the same source, not a new one.
+export function registrationDate(
+  publication: Publication,
+  field: RegistrationDateField,
+  observedAt?: unknown,
+  boundary?: unknown,
+  fallback?: Publication,
+): { value: string | null; raw: string | null; iso: string | null; complete: boolean } {
+  const created = field === 'createdDate';
+  const expiry = field === 'expiryDate';
+  const alias = created ? 'created' : expiry ? 'expires' : 'updated';
+  const action = created ? 'registration' : expiry ? 'expiration' : 'last changed';
+  const observed = normalizeExplicitIsoTimestamp(observedAt);
+  const limit = normalizeExplicitIsoTimestamp(boundary);
+  function limited(source: Publication) {
+    const omitted = source.fieldsTruncated;
+    return source.eventsTruncated === true || source.serverTruncated === true
+      || source.truncated === true || source.complete === false || source.chainStatus === 'partial'
+      || source[field + 'Truncated'] === true
+      || Array.isArray(omitted) && (omitted.length > 64 || omitted.includes(field) || omitted.includes(field + 'Iso'));
+  }
+  let complete = !(limited(publication)
+    || observedAt != null && !observed || boundary != null && !limit || observed && limit && observed > limit);
+  const lifecycle = publication.lifecycle && typeof publication.lifecycle === 'object'
+    ? publication.lifecycle as Publication : {};
+  let raw: string | null = null, value: string | null = null, iso: string | null = null;
+  function retain(input: unknown, companion: boolean) {
+    if (input == null) return;
+    if (typeof input !== 'string' || input.length > 64) { complete = false; return; }
+    const time = companion ? normalizeExplicitIsoTimestamp(input) : registryDateIso(input);
+    if (!time || iso && iso !== time || !expiry && (observed && time > observed || limit && time > limit)) complete = false;
+    value ??= input;
+    iso ??= time;
+    if (!companion) raw ??= input;
+  }
+  for (const key of [field + 'Iso', alias + 'Iso', field, alias]) {
+    retain(lifecycle[key], key.endsWith('Iso'));
+    retain(publication[key], key.endsWith('Iso'));
+  }
+  // Legacy publications may only carry events. Apply the parser's earliest
+  // registration / latest update or expiry rule, never first array position.
+  const events = publication.events;
+  if (events != null && (!Array.isArray(events) || events.length > 100)) complete = false;
+  else if (Array.isArray(events)) {
+    let selected: string | null = null, selectedTime: string | null = null;
+    for (const event of events) {
+      if (typeof event?.action !== 'string') { complete = false; continue; }
+      if (event.action !== action) continue;
+      const time = typeof event.date === 'string' && event.date.length <= 64 ? registryDateIso(event.date) : null;
+      if (!time) { complete = false; continue; }
+      if (!selectedTime || (created ? time < selectedTime : time > selectedTime)) {
+        selected = event.date;
+        selectedTime = time;
+      }
+    }
+    retain(selected, false);
+  }
+  if (!value && fallback) {
+    if (limited(fallback)) complete = false;
+    retain(fallback[field + 'Iso'], true);
+    retain(fallback[field], false);
+  }
+  return { value, raw, iso, complete };
 }
 
 export { parseRegistryDate, registryDateIso };

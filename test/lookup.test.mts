@@ -15,6 +15,8 @@ import { recordValue, requiredValue } from './value-assertions.mts';
 import { deferred } from './deferred.mts';
 import { buildWhoisChainUncached } from '../lib/whois.mts';
 import { parseRdap } from '../lib/rdap.mts';
+import { compareRecoveryPublications, recoveryPublication } from '../lib/registration-recovery.mts';
+import { resolveRegistrarIanaId } from '../lib/registrar-standing-contract.mts';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
@@ -402,6 +404,50 @@ describe('runUnifiedLookup', () => {
     const conflicting = await run('2', '3');
     assert.equal(requiredValue(conflicting.registrarStanding).ianaId, null);
     assert.equal(requiredValue(conflicting.registrarStanding).assessment.state, 'unknown');
+    const repeated = await run('2', '2\nRegistrar IANA ID: 4');
+    assert.equal(requiredValue(repeated.registrarStanding).ianaId, null);
+    const same = await run('2', '2\nRegistrar IANA ID: 0002');
+    assert.equal(requiredValue(same.registrarStanding).ianaId, '2');
+  });
+
+  test('registrar standing and recovery never choose between IANA IDs by entity or identifier order', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-01T00:00:00.000Z') });
+    const id = (identifier: string) => ({ type: 'IANA Registrar ID', identifier });
+    const registrar = (...ids: string[]) => ({ roles: ['registrar'], publicIds: ids.map(id) });
+    const at = '2026-09-06T01:00:00.000Z';
+    const domain = 'example.test';
+    const previous = requiredValue(recoveryPublication(domain, {
+      fetchedAt: '2026-09-05T01:00:00.000Z', parsed: { domain, registrarIanaId: '4' },
+    }, { status: 'success' }, at));
+    for (const ids of [['2', '4'], ['4', '2'], ['02', '2']]) {
+      const expected = ids[0] === '02' ? '2' : null;
+      for (const entities of [ids.map(value => registrar(value)), [registrar(...ids)]]) {
+        const parsed = requiredValue(parseRdap('domain', { ldhName: domain, entities }));
+        assert.equal(parsed.registrarIanaId, expected);
+        assert.equal(resolveRegistrarIanaId(parsed, { registrarIanaId: '2' }), expected);
+        const rdap = { upstreamStatus: 200, parsed, fetchedAt: at };
+        const result = await runFullLookup({ type: 'domain', value: domain, registrableDomain: domain, inputHostname: domain, isSubdomain: false }, {
+          fast: true, featurePolicy: networkFeaturePolicy({}), fetchRdapRecord: async () => rdap,
+          checkDomainAvailability: async () => ({ state: 'registered', confidence: 'high', source: 'rdap' }),
+        });
+        const standing = requiredValue(result.registrarStanding);
+        assert.equal(standing.ianaId, expected);
+        if (!expected) assert.equal(standing.assessment.state, 'unknown');
+        const next = requiredValue(recoveryPublication(domain, rdap, { status: 'success' }, at));
+        assert.equal(compareRecoveryPublications([previous, next], domain, at).changed, expected ? 'id_changed' : 'unknown');
+        const evidence = buildLookupEvidence({ ...result, query: domain, type: 'domain', registrableDomain: domain });
+        const text = JSON.stringify(evidence);
+        assert.equal((await verifyOfflineArtifact(text)).state, 'structure_valid');
+        const replay = await parseLookupEvidenceReplay(text, { includeRecovery: true });
+        assert.equal(replay.recoveryPublication?.registrarId, expected);
+      }
+    }
+    for (const entities of [[registrar(...Array<string>(20).fill('2'), '4')], Array.from({ length: 6 }, () => registrar('2'))]) {
+      const partial = requiredValue(parseRdap('domain', { ldhName: domain, entities }));
+      assert.equal(partial.entitiesTruncated, true);
+      assert.equal(partial.registrarIanaId, null);
+      assert.equal(resolveRegistrarIanaId(partial, { registrarIanaId: '2' }), null);
+    }
   });
 
   test('keeps a usable WHOIS result when RDAP fails', async () => {

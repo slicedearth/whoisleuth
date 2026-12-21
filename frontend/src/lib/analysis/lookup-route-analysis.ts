@@ -181,7 +181,7 @@ export function projectLookupSources(input: ObservationInput) {
           registrar_incomplete: 0,
         },
       };
-  const lifecycleDates = buildLookupLifecycleDates({ availability, rdapParsed, whoisParsed });
+  const lifecycleDates = buildLookupLifecycleDates(result);
   const networkDisplay = buildLookupNetworkDisplay(lookupView);
   const dnsRehearsalEvidence = buildLookupDnsRehearsalEvidence(result, lookupView);
   const registryDisplay = buildLookupRegistryDisplay({

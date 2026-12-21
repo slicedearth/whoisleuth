@@ -552,6 +552,15 @@ the latest valid `last update of RDAP database` event as the server's own data
 freshness claim; `databaseUpdatedDateIso` is its canonical companion, not the
 application's fetch time.
 
+The event inventory is limited to 100 entries. When the server or local
+normaliser reports an incomplete inventory, the retained dates are for
+inspection only. They cannot establish a change, enter a Case as complete
+evidence, or decide a prior-registration review. Compact results withhold
+those dates and the associated age and expiry counts. The same checks apply
+to a repeated availability value and to incomplete WHOIS fields. Creation
+and update times cannot follow the source observation or capture, and a
+source observation cannot follow its export. A future expiry is valid.
+
 Server-declared truncation is distinct from local normalisation caps. Only the
 registered typed notice/remark values set `serverTruncated`; prose containing
 the word "truncated" does not. Local `*Truncated` flags continue to report data
@@ -809,7 +818,14 @@ reviewed before sharing. The file is generated locally and remains the user's
 responsibility after download.
 
 Registrar standing is keyed only when the normalised registration publications
-provide one unambiguous numeric IANA ID. IANA accreditation status and ICANN
+provide one unambiguous numeric IANA ID. Lookup checks each retained
+registrar-role entity and each of its public IDs, plus repeated WHOIS registrar
+IDs. Leading zeroes do not distinguish IDs. Conflicts and incomplete
+identifier inventories cannot decide standing or a change of registrar.
+Multiple registrar entities remain in the role inventory without selecting
+one as the primary contact. Historical documents can still be verified against
+their recorded scalar ID; a conflicting retained identity is not promoted
+again in replay. IANA accreditation status and ICANN
 compliance actions remain separately attributed, dated and source-health aware.
 They are operational provider context, not a registrar reputation score or
 evidence that the target is malicious, safe, owned or controlled.

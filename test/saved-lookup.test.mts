@@ -3,6 +3,8 @@ import { describe, test } from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { classifyQuery } from '../lib/classify.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 
 import {
   PUBLIC_SAVED_LOOKUP_SCHEMA_VERSION,
@@ -20,6 +22,38 @@ import {
 import { buildFixtureRegistrarStanding as buildRegistrarStanding } from './registrar-standing-fixture.mts';
 
 describe('saved Lookup compatibility', () => {
+  test('historical first-match registrar standing remains verifiable but cannot decide a fresh assessment', async () => {
+    const generatedAt = '2026-09-03T12:00:00.000Z';
+    const current = JSON.parse(await loadCliLookupV1Fixture());
+    current.version = SAVED_LOOKUP_SCHEMA_VERSION;
+    current.generatedAt = generatedAt;
+    current.rdap.fetchedAt = generatedAt;
+    current.rdap.parsed.registrarIanaId = '2';
+    current.registrarStanding = buildRegistrarStanding({ registrarIanaId: '2', now: new Date(generatedAt) });
+    const historical = buildLookupEvidence(current, { generatedAt });
+    const ids = ['2', '4'].map(identifier => ({ type: 'IANA Registrar ID', identifier }));
+    current.rdap.parsed.registrar.publicIds = ids;
+    const retained = JSON.stringify(current);
+    assert.equal((await verifyOfflineArtifact(retained)).state, 'structure_valid');
+    assert.equal(parseSavedLookupDocument(retained).registrarStanding, undefined);
+    const exported = JSON.parse(JSON.stringify(historical));
+    exported.sources.rdap.parsed.registrar.publicIds = ids;
+    const text = JSON.stringify(exported);
+    assert.equal((await verifyOfflineArtifact(text)).state, 'structure_valid');
+    const replay = await parseLookupEvidenceReplay(text, { includeRecovery: true });
+    assert.equal(replay.recoveryPublication?.registrarId, null);
+    assert.equal(replay.facts.some(item => item.id === 'registration.registrar-accreditation'), false);
+    // An older saved result could also retain both role entities but only
+    // the first entity in its compatibility view. Re-export drops the roles.
+    const registrar = ids.map(id => ({ publicIds: [id] }));
+    current.rdap.parsed.registrar = registrar[0];
+    current.rdap.parsed.entitiesByRole = { registrar };
+    const reexport = buildLookupEvidence(parseSavedLookupDocument(JSON.stringify(current)), { generatedAt });
+    assert.equal(reexport.analysis.registrarStanding, null);
+    const restored = await parseLookupEvidenceReplay(JSON.stringify(reexport), { includeRecovery: true });
+    assert.equal(restored.recoveryPublication?.registrarId, null);
+  });
+
   test('binds retained service and registration identities without changing the historical apex fallback', async () => {
     const previous = parseSavedLookupDocument(await loadCliLookupV1Fixture());
     const apex = previous.registrableDomain;

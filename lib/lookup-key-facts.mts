@@ -5,6 +5,8 @@
 // missing value keeps its source state instead of becoming an absence.
 
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
 
 export type LookupKeyFactSection = 'registry' | 'web-evidence';
@@ -52,11 +54,6 @@ function entityName(value: unknown): string | null {
   return text(entity.name ?? entity.org ?? entity.handle) || null;
 }
 
-function lifecycleValue(parsed: JsonRecord, field: 'createdDate' | 'expiryDate'): string | null {
-  const lifecycle = record(parsed.lifecycle);
-  return text(lifecycle[`${field}Iso`] ?? lifecycle[field] ?? parsed[`${field}Iso`] ?? parsed[field]) || null;
-}
-
 function websiteOrigin(value: unknown): string | null {
   const candidate = text(value, 2_048);
   if (!candidate) return null;
@@ -93,27 +90,44 @@ function fact(id: string, label: string, value: string | null, observed: Observa
 function registrationSources(lookup: JsonRecord) {
   const diagnostics = record(lookup.diagnostics);
   const availability = record(lookup.availability);
-  const rdap = observation('Registry RDAP', { ...record(lookup.rdap), ...record(diagnostics.rdap) });
-  const whois = observation('WHOIS', { ...record(lookup.whois), ...record(diagnostics.whois) });
   const decisionSource = text(availability.source).toLowerCase();
-  const decision = decisionSource === 'rdap' ? rdap : decisionSource === 'whois' ? whois : null;
-  return [
-    { parsed: record(record(lookup.rdap).parsed), observed: rdap },
-    { parsed: record(record(lookup.whois).parsed), observed: whois },
-    ...(decision ? [{ parsed: availability, observed: decision }] : []),
-  ].filter((item) => item.observed.state !== 'not_collected');
+  const publication = (id: 'rdap' | 'whois', source: string) => {
+    const data = record(lookup[id]);
+    const diagnostic = record(diagnostics[id]);
+    const clock = id === 'rdap' ? data.fetchedAt ?? diagnostic.fetchedAt
+      : data.queriedAt ?? (Array.isArray(data.chain) ? record(data.chain[0]).queriedAt : null) ?? diagnostic.queriedAt;
+    const observed = observation(source, { ...data, ...diagnostic, ...(clock == null ? {} : { observedAt: clock }) });
+    return { parsed: record(data.parsed), observed, clock: clock ?? diagnostic.observedAt ?? data.observedAt,
+      fallback: id === decisionSource ? availability : undefined,
+      incomplete: data.complete === false || data.truncated === true || diagnostic.truncated === true };
+  };
+  return [publication('rdap', 'Registry RDAP'), publication('whois', 'WHOIS')]
+    .filter(item => item.observed.state !== 'not_collected');
 }
 
 /**
- * Each registration source's own creation value. Inferences use these to
+ * Each registration source's own lifecycle value. Inferences use these to
  * qualify the source, rather than reading the displayed key fact, which may
  * come from a failed or incomplete source.
  */
-export function lookupRegistrationCreatedObservations(document: unknown): readonly LookupKeyFact[] {
+function lookupRegistrationDateFacts(document: unknown, field: RegistrationDateField): readonly LookupKeyFact[] {
   const lookup = record(document);
   if (lookup.type !== 'domain') return Object.freeze([]);
-  return Object.freeze(registrationSources(lookup)
-    .map((item) => fact('registration.created', 'Created', lifecycleValue(item.parsed, 'createdDate'), item.observed, 'registry')));
+  const label = field === 'createdDate' ? 'Created' : field === 'expiryDate' ? 'Expires' : 'Updated';
+  return Object.freeze(registrationSources(lookup).map((item) => {
+    const date = registrationDate(item.parsed, field, item.clock, lookup.generatedAt ?? lookup.observedAt, item.fallback);
+    return fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
+      date.complete && !item.incomplete ? item.observed : { ...item.observed, complete: false }, 'registry');
+  }));
+}
+
+export function lookupRegistrationCreatedObservations(document: unknown): readonly LookupKeyFact[] {
+  return lookupRegistrationDateFacts(document, 'createdDate');
+}
+
+export function eligibleLookupDate(document: unknown, field: RegistrationDateField) {
+  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null
+    && sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible);
 }
 
 /** Key facts for a domain Lookup document. Other target types return none. */
@@ -122,11 +136,17 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   if (lookup.type !== 'domain') return Object.freeze([]);
   const availability = record(lookup.availability);
   const registration = registrationSources(lookup);
+  const repeated = registration.find(item => item.fallback);
+  if (repeated) registration.push({ ...repeated, parsed: availability });
   const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null): LookupKeyFact => {
     const candidates = registration.map((item) => ({ ...item, value: read(item.parsed) }));
     const selected = candidates.find((item) => item.value !== null) ?? candidates[0];
     return fact(id, label, selected?.value ?? null,
       selected?.observed ?? { source: 'Registry RDAP', state: 'not_collected', complete: null, observedAt: null }, 'registry');
+  };
+  const dateFact = (field: RegistrationDateField, id: string, label: string) => {
+    const dates = lookupRegistrationDateFacts(lookup, field);
+    return dates.find(item => item.value !== null) ?? dates[0] ?? registrationFact(id, label, () => null);
   };
 
   const dns = observation('DNS', availability.dns);
@@ -140,8 +160,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
 
   return Object.freeze([
     registrationFact('registration.registrar', 'Registrar', (parsed) => entityName(parsed.registrar)),
-    registrationFact('registration.created', 'Created', (parsed) => lifecycleValue(parsed, 'createdDate')),
-    registrationFact('registration.expires', 'Expires', (parsed) => lifecycleValue(parsed, 'expiryDate')),
+    dateFact('createdDate', 'registration.created', 'Created'),
+    dateFact('expiryDate', 'registration.expires', 'Expires'),
     registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses)),
     registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers)),
     fact('dns.addresses', 'IP addresses', listValue(addresses), dns, 'web-evidence'),
@@ -163,5 +183,6 @@ export function lookupKeyFactValueText(item: LookupKeyFact): string {
 
 /** Source and state, for example "Registry RDAP · success"; an uncollected source is named alone. */
 export function lookupKeyFactProvenance(item: LookupKeyFact): string {
-  return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}`;
+  const qualification = item.complete === false && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete' : '';
+  return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}${qualification}`;
 }

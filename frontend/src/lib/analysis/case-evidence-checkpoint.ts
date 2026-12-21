@@ -23,6 +23,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
+import { registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
@@ -184,11 +185,6 @@ function entityName(value: unknown): string | null {
   return factValue(entity.name ?? entity.org ?? entity.handle);
 }
 
-function lifecycleValue(value: JsonObject, field: 'createdDate' | 'expiryDate' | 'updatedDate'): unknown {
-  const lifecycle = record(value.lifecycle);
-  return lifecycle[`${field}Iso`] ?? lifecycle[field] ?? value[`${field}Iso`] ?? value[field] ?? null;
-}
-
 export function buildLookupCheckpointFacts(
   response: LookupHttpResponse,
   options: Readonly<{
@@ -204,17 +200,23 @@ export function buildLookupCheckpointFacts(
     { source: 'Registry RDAP', publication: view.rdap, parsed: view.rdapParsed, diagnostic: rdapDiagnostic },
     { source: 'WHOIS', publication: view.whois, parsed: view.whoisParsed, diagnostic: whoisDiagnostic },
   ];
-  function registrationFact(field: string, label: string, value: (parsed: JsonObject) => unknown, notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
-    const candidates = registrationSources.map((source) => ({ ...source, value: factValue(value(source.parsed)) }));
+  function registrationFact(field: string, label: string, value: RegistrationDateField | ((parsed: JsonObject) => unknown), notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
+    const candidates = registrationSources.map((source) => {
+      const clock = source.publication.fetchedAt ?? source.diagnostic.observedAt ?? source.diagnostic.fetchedAt ?? source.diagnostic.queriedAt;
+      const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, response.observedAt) : null;
+      return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
+        value: factValue(typeof value === 'string' ? date?.value : value(source.parsed)) };
+    });
     const selected = candidates.find((source) => source.value !== null)
       ?? candidates.find(source => Object.keys(source.parsed).length > 0) ?? candidates[0]!;
-    const observedAt = normalizeExplicitIsoTimestamp(selected.publication.fetchedAt ?? selected.diagnostic.observedAt ?? selected.diagnostic.fetchedAt ?? selected.diagnostic.queriedAt);
+    const observedAt = selected.observedAt;
     const state = sourceState(selected.diagnostic.status);
     const publication = selected.parsed;
     const nameservers = field === 'registration.nameservers';
     const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain,
       selected.source === 'WHOIS' ? publication.domainName : publication.domain);
     const truncated = publication.serverTruncated === true || publication.truncated === true || selected.diagnostic.truncated === true
+      || typeof value === 'string' && publication.eventsTruncated === true
       || nameservers && (publication.nameserversTruncated === true
         || Array.isArray(publication.fieldsTruncated) && publication.fieldsTruncated.includes('nameservers')
         || Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
@@ -222,10 +224,11 @@ export function buildLookupCheckpointFacts(
     return {
       field, label, category: 'registration', value: selected.value, source: selected.source,
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : truncated || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : truncated || selected.incomplete || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
         ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
+        ...(selected.incomplete ? ['The lifecycle publication is incomplete or its dates do not agree with the observation.'] : []),
         ...(nameservers && (!completeSet || truncated) ? ['A complete nameserver set for this domain could not be retained in the checkpoint.'] : []),
         ...notes, ...sourceLimitations(selected.parsed.limitations), ...sourceLimitations(selected.diagnostic.limitations),
       ]),
@@ -290,9 +293,9 @@ export function buildLookupCheckpointFacts(
   const specifications: Array<Omit<CheckpointFact, 'version' | 'sourceSchema'>> = [
     registrationFact('registration.registrar', 'Registrar', (parsed) => entityName(parsed.registrar), ['Registrar publication is point-in-time registration context and does not prove present control.']),
     registrationFact('registration.statuses', 'Registration statuses', (parsed) => parsed.statuses),
-    registrationFact('registration.created', 'Creation date', (parsed) => lifecycleValue(parsed, 'createdDate')),
-    registrationFact('registration.updated', 'Updated date', (parsed) => lifecycleValue(parsed, 'updatedDate')),
-    registrationFact('registration.expires', 'Expiry date', (parsed) => lifecycleValue(parsed, 'expiryDate')),
+    registrationFact('registration.created', 'Creation date', 'createdDate'),
+    registrationFact('registration.updated', 'Updated date', 'updatedDate'),
+    registrationFact('registration.expires', 'Expiry date', 'expiryDate'),
     registrationFact('registration.nameservers', 'Published nameservers', (parsed) => parsed.nameservers),
     { field: 'dns.nameservers', category: 'dns', label: 'Nameservers', value: factValue(dnsRecords.ns), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
     { field: 'dns.addresses', category: 'dns', label: 'A and AAAA addresses', value: factValue([...normalizedStrings(dnsRecords.a), ...normalizedStrings(dnsRecords.aaaa)]), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },

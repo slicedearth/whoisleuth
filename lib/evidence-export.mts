@@ -423,7 +423,7 @@ function registrarRdapDiagnostics(value: unknown) {
   };
 }
 
-function lookupDiagnostics(value: unknown) {
+function lookupDiagnostics(value: unknown, rdapRecord: UnknownRecord | null, whoisRecord: UnknownRecord | null) {
   const source = recordOrNull(value) || {};
   const rdap = recordOrNull(source.rdap) || {};
   const whois = recordOrNull(source.whois) || {};
@@ -440,12 +440,18 @@ function lookupDiagnostics(value: unknown) {
   const timing = lookupTimingDiagnostics(source.timing);
   const registryAccess = registryAccessDiagnostics(source.registryAccess);
   const registrar = registrarRdapDiagnostics(rdap.registrar);
+  // Portable registration diagnostics carry a status, not a separate
+  // completeness bit. Do not drop an explicit negative on the way to replay.
+  const incomplete = (diagnostic: UnknownRecord, publication: UnknownRecord | null) =>
+    diagnostic.complete === false || diagnostic.truncated === true
+    || publication?.complete === false || publication?.truncated === true;
   return {
     ...(version === null ? {} : { version }),
     ...(timing ? { timing } : {}),
     ...(registryAccess ? { registryAccess } : {}),
     rdap: {
-      status: sourceStatus(rdap.status, RDAP_SOURCE_STATUSES, 'error'),
+      status: rdap.status === 'success' && incomplete(rdap, rdapRecord) ? 'partial'
+        : sourceStatus(rdap.status, RDAP_SOURCE_STATUSES, 'error'),
       errorCode: boundedString(rdap.errorCode, 80),
       endpoint: rdapEndpoint,
       transportSecurity: rdapEndpoint ? rdapEndpoint.startsWith('https:') ? 'https' : 'http' : null,
@@ -455,7 +461,8 @@ function lookupDiagnostics(value: unknown) {
       ...(registrar ? { registrar } : {}),
     },
     whois: {
-      status: sourceStatus(whois.status, WHOIS_SOURCE_STATUSES, 'error'),
+      status: whois.status === 'complete' && incomplete(whois, whoisRecord) ? 'partial'
+        : sourceStatus(whois.status, WHOIS_SOURCE_STATUSES, 'error'),
       errorCode: boundedString(whois.errorCode, 80),
       queriedAt: boundedTimestamp(whois.queriedAt),
       authoritativeHop: boundedHostname(whois.authoritativeHop),
@@ -807,12 +814,16 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
   const source = recordOrNull(value);
   if (!source) return null;
   const output = projectedKnownScalarRecord(source, LOOKUP_RDAP_PORTABLE_SCALARS) || {};
+  const withheldRegistrar = source.entitiesByRole && output.registrarIanaId && !resolveRegistrarIanaId(source);
+  if (withheldRegistrar) output.registrarIanaId = null;
   for (const [key, [count, length]] of Object.entries(LOOKUP_RDAP_PORTABLE_STRING_LISTS)) {
     projectPublicationList(output, source, key, count, length);
   }
   if (Object.hasOwn(source, 'events')) {
-    output.events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
+    const events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
       .filter((event) => typeof event.action === 'string' || typeof event.date === 'string');
+    output.events = events;
+    if (!Array.isArray(source.events) || events.length !== source.events.length) output.eventsTruncated = true;
   }
   if (Object.hasOwn(source, 'lifecycle')) {
     output.lifecycle = projectedKnownScalarRecord(source.lifecycle, LOOKUP_RDAP_LIFECYCLE_SCALARS);
@@ -872,7 +883,7 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
         .filter((publicId) => typeof publicId.type === 'string'
           && typeof publicId.identifier === 'string');
     }
-    output.registrar = registrar;
+    output.registrar = withheldRegistrar ? null : registrar;
   }
   output.contactsExcluded = true;
   return output;
@@ -1049,7 +1060,8 @@ function registrarPublicationComparison(body: UnknownRecord, registryParsed: Unk
   });
 }
 
-function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, generatedAt: string) {
+function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, generatedAt: string,
+  originalId: string | null) {
   if (value === undefined || value === null) return null;
   if (!validRegistrarStanding(value)) throw new TypeError('Lookup registrar standing is malformed or unsupported.');
   if (!registrarStandingObservedBy(value, generatedAt)) {
@@ -1057,6 +1069,9 @@ function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisPars
   }
   const retainedIanaIds = registrarIanaIds(rdapParsed, whoisParsed);
   const retainedIanaId = resolveRegistrarIanaId(rdapParsed, whoisParsed);
+  // Full role inventories are deliberately excluded. Losing the conflicting
+  // entity must not turn an unknown assessment into a claim on a single ID.
+  if (value.ianaId === null && originalId === null && retainedIanaIds.length > 0) return null;
   // A partial/error source can leave a valid response-level interpretation
   // whose identifying publication is deliberately omitted from the portable
   // export. Do not create an orphaned claim in that case. A contradictory
@@ -1094,7 +1109,7 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   const rdap = recordOrNull(body.rdap);
   const whois = recordOrNull(body.whois);
   const diagnostics = recordOrNull(body.diagnostics);
-  const projectedDiagnostics = lookupDiagnostics(diagnostics);
+  const projectedDiagnostics = lookupDiagnostics(diagnostics, rdap, whois);
   const rdapDiagnostics = recordOrNull(projectedDiagnostics.rdap);
   const whoisDiagnostics = recordOrNull(projectedDiagnostics.whois);
   const projectedRdap = projectLookupEvidenceRdapSourcePublication(
@@ -1161,7 +1176,8 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
       registrarPublicationComparison: projectLookupEvidencePrivacySafeTree(
         registrarPublicationComparison(body, rdapParsed),
       ),
-      registrarStanding: projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, generatedAt),
+      registrarStanding: projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, generatedAt,
+        resolveRegistrarIanaId(rdap?.parsed, whois?.parsed)),
     },
   };
   assertLookupEvidencePortableTree(evidence);

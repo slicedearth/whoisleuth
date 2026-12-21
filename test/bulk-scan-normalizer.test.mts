@@ -325,5 +325,14 @@ test('Bulk qualifies the creation date by the registration source that supplied 
   assert.equal(normalizeBulkScanResult(body({ status: 'partial', complete: false }, 'rdap'), context).registrationCreation, null);
   assert.equal(normalizeBulkScanResult(body({ status: 'complete' }, undefined), context).registrationCreation, null, 'an unattributed date is not used');
   assert.equal(qualified.saved.createdDate, '2024-03-01T00:00:00.000Z', 'the displayed date is unchanged');
+  for (const incomplete of [
+    body({ status: 'success', fetchedAt: '2024-01-01T00:00:00Z' }, 'rdap'),
+    body({ status: 'success', truncated: true }, 'rdap'),
+    { ...body({ status: 'success' }, 'rdap'), observedAt: '2023-01-01T00:00:00Z' },
+  ]) {
+    const limited = normalizeBulkScanResult(incomplete, context);
+    assert.equal(limited.saved.createdDate, null);
+    assert.equal(limited.registrationCreation, null);
+  }
   assert.equal(Object.hasOwn(toBulkSessionResult(qualified), 'registrationCreation'), false);
 });

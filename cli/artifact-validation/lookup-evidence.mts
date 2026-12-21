@@ -24,7 +24,7 @@ import { externalPasswordFormObservation } from '../../packages/evidence/credent
 import { credentialSurfaceContractState } from '../../lib/lookup-child-profile-contract.mts';
 import {
   registrarStandingObservedBy,
-  resolveRegistrarIanaId,
+  retainedRegistrarIanaId,
   validRegistrarStanding,
 } from '../../lib/registrar-standing-contract.mts';
 import { compareRegistrySources } from '../../lib/registry-comparison.mts';
@@ -686,7 +686,7 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
     const whoisParsed = ['complete', 'partial'].includes(whoisDiagnosticStatus) ? whois.parsed : null;
     if (version >= REGISTRAR_STANDING_LOOKUP_EVIDENCE_SCHEMA_VERSION
       && validRegistrarStanding(analysis.registrarStanding)
-      && analysis.registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
+      && analysis.registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)) {
       fail('Lookup evidence registrar standing source binding');
     }
     // The comparison and its reconciliation counts must use the same

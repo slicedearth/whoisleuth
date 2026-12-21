@@ -22,6 +22,7 @@ import { lookupInspectedPageOrigin, lookupObservationHostname, validLookupObserv
 import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
+  retainedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -47,6 +48,7 @@ import { compactHttpObservation, type CompactHttpSummary } from '../packages/cas
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
 import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
+import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -338,7 +340,7 @@ function buildLookupReplayCaseEvidence(
   if (!capturedAt) return null;
   const value = (id: string) => {
     const fact = replayFact(replay, id);
-    return fact && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
+    return fact && fact.sourceComplete !== false && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
   };
   const pageValue = (id: string) => replay.pageResponseOrigin ? value(id) : undefined;
   const availabilityAt = (availabilitySource === 'rdap' || availabilitySource === 'whois') && observedAt(availabilitySource) === capturedAt;
@@ -372,18 +374,6 @@ function buildLookupReplayCaseEvidence(
     || snapshot.hasPasswordField !== null || snapshot.hasExternalFormAction !== null
     || snapshot.hasExternalPasswordForm !== null || snapshot.phishingLanguageMatch
     || snapshot.httpEvidenceStatus ? snapshot : null;
-}
-
-function lifecycleValue(parsed: JsonRecord, key: string): unknown {
-  const lifecycle = record(parsed.lifecycle);
-  const aliases = key === 'created'
-    ? ['createdIso', 'createdDateIso', 'created', 'createdDate']
-    : ['expiresIso', 'expiryDateIso', 'expires', 'expiryDate'];
-  for (const alias of aliases) {
-    if (lifecycle[alias] !== undefined && lifecycle[alias] !== null) return lifecycle[alias];
-    if (parsed[alias] !== undefined && parsed[alias] !== null) return parsed[alias];
-  }
-  return null;
 }
 
 function comparisonContradictions(value: unknown, label: string): string[] {
@@ -577,14 +567,15 @@ export async function parseLookupEvidenceReplay(
     && !validRegistrarStanding(registrarStandingValue)) {
     throw new Error('Lookup evidence registrar standing is malformed or unsupported.');
   }
-  const registrarStanding = validRegistrarStanding(registrarStandingValue) ? registrarStandingValue : null;
+  let registrarStanding = validRegistrarStanding(registrarStandingValue) ? registrarStandingValue : null;
   if (registrarStanding && !registrarStandingObservedBy(registrarStanding, exportedAt)) {
     throw new Error('Lookup evidence registrar standing was observed after the export time.');
   }
   if (registrarStanding
-    && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
+    && registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)) {
     throw new Error('Lookup evidence registrar standing does not match its retained registration sources.');
   }
+  if (registrarStanding && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) registrarStanding = null;
   const registrarAccreditation = registrarStanding ? registrarStanding.accreditation : null;
   const registrarCompliance = registrarStanding ? registrarStanding.compliance : null;
   const sourceDescriptors: SourceDescriptor[] = [
@@ -649,10 +640,15 @@ export async function parseLookupEvidenceReplay(
     );
   }
   const replaySourcesById = new Map(replaySources.map((item) => [item.id, item]));
-  const registrationCreation = selectRegistrationCreation((['rdap', 'whois'] as const).flatMap((id) => {
+  const dateCandidates = (field: RegistrationDateField) => (['rdap', 'whois'] as const).map((id) => {
     const item = replaySourcesById.get(id);
-    const value = lifecycleValue(id === 'rdap' ? rdapParsed : whoisParsed, 'created');
-    return item && value !== null ? [{ source: item.label, value: String(value), sourceState: item.state, complete: item.complete }] : [];
+    const date = registrationDate(id === 'rdap' ? rdapParsed : whoisParsed, field, item?.observedAt, exportedAt);
+    return [id, date.value, date.complete] as const;
+  });
+  const created = dateCandidates('createdDate');
+  const registrationCreation = selectRegistrationCreation(created.flatMap(([id, value, complete]) => {
+    const item = replaySourcesById.get(id);
+    return item && complete ? [{ source: item.label, value, sourceState: item.state, complete: item.complete }] : [];
   }));
   const webCollection = normalizeWebCollectionQuality(availability.webCollectionQuality);
   const pageComparable = (factId: string) => lookupEvidenceReplayPageFactComparable(
@@ -664,9 +660,9 @@ export async function parseLookupEvidenceReplay(
   const facts: LookupEvidenceReplayFact[] = [];
   const comparisonKeys: Record<string, string> = {};
   const fullValues = new Map<string, string>();
-  function addFact(id: string, label: string, ...candidates: [sourceId: string, value: unknown][]) {
+  function addFact(id: string, label: string, ...candidates: (readonly [sourceId: string, value: unknown, complete?: boolean])[]) {
     if (facts.length >= MAX_FACTS) return;
-    for (const [sourceId, raw] of candidates) {
+    for (const [sourceId, raw, complete] of candidates) {
       const source = replaySourcesById.get(sourceId);
       if (!source) continue;
       const item = record(raw);
@@ -680,7 +676,8 @@ export async function parseLookupEvidenceReplay(
           try { fullValues.set(id, new URL(full).href); } catch { /* Incomplete comparison. */ }
         } else fullValues.set(id, full);
       }
-      facts.push({ id, label, value, sourceId, source: source.label, sourceState: source.state, sourceComplete: source.complete });
+      facts.push({ id, label, value, sourceId, source: source.label, sourceState: source.state,
+        sourceComplete: complete === false ? false : source.complete });
       return;
     }
   }
@@ -698,12 +695,8 @@ export async function parseLookupEvidenceReplay(
   addFact('registration.registrar', 'Registrar',
     ['rdap', rdapParsed.registrar],
     ['whois', whoisParsed.registrar]);
-  addFact('registration.created', 'Created',
-    ['rdap', lifecycleValue(rdapParsed, 'created')],
-    ['whois', lifecycleValue(whoisParsed, 'created')]);
-  addFact('registration.expires', 'Expires',
-    ['rdap', lifecycleValue(rdapParsed, 'expires')],
-    ['whois', lifecycleValue(whoisParsed, 'expires')]);
+  addFact('registration.created', 'Created', ...created);
+  addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
   addFact('registration.nameservers', 'Nameservers',
     ['rdap', rdapParsed.nameservers],
     ['whois', whoisParsed.nameservers],

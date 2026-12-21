@@ -33,6 +33,7 @@ import { validHttpDeliveryMetadata, validPagePublicationMetadata } from './homep
 import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
+  retainedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 
@@ -421,7 +422,8 @@ function assertLookupEnvelope(document: UnknownRecord, label: string, admission:
   }
   if (document.version >= HOMEPAGE_CLI_LOOKUP_VERSION
     && validRegistrarStanding(registrarStanding)
-    && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
+    && registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)
+    && !(registrarStanding.ianaId === null && resolveRegistrarIanaId(rdapParsed, whoisParsed) === null)) {
     throw new TypeError(`${label} registrar standing does not match its retained registration sources.`);
   }
   return generatedAt;
@@ -448,6 +450,8 @@ function normalizeSavedLookupDocument(
   }
   const normalized: UnknownRecord = {};
   for (const [key, item] of Object.entries(document)) {
+    if (key === 'registrarStanding' && validRegistrarStanding(item)
+      && item.ianaId !== resolveRegistrarIanaId(objectOrNull(document.rdap)?.parsed, objectOrNull(document.whois)?.parsed)) continue;
     normalized[key] = key === 'generatedAt' ? generatedAt : item;
   }
   return Object.freeze(normalized) as CliLookupDocument;

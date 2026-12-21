@@ -2,6 +2,7 @@
 // remain owned by the facade in whois.mts.
 
 import { registryDateIso } from './registry-dates.mts';
+import { normalizedRegistrarIanaId } from './registrar-standing-contract.mts';
 import { analyzeWhoisChainAuthority, whoisResponseMatchesDomain } from './whois-authority.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
 import { applyWhoisCommonFormats } from './whois-common-formats.mts';
@@ -28,6 +29,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
   const expandedStreetFields = new Set<string>();
   const nameservers = new Set<string>();
   const statuses = new Set<string>();
+  let registrarIdentifiers = 0;
 
   source.forEach((hop, hopIndex) => {
     const text = hop.response;
@@ -48,6 +50,21 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
       // for the queried registrable domain. Domain contacts therefore come
       // only from registry/registrar hops.
       if (isRootHop && /^(?:registrant|admin|tech|billing)/.test(key)) continue;
+      if (key === 'registrarIanaId') {
+        if (isRootHop || truncatedFields.has(key)) continue;
+        // The same ID can recur at both the registry and registrar. Never
+        // let line or hop order break a tie between different identifiers.
+        for (const match of text.matchAll(WHOIS_FIELD_PATTERNS.registrarIanaId[0]!)) {
+          const id = normalizedRegistrarIanaId(match[1]);
+          if (!id || ++registrarIdentifiers > 20 || fields[key] && fields[key] !== id) {
+            delete fields[key];
+            truncatedFields.add(key);
+            break;
+          }
+          fields[key] = id;
+        }
+        continue;
+      }
       if (fields[key]) continue; // earlier hop already set it - don't let a later, less-authoritative hop overwrite
       const candidates = isRootHop ? res.slice(0, 1) : res;
       for (const re of candidates) {
