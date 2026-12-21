@@ -157,7 +157,7 @@
               {/each}
             </ul>
           {/if}
-          {#if entry.hasIncomparableChange}<p class="timeline-incomparable-note">{entry.orderingLimitation ?? incomparableNote(entry.incomparableReasons)}</p>{/if}
+          {#if entry.hasIncomparableChange}<p class="timeline-incomparable-note">{entry.nameserverLimitation ?? ''} {entry.orderingLimitation ?? incomparableNote(entry.incomparableReasons)}</p>{/if}
           {#if entry.collectionContextChanged}<p class="timeline-incomparable-note">Collection choices or execution context differ. This does not establish a change in the domain evidence.</p>{/if}
 
           {#if isExpanded}

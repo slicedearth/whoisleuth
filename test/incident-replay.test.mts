@@ -27,6 +27,32 @@ test('replay uses ordered frozen exports and withholds the future, labels and un
   await assert.rejects(incidentReplay({...options,candidate:{...candidate,conditions:[{field:'disposition',operator:'present',value:''}]}}));
 });
 
+test('Risk needs one explicit model and depth; unrelated registrar conditions remain usable', async () => {
+  const risk: DetectionRule = {...candidate,conditions:[{field:'riskScore',operator:'at_least',value:50}]};
+  const run = async (a:number|null,b:number|null,left='fast',right='fast') => {
+    const webCollectionQuality = {version:1,page:'complete',favicon:'complete',combined:'complete'};
+    const firstCase = createCase({domain:'store.example',evidence:{capturedAt:first,registrar:'Initial',
+      riskScore:60,riskModelVersion:a,scanDepth:left,webCollectionQuality}},first);
+    const secondCase = updateCase([firstCase],firstCase.id,{evidence:{capturedAt:second,registrar:'Replacement',
+      riskScore:40,riskModelVersion:b,scanDepth:right,webCollectionQuality}},second).record;
+    return incidentReplay({files:[freeze(secondCase,second),freeze(firstCase,first)],at,baseline,candidate:risk});
+  };
+  for (const steps of await Promise.all([run(1,2),run(null,1),run(null,null),run(1,1,'fast','deep'),run(1,1,'unknown','unknown')])) {
+    assert.deepEqual(steps.map(step => step.baseline),['match','no match']);
+    assert.deepEqual(steps.map(step => step.candidate),['abstain','abstain']);
+    assert.ok(steps.every(step => step.facts.find(fact => fact.field === 'riskScore')?.value === 'Not comparable'));
+    const history = steps.map(step => ({family:'sample',use:'assessment',label:'incident',step} as const));
+    assert.deepEqual(replayScores(history,'candidate'),{known:2,unknown:0,abstained:2,correct:0,falsePositives:0});
+  }
+  const good = await run(1,1);
+  assert.deepEqual(good.map(step => step.candidate),['match','no match']);
+  const decision: ReplayAssessment = {family:'sample',use:'assessment',label:'incident',step:good[0]!};
+  for (const steps of [await run(2,2),await run(1,1,'deep','deep')]) {
+    assert.deepEqual(steps.map(step => step.candidate),['match','no match']);
+    assert.throws(() => addAssessment([decision],{...decision,step:steps[1]!}),/model or collection depth/u);
+  }
+});
+
 test('separate template families and withhold unknown labels from results', async () => {
   const steps = await incidentReplay({files,at,baseline,candidate});
   const first:ReplayAssessment = {family:'template',use:'assessment',label:'benign',step:steps[0]!};

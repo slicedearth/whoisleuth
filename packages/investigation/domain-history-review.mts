@@ -1,7 +1,7 @@
 import type { CaseRecord } from '../cases/case-record-contracts.mts';
 import { MAX_BOUNDED_JSON_CONTAINER_ITEMS, parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { caseEvidenceFieldScope, caseEvidenceIncomparableReasons, compareCaseEvidence } from '../cases/case-evidence-model.mts';
+import { caseEvidenceFieldScope, caseEvidenceTimeline } from '../cases/case-evidence-model.mts';
 import { domainTransitionReview } from './domain-transition-review.mts';
 import { MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { array, domain, enumeration, exact, iso, text } from '../evidence/artifact-structure.mts';
@@ -100,19 +100,22 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
   array(record.evidenceHistory, 'Case evidence history', MAX_EVIDENCE_SNAPSHOTS_PER_CASE);
   array(record.evidencePins, 'Case evidence pins', MAX_CASE_EVIDENCE_PINS);
   if (declared.registrationBoundaries.some(row => row.snapshotIds.some(id => record.evidenceHistory.filter(item => item.id === id).length !== 1) || row.evidencePinIds.some(id => record.evidencePins.filter(item => item.id === id).length !== 1))) throw new TypeError('A declared registration boundary refers to evidence not uniquely retained in this Case.');
-  const snapshots = [...record.evidenceHistory].sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const snapshots = record.evidenceHistory;
+  const timeline = caseEvidenceTimeline(snapshots);
   const observations: ContextObservation[] = [];
   let orderedPairs = 0;
   let limitedPairs = 0;
   const prompts = new Set<string>();
-  for (let index = 1; index < snapshots.length; index++) {
-    const before = snapshots[index - 1]!, after = snapshots[index]!;
-    if (before.capturedAt === after.capturedAt) {
-      observations.push({ label: 'Concurrent snapshot observations', state: 'unknown', detail: 'These records have the same observation time; their ordering is not a change sequence.', source: `${before.id} / ${after.id}`, observedAt: after.capturedAt, hostname: record.domain });
+  for (let index = 1; index < timeline.length; index++) {
+    const before = timeline[index - 1]!.snapshot;
+    const { snapshot: after, orderingLimitation, changes, incomparableReasons: reasons } = timeline[index]!;
+    if (orderingLimitation) {
+      limitedPairs++;
+      observations.push({ label: 'Snapshot order', state: 'unknown', detail: orderingLimitation,
+        source: `${before.id} / ${after.id}`, observedAt: normalizeExplicitIsoTimestamp(after.capturedAt), hostname: record.domain });
       continue;
     }
     orderedPairs++;
-    const reasons = caseEvidenceIncomparableReasons(before, after);
     if (reasons.length) {
       limitedPairs++;
       observations.push({ label: 'Comparison coverage', state: 'partial',
@@ -122,11 +125,12 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
           'collection-quality': 'missing registration values or incomplete page/favicon collection',
           'risk-model': 'different or unknown risk model',
           'opportunity-model': 'different or unknown opportunity model',
+          other: 'other differences outside the compared fields',
         })[reason]).join('; ')}. These gaps do not establish activation, disappearance or resolution.`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,
         hostname: after.observationHostname ?? record.domain });
     }
-    for (const change of compareCaseEvidence(before, after)) {
+    for (const change of changes ?? []) {
       const category = family(change.field); if (!category) continue;
       const prompt = domainTransitionReview(change.field, change.before, change.after);
       if (prompt) prompts.add(prompt);

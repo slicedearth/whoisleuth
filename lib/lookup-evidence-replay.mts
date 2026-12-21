@@ -45,6 +45,7 @@ import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
 import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
+import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
@@ -123,6 +124,8 @@ export type LookupEvidenceReplay = Readonly<{
   confidence: string;
   /** Complete registry publication from the source selected for the nameserver fact; not a display value. */
   publishedNameservers?: readonly string[];
+  /** Local comparison only. Never return the unclipped text or put these keys in the CLI view. */
+  comparisonKeys?: Readonly<Record<string, string>>;
   /** Requested by the browser Case handoff; contains only facts with the snapshot's source time. */
   caseEvidence?: Readonly<Record<string, unknown>>;
   sources: readonly LookupEvidenceReplaySource[];
@@ -147,6 +150,8 @@ type SourceDescriptor = Readonly<{
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignorable_Code_Point}/gu;
 const MAX_SOURCES = 16;
 const MAX_FACTS = 20;
+export const REPLAY_FACT_PREVIEW = 300;
+const MAX_COMPARISON_TEXT = 8_192;
 const MAX_LIMITATIONS = 24;
 const SHA256_RE = /^[a-f0-9]{64}$/u;
 const RDAP_STATES = new Set(['success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled']);
@@ -280,20 +285,10 @@ function source(descriptor: SourceDescriptor): LookupEvidenceReplaySource {
     id: descriptor.id,
     label: descriptor.label,
     state,
-    complete: typeof value.complete === 'boolean' ? value.complete : null,
+    complete: value.truncated === true ? false : typeof value.complete === 'boolean' ? value.complete : null,
     observedAt,
     limitations: stringList(value.limitations),
   };
-}
-
-function factValue(value: unknown): string {
-  let normalized = '';
-  if (Array.isArray(value)) normalized = stringList(value, 12, 160).join(', ');
-  else if (value && typeof value === 'object') {
-    const item = record(value);
-    normalized = text(item.name ?? item.org ?? item.handle ?? item.value, 300);
-  } else normalized = text(value, 300);
-  return normalized;
 }
 
 function replayFact(
@@ -377,31 +372,6 @@ function buildLookupReplayCaseEvidence(
     || snapshot.hasPasswordField !== null || snapshot.hasExternalFormAction !== null
     || snapshot.hasExternalPasswordForm !== null || snapshot.phishingLanguageMatch
     || snapshot.httpEvidenceStatus ? snapshot : null;
-}
-
-function addFact(
-  output: LookupEvidenceReplayFact[],
-  id: string,
-  label: string,
-  candidates: readonly Readonly<{ value: unknown; sourceId: string }>[],
-  sources: ReadonlyMap<string, LookupEvidenceReplaySource>,
-): void {
-  if (output.length >= MAX_FACTS) return;
-  for (const candidate of candidates) {
-    const value = factValue(candidate.value);
-    const source = sources.get(candidate.sourceId);
-    if (!value || !source) continue;
-    output.push({
-      id,
-      label,
-      value,
-      sourceId: source.id,
-      source: source.label,
-      sourceState: source.state,
-      sourceComplete: source.complete,
-    });
-    return;
-  }
 }
 
 function lifecycleValue(parsed: JsonRecord, key: string): unknown {
@@ -692,6 +662,28 @@ export async function parseLookupEvidenceReplay(
   const pageCue = (factId: string, value: unknown) => (value === false && !pageComparable(factId) ? null : value);
 
   const facts: LookupEvidenceReplayFact[] = [];
+  const comparisonKeys: Record<string, string> = {};
+  const fullValues = new Map<string, string>();
+  function addFact(id: string, label: string, ...candidates: [sourceId: string, value: unknown][]) {
+    if (facts.length >= MAX_FACTS) return;
+    for (const [sourceId, raw] of candidates) {
+      const source = replaySourcesById.get(sourceId);
+      if (!source) continue;
+      const item = record(raw);
+      const scalar = raw && typeof raw === 'object' ? item.name ?? item.org ?? item.handle ?? item.value : raw;
+      const value = Array.isArray(raw) ? stringList(raw, 12, 160).join(', ') : text(scalar, REPLAY_FACT_PREVIEW);
+      if (!value) continue;
+      if ((id === 'website.final-url' || value.length === REPLAY_FACT_PREVIEW)
+        && typeof scalar === 'string' && scalar.length <= MAX_COMPARISON_TEXT) {
+        const full = text(scalar, MAX_COMPARISON_TEXT);
+        if (id === 'website.final-url') {
+          try { fullValues.set(id, new URL(full).href); } catch { /* Incomplete comparison. */ }
+        } else fullValues.set(id, full);
+      }
+      facts.push({ id, label, value, sourceId, source: source.label, sourceState: source.state, sourceComplete: source.complete });
+      return;
+    }
+  }
   for (const family of ['a', 'aaaa'] as const) {
     const evidence = dnsAddressFamilyEvidence(dns, family);
     if (evidence.value) facts.push({
@@ -699,28 +691,23 @@ export async function parseLookupEvidenceReplay(
       sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: evidence.complete,
     });
   }
-  addFact(facts, 'registration.domain', 'Domain', [
-    { value: rdapParsed.domain, sourceId: 'rdap' },
-    { value: whoisParsed.domain ?? whoisParsed.domainName, sourceId: 'whois' },
-    { value: query.registrableDomain ?? query.submitted, sourceId: 'submitted-query' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.registrar', 'Registrar', [
-    { value: rdapParsed.registrar, sourceId: 'rdap' },
-    { value: whoisParsed.registrar, sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.created', 'Created', [
-    { value: lifecycleValue(rdapParsed, 'created'), sourceId: 'rdap' },
-    { value: lifecycleValue(whoisParsed, 'created'), sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.expires', 'Expires', [
-    { value: lifecycleValue(rdapParsed, 'expires'), sourceId: 'rdap' },
-    { value: lifecycleValue(whoisParsed, 'expires'), sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.nameservers', 'Nameservers', [
-    { value: rdapParsed.nameservers, sourceId: 'rdap' },
-    { value: whoisParsed.nameservers, sourceId: 'whois' },
-    { value: availability.nameservers, sourceId: 'dns' },
-  ], replaySourcesById);
+  addFact('registration.domain', 'Domain',
+    ['rdap', rdapParsed.domain],
+    ['whois', whoisParsed.domain ?? whoisParsed.domainName],
+    ['submitted-query', query.registrableDomain ?? query.submitted]);
+  addFact('registration.registrar', 'Registrar',
+    ['rdap', rdapParsed.registrar],
+    ['whois', whoisParsed.registrar]);
+  addFact('registration.created', 'Created',
+    ['rdap', lifecycleValue(rdapParsed, 'created')],
+    ['whois', lifecycleValue(whoisParsed, 'created')]);
+  addFact('registration.expires', 'Expires',
+    ['rdap', lifecycleValue(rdapParsed, 'expires')],
+    ['whois', lifecycleValue(whoisParsed, 'expires')]);
+  addFact('registration.nameservers', 'Nameservers',
+    ['rdap', rdapParsed.nameservers],
+    ['whois', whoisParsed.nameservers],
+    ['dns', availability.nameservers]);
   const nameserverFact = facts.find(fact => fact.id === 'registration.nameservers');
   const nameserverSource = nameserverFact?.sourceId;
   const nameserverPublication = nameserverSource === 'rdap' ? rdapParsed : nameserverSource === 'whois' ? whoisParsed : null;
@@ -730,28 +717,28 @@ export async function parseLookupEvidenceReplay(
     ? completePublishedNameservers(nameserverPublication, nameserverHealth, query.registrableDomain,
         nameserverSource === 'rdap' ? rdapParsed.domain : whoisParsed.domainName) : null;
   if (registrarStanding && registrarAccreditation && registrarCompliance) {
-    addFact(facts, 'registration.registrar-accreditation', 'Registrar accreditation', [{
-      value: registrarAccreditation.state,
-      sourceId: 'registrar-accreditation',
-    }], replaySourcesById);
-    addFact(facts, 'registration.registrar-compliance', 'Registrar compliance context', [{
-      value: registrarStanding.assessment.label,
-      sourceId: 'registrar-compliance',
-    }], replaySourcesById);
+    addFact('registration.registrar-accreditation', 'Registrar accreditation', ['registrar-accreditation', registrarAccreditation.state]);
+    addFact('registration.registrar-compliance', 'Registrar compliance context', ['registrar-compliance', registrarStanding.assessment.label]);
   }
-  addFact(facts, 'website.activity', 'Website activity', [{ value: availability.activityStatus, sourceId: 'http' }], replaySourcesById);
-  addFact(facts, 'website.final-url', 'Final website URL', [{ value: http.finalUrl ?? record(http.response).finalUrl, sourceId: 'http' }], replaySourcesById);
-  addFact(facts, 'tls.connected-address', 'Connected address', [{ value: tls.connectedAddress, sourceId: 'tls' }], replaySourcesById);
-  addFact(facts, 'tls.certificate-fingerprint', 'Certificate fingerprint', [{ value: record(tls.certificate).fingerprintSha256, sourceId: 'tls' }], replaySourcesById);
-  addFact(facts, 'page.title', 'Page title', [{ value: pageIdentity.title ?? availability.pageTitle, sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.password-field', 'Password field', [{ value: pageCue('page.password-field', availability.hasPasswordField), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.external-form-action', 'External form action', [{ value: pageCue('page.external-form-action', availability.hasExternalFormAction), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.external-password-form', 'Password form declares external destination', [{ value: pageCue('page.external-password-form', availability.hasExternalPasswordForm), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.phishing-language', 'Phishing-language cue', [{ value: availability.phishingLanguageMatch, sourceId: 'page-identity' }], replaySourcesById);
+  addFact('website.activity', 'Website activity', ['http', availability.activityStatus]);
+  addFact('website.final-url', 'Final website URL', ['http', http.finalUrl ?? record(http.response).finalUrl]);
+  addFact('tls.connected-address', 'Connected address', ['tls', tls.connectedAddress]);
+  addFact('tls.certificate-fingerprint', 'Certificate fingerprint', ['tls', record(tls.certificate).fingerprintSha256]);
+  addFact('page.title', 'Page title', ['page-identity', pageIdentity.title ?? availability.pageTitle]);
+  addFact('page.password-field', 'Password field', ['page-identity', pageCue('page.password-field', availability.hasPasswordField)]);
+  addFact('page.external-form-action', 'External form action', ['page-identity', pageCue('page.external-form-action', availability.hasExternalFormAction)]);
+  addFact('page.external-password-form', 'Password form declares external destination', ['page-identity', pageCue('page.external-password-form', availability.hasExternalPasswordForm)]);
+  addFact('page.phishing-language', 'Phishing-language cue', ['page-identity', availability.phishingLanguageMatch]);
   const technologyFindings = Array.isArray(technology.findings)
-    ? technology.findings.slice(0, 12).map((item) => record(item).name)
+    ? technology.findings.slice(0, MAX_TECHNOLOGY_FINDINGS).map((item) => record(item).name)
     : [];
-  addFact(facts, 'technology.detected', 'Detected technology', [{ value: technologyFindings, sourceId: 'technology' }], replaySourcesById);
+  addFact('technology.detected', 'Detected technology', ['technology', technologyFindings]);
+  if (technologyFindings.length && Array.isArray(technology.findings)
+    && technology.findings.length <= MAX_TECHNOLOGY_FINDINGS
+    && technologyFindings.every(name => typeof name === 'string' && name.length <= 160 && name.trim())) {
+    fullValues.set('technology.detected', JSON.stringify(technologyFindings.map(name => text(name, 160)).sort()));
+  }
+  for (const [id, full] of fullValues) comparisonKeys[id] = await sha256ArtifactBytes(new TextEncoder().encode(full));
 
   const contradictions = unique([
     ...comparisonContradictions(analysis.registryComparison, 'Registry RDAP and WHOIS'),
@@ -881,6 +868,7 @@ export async function parseLookupEvidenceReplay(
     availability: text(availability.state, 64).replaceAll('_', ' ') || 'unknown',
     confidence: text(availability.confidence, 64).replaceAll('_', ' ') || 'not reported',
     ...(publishedNameservers ? { publishedNameservers } : {}),
+    ...(fullValues.size ? { comparisonKeys } : {}),
     sources: replaySources,
     facts,
     contradictions,

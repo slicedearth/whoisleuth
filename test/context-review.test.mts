@@ -75,6 +75,25 @@ describe('contextual evidence review', () => {
     const fast = { ...record, evidenceHistory: record.evidenceHistory.map(row => ({ ...row, scanDepth: 'fast' })) };
     assert.ok(reviewDomainHistory(fast, declarations, NOW).observations.every(row => !row.label.startsWith('mail') && !row.label.startsWith('web')));
   });
+  test('neither side of a tied cohort produces a change or a transition prompt, in either input order', () => {
+    const record = historyCase();
+    const first = { ...record.evidenceHistory[0]!, hasPasswordField: false };
+    const last = { ...record.evidenceHistory[1]!, hasPasswordField: true };
+    const a = { ...last, id: 'tie-a', capturedAt: '2026-09-21T00:00:00Z' };
+    const b = { ...first, id: 'tie-b', capturedAt: '2026-09-21T01:00:00+01:00' };
+    const review = (evidenceHistory: typeof record.evidenceHistory) =>
+      reviewDomainHistory({ ...record, evidenceHistory }, { expectedChanges: [], retiredDependencies: [] }, NOW);
+    const result = review([first, a, b, last]);
+    assert.deepEqual(review([last, b, a, first]), result);
+    assert.equal(result.state, 'partial');
+    assert.match(result.summary, /time-ordered pairs: 0; limited pairs: 3/u);
+    assert.ok(result.observations.every(row => row.state === 'unknown'));
+    assert.ok(!result.nextSteps.some(step => step.includes('newly observed password form')));
+    const undated = review([first, { ...last, capturedAt: '' }]);
+    assert.equal(undated.observations[0]?.observedAt, null);
+    assert.equal(undated.observations[0]?.state, 'unknown');
+    assert.ok(review([last, first]).nextSteps.some(step => step.includes('newly observed password form')));
+  });
   test('retirement guidance stays separate from authored declarations in both supported history versions', () => {
     const record = createCase({ domain: 'example.test' }, NOW);
     const original = structuredClone(record);

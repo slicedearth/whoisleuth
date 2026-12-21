@@ -579,15 +579,17 @@ export function latestCaseEvidence(
 
 /** Chronological presentation and comparison admission shared by the browser and Case report. */
 export function caseEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined) {
-  return buildEvidenceTimeline(history, true);
+  return buildEvidenceTimeline(history, 'current');
 }
 
 /** Reproduce published report fields only; not current analyst comparisons. */
-export function publishedCaseEvidenceTimelineForVerification(history: readonly CaseEvidenceSnapshot[]) {
-  return buildEvidenceTimeline(history, false);
+export function publishedCaseEvidenceTimelineForVerification(history: readonly CaseEvidenceSnapshot[], withQuality = false) {
+  return buildEvidenceTimeline(history, withQuality ? 'published' : false);
 }
 
-function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined, enforceCollectionQuality: boolean) {
+// Pre-quality reports, then reports with the one-sided nameserver guard, then current comparisons.
+type QualityPolicy = false | 'published' | 'current';
+function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined, enforceCollectionQuality: QualityPolicy) {
   const dated = (history ?? []).map((snapshot) => ({
     snapshot,
     at: normalizeExplicitIsoTimestamp(snapshot.capturedAt),
@@ -739,19 +741,20 @@ export function caseEvidenceIncomparableReasons(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
 ): Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> {
-  return incomparableReasonsForEvidence(previous, current, true);
+  return incomparableReasonsForEvidence(previous, current, 'current');
 }
 
 function incomparableReasonsForEvidence(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
-  enforceCollectionQuality: boolean,
+  enforceCollectionQuality: QualityPolicy,
 ): Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> {
   if (!previous || !current || previous.fingerprint === current.fingerprint) return [];
   const reasons: Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> = [];
   if (!sameObservationContext(previous, current)) reasons.push('observation-context');
-  const missingRegistrationValue = (['registrar', 'createdDate', 'expiryDate'] as const).some(field =>
-    !valuesMateriallyEqual(field, previous, current) && (!isPresent(previous[field]) || !isPresent(current[field])));
+  const missingRegistrationValue = (['registrar', 'createdDate', 'expiryDate', 'nameservers'] as const).some(field =>
+    (field !== 'nameservers' || enforceCollectionQuality === 'current')
+    && !valuesMateriallyEqual(field, previous, current) && (!isPresent(previous[field]) || !isPresent(current[field])));
   const incompleteWebFields = previous.scanDepth === 'deep' && current.scanDepth === 'deep'
     && (JSON.stringify(previous.webCollectionQuality) !== JSON.stringify(current.webCollectionQuality)
     || COMPARE_FIELDS.some(spec => (spec.modelGate !== 'risk' || riskModelComparable(previous, current))
@@ -917,29 +920,21 @@ export function caseEvidenceFieldScope(field: string): CompareFieldSpec['scope']
 }
 
 /**
- * Diffs two normalized snapshots into a bounded, stably-ordered list of
- * material changes. Timestamps, source, id and fingerprint are ignored;
- * nameservers/mutations/factors compare as sets; casing/order-only differences
- * never produce a change. Capture depth is honoured explicitly: deep-only
- * signals are only compared when both snapshots are deep. Risk-score and
- * factor changes additionally require matching explicit model versions and
- * equal meaningful depths, so formula upgrades and scan-mode differences are
- * never reported as changes in the observed domain.
- * @param {CaseEvidenceSnapshot | null | undefined} previous
- * @param {CaseEvidenceSnapshot | null | undefined} current
- * @returns {Array<{ field: string, label: string, before: unknown, after: unknown, tone: string }>}
+ * Bounded material changes in stable field order, ignoring capture metadata.
+ * Nameservers need two observed sets. Deep-only signals need two Deep
+ * observations, and Risk requires the same known depth and model version.
  */
 export function compareCaseEvidence(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
 ): EvidenceChange[] {
-  return compareEvidence(previous, current, true);
+  return compareEvidence(previous, current, 'current');
 }
 
 function compareEvidence(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
-  enforceCollectionQuality: boolean,
+  enforceCollectionQuality: QualityPolicy,
 ): EvidenceChange[] {
   if (!previous || !current) return [];
   const bothDeep = previous.scanDepth === 'deep' && current.scanDepth === 'deep';
@@ -959,6 +954,8 @@ function compareEvidence(
     if (spec.depthGate === 'comparable' && !comparableDepth) continue;
     if (spec.modelGate === 'risk' && !comparableRiskModel) continue;
     if (spec.modelGate === 'opportunity' && !comparableOpportunityModel) continue;
+    // Compact snapshots have no affirmative negative nameserver outcome.
+    if (enforceCollectionQuality === 'current' && spec.emptyGuard && !isPresent(previous[spec.field])) continue;
     if (enforceCollectionQuality && (!collectionFieldComparable(spec.field, previous)
       || !collectionFieldComparable(spec.field, current))) continue;
     const result = compareField(spec, previous[spec.field], current[spec.field]);

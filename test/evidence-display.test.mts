@@ -144,8 +144,9 @@ describe('formatSnapshotValue', () => {
     assert.equal(display.formatSnapshotValue('httpSecurityHeaders', ['content-security-policy', 'hsts']), 'Content Security Policy, HSTS');
   });
 
-  test('returns "None" for empty arrays', () => {
-    assert.equal(display.formatSnapshotValue('nameservers', []), 'None');
+  test('an unobserved nameserver set is distinct from an empty observed set', () => {
+    assert.equal(display.formatSnapshotValue('nameservers', []), 'Not observed');
+    assert.equal(display.formatSnapshotValue('httpSecurityHeaders', []), 'None');
   });
 
   test('formats factor arrays with label and signed points', () => {
@@ -324,6 +325,21 @@ describe('formatChangeEntry', () => {
 });
 
 describe('deriveTimeline', () => {
+  test('nameserver gaps qualify both directions, including when the registrar changed', () => {
+    for (const snapshot of [fastSnapshot, deepSnapshot]) {
+      for (const earlier of [true, false]) {
+        const nameservers = ['ns.store.example'];
+        const before = snapshot({nameservers:earlier ? [] : nameservers});
+        const after = snapshot({capturedAt:LATER, fingerprint:'after', registrar:'New registrar', nameservers:earlier ? nameservers : []});
+        const item = requiredValue(display.deriveTimeline([before, after])[0]);
+        assert.match(item.nameserverLimitation ?? '', earlier ? /Earlier nameserver/u : /Later nameserver/u);
+        assert.deepEqual(item.changes?.map(change => change.field), ['registrar']);
+        const previousChange = {field:'nameservers', label:'Nameservers', tone:'warn', before:before.nameservers, after:after.nameservers};
+        assert.equal(display.formatChangeEntry(previousChange).kind, 'not comparable');
+        assert.match(display.recheckComparisonSummary([previousChange]).comparisonSummary, /Not observed/u);
+      }
+    }
+  });
   test('returns empty array for empty or non-array input', () => {
     assert.deepEqual(display.deriveTimeline([]), []);
     assert.deepEqual(display.deriveTimeline(null), []);

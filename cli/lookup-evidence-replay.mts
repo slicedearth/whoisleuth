@@ -33,11 +33,12 @@ export async function buildCliLookupEvidenceView(
   raw: string,
   generatedAt = new Date().toISOString(),
 ): Promise<CliLookupEvidenceViewDocument> {
+  const { comparisonKeys: _private, ...replay } = await readCliLookupEvidenceReplay(raw, 'Evidence export');
   return Object.freeze({
     schema: CLI_LOOKUP_EVIDENCE_VIEW_SCHEMA,
     version: CLI_LOOKUP_EVIDENCE_VIEW_VERSION,
     generatedAt,
-    replay: await readCliLookupEvidenceReplay(raw, 'Evidence export'),
+    replay,
   });
 }
 

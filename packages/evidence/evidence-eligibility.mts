@@ -94,6 +94,7 @@ export function retainedPageFieldEligibility(
 
 /** Page-derived replay facts and the retained collection field that qualifies each one. */
 export const LOOKUP_EVIDENCE_REPLAY_PAGE_FACT_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+  'website.activity': 'activityStatus',
   'page.title': 'pageTitle',
   'page.password-field': 'hasPasswordField',
   'page.external-form-action': 'hasExternalFormAction',

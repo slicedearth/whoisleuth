@@ -84,6 +84,25 @@ describe('CLI case pack', () => {
     assert.doesNotMatch(JSON.stringify(pack), /private analyst note|private recipient|private target|Private branch name/u);
   });
 
+  test('new reports qualify unobserved nameservers but exact earlier report timelines still verify', () => {
+    const first = createCase({domain:'example.test',evidence:{scanDepth:'fast', registrar:'Example registrar'}}, NOW);
+    const later = '2026-08-06T03:00:00.000Z';
+    const record = updateCase([first], first.id, {evidence:{scanDepth:'fast', registrar:'Example registrar',
+      nameservers:['ns.example.test'], capturedAt:later}}, later).record;
+    const pack = buildCliCasePack(JSON.stringify({version:CASE_SCHEMA_VERSION,cases:[record]}), {audience:'internal',reviewed:true}, later);
+    assert.deepEqual(verifyCliCasePack(pack), {caseCount:1});
+    const published = JSON.parse(JSON.stringify(pack));
+    const entry = published.packet.reports[0].evidenceTimeline[1];
+    assert.deepEqual(entry.incomparableReasons, ['collection-quality']);
+    assert.equal(entry.changes, null);
+    entry.changes = [{field:'nameservers',label:'Nameservers',before:[],after:['ns.example.test'],tone:'warn'}];
+    entry.hasIncomparableChange = false;
+    entry.incomparableReasons = [];
+    assert.deepEqual(verifyCliCasePack(resign(published)), {caseCount:1});
+    entry.changes[0].after = ['unrelated.example.test'];
+    assert.throws(() => verifyCliCasePack(resign(published)), /mismatched Case report projection/iu);
+  });
+
   test('retains exact submitted hostnames in the Case collection without adding them to the report projection', () => {
     const record = createCase({
       domain: 'example.test',

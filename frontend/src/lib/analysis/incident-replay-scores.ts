@@ -7,6 +7,10 @@ export type ReplayAssessment = {
 export function addAssessment(prior:readonly ReplayAssessment[], next:ReplayAssessment) {
   if (prior.length >= 100 || !/^[a-z0-9_-]{1,40}$/u.test(next.family)) throw new TypeError('Use a short family alias and at most 100 decisions per session.');
   if (prior.some(item => item.step.digest === next.step.digest)) throw new TypeError('Already assessed in this session.');
+  if (next.use === 'assessment' && next.step.riskCohort && prior.some(item => item.use === 'assessment'
+    && item.step.riskCohort && item.step.riskCohort !== next.step.riskCohort)) {
+    throw new TypeError('Risk model or collection depth differs. Clear the replay session before assessing this set.');
+  }
   if (prior.some(item => item.family === next.family && item.use !== next.use)) {
     throw new TypeError('Keep each template family in practice or assessment, not both.');
   }

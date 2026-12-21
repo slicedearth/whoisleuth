@@ -379,7 +379,11 @@ function projectReportTimeline(timeline: ReturnType<typeof caseEvidenceTimeline>
   }));
 }
 
-/** Expected strict reader projection; historical disclosure wording is immutable. */
+/** Exact earlier timeline for quality-aware reports, for verification only. */
+export function publishedQualityTimeline(record: CaseRecord) {
+  return projectReportTimeline(publishedCaseEvidenceTimelineForVerification(caseEvidenceWithoutCollectionReceipts(record), true));
+}
+
 export function buildCaseReportVerificationProjection(
   caseRecord: CaseRecord,
   options: ReportOptions,
@@ -390,9 +394,10 @@ export function buildCaseReportVerificationProjection(
   if (caseRecord.assertions.some(assertion => assertion.provenance?.publisherValidity !== undefined)) {
     throw new TypeError('Published report formats before version 16 cannot declare publisher validity.');
   }
-  if (schemaVersion === DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
-  if (schemaVersion === OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
-  if (schemaVersion === EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
+  if ([DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION, OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION,
+    EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION].includes(schemaVersion)) {
+    return { ...generated, schemaVersion, evidenceTimeline: publishedQualityTimeline(caseRecord) };
+  }
   if (caseRecord.evidenceHistory.some(snapshot => snapshot.webCollectionQuality !== undefined)) {
     throw new TypeError('Published report formats cannot declare newer collection-quality fields.');
   }

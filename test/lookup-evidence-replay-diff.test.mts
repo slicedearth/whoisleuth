@@ -33,6 +33,13 @@ function replay(overrides: Partial<LookupEvidenceReplay> = {}): LookupEvidenceRe
 }
 
 describe('offline Lookup evidence replay diff', () => {
+  test('a complete DNS address list is not a clipped scalar preview', () => {
+    const addresses = Array.from({length:12}, (_, i) => `2001:0db8:abcd:abcd:abcd:abcd:abcd:${i}`).join(' · ');
+    assert.ok(addresses.length > 300);
+    const report = replay({facts:[{id:'dns.aaaa',label:'AAAA address result',value:addresses,sourceId:'dns',
+      source:'DNS',sourceState:'success',sourceComplete:true}]});
+    assert.equal(buildLookupEvidenceReplayDiff(report,report).rows.find(row => row.id === 'fact:dns.aaaa')?.kind,'unchanged');
+  });
   test('same retained value with unknown qualification is not presented as a change', () => {
     const capture = replay({ facts: [{ id: 'dns.a', label: 'A address result', value: '192.0.2.1', sourceId: 'dns', source: 'DNS',
       sourceState: 'unknown', sourceComplete: false }] });

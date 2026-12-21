@@ -12,10 +12,14 @@ export class ReplayRefusal extends TypeError {}
 export type ReplaySelection = { files:Blob[]; baseline:DetectionRule; candidate:DetectionRule; at:string };
 export type Prediction = 'match' | 'no match' | 'abstain';
 
-function predict(snapshot:CaseEvidenceSnapshot, rule:DetectionRule):Prediction {
+function comparable(snapshot:CaseEvidenceSnapshot, field:string, cohort:string | null) {
+  return (field !== 'riskScore' || cohort !== null) && collectionFieldComparable(field,snapshot);
+}
+
+function predict(snapshot:CaseEvidenceSnapshot, rule:DetectionRule, cohort:string | null):Prediction {
   const matches = rule.conditions.map(condition => {
     const key = condition.field;
-    if (!Object.hasOwn(snapshot,key) || !collectionFieldComparable(key,snapshot)) return null;
+    if (!Object.hasOwn(snapshot,key) || !comparable(snapshot,key,cohort)) return null;
     const value = snapshot[key as keyof CaseEvidenceSnapshot];
     if (value == null || value === '' || Array.isArray(value) && !value.length ||
         key === 'availability' && ['unknown','error'].includes(String(value))) return null;
@@ -37,6 +41,8 @@ export async function incidentReplay({ files, baseline, candidate, at }:ReplaySe
   }
   let subject = '';
   const steps = [];
+  const fields = [...new Set([...baseline.conditions,...candidate.conditions].map(item => item.field))];
+  const cohorts = new Set<string | null>();
   for (const file of files) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     try {
@@ -51,20 +57,27 @@ export async function incidentReplay({ files, baseline, candidate, at }:ReplaySe
       const identity = JSON.stringify([record.id,record.domain,host]);
       if (subject && subject !== identity) throw new ReplayRefusal('Each checkpoint must refer to the same Case and observed host.');
       subject = identity;
-      const fields = [...new Set([...baseline.conditions,...candidate.conditions].map(item => item.field))];
-      steps.push({ event, known:exportedAt, digest:await sha256ArtifactBytes(bytes), host, source:snapshot.source,
-        facts:fields.map(field => {
-          const value = snapshot[field as keyof CaseEvidenceSnapshot];
-          const visible = collectionFieldComparable(field,snapshot) && value != null && value !== '';
-          return {field, value:visible ? String(value).slice(0,256) : 'Not comparable'};
-        }),
-        baseline:predict(snapshot,baseline), candidate:predict(snapshot,candidate) });
+      // The frozen reader normalises model versions. A selected page has no
+      // retained path to establish that it was the same scoring context.
+      const {riskModelVersion,scanDepth,webObservationMode} = snapshot;
+      if (fields.includes('riskScore')) cohorts.add(riskModelVersion != null && (scanDepth === 'fast' || scanDepth === 'deep')
+        && webObservationMode !== 'selected_url' ? `${scanDepth}:${riskModelVersion}` : null);
+      steps.push({ event, known:exportedAt, digest:await sha256ArtifactBytes(bytes), host, snapshot });
     } finally { bytes.fill(0); }
   }
   steps.sort((a,b) => a.known.localeCompare(b.known));
   if (steps.some((step,i,ordered) => i && (step.known <= ordered[i-1]!.known || step.event <= ordered[i-1]!.event))) {
     throw new ReplayRefusal('Use distinct exports with strictly advancing observations and export times.');
   }
-  return steps;
+  const riskCohort = cohorts.size === 1 ? [...cohorts][0] ?? null : null;
+  return steps.map(({snapshot,...step}) => ({
+    ...step, source:snapshot.source, riskCohort,
+    facts:fields.map(field => {
+      const value = snapshot[field as keyof CaseEvidenceSnapshot];
+      const visible = comparable(snapshot,field,riskCohort) && value != null && value !== '';
+      return {field, value:visible ? String(value).slice(0,256) : 'Not comparable'};
+    }),
+    baseline:predict(snapshot,baseline,riskCohort), candidate:predict(snapshot,candidate,riskCohort),
+  }));
 }
 export type ReplaySteps = Awaited<ReturnType<typeof incidentReplay>>;

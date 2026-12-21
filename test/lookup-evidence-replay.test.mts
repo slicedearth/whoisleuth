@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { buildCliLookupEvidenceView, formatCliLookupEvidenceView } from '../cli/lookup-evidence-replay.mts';
+import { buildCliLookupEvidenceDiff, formatCliLookupEvidenceDiff } from '../cli/lookup-evidence-diff.mts';
 import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES, LOOKUP_EVIDENCE_RENEWAL_MAX_FILES } from '../frontend/src/lib/lookup-evidence-renewal-selection.ts';
 import { runLookupEvidenceReplayWorker } from '../frontend/src/lib/lookup-evidence-replay-worker.ts';
@@ -311,6 +313,70 @@ test('replay validates and summarizes a current first-party export without raw r
   assert.ok(replay.graph.edges.some((edge) => edge.kind === 'reviewed-hostname-match'));
   assert.ok(!replay.graph.edges.some((edge) => edge.kind === 'reviewed-runtime-trust'));
   assert.equal(JSON.stringify(replay).includes('<script>'), true);
+});
+
+test('activity needs eligible HTTP and page evidence on both sides even when the strings agree', async () => {
+  const capture = async (activityStatus:string, http='success', page='success', complete=true) => {
+    const document = evidence();
+    Object.assign((document.analysis as { availability: object }).availability, {
+      activityStatus, http:{status:http,complete}, pageIdentity:{status:page,complete:page==='success'},
+    });
+    return parseLookupEvidenceReplay(JSON.stringify(document));
+  };
+  const good = await capture('active');
+  const activity = (a:typeof good,b:typeof good) =>
+    buildLookupEvidenceReplayDiff(a,b).rows.find(row => row.id === 'fact:website.activity')?.kind;
+  assert.equal(activity(good,good),'unchanged');
+  assert.equal(activity(good,await capture('parked')),'observed_change');
+  for (const bad of [await capture('unreachable','error','unavailable',false),await capture('active','error'),
+    await capture('parked','success','partial'),await capture('active','success','success',false)]) {
+    assert.equal(activity(good,bad),'collection_quality_difference');
+    assert.equal(activity(bad,good),'collection_quality_difference');
+  }
+});
+
+test('browser and CLI compare full bounded facts without revealing undisplayed text', async () => {
+  const capture = (suffix:string, extra:boolean, truncated=false) => {
+    const document = evidence();
+    const findings = Array.from({length:12},(_,i)=>({name:`Technology ${i}`}));
+    if (extra) findings.push({name:'Unshown technology'});
+    Object.assign((document.analysis as {availability:object}).availability, {
+      http:{status:'success',complete:true,finalUrl:`https://example.test/${'a'.repeat(301)}${suffix}`},
+      pageIdentity:{status:'success',complete:true,title:'b'.repeat(301)+suffix},
+      technologyProfile:{status:'success',complete:true,findings,truncated},
+    });
+    return JSON.stringify(document);
+  };
+  const before = capture('hidden-first',false), after = capture('hidden-second',true);
+  const read = await runLookupEvidenceReplayOperation({
+    kind: 'read', file: new Blob([before]), expectedSha256: createHash('sha256').update(before).digest('hex'),
+  });
+  assert.equal(read.kind,'read');
+  const compared = await runLookupEvidenceReplayOperation({kind:'compare',left:structuredClone(read.result),file:new Blob([after])});
+  assert.equal(compared.kind,'compare');
+  const diff = await buildCliLookupEvidenceDiff(before,after);
+  assert.deepEqual(compared.result.rows,diff.comparison.rows);
+  const view = await buildCliLookupEvidenceView(after);
+  const output = JSON.stringify([compared.result,view,diff,formatCliLookupEvidenceDiff(diff),formatCliLookupEvidenceView(view)]);
+  assert.doesNotMatch(output,/hidden-first|hidden-second|Unshown technology|comparisonKeys/u);
+  const identical = await buildCliLookupEvidenceDiff(after,after);
+  const limited = buildLookupEvidenceReplayDiff(view.replay,view.replay);
+  for (const id of ['fact:website.final-url','fact:page.title','fact:technology.detected']) {
+    const row = diff.comparison.rows.find(item=>item.id === id);
+    assert.ok(row);
+    assert.equal(row.kind,'observed_change',id);
+    assert.equal(row.left,row.right);
+    assert.match(row.explanation,/beyond the displayed preview/u);
+    assert.equal(identical.comparison.rows.find(item=>item.id === id)?.kind,'unchanged',id);
+    assert.equal(limited.rows.find(item=>item.id === id)?.kind,'collection_quality_difference',id);
+  }
+  const clipped = await buildCliLookupEvidenceDiff(before,capture('hidden-first',true,true));
+  assert.equal(clipped.comparison.rows.find(item=>item.id === 'fact:technology.detected')?.kind,'collection_quality_difference');
+  const longUrl = 'https://example.test/' + 'x'.repeat(279);
+  assert.equal(longUrl.length,300);
+  const url = (value:string) => before.replace(/https:\/\/example\.test\/a+hidden-first/u,value);
+  const boundary = await buildCliLookupEvidenceDiff(url(longUrl),url(longUrl.slice(0,-1)));
+  assert.equal(boundary.comparison.rows.find(item=>item.id === 'fact:website.final-url')?.kind,'observed_change');
 });
 
 test('replay preserves the submitted hostname and uses explicit observation scope as its graph root', async () => {

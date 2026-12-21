@@ -6,7 +6,7 @@ import {
   canonicalArtifactJsonV2,
   SORTED_JSON_V2,
 } from '../packages/evidence/artifact-integrity.mts';
-import { buildCaseReport, buildCaseReportVerificationProjection } from '../packages/cases/case-report.mts';
+import { buildCaseReport, buildCaseReportVerificationProjection, publishedQualityTimeline } from '../packages/cases/case-report.mts';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
 import { assertBoundedJsonStructure, scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { assertCaseBrandProfileIds } from '../packages/cases/case-brand-profile-references.mts';
@@ -22,6 +22,7 @@ import { safeId } from '../packages/cases/case-record-core.mts';
 import type { CaseAudience, CaseRecord } from '../packages/cases/case-model.mts';
 import {
   CASE_REPORT_SCHEMA,
+  CASE_REPORT_SCHEMA_VERSION,
   CASE_IMPORT_VERSIONS,
   CASE_SCHEMA_VERSION,
   INCIDENT_CASE_SCHEMA_VERSION,
@@ -301,7 +302,9 @@ function assertCurrentReportProjection(report: Record<string, unknown>, rawCase:
     includeNotes: false,
     generatedAt: report.generatedAt,
   }, report.schemaVersion as number);
-  if (!canonicalValuesMatch(report, expected)) {
+  // Earlier reports of this schema used a one-sided nameserver guard.
+  if (!canonicalValuesMatch(report, expected) && !(report.schemaVersion === CASE_REPORT_SCHEMA_VERSION
+    && canonicalValuesMatch(report, { ...expected, evidenceTimeline: publishedQualityTimeline(rawCase) }))) {
     throw new TypeError('The CLI case pack contains an invalid or mismatched Case report projection.');
   }
 }
