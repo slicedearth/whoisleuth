@@ -856,7 +856,7 @@ describe('lookup terminal evidence browser', () => {
           : ['  Left: mail.example.test                        │   Right: relay.example.test']),
         'Source: saved files',
         width === 40 ? 'View 1/1 · lines 1-4/4' : 'View 1/1 · lines 1-3/3',
-        width === 40 ? '←→ ↑↓ : actions / find ? help q quit' : '←→ panels ↑↓ scroll : actions / find ? help q quit',
+        width === 40 ? '←→ ↑↓ · : actions / find ? help q quit' : '←→ panels ↑↓ scroll : actions / find ? help q quit',
       ].join('\n');
       for (const palette of ['light', 'dark'] as const) {
         const rendered = buildLookupBrowserFrame({ mode: 'deep', query: 'example.test' },

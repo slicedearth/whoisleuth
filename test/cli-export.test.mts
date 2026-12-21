@@ -715,6 +715,11 @@ describe('lookup evidence HTML rendering', () => {
     assert.match(html, /default-src 'none'/);
     assert.match(html, /<style>[\s\S]*@media print/);
     assert.match(html, /<main>[\s\S]*<h2>Registry sources<\/h2>/);
+    const index = html.match(/<ol>(.*?)<\/ol>/u)?.[1] ?? '';
+    const items = [...index.matchAll(/<li>(.*?)<\/li>/gu)].map(item => item[1]);
+    assert.ok(items.length >= 7);
+    assert.deepEqual(items, [...html.matchAll(/<h2>(.*?)<\/h2>/gu)].map(item => item[1]));
+    assert.ok(!items.includes('Registrar standing'));
     assert.match(html, /<table>[\s\S]*Normalised registry publication comparison/);
     assert.match(html, /Normalised registry and registrar RDAP publication comparison/);
     assert.match(html, /Observed network registration/);
@@ -755,6 +760,7 @@ describe('lookup evidence HTML rendering', () => {
     };
     const html = formatLookupEvidenceHtml(report);
     assert.match(html, /<h2>Registrar standing<\/h2>/u);
+    assert.ok(html.includes('<li>Registrar standing</li><li>Registry interpretation</li>'));
     assert.match(html, /<dt>IANA source health<\/dt><dd>Stale<\/dd>/u);
     assert.ok(html.includes('<div data-state="limited"><dt>IANA source health</dt><dd>Stale</dd>'));
     assert.ok(html.includes('<div data-state="neutral"><dt>ICANN source health</dt><dd>Unavailable</dd>'));

@@ -202,6 +202,9 @@ that can make requests, even if a particular invocation stays offline.
 
 For a guided choice run `whoisleuth` in an interactive terminal:
 
+- In the interactive list, use **↑** and **↓** to move. The position in the
+  heading appears when the list is filtered or too tall for the window.
+  **Equivalent** previews the selected command with placeholders, not your input.
 - Pick **i** Investigate, **r** Respond, **a** Assure or **u** Utilities.
   Use **n** and **p** for the next and previous pages, a number for that
   command's help, or **Enter** to go back. **q** exits the launcher.

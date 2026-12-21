@@ -59,7 +59,7 @@ const ACTIONS: readonly Choice[] = [
   ['q', 'Exit', HELP, null],
 ];
 
-function launcherRows(choices: readonly Choice[], index: number, height: number, width: number, color: boolean): string[] {
+function launcherRows(choices: readonly Choice[], index: number, height: number, width: number, color: boolean) {
   const rows: { label: string; heading: string }[] = [];
   let current = 0;
   for (const [slot, [key, label, group, , detail = '']] of choices.entries()) {
@@ -70,7 +70,7 @@ function launcherRows(choices: readonly Choice[], index: number, height: number,
     const item = clipTerminalLine(`${selected ? '›' : ' '} ${key.length === 1 ? key + '  ' : ''}${label}${width >= 65 ? detail : ''}`, width);
     rows.push({ label: selected ? tone(item, 'accent', color) : item, heading });
   }
-  if (!rows.length) return ['No matches. Backspace to edit.'];
+  if (!rows.length) return { lines: ['No matches. Backspace to edit.'], clipped: false };
   // Repeat a clipped heading at the top when scrolling inside a group.
   const start = Math.max(0, Math.min(rows.length - height, current - Math.floor(height / 2)));
   const visible = rows.slice(start, start + height);
@@ -79,7 +79,7 @@ function launcherRows(choices: readonly Choice[], index: number, height: number,
     else visible[0] = { ...visible[0]!, label: visible[0]!.heading };
   }
   if (visible.at(-1)!.label === visible.at(-1)!.heading) visible.pop();
-  return visible.map(row => row.label);
+  return { lines: visible.map(row => row.label), clipped: rows.length > height };
 }
 
 /** Search the installed catalogue, but never execute a command selected by text. */
@@ -105,21 +105,23 @@ async function navigateLauncher(options: InteractiveLauncherOptions): Promise<st
     }
     const width = Math.max(1, Math.min(160, (output.columns ?? 80) - 1));
     if (choices.length) index = (index + movement + choices.length) % choices.length;
-    const title = 'WHOISleuth' + (query ? ` · ${choices.length ? index + 1 : 0}/${choices.length}` : '');
     const controls = 'Type to filter · ↑↓ move · Enter open';
-    const heading = width >= 64 ? [title + '   ' + controls] : [title, controls];
+    const wide = width >= 64;
     const choice = choices[index];
     const hint = choice?.[3] ? 'Equivalent: whoisleuth ' + choice[3]
       : choice?.[0] === 'b' ? 'Preview only · nothing runs' : 'No command selected';
-    const preview = wrapTerminalOutput(hint, width).split('\n');
+    const preview = wrapTerminalOutput(hint, Math.max(1, width - 2)).split('\n');
     const exit = 'Esc cancel · q + Enter quit';
     const prompt = '› Select: ' + (choices.length ? text : '…');
-    const footer = width >= 64 ? [exit + '   ' + prompt] : [exit, prompt];
-    const height = Math.max(1, Math.min(80, output.rows ?? 24) - heading.length - preview.length - footer.length);
+    const footer = wide ? [exit + '   ' + prompt] : [exit, prompt];
+    const height = Math.max(1, Math.min(80, output.rows ?? 24) - (wide ? 1 : 2) - preview.length - footer.length);
+    const menu = launcherRows(choices, index, height, width, color);
+    const title = 'WHOISleuth' + (query || menu.clipped ? ` · ${choices.length ? index + 1 : 0}/${choices.length}` : '');
+    const heading = wide ? [title + '   ' + controls] : [title, controls];
     const frame = [
       ...heading.map(line => tone(clipTerminalLine(line, width), 'accent', color)),
-      ...launcherRows(choices, index, height, width, color),
-      ...preview.map(line => tone(clipTerminalLine(line, width), 'info', color)),
+      ...menu.lines,
+      ...preview.map((line, i) => tone(clipTerminalLine((i ? '  ' : '─ ') + line, width), 'info', color)),
       ...footer.map(line => clipTerminalLine(line, width)),
     ].join('\n');
     output.write('\u001b[2J\u001b[H' + frame);
@@ -153,7 +155,7 @@ function launchMenu(output: InteractiveLauncherOutput): string {
   ].join('\n');
   return [
     'WHOISleuth interactive launch',
-    ...launcherRows(ACTIONS, -1, 22, (output.columns ?? 80) - 1, false),
+    ...launcherRows(ACTIONS, -1, 22, (output.columns ?? 80) - 1, false).lines,
     '',
   ].join('\n');
 }

@@ -544,7 +544,7 @@ function buildLookupBrowserFrame(
   const location = `View ${activeIndex + 1}/${panels.length}`;
   const back = options.canGoBack ? ' b back' : '';
   const controls = ` / find${options.diffFocus ? ' f focus' : ''}${back} ? help q quit`;
-  const prompt = ['←→ panels ↑↓ scroll : actions', '←→ ↑↓ : actions', ': actions']
+  const prompt = ['←→ panels ↑↓ scroll : actions', '←→ ↑↓ · : actions', ': actions']
     .find(prefix => terminalDisplayWidth(prefix + controls) <= width) ?? ': go';
   const footer = [
     options.searchStatus ? `${location} · ${options.searchStatus}` : `${location} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,

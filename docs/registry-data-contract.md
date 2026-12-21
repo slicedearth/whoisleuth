@@ -846,7 +846,10 @@ human-readable view of that JSON contract rather than defining additional
 evidence schemas. Both escape upstream strings, disclose omitted list values,
 and exclude raw RDAP JSON and full WHOIS responses. HTML adds no scripts,
 forms, active links, or external resources and includes a restrictive embedded
-Content Security Policy. The versioned JSON package contains the complete
+Content Security Policy. The numbered contents match the included sections,
+including optional registry evidence. Use heading navigation or Find to move
+between them. Printed comparison tables repeat the column headings.
+The versioned JSON package contains the complete
 supported minimised evidence projection, not the original source payloads.
 The Console's readable Markdown download uses a strict known-field projection
 of the typed Lookup response. It is created entirely in the browser, makes no

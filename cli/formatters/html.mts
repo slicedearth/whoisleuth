@@ -64,6 +64,24 @@ function formatLookupEvidenceHtml(
 ): string {
   const report: LookupEvidenceReport = buildLookupEvidenceReport(document, options);
   const title = `Lookup evidence report: ${report.title}`;
+  // Fixed titles only. The offline report has no active links, even for navigation.
+  const sections: [string, string][] = [
+    ['Query', renderFields(report.query)],
+    ['Assessment', renderFields(report.assessment)],
+    ['Registry sources', renderGroups(report.registryGroups)],
+  ];
+  if (report.registrarStanding.length) sections.push(['Registrar standing', renderFields(report.registrarStanding)]);
+  if (report.registryInterpretation.length) sections.push(['Registry interpretation', renderFields(report.registryInterpretation)]);
+  sections.push(['Registry-source comparison', renderFields(report.comparison.health) + renderComparison(report.comparison)]);
+  if (report.registrarComparison.fields.length) {
+    sections.push(['Registry / registrar RDAP comparison',
+      renderFields(report.registrarComparison.health) + renderComparison(report.registrarComparison)]);
+  }
+  sections.push(
+    ['Network evidence', renderGroups(report.networkGroups)],
+    ['Collection diagnostics', renderFields(report.diagnostics, true)],
+    ['Limitations', `<ul>${report.limitations.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`],
+  );
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -88,7 +106,12 @@ function formatLookupEvidenceHtml(
     .eyebrow{margin:0 0 .6rem;color:var(--accent);font-size:.82rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
     .notice,.reading{max-width:80ch}.notice,.empty,.omission,footer{color:var(--muted)}
     .reading{border-left:.25rem solid var(--accent);padding-left:1rem}
-    .block,footer{margin-top:1rem}
+    .block,footer,.contents{margin-top:1rem}
+    .contents{border-top:1px solid var(--rule);padding-top:.75rem;font-size:.9rem}
+    .contents ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.35rem 1rem;padding:0;margin:.5rem 0 0}
+    .contents li{list-style-position:inside;margin:0}
+    .contents li::marker,.number{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:700}
+    .section-title{display:flex;gap:.55rem;break-inside:avoid;break-after:avoid}.number{line-height:1.2;font-size:1.34rem}
     .fields,.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:0 1.5rem;margin:0}
     .fields div{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:.8rem;padding:.55rem 0;border-top:1px solid var(--rule)}
     dt{color:var(--muted)}dd{margin:0}dd,td{font-size:.94rem;line-height:1.5;font-variant-numeric:tabular-nums}
@@ -104,13 +127,15 @@ function formatLookupEvidenceHtml(
     [data-state=limited]{--tone:var(--limited);--edge:dashed}
     [data-state=attention]{--tone:var(--attention);--edge:double}
     [data-state] dd,span[data-state]{display:block;color:var(--tone);font-weight:700;border-left:.3rem var(--edge) currentColor;padding-left:.55rem}
-    ul{margin:0;padding-left:1.3rem}li+li{margin-top:.5rem}footer{font-size:.9rem}
+    ul{margin:0;padding-left:1.3rem}ul li+li{margin-top:.5rem}footer{font-size:.9rem}
     @media screen and (max-width:35rem){main{padding-top:1rem}.fields div{grid-template-columns:1fr;gap:.1rem}}
     @media print{
       :root{color-scheme:light;--paper:white;--sheet:white;--ink:black;--muted:#333;--rule:#999;--accent:black;--limited:black;--attention:black}
       body,dd,td{font-size:10pt;line-height:1.35}
       main{width:100%;padding:0}header,.block{padding:.5rem 0;border:0;border-top:1pt solid}
-      h1{font-size:17pt}h2{font-size:14pt}h3{font-size:12pt}h1,h2,h3,caption{break-after:avoid}
+      .contents{font-size:9pt;break-inside:avoid}.contents ol{grid-template-columns:repeat(3,1fr)}
+      .block{orphans:3;widows:3}.card h3+dl>div:first-child{break-before:avoid}.block>ul{break-inside:avoid-page}
+      h1{font-size:17pt}h2,.number{font-size:14pt}h3{font-size:12pt}h1,h2,h3,caption{break-after:avoid}
       .fields,.card-grid{display:block}.fields div{padding:.18rem 0;grid-template-columns:1fr 2fr}
       .fields div,tr,li{break-inside:avoid}.table-scroll{overflow:visible}table{min-width:0}
       thead{display:table-header-group}th,td{padding:.3rem}
@@ -125,17 +150,9 @@ function formatLookupEvidenceHtml(
     <p class="notice">${escapeHtml(report.notice)}</p>
     <p class="reading">${escapeHtml(REPORT_READING_NOTE)}</p>
     ${renderFields(report.metadata)}
+    <div class="contents"><strong>Contents</strong><ol>${sections.map(([name]) => `<li>${name}</li>`).join('')}</ol></div>
   </header>
-  <section class="block"><h2>Query</h2>${renderFields(report.query)}</section>
-  <section class="block"><h2>Assessment</h2>${renderFields(report.assessment)}</section>
-  <section class="block"><h2>Registry sources</h2>${renderGroups(report.registryGroups)}</section>
-  ${report.registrarStanding.length ? `<section class="block"><h2>Registrar standing</h2>${renderFields(report.registrarStanding)}</section>` : ''}
-  ${report.registryInterpretation.length ? `<section class="block"><h2>Registry interpretation</h2>${renderFields(report.registryInterpretation)}</section>` : ''}
-  <section class="block"><h2>Registry-source comparison</h2>${renderFields(report.comparison.health)}${renderComparison(report.comparison)}</section>
-  ${report.registrarComparison.fields.length ? `<section class="block"><h2>Registry / registrar RDAP comparison</h2>${renderFields(report.registrarComparison.health)}${renderComparison(report.registrarComparison)}</section>` : ''}
-  <section class="block"><h2>Network evidence</h2>${renderGroups(report.networkGroups)}</section>
-  <section class="block"><h2>Collection diagnostics</h2>${renderFields(report.diagnostics, true)}</section>
-  <section class="block"><h2>Limitations</h2><ul>${report.limitations.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul></section>
+  ${sections.map(([name, body], index) => `<section class="block" aria-label="${name}"><div class="section-title"><span class="number" aria-hidden="true">${index + 1}.</span><h2>${name}</h2></div>${body}</section>`).join('\n  ')}
   <footer>Offline, self-contained report. No scripts, forms, external resources, or active links are included.${report.attribution ? `<br>${escapeHtml(report.attribution)}` : ''}</footer>
 </main>
 </body>

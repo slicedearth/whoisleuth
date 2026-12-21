@@ -45,7 +45,7 @@ function questionAnswers(values: readonly string[]) {
 }
 
 describe('interactive CLI launcher', () => {
-  test('shows grouped shortcuts and a static command preview, with a position only when filtering', async () => {
+  test('separates command previews and shows position when the menu is clipped or filtered', async () => {
     for (const [columns, rows] of [[40, 12], [80, 24], [120, 32]] as const) {
       for (const color of [false, true]) {
         const { input, output } = launcherFixture();
@@ -62,14 +62,16 @@ describe('interactive CLI launcher', () => {
           return text.replace(/\s+/gu, ' ');
         };
         const first = frame();
-        assert.doesNotMatch(first, /\d+\/\d+/u);
+        if (rows === 12) assert.match(first, /^WHOISleuth · 1\/17 /u);
+        else assert.doesNotMatch(first, /\d+\/\d+/u);
         assert.match(first, /Lookup · confirm before collecting › 1 Fast Lookup/u);
-        assert.ok(first.includes('Equivalent: whoisleuth lookup "<target>" --fast --plan'));
+        assert.ok(first.includes('─ Equivalent: whoisleuth lookup "<target>" --fast --plan'));
         const groups = new Set<string>();
-        for (const key of '23456789vbsirauq') {
+        for (const [index, key] of [...'23456789vbsirauq'].entries()) {
           const next = frame('\u001b[B');
           assert.ok(next.includes('› ' + key + ' '), next);
-          assert.doesNotMatch(next, /\d+\/\d+/u);
+          if (rows === 12) assert.ok(next.startsWith(`WHOISleuth · ${index + 2}/17 `), next);
+          if (rows === 32) assert.doesNotMatch(next, /\d+\/\d+/u);
           if (key === '9') assert.ok(next.includes('verify-artifact --package --pick-claim -- "<zip>"'), next);
           if (key === 'v') assert.ok(next.includes('verify-artifact -- "<file>" For ZIP, add --package before --'), next);
           assert.doesNotMatch(next, /(?<!")<\w+>/u);
