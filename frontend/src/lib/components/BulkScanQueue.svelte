@@ -209,6 +209,7 @@
   textarea{width:100%;min-height:104px;padding:12px;background:rgb(var(--bg-rgb) / .78);font-family:var(--mono);font-size:var(--text-sm)}
   .queue-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:end;margin-top:12px}
   .queue-actions .field{flex:1 1 210px;min-width:0}
+  @media(min-width:960px){.queue-actions .field{max-width:24rem}.queue-actions .field+.field{max-width:20rem}}
   .queue-actions select{width:100%;min-width:0;min-height:44px}
   .queue-actions button{min-height:44px}
   .progress{height:6px;margin-top:16px;overflow:hidden;border-radius:99px;background:var(--border)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { comparableHostname as comparable } from '#lib/analysis/difference-runs.ts';
   import ComparedValue from './ComparedValue.svelte';
 
   let { name, registration, compare, highlightTld = false }: {
@@ -8,11 +9,7 @@
     compare?: string | null | undefined;
   } = $props();
 
-  // Use only the supplied registration boundary. A shared suffix or a string
-  // match alone says nothing about which organisation operates a hostname.
-  function comparable(value: string) {
-    return value.length <= 253 && /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(value) && !/^[\d.]+$/u.test(value);
-  }
+  // Use only the supplied registration boundary; suffixes do not imply common control.
   // In an explicit TLD exercise the unit being compared is the final label.
   const suffixStart = $derived(name.lastIndexOf('.') + 1);
   const changedTld = $derived(highlightTld && compare && compare !== name

@@ -391,6 +391,10 @@
   .recent-cases time{font-variant-numeric:tabular-nums}
   .recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
+  @media(max-width:720px){
+    :global(.heading):has(>.saved-actions){margin-bottom:8px;row-gap:4px}
+    .dashboard-lookup{padding-top:12px}
+  }
   @media(max-width:460px){.saved-actions,.dashboard-actions nav{column-gap:12px}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}

@@ -318,9 +318,15 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
       }));
       expect(boxes).toHaveLength(3);
       const copyBoxes = await quickTasks.locator('li .copy-control button').evaluateAll(buttons =>
-        buttons.map(button => button.getBoundingClientRect().top));
+        buttons.map(button => button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2));
       expect(copyBoxes).toHaveLength(3);
-      for (const [i, box] of boxes.entries()) expect(Math.abs(copyBoxes[i]! - box.top)).toBeLessThanOrEqual(1);
+      const headings = await quickTasks.locator('li header').evaluateAll(elements =>
+        elements.map(element => element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2));
+      expect(headings).toHaveLength(3);
+      for (const [i, box] of boxes.entries()) {
+        expect(copyBoxes[i]!).toBeLessThan(box.top);
+        expect(Math.abs(copyBoxes[i]! - headings[i]!)).toBeLessThanOrEqual(1);
+      }
       for (const edge of ['top', 'bottom'] as const) {
         const positions = boxes.map(box => box[edge]);
         expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
@@ -695,9 +701,9 @@ test('keeps the final CLI section current at the end of the document', async ({ 
   await page.goto('/cli');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const contents = page.locator('.page-sections');
-  await expect(contents.locator('summary')).toContainText('More documentation');
+  await expect(contents.locator('summary')).toContainText('Examples, evidence rules and request policy');
   await contents.locator('summary').click();
-  await expect(contents.getByRole('link', { name: 'More documentation' })).toHaveAttribute('aria-current', 'location');
+  await expect(contents.getByRole('link', { name: 'Examples, evidence rules and request policy' })).toHaveAttribute('aria-current', 'location');
 });
 
 test('the reference sidebar keeps the current page and active section in view without scrolling the page', async ({ page }) => {

@@ -200,11 +200,11 @@
   --bg-rgb: 245 245 242;
   --panel: #fffefa;
   --panel-rgb: 255 254 250;
-  --panel-raised: #e8eff5;
+  --panel-raised: #efefeb;
   --surface: var(--panel);
   --reading-surface: var(--panel);
-  --border: #cbd6de;
-  --border-strong: #93a7b6;
+  --border: #cfd4d4;
+  --border-strong: #92a1aa;
   --text: #142939;
   --muted: #40566a;
   --muted-subtle: #4b6275;
@@ -255,7 +255,7 @@
   --selection-text: #ffffff;
   --control-hover: color-mix(in srgb,var(--panel-raised) 94%,var(--text));
   --control-surface: #ffffff;
-  --rail-surface: #eef2f4;
+  --rail-surface: #f1f2ef;
   --field-shadow: inset 0 1px 2px rgb(var(--shadow-rgb) / .07);
   --control-border: #7b8490;
   --quiet-control-border: var(--control-border);
@@ -365,7 +365,9 @@ body {
 }
 
 :where(h1, h2, h3) { text-wrap: balance; overflow-wrap: anywhere; }
-:where(code, kbd, samp, pre) { font-family: var(--mono); font-variant-ligatures: none; font-variant-numeric: slashed-zero; }
+:where(code, kbd, samp, pre) { font-family: var(--mono); font-variant-ligatures: none; font-variant-numeric: slashed-zero tabular-nums; letter-spacing:normal; }
+:where(code, samp, time, .badge, .chip) { font-kerning:normal; }
+:where(.chip, .badge) > :is(code, samp, time) { line-height:inherit; font-size:1em; }
 :where(h1, h2) { letter-spacing: var(--title-tracking); }
 :where(p, li) { text-wrap: pretty; }
 kbd {
@@ -400,7 +402,7 @@ kbd {
   :root:not([data-effects='minimal']) .shell summary:has(> .disclosure-heading)::before {
     transition: transform .15s var(--ease-out);
   }
-  :root:not([data-effects='minimal']) :where(.comparison-result, .comparison-values, .workbench-reading:not([hidden]), .bench .workpad, main[data-presentation] [role="tabpanel"]:not([hidden]), details.disclosure[open] > :nth-child(2)) {
+  :root:not([data-effects='minimal']) :where(.metric-detail, .fact-presentation dd .value, .case-more[open] > div, .compact-disclosure[open] > :nth-child(2), .candidate-row.selected, .comparison-result, .comparison-values, .workbench-reading:not([hidden]), .bench .workpad, main[data-presentation] [role="tabpanel"]:not([hidden]), details.disclosure[open] > :nth-child(2)) {
     animation: surface-enter .16s var(--ease-out);
   }
   /* Keep text and controls at full contrast while the panel settles. */
@@ -632,6 +634,7 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
   border-radius: var(--radius-sm);
   color: var(--muted);
   font: 600 var(--type-label-size)/1.3 var(--font-sans);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .chip.good, .badge.good { color: var(--accent2); border-color: rgb(var(--accent2-rgb) / var(--semantic-border-alpha)); background: rgb(var(--accent2-rgb) / var(--semantic-fill-alpha)); }
@@ -780,7 +783,7 @@ summary::marker { font: .85em var(--font-sans); }
 :where(.shell details[open] > summary:has(> .disclosure-heading))::before { transform: rotate(90deg); }
 .disclosure-heading { display: inline-flex; width: calc(100% - 1.5em); min-width: 0; align-items: baseline; justify-content: space-between; gap: 12px; vertical-align: top; }
 .disclosure-heading > * { min-width: 0; overflow-wrap: anywhere; }
-details.card > summary { padding: 15px var(--card-pad); cursor: pointer; font: 700 var(--text-sm) var(--font-heading); }
+details.card > summary { min-height: 44px; padding: 14px var(--card-pad); cursor: pointer; font: 700 var(--text-md)/1.4 var(--font-heading); }
 details.card > summary:hover { color: var(--accent); }
 .compact-disclosure { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
 .compact-disclosure > summary { display: list-item; min-height: 44px; padding: 10px 12px; cursor: pointer; font: 700 var(--type-supporting-size) var(--font-heading); }
@@ -821,7 +824,10 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 
 /* Nested disclosure inside an evidence card. */
 .disclosure { margin-top: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.disclosure > summary { padding: 10px 12px; cursor: pointer; font: 700 var(--text-xs) var(--font-heading); }
+.disclosure > summary { min-height: 44px; padding: 10px 12px; cursor: pointer; font: 650 var(--text-sm)/1.45 var(--font-heading); }
+:where(details.card, .compact-disclosure, .disclosure) > summary { align-content:center; overflow-wrap:anywhere; }
+:where(.card, .disclosure) .disclosure > summary { font: 620 var(--type-supporting-size)/1.45 var(--font-sans); }
+:where(.compact-disclosure, .disclosure) > summary:focus-visible { outline-offset: 2px; }
 .disclosure > summary:hover { color: var(--accent); }
 .disclosure[open] > summary { border-bottom: 1px solid var(--border); }
 .disclosure > :not(summary) { margin: 10px 12px; }
@@ -838,7 +844,9 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .empty-state:is(.card, section) { display: grid; align-content: start; justify-items: start; gap: 8px; padding: var(--card-pad); text-align: start; }
 .empty-state h2, .empty-state h3 { margin: 0; }
 .empty-state p { margin: 0; color: var(--muted); max-width: 46ch; }
-.empty-state > svg { width: 5.25rem; margin-block: 2px 6px; }
+.empty-state > svg { width: clamp(5.5rem, 8vw, 7rem); margin-block: 4px 8px; }
+.empty-state:not(.inline):has(> svg) { row-gap: 12px; }
+.empty-state:not(.inline) > h2 + p { line-height: 1.55; }
 .empty-state.inline { display:flex; align-items:center; gap:14px; margin-block:16px; }
 .empty-state.inline > svg { flex:0 0 3.5rem; margin:0; }
 .empty-state.inline p { font-size:var(--type-supporting-size); line-height:1.55; }

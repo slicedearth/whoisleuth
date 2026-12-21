@@ -17,13 +17,13 @@
     <p class="eyebrow">On this page</p>
     <a href="#privacy-introduction">Introduction</a>
     <a href="#privacy-information">Information processed</a>
-    <a href="#privacy-local-application">Local application</a>
-    <a href="#privacy-browser">What stays in the browser?</a>
-    <a href="#privacy-network">What leaves my device?</a>
-    <a href="#privacy-files">What can exports contain?</a>
-    <a href="#privacy-retention">Retention</a>
-    <a href="#privacy-security">Security</a>
-    <a href="#privacy-contact">Contact</a>
+    <a href="#privacy-local-application">Standalone local application</a>
+    <a href="#privacy-browser">Browser-local data</a>
+    <a href="#privacy-network">Hosted and third-party processing</a>
+    <a href="#privacy-files">CLI, imports, and exports</a>
+    <a href="#privacy-retention">Retention and deletion</a>
+    <a href="#privacy-security">Security and limitations</a>
+    <a href="#privacy-contact">Operators, rights, and contact</a>
   </nav>
 
   <article class="policy card" aria-labelledby="privacy-title">

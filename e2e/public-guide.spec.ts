@@ -206,7 +206,7 @@ test('public task guides and reference sections are available before client hydr
     await sections.locator('summary').press('Enter');
     const commands = sections.getByRole('link', { name: 'Command reference' });
     await expect(commands).toHaveAttribute('href', '#commands');
-    await expect(sections.getByRole('link', { name: 'Capture companion' })).toHaveAttribute('href', '#capture-companion');
+    await expect(sections.getByRole('link', { name: 'Optional rendered capture' })).toHaveAttribute('href', '#capture-companion');
     await expect(sections.getByRole('link', { name: 'Choose how to run' })).toHaveAttribute('href', '#choose-mode');
     const targets = await sections.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     expect(new Set(targets).size).toBe(targets.length);
@@ -428,11 +428,27 @@ test('wide guides separate the outline from the guide tree while preserving acti
   expect((await outline.boundingBox())!.x).toBeLessThan((await article.boundingBox())!.x);
   await expect(outline.locator('summary')).toBeVisible();
   await outline.locator('summary').press('Enter');
-  await expect(outline.getByRole('link', { name:'Source boundaries' })).toBeVisible();
+  await expect(outline.getByRole('link', { name:'What each source can tell you' })).toBeVisible();
   await article.getByRole('heading', { name:'Suggested steps' }).click();
   await expect(outline.locator('details')).not.toHaveAttribute('open');
   await expect(exercise.locator('details p')).toBeVisible();
   await expectNoHorizontalOverflow(page);
+});
+
+test('each page outline uses the name at its destination', async ({ page }) => {
+  for (const path of ['/coverage', '/cli', '/examples', '/methodology', '/resources', '/resources/rdap-vs-whois', '/privacy']) {
+    await page.goto(path);
+    const links = page.locator('.current-sections .outline-rail a, .policy-index a');
+    await expect(links.first(), path).toBeAttached();
+    const pairs = await links.evaluateAll(items => items.map(item => {
+      const target = document.getElementById((item as HTMLAnchorElement).hash.slice(1));
+      const heading = target?.matches('h2') ? target : target?.querySelector(':scope > summary, h2');
+      const label = target?.matches('nav') ? target.getAttribute('aria-label') : heading?.textContent;
+      return [item.textContent?.trim(), label?.trim().replace(/^\d+\. /u, '')];
+    }));
+    expect(pairs.length, path).toBeGreaterThan(1);
+    for (const [link, heading] of pairs) expect(link, path).toBe(heading);
+  }
 });
 
 test('desktop resource shortcuts support keyboard and pointer without replacing the direct link', async ({ page }) => {
@@ -489,7 +505,7 @@ test('desktop resource shortcuts support keyboard and pointer without replacing 
   const boxes = await Promise.all([crumbs, browse, search, outline].map(control => control.boundingBox()));
   expect(Math.max(...boxes.map(box => box!.y))).toBeLessThan(Math.min(...boxes.map(box => box!.y + box!.height)));
   await outline.press('Enter');
-  await page.locator('.current-sections').getByRole('link', { name:'Source boundaries' }).press('Enter');
+  await page.locator('.current-sections').getByRole('link', { name:'What each source can tell you' }).press('Enter');
   await expect(page).toHaveURL(/#evidence$/u);
   await expect(page.locator('#evidence')).toBeFocused();
   await expect(page.locator('#evidence-title')).toBeInViewport({ ratio: 1 });
@@ -634,11 +650,23 @@ test('homepage preview follows its column width and preserves the chosen evidenc
     await useTheme(page, theme);
     // The page stacks below 981px, so at 960px the preview has more room
     // than it does in its side-by-side column at 1040px.
-    for (const width of [1440, 1040, 960]) {
+    for (const width of [1680, 1440, 1040, 960]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(lookup).toBeVisible();
       await expect(candidates).toBeVisible();
       await expect(monitor).toBeVisible();
+      if (width === 1040) {
+        const left = await candidates.boundingBox();
+        const right = await monitor.boundingBox();
+        expect(left!.x + left!.width).toBeLessThan(right!.x);
+        expect(Math.abs(left!.height - right!.height)).toBeLessThanOrEqual(1);
+        const [names, review] = await Promise.all([candidates.locator('header').boundingBox(), monitor.locator('header').boundingBox()]);
+        expect(Math.abs(names!.height - review!.height)).toBeLessThanOrEqual(1);
+      } else {
+        const label = candidates.locator('header small');
+        await expect(label).toHaveText('Complete sources');
+        expect(await label.evaluate(node => node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight)))).toBe(true);
+      }
       const totals = monitor.locator('.monitor-summary > div');
       await expect(totals.locator('small')).toHaveText(['Retained checks', 'Changed fields']);
       await expect(totals.locator('strong')).toHaveText([/^\d+$/u, /^\d+$/u]);
@@ -895,7 +923,7 @@ test('privacy policy offers concise section navigation at desktop and mobile wid
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/privacy');
   await expect(sectionNavigation).toBeVisible();
-  await sectionNavigation.getByRole('link', { name: 'What leaves my device?' }).click();
+  await sectionNavigation.getByRole('link', { name: 'Hosted and third-party processing' }).click();
   await expect(page.getByRole('heading', { name: /hosted and third-party processing/iu })).toBeInViewport();
   await page.locator('#privacy-network + details summary').click();
   await page.getByRole('link', { name: 'Optional providers and source files' }).click();
@@ -920,10 +948,10 @@ test('homepage and guide remain usable on a narrow mobile viewport', async ({ pa
   await page.getByRole('button', { name: 'Browse documentation', exact: true }).click();
   const resourceSections = page.getByRole('dialog');
   await expect(resourceSections).toBeVisible();
-  await expect(resourceSections.getByRole('link', { name: 'Topics' })).toHaveAttribute('href', '#topics');
-  await expect(resourceSections.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '#tools');
-  await expect(resourceSections.getByRole('link', { name: 'Practice' })).toHaveAttribute('href', '#practice');
-  await expect(resourceSections.getByRole('link', { name: 'Reference' })).toHaveAttribute('href', '#reference');
+  await expect(resourceSections.getByRole('link', { name: 'Evidence guides', exact: true })).toHaveAttribute('href', '#topics');
+  await expect(resourceSections.getByRole('link', { name: 'Choose the right tool', exact: true })).toHaveAttribute('href', '#tools');
+  await expect(resourceSections.getByRole('link', { name: 'Practise with fictional evidence', exact: true })).toHaveAttribute('href', '#practice');
+  await expect(resourceSections.getByRole('link', { name: 'Product and source references', exact: true })).toHaveAttribute('href', '#reference');
   await resourceSections.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Common WHOISleuth tasks' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Domain investigation terms' })).toBeVisible();

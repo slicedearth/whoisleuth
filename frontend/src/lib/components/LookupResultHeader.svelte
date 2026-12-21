@@ -77,6 +77,11 @@
   <div class="result-subject">
     <p class="eyebrow">Lookup result</p>
     <h2 id="lookup-result-title"><DomainReading name={title} registration={registrableDomain} /></h2>
+    <div class="result-context">
+      <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
+      <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span>{' · '}</span><span class="registration-domain">{registrableDomain}</span>{/if}</span>
+      {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
+    </div>
     {#if scope.length}
       <dl class="scope" aria-label="Host roles">
         {#each scope as [host, roles] (host)}
@@ -87,11 +92,6 @@
     {#if selectedUrl}<p>Web evidence concerns the selected URL, not a homepage check. Its request path is shown in HTTP evidence; queries are omitted.</p>{/if}
   </div>
   <div class="result-trailing">
-    <div class="result-context">
-      <span>{depth === 'deep' ? 'Deep' : 'Fast'} lookup</span>
-      <span class="chip {availability.className}">{availability.label}{#if isSubdomain}<span>{' · '}</span><span class="registration-domain">{registrableDomain}</span>{/if}</span>
-      {#if observationTime}<span class="result-time">Latest recorded time <time datetime={observationTime}>{formatEvidenceDate(observationTime)}</time></span>{:else}<span class="result-time">Source and response times unavailable</span>{/if}
-    </div>
     <div class="result-actions">
       {#if caseHref}<a class="btn" href={caseHref} onclick={(event) => { if (handlesLocalLink(event)) onCaseOpen(); }}>{caseLabel}</a>{/if}
       <details class="export-menu" bind:open={exportMenuOpen}>
@@ -121,7 +121,7 @@
   .result-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
   .result-subject .eyebrow{margin:0 0 6px;letter-spacing:0;text-transform:none;font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--interface-accent)}
   .result-trailing{display:grid;gap:8px;max-width:23rem}
-  .result-context{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
+  .result-context{display:flex;flex-wrap:wrap;align-items:baseline;margin-top:10px;gap:6px 14px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .scope { display:grid; margin:10px 0 0; font-size:var(--text-xs); line-height:1.5; }
   .scope div { position:relative; padding:3px 0 3px 16px; overflow-wrap:anywhere }
   .scope div::before { content:''; position:absolute; left:0; top:.68em; width:6px; height:6px; border:1.5px solid var(--interface-accent); border-radius:50% }
@@ -131,7 +131,7 @@
   .scope code { font-weight:620 }
   .result-context .chip{display:inline;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-transform:capitalize;font-size:var(--text-xs)}
   .registration-domain{text-transform:none;user-select:all}
-  .result-time{flex-basis:100%;text-align:end;overflow-wrap:anywhere}
+  .result-time{overflow-wrap:anywhere}
   .result-time time{display:inline-block;max-width:100%;font-variant-numeric:tabular-nums}
   .result-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
   .export-menu{position:relative}
@@ -146,8 +146,7 @@
   @media(max-width:650px){
     .result-head{grid-template-columns:minmax(0,1fr)}
     .result-trailing{max-width:none}
-    .result-context,.result-actions{justify-content:flex-start}
-    .result-time{text-align:start}
+    .result-actions{justify-content:flex-start}
     .export-menu{margin-inline-start:auto}
     .export-options{right:0;max-width:calc(100vw - 40px)}
   }

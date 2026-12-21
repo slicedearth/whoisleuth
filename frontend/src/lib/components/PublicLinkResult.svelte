@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { publicLinkParts } from '#lib/analysis/public-link-inspector.ts';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
@@ -40,6 +41,7 @@
         {#if link.displayedDestination !== 'same_host'}<span>Highlights show which characters differ, where available.</span>{/if}
       </p>
     {/if}
+    {#if link.displayedHostname}<HostnameSubstitution before={link.displayedHostname} after={link.hostname} />{/if}
     <dl>
       {#if displayedSupplied}
         <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>

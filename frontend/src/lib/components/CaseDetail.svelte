@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import CaseRelationships from '#lib/components/CaseRelationships.svelte';
@@ -41,7 +41,7 @@
     record, allRecords, bench, tagDraft, setTagDraft, noteDraft, setNoteDraft, pendingNoteCaseIds,
     selectCase, returnToList, setStatus, setDisposition, setReviewReason,
     addBrandProfileAssociation, removeBrandProfileAssociation, saveTags, addNote, removeCase,
-    refreshCases, installCommittedCaseSnapshot, setMessage, brandProfiles, brandProfilesUnavailable,
+    refreshCases, installCommittedCaseSnapshot, setMessage, brandProfiles, brandProfilesUnavailable, drafts, switchList,
   }: {
     record: CaseRecord;
     allRecords: CaseRecord[];
@@ -66,6 +66,8 @@
     setMessage: (value: string) => void;
     brandProfiles: BrandProfile[];
     brandProfilesUnavailable: boolean;
+    drafts: Snippet;
+    switchList: Snippet;
   } = $props();
   const activeSection = $derived(caseWorkspaceSection(new URL(page.url.href)));
   const relationships = $derived(caseWorkspaceRelationships(allRecords, record.id));
@@ -306,6 +308,19 @@
 {/snippet}
 
 <article class="case-detail" class:bench class:workpadCollapsed data-case-detail={record.id} data-pane={pane}>
+  <div class="case-return">
+    <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
+    <span title={record.domain}>{record.domain}</span>
+    {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
+    {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
+    {@render switchList()}
+    {#if bench}
+      <button class="toggle-workpad btn" type="button" aria-expanded={!workpadCollapsed}
+        aria-controls={`workpad-${record.id}`} onclick={() => workpadCollapsed = !workpadCollapsed}>
+        {workpadCollapsed ? 'Show' : 'Hide'} Workpad{workpadCollapsed && noteDraft.trim() ? ' · Unsaved note' : ''}
+      </button>
+    {/if}
+  </div>
   <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
     <PageHeading eyebrow="Case" title={record.title || record.domain} description={record.title ? record.domain : ''} />
@@ -321,21 +336,10 @@
       <summary>Case details and options</summary>
       <div><span title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
     </details>
+    {@render drafts()}
   </div>
   </header>
   <div class="case-sections" use:keepCaseControlsVisible>
-    <div class="case-return">
-      <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
-      <span title={record.domain}>{record.domain}</span>
-      {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
-      {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
-      {#if bench}
-        <button class="toggle-workpad btn" type="button" aria-expanded={!workpadCollapsed}
-          aria-controls={`workpad-${record.id}`} onclick={() => workpadCollapsed = !workpadCollapsed}>
-          {workpadCollapsed ? 'Show' : 'Hide'} Workpad{workpadCollapsed && noteDraft.trim() ? ' · Unsaved note' : ''}
-        </button>
-      {/if}
-    </div>
     {#if bench}
       <div class="pane-controls" role="group" aria-label="Evidence Bench views">
         {#each panes as name}
@@ -466,21 +470,21 @@
   .case-sections .workspace-view-nav { border:0; margin:0; padding-bottom:0; }
   .case-sections .workspace-view-nav a:is([aria-current='page'],:hover) { background:none; }
   .case-return, .case-actions, .case-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .case-return { width:100%; min-width:0; gap:4px var(--space-3); font-size:var(--text-xs); }
+  .case-return { width:100%; min-width:0; gap:4px var(--space-3); padding:0 2px; font-size:var(--text-xs); }
   .case-return a { min-height:32px; display:inline-flex; align-items:center; font-weight:650; text-decoration:underline; text-underline-offset:.2em; }
   .case-return a:first-child { color:var(--interface-accent); }
   .case-return span { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--text-xs) var(--mono); }
   .note-edit { margin-top:var(--space-4); }
   @media(max-width:720px){ .case-return a { min-height:40px; } }
   @media(max-height:480px){ .case-detail .case-sections { position:static; } }
-  .case-subject { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--card-pad); margin:8px 0 var(--space-3); }
+  .case-subject { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--card-pad); margin:6px 0 var(--space-2); }
   .case-subject .case-actions { margin:0; gap:var(--space-2); }
-  .case-subject .case-actions:has(details[open]) { flex-basis:100%; }
+  .case-subject .case-actions:has(:global(details[open])) { flex-basis:100%; }
   .case-heading { min-width:0; flex:1 1 22rem; scroll-margin-top: 90px; }
   .case-heading :global(.heading) { margin:0 0 8px; }
   .case-heading :global(.heading h1) { font-size:clamp(1.35rem,3vw,2.125rem); letter-spacing:-.025em; overflow-wrap:anywhere; }
   .case-identity { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-  .case-actions { align-items: start; }
+  .case-actions { min-width:0; align-items: start; }
   .case-more { min-width: 0; }
   .case-more summary { min-height: 44px; padding: 10px 12px; cursor: pointer; }
   .case-more > div { display: grid; gap: 8px; max-width: 32rem; padding: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: var(--text-xs); }

@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fc from 'fast-check';
-import { differenceRuns } from '../frontend/src/lib/analysis/difference-runs.ts';
+import { differenceRuns, hostnameSubstitution } from '../frontend/src/lib/analysis/difference-runs.ts';
+
+test('magnification describes one substitution in plain hostnames, not other edits or encodings', () => {
+  assert.deepEqual(hostnameSubstitution('shop.example', 'sh0p.example'), { from: 'o', to: '0', position: 3 });
+  for (const [left, right] of [
+    ['x.example', 'x.example'], ['xyz.example', 'abc.example'], ['x.example', 'xy.example'],
+    ['x.y.example', 'x-y.example'], ['xn--fox.example', 'xn--f0x.example'],
+    ['192.0.2.1', '192.0.2.2'], ['é.example', 'e.example'],
+    ['a'.repeat(250) + '.example', 'b' + 'a'.repeat(249) + '.example'],
+  ] as const) assert.equal(hostnameSubstitution(left, right), null);
+});
 
 test('comparison marks separate edits without breaking graphemes or inventing removed text', () => {
   const edits = (value: string, other: string) => differenceRuns(value, other)

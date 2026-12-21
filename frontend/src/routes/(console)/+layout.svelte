@@ -537,14 +537,13 @@
   .workspace-identity{display:flex;align-items:center;gap:0 12px;min-width:0;max-width:100%;flex-wrap:wrap}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
   @media(min-width:721px){
-    .workspace-identity{padding-inline:10px;background:var(--panel);border-radius:var(--radius-sm)}
     .context-homepage{margin-left:auto}
     .console-top .console-context,main:not([data-presentation='bench']) .console-top .tab-references:not(:has(details[open])){margin-bottom:10px}
     .shell>main{padding-top:10px}
   }
   @media(min-width:1200px){
     .context-bar{gap:0 14px}
-    .context-bar .context-backend{border-inline-start:1px solid var(--border-strong);padding-inline-start:14px}
+    .context-bar .context-backend{border-inline-start:1px solid var(--border);padding-inline-start:12px}
     .console-context{column-gap:18px}
     main[data-workspace='triage']{padding-inline:clamp(22px,2.4vw,44px)}
     main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
@@ -595,7 +594,7 @@
   .sign-out-control{position:relative;display:inline-flex}
   .sign-out-error{position:absolute;z-index:20;top:calc(100% + 8px);right:0;width:min(300px,calc(100vw - 32px));padding:9px 11px;border:1px solid var(--danger);border-radius:var(--radius-sm);background:var(--panel);box-shadow:0 8px 24px rgb(var(--shadow-rgb) / .28);color:var(--danger);font-size:var(--text-2xs);line-height:1.4}
   @media(max-width:900px){.sign-out-control{position:static}.sign-out-error{right:12px}}
-  .console-nav-group+.console-nav-group{margin-top:14px;padding-top:0}
+  .console-nav-group+.console-nav-group{margin-top:9px;padding-top:0}
   /* The button spans both tracks; the decorative shortcut reserves its own width without changing the accessible name. */
   .command-control{display:grid;grid-template-columns:auto auto;align-items:center}
   /* The shortcut hint is drawn over the Search button's right edge so the two read as one control.

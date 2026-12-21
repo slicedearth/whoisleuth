@@ -3,7 +3,7 @@
 </script>
 
 <svg viewBox="0 0 100 56" aria-hidden="true" focusable="false" data-sketch={scene}>
-  <path class="guide" d="M6 50h88M5 13h14m62 0h14"/>
+  <path class="guide" d="M6 53h88M5 13h14m62 0h14"/>
   {#if scene === 'search'}
     <rect class="paper" x="12" y="6" width="66" height="40" rx="5" />
     <path d="M12 17h66M20 11.5h2m5 0h2M32 26h12m-12 9h7" />
@@ -59,13 +59,13 @@
 </svg>
 
 <style>
-  svg{display:block;width:5.5rem;max-width:100%;height:auto;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  path,rect,circle{vector-effect:non-scaling-stroke;stroke-width:1.5}
+  svg{display:block;width:5.5rem;max-width:100%;height:auto;fill:none;stroke:var(--accent);stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+  path,rect,circle{vector-effect:non-scaling-stroke;stroke-width:clamp(1px,1.65%,1.6px)}
   .paper{fill:color-mix(in srgb,var(--interface-accent) 5%,var(--panel))}
   rect.paper+rect.paper{fill:var(--panel)}
   .paper:first-of-type{fill:color-mix(in srgb,var(--interface-accent) 9%,var(--panel))}
   .guide{stroke:var(--border-strong);stroke-dasharray:2 4;stroke-width:1}
   .lens{fill:color-mix(in srgb,var(--brand-mark-secondary) 15%,var(--panel))}
-  .lens,.detail{stroke:var(--brand-mark-secondary);stroke-width:2}
+  .lens,.detail{stroke:var(--brand-mark-secondary);stroke-width:clamp(1.2px,2.25%,2px)}
   @media(forced-colors:active){svg,.lens,.detail{stroke:CanvasText}.paper,.lens{fill:Canvas}}
 </style>

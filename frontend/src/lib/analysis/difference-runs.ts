@@ -4,6 +4,21 @@ const MAX_SEQUENCE = 256;
 const MAX_TEXT = 2048;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
+export function comparableHostname(value: string) {
+  return value.length <= 253 && /^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/u.test(value) && !/^[\d.]+$/u.test(value);
+}
+
+/** Only magnify a literal one-position substitution. Never decode a name for display. */
+export function hostnameSubstitution(before: string, after: string) {
+  if (before.length !== after.length || !comparableHostname(before) || !comparableHostname(after)
+      || /(?:^|\.)xn--/iu.test(before) || /(?:^|\.)xn--/iu.test(after)) return null;
+  let index = 0;
+  while (index < before.length && before[index] === after[index]) index++;
+  if (index === before.length || before.slice(index + 1) !== after.slice(index + 1)
+      || before[index] === '.' || after[index] === '.') return null;
+  return { from: before[index]!, to: after[index]!, position: index + 1 };
+}
+
 /** Display one side of an already comparable pair. Never normalise the evidence.
  * Short strings use a common subsequence; for long values mark just the middle
  * between the shared ends. Keep very long values intact without diffing them. */

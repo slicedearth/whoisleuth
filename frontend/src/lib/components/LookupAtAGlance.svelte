@@ -218,7 +218,7 @@
           onclick={() => toggleMetric(metric.id)}
         >
           <span class="metric-value">
-            <StatusMark name={metric.presentation.icon} size={16} circled className="metric-icon" />
+            <StatusMark name={metric.presentation.icon} size={18} className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
@@ -382,18 +382,13 @@
   h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
   .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
-  .metric-trigger:not([data-count="0"]):is([data-metric-id="complete"],[data-metric-id="limited"],[data-metric-id="unresolved"]) {
-    border-top:3px solid var(--interface-accent);
-    padding-block-start:calc(var(--metric-pad,7px) - 2px);
-  }
-  .metric-trigger[data-metric-id="limited"]:not([data-count="0"]) { border-top:3px dashed var(--amber) }
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .metric-action{display:grid;place-items:center;justify-self:center;color:var(--muted)}
   .metric-trigger:is(:hover,:focus-visible,.selected) .metric-action{color:var(--interface-accent)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
-  .metric-label{min-width:0;overflow-wrap:break-word}
+  .metric-label{font-weight:560;min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
   .metrics .tone-caution:not([data-count="0"]) .metric-value>strong,.metrics .tone-caution:not([data-count="0"]) :global(.metric-icon){color:var(--amber)}
   .metrics .tone-conflict:not([data-count="0"]) .metric-value>strong,.metrics .tone-conflict:not([data-count="0"]) :global(.metric-icon){color:var(--danger)}
@@ -406,7 +401,6 @@
   .metric-item-link strong,.metric-item-link small,.contributor-heading strong,.contributor-heading small{overflow-wrap:anywhere}
   .metric-item-link>strong{font-size:var(--text-xs)}
   .metric-item-link>small{color:var(--muted);font:var(--text-xs) var(--font-sans);line-height:1.5}
-  .metric-trigger[data-metric-id="unresolved"]:not([data-count="0"]) { border-top:3px dotted var(--muted) }
   .state-label{color:var(--text);font-weight:700}
   .contributors{display:grid;gap:5px;margin:7px 0 0;padding:7px 0 0;border-top:1px solid var(--border);list-style:none}
   .contributors>li{min-width:0}
@@ -455,7 +449,7 @@
   @container(max-width:420px){
     .glance-header{gap:var(--space-2);margin-bottom:var(--space-2)}
     .check-first{padding-bottom:var(--space-2)}
-    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;--metric-pad:4px;padding-block:var(--metric-pad)}
+    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
     .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}

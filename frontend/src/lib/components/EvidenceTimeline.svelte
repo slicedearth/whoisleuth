@@ -110,6 +110,9 @@
   {:else if timelineExpanded}
     <TimelineOverview times={matching.map(entry => entry.snapshot.capturedAt)} selected={period} choose={value => period = value}
       clock="Each retained snapshot counts once at its latest capture. Comparisons use the full retained history." />
+    {#if visibleTimeline.some(entry => entry.hasRepeatedObservation)}
+      <p class="timeline-filter-note">First and last observed mark repeat captures of the same snapshot. Captured marks a single observation.</p>
+    {/if}
     {#if period && !visibleTimeline.length}<p class="timeline-filter-note">No retained snapshots in this period.</p>{/if}
     <ol id={`timeline-list-${record.id}`} class="timeline-list evidence-path" aria-labelledby={`timeline-heading-${record.id}`}>
       {#each visibleTimeline as entry (entry.snapshot.id)}

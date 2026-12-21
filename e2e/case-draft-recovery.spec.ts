@@ -164,7 +164,8 @@ test('Case drafts recover after reload, stay out of backups and clear atomically
   await expect.poll(() => page.getByRole('navigation', { name: 'Case sections', exact: true }).evaluate(navigation => {
     const article = navigation.closest<HTMLElement>('[data-case-detail]');
     const stored = Number.parseFloat(article?.style.getPropertyValue('--case-navigation-height') ?? '');
-    return stored > 0 && Math.abs(stored - navigation.getBoundingClientRect().height) < 1;
+    const sticky = navigation.closest<HTMLElement>('.case-sections');
+    return !!sticky && stored > 0 && Math.abs(stored - sticky.getBoundingClientRect().height) < 1;
   })).toBe(true);
   expect((await new AxeBuilder({ page }).include('.case-response-stage').analyze()).violations).toEqual([]);
   await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
@@ -226,6 +227,8 @@ test('draft inventory reads saved copies without restoring forms and recovers fr
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
   await inventory.getByRole('link', { name: 'Open Case', exact: true }).click();
   form = await pinForm(page);
+  await expect(inventory.getByRole('status')).toContainText('1 saved draft');
+  await expect(inventory.locator('pre')).toHaveCount(0);
   await expect(form.getByLabel('Label', { exact: true })).toHaveValue('');
   await expect(form.getByText('1 saved draft for this form', { exact: true })).toBeVisible();
   expect(await readBrowserLocalCollection(page, 'case_drafts')).toEqual(before);

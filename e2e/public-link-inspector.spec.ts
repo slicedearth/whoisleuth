@@ -184,6 +184,12 @@ test('differences highlight only changed characters without making hostnames loo
   await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
   await expect(summary.locator('.domain-reading')).toHaveText(['shop-11.example', 'sh0p-01.example']);
   await expect(summary.locator('mark')).toHaveText(['o', '1', '0', '0']);
+  await expect(summary.locator('.substitution')).toHaveCount(0);
+  await page.getByLabel('Displayed link text (optional)', { exact: true }).fill('shop-01.example');
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  const loupe = summary.locator('.substitution');
+  await expect(loupe).toContainText('Character 3');
+  await expect(loupe.locator('b')).toHaveText(['o', '0']);
   await expect(summary.getByRole('link')).toHaveCount(0);
 });
 

@@ -35,17 +35,17 @@
   });
 
   const pageSections = [
-    { href: '#start', label: 'Get started' },
-    { href: '#tasks', label: 'Common tasks' },
-    { href: '#task-examples', label: 'Browser to terminal' },
-    { href: '#terminal', label: 'Terminal browser' },
+    { href: '#start', label: 'Run the CLI locally' },
+    { href: '#tasks', label: 'Start with what you need to do' },
+    { href: '#task-examples', label: 'From the browser to the terminal' },
+    { href: '#terminal', label: 'Explore evidence in your terminal' },
     { href: '#commands', label: 'Command reference' },
-    { href: '#browser-handoff', label: 'Browser and CLI handoffs' },
-    { href: '#choose-mode', label: 'Choose how to run' },
-    { href: '#capture-companion', label: 'Capture companion' },
-    { href: '#local-application', label: 'Local application' },
-    { href: '#behaviour', label: 'CLI behaviour' },
-    { href: '#more', label: 'More documentation' },
+    { href: '#browser-handoff', label: 'Move reviewed work without uploading it' },
+    { href: '#choose-mode', label: 'Choose how to run WHOISleuth' },
+    { href: '#capture-companion', label: 'Optional rendered capture' },
+    { href: '#local-application', label: 'Console with a filesystem workspace' },
+    { href: '#behaviour', label: 'Requests, files and exit codes' },
+    { href: '#more', label: 'Examples, evidence rules and request policy' },
   ] as const;
 
   const jobDefinitions = [
@@ -162,7 +162,7 @@
             {#each task.samples as sample}
               {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
               {@const filename = PUBLIC_CLI_LOOKUP_SAMPLES[sample].filename}
-              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download ${filename} for ${task.label}`} onclick={() => void downloadSample(sample)}>{filename}</button>
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download ${filename} for ${task.label}`} onclick={() => void downloadSample(sample)}><IntelligenceIcon name="download" size={15} />{filename}</button>
             {/each}
           </div>
         {:else if task.id === 'plan'}
@@ -349,14 +349,14 @@
   .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
   .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
-  .sample-downloads button{min-height:44px}
+  .sample-downloads button{min-height:44px;gap:6px;font:600 var(--text-xs)/1.4 var(--mono)}
   .sample-downloads:has(button + button) span{flex-basis:100%}
   @container (min-width:45rem){
     .quick-tasks ul{grid-template-columns:repeat(3,minmax(0,1fr))}
     .quick-tasks li{grid-row:span 4;grid-template-rows:subgrid}
-    .quick-tasks li header{grid-column:1/-1}
-    .quick-tasks li>:global(.copy-control){grid-row:4;grid-column:2;align-self:start}
-    .quick-tasks li>:global(.copyable-command){grid-row:4;grid-column:1}
+    .quick-tasks li header > :global(svg){width:clamp(2.5rem,5cqi,4rem)}
+    .quick-tasks li>:global(.copyable-command){grid-row:4}
+    .quick-tasks li:has(:global(.copy-fallback)) header{grid-column:1/-1}
     .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:4;grid-column:1/-1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm)}
     .quick-tasks dl,.sample-downloads{align-content:start}
     .sample-downloads span{flex-basis:100%}

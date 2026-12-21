@@ -135,7 +135,9 @@
   dt{color:var(--text);font:600 var(--text-xs)/1.45 var(--font-sans)}
   label{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;overflow-wrap:anywhere}
   input{margin:0;flex:none;inline-size:16px;block-size:16px}
-  dl>div:has(input:checked){background:var(--selection-surface)}
+  dl>div:has(input:checked){background:var(--selection-surface);border-radius:var(--radius-sm)}
+  dl>div:has(input:checked):has(+div input:checked){border-end-start-radius:0;border-end-end-radius:0;border-color:var(--rule-minor)}
+  dl>div:has(input:checked)+div:has(input:checked){border-start-start-radius:0;border-start-end-radius:0}
   [data-fact-id],input,button{scroll-margin-top:var(--local-nav-anchor-offset);scroll-margin-bottom:12px}
   .origin{box-shadow:inset 3px 0 var(--interface-accent)}
   button.text-link{min-height:44px;font-size:var(--text-xs)}

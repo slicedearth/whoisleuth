@@ -62,20 +62,20 @@
     };
   });
   const resourceSections = [
-    { href: '#directory', label: 'Directory' },
-    { href: '#start', label: 'Start here' },
-    { href: '#topics', label: 'Topics' },
-    { href: '#practice', label: 'Practice exercises' },
-    { href: '#tools', label: 'Tools' },
-    { href: '#files', label: 'Files' },
-    { href: '#try-evidence', label: 'Try the evidence' },
-    { href: '#keys', label: 'Shortcuts' },
-    { href: '#reference', label: 'Reference' },
-    { href: '#privacy', label: 'Privacy' },
-    { href: '#results', label: 'Read results' },
-    { href: '#glossary', label: 'Glossary' },
-    { href: '#faq', label: 'FAQ' },
-    { href: '#mistakes', label: 'Common mistakes' },
+    { href: '#directory', label: 'Product references' },
+    { href: '#start', label: 'Choose a task' },
+    { href: '#topics', label: 'Evidence guides' },
+    { href: '#practice', label: 'Practise with fictional evidence' },
+    { href: '#tools', label: 'Choose the right tool' },
+    { href: '#files', label: 'File compatibility' },
+    { href: '#try-evidence', label: 'What does the evidence tell you?' },
+    { href: '#keys', label: 'Keyboard shortcuts' },
+    { href: '#reference', label: 'Product and source references' },
+    { href: '#privacy', label: 'Privacy and data handling' },
+    { href: '#results', label: 'Source health is part of the evidence' },
+    { href: '#glossary', label: 'Domain investigation terms' },
+    { href: '#faq', label: 'Common questions' },
+    { href: '#mistakes', label: 'Common interpretation mistakes' },
   ] as const;
 </script>
 

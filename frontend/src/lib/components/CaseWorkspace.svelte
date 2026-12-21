@@ -5,6 +5,7 @@
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
   import { getContext, onMount, tick, untrack } from 'svelte';
+  import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '#lib/appearance.ts';
 import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
@@ -116,6 +117,19 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let newDomain = $state('');
   let openingCase = $state(false);
   let draftInventoryOpen = $state(false);
+  // The open inventory moves between the Case and the list. Retain only the
+  // explicit read request, never entries or a revealed draft.
+  let inventoryRequest: string | null = null;
+  function setInventoryOpen(open: boolean) {
+    draftInventoryOpen = open;
+    if (!open) inventoryRequest = null;
+  }
+  function requestInventory() {
+    inventoryRequest = currentBrowserWorkspaceId();
+  }
+  function resumeInventory() {
+    return inventoryRequest !== null && inventoryRequest === currentBrowserWorkspaceId();
+  }
   let evidenceCasesVisited = $state(false);
   let incidentDraftDirty = $state(false);
   trackTransientCaseDraft(() => incidentDraftDirty || Boolean(expandedId && (
@@ -710,9 +724,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {/if}
   {#if casesSourceState === 'ready'}
     {#snippet drafts()}
-      <details class="draft-inventory-disclosure" bind:open={draftInventoryOpen}>
+      <details class="draft-inventory-disclosure" bind:open={() => draftInventoryOpen, setInventoryOpen}>
         <summary>Draft inventory</summary>
-        {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{}}
+        {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{ requestInventory, resumeInventory }}
           loadingLabel="Opening draft inventory…" unavailableLabel="The draft inventory could not be opened. Saved drafts have not changed." />{/if}
       </details>
     {/snippet}
@@ -751,17 +765,16 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           </nav>
         {/if}
         <div class="reading-pane">
-          <div class="toolbar">
+          {#snippet switchList()}
             {#if cases.length > 1 && !bench}
               <button type="button" class="btn small show-list" aria-expanded={showList} onclick={() => showList = !showList}>{showList ? 'Hide list' : 'Show list'}</button>
             {/if}
-            {@render drafts()}
-          </div>
+          {/snippet}
       {#key selectedCase.id}
         <DeferredSurface load={() => import('#lib/components/CaseDetail.svelte')}
           loadingLabel="Opening case…" unavailableLabel="The case detail could not be loaded. Your saved case has not changed."
           onready={() => selectedCase && focusCase(selectedCase)}
-          props={{ record: selectedCase, allRecords: cases, bench, tagDraft, setTagDraft: (value: string) => { tagRevision.changed(); tagDraft = value; },
+          props={{ record: selectedCase, allRecords: cases, bench, drafts, switchList, tagDraft, setTagDraft: (value: string) => { tagRevision.changed(); tagDraft = value; },
             noteDraft, setNoteDraft: (value: string) => { noteRevision.changed(); noteDraft = value; }, pendingNoteCaseIds,
             selectCase, returnToList, setStatus, setDisposition, setReviewReason, addBrandProfileAssociation, removeBrandProfileAssociation,
             saveTags, addNote, removeCase, refreshCases, installCommittedCaseSnapshot, setMessage: (value: string) => caseMessage = value,
@@ -893,7 +906,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .case-welcome { display:grid; justify-items:start; gap:var(--space-2); margin-bottom:var(--section-gap); }
   .case-welcome h2 { margin:0; font-size:var(--text-lg); }
   .case-welcome p { margin:5px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.55; }
-  .case-welcome a { color:var(--interface-accent); }
+  .case-welcome a { display:inline-block; color:var(--interface-accent); }
   .manage-cases > :global(details) { min-width:0; margin:0; padding:0; border:0; border-top:1px solid var(--border); }
   .manage-cases > :global(details[open]) { padding-bottom:var(--space-3); }
   .manage-cases > :global(details > summary) { cursor:pointer; min-height:48px; padding:12px 0; align-content:center; font:650 var(--text-sm)/1.5 var(--font-sans); }
@@ -902,6 +915,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .advanced-case-tools { margin: 16px 0; padding-block: 12px; border-block: 1px solid var(--border); }
   .advanced-case-tools summary { cursor: pointer; font: 650 var(--text-sm) var(--font-heading); }
   .advanced-case-tools > button { margin-top: 12px; }
-  .draft-inventory-disclosure{margin-block:12px;min-width:0}.draft-inventory-disclosure>summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-weight:650}
+  .draft-inventory-disclosure{margin-block:12px;min-width:0}
+  .reading-pane .draft-inventory-disclosure{margin:0}
+  .reading-pane .draft-inventory-disclosure[open]{flex-basis:100%}
+  .draft-inventory-disclosure>summary{cursor:pointer;min-height:44px;display:list-item;align-content:center;font-weight:650}
   .message { color: var(--accent); font-size: var(--text-sm); overflow-wrap: anywhere; }
 </style>

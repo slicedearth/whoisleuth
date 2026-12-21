@@ -221,7 +221,7 @@
           <button type="button" class="btn" aria-disabled={index === items.length - 1} onclick={() => step(1)}>Next</button>
         </div>
       {/if}
-      <dl class:single>
+      <dl class:single class:spacious={shown.length <= 2}>
         {#each shown as item (item.id)}
           {@const visible = revealed.includes(item.id)}
           <div>
@@ -264,7 +264,13 @@
   .fact-presentation{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:clamp(16px,4vw,60px)}
   .fact-presentation::backdrop{background:var(--panel)}
   .sheet{max-width:64rem;margin:auto;--fact-size:var(--text-md);--fact-meta-size:var(--text-sm)}
-  .fact-presentation dl>div{display:grid;grid-template-columns:1fr 2fr auto;align-items:center;gap:8px 16px;padding:18px 0;border-top:1px solid var(--border)}
+  .fact-presentation dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;align-items:center;gap:8px 16px;padding:18px 0;border-top:1px solid var(--border)}
+  .fact-presentation dl button{min-width:6rem;justify-content:center}
+  @media(min-width:601px){
+    .fact-presentation dl.spacious>div{padding-block:clamp(24px,5vh,64px)}
+    .spacious dd{--fact-size:clamp(1.25rem,2.6vw,2rem)}
+    .fact-presentation .spacious dd>span{display:block;font-size:var(--fact-size)}
+  }
   .fact-presentation :is(dd,dt){font-size:var(--text-md)}
   .modes{width:fit-content;padding:2px;border-radius:var(--radius-sm);background:var(--panel-raised);gap:2px;margin-bottom:14px}
   .modes button{padding:6px 10px;border-radius:var(--radius-sm);color:var(--muted);background:none;border:1px solid transparent;cursor:pointer}

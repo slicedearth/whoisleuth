@@ -13,11 +13,11 @@
   const releaseReview = $derived(checkReleases ? reviewReleaseDependencies(releaseExample, '2026-06-01T00:00:00.000Z') : null);
   let gallery = $state<PublicExampleGallery>();
   const pageSections = [
-    { href: '#mail-claim', label: 'Check a mail claim' },
-    { href: '#worked-outcomes-title', label: 'Investigation outcomes' },
-    { href: '#client-versions', label: 'Try a release check' },
-    { href: '#example-gallery-title', label: 'Example formats' },
-    { href: '#interpretation-title', label: 'How to read them' },
+    { href: '#mail-claim', label: 'Does the saved DNS answer list both mail servers?' },
+    { href: '#worked-outcomes-title', label: 'Start with the investigation outcome' },
+    { href: '#client-versions', label: 'Can the team retire its old sign-in host?' },
+    { href: '#example-gallery-title', label: 'Open a synthetic format' },
+    { href: '#interpretation-title', label: 'How to read the examples' },
   ] as const;
 </script>
 

@@ -48,6 +48,10 @@ test('the comparison shelf follows one observation and a presentation never open
     await room.getByRole('button', { name: 'Reveal Registrar' }).press('Enter');
     await expect(room).toContainText(registrar);
     await expect(room.getByText('Concealed')).toHaveCount(1);
+    const buttons = room.locator('dl button');
+    await expect(buttons).toHaveCount(2);
+    const [hide, reveal] = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().x));
+    expect(Math.abs(hide! - reveal!)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Control+k');
     await expect(page.locator('.command-palette')).toBeHidden();
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -237,9 +241,9 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
           keepCase.boundingBox(), exportControl.boundingBox(),
         ]);
         if (!titleBox || !depthBox || !overviewBox || !factsBox || !keepBox || !exportBox) return false;
-        const contextFits = width === 320
-          ? depthBox.y >= titleBox.y + titleBox.height - 1
-          : depthBox.x >= titleBox.x + titleBox.width - 1;
+        const contextFits = depthBox.y >= titleBox.y + titleBox.height - 1
+          && Math.abs(titleBox.x - depthBox.x) <= 1
+          && depthBox.x + depthBox.width <= titleBox.x + titleBox.width + 1;
         return contextFits && overviewBox.y + overviewBox.height <= factsBox.y + 1
           && Math.abs(keepBox.y - exportBox.y) <= 1;
       }).toBe(true);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
@@ -438,6 +439,7 @@
     <dl class="example-pair" aria-label="Spot the difference">
       <div><dt>Example brand</dt><dd><DomainReading name={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} compare={lookalike.domain} /></dd></div>
       <div><dt>Lookalike</dt><dd><DomainReading name={lookalike.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></dd></div>
+      <div><dt class="sr-only">Difference</dt><dd><HostnameSubstitution before={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} after={lookalike.domain} /></dd></div>
     </dl>
   {/if}
   <p class="eyebrow" class:page-kicker={!demoState.started}>Demo</p>
@@ -552,7 +554,7 @@
     {#if !discoverPreviewReady&&!demoState.candidatesReady}
       <button class="primary" type="button" onclick={generate}>Show example candidates</button>
     {:else}
-      <section class="discover-review" aria-labelledby="discover-review-title"><div class="review-heading"><h3 id="discover-review-title">Where the three names came from</h3></div><div class="discover-candidates">{#each SYNTHETIC_DEMO_CANDIDATES as candidate}<article><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><strong>{candidate.mutation}</strong><p>{candidate.provenance.certificateCount?'Certificate logs · '+candidate.provenance.certificateCount+' entries':'Generated from the brand name'}</p></article>{/each}</div><div class="handoff-row"><p>Compare these examples side by side in Bulk.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('bulk')} onfocus={()=>void ensureStage('bulk')} onclick={handoffCandidates}>Review 3 candidates in Bulk</button></div></section>
+      <section class="discover-review" aria-labelledby="discover-review-title"><div class="review-heading"><h3 id="discover-review-title">Where the three names came from</h3></div><div class="discover-candidates">{#each SYNTHETIC_DEMO_CANDIDATES as candidate}<article><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><strong>{candidate.mutation}</strong>{#if candidate.id === 'character-edit'}<HostnameSubstitution identifyReference before={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} after={candidate.domain} />{/if}<p>{candidate.provenance.certificateCount?'Certificate logs · '+candidate.provenance.certificateCount+' entries':'Generated from the brand name'}</p></article>{/each}</div><div class="handoff-row"><p>Compare these examples side by side in Bulk.</p><button class="primary" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('bulk')} onfocus={()=>void ensureStage('bulk')} onclick={handoffCandidates}>Review 3 candidates in Bulk</button></div></section>
     {/if}
   </section>
 {:else if view==='bulk'}

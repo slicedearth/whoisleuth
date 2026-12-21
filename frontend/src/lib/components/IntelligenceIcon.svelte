@@ -35,6 +35,7 @@
     | 'arrow-up'
     | 'chevron-down'
     | 'arrow-down'
+    | 'download'
     | 'arrow-up-right'
     | 'timeline'
     | 'rules'
@@ -167,6 +168,8 @@
     <path d="M12 19V5m-6 6 6-6 6 6"/>
   {:else if name === 'chevron-down'}
     <path d="M5 8.5l7 7 7-7"/>
+  {:else if name === 'download'}
+    <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
   {:else if name === 'arrow-down'}
     <path d="M12 5v14m-6-6 6 6 6-6"/>
   {:else if name === 'arrow-up-right'}

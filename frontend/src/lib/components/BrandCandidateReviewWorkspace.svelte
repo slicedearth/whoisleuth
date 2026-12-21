@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import AnalystWorkbench from './AnalystWorkbench.svelte';
   import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
@@ -391,6 +392,9 @@
     {#snippet children()}
       {#if inspectedRow}
         <CopyButton value={inspectedRow.candidate.domain} label="Copy domain" />
+        {#if active.officialDomains.length === 1}
+          <HostnameSubstitution identifyReference before={active.officialDomains[0]!} after={inspectedRow.candidate.domain} />
+        {/if}
         <h4>Review context</h4>
         <p>{inspectedRow.lifecycle.reason}</p>
         {#if inspectedRow.trackedIn.length}<p>Tracked for this Brand in: {inspectedRow.trackedIn.join(', ')}.</p>{/if}

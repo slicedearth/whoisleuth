@@ -32,13 +32,13 @@
     'bulk-domain-comparison': 'bulk',
   };
   const resource = $derived(data.resource);
-  const pageSections = [
+  const pageSections = $derived([
     { href: '#steps', label: 'Suggested steps' },
-    { href: '#evidence', label: 'Source boundaries' },
-    { href: '#primary-references', label: 'Primary references' },
-    { href: '#questions', label: 'Before deciding' },
-    { href: '#technical-reference', label: 'Technical reference' },
-  ] as const;
+    { href: '#evidence', label: 'What each source can tell you' },
+    { href: '#primary-references', label: resource.referencesTitle ?? 'Further reading' },
+    { href: '#questions', label: 'Before you decide' },
+    { href: '#technical-reference', label: 'Technical details' },
+  ] as const);
   const articleSchema = $derived({
     '@context': 'https://schema.org',
     '@type': 'TechArticle',

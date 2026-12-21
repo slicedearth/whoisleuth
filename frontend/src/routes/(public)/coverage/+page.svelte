@@ -21,10 +21,10 @@
     };
   });
   const pageSections = [
-    { href: '#distinctions', label: 'Coverage labels' },
-    { href: '#snapshot', label: 'Inventory' },
-    { href: '#exclusions', label: 'Current scope' },
-    { href: '#full-catalogue', label: 'Capability details' },
+    { href: '#distinctions', label: 'What coverage means' },
+    { href: '#snapshot', label: 'Tools and registry coverage' },
+    { href: '#exclusions', label: 'Limits of the catalogue' },
+    { href: '#full-catalogue', label: 'Browse all capabilities' },
   ] as const;
 </script>
 

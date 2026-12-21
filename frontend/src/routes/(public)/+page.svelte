@@ -100,8 +100,20 @@
     padding-bottom:6px;
     --lens-centre:76% 41%;
   }
-  .hero-copy.lens-field::before {
-    mask-image:radial-gradient(ellipse 50% 50% at center, #000 38%, transparent);
+  @media screen and (min-width:960px) and (forced-colors:none){
+    .hero-copy.lens-field::before {
+      --size:min(48cqi,12rem);
+      --lens-centre:38% 38%;
+      --lens-line:rgb(var(--interface-accent-rgb) / .12);
+      inset:-1.5rem 0 auto auto;
+      width:var(--size);
+      aspect-ratio:1;
+      background:
+        radial-gradient(circle at var(--lens-centre),transparent 20%,var(--lens-line) 20.6%,transparent 21.1% 29%,var(--lens-line) 29.5%,transparent 30%),
+        radial-gradient(circle at var(--lens-centre),rgb(var(--interface-accent-rgb) / .07),transparent 48%),
+        linear-gradient(45deg,transparent 48%,var(--lens-line) 48% 52%,transparent 52%) 99% 99% / 44% 44% no-repeat;
+      mask-image:radial-gradient(ellipse 70% 76% at center, #000 36%, transparent);
+    }
   }
   /* The desktop masthead already carries the descriptor beside the wordmark. */
   .hero-kicker {display:none;margin:0 0 16px}

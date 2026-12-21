@@ -27,8 +27,8 @@
   .presentation{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:center;justify-content:space-between;margin-block:6px 0}
   .presentation h3{margin:0;font:650 var(--text-sm) var(--font-sans)}
   .section-visibility>div{display:flex;flex-wrap:wrap;gap:4px}
-  button{min-height:var(--control-h);padding:0 8px;border:1px solid transparent;border-radius:var(--radius-sm);background:none;color:var(--interface-accent);font:600 var(--text-xs) var(--font-sans);white-space:nowrap;text-underline-offset:.2em}
-  button[aria-disabled='false']{text-decoration:underline;cursor:pointer}
-  button:hover:not([aria-disabled='true']){text-decoration-thickness:2px}
-  button[aria-disabled='true']{cursor:not-allowed;color:var(--muted);font-weight:500;background:var(--panel-raised);border-color:var(--border)}
+  button{min-height:var(--control-h);padding:0 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--interface-accent);font:600 var(--text-xs) var(--font-sans);white-space:nowrap;text-underline-offset:.2em}
+  button[aria-disabled='false']{cursor:pointer}
+  button:hover:not([aria-disabled='true']){text-decoration:underline;border-color:currentColor}
+  button[aria-disabled='true']{cursor:default;color:var(--muted)}
 </style>

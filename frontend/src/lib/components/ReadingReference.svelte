@@ -13,6 +13,7 @@
   const files = $derived(FILE_GUIDE.filter(file => !use || file.actions[use]));
   const keys = $derived(KEY_GUIDE.filter(row => search.trim().toLowerCase().split(/\s+/u)
     .every(term => row.join(' ').toLowerCase().includes(term))));
+  const areas = $derived([...new Set(keys.map(([area]) => area))]);
   let subject = $state('registered');
   let web = $state('unavailable');
 </script>
@@ -79,11 +80,18 @@
     <button class="btn" type="button" disabled={!keys.length} onclick={printKeys}>Print listed shortcuts</button>
   </div>
   <p role="status">{keys.length ? keys.length+' shortcuts' : 'No matching shortcuts. Clear the search to see every key.'}</p>
-  <dl>
-    {#each keys as [area, key, meaning]}
-      <div><dt>{area} <kbd>{key}</kbd></dt><dd>{meaning}</dd></div>
+  <div class="shortcuts">
+    {#each areas as area (area)}
+      <div>
+        <h3>{area}</h3>
+        <dl>
+          {#each keys.filter(row => row[0] === area) as [, key, meaning]}
+            <div><dt><kbd>{key}</kbd></dt><dd>{meaning}</dd></div>
+          {/each}
+        </dl>
+      </div>
     {/each}
-  </dl>
+  </div>
 </section>
 
 <style>
@@ -103,11 +111,19 @@
   dl div { display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;border-top:1px solid var(--border);padding-block:8px;break-inside:avoid }
   dt { font-weight:620;flex-basis:5rem }
   dd { flex:1 1 12rem }
-  #keys dt { flex-basis:16rem }
+  .shortcuts { display:grid;gap:20px;margin-top:16px }
+  .shortcuts h3 { margin-bottom:6px;break-after:avoid;font-size:var(--text-md) }
+  .shortcuts dt { flex-basis:12rem;max-width:100% }
+  .shortcuts kbd { white-space:normal;overflow-wrap:anywhere }
   @media print {
     :global(body:has(#keys.printing) :has(#keys.printing) > :not(:has(#keys.printing)):not(#keys)),
     :global(body:has(#keys.printing) > :not(:has(#keys.printing)):not(#keys)),
     #keys.printing .choices { display:none !important }
     #keys.printing { margin:0;padding:0;border:0 }
+    .printing .shortcuts { font-size:10pt;line-height:1.3;gap:10pt;margin-top:8pt }
+    .printing .shortcuts h3 { font-size:11pt;margin-bottom:3pt }
+    .printing .shortcuts dl div { padding-block:2pt;flex-wrap:nowrap }
+    .printing .shortcuts dt { flex-basis:105pt }
+    .printing .shortcuts kbd { font:600 9pt var(--mono);border:0;padding:0 }
   }
 </style>

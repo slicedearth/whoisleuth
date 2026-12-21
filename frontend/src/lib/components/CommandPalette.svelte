@@ -405,8 +405,8 @@
     .search-modes{margin-inline:10px;grid-template-columns: .8fr 1.2fr 1.65fr}
     .search-modes button{font-size:var(--text-xs);min-height:44px;padding-inline:1px}
     .long-mode{display:none}
-    .local-actions{padding-inline:10px}
-    .local-actions span{position:absolute;clip-path:inset(50%)}
+    .local-actions{padding:6px 10px;gap:4px 6px;max-height:max(80px,20dvh)}
+    .local-actions span{flex-basis:100%;font-size:var(--text-2xs);font-weight:650}
     .local-actions button{flex:auto;min-height:44px;padding-inline:6px}
     .command-search{margin:10px}
     ul{grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;padding:0 8px 12px;overflow-y:auto}
