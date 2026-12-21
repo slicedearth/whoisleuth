@@ -140,6 +140,14 @@
   .placeholder-shape span{display:block;width:min(100%,560px);height:12px;border-radius:4px;background:color-mix(in srgb,var(--border) 68%,transparent)}
   .placeholder-shape span:nth-child(2){width:min(72%,420px)}
   .placeholder-shape span:nth-child(3){width:min(44%,260px)}
+  .workspace-placeholder .placeholder-shape { grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px }
+  .workspace-placeholder .placeholder-shape span:first-child { grid-column:1/-1;width:min(52%,18rem);height:1.25rem }
+  .workspace-placeholder .placeholder-shape span:not(:first-child) {
+    width:100%;height:5rem;border:1px solid var(--border);border-radius:var(--radius-sm);
+    background:linear-gradient(var(--border),var(--border)) 12px 16px / 46% 8px no-repeat,
+               linear-gradient(var(--border),var(--border)) 12px 40px / 70% 12px no-repeat;
+  }
+  @media (max-width:480px) { .workspace-placeholder .placeholder-shape { grid-template-columns:minmax(0,1fr) } }
   .reserved>.deferred-state{position:absolute;right:12px;bottom:12px;left:12px}
   .deferred-state{margin:0;padding:12px;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--type-supporting-size);line-height:1.5}
   .deferred-state.unavailable{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;border:1px dashed var(--border-strong)}

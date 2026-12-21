@@ -164,7 +164,7 @@ test('the console command palette filters destinations and remains keyboard oper
   await shortcuts.press('Enter');
   await expect(dialog.locator('.shortcut-help')).toContainText('Select the first or last destination');
   await shortcuts.press('Enter');
-  for (const name of ['Close command palette', 'Pages and tools', 'Saved work', 'Documentation']) {
+  for (const name of ['Close command palette', 'Pages and tools', 'Saved work', 'Documentation', 'Reading mode']) {
     await page.keyboard.press(nextControl);
     await expect(dialog.getByRole('button', { name, exact: true })).toBeFocused();
   }
@@ -311,9 +311,14 @@ test('command palette hints are optional, context-aware and limited to the Conso
   await expect(choice).not.toBeChecked();
   await choice.focus(); await choice.press('Space');
   await expect(choice).toBeChecked();
+  const sheet = dialog.getByRole('link', {name:'Search and print shortcuts (new tab)'});
   await choice.press('Tab');
+  await expect(sheet).toBeFocused();
+  await sheet.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close command palette' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(sheet).toBeFocused();
+  await sheet.press('Shift+Tab');
   await expect(choice).toBeFocused();
   await help.click(); await query.focus();
   await expect(hints.locator('kbd')).toHaveText(['↑ / ↓', 'Enter']);

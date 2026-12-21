@@ -24,6 +24,26 @@ async function checkpoint(page: Page) {
   return control;
 }
 
+test('skipping does not save and moving after a save opens the next retained item', async ({ page }) => {
+  await seed(page, 4);
+  const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
+  await inbox.getByText('Advanced filters', { exact: true }).click();
+  await inbox.getByRole('combobox', { name: 'Item type', exact: true }).selectOption('case');
+  const items = inbox.locator('.items > li');
+  await expect(items).toHaveCount(4);
+  await items.first().getByRole('button', { name: 'Skip to next unresolved' }).press('Enter');
+  await expect(items.nth(1).locator(':scope > details > summary')).toBeFocused();
+  expect((await readBrowserLocalCollection(page, 'analyst_review_state')).records).toHaveLength(0);
+  await items.nth(1).locator('details.lifecycle-controls > summary').click();
+  await items.nth(1).getByRole('combobox', { name:'Review outcome', exact:true }).selectOption('open');
+  await items.nth(1).getByLabel('Rationale', { exact:true }).fill('Still waiting for the original.');
+  await items.nth(1).getByRole('button', { name: 'Save and review next' }).press('Enter');
+  await expect(items.nth(2).locator(':scope > details > summary')).toBeFocused();
+  const saved = await readBrowserLocalCollection(page, 'analyst_review_state', { minimumRecords:1 });
+  expect(saved.records).toHaveLength(1);
+  expect(saved.records[0]!.value.rationale).toBe('Still waiting for the original.');
+});
+
 test('review navigation spans pages and an explicit checkpoint restores filters, selection and separate drafts', async ({ page }, testInfo) => {
   const requests: string[] = [];
   await page.route(/\/api\/(lookup|dns|tls|certificates?|certificate-transparency)(\/|\?|$)/u, async route => { requests.push(route.request().url()); await route.abort(); });

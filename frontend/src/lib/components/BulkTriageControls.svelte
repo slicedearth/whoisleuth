@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DefensiveRuleOverlap } from '../../../../packages/interchange/defensive-indicator-export.mts';
   import type { BulkSortDirection, BulkSortKey } from '#lib/analysis/bulk-sort.ts';
+  import { ageLabels, mailLabels, signalOptions, sourceLabels } from '#lib/analysis/bulk-filter-labels.ts';
   import type { BulkAgeFilter, BulkGroupBy, BulkLifecycleFilter, BulkMailFilter, BulkSourceFilter } from '#lib/analysis/bulk-triage.ts';
 
   type Filter = 'all' | 'available' | 'registered' | 'high_risk' | 'trusted' | 'profile_unevaluated' | 'errors';
@@ -8,7 +9,6 @@
   type Counts = Record<Filter, number>;
 
   const filterKeys: Filter[] = ['all', 'available', 'registered', 'high_risk', 'trusted', 'profile_unevaluated', 'errors'];
-  const signalOptions = [['favicon', 'Favicon'], ['password', 'Password field'], ['phishing', 'Phishing language'], ['asset_reuse', 'Official assets'], ['idn', 'IDN / confusable']] as const;
 
   let {
     counts,
@@ -202,10 +202,10 @@
 <div id="bulk-advanced-filter-panel" class:mobile-collapsed={!filterPanelOpen} class="advanced-filter-panel">
   <div class="advanced-filters">
   <label class="field">Mutation<select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)}><option value="">All mutations</option>{#each mutationOptions as mutation}<option value={mutation.value}>{mutation.label}</option>{/each}</select></label>
-  <label class="field">Source coverage<select value={sourceFilter} onchange={(event) => setSourceFilter(event.currentTarget.value as BulkSourceFilter)}><option value="">Any coverage</option><option value="complete">A completed source, none limited</option><option value="limited">At least one limited source</option><option value="unrecorded">No usable source outcome recorded</option></select></label>
+  <label class="field">Source coverage<select value={sourceFilter} onchange={(event) => setSourceFilter(event.currentTarget.value as BulkSourceFilter)}>{#each Object.entries(sourceLabels) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
   <label class="field">Lifecycle<select value={lifecycleFilter} onchange={(event) => setLifecycleFilter(event.currentTarget.value as BulkLifecycleFilter)}><option value="">Any lifecycle</option>{#each advancedFilterOptions.lifecycle as value}<option value={value}>{value.replaceAll('_', ' ')}</option>{/each}</select></label>
-  <label class="field">Registration age<select value={ageFilter} onchange={(event) => setAgeFilter(event.currentTarget.value as BulkAgeFilter)}><option value="">Any observed age</option><option value="new_30">30 days or newer</option><option value="new_365">31 to 365 days</option><option value="older_365">Older than 365 days</option><option value="unknown">Not observed</option></select></label>
-  <label class="field">Mail posture<select value={mailFilter} onchange={(event) => setMailFilter(event.currentTarget.value as BulkMailFilter)}><option value="">Any mail state</option><option value="mail">MX observed</option><option value="no_mail">No MX observed</option><option value="authenticated">SPF and DMARC observed</option><option value="auth_gap">SPF or DMARC gap</option><option value="unknown">Incomplete evidence</option></select></label>
+  <label class="field">Registration age<select value={ageFilter} onchange={(event) => setAgeFilter(event.currentTarget.value as BulkAgeFilter)}>{#each Object.entries(ageLabels) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
+  <label class="field">Mail posture<select value={mailFilter} onchange={(event) => setMailFilter(event.currentTarget.value as BulkMailFilter)}>{#each Object.entries(mailLabels) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
   <label class="field">Registrar<select value={registrarFilter} onchange={(event) => setRegistrarFilter(event.currentTarget.value)}><option value="">Any registrar</option>{#each advancedFilterOptions.registrars as value}<option value={value}>{value}</option>{/each}</select></label>
   <label class="field">Case state<select value={caseAvailable?caseDispositionFilter:''} onchange={(event) => setCaseDispositionFilter(event.currentTarget.value)} disabled={!caseAvailable}><option value="">{caseAvailable?'Any case state':'Case evidence unavailable'}</option>{#if caseAvailable}{#each advancedFilterOptions.caseDispositions as value}<option value={value}>{value === 'untracked' ? 'No case' : value.replaceAll('_', ' ')}</option>{/each}{/if}</select></label>
   <label class="field">Group summary<select value={groupBy} onchange={(event) => setGroupBy(event.currentTarget.value as BulkGroupBy)}><option value="">No grouping</option><option value="mutation">Mutation family</option><option value="tld">TLD</option><option value="registrar">Registrar</option><option value="nameserver">Nameserver set</option></select></label>

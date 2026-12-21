@@ -187,6 +187,7 @@
 
 <div class="body">
     <details class="compact-disclosure"><summary>Have a private CLI Lookup file?</summary>
+      <a class="text-link" href="/resources#files" target="_blank" rel="noopener noreferrer">Which files can I replay? (new tab)</a>
       <p>Keep <code>lookup.json</code> as your private original. Create the separate privacy-minimised browser replay below, then choose <code>evidence.json</code> here.</p>
       <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
     </details>

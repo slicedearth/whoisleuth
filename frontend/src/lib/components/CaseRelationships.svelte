@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { CaseRecord } from '#lib/cases.ts';
-  import { buildCaseRelationships } from '#lib/analysis/case-relationships.ts';
+  import type { CaseRelationshipSummary } from '#lib/analysis/case-relationships.ts';
 
-  let { record, records, onselect }:{record:CaseRecord;records:CaseRecord[];onselect?:(record:CaseRecord)=>void}=$props();
-  const summary=$derived(buildCaseRelationships(records));
+  let { record, records, summary, onselect }:{record:CaseRecord;records:CaseRecord[];summary:CaseRelationshipSummary;onselect?:(record:CaseRecord)=>void}=$props();
   const groups=$derived(summary.groups.filter((group)=>group.cases.some((item)=>item.id===record.id)));
 
   function openCase(id:string){const target=records.find((item)=>item.id===id);if(target)onselect?.(target);}

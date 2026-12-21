@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EmptyTask from './EmptyTask.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import Pagination from './Pagination.svelte';
   import type { BrandReviewInbox } from '../analysis/brand-review-inbox.ts';
@@ -51,7 +52,7 @@
       <p class="eyebrow">Outstanding work</p>
       <h2 id="brand-review-title">Brand review inbox</h2>
       {#if inbox.activeProfile}
-        <p>Cases linked to <strong>{inbox.activeProfile.name}</strong>.</p>
+        <p class="active-name">Active profile <strong>{inbox.activeProfile.name}</strong></p>
       {:else if inbox.sources.activePreference === 'unavailable'}
         <p>The active-profile preference is unavailable, so profile-scoped review work is suppressed until it can be reread.</p>
       {:else}
@@ -69,7 +70,8 @@
 
   {#if ready && inbox.activeProfile}
     <div class="association-row">
-      <p class="association-count">{inbox.associatedCaseCount} associated case{inbox.associatedCaseCount === 1 ? '' : 's'} · Profile ID <code>{inbox.activeProfile.id}</code></p>
+      <p class="association-count">{inbox.associatedCaseCount} associated case{inbox.associatedCaseCount === 1 ? '' : 's'}</p>
+      <details><summary>Profile ID</summary><code>{inbox.activeProfile.id}</code></details>
       <a class="btn secondary" href={`/monitor?view=certificates&profile=${encodeURIComponent(inbox.activeProfile.id)}`}>Review certificates for this profile</a>
     </div>
     {#if inbox.items.length}
@@ -89,7 +91,9 @@
       </ol>
       <Pagination currentPage={currentPage} {pageCount} setPage={(value) => { page = value; }} ariaLabel="Brand review inbox pages" />
     {:else}
-      <p class="empty">No items to review in the linked Cases.</p>
+      <EmptyTask title="No items to review in the linked Cases." detail="Check official coverage before looking for similar domains.">
+        <a href="/discover" class="text-link">Discover candidates</a>
+      </EmptyTask>
     {/if}
   {/if}
 
@@ -110,6 +114,10 @@
 </section>
 
 <style>
+  .active-name { display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;overflow-wrap:anywhere }
+  .active-name strong { color:var(--text);font:650 var(--text-lg)/1.3 var(--font-heading) }
+  .association-row details { min-width:0;overflow-wrap:anywhere;font-size:var(--text-xs);color:var(--muted) }
+  .association-row summary { cursor:pointer;min-height:40px;align-content:center }
   .brand-review{min-width:0;margin-top:16px;padding:var(--card-pad)}
   .review-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   .review-heading>div{min-width:0}
@@ -118,7 +126,7 @@
   .review-heading>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
   .review-heading>strong.numeric{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
-  .association-count,.display-bound,.empty,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}
+  .association-count,.display-bound,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}
   .association-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.association-row .association-count{margin:0}.association-row a{flex:0 0 auto}
   .display-bound{margin:10px 0 0}
   .source-state.unavailable{padding:9px;border:1px dotted var(--muted);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted)}

@@ -188,13 +188,18 @@
     if (activeSection === 'evidence') attachments?.openFiles(origin);
   }
 
-  async function openStage(stage: CaseResponseStageId) {
-    await selectSection(CASE_STAGE_SECTION[stage]);
+  export function nextStage() { return currentResponseStage; }
+
+  export async function openStage(stage: CaseResponseStageId | 'questions') {
+    const section = stage === 'questions' ? 'assessment' : CASE_STAGE_SECTION[stage];
+    if (stage === 'questions') presentationMode = 'advanced';
+    await selectSection(section);
     await tick();
-    if (activeSection !== CASE_STAGE_SECTION[stage]) return;
-    const targets: Record<CaseResponseStageId, string> = {
+    if (activeSection !== section) return;
+    const targets: Record<CaseResponseStageId | 'questions', string> = {
       observation: `case-response-observation-${record.id}`,
       assessment: `case-response-assessment-${record.id}`,
+      questions: `case-response-assessment-assertions-${record.id}`,
       response_decision: `case-response-decision-${record.id}`,
       outcome_tracking: `case-response-outcome-${record.id}`,
       evidence_handoff: `case-response-preflight-${record.id}`,

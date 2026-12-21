@@ -608,7 +608,8 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
           height: control.getBoundingClientRect().height,
         })),
       }));
-      expect(geometry.controls).toHaveLength(5);
+      await expect(form.getByRole('button', { name: 'Save and review next', exact: true })).toBeVisible();
+      expect(geometry.controls).toHaveLength(6);
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
       for (const control of geometry.controls) {
         expect(control.left).toBeGreaterThanOrEqual(-1);

@@ -30,6 +30,7 @@
 <section class="mobile-disclosure" {id}>
   <button
     class="mobile-disclosure-toggle"
+    data-console-action={id === 'result-filters' ? 'filters' : undefined}
     type="button"
     aria-expanded={expanded}
     id={id ? `${id}-toggle` : undefined}

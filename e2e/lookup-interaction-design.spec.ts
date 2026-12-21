@@ -50,6 +50,21 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await expect(nextReview).toBeHidden();
   const limited = overview.locator('button[data-metric-id="limited"]');
   await expect(limited).toHaveAttribute('data-count', /^[1-9]\d*$/u);
+  await page.keyboard.press('Control+k');
+  const palette = page.locator('.command-palette');
+  await palette.getByRole('button', { name:'Focus on findings', exact:true }).press('Enter');
+  await expect(coverage.getByRole('button')).toHaveCount(2);
+  await expect(nextReview).toBeVisible();
+  await overview.locator('button[data-console-action="findings"]').press('Enter');
+  await expect(coverage.getByRole('button')).toHaveCount(4);
+  await expect(nextReview).toBeHidden();
+  const wide = result.getByRole('button', { name:/^Read wide:/u }).first();
+  await wide.press('Enter');
+  await expect(page.locator('.shell')).toHaveClass(/\breading\b/u);
+  await page.locator('.exit-reading').press('Enter');
+  await expect(wide).toBeFocused();
+  await expect(page.locator('.shell')).not.toHaveClass(/\breading\b/u);
+  expect(requests).toBe(1);
 
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);

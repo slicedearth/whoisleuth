@@ -191,12 +191,29 @@
     return { briefing, message: 'Review position restored against current results. No decision or collection was replayed.' };
   };
 
-  async function reviewMutation(item: AnalystReviewItem, operation: () => void | Promise<void>) {
+  const nextUnresolved = $derived(filtered.findIndex((item, index) =>
+    index > currentIndex && analystReviewNeedsAttention(item.lifecycle)));
+  const currentIndex = $derived(filtered.findIndex(item => item.id === expanded));
+
+  async function reviewMutation(item: AnalystReviewItem, operation: () => void | Promise<void>, advance = false) {
+    const next = advance && currentIndex >= 0 ? filtered[currentIndex + 1] : null;
+    const scope = filterKey;
+    const workspace = currentBrowserWorkspaceId();
+    let saved = false;
     const origin = inboxElement?.contains(document.activeElement) ? document.activeElement : null;
+    let leftForm = false;
+    const moved = (event: FocusEvent) => { if (event.target !== origin) leftForm = true; };
+    if (next) document.addEventListener('focusin', moved);
     expandedId = item.id;
-    try { await operation(); }
+    try { await operation(); saved = true; }
     finally {
       await tick();
+      document.removeEventListener('focusin', moved);
+      if (!disposed && !leftForm && saved && next && scope === filterKey && workspace === currentBrowserWorkspaceId()
+          && expanded === item.id && origin && (document.activeElement === origin || document.activeElement === document.body)) {
+        const destination = filtered.findIndex(candidate => candidate.id === next.id && candidate.subjectKey === next.subjectKey);
+        if (destination >= 0) await focusReview(destination);
+      }
       if (origin && !origin.isConnected) restoreSubmittedFocus(origin, inboxElement?.querySelector<HTMLElement>('#review-inbox-title'), inboxElement);
     }
   }
@@ -353,8 +370,9 @@
             ondraft={draft => { reviewDrafts = [...reviewDrafts.filter(current => current.id !== item.id), ...(draft ? [draft] : [])]; }}
             {...((currentPage - 1) * PAGE_SIZE + index > 0 ? { onprevious: () => void focusReview((currentPage - 1) * PAGE_SIZE + index - 1) } : {})}
             {...((currentPage - 1) * PAGE_SIZE + index + 1 < filtered.length ? { onnext: () => void focusReview((currentPage - 1) * PAGE_SIZE + index + 1) } : {})}
+            {...(expanded === item.id && nextUnresolved >= 0 ? { onskip: () => void focusReview(nextUnresolved) } : {})}
             {...(ondismiss ? { ondismiss: (current, reason) => reviewMutation(current, () => ondismiss?.(current, reason)) } : {})}
-            {...(onreview ? { onreview: (current, input) => reviewMutation(current, () => onreview?.(current, input)) } : {})}
+            {...(onreview ? { onreview: (current, input, advance) => reviewMutation(current, () => onreview?.(current, input), advance) } : {})}
             onopen={(event) => retainCaseReturn(event, item)} />
         </li>
       {/each}

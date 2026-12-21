@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { getContext, type Snippet } from 'svelte';
+  import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
+  const display = getContext<ConsolePresentationContext | undefined>(CONSOLE_PRESENTATION_CONTEXT);
   let {
     id,
     title,
@@ -14,7 +16,13 @@
 </script>
 
 <section class={`result-section family-${family}`} {id} aria-labelledby={`${id}-title`}>
-  <h3 id={`${id}-title`}>{title}</h3>
+  <div class="section-heading" class:sr-only={family === 'overview'}>
+    <h3 id={`${id}-title`}>{title}</h3>
+    {#if display && family !== 'overview'}
+      <button type="button" class="text-link" aria-label={`${display.reading ? 'Restore layout' : 'Read wide'}: ${title}`}
+        onclick={event => display.toggleReading(event.currentTarget)}>{display.reading ? 'Restore layout' : 'Read wide'}</button>
+    {/if}
+  </div>
   {@render children()}
 </section>
 
@@ -45,11 +53,16 @@
   .family-raw {
     --section-accent: var(--muted);
   }
+  .section-heading:not(.sr-only) { display:flex; align-items:center; gap:12px; margin-bottom:8px }
+  .section-heading button { min-height:40px; font-size:var(--text-xs); flex:none }
+  @media print { .section-heading button { display:none } }
   h3 {
+    flex:1;
+    min-width:0;
     display: flex;
     align-items: center;
     gap: 10px;
-    margin: 0 0 12px;
+    margin:0;
     color: var(--section-accent);
     font: 690 var(--type-card-size)/1.35 var(--font-heading);
   }

@@ -1446,7 +1446,9 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
     await page.locator('#query').fill(hostname);
     await page.getByRole('button', { name: 'Run lookup' }).click();
     await expect(page.getByRole('heading', { name: hostname, exact: true })).toBeVisible();
-    await expect(page.getByText(`Registration: scope.test. Submitted hostname: ${hostname}.`, { exact: true })).toBeVisible();
+    const roles = page.getByLabel('Host roles', { exact: true });
+    await expect(roles).toBeVisible();
+    await expect(roles).toHaveText(`Registration: scope.test. Submitted hostname: ${hostname}.`);
     await expandLookupFamilies(page);
   };
   const retainedCase = async (minimumRevision = 1) => {

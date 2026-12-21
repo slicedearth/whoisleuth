@@ -17,6 +17,39 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bulk', level: 1, exact: true })).toBeVisible();
 });
 
+test('collapsed filters keep the meaning of each missing value and remove only the selected filter', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 860 });
+  const domains = ['one.example', 'two.example'];
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    expect(domains).toContain(domain);
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await runBulkScan(page, domains);
+  await selectBulkResultView(page, 'List');
+  await openBulkFilters(page);
+  await page.getByRole('combobox', { name: 'Registration age', exact: true }).selectOption('unknown');
+  await page.getByRole('combobox', { name: 'Mail posture', exact: true }).selectOption('unknown');
+  await page.getByRole('button', { name: 'Password field', exact: true }).click();
+  await page.getByRole('button', { name: /^Filters and result actions\b/u }).click();
+  const active = page.getByRole('group', { name: 'Active result filters' });
+  const age = active.getByRole('button', { name: 'Remove filter: Registration age: Not observed' });
+  const mail = active.getByRole('button', { name: 'Remove filter: Mail: Incomplete evidence' });
+  await expect(age).toBeVisible();
+  await expect(mail).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await active.getByRole('button', { name: 'Remove filter: Password field' }).click();
+  await expect(age).toBeFocused();
+  await age.press('Enter');
+  await expect(mail).toBeFocused();
+  await expect(age).toHaveCount(0);
+  await mail.press('Enter');
+  await expect(page.locator('#bulk-results-title')).toBeFocused();
+});
+
 test('retries only the confirmed Fast rows and rejects an oversized Deep selection before confirmation', async ({ page }) => {
   const targets = Array.from({ length: 201 }, (_, i) => `retry${i}.example`);
   const requested: string[] = [];

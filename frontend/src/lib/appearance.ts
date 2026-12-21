@@ -5,7 +5,11 @@ export const APPEARANCE_CHANGE_EVENT = 'whoisleuth:appearance-change';
 // browser preferences or investigation data, and cannot change collection.
 export const CONSOLE_PRESENTATION_CONTEXT = Symbol('console-presentation');
 export type ConsolePresentation = 'desk' | 'bench' | 'journal';
-export interface ConsolePresentationContext { readonly current: ConsolePresentation }
+export interface ConsolePresentationContext {
+  readonly current: ConsolePresentation;
+  readonly reading: boolean;
+  toggleReading(origin: HTMLElement): void;
+}
 
 export interface AppearancePreference {
   density: 'comfortable' | 'compact' | 'spacious';

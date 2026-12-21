@@ -60,7 +60,7 @@
   let investigationGuideRequested = $state(false);
   let revealInvestigationGuideOnMount = $state(false);
   let selectedCaseId = $state<string | null>(null);
-  let referenceViewPresent = $state(false);
+  let referenceContent = $state<'empty' | 'trail' | 'checkpoints'>('empty');
   let tabReferencesOpen = $state(false);
   let favouritesOpen = $state(false);
   let railOnly = $state(false);
@@ -73,7 +73,33 @@
     return 'hub';
   });
   let presentation = $state<ConsolePresentation>('desk');
-  setContext<ConsolePresentationContext>(CONSOLE_PRESENTATION_CONTEXT, { get current() { return presentation; } });
+  let readingRoute = $state('');
+  let readingOrigin: HTMLElement | undefined;
+  let exitReading = $state<HTMLButtonElement>();
+  const reading = $derived(readingRoute === page.url.pathname);
+  $effect(() => {
+    if (!reading) {
+      readingRoute = '';
+      readingOrigin = undefined;
+    }
+  });
+
+  async function toggleReading(origin: HTMLElement) {
+    const entering = !reading;
+    const previous = readingOrigin;
+    const exitingFromHeader = origin === exitReading;
+    if (entering) readingOrigin = origin;
+    readingRoute = entering ? page.url.pathname : '';
+    await tick();
+    const anchor = entering ? origin : exitingFromHeader || !origin.isConnected ? previous : origin;
+    if (anchor?.isConnected && anchor.getClientRects().length) {
+      anchor.focus({ preventScroll: true });
+      anchor.scrollIntoView({block:'nearest',behavior:'instant'});
+    } else (entering ? exitReading : commandTrigger)?.focus({ preventScroll:true });
+  }
+  setContext<ConsolePresentationContext>(CONSOLE_PRESENTATION_CONTEXT, {
+    get current() { return presentation; }, get reading() { return reading; }, toggleReading,
+  });
   const showCaseContext = $derived(Boolean(selectedCaseId)
     && page.url.pathname !== '/cases'
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
@@ -97,7 +123,7 @@
     const unsubscribeCase = subscribeSelectedConsoleCase((id) => { selectedCaseId = id; });
     const refreshReferenceView = () => {
       const view = readConsoleReferenceView();
-      referenceViewPresent = Boolean(view.checkpoints.length || view.visits.length);
+      referenceContent = view.checkpoints.length ? 'checkpoints' : view.visits.length ? 'trail' : 'empty';
     };
     const unsubscribeReferences = subscribeConsoleReferenceView(refreshReferenceView);
     refreshReferenceView();
@@ -340,7 +366,7 @@
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class="shell" class:open={navOpen} class:rail-only={railOnly} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
+  <div class="shell" class:reading class:open={navOpen} class:rail-only={railOnly} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
@@ -353,7 +379,12 @@
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>
           {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
         </span>
-        <button class="navigation-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Toggle navigation'} aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={18} /></button>
+        {#if reading}
+          <button bind:this={exitReading} type="button" class="btn exit-reading" aria-label="Exit reading mode"
+            onclick={event => toggleReading(event.currentTarget)}><IntelligenceIcon name="close" size={18} /><span>Exit reading mode</span></button>
+        {:else}
+          <button class="navigation-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Toggle navigation'} aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={18} /></button>
+        {/if}
       </div>
     </header>
     <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
@@ -408,6 +439,7 @@
                 {@render markerControls()}
               </div>
               <div class="context-settings-group presentation-options">
+                <button type="button" class="btn reading-choice" onclick={event => toggleReading(event.currentTarget)}>Reading mode</button>
                 <label class="presentation-choice">Presentation in this tab
                   <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
                     <option value="desk">Analyst Desk</option>
@@ -423,12 +455,12 @@
         </BrowserWorkspaceIndicator>
         {#if showCaseContext && selectedCaseId}<DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />{/if}
       </section>
-      <div class="presentation-workspace" class:references-open={tabReferencesOpen}>
+      <div class="presentation-workspace" class:references-open={tabReferencesOpen && referenceContent === 'checkpoints'}>
         <aside class="tab-references" aria-label="Tab reference bench">
           <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
             <summary>Tab references</summary>
             {#if tabReferencesOpen}
-              {#if referenceViewPresent}
+              {#if referenceContent !== 'empty'}
                 <DeferredSurface load={() => import('#lib/components/ConsoleReferenceView.svelte')} props={{}} loadingLabel="Opening tab reference view…" unavailableLabel="Tab references could not be displayed. Saved evidence has not changed." />
               {:else}<p class="tab-reference-empty">No tab references yet. Use <strong>Pin checkpoint</strong> in a Case timeline.</p>{/if}
             {/if}
@@ -443,7 +475,7 @@
       <SiteFooter console />
     </main>
     {#if commandOpen}
-      <CommandPalette {startInSavedWork} onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
+      <CommandPalette {startInSavedWork} {reading} onreading={() => { if (commandTrigger) void toggleReading(commandTrigger); }} onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
     {/if}
   </div>
 {/if}
@@ -466,7 +498,7 @@
     .rail-only .console-nav-group+.console-nav-group,.rail-only .sidebar-favourites,.rail-only #console-navigation .reference-nav{margin-top:5px;padding-top:5px;border-top:1px solid var(--border)}
     .rail-only #console-navigation nav a,.rail-only .sidebar-favourites>summary{display:flex;justify-content:center;align-items:center;gap:0;min-height:44px;padding:0;border-radius:var(--radius-sm)}
     .rail-only .sidebar-favourites>summary::-webkit-details-marker{display:none}
-    .rail-only .terminal-strip,.rail-only .session :global(.theme-trigger-label),.rail-only .session :global(.chevron){display:none}
+    .rail-only .terminal-strip,.rail-only .session :global(.theme-trigger-label),.rail-only .session :global(.menu-chevron){display:none}
     .rail-only #console-navigation .eyebrow,.rail-only #console-navigation nav strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
     .rail-only .session{justify-content:center;padding:10px 0}
     .rail-only .session :global(.theme-selector){--theme-trigger-width:44px}
@@ -530,6 +562,18 @@
   .context-settings-group p{max-width:70ch;line-height:1.6;margin:0 0 8px}
   .context-settings-group strong,.context-settings-label{color:var(--text);font-weight:600}
   .context-settings-label{margin-bottom:4px!important}
+  .reading-choice { margin-bottom:10px }
+  .exit-reading { display:inline-flex; gap:6px; align-items:center; justify-content:center; padding:0 10px; min-height:var(--console-control-height) }
+  @media(max-width:900px) {
+    .exit-reading { width:var(--console-icon-control-width); padding:0 }
+    .exit-reading span { display:none }
+  }
+  @media screen {
+    .shell.reading { --rail-width:0px }
+    .shell.reading #console-navigation, .reading .console-context, .reading .tab-references { display:none }
+    .reading .console-top .presentation-workspace { display:block }
+    .shell.reading > main { width:min(100%,108rem) }
+  }
   .context-settings .presentation-choice{margin-block:0}
   .workspace-recovery{width:min(760px,calc(100% - 32px));margin:20px auto;padding:20px}
   .workspace-error{display:flex;justify-content:center;margin:40px 16px 20px}.workspace-access{width:min(480px,100%);padding:clamp(20px,4vw,34px);min-width:0;overflow-wrap:anywhere}

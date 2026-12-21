@@ -4,7 +4,8 @@
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { onMount, tick, untrack } from 'svelte';
+  import { getContext, onMount, tick, untrack } from 'svelte';
+  import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '#lib/appearance.ts';
 import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { registerAnalystUndo } from '#lib/analyst-undo.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
@@ -84,6 +85,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let caseSort = $state<'updated' | 'domain' | 'status'>('updated');
   let expandedId = $state('');
   let showList = $state(true);
+  const presentation = getContext<ConsolePresentationContext | undefined>(CONSOLE_PRESENTATION_CONTEXT);
+  const bench = $derived(presentation?.current === 'bench');
   let filtersExpanded = $state(false);
   let caseRail = $state<HTMLElement>();
   // Scroll only the list; deep links and the detail view own page focus.
@@ -717,8 +720,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       <p class="refresh-status" role="status" aria-live="polite">Refreshing cases while the last readable snapshot remains available.</p>
     {/if}
     {#if selectedCase}
-      <div class="case-reading" class:with-list={cases.length > 1 && showList}>
-        {#if cases.length > 1 && showList}
+      <div class="case-reading" class:with-list={cases.length > 1 && showList && !bench}>
+        {#if cases.length > 1 && showList && !bench}
           <nav class="case-rail" aria-label="Switch Case">
             <div class="rail-title">Cases <span>{filteredCases.length} of {cases.length}</span></div>
             {#if !filteredCases.some(record => record.id === expandedId)}
@@ -749,7 +752,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         {/if}
         <div class="reading-pane">
           <div class="toolbar">
-            {#if cases.length > 1}
+            {#if cases.length > 1 && !bench}
               <button type="button" class="btn small show-list" aria-expanded={showList} onclick={() => showList = !showList}>{showList ? 'Hide list' : 'Show list'}</button>
             {/if}
             {@render drafts()}
@@ -758,7 +761,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
         <DeferredSurface load={() => import('#lib/components/CaseDetail.svelte')}
           loadingLabel="Opening case…" unavailableLabel="The case detail could not be loaded. Your saved case has not changed."
           onready={() => selectedCase && focusCase(selectedCase)}
-          props={{ record: selectedCase, allRecords: cases, tagDraft, setTagDraft: (value: string) => { tagRevision.changed(); tagDraft = value; },
+          props={{ record: selectedCase, allRecords: cases, bench, tagDraft, setTagDraft: (value: string) => { tagRevision.changed(); tagDraft = value; },
             noteDraft, setNoteDraft: (value: string) => { noteRevision.changed(); noteDraft = value; }, pendingNoteCaseIds,
             selectCase, returnToList, setStatus, setDisposition, setReviewReason, addBrandProfileAssociation, removeBrandProfileAssociation,
             saveTags, addNote, removeCase, refreshCases, installCommittedCaseSnapshot, setMessage: (value: string) => caseMessage = value,
@@ -874,6 +877,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     .rail-records a[aria-current] { background:var(--selection-surface); box-shadow:inset 3px 0 var(--interface-accent); color:var(--text); }
     .rail-records small { font-size:var(--text-2xs); color:var(--muted); }
   }
+  .case-workspace > :global(.heading) { min-block-size:44px; align-items:center; }
   .case-start,.list-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
   .case-start button,.return-to-filter{min-height:44px;font-size:var(--text-sm);font-weight:620}
   .return-to-filter{margin-top:10px}

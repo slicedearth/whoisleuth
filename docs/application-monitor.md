@@ -1,0 +1,91 @@
+# Monitor changes
+
+[Application guide](application-guide.md)
+
+## Review inbox and monitoring
+
+**Review inbox** brings together changes, evidence gaps and due follow-ups, with
+Campaigns and Relationships alongside. Choose a queue using the buttons above
+the results or, on a phone, the list above **Advanced filters**.
+**Monitoring** holds Watchlists, Timeline,
+Certificates and Custom rules. When Cases exist, Case reporting, decision
+summaries and the follow-up calendar sit under **Case reports and follow-up
+tools**.
+
+After opening a Case from a focused Watchlist history, choose **Return to
+Watchlist history** or use browser Back to recover the same list and domain.
+This return only works in the same tab while the view is still available.
+
+In **Campaigns → Brand campaign cohorts**, select an exact Case-linked Brand
+Profile and open **Check a reported domain**. Choose one retained Case to see
+direct shared values with other scoped Cases. The check does not use connected
+favicon clusters or registrar timing groups as direct links. **Set aside
+common infrastructure** lists Cases supported only by values marked common in
+the retained evidence. Incomplete views remain incomplete; nothing is added to
+the campaign or a response packet, and a lead is not proof of common control.
+
+**Waiting on** lists open evidence requests, provider follow-ups and pending
+decisions, each with its reason and a link to the record. An item can appear here
+and in **Needs action** at the same time, and only recorded deadlines are shown.
+When the display bound is reached, actionable and changed items are selected
+before waiting items, and waiting items before already reviewed items. The cap
+does not delete review history, and displayed counts do not cover omitted items.
+
+Each view names the saved records it opens. If a collection cannot be read, its
+counts show as unavailable rather than zero; reload to try again. Use **Search**
+(Ctrl/⌘ K) anywhere in the console to find a page or a saved record. **Storage and
+display**, above each page heading, shows where saved records are kept, which
+backend reported the console's capabilities, and a link to the public homepage.
+
+Watchlist History includes a monitoring workload plan. Set a default purpose and
+cadence, then override individual domains without changing the saved watchlist.
+The capacity preview compares the selected cadence with the local UTC-day quota,
+including a scenario where all weekly checks fall on one day. It does not forecast
+due times or catch-up work.
+Download the plan for the CLI's `monitor-tick`, which previews it offline and, only
+with explicit network approval, runs one collection cycle with private resumable
+state. No background schedule is installed, and the resulting Watchlist export
+can be imported back here. Hosted monitoring is configured separately and uses
+Fast collection.
+
+**Relationships** finds groups and similar pairs across saved website snapshots,
+with paged results that keep every domain in each group.
+
+The **Retained evidence gallery** compares PNG images or text files saved in
+different Cases. Search Case titles, references, domains, file names or declared
+sources (file contents are not indexed), then choose **Use as reference** and
+**Use as candidate**. The **Comparison pair** stays above the results while you
+search for the other side, and **Swap reference and candidate** reverses it. Open a
+file's details to check its attachment ID, hash and stored times before comparing.
+**Compare selected text** or **Open selected PNGs** reads only the two chosen
+files. If an original cannot be opened, use **Reference Case files** or
+**Candidate Case files** to inspect or restore it, matching by hash rather than
+file name. Changing either file or its source clears the comparison. Comparisons
+do not save anything or classify threats.
+
+In screenshot region search, choose **Compare without a logo or shared
+component**. Add up to four masks inside the crop using pixel coordinates or
+the drawing control. Compare the full and masked results. Direct matches rank
+first; repetitive or low-detail regions may be inconclusive. A mask excludes
+samples from matching, not pixels from the previews. Check Case destination
+evidence independently, particularly when sites share templates. Rate the
+first five suggested files for each search to see how many were useful or
+false leads. Files without enough detail are counted separately.
+
+In the gallery’s **PNG images** view, **Find a screenshot region in Cases**
+starts with a selected local PNG. Drag a rectangle or enter its pixel
+coordinates, then select up to eight retained PNGs. Only those originals are
+verified and searched. A visual lead shows both cropped regions and the
+retained file’s source. Flat or repeatedly matching regions may not yield a
+lead, and different scales, layouts or colours can be missed. Files must be
+still PNGs no larger than 8 MiB or eight megapixels each, with a 32-MiB
+combined input limit. Nothing is indexed, saved or sent.
+
+In **Timeline**, **Choose Case checkpoints** lets you pick two or three snapshots
+from one Case and compare any two of them, including snapshots that are not next
+to each other. Only the two selected points are compared, and the selection clears
+when you leave the page.
+
+---
+
+[Application guide](application-guide.md) · Next: [Build a Case](application-cases.md)

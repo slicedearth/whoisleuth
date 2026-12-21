@@ -5,7 +5,9 @@
   import { goto } from '$app/navigation';
   import { page as routePage } from '$app/state';
   import { getContext, onMount, tick, untrack } from 'svelte';
+  import { ageLabels, mailLabels, signalOptions, sourceLabels } from '#lib/analysis/bulk-filter-labels.ts';
   import BulkScanQueue from '#lib/components/BulkScanQueue.svelte';
+  import ActiveFilters from '#lib/components/ActiveFilters.svelte';
   import BulkMobileDisclosure from '#lib/components/BulkMobileDisclosure.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
@@ -1197,6 +1199,33 @@
     view.signalFilters = next;
     view.page = 1;
   }
+  const activeFilters = $derived.by(() => {
+    const filters: { key: string; label: string; remove: () => void }[] = [];
+    if (view.filter !== 'all') filters.push({key:'result',label:view.filter.replaceAll('_',' '),remove:()=>setFilter('all')});
+    for (const value of view.signalFilters) {
+      const label = signalOptions.find(([key]) => key === value)?.[1] ?? value;
+      filters.push({ key: 'signal:' + value, label, remove: () => toggleSignal(value) });
+    }
+    for (const [key, name] of [
+      ['mutationFilter','Mutation'], ['sourceFilter','Coverage'], ['lifecycleFilter','Lifecycle'],
+      ['ageFilter','Registration age'], ['mailFilter','Mail'], ['registrarFilter','Registrar'],
+      ['caseDispositionFilter','Case'], ['reviewStateFilter','Review'],
+    ] as const) {
+      const value = view[key];
+      if (!value) continue;
+      let detail = value.replaceAll('_', ' ');
+      switch (key) {
+        case 'mutationFilter': detail = mutationLabels[value] || detail; break;
+        case 'registrarFilter': detail = value; break;
+        case 'sourceFilter': detail = sourceLabels[view.sourceFilter]; break;
+        case 'ageFilter': detail = ageLabels[view.ageFilter]; break;
+        case 'mailFilter': detail = mailLabels[view.mailFilter]; break;
+        case 'caseDispositionFilter': if (value === 'untracked') detail = 'No case'; break;
+      }
+      filters.push({key,label:name+': '+detail,remove:()=>{view[key]='';view.page=1;}});
+    }
+    return filters;
+  });
   function clearFilters() {
     view = clearBulkViewFilters(view);
   }
@@ -1883,9 +1912,10 @@
       <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>chooseResultView('list')}>List</button>
       <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>chooseResultView('analysis')}>Analysis</button>
     </div>
+    <ActiveFilters label="Active result filters" filters={activeFilters} clear={clearFilters} returnTo="bulk-results-title" />
     <div class="result-tools">
       {@render shortlistPanel()}
-      <BulkMobileDisclosure title="Filters and result actions" description="Filter, sort, export, retain, or rescan the current result set." onpreload={()=>preloadModule(()=>import('#lib/components/BulkTriageControls.svelte'))}>
+      <BulkMobileDisclosure id="result-filters" title="Filters and result actions" description="Filter, sort, export, retain, or rescan the current result set." onpreload={()=>preloadModule(()=>import('#lib/components/BulkTriageControls.svelte'))}>
         <DeferredSurface
           load={()=>import('#lib/components/BulkTriageControls.svelte')}
           props={{counts,filter: view.filter,setFilter,running: scan.running,retryErrors,exportCsv,indicatorFormat,setIndicatorFormat:(value:'domains'|'hosts'|'dnsmasq'|'rpz'|'stix'|'misp')=>indicatorFormat=value,exportIndicators:exportDefensiveIndicators,indicatorCount,indicatorScopeOverlaps:indicatorPreflight.scopeOverlaps,indicatorEligibilityAvailable,indicatorProfileContextUnavailableCount,indicatorWildcards,setIndicatorWildcards:(value:boolean)=>indicatorWildcards=value,selectedIndicatorCount,mutationFilter: view.mutationFilter,setMutationFilter:(value:string)=>{view.mutationFilter=value;view.page=1;},mutationOptions:mutationOptions.map((value)=>({value,label:mutationLabels[value]||value.replaceAll('_',' ')})),signalFilters: view.signalFilters,toggleSignal,sourceFilter: view.sourceFilter,reviewFilter:view.reviewStateFilter,setSourceFilter:(value:BulkSourceFilter)=>{view.sourceFilter=value;view.page=1;},lifecycleFilter: view.lifecycleFilter,setLifecycleFilter:(value:BulkLifecycleFilter)=>{view.lifecycleFilter=value;view.page=1;},ageFilter: view.ageFilter,setAgeFilter:(value:BulkAgeFilter)=>{view.ageFilter=value;view.page=1;},mailFilter: view.mailFilter,setMailFilter:(value:BulkMailFilter)=>{view.mailFilter=value;view.page=1;},registrarFilter: view.registrarFilter,setRegistrarFilter:(value:string)=>{view.registrarFilter=value;view.page=1;},caseDispositionFilter: view.caseDispositionFilter,setCaseDispositionFilter:(value:string)=>{view.caseDispositionFilter=value;view.page=1;},groupBy: view.groupBy,setGroupBy:(value:BulkGroupBy)=>view.groupBy=value,advancedFilterOptions,clearFilters,sortKey: view.sortKey,sortDirection: view.sortDirection,setSortKey,setSortDirection,indicatorStatus,riskComparisonSummary:riskComparison.summary,matchedCount:filtered.length,resultCount:results.length,visibleCount:visibleResults.length,currentPage,pageCount,watchlistName,setWatchlistName,saveResults,saveSelectedResults,saveStatus,selectedCount:selectedRows.length,monitorAllBlockedCount,monitorSelectedBlockedCount,selectFiltered,clearFilteredSelection,exportSelectedCsv,deepRescanSelected,createCasesSelected,setSelectedDisposition,caseMutationBusy,caseOptions,profileContextState:profileSourceState,shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}

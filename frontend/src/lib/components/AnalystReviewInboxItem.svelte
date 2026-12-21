@@ -9,7 +9,7 @@
   import ReviewLifecycleControls from './ReviewLifecycleControls.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
 
-  let { item, now, expanded, onexpand, oncollapse, onprevious, onnext, onreview, ondismiss, onopen, restoredDraft, ondraft, draftCapacityReached = false }: {
+  let { item, now, expanded, onexpand, oncollapse, onprevious, onnext, onskip, onreview, ondismiss, onopen, restoredDraft, ondraft, draftCapacityReached = false }: {
     item: AnalystReviewInboxItem;
     now: string;
     expanded: boolean;
@@ -17,6 +17,7 @@
     oncollapse: () => void;
     onprevious?: () => void;
     onnext?: () => void;
+    onskip?: () => void;
     onreview?: ComponentProps<typeof ReviewLifecycleControls>['onreview'];
     restoredDraft?: ComponentProps<typeof ReviewLifecycleControls>['restoredDraft'];
     ondraft?: ComponentProps<typeof ReviewLifecycleControls>['ondraft'];
@@ -97,6 +98,7 @@
       <nav class="review-navigation" aria-label={`Adjacent reviews for ${item.title}`}>
         <button type="button" class="btn" disabled={!onprevious} onclick={onprevious}>Previous item</button>
         <button type="button" class="btn" disabled={!onnext} onclick={onnext}>Next item</button>
+        {#if onskip}<button type="button" class="btn" data-console-action="unresolved" onclick={onskip}>Skip to next unresolved</button>{/if}
       </nav>
     {/if}
     {#if ondismiss && item.dismissalTarget}
@@ -111,7 +113,7 @@
         {#if message}<p bind:this={statusElement} tabindex="-1" role="status">{message}</p>{/if}
       </form>
     {/if}
-    <ReviewLifecycleControls {item} lifecycle={item.lifecycle} {draftCapacityReached} {...(onreview ? { onreview } : {})} {...(restoredDraft ? { restoredDraft } : {})} {...(ondraft ? { ondraft } : {})} />
+    <ReviewLifecycleControls {item} canAdvance={!!onnext} lifecycle={item.lifecycle} {draftCapacityReached} {...(onreview ? { onreview } : {})} {...(restoredDraft ? { restoredDraft } : {})} {...(ondraft ? { ondraft } : {})} />
   </div>
   {/if}
 </details>

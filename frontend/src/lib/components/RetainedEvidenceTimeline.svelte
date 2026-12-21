@@ -3,6 +3,8 @@
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import ActiveFilters from './ActiveFilters.svelte';
+  import EmptyTask from './EmptyTask.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import RetainedTimelineEntities from './RetainedTimelineEntities.svelte';
   import {
@@ -42,6 +44,16 @@
   function resetPage(): void {
     page = 1;
   }
+  const applied = $derived([
+    { key:'entity', label:'Entity: '+entity, active:!!entity, remove:()=>entity='' },
+    { key:'case', label:'Case: '+(timeline.cases.find(option=>option.id===caseId)?.label ?? 'Unavailable'), active:!!caseId, remove:()=>caseId='' },
+    { key:'source', label:'Source: '+source, active:!!source, remove:()=>source='' },
+    { key:'area', label:area ? areaLabel(area) : '', active:!!area, remove:()=>area='' },
+    { key:'freshness', label:'Freshness: '+freshness, active:freshness!=='all', remove:()=>freshness='all' },
+    { key:'event', label:'Type: '+eventType, active:eventType!=='all', remove:()=>eventType='all' },
+    { key:'time', label:'Time: '+time, active:time!=='all', remove:()=>time='all' },
+    { key:'family', label:family ? RETAINED_TIMELINE_FAMILIES[family] : '', active:!!family, remove:()=>family='' },
+  ].filter(filter=>filter.active).map(filter=>({...filter, remove:()=>{filter.remove();resetPage();}})));
   function clearFilters(): void {
     entity = '';
     caseId = '';
@@ -69,17 +81,22 @@
   <header>
     <div>
       <p class="eyebrow">Retained evidence</p>
-      <h2 id="retained-evidence-timeline-title">Investigation timeline</h2>
+      <h2 id="retained-evidence-timeline-title" tabindex="-1">Investigation timeline</h2>
       <p>Review source observations and local activity, with storage times kept separate. {recordNavigation ? 'Open a record for its evidence and analyst context.' : 'These fictional records do not open saved workspace records.'}</p>
     </div>
     <div class="metrics" role="group" aria-label="Timeline summary">
-      <span><strong>{timeline.counts.all}</strong> retained events</span>
-      <span><strong>{timeline.counts.change}</strong> changes</span>
+      <span><strong>{timeline.counts.all}</strong> retained {timeline.counts.all === 1 ? 'event' : 'events'}</span>
+      <span><strong>{timeline.counts.change}</strong> {timeline.counts.change === 1 ? 'change' : 'changes'}</span>
       <span><strong>{timeline.freshnessCounts.stale}</strong> stale</span>
     </div>
   </header>
   {#if !presentation}<label class="journal-choice"><input type="checkbox" bind:checked={journal}> Field journal reading layout</label>{/if}
 
+  {#if recordNavigation && !timeline.items.length && !timeline.truncated && timeline.evaluatedAt && !applied.length}
+    <EmptyTask title="No events retained yet" detail="Save an observation from Lookup to a Case to start your timeline.">
+      <a class="btn" href="/lookup">Open Lookup</a>
+    </EmptyTask>
+  {:else}
   <div class="filters" role="group" aria-label="Timeline filters">
     <label>Entity<input type="search" bind:value={entity} oninput={resetPage} maxlength="253" placeholder="Filter domains"></label>
     <label>Case<select bind:value={caseId} onchange={resetPage}><option value="">All cases</option>{#each timeline.cases as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
@@ -91,6 +108,7 @@
     <button type="button" class="btn" onclick={clearFilters} disabled={!entity&&!caseId&&!source&&!area&&!family&&freshness==='all'&&eventType==='all'&&time==='all'}>Clear filters</button>
   </div>
 
+  <ActiveFilters label="Timeline filters in use" filters={applied} clear={clearFilters} returnTo="retained-evidence-timeline-title" />
   <details class="family-coverage">
     <summary>Evidence family coverage{family ? ` · ${RETAINED_TIMELINE_FAMILIES[family]}` : ''}</summary>
     <p>Counts cover records matching the filters above, across all pages. Empty lanes mean no matching retained records. The time between observations remains unobserved here.</p>
@@ -169,6 +187,7 @@
     </section>
   {/if}
 
+  {/if}
   <details class="scope"><summary>Timeline scope and interpretation</summary>{#each timeline.limitations as limitation}<p>{limitation}</p>{/each}</details>
 </section>
 

@@ -15,9 +15,13 @@
 
   let {
     onclose,
+    reading,
+    onreading,
     startInSavedWork = false,
     keyboardHints = $bindable(false),
   }: {
+    reading: boolean;
+    onreading: () => void;
     onclose: (restoreFocus?: boolean) => void | Promise<void>;
     startInSavedWork?: boolean;
     keyboardHints?: boolean;
@@ -28,6 +32,21 @@
   let query = $state('');
   let mode = $state<'pages' | 'saved' | 'documentation'>(untrack(() => startInSavedWork ? 'saved' : 'pages'));
   let searchFocused = $state(false);
+
+  const localControls = ['findings', 'filters', 'questions', 'unresolved'] as const;
+  let actions = $state.raw<HTMLButtonElement[]>([]);
+  function visibleAction(button: HTMLButtonElement) {
+    return button.isConnected && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
+      && button.getClientRects().length > 0;
+  }
+  async function runHere(target?: HTMLButtonElement) {
+    await onclose();
+    if (!target) { onreading(); return; }
+    if (visibleAction(target)) {
+      target.focus();
+      target.click();
+    }
+  }
 
   async function selectMode(next: typeof mode) {
     searchFocused = false;
@@ -89,6 +108,10 @@
     : []);
 
   onMount(() => {
+    actions = localControls.flatMap(action => {
+      const button = document.querySelector<HTMLButtonElement>(`#main-content button[data-console-action="${action}"]`);
+      return button && visibleAction(button) ? [button] : [];
+    });
     const controller = new AbortController();
     void loadDeferredModule(() => import('#lib/console-command-navigation.ts'), { signal: controller.signal }).then(({ consoleCommandNavigation }) => {
       if (controller.signal.aborted) return;
@@ -241,6 +264,13 @@
     {:else if mode === 'documentation'}
       <div class="documentation-search"><DeferredSurface load={() => import('./DocumentationSearchContent.svelte')} props={{onopen:openSaved}} loadingLabel="Opening documentation search…" unavailableLabel="Documentation search could not be opened." /></div>
     {:else}
+    <div class="local-actions" role="group" aria-label="On this page">
+      <span>On this page</span>
+      <button type="button" onclick={() => void runHere()}>{reading ? 'Exit reading mode' : 'Reading mode'}</button>
+      {#each actions as action (action)}
+        <button type="button" onclick={() => void runHere(action)}>{action.getAttribute('aria-label') ?? action.querySelector('strong')?.textContent ?? action.textContent?.trim()}</button>
+      {/each}
+    </div>
     <label for="command-search">Search pages and tools</label>
     <div class="command-search">
       <span aria-hidden="true">❯</span>
@@ -313,7 +343,9 @@
       {/if}
       <div><dt><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd></dt><dd>Move between controls</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>Close and return to the previous control</dd></div>
-    </dl></details></footer>
+    </dl>
+    <a class="text-link" href="/resources#keys" target="_blank" rel="noopener noreferrer">Search and print shortcuts (new tab)</a>
+    </details></footer>
   </div>
 </div>
 
@@ -352,6 +384,9 @@
   .open-error{margin:0 14px 10px;color:var(--danger);font-size:var(--text-xs)}
   .no-results{margin:0;padding:28px;color:var(--muted);text-align:center}
   footer{flex:none;padding:0 14px;border-top:1px solid var(--border);color:var(--muted);font:var(--text-2xs)/1.5 var(--font-sans)}
+  .local-actions{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px 0;max-height:18dvh;overflow:auto;flex-shrink:0}
+  .local-actions span{align-self:center;font-size:var(--text-xs);color:var(--muted)}
+  .local-actions button{color:var(--interface-accent);font-size:var(--text-xs);background:var(--panel-raised);padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);min-height:36px}
   .shortcut-help{max-height:180px;overflow:auto}.shortcut-help summary{display:list-item;min-height:44px;padding:12px 0;color:var(--text)}
   .shortcut-help dl{display:grid;gap:10px;margin:0 0 14px}.shortcut-help dl>div{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.2fr);gap:12px}.shortcut-help dd{margin:0}
   kbd{margin-right:3px;padding:2px 4px;border:1px solid var(--border);border-radius:4px;background:var(--panel-raised);font:var(--text-2xs) var(--mono);white-space:nowrap}

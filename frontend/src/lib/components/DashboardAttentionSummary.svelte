@@ -101,6 +101,9 @@
   .contributors ol { margin:0; padding:0; list-style:none; }
   .contributors li { display:grid; gap:3px 14px; align-items:baseline; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
   .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
+  .contributors .subject>a{font-size:var(--text-md,var(--text-sm));font-weight:680;text-decoration-thickness:.09em}
+  .contributors .case-actions a{color:var(--text);font-weight:500;text-decoration-color:var(--muted)}
+  .contributors .case-actions a:is(:hover,:focus-visible){color:var(--interface-accent)}
   .subject { display:grid; min-width:0; gap:3px; }
   .case-actions { display:flex; flex-wrap:wrap; gap:0 14px; }
   .case-actions a { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-xs); }

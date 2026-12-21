@@ -89,6 +89,24 @@
     };
   });
 
+  let findings = $state(false);
+  let questionsPanel = $state<HTMLDetailsElement>();
+  let reviewsPanel = $state<HTMLDetailsElement>();
+  let previousPanels = { questions:false, reviews:false, metric:null as LookupAtAGlanceGroupId | null };
+  let questionId = $state('');
+  const questionIndex = $derived(Math.max(0, openQuestions.findIndex(question => question.id === questionId)));
+
+  function showFindings() {
+    if (!findings) {
+      previousPanels = { questions:!!questionsPanel?.open, reviews:!!reviewsPanel?.open, metric:selectedMetricId };
+      selectedMetricId = metricGroups.find(group => group.id === 'disagreements' && group.count)?.id
+        ?? metricGroups.find(group => group.id === 'unresolved' && group.count)?.id ?? null;
+    } else selectedMetricId = previousPanels.metric;
+    findings = !findings;
+    if (questionsPanel) questionsPanel.open = findings || previousPanels.questions;
+    if (reviewsPanel) reviewsPanel.open = findings || previousPanels.reviews;
+  }
+
   function toggleMetric(metricId: LookupAtAGlanceGroupId): void {
     selectedMetricId = selectedMetricId === metricId ? null : metricId;
   }
@@ -167,7 +185,12 @@
 
 <section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
-    <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
+    <div class="finding-controls">
+      <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
+      <button type="button" class="text-link" data-console-action="findings" aria-pressed={findings} onclick={showFindings}>
+        {findings ? 'Restore overview' : 'Focus on findings'}
+      </button>
+    </div>
     {#if checkFirst}
       <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
         <h5 id={`${descriptionId}-check-first`}>Check first</h5>
@@ -181,7 +204,7 @@
       </section>
     {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
-      {#each metricGroups as metric (metric.id)}
+      {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
         <button
           type="button"
           class={`metric-trigger tone-${metric.presentation.tone}`}
@@ -206,7 +229,7 @@
         </button>
         <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
       {/each}
-      <p class="metric-note">Complete and limited describe evidence coverage; neither state establishes safety.</p>
+      <p class="metric-note">{findings ? 'Showing findings first. Restore overview to see all coverage counts.' : 'Complete and limited describe evidence coverage; neither state establishes safety.'}</p>
     </div>
   </header>
 
@@ -246,10 +269,18 @@
   {/if}
 
   {#if openQuestions.length}
-    <details class="open-questions">
+    <details class="open-questions" bind:this={questionsPanel}>
       <summary>Questions needing evidence ({openQuestions.length})</summary>
-      <ul>
-        {#each openQuestions as question (question.id)}
+      {#if openQuestions.length > 1}
+        <nav class="question-nav" aria-label="Unresolved questions">
+          <button type="button" class="btn small" aria-label="Previous question" onclick={() => questionId = openQuestions[(questionIndex + openQuestions.length - 1) % openQuestions.length]!.id}>Previous</button>
+          <span>{questionIndex + 1} of {openQuestions.length}</span>
+          <button type="button" class="btn small" data-console-action="questions" aria-label="Next question" onclick={() => questionId = openQuestions[(questionIndex + 1) % openQuestions.length]!.id}>Next</button>
+          <button type="button" class="text-link" aria-pressed={!questionId} onclick={() => questionId = ''}>Show all</button>
+        </nav>
+      {/if}
+      <ul aria-live="polite">
+        {#each openQuestions.filter((_, index) => !questionId || index === questionIndex) as question (question.id)}
           <li>
             <strong>{question.question}</strong>
             {#if question.requirements.length}
@@ -263,7 +294,7 @@
     </details>
   {/if}
 
-  <details class="glance-details">
+  <details class="glance-details" bind:this={reviewsPanel}>
     <summary>Observations and next reviews</summary>
     {@render overviewReviews()}
   </details>
@@ -325,6 +356,10 @@
 {/snippet}
 
 <style>
+  .finding-controls,.question-nav { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between }
+  .finding-controls button,.question-nav button { font-size:var(--text-xs); min-height:40px }
+  .question-nav { justify-content:start; font-size:var(--text-xs); margin-block:8px }
+  @media print { .finding-controls button,.question-nav { display:none } }
   .check-first { display: grid; gap: 3px; min-width: 0; }
   .check-first h5 { margin: 0; font-size: var(--text-xs); color:var(--muted); }
   .check-first .check-first-question { font:650 var(--text-md)/1.35 var(--font-heading); }
@@ -344,7 +379,7 @@
   .glance-details{margin-block-start:8px;border-block-start:1px solid var(--border)}
   .glance-details>summary{min-height:44px;align-content:center;color:var(--accent);font:600 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
   .glance-header{display:grid;grid-template-columns:minmax(0,.9fr) minmax(445px,1.3fr);align-items:start;gap:12px 24px;margin-bottom:12px}
-  .glance-header:has(.check-first) h4{grid-column:1/-1}
+  .glance-header:has(.check-first) .finding-controls{grid-column:1/-1}
   .glance-header:has(.check-first) .metrics{padding-left:20px;border-left:1px solid var(--border)}
   h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}

@@ -61,6 +61,15 @@
     else next.add(id);
     expandedSnapshots = next;
   }
+
+  export function revealCheckpoint(id: string): string | null {
+    const exact = timeline.filter(entry => entry.snapshot.id === id);
+    if (exact.length !== 1) return null;
+    timelineExpanded = true;
+    if (!visibleTimeline.includes(exact[0]!)) changedOnly = false;
+    if (!expandedSnapshots.has(id)) toggleSnapshot(id);
+    return `snap-${record.id}-${id}`;
+  }
 </script>
 
 {#if selection.limitation}<p class="timeline-incomparable-note">{selection.limitation} Review the retained snapshots below.</p>{/if}

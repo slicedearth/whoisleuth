@@ -121,7 +121,7 @@
 <div class="local-nav-shell" bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
   {#if subject}
     <a class="reading-subject" href="#overview" onclick={event => activateLink(event, '#overview')}>
-      <bdi dir="ltr">{subject}</bdi><span>Overview</span>
+      <bdi dir="ltr">{subject}</bdi><span>Back to summary</span>
     </a>
   {/if}
   {#if trackCurrent}
@@ -157,6 +157,12 @@
   .reading-subject span { color:var(--interface-accent); font-family:var(--font-sans); }
   .reading-subject:hover span { text-decoration:underline; text-underline-offset:.2em; }
   .reading-subject:focus-visible { outline-offset:-3px; }
+  @media(max-width:600px) and (min-height:441px) {
+    .local-nav-shell:not(.with-action):has(.reading-subject) { display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1fr); align-items:center }
+    .local-nav-shell:not(.with-action) .reading-subject { grid-column:1; display:grid; gap:0; border:0; background:none; min-height:44px }
+    .local-nav-shell:not(.with-action):has(.reading-subject) .local-nav-select { grid-template-columns:minmax(0,1fr); min-width:0 }
+    .local-nav-shell:not(.with-action):has(.reading-subject) .local-nav-select > span { display:none }
+  }
   @media (max-height:440px) { .reading-subject { display:none; } }
   .with-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .local-nav-action { padding-inline: 4px 6px; }
