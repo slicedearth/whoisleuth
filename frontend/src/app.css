@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  --bg: #0f1115;
-  --bg-rgb: 15 17 21;
+  --bg: #10171e;
+  --bg-rgb: 16 23 30;
   --panel: #161f29;
   --panel-rgb: 22 31 41;
   --panel-raised: #1c2935;
@@ -183,8 +183,8 @@
 :root[data-theme="light"] {
   color-scheme: light;
   /* Neutral surfaces separate the workspace, reading areas and controls. */
-  --bg: #f0f5f8;
-  --bg-rgb: 240 245 248;
+  --bg: #f3f6f9;
+  --bg-rgb: 243 246 249;
   --panel: #ffffff;
   --panel-rgb: 255 255 255;
   --panel-raised: #edf2f6;
@@ -354,8 +354,8 @@ body {
 :where(.toolbar, .workspace-view-nav, .btn, .primary, summary) > svg { flex-shrink: 0; vertical-align: -.16em; }
 :where(.card) .card:not(a, button) { box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-effects='minimal']) :where(.workspace-view-nav button, .workspace-view-nav a, summary, .chip, .badge) {
-    transition: color .14s, background-color .14s, border-color .14s;
+  :root:not([data-effects='minimal']) :where(.workspace-view-nav button, .workspace-view-nav a, summary, .chip, .badge, .btn, .primary, .shell aside nav a, .metric-trigger, .candidate, .results-table tbody tr) {
+    transition: border-color .14s;
   }
   :root:not([data-effects='minimal']) .shell summary:has(> .disclosure-heading)::before {
     transition: transform .15s var(--ease-out);
@@ -505,6 +505,8 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { box-sh
   cursor: pointer;
 }
 .btn:hover:not(:disabled), .btn:focus-visible:not(:disabled) { border-color: var(--control-border); background: var(--control-hover); }
+.btn.secondary:not(.danger){color:var(--interface-accent);border-color:var(--border)}
+.btn:disabled:not(.primary),.btn:has(input:disabled){color:var(--muted);border-color:var(--border);background:transparent;opacity:1;cursor:not-allowed}
 .btn.small { min-height: 32px; padding: 3px 10px; font-size: var(--text-2xs); }
 .btn[aria-pressed="true"], .btn.active { color: var(--interface-accent); border-color: rgb(var(--interface-accent-rgb) / var(--semantic-border-alpha)); background: rgb(var(--interface-accent-rgb) / var(--interactive-fill-alpha)); }
 .primary {
@@ -544,7 +546,6 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
 .file-btn { position: relative; cursor: pointer; }
 .file-btn input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
-.file-btn:has(input[type="file"]:disabled) { opacity: .55; cursor: not-allowed; }
 .file-btn input[type="file"]:disabled { cursor: not-allowed; }
 
 /* ---------- Chips and badges ---------- */
@@ -661,6 +662,13 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
 @container (max-width: 620px) { .split-layout { grid-template-columns: minmax(0,1fr); } }
 
 /* ---------- Cards, sections, disclosures ---------- */
+.evidence-path{--track-inset:6px;--track-indent:22px}
+.evidence-path > *{position:relative}
+.evidence-path > *::before,.evidence-path > *::after{content:"";position:absolute;pointer-events:none;left:var(--track-inset)}
+.evidence-path > *::before{top:0;bottom:0;border-left:1px solid var(--border-strong)}
+.evidence-path > :first-child::before{top:var(--track-node)}
+.evidence-path > :last-child::before{bottom:calc(100% - var(--track-node))}
+.evidence-path > *::after{top:var(--track-node);width:10px;height:10px;border:2px solid var(--interface-accent);border-radius:50%;background:var(--panel);transform:translate(-45%,-50%)}
 .card { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--panel); box-shadow: var(--elevation-1); }
 a.card { transition: border-color .2s var(--ease-out), box-shadow .2s var(--ease-out), transform .2s var(--ease-out); }
 a.card:hover, a.card:focus-visible { border-color: rgb(var(--accent-rgb) / .65); box-shadow: var(--elevation-2); transform: translateY(-2px); }
@@ -669,11 +677,11 @@ a.card:hover, a.card:focus-visible { border-color: rgb(var(--accent-rgb) / .65);
   a.card:hover, a.card:focus-visible { transform: none; }
 }
 summary::marker { color: var(--interface-accent); }
-/* Give native console disclosures the same marker gap in both states. Keep
+/* Give native disclosures the same marker gap in both states. Keep
    the rule low-specificity so bespoke summary controls still own their layout. */
-:where(.shell details > summary) { list-style-type: "▶\2002\2009"; }
-:where(.shell details[open] > summary) { list-style-type: "▼\2002\2009"; }
-.shell summary::marker { font: .85em var(--font-sans); }
+:where(details > summary) { list-style-type: "▶\2002\2009"; }
+:where(details[open] > summary) { list-style-type: "▼\2002\2009"; }
+summary::marker { font: .85em var(--font-sans); }
 /* Shared disclosure headings keep a fixed marker slot regardless of font coverage. */
 :where(.shell details > summary:has(> .disclosure-heading)) { list-style-type: none; }
 :where(.shell details > summary:has(> .disclosure-heading))::-webkit-details-marker { display: none; }
@@ -797,8 +805,14 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
   .local-nav-shell.track-current::before, .local-nav-shell.track-current::after { display: none; }
   .local-nav-shell.track-current .local-nav { display: none; }
   .local-nav-shell.track-current .local-nav-select { display: grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:10px; padding:6px; color:var(--muted); font:650 var(--text-xs) var(--font-sans); }
-  .local-nav-shell.track-current .local-nav-select span { padding-left:7px; color:var(--interface-accent); }
+  .local-nav-shell.track-current .local-nav-select > span { padding-left:7px; color:var(--interface-accent); }
   .local-nav-shell.track-current .local-nav-select select { min-width:0; min-height:38px; }
+}
+@media (max-width: 420px) {
+  .local-nav-shell.track-current .local-nav-select { gap:6px; }
+  .local-nav-shell.track-current .local-nav-select > span { padding-left:4px; }
+  .local-nav-shell.track-current .local-nav-select span span { display:none; }
+  .local-nav-shell.track-current .local-nav-select select { font-size:var(--text-xs); }
 }
 @media (prefers-reduced-motion: reduce) {
   .local-nav-shell::before, .local-nav-shell::after { transition: none; }
@@ -810,7 +824,7 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { color: var(--text); border-bottom-color: var(--interface-accent); background: var(--selection-surface); }
 
 /* ---------- Application shell ---------- */
-.shell { --console-toolbar-height: 62px; --local-nav-anchor-offset: calc(var(--console-toolbar-height) + 12px); display: grid; grid-template: "header header" var(--console-toolbar-height) "sidebar main" minmax(0,1fr) / 232px minmax(0,1fr); min-height: 100vh; overflow-x: clip; }
+.shell { --console-toolbar-height: 62px; --local-nav-anchor-offset: calc(var(--console-toolbar-height) + 12px); display: grid; grid-template: "header header" var(--console-toolbar-height) "sidebar main" minmax(0,1fr) / var(--rail-width,232px) minmax(0,1fr); min-height: 100vh; overflow-x: clip; }
 .shell .card { background: var(--panel); box-shadow: var(--elevation-console); }
 .shell .card .card { box-shadow: none; }
 .shell a.card:hover, .shell a.card:focus-visible { transform: none; }
@@ -867,6 +881,17 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 .shell > main { margin-block: 0; padding-block: 14px 0; }
 .shell main.wide-workspace { width: min(var(--workspace-max-width),100%); }
 .public-content { width: min(960px,100%); }
+@media screen and (min-width: 960px) and (forced-colors:none) {
+  .lens-field { position:relative; isolation:isolate; }
+  .lens-field::before {
+    content:""; position:absolute; z-index:-1; pointer-events:none; inset:-1rem 0 0;
+    --lens-line:rgb(var(--interface-accent-rgb) / .09);
+    background:
+      radial-gradient(circle at 37% 42%, transparent 10.4rem, var(--lens-line) 10.45rem, transparent 10.55rem 11.6rem, var(--lens-line) 11.65rem, transparent 11.75rem),
+      radial-gradient(circle at 37% 42%, rgb(var(--interface-accent-rgb) / .065), transparent 19rem);
+    mask-image:linear-gradient(90deg,transparent 8%,#000 48%,transparent 86%);
+  }
+}
 .shell > header { position: sticky; top: 0; z-index: 30; grid-area: header; display: flex; min-width: 0; height: var(--console-toolbar-height); align-items: center; justify-content: space-between; padding-inline: 24px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .shell > header > a { display: flex; min-width: 0; gap: 10px; align-items: center; font-family: var(--mono); }
 .console-brand-copy { display: contents; }

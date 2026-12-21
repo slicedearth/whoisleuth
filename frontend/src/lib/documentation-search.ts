@@ -55,6 +55,7 @@ export function documentationSearchDocuments(): SearchDocument[] {
       // Each part keeps the anchor of the guide section that renders it.
       const sections: DocumentSection[] = [
         { anchor: null, text: resource.summary.join(' ') },
+        { anchor: 'questions', text: resource.questions.join(' ') },
         { anchor: 'steps', text: resource.steps.map(step => `${step.title}. ${step.body}`).join(' ') },
         { anchor: 'evidence', text: resource.evidence.map(item => `${item.source}. ${item.usefulFor}. ${item.limitation}`).join(' ') },
       ];

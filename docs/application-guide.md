@@ -12,6 +12,9 @@ recipient, retention and export boundaries.
 
 - [Start work](#start-work): choose a tool and reading setup.
 - [Review and compare](#review-and-compare): inspect queues and retained evidence.
+- [Review links and files](#review-links-and-files): read supplied material locally.
+- [Collect evidence](#fast-and-deep-collection): choose what to request.
+- [Cases and response preparation](#cases-and-response-preparation): turn observations into a record and plan a response.
 - [Prepare a handoff](#prepare-a-handoff): check the recipient's actual view.
 - [Resume and recover](#resume-and-recover): return to a context or saved checkpoint.
 
@@ -358,7 +361,7 @@ the TLD and date, not this domain. An omitted record is not an availability resu
 The displayed digest identifies the selected bytes, not their publisher. These
 files are not retained and never change Lookup evidence or risk.
 
-### Fast and Deep collection
+### Review links and files
 
 To check a link or pasted text without signing in, use the public
 [Link Inspector](https://www.whoisleuth.com/link-inspector). After **Review
@@ -538,6 +541,8 @@ or a current DNS or availability verdict.
 To replay a cohort of hostnames over an explicit time window, use the private
 DNS exposure replay inside a Case's containment rehearsal instead; see
 [containment rehearsal](offline-intake-context.md#private-dns-exposure-replay).
+
+### Fast and Deep collection
 
 - **Fast** is registration-led triage: RDAP, with authoritative DNS where
   needed. It skips WHOIS, website and TLS collection.
@@ -1229,7 +1234,7 @@ from one Case and compare any two of them, including snapshots that are not next
 to each other. Only the two selected points are compared, and the selection clears
 when you leave the page.
 
-### Cases and response preparation
+## Cases and response preparation
 
 Open **Cases** from the Respond navigation and select a Case to open its
 workspace. On wide screens the filtered list stays beside the open Case. Use
@@ -1274,6 +1279,8 @@ Each Case has five sections:
 of a saved investigation template: edit its steps and completion criteria, add an
 applicability statement and reason, and save. The original template is kept, and
 the revision records its source template, not the Case or the lesson text.
+
+### Review a decision and check the original files
 
 The Summary's decision overview keeps the latest conclusion beside its supporting
 and contrary observations, incomplete evidence and next review. New evidence asks
@@ -1347,6 +1354,8 @@ submitting anything. If the app cannot confirm that a save finished, the form st
 open and further saves are blocked: copy any later edits, reload, check the saved
 record and do not repeat the submission until you know its outcome.
 
+### Ask another analyst to reproduce a claim
+
 For a second opinion, open **Response → Review with another analyst** and select
 the originals the reviewer needs. **Check handoff contents** confirms the files and
 the complete Case, lists anything missing, and enables an encrypted package
@@ -1371,11 +1380,12 @@ them. Nothing is preselected. Each observation is checked on its own against a
 single read of that original; with more than one, a summary counts the results
 and each claim's values open separately, with no combined result. Each result is
 **Reproduced from this copy**, **Inconsistent**
-(the original lists different MX hosts or addresses for the same hostname and
-time) or **Cannot reproduce from this copy**, with both values shown together. A
-and AAAA are checked separately with canonical addresses, and only a complete
-later answer with addresses is compared, so a missing or failed answer is never
-treated as an absence. A TLS claim compares only the leaf certificate SHA-256 for
+(the original records different MX hosts, addresses or a different TLS leaf
+fingerprint for the same hostname and observation time) or **Cannot reproduce from this copy**, with both values shown together. A
+and AAAA are checked separately with canonical addresses, and only against a
+complete answer in the original file for that hostname and observation time.
+A later check cannot reproduce an earlier observation. A missing or failed
+answer does not establish absence. A TLS claim compares only the leaf certificate SHA-256 for
 the same hostname and time; no other certificate value stands in, and a match
 does not show the certificate is trusted. An observation
 shortened to the 1,000-character saved value limit, or an original larger than
@@ -1389,6 +1399,8 @@ and review each addition before saving. New pins must be selected together with
 the claims that cite them, and conflicting IDs never overwrite your records.
 Status, actions, authorisations, closures, snapshots and file bytes are not copied
 back. CLI Case packs can supply Case data; verify their checksums with the CLI.
+
+### Compare two exports or response packets
 
 **Compare Case exports or response packets** compares two Case exports, or two
 response packets, for the same Case. It shows changed content, records found in
@@ -1475,6 +1487,8 @@ for the apex. Replace an older calendar import rather than adding another copy.
 Guides list matching Cases in their Case selector; a Case for a different target
 does not supply the current guide's handoff assessment.
 
+### Prepare a response
+
 **Quick response** covers observation, conclusion, recipient review, packet,
 manual delivery record, independent recheck and closure, with each stage linking
 to its form. **Advanced** adds assertions, branches, manual steps and detailed
@@ -1496,6 +1510,8 @@ fields and included or explicitly linked claims. **Check selected JSON sharing
 metadata**, in the separate original-file preparation, checks up to eight
 selected, verified JSON files of up to 1 MiB each. A byte check does not check
 sharing metadata, and a metadata check does not clear a file for sharing.
+
+### Record delivery and recheck the evidence
 
 Receipts record an event time, reference, optional evidence pin and limitations.
 Select **Review a notice for this delivery** from a recorded delivery to open
@@ -1568,6 +1584,8 @@ structured fields, separate from free-form tags. Exact public incident links, fo
 example to web or social content, can be resolved without losing their history and
 carried into a response packet.
 
+### Rehearse containment
+
 **Rehearse a proposed containment control** compares one literal DNS, connection
 host or HTTP URL rule with the exact objects and protected references you select.
 It lists protected references the rule would touch, reported objects it misses and
@@ -1592,6 +1610,8 @@ Keep related examples in the same family and separate practice from assessment.
 Decide the next action before revealing the two results. Mark unknown labels
 as unknown. A current Case alone cannot recreate what was known earlier.
 Keep any downloaded false-positive reference private.
+
+### Check which incident objects a response covers
 
 **Exact incident-object coverage** shows, for each link, your status, the actions
 bound to it and any independent observations. Delivery receipts record each
@@ -1771,6 +1791,8 @@ the recipient, authority and disclosure again before preparing it. Older deliver
 records that only hold a digest cannot support a linked correction, and a prepared
 withdrawal is not a sent one.
 
+### Attach a page capture
+
 A saved Incident URL can be handed to the
 [optional capture companion](../packages/web-capture/README.md). Select its manifest
 to import the capture's metadata and digests into the Case, and optionally select
@@ -1814,6 +1836,8 @@ Case domain. Compare the registrar IDs and holds at each source time. Select
 an expected registration window if you have one, or check a dated bulk
 transfer notice. If the ID changed unexpectedly, contact the registrar via
 a known account channel. A reporting contact is not a recovery desk.
+
+### Keep original files and rehearse recovery
 
 **Retained files** also accepts original files without a capture manifest. Check the
 file name, optional source and observation time, then choose **Retain selected

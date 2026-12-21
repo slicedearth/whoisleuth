@@ -14,6 +14,34 @@ const viewports = [
   { width: 3840, height: 2160 },
 ] as const;
 
+test('desktop rail keeps labelled destinations across workspaces and restores full mobile navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 880 });
+  await page.goto('/dashboard');
+  const sidebar = page.locator('#console-navigation');
+  const rail = sidebar.getByRole('button', { name: 'Collapse navigation' });
+  const initial = await sidebar.evaluate(node => node.clientWidth);
+  await rail.press('Enter');
+  await expect(sidebar.getByRole('button', { name: 'Expand navigation' })).toBeFocused();
+  expect(await sidebar.evaluate(node => node.clientWidth)).toBeLessThan(initial / 2);
+  for (const [name, family] of [['Lookup', 'investigation'], ['Discover', 'triage'], ['Brands', 'management']] as const) {
+    const link = sidebar.getByRole('link', { name, exact: true });
+    await link.press('Enter');
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#main-content')).toHaveAttribute('data-workspace', family);
+    await expectNoHorizontalOverflow(page);
+  }
+  await sidebar.getByRole('button', { name: /^Colour theme/ }).click();
+  const appearance = sidebar.getByRole('dialog', { name: 'Appearance' });
+  await expect(appearance).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(appearance).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(sidebar.getByRole('link', { name: 'Cases', exact: true }).locator('strong')).toBeVisible();
+  await expect(sidebar.locator('.rail-toggle')).toBeHidden();
+  await expectNoHorizontalOverflow(page);
+});
+
 test('public and console footers keep one layout and complete accessible links', async ({ page, browserName }, testInfo) => {
   for (const theme of ['light', 'dark'] as const) {
     const publicLayouts = new Map<number, number[]>();

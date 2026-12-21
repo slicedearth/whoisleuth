@@ -3,6 +3,12 @@
   import type { BulkRiskPresentation } from '#lib/analysis/bulk-route-model.ts';
 
   let { risk, domain }: { risk: BulkRiskPresentation; domain: string } = $props();
+
+  const neutralNote = '; neutral without independent suspicious context';
+  const factors = $derived(risk.factors.map(({ label, points }) => {
+    const neutral = points === 0 && label.length > neutralNote.length && label.endsWith(neutralNote);
+    return { label: neutral ? label.slice(0, -neutralNote.length) : label, points, neutral };
+  }));
 </script>
 
 <div class="risk-detail-body">
@@ -16,10 +22,13 @@
       <section aria-label={`Complete retained Risk factors for ${domain}`}>
         <strong>All retained factors</strong>
         <ul>
-          {#each risk.factors as factor}
-            <li><span>{factor.label}</span><strong>{factor.points >= 0 ? '+' : ''}{factor.points}</strong></li>
+          {#each factors as factor}
+            <li><span>{factor.label}</span><strong class:neutral={factor.neutral}>{factor.points > 0 ? '+' : ''}{factor.points}</strong></li>
           {/each}
         </ul>
+        {#if factors.some(factor => factor.neutral)}
+          <p>Routine activity such as hosting a website or accepting mail adds no points on its own.</p>
+        {/if}
       </section>
     {:else}
       <p>No retained Risk factor explanation is available.</p>
@@ -58,6 +67,7 @@
   section li { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-2); padding-block:6px; }
   section li+li { border-top:1px solid var(--border); }
   section li strong { flex:none; font:700 var(--text-sm) var(--mono); }
+  section li strong.neutral { color:var(--muted); }
   dl {
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));

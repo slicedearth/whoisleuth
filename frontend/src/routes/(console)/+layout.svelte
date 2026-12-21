@@ -5,6 +5,7 @@
   import {
     consoleNavigationGroups,
     isNavigationItemActive,
+    monitorNavigation,
     isProtectedDestination,
     publicHomepage,
     referenceNavigation,
@@ -16,6 +17,7 @@
   import CommandPalette from '#lib/components/CommandPalette.svelte';
   import ConsoleLoading from '#lib/components/ConsoleLoading.svelte';
   import BrowserWorkspaceIndicator from '#lib/components/BrowserWorkspaceIndicator.svelte';
+  import CommandKey from '#lib/components/CommandKey.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import SiteFooter from '#lib/components/SiteFooter.svelte';
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
@@ -61,12 +63,21 @@
   let referenceViewPresent = $state(false);
   let tabReferencesOpen = $state(false);
   let favouritesOpen = $state(false);
+  let railOnly = $state(false);
+
+  const workspaceLayout = $derived.by(() => {
+    const { pathname } = page.url;
+    if (pathname === '/lookup' || pathname === '/cases') return 'investigation';
+    if (pathname === '/bulk' || pathname === '/discover' || isNavigationItemActive(monitorNavigation, page.url)) return 'triage';
+    if (pathname === '/monitor' || pathname === '/brands') return 'management';
+    return 'hub';
+  });
   let presentation = $state<ConsolePresentation>('desk');
   setContext<ConsolePresentationContext>(CONSOLE_PRESENTATION_CONTEXT, { get current() { return presentation; } });
   const showCaseContext = $derived(Boolean(selectedCaseId)
     && page.url.pathname !== '/cases'
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
-  const wideWorkspace = $derived(['/lookup', '/bulk', '/cases', '/monitor', '/brands'].includes(page.url.pathname));
+  const wideWorkspace = $derived(workspaceLayout !== 'hub');
   const triageUndo = $derived(page.url.pathname === '/bulk' || page.url.pathname === '/discover');
   const currentTask = $derived(consoleNavigationGroups.flatMap(group => group.items)
     .find(item => isNavigationItemActive(item, page.url))?.label
@@ -101,6 +112,7 @@
     const mobileNavigation = window.matchMedia('(max-width: 900px)');
     const closeAtDesktopWidth = (event: MediaQueryListEvent) => {
       if (!event.matches) navOpen = false;
+      else railOnly = false;
     };
     mobileNavigation.addEventListener('change', closeAtDesktopWidth);
     return () => {
@@ -328,14 +340,14 @@
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class="shell" class:open={navOpen} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
+  <div class="shell" class:open={navOpen} class:rail-only={railOnly} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
       <div class="console-header-actions">
         <div class="command-control">
           <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="command" size={18} /></span><span class="command-label">Search</span></button>
-          <kbd class="shortcut-wide" aria-hidden="true">Ctrl/⌘ K</kbd>
+          <kbd class="shortcut-wide" aria-hidden="true">Ctrl/<CommandKey /> K</kbd>
         </div>
         <span class="sign-out-control">
           <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>
@@ -347,23 +359,34 @@
     <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
       <nav aria-label="Console">
-        {#each consoleNavigationGroups as navigationGroup}
+        {#each consoleNavigationGroups as navigationGroup, index}
           <div class="console-nav-group" role="group" aria-labelledby={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>
-            <p class="eyebrow" id={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>{navigationGroup.label}</p>
-            {#each navigationGroup.items as item}<a class:active={isNavigationItemActive(item,page.url)} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={item.detail} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
+            <div class="nav-heading">
+              <p class="eyebrow" id={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>{navigationGroup.label}</p>
+              {#if index === 0}
+                <button class="rail-toggle" type="button" aria-controls="console-navigation" aria-expanded={!railOnly}
+                  aria-label={railOnly ? 'Expand navigation' : 'Collapse navigation'} title={railOnly ? 'Expand navigation' : 'Collapse navigation'}
+                  onclick={() => { railOnly = !railOnly; favouritesOpen = false; }}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                    <rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/><path d={railOnly ? 'm14 9 3 3-3 3' : 'm17 9-3 3 3 3'}/>
+                  </svg>
+                </button>
+              {/if}
+            </div>
+            {#each navigationGroup.items as item}<a class:active={isNavigationItemActive(item,page.url)} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
           </div>
         {/each}
       </nav>
       <details class="sidebar-favourites" bind:open={favouritesOpen}>
-        <summary>Favourites in this tab</summary>
+        <summary onclick={() => railOnly = false} title="Favourites in this tab">{#if railOnly}<IntelligenceIcon name="star" size={18} />{/if}<span class:sr-only={railOnly}>Favourites in this tab</span></summary>
         {#if favouritesOpen}<DeferredSurface load={() => import('#lib/components/ConsoleFavourites.svelte')} props={{ onnavigate: () => navOpen = false }} loadingLabel="Opening tab favourites…" unavailableLabel="Favourites could not be displayed. Saved evidence has not changed." />{/if}
       </details>
-      <nav class="reference-nav" aria-label="Reference"><p class="eyebrow">Reference</p>{#each referenceNavigation as item}<a class:active={page.url.pathname===item.href} aria-current={page.url.pathname===item.href?'page':undefined} href={item.href} title={item.detail} target={item.opensInNewTab?'_blank':undefined} rel={item.opensInNewTab?'noopener noreferrer':undefined} aria-label={item.opensInNewTab?`${item.label}. Opens in a new tab.`:undefined} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}</nav>
+      <nav class="reference-nav" aria-label="Reference"><p class="eyebrow">Reference</p>{#each referenceNavigation as item}<a class:active={page.url.pathname===item.href} aria-current={page.url.pathname===item.href?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} target={item.opensInNewTab?'_blank':undefined} rel={item.opensInNewTab?'noopener noreferrer':undefined} aria-label={item.opensInNewTab?`${item.label}. Opens in a new tab.`:undefined} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}</nav>
       <div class="session"><ThemeSelector /></div>
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
     <div class:triage-notice={triageUndo} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
-    <main id="main-content" data-presentation={presentation} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
       <div class="console-top">
       <section class="console-context" aria-label="Current investigation context">
@@ -430,6 +453,26 @@
     .triage-notice{position:sticky;top:var(--console-toolbar-height);z-index:17;margin-inline:12px}
     .triage-notice[inert]{visibility:hidden}
   }
+  .nav-heading{display:flex;align-items:center;justify-content:space-between}
+  .nav-heading .eyebrow{margin:10px 0}
+  .rail-toggle{display:none}
+  @media(min-width:901px){
+    .rail-toggle{display:inline-grid;place-items:center;width:38px;height:38px;min-height:0;padding:0;border-color:transparent;background:transparent;color:var(--muted)}
+    .rail-toggle:hover,.rail-toggle:focus-visible{color:var(--interface-accent);background:var(--selection-surface)}
+    .shell.rail-only{--rail-width:80px}
+    .rail-only #console-navigation{scrollbar-gutter:auto;padding-inline:6px}
+    .rail-only .rail-toggle{margin-inline:auto;flex:none;width:44px;height:40px;margin-block:6px}
+    .rail-only #console-navigation nav,.rail-only .sidebar-favourites{margin:0}
+    .rail-only .console-nav-group+.console-nav-group,.rail-only .sidebar-favourites,.rail-only #console-navigation .reference-nav{margin-top:5px;padding-top:5px;border-top:1px solid var(--border)}
+    .rail-only #console-navigation nav a,.rail-only .sidebar-favourites>summary{display:flex;justify-content:center;align-items:center;gap:0;min-height:44px;padding:0;border-radius:var(--radius-sm)}
+    .rail-only .sidebar-favourites>summary::-webkit-details-marker{display:none}
+    .rail-only .terminal-strip,.rail-only .session :global(.theme-trigger-label),.rail-only .session :global(.chevron){display:none}
+    .rail-only #console-navigation .eyebrow,.rail-only #console-navigation nav strong{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .rail-only .session{justify-content:center;padding:10px 0}
+    .rail-only .session :global(.theme-selector){--theme-trigger-width:44px}
+    .rail-only .session :global(.theme-trigger){justify-content:center;height:44px;padding:0}
+    .rail-only .session :global(.appearance-panel){position:fixed;inset:auto auto 12px var(--rail-width);max-height:calc(100dvh - var(--console-toolbar-height) - 24px);overflow-y:auto}
+  }
   .presentation-choice{display:grid;gap:4px;width:min(100%,24rem);margin-block:4px 12px;font-size:var(--text-xs);color:var(--muted)}
   .presentation-choice select{min-height:44px;width:100%;min-width:0}
   .presentation-workspace{display:grid;gap:16px;min-width:0}
@@ -457,6 +500,14 @@
   .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:0 18px;flex-wrap:wrap;min-width:0}
   .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
+  @media(min-width:1200px){
+    .context-bar{gap:0 14px}
+    .context-bar .context-backend{border-inline-start:1px solid var(--border-strong);padding-inline-start:14px}
+    .context-homepage{margin-left:auto}
+    .console-context{column-gap:18px}
+    main[data-workspace='triage']{padding-inline:clamp(22px,2.4vw,44px)}
+    main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
+  }
   .context-bar :global(.workspace-scope a),.context-homepage{text-decoration:underline;text-underline-offset:.2em}
   .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
   .context-backend>strong{color:var(--text);font-weight:600}
@@ -499,7 +550,7 @@
      name; clicks pass through the hint to the button. */
   .command-trigger{grid-area:1/1/2/3;display:grid;grid-template-columns:subgrid;min-height:var(--console-control-height);align-items:center;padding:0 0 0 12px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-xs) var(--font-sans);white-space:nowrap}
   .command-trigger:hover,.command-trigger:focus-visible{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .07)}
-  .shortcut-wide{grid-area:1/2;margin-inline:.65em 8px;padding:2px 5px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted);font:var(--text-2xs) var(--mono);white-space:nowrap;pointer-events:none}
+  .shortcut-wide{display:flex;align-items:center;gap:.2em;grid-area:1/2;margin-inline:.65em 8px;padding:2px 5px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--muted);font:var(--text-2xs) var(--mono);white-space:nowrap;pointer-events:none}
   .command-trigger:hover+.shortcut-wide,.command-trigger:focus-visible+.shortcut-wide{border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
   .command-icon{display:none}
   @media(max-width:900px){.command-trigger{display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}

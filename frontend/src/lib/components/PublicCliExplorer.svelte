@@ -38,6 +38,7 @@
   let changingCommand = false;
   let navigationError = $state('');
   let active = true;
+  let commandIndex = $state<HTMLElement>();
   let urlSyncReady = $state(false);
   let clientReady = $state(false);
   let builderOpen = $state(false);
@@ -127,7 +128,9 @@
       target?.scrollIntoView({ block: 'start' });
       requestAnimationFrame(() => {
         if (!currentSelection(request) || !target?.isConnected) return;
-        const filterBottom = document.querySelector('.filters')?.getBoundingClientRect().bottom ?? 0;
+        // A side index never covers the article. Only compensate for an overlapping toolbar.
+        const bar = document.querySelector('.filters')?.getBoundingClientRect();
+        const filterBottom = bar && bar.right > target.getBoundingClientRect().left ? bar.bottom : 0;
         const targetTop = target.getBoundingClientRect().top;
         if (targetTop < filterBottom + 12) window.scrollBy(0, targetTop - filterBottom - 12);
       });
@@ -188,8 +191,9 @@
     requestAnimationFrame(() => {
       if (!currentSelection(request)) return;
       const target = document.querySelector<HTMLButtonElement>(`article[data-command="${CSS.escape(returnId)}"] .command-open`);
-      target?.focus();
-      target?.scrollIntoView({ block: 'center' });
+      const control = target ?? document.querySelector<HTMLInputElement>('.filters input[type=search]');
+      control?.focus();
+      control?.scrollIntoView({ block: 'center' });
     });
   }
 
@@ -297,6 +301,18 @@
   });
 
   $effect(() => {
+    // Keep the selection visible without scrolling the article or taking keyboard focus.
+    if (!expandedId || !commandIndex || !filtered.length) return;
+    const current = commandIndex.querySelector<HTMLElement>('[aria-current]');
+    if (!current) return;
+    const bounds = commandIndex.getBoundingClientRect();
+    const row = current.getBoundingClientRect();
+    if (row.top < bounds.top || row.bottom > bounds.bottom) {
+      commandIndex.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
+    }
+  });
+
+  $effect(() => {
     query;
     group;
     mode;
@@ -319,8 +335,10 @@
   {#if navigationError}<p role="status">{navigationError}</p>{/if}
   <h2 class="sr-only" id="cli-catalogue-title" hidden={Boolean(expandedId)}>All commands</h2>
 
-  <form class="filters" hidden={Boolean(expandedId)} onsubmit={(event) => event.preventDefault()} aria-label="Filter CLI commands">
-    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Command, purpose or option" autocomplete="off"></label>
+  <div class="explorer-layout">
+  <div class="filter-pane">
+  <form class="filters" onsubmit={(event) => event.preventDefault()} aria-label="Filter CLI commands">
+    <label class="search"><span>Search commands</span><input type="search" bind:value={query} disabled={!clientReady} placeholder="Name, task or option" autocomplete="off"></label>
     <label><span>Group</span><select bind:value={group} disabled={!clientReady}><option value="all">All groups</option>{#each PUBLIC_CLI_INDEX.groups as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
     <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each Object.entries(CLI_REFERENCE_NETWORK_LABELS) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" bind:checked={commonOnly} disabled={!clientReady}><span>Common commands only</span></label>
@@ -330,7 +348,20 @@
       <label><span>Example output</span><select bind:value={exampleOutput} disabled={!clientReady}><option value="">Any output</option>{#each exampleOutputs as value}<option {value}>{value}</option>{/each}</select></label>
     </details>
   </form>
-  <p class="filter-status" hidden={Boolean(expandedId)} role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
+  <p class="filter-status" role="status" aria-live="polite">Showing {filtered.length} of {PUBLIC_CLI_INDEX.commandCount} commands.</p>
+  {#if expandedId}
+    <nav class="command-index" aria-label="Filtered commands" bind:this={commandIndex}>
+      {#each filtered as item (item.id)}
+        <a href={`#command-${item.id}`} aria-current={expandedId === item.id ? 'page' : undefined}
+          onclick={(event) => navigateToCommand(event, item.id)}>
+          <code>{item.id}</code><span>{CLI_REFERENCE_NETWORK_LABELS[item.networkEffect]}</span>
+        </a>
+      {:else}
+        <button type="button" class="btn" onclick={resetFilters}>Clear filters</button>
+      {/each}
+    </nav>
+  {/if}
+  </div>
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
 
   {#if expandedId && detailFor(expandedId)}
@@ -343,7 +374,7 @@
     <article class="command-workspace" id={`command-${command.id}`} data-command-detail={command.id} tabindex="-1">
       <header class="command-detail-heading">
         <nav class="command-detail-navigation" aria-label="Command reference navigation">
-          <a class="back-to-results" href="#commands" onclick={returnToResults}>Back to {filtered.length} filtered command{filtered.length === 1 ? '' : 's'}</a>
+          <a class="back-to-results" href="#commands" onclick={returnToResults}>{#if filtered.length}Back to {filtered.length} filtered command{filtered.length === 1 ? '' : 's'}{:else}Back to search{/if}</a>
           <a href={`#command-${command.id}`} aria-label={`Direct link to ${command.id} command`} onclick={(event) => navigateToCommand(event, command.id)}>Direct link</a>
         </nav>
         <label class="command-jump"><span>Jump to command</span><select value={command.id} onchange={selectCommand}>{#each PUBLIC_CLI_INDEX.commands as item}<option value={item.id}>{item.id}</option>{/each}</select></label>
@@ -412,7 +443,7 @@
           </dl>
         </details>
       </div>
-      <nav class="command-pagination" aria-label="Filtered commands">
+      <nav class="command-pagination" aria-label="Command pages">
         {#if previousCommand}<a href={`#command-${previousCommand.id}`} onclick={(event) => navigateToCommand(event, previousCommand.id)}><span>Previous command</span><strong>{previousCommand.id}</strong></a>{:else}<span></span>{/if}
         {#if nextCommand}<a class="next" href={`#command-${nextCommand.id}`} onclick={(event) => navigateToCommand(event, nextCommand.id)}><span>Next command</span><strong>{nextCommand.id}</strong></a>{/if}
       </nav>
@@ -446,6 +477,7 @@
     </div>
   {/if}
 
+  </div>
   {#if !expandedId}<section class="recipes" aria-labelledby="command-recipes-title">
     <div><p class="eyebrow">Command recipes</p><h3 id="command-recipes-title">Multi-step tasks</h3><p>Plan a multi-step task, check its inputs, then choose when to run it.</p></div>
     <div class="recipe-groups">
@@ -458,7 +490,7 @@
 <style>
   .example-filters{grid-column:1/-1}.example-filters summary{cursor:pointer;color:var(--accent)}.example-filters label{margin-top:8px}
   .command-description{margin:0 0 20px;max-width:75ch;font-size:var(--text-sm);line-height:1.65;overflow-wrap:anywhere}
-  .catalogue{min-width:0;padding-bottom:36px;scroll-margin-top:var(--reference-anchor-offset)}
+  .catalogue{container:catalogue / inline-size;min-width:0;padding-bottom:36px;scroll-margin-top:var(--reference-anchor-offset)}
   .recipes h3{margin:.3rem 0 .55rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans);letter-spacing:-.025em}.recipes p{margin:0;color:var(--muted);line-height:1.6}
   .filters{display:grid;position:sticky;z-index:6;top:8px;grid-template-columns:minmax(0,1fr) max-content max-content auto;gap:8px;align-items:end;padding:13px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.filters label{display:grid;gap:6px;min-width:0}.filters label>span{color:var(--muted);font:650 var(--text-2xs) var(--mono)}.filters input[type='search'],.filters select{width:100%;min-width:0;padding-block:9px}.filters .check{display:flex;min-height:40px;align-items:center;gap:8px;padding:0 5px}.filters .check input{width:18px;height:18px;margin:0}.filters .check span{color:var(--text)}
   .filter-status{margin:10px 0;color:var(--muted);font-size:var(--text-2xs)}.load-error{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px;border-left:2px dotted var(--muted);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs)}.load-error p,.load-error small{margin:0;overflow-wrap:anywhere}.load-error p{color:var(--danger)}.load-error small{flex:1}.load-error button{flex:0 0 auto}
@@ -489,6 +521,25 @@
   .command-identity small { color: var(--muted); font: 550 var(--text-2xs) var(--mono); }
   .command-summary { color: var(--muted); font: 400 var(--text-sm)/1.5 var(--font-sans); overflow-wrap: anywhere; }
   .command-action { color: var(--accent); font: 650 var(--text-xs) var(--mono); white-space: nowrap; }
+  .filter-pane{display:contents}
+  .reading-command .filter-pane{display:none}
+  .command-index{display:grid;gap:2px;min-height:0;overflow-y:auto;padding:4px;scrollbar-gutter:stable}
+  .command-index a{display:grid;gap:2px;min-width:0;padding:9px 10px;border-radius:var(--radius-sm);text-decoration:none;overflow-wrap:anywhere}
+  .command-index code{font:650 var(--text-xs)/1.4 var(--mono);color:var(--text)}
+  .command-index span{color:var(--muted);font:500 var(--text-2xs)/1.4 var(--font-sans)}
+  .command-index a:hover{background:var(--control-hover)}
+  .command-index a[aria-current]{box-shadow:inset 3px 0 var(--interface-accent);background:var(--selection-surface)}
+  @container catalogue (min-width:55rem){
+    .reading-command .explorer-layout{display:grid;grid-template-columns: minmax(15rem,27%) minmax(0,1fr);gap:20px;align-items:start}
+    .reading-command .filter-pane{display:flex;flex-direction:column;position:sticky;top:var(--reference-anchor-offset);max-height:calc(100dvh - var(--reference-anchor-offset) - 1rem);min-width:0;overflow:auto}
+    .reading-command .filters{position:static;grid-template-columns:minmax(0,1fr);padding:12px;gap:10px}
+    .reading-command .filters :is(input,select){font-size:var(--text-xs)}
+    .reading-command .example-filters summary{font-size:var(--text-xs);line-height:1.55}
+    .reading-command .example-filters[open]{grid-template-columns:minmax(0,1fr)}
+    .reading-command .command-index{min-height:9rem}
+    .reading-command .command-facts,.reading-command .command-inputs{grid-template-columns:minmax(0,1fr)}
+  }
+  @media print{.reading-command .explorer-layout{display:block}.reading-command .explorer-layout .filter-pane{display:none}}
   .command-workspace { min-width: 0; scroll-margin-top: var(--reference-anchor-offset, 24px); outline: none; }
   .command-workspace:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
   .command-detail-heading { padding: 0 0 24px; border-bottom: 1px solid var(--border); }
@@ -562,5 +613,5 @@
   @media(max-width:560px){.load-error{align-items:stretch;flex-direction:column}.load-error button{width:100%}}
   @media(max-width:640px){.command-inputs .option-descriptions>div { grid-template-columns: 1fr; gap: 8px; }}
   @media(max-width:800px){.filters{position:static;grid-template-columns:repeat(2,minmax(0,1fr));box-shadow:none;backdrop-filter:none}.recipes{grid-template-columns:1fr}.command-facts,.contract-details dl,.command-inputs{grid-template-columns:1fr}}
-  @media(max-width:520px){.filters{grid-template-columns:1fr}.command-open{grid-template-columns:minmax(0,1fr);gap:10px;padding:16px 8px}.command-facts>div,.contract-details dl>div{grid-template-columns:1fr;gap:6px}.command-pagination{grid-template-columns:1fr}.command-pagination>span{display:none}.command-pagination a.next{text-align:left}.recipes li{grid-template-columns:1fr}.recipes li strong,.recipes li span,.recipes li small{grid-column:1}}
+  @media(max-width:520px){.command-action{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.filters{grid-template-columns:1fr}.command-open{grid-template-columns:minmax(0,1fr);gap:10px;padding:16px 8px}.command-facts>div,.contract-details dl>div{grid-template-columns:1fr;gap:6px}.command-pagination{grid-template-columns:1fr}.command-pagination>span{display:none}.command-pagination a.next{text-align:left}.recipes li{grid-template-columns:1fr}.recipes li strong,.recipes li span,.recipes li small{grid-column:1}}
 </style>

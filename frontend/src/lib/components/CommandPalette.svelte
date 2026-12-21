@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, tick, untrack } from 'svelte';
+  import CommandKey from './CommandKey.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import { isNavigationItemActive, type NavigationItem } from '#lib/workspaces.ts';
@@ -306,7 +307,7 @@
     <label class="hint-choice"><input type="checkbox" bind:checked={keyboardHints} />Show brief keyboard hints</label>
     <p class="hint-scope">Resets when you reload or leave the Console.</p>
     <dl>
-      <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dt><dd>Open or close this palette</dd></div>
+      <div><dt><kbd>Ctrl</kbd> / <kbd><CommandKey /></kbd> + <kbd>K</kbd></dt><dd>Open or close this palette</dd></div>
       {#if mode === 'pages'}
         {#each searchShortcuts as shortcut}<div><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>{/each}
       {/if}

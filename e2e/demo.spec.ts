@@ -1405,8 +1405,12 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
     if (!row) return false;
     const arrowBounds = arrow.getBoundingClientRect();
     const rowBounds = row.getBoundingClientRect();
-    return getComputedStyle(arrow).transform === 'none'
-      && getComputedStyle(arrow, '::after').content.includes('↓')
+    const glyph = arrow.querySelector('svg[data-icon="arrow-right"]');
+    if (!glyph) return false;
+    const rotation = new DOMMatrixReadOnly(getComputedStyle(glyph).transform);
+    const icon = glyph.getBoundingClientRect();
+    return rotation.b === 1 && rotation.c === -1
+      && Math.abs(icon.x + icon.width / 2 - rowBounds.x - rowBounds.width / 2) < 1
       && arrowBounds.left >= rowBounds.left
       && arrowBounds.right <= rowBounds.right;
   }))).toBe(true);

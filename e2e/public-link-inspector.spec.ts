@@ -156,6 +156,18 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   expect(requests.some(url => /(?:signin|accounts|portal|identity)\.example/u.test(url) || url.includes(MARKER))).toBe(false);
 });
 
+test('an inserted label is highlighted without underlining unrelated characters on the shorter side', async ({ page }) => {
+  const inspector = await openInspector(page, false);
+  await page.getByLabel('Link to inspect', { exact: true }).fill('https://shop.example/');
+  await page.getByLabel('Displayed link text (optional)', { exact: true }).fill('shop-new.example');
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  const summary = inspector.getByRole('group', { name: 'Summary', exact: true });
+  await expect(summary.getByText('Hostnames differ')).toBeVisible();
+  await expect(summary.locator('.domain-reading')).toHaveText(['shop-new.example', 'shop.example']);
+  await expect(summary.locator('.change')).toHaveText('-new');
+  await expect(summary.locator('.base')).toHaveCount(0);
+});
+
 test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(request.url()));

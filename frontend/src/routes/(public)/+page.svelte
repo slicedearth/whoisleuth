@@ -25,7 +25,7 @@
   website
 />
 
-<section class="hero">
+<section class="hero lens-field">
   <div class="hero-copy">
     <p class="eyebrow hero-kicker">Domain intelligence console</p>
     <h1>Understand a domain.<br><span>Before you act.</span></h1>
@@ -69,7 +69,7 @@
 <style>
   .hero {
     display:grid;
-    grid-template-columns:minmax(318px,.76fr) minmax(520px,1.24fr);
+    grid-template-columns:minmax(326px,.82fr) minmax(510px,1.18fr);
     grid-template-rows:auto auto;
     align-items:center;
     gap:0 clamp(26px,4vw,54px);
@@ -85,8 +85,8 @@
   .hero-kicker::before {content:"";width:2.25rem;height:3px;background:linear-gradient(to right,var(--brand-mark-primary) 55%,transparent 55% 63%,var(--brand-mark-secondary) 63%);border-radius:2px}
   .hero h1 {
     margin:0 0 18px;
-    font:700 clamp(1.6rem,8.85cqi,3.55rem)/1.1 var(--font-heading);
-    letter-spacing:-.024em;
+    font:740 clamp(1.6rem,9.12cqi,3.65rem)/1.09 var(--font-heading);
+    letter-spacing:-.032em;
   }
   .hero h1 span {display:block;color:var(--accent)}
   .lede {margin:0;max-width:42ch;color:var(--muted);font-size:clamp(1rem,1.45vw,1.16rem);line-height:1.6}

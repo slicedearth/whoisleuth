@@ -299,7 +299,7 @@
 <section class="recent-cases" aria-labelledby="recent-cases-title">
   <header><h2 id="recent-cases-title" tabindex="-1">Recent Cases</h2><a href="/cases">All Cases</a></header>
   {#if recentCases.length}
-    <ol>{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong>{record.domain}</strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
+    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong>{record.domain}</strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
   {:else if counts.cases === null}<p>Cases could not be read.</p>
   {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
   {#if recentBulkSessions.length}
@@ -362,7 +362,12 @@
   .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:36px}
   .link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
   @media(max-width:720px),(pointer:coarse){.saved-actions button,.dashboard-actions :is(a,button){min-height:44px}}
-  .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
+  .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:3px;padding:10px 0;overflow-wrap:anywhere}
+  .resume-list a strong{font-family:var(--mono);font-size:var(--text-xs);font-weight:600;color:var(--text)}
+  .resume-list a:hover strong,.resume-list a:focus-visible strong{color:var(--interface-accent)}
+  .dashboard-work-grid.single .resume-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:0 24px}
+  .recent-cases time{font-variant-numeric:tabular-nums}
+  .recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
   @media(max-width:460px){.dashboard-target{flex-direction:column}.saved-actions,.dashboard-actions nav{column-gap:12px}}
   .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}

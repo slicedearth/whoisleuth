@@ -92,7 +92,7 @@
       <EvidenceTopology
         id="lookup-evidence-topology"
         title="Where this result came from"
-        description="Use this bounded map to jump to separately attributed source and derived-evidence sections. Missing or failed sources remain explicit and are not treated as evidence of absence."
+        description="Choose a source to see what it reported. A failed check leaves a gap in the evidence."
         {target}
         {nodes}
         {onnavigate}

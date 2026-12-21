@@ -44,7 +44,11 @@
       tabindex={view === tab.view ? 0 : -1} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)}
       onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
       <span class="tab-label">{tab.label}</span>
-      <span class="tab-count" aria-hidden="true">{counts[tab.view] ?? (countStates[tab.view] === 'loading' ? '…' : 'N/A')}</span>
+      <span class="tab-count" aria-hidden="true">
+        {#if counts[tab.view] === null && countStates[tab.view] === 'loading'}
+          <span class="count-pending" title="Loading count"></span>
+        {:else}{counts[tab.view] ?? 'N/A'}{/if}
+      </span>
       <span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span>
     </button>
   {/each}
@@ -54,6 +58,9 @@
   .monitor-views{margin-block:0 16px}
   .monitor-views button{max-inline-size:100%;text-align:start}
   .tab-label{min-width:0;overflow-wrap:anywhere}
+  .count-pending{display:inline-block;vertical-align:middle;width:1em;height:1em;border:2px dotted currentColor;border-radius:50%}
+  @media(prefers-reduced-motion:no-preference){:global(:root:not([data-effects="minimal"])) .count-pending{animation:pending 1.2s ease-in-out infinite alternate}}
+  @keyframes pending{to{opacity:.55}}
   .tab-count{min-inline-size:2ch;color:var(--muted);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:end}
   @media(max-width:700px){
     .monitor-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}

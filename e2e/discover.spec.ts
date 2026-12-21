@@ -145,6 +145,15 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
     await filter.fill(domain);
     await page.getByRole('button', { name: 'Select filtered (1)' }).click();
   }
+  const layout = page.getByRole('group', { name: 'Candidate layout' });
+  const list = layout.getByRole('button', { name: 'List', exact: true });
+  await list.press('Enter');
+  await expect(list).toBeFocused();
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.candidate-list.dense input:checked')).toHaveCount(1);
+  await expect(filter).toHaveValue(unobserved);
+  await layout.getByRole('button', { name: 'Cards' }).press('Enter');
+  await expect(page.locator('.candidate input:checked')).toHaveCount(1);
   const seedMatch = page.locator('.candidate').getByText('Visual match to seed: exampleshop.example', { exact: true });
   await expect(seedMatch).toBeVisible();
   await expect(page.locator('.candidate .reference-matches')).toHaveCount(0);

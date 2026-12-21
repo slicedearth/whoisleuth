@@ -119,6 +119,8 @@ test('the console command palette filters destinations and remains keyboard oper
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const [labelBox, shortcutBox] = await Promise.all([boundingBox(label), boundingBox(shortcut)]);
   expect(shortcutBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+  const commandGlyph = await boundingBox(shortcut.locator('svg'));
+  expect(Math.abs(commandGlyph.y + commandGlyph.height / 2 - shortcutBox.y - shortcutBox.height / 2)).toBeLessThanOrEqual(0.6);
   await page.mouse.click(shortcutBox.x + shortcutBox.width / 2, shortcutBox.y + shortcutBox.height / 2);
   await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
   await page.keyboard.press('Escape');

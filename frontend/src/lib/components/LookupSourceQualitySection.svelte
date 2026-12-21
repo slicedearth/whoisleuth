@@ -50,7 +50,8 @@
 <LookupEvidenceSection id="source-quality" title="Source quality" family="quality">
   <LookupFamilySummary
     label="Source quality"
-    description="Review collection completeness, freshness, timing, provenance, and diagnostic routes before relying on a conclusion."
+    description="Check which sources responded, when they were checked and what each reported."
+    coverage={{ complete: evidenceQualityMatrix.completeCount, total: evidenceQualityMatrix.entries.length }}
     metrics={[
       `${evidenceQualityMatrix.completeCount} complete`,
       `${evidenceQualityMatrix.limitedCount} limited`,

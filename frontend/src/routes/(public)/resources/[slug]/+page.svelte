@@ -12,6 +12,12 @@
   } from '../../../../../../packages/analysis/project-metadata.mts';
 
   let { data }: { data: { resource: PublicResource } } = $props();
+  const chapters: Partial<Record<PublicResource['slug'], string>> = {
+    'certificate-transparency-brand-protection': 'brands',
+    'domain-investigation-workflow': 'lookup',
+    'reporting-and-takedown-guidance': 'cases-and-response-preparation',
+    'bulk-domain-comparison': 'bulk',
+  };
   const resource = $derived(data.resource);
   const pageSections = [
     { href: '#steps', label: 'Suggested steps' },
@@ -96,7 +102,7 @@
 
   <aside class="repository" id="technical-reference" aria-labelledby="technical-reference-title">
     <h2 id="technical-reference-title">Technical details</h2>
-    <p>Read about collection limits, source attribution, storage and exports.</p><a class="reference-link" href={`${WHOISLEUTH_SOURCE_REPOSITORY_URL}/blob/main/${resource.repositoryDoc}`} target="_blank" rel="noopener">Open {resource.repositoryDoc}<span class="sr-only"> (opens in a new tab)</span><IntelligenceIcon name="arrow-up-right" size={16} /></a>
+    <p>Read about collection limits, source attribution, storage and exports.</p><a class="reference-link" href={`${WHOISLEUTH_SOURCE_REPOSITORY_URL}/blob/main/${resource.repositoryDoc}${chapters[resource.slug] ? '#' + chapters[resource.slug] : ''}`} target="_blank" rel="noopener noreferrer">Read the technical guide<span class="sr-only"> (opens in a new tab)</span><IntelligenceIcon name="arrow-up-right" size={16} /></a>
   </aside>
 </article>
 </PublicReferenceDocument>

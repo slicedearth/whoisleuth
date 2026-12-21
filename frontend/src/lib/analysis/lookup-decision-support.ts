@@ -270,7 +270,7 @@ function comparisonEntries(
         state: 'uncertain',
         importance: 'low',
         title: `${label} comparison is incomplete`,
-        detail: 'At least one registration source did not provide complete evidence, so no disagreement or equivalence conclusion is available.',
+        detail: 'At least one source returned incomplete data. The values can’t be compared.',
         sources: kind === 'registry-whois'
           ? ['Registry RDAP', 'WHOIS']
           : ['Registry RDAP', 'Registrar RDAP'],
@@ -333,7 +333,7 @@ function identityEntries(input: Readonly<{
       state: 'conflict',
       importance: 'medium',
       title: 'The final website origin is outside the requested domain',
-      detail: `${requestedHost} redirected to ${finalHost}. Review the redirect chain before interpreting identity or control.`,
+      detail: `${requestedHost} redirected to ${finalHost}. Check the redirect steps before attributing the destination to the original site.`,
       sources: ['HTTP'],
       href: '#evidence-http',
     });
@@ -498,7 +498,7 @@ export function buildLookupDecisionSupport(input: Readonly<{
       id: 'review-priority-conflict',
       label: 'Review the highest-priority disagreement',
       reason: firstConflict.title,
-      expectedOutcome: 'Establish which separately attributed observation is current, authoritative, or still unresolved.',
+      expectedOutcome: 'Compare the sources and their dates. Leave the question unresolved if neither settles it.',
       href: firstConflict.href,
       priority: 'high',
     });

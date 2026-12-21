@@ -20,9 +20,9 @@
 <section class="asset-summary card" aria-labelledby="brand-asset-summary-title" aria-busy={projection.state === 'loading'}>
   <header>
     <div>
-      <p class="eyebrow">Transient local projection</p>
+      <p class="eyebrow">Active profile · coverage</p>
       <h2 id="brand-asset-summary-title">Brand asset register</h2>
-      <p>Review direct profile roles, explicitly associated Cases, and one-hop retained relationship leads without making a Lookup request.</p>
+      <p>Official domains, linked Cases and their immediate connections. Based on saved records only.</p>
     </div>
     <a class="btn" href="/brands?view=assets">Open asset register</a>
   </header>
@@ -56,7 +56,7 @@
 </section>
 
 <style>
-  .asset-summary{display:grid;gap:14px;min-width:0;margin-top:16px;padding:var(--card-pad)}
+  .asset-summary{container: asset-summary / inline-size;display:grid;gap:14px;min-width:0;margin-top:16px;padding:var(--card-pad)}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
   header>div{min-width:0}
   h2,p{margin:0}
@@ -65,11 +65,11 @@
   header p,.source-state,.partial{overflow-wrap:anywhere}
   .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .metrics article{display:grid;min-width:0;gap:4px;padding:11px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
-  .metrics span{color:var(--muted);font-size:var(--text-2xs);text-transform:uppercase;letter-spacing:.05em;overflow-wrap:anywhere}
+  .metrics span{color:var(--muted);font-size:var(--text-2xs);font-weight:600;overflow-wrap:anywhere}
   .metrics strong{color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere}
   .metrics strong.numeric,.metrics article:first-child strong,.metrics article:nth-child(2) strong{color:var(--accent2);font-size:var(--text-xl)}
   .source-state{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--text-sm)}
   .partial{color:var(--amber);font-size:var(--text-xs)}
-  @media(max-width:760px){header{display:grid}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media(max-width:360px){.metrics{grid-template-columns:1fr}}
+  @container asset-summary (max-width:700px){header{display:grid}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @container asset-summary (max-width:240px){.metrics{grid-template-columns:1fr}}
 </style>

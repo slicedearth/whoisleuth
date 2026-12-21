@@ -154,7 +154,8 @@ test('decision support keeps conflicts separate from incomplete source compariso
   assert.equal(support.counts.conflicts, 1);
   assert.equal(support.counts.uncertainties, 1);
   assert.equal(support.entries[0]?.title, 'Registrar differs between registration sources');
-  assert.match(support.entries[1]?.detail ?? '', /no disagreement or equivalence conclusion/u);
+  assert.equal(support.entries[1]?.state, 'uncertain');
+  assert.equal(support.entries[1]?.detail, 'At least one source returned incomplete data. The values can’t be compared.');
   assert.ok(support.actions.some((action) => action.id === 'review-priority-conflict'));
   assert.ok(support.actions.some((action) => action.id === 'review-refresh-options'));
   assert.ok(support.actions.length <= 6);

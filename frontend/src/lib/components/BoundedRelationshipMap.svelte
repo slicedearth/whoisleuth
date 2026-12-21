@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import {
     FORCE_GRAPH_LABEL_FONT_SIZE,
     FORCE_GRAPH_LABEL_LINE_HEIGHT,
@@ -7,6 +8,16 @@
     type ForceGraphLinkInput,
     type ForceGraphNodeInput,
   } from '#lib/analysis/visualization-models.ts';
+
+  import IntelligenceIcon, { type IntelligenceIconName } from './IntelligenceIcon.svelte';
+
+  const nodeIcons = new Map<string, IntelligenceIconName>([
+    ['address', 'ip'], ['certificate', 'tls'], ['domain', 'dns'], ['hostname', 'dns'],
+    ['identity', 'page'], ['issuer', 'registrar'], ['key', 'security'], ['network', 'network'],
+    ['observation', 'watchlist'], ['origin', 'origin'], ['prefix', 'network'], ['registrar', 'registrar'],
+    ['relationship', 'network'], ['service', 'nameserver'], ['summary', 'ellipsis'],
+    ['technology', 'technology'], ['tracker', 'tracker'],
+  ]);
 
   let {
     title,
@@ -36,6 +47,7 @@
   const graph = $derived(projectBoundedForceGraph(nodes, links, { focusNodeId, layout }));
   const componentId = $props.id();
   const markerId = `${componentId}-direction`;
+  let traceId = $state('');
   let activeGroup = $state('');
   let activeLinkKind = $state<'all' | ForceGraphLinkKind>('all');
   const linkKindLabels: Readonly<Record<ForceGraphLinkKind, string>> = $derived({
@@ -54,14 +66,18 @@
   ].join('|'));
   $effect(() => {
     if (graphIdentity) {
+      traceId = '';
       activeGroup = '';
       activeLinkKind = 'all';
     }
   });
-  const nodeLabel = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id;
-  const nodeGroup = (id: string) => graph.nodes.find((node) => node.id === id)?.group ?? '';
+  const nodesById = $derived(new Map(graph.nodes.map(node => [node.id, node])));
+  const tracedNode = $derived(nodesById.get(traceId));
+  const nodeLabel = (id: string) => nodesById.get(id)?.label ?? id;
+  const nodeGroup = (id: string) => nodesById.get(id)?.group ?? '';
   const linkMatchesFocus = (link: (typeof graph.links)[number]) => (
-    (!selectedGroup
+    (!tracedNode || link.sourceId === tracedNode.id || link.targetId === tracedNode.id)
+    && (!selectedGroup
       || nodeGroup(link.sourceId) === selectedGroup
       || nodeGroup(link.targetId) === selectedGroup)
     && (activeLinkKind === 'all' || link.kind === activeLinkKind)
@@ -76,17 +92,14 @@
       count: graph.links.filter((link) => link.kind === kind).length,
     }))
     .filter((item) => item.count > 0));
-  const nodeIsMuted = (node: (typeof graph.nodes)[number]) => Boolean(
-    node.kind !== 'target'
-      && (
-        Boolean(selectedGroup && node.group !== selectedGroup)
-        || Boolean(activeLinkKind !== 'all' && !focusedNodeIds.has(node.id))
-      ),
+  const nodeIsMuted = (node: (typeof graph.nodes)[number]) => (
+    node.id !== tracedNode?.id && !focusedNodeIds.has(node.id) && filtersActive
   );
   const linkIsMuted = (link: (typeof graph.links)[number]) => !linkMatchesFocus(link);
   const mobileLinks = $derived(focusedLinks);
-  const filtersActive = $derived(Boolean(selectedGroup) || activeLinkKind !== 'all');
+  const filtersActive = $derived(Boolean(tracedNode || selectedGroup) || activeLinkKind !== 'all');
   const resetVisualFilters = () => {
+    traceId = '';
     activeGroup = '';
     activeLinkKind = 'all';
   };
@@ -98,7 +111,7 @@
     const curve = Math.min(22, distance * 0.08) * direction;
     const controlX = (link.sourceX + link.targetX) / 2 - deltaY / distance * curve;
     const controlY = (link.sourceY + link.targetY) / 2 + deltaX / distance * curve;
-    const targetNode = graph.nodes.find(node => node.id === link.targetId);
+    const targetNode = nodesById.get(link.targetId);
     // Intersect the final curve tangent with the padded node rectangle. Using
     // label width as a circular radius leaves vertical arrows far from a box.
     const halfWidth = targetNode?.kind === 'target' ? (targetNode.labelWidth + 20) / 2 + 4 : 22;
@@ -147,10 +160,21 @@
         {/each}
       </div>
     {/if}
+    {#if graph.nodes.length > 8}
+      <label class="trace">
+        <span>Trace connections</span>
+        <select bind:value={traceId}>
+          <option value="">All mapped items</option>
+          {#each graph.nodes as node (node.id)}
+            <option value={node.id}>{node.label} · {tokenLabel(node.kind)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
     {#if filtersActive}
       <div class="focus-status">
         <p class="focus-note" role="status">
-          Showing {focusedLinks.length} of {graph.links.length} mapped relationships{selectedCluster ? ` for ${selectedCluster.label}` : ''}: {activeLinkKind === 'all' ? 'all relationship states' : `${linkKindLabels[activeLinkKind].toLowerCase()} only`}.
+          Showing {focusedLinks.length} of {graph.links.length} mapped relationships{tracedNode ? ` connected to ${tracedNode.label}` : ''}{selectedCluster ? ` for ${selectedCluster.label}` : ''}{activeLinkKind === 'all' ? '' : `: ${linkKindLabels[activeLinkKind].toLowerCase()} only`}.
         </p>
         <button type="button" onclick={resetVisualFilters}>Reset visual filters</button>
       </div>
@@ -201,7 +225,7 @@
               class={`node kind-${node.kind} cluster-${node.clusterIndex}`}
               class:muted={nodeIsMuted(node)}
             >
-              {#if selectedGroup && node.kind !== 'target' && !nodeIsMuted(node)}<circle class="node-halo" r="30"></circle>{/if}
+              {#if (tracedNode ? node.id === tracedNode.id : selectedGroup) && node.kind !== 'target' && !nodeIsMuted(node)}<circle class="node-halo" r="30"></circle>{/if}
               {#if node.kind === 'target'}
                 <rect
                   class="node-shape target-shape"
@@ -219,6 +243,7 @@
                 <circle class="node-shape" r={node.kind === 'summary' ? 15 : 18}></circle>
               {/if}
               {#if node.kind !== 'target'}
+                <IntelligenceIcon name={nodeIcons.get(node.kind) ?? 'asset'} x={-10} y={-10} size={20} />
                 <rect
                   class="label-plate"
                   x={-node.labelWidth / 2}
@@ -249,7 +274,7 @@
         {#each mobileLinks.slice(0, 12) as link (link.id)}
           <li class:partial={link.kind === 'partial'} class:unknown={link.kind === 'unknown'} class:derived={link.kind === 'derived'} class:summary={link.kind === 'summary'}>
             <span>{nodeLabel(link.sourceId)}</span>
-            <b aria-hidden="true">→</b>
+            <b aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></b>
             <span>{nodeLabel(link.targetId)}</span>
             <small>{link.detail || link.kind}</small>
           </li>
@@ -293,9 +318,11 @@
   .link-filter i.unknown{border-top-style:dotted}
   .link-filter i.derived{border-color:var(--accent);border-top-style:dashed}
   .link-filter i.summary{border-top-style:dotted}
-  .focus-status{display:flex;align-items:center;justify-content:space-between;gap:9px;margin-top:7px}
+  .trace{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-top:12px;color:var(--muted);font-size:var(--text-xs);font-weight:600}
+  .trace select{min-width:0;width:min(100%,24rem);font-size:var(--text-xs);text-overflow:ellipsis}
+  .focus-status{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px;margin-top:7px}
   .focus-note{margin:0!important;color:var(--text)!important;font:650 var(--text-2xs) var(--mono)!important}
-  .focus-status button{flex:0 0 auto;padding:3px 7px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--muted);font:600 var(--text-2xs) var(--mono);cursor:pointer}
+  .focus-status button{flex:0 0 auto;min-height:36px;padding:6px 12px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--muted);font:600 var(--text-2xs) var(--mono);cursor:pointer}
   .focus-status button:hover{border-color:var(--border-strong);color:var(--text)}
   .focus-status button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .map-frame{width:100%;margin:11px auto 0;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-sm);background-color:var(--panel-raised);background-image:radial-gradient(circle,color-mix(in srgb,var(--border) 70%,transparent) 1px,transparent 1px);background-size:24px 24px;overscroll-behavior:auto;touch-action:pan-y pinch-zoom}
@@ -314,13 +341,13 @@
   @media (prefers-reduced-motion: reduce){.links :is(path,circle),.node{transition:none}}
   .links circle{fill:color-mix(in srgb,var(--muted) 64%,transparent)}
   .links circle.partial,.links circle.unknown,.links circle.derived,.links circle.summary{fill:var(--panel-raised);stroke:color-mix(in srgb,var(--muted) 64%,transparent);stroke-width:1}
-  .node{--cluster-tone:var(--accent)}
+  .node{--cluster-tone:var(--accent);color:var(--cluster-tone)}
   .cluster-0{--cluster-tone:var(--cluster-0)}.cluster-1{--cluster-tone:var(--cluster-1)}.cluster-2{--cluster-tone:var(--cluster-2)}.cluster-3{--cluster-tone:var(--cluster-3)}
   .cluster-4{--cluster-tone:var(--cluster-4)}.cluster-5{--cluster-tone:var(--cluster-5)}.cluster-6{--cluster-tone:var(--cluster-6)}.cluster-7{--cluster-tone:var(--cluster-7)}
   .node-shape{fill:color-mix(in srgb,var(--cluster-tone) 9%,var(--panel));stroke:var(--cluster-tone);stroke-width:1.7}
   .node.kind-target .node-shape{fill:color-mix(in srgb,var(--accent) 12%,var(--panel));stroke:var(--accent);stroke-width:2}
   .node.kind-relationship .node-shape,.node.kind-summary .node-shape{stroke-dasharray:3 3}
-  .label-plate{fill:color-mix(in srgb,var(--panel-raised) 94%,transparent);stroke:color-mix(in srgb,var(--cluster-tone) 28%,var(--border));stroke-width:1}
+  .label-plate{fill:var(--panel-raised);stroke:color-mix(in srgb,var(--cluster-tone) 28%,var(--border));stroke-width:1}
   .node text{fill:var(--text);font:650 10px var(--mono);pointer-events:none}
   .node text.target-label{font-weight:750}
   .node.muted{opacity:.14}
@@ -337,14 +364,14 @@
     .map-frame{display:none}
     .map-mobile{display:grid;gap:7px;margin-top:11px}
     .map-mobile ul{display:grid;gap:7px;margin:0;padding:0;list-style:none}
-    .map-mobile li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:3px 8px;align-items:center;min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
+    .map-mobile li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:3px 8px;align-items:center;min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
     .map-mobile li.partial{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));border-style:dashed}
     .map-mobile li.unknown,.map-mobile li.summary{border-style:dotted}
     .map-mobile li.derived{border-color:color-mix(in srgb,var(--accent) 44%,var(--border));border-style:dashed}
     .map-mobile li span{min-width:0;color:var(--text);font:650 var(--text-2xs) var(--mono);line-height:1.35;overflow-wrap:anywhere;white-space:normal}
     .map-mobile li span:first-child{grid-column:2;grid-row:1}
     .map-mobile li span:nth-of-type(2){grid-column:2;grid-row:2}
-    .map-mobile li b{grid-column:1;grid-row:1/3;align-self:center;color:var(--accent);font-size:var(--text-xs);transform:rotate(90deg)}
+    .map-mobile li b{display:grid;place-items:center;grid-column:1;grid-row:1/3;align-self:center;color:var(--accent);font-size:var(--text-xs);transform:rotate(90deg)}
     .map-mobile li small{grid-column:2;grid-row:3;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
     .map-mobile>p{margin:0;color:var(--muted);font-size:var(--text-2xs)}
   }

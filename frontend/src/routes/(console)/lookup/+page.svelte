@@ -752,6 +752,7 @@
       collapseAll={() => sectionNavigation.setAll(false)}
     />
 
+    <div class="reading-grid">
     <LocalSectionNav
       label="Result sections"
       bind:height={resultNavHeight}
@@ -1089,7 +1090,7 @@
       {/if}
     {/snippet}
 
-    <div class="evidence-sections" style:--result-nav-height={resultNavHeight ? resultNavHeight + 'px' : undefined}>
+    <div class="evidence-sections" style:--index-height={resultNavHeight ? resultNavHeight + 'px' : undefined}>
       {#each resultSectionLinks() as section (section.href)}
         {#if section.href === '#overview'}
           {@render overviewSection()}
@@ -1109,6 +1110,7 @@
         {/if}
       {/each}
     </div>
+    </div>
   </section>
 {/if}
 
@@ -1117,6 +1119,7 @@
   .bulk-return ~ :global(.search #query) { scroll-margin-top:calc(var(--console-toolbar-height) + 10rem); }
   .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
+    container: lookup / inline-size;
     min-width: 0;
     overflow-x: clip;
     overflow-clip-margin: 3px;
@@ -1130,9 +1133,21 @@
   .missing-source h4 { margin:0; font-size:var(--text-md); }
   .missing-source p { margin:var(--space-2) 0 0; max-width:65ch; font-size:var(--text-sm); }
   .evidence-sections {
+    --result-nav-height: var(--index-height,60px);
     display: flow-root;
+    min-width: 0;
   }
-  .result-root > :global(.local-nav-shell) {
+  @container lookup (min-width:73rem) {
+    .reading-grid { display:grid; grid-template-columns: minmax(12rem, 15%) minmax(0, 1fr); gap:var(--space-4); align-items:start; }
+    .reading-grid .evidence-sections { --result-nav-height:0px; }
+    .reading-grid :global(.local-nav-shell) { display:grid; max-height:calc(100dvh - var(--console-toolbar-height) - 24px); overflow:auto; background:var(--panel); }
+    .reading-grid :global(.local-nav-shell .local-nav) { flex-direction:column; min-width:0; overflow:visible; }
+    .reading-grid :global(.local-nav a) { white-space:normal; overflow-wrap:anywhere; min-height:40px; display:flex; align-items:center; }
+    .reading-grid :global(.local-nav a.active) { box-shadow:inset 3px 0 currentColor; color:var(--interface-accent); background:var(--selection-surface); }
+    .reading-grid :global(.local-nav-action) { min-width:0; border-top:1px solid var(--border); }
+    .question-return { width:100%; overflow-wrap:anywhere; }
+  }
+  .reading-grid > :global(.local-nav-shell) {
     margin-top: 8px;
   }
   .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }

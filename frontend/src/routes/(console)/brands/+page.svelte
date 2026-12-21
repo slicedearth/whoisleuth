@@ -1162,8 +1162,9 @@
 
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
   <div hidden={brandsView==='assets'}>
-    <div hidden={brandsView!=='overview'}>
+    <div class="profile-overview" hidden={brandsView!=='overview'}>
       <BrandReviewInbox inbox={brandReviewInbox} />
+      <BrandAssetRegisterSummary projection={brandAssetRegister} />
     </div>
     {#if draftProfile}
       {#if !active || active.id!==draftProfile.id}
@@ -1219,7 +1220,6 @@
     {/if}
     <div hidden={brandsView!=='overview'}>
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
-    <BrandAssetRegisterSummary projection={brandAssetRegister} />
     {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
     {#if brandsView === 'overview' && profileSourceState === 'ready' && profiles.length}<BrandRenewalLedger {profiles} />{/if}
     {#if brandsView === 'overview' && active}<BrandReferenceReview profile={active} {cases} casesState={caseSourceState} />{/if}
@@ -1279,7 +1279,12 @@
     padding-bottom: 14px;
   }
   #brands-view-panel {
+    container: brand-workspace / inline-size;
     min-width: 0;
+  }
+  .profile-overview:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); align-items:start; }
+  @container brand-workspace (width >= 64rem){
+    .profile-overview:not([hidden]) { grid-template-columns:minmax(0,1fr) minmax(21rem,34%); gap:var(--space-4); }
   }
   .workbench-launcher {
     display: flex;

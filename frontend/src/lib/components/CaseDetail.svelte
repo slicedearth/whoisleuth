@@ -208,6 +208,7 @@
 </script>
 
 <article class="case-detail" data-case-detail={record.id}>
+  <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
     <PageHeading eyebrow="Case" title={record.title || record.domain} description={record.title ? record.domain : ''} />
     <div class="case-identity">
@@ -223,7 +224,7 @@
       <div><span title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
     </details>
   </div>
-  <div aria-hidden="true"></div>
+  </header>
   <div class="case-sections" use:keepCaseControlsVisible>
     <div class="case-return">
       <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
@@ -294,10 +295,14 @@
   .note-edit { margin-top:var(--space-4); }
   @media(max-width:720px){ .case-return a { min-height:40px; } }
   @media(max-height:480px){ .case-detail .case-sections { position:static; } }
-  .case-heading { margin-bottom: 16px; scroll-margin-top: 90px; }
-  .case-heading :global(.heading) { margin-bottom: 8px; }
+  .case-subject { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--card-pad); margin:8px 0 var(--space-3); }
+  .case-subject .case-actions { margin:0; gap:var(--space-2); }
+  .case-subject .case-actions:has(details[open]) { flex-basis:100%; }
+  .case-heading { min-width:0; flex:1 1 22rem; scroll-margin-top: 90px; }
+  .case-heading :global(.heading) { margin:0 0 8px; }
+  .case-heading :global(.heading h1) { font-size:clamp(1.35rem,3vw,2.125rem); letter-spacing:-.025em; overflow-wrap:anywhere; }
   .case-identity { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-  .case-actions { margin-bottom: 18px; align-items: start; }
+  .case-actions { align-items: start; }
   .case-more { min-width: 0; }
   .case-more summary { min-height: 44px; padding: 10px 12px; cursor: pointer; }
   .case-more > div { display: grid; gap: 8px; max-width: 32rem; padding: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: var(--text-xs); }

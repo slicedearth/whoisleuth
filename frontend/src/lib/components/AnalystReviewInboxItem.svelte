@@ -66,11 +66,12 @@
   }}>
   <summary>
     <h3>{item.title}</h3>
-    <span class="summary-meta">{item.priority} priority · {item.nextAction.replaceAll('_', ' ')} · review {item.lifecycle.state.replaceAll('_', ' ')}</span>
+    <span class="summary-meta">{item.priority} priority · {item.lifecycle.state.replaceAll('_', ' ')}</span>
   </summary>
   {#if expanded || prepared}
   <div class="item-body">
     <p>{item.detail}</p>
+
     <div class="item-actions">
       <a class="btn" href={item.href} onclick={onopen}>Review</a>
       {#if item.retryHref}<a class="btn secondary" href={item.retryHref}>Refresh evidence</a>{/if}
@@ -82,8 +83,10 @@
       <div><dt>Item type</dt><dd>{item.kind.replaceAll('_', ' ')}</dd></div>
       {#if item.dueAt}<div class:overdue={Date.parse(item.dueAt) <= Date.parse(now)}><dt>Due</dt><dd><EvidenceTimestamp value={item.dueAt} label={`due time for ${item.title}`} /></dd></div>{/if}
     </dl>
-    <p class="reason">{item.rankingReason}</p>
-    <p class="reason">{ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === membership.queue)?.label}: {membership.reason}</p>
+    <details class="queue-reason"><summary>Why this is in the queue</summary>
+      <p>{ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === membership.queue)?.label}: {membership.reason}</p>
+      <p>{item.rankingReason}</p>
+    </details>
     {#if waiting.length}
       <div class="waiting-on" role="group" aria-label="Waiting on">
         <strong>Waiting on</strong>
@@ -122,7 +125,8 @@
   .summary-meta{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-xs)}
   .item-body{min-width:0;padding:0 14px 16px;overflow-wrap:anywhere}
   .item-body>p{margin:8px 0;color:var(--text);font-size:var(--text-sm);line-height:1.5}
-  .item-body>.reason{color:var(--muted);font-size:var(--text-xs)}
+  .queue-reason{color:var(--muted);font-size:var(--text-xs)}
+  .queue-reason>summary{padding-block:8px;cursor:pointer;min-height:40px}
   .waiting-on{margin-block:12px;font-size:var(--text-sm);line-height:1.5}.waiting-on ul{margin-block:6px;padding-inline-start:20px}
   .item-facts{display:grid;gap:5px;margin:12px 0;font-size:var(--text-xs);line-height:1.5}
   .item-facts>div{display:grid;grid-template-columns:6rem minmax(0,1fr);gap:8px;align-items:baseline}

@@ -20,8 +20,8 @@
       <p>{goal.summary}</p>
       <p class="requirements"><strong>What you need</strong> {goal.requirements}</p>
       <ol aria-label={`${goal.title} steps`}>
-        {#each goal.steps as step}
-          <li>
+        {#each goal.steps as step, index}
+          <li><span class="ordinal" aria-hidden="true">{index+1}</span>
             {#if linkSteps}
               <a href={step.href}>{step.label}</a>
             {:else}
@@ -59,13 +59,14 @@
   h3{margin:0;font:700 clamp(1.05rem,2vw,1.28rem) var(--font-heading);letter-spacing:-.025em}
   p{margin:9px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .requirements strong{color:var(--text);font-weight:650}
-  ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 0;margin:22px 0 0;padding:0;list-style:none}
-  li{display:flex;align-items:center;color:var(--text);font:650 var(--text-xs) var(--mono)}
-  li:not(:last-child)::after{content:"→";margin:0 9px;color:var(--muted-subtle)}
+  ol{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin:22px 0 0;padding:0;list-style:none}
+  li{display:flex;align-items:center;gap:7px;color:var(--text);font:600 var(--text-xs) var(--font-sans)}
+  .ordinal{display:grid;place-items:center;flex:none;width:1.4rem;aspect-ratio:1;border:1px solid var(--border-strong);border-radius:50%;font:650 var(--text-2xs)/1 var(--font-sans);color:var(--muted);font-variant-numeric:tabular-nums}
   li a{display:inline-flex;align-items:center;min-height:32px;padding:4px 2px;color:var(--accent);text-decoration:underline;text-underline-offset:.18em}
+  a{scroll-margin-block:12px}
   li a:hover,li a:focus-visible{color:var(--text);text-decoration-thickness:2px}
   .path-actions{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:auto;padding-top:16px}
-  .path-actions a{display:inline-flex;min-height:44px;align-items:center;gap:6px;color:var(--accent);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere}
+  .path-actions a{display:inline-flex;min-height:44px;align-items:center;gap:6px;color:var(--accent);font:650 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .path-actions a:hover,.path-actions a:focus-visible{color:var(--text)}
   .guide{grid-template-columns:1fr;gap:0}
   .guide article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 28px;padding:22px 0;border:0;border-top:1px solid var(--border);border-radius:0;background:transparent}

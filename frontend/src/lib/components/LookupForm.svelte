@@ -3,6 +3,7 @@
   import type { Capability } from '#lib/capabilities.ts';
   import { buildLookupCollectionPreflight } from '#lib/analysis/collection-preflight.ts';
   import { eligibleLookupOptionalSources, type LookupTargetType } from '#lib/analysis/lookup-page-actions.ts';
+  import CommandKey from './CommandKey.svelte';
   import CollectionPreflight from '#lib/components/CollectionPreflight.svelte';
   import LookupSourceProgress from '#lib/components/LookupSourceProgress.svelte';
   import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.mts';
@@ -159,7 +160,7 @@
     {entryCount > 1
       ? `${entryCount} unique entries detected. Multiple entries continue in Bulk${duplicateCount ? `; ${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} removed` : ''}.`
       : 'Lists accept commas, semicolons, tabs or new lines.'}
-    <span class="shortcut-hint">Press Ctrl+Enter or ⌘+Enter to run.</span>
+    <span class="shortcut-hint">Press Ctrl+Enter or <CommandKey />+Enter to run.</span>
   </p>
   {#if task === 'incident'}
     <p class="incident-input-note">By default, only the URL's hostname is sent into Lookup. The full URL stays in this tab unless you keep it in a Case or select URL collection below.</p>

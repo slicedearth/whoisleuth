@@ -1,10 +1,12 @@
 <script lang="ts">
+  import CoverageTrack from './CoverageTrack.svelte';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let {
     label,
     description,
     metrics = [],
+    coverage,
     expanded = false,
     onpreload,
     onshow,
@@ -13,6 +15,7 @@
     label: string;
     description: string;
     metrics?: readonly string[];
+    coverage?: { complete: number; total: number };
     expanded?: boolean;
     onpreload?: () => void;
     onshow: () => void;
@@ -42,6 +45,7 @@
         {#each metrics as metric}<span class="metric">{metric}</span>{/each}
       </span>
     {/if}
+    {#if coverage}<CoverageTrack {...coverage} />{/if}
   </span>
   <button class="section-toggle" type="button"
     aria-label={`${actionLabel}: ${accessibleLabel}`} aria-describedby={descriptionId}

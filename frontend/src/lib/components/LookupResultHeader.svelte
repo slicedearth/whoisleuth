@@ -94,11 +94,11 @@
 </header>
 
 <style>
-  .result-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px 24px;margin:24px 0 0;padding-block-end:12px;border-block-end:1px solid var(--border)}
+  .result-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px 24px;margin:24px 0 0;padding:var(--card-pad);background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--elevation-console)}
   .result-subject,.result-trailing{min-width:0}
-  .result-head h2{margin:0;font:700 clamp(1.25rem,3vw,1.95rem)/1.25 var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere}
+  .result-head h2{margin:0;font:700 clamp(1.35rem,3vw,2.125rem)/1.25 var(--mono);letter-spacing:-.03em;overflow-wrap:anywhere}
   .result-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
-  .result-subject .eyebrow{margin:0 0 4px}
+  .result-subject .eyebrow{margin:0 0 6px;letter-spacing:0;text-transform:none;font:600 var(--text-xs)/1.4 var(--font-sans);color:var(--interface-accent)}
   .result-trailing{display:grid;gap:8px;max-width:23rem}
   .result-context{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .result-context .chip{text-transform:capitalize;font-size:var(--text-xs)}

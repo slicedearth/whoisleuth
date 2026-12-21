@@ -262,11 +262,13 @@
     <label>
       Contact category
       <select bind:value={category} onchange={resetResolvedContact} disabled={loading || submitting || !categories.length}>
+        {#if !categories.length}<option value={category}>{loading ? 'Loading categories…' : 'Categories unavailable'}</option>{/if}
         {#each categories as option}
           <option value={option}>{CATEGORY_LABELS[option]}</option>
         {/each}
       </select>
     </label>
+    {#if error && !categories.length}<p class="form-error" role="alert">{error}</p>{/if}
     <label>
       Subject
       <input bind:value={subject} maxlength="120" autocomplete="off" placeholder="Briefly describe the request">
@@ -287,7 +289,7 @@
     </button>
 
     <div class="form-feedback" aria-live="polite" aria-atomic="true">
-      {#if error}<p class="form-error">{error}</p>{/if}
+      {#if error && categories.length}<p class="form-error">{error}</p>{/if}
       {#if resolvedRoute && mailtoHref}
         <section class="prepared">
           <p class="eyebrow">Email ready</p>

@@ -32,11 +32,16 @@
   {@const link = topLevel[0]!}
   {@const embedded = inside(link.id)}
   <div class="summary" role="group" aria-label={summaryLabel}>
+    {#if link.displayedHostname}
+      <p class="comparison"><strong>{link.displayedDestination === 'same_host' ? 'Hostnames match' : 'Hostnames differ'}</strong>
+        {#if link.displayedDestination !== 'same_host'}<span>Underlines mark the parts that differ, where available.</span>{/if}
+      </p>
+    {/if}
     <dl>
       {#if displayedSupplied}
         <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
       {/if}
-      <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
+      <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.displayedHostname ? null : link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
       <div><dt>Addresses written inside it</dt><dd>
         {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}, found in the link’s text</li>{/each}</ul>
         {:else}None found{/if}
@@ -83,6 +88,8 @@
   .summary dt{font-size:var(--text-sm)}
   .summary dd>code{font:650 clamp(1.06rem,2.2vw,1.4rem)/1.5 var(--mono)}
   .summary dl>div:not(:last-child){background:var(--panel-raised);border-radius:var(--radius-sm);padding:10px 12px}
+  .summary .comparison{display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;font-size:var(--text-sm)}
+  .comparison strong{font-size:var(--text-md);color:var(--text)}
   .summary p{margin:0}.summary ul{margin:0;padding-inline-start:1.2rem}
   article{border-top:1px solid var(--border);padding-block:18px}
   .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}

@@ -104,7 +104,7 @@
 
 <section class="relationship-graph card" aria-labelledby="case-relationship-graph-title">
   <header class="section-head">
-    <div><p class="eyebrow">Visual investigation map</p><h2 id="case-relationship-graph-title">Relationship graph</h2><p>Explore exact pivots from retained local observations. The table below remains the complete accessible view.</p></div>
+    <div><p class="eyebrow">Visual investigation map</p><h2 id="case-relationship-graph-title">Relationship graph</h2><p>See which saved observations connect these Cases. The table below lists every relationship.</p></div>
     {#if graph.truncated}<span class="partial">Partial overview</span>{/if}
   </header>
 
@@ -112,7 +112,7 @@
     <div class="export-controls" role="group" aria-label="Relationship graph export controls">
       <label class="field">Graph export format<select bind:value={exportFormat}><option value="json">WHOISleuth JSON</option><option value="graphml">GraphML</option><option value="gexf">GEXF</option></select></label>
       <button type="button" class="btn" disabled={!graph.matchingRelationships} onclick={downloadGraph}>Export filtered graph</button>
-      <small>The local download includes the bounded filtered graph and provenance. Transient focus, pin, hide, comparison-group, selected-relationship, and private table-view state are excluded.</small>
+      <small>The download includes the filtered graph and its sources. Focusing, pinning, hiding or grouping nodes only changes this view.</small>
       {#if exportMessage}<span role="status" aria-live="polite">{exportMessage}</span>{/if}
     </div>
   {/if}
@@ -128,7 +128,7 @@
   {/if}
 
   {#if graph.nodes.length}
-    <p id="relationship-graph-help" class="help">Select a case or relationship node with a pointer, Enter, or Space to inspect its evidence and pivots.</p>
+    <p id="relationship-graph-help" class="help">Select a Case or a relationship to inspect the evidence. Use Enter or Space with the keyboard.</p>
     <div class="graph-scroll">
       <svg class="data-chart" style={`--relationship-label-size:${RELATIONSHIP_GRAPH_LABEL_LAYOUT.fontSize}px`} width={graph.width} height={graph.height} viewBox={`0 0 ${graph.width} ${graph.height}`} role="group" aria-labelledby="case-relationship-graph-title relationship-graph-help">
         <defs>

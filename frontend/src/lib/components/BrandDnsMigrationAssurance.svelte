@@ -1,4 +1,5 @@
 <script lang="ts">
+  import StatusMark from './StatusMark.svelte';
   import { onDestroy, tick } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import type { BrandAssetRegisterProjection } from '#lib/analysis/brand-asset-register.ts';
@@ -207,7 +208,7 @@
               {#if 'planConsistency' in subject.knownBefore && subject.knownBefore.planConsistency}<small>Rehearsal nameservers versus expected settings: {subject.knownBefore.planConsistency.replaceAll('_', ' ')}</small>{/if}
             </section>
             <section aria-label={`Intended state checks for ${subject.hostname}`}><h5>Intended state</h5>
-              {#each subject.intended as check, index (`${index}-${check.source}`)}<small class:needed={check.required && check.state !== 'matches'}>{check.dependency} · {check.source} · {check.record}: {stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}</small>{:else}<small>No intended-state check could run.</small>{/each}
+              {#each subject.intended as check, index (`${index}-${check.source}`)}<small>{#if check.required && check.state !== 'matches'}<StatusMark name="warning" circled size={16} />{/if}{check.dependency} · {check.source} · {check.record}: {stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}</small>{:else}<small>No intended-state check could run.</small>{/each}
             </section>
             <section aria-label={`Rollback checks for ${subject.hostname}`}><h5>Supposed rollback</h5>
               {#if subject.rollback}
@@ -244,7 +245,7 @@
   .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .columns section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; display: grid; gap: 4px; align-content: start; }
   .blocker { font-weight: 600; }
-  .needed::before { content: '⚠ '; }
+  small :global(.status-mark) { display:inline-block; vertical-align:middle; margin-inline-end:5px; color:var(--amber); }
   .limits { color: var(--muted); padding-left: 18px; }
   button { white-space: normal; max-width: 100%; justify-self: start; }
   @media (max-width: 760px) { .columns, .pair { grid-template-columns: minmax(0, 1fr); } }

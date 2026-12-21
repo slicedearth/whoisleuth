@@ -16,7 +16,9 @@
       const remaining = Math.min(name.length, compare.length) - start;
       while (tail < remaining && name.at(-tail - 1) === compare.at(-tail - 1)) tail++;
       const end = name.length - tail;
-      if (end > start) return { before: name.slice(0, start), focus: name.slice(start, end), after: name.slice(end), change: true };
+      // An insertion on the other side has no changed characters here.
+      if (end === start) return null;
+      return { before: name.slice(0, start), focus: name.slice(start, end), after: name.slice(end), change: true };
     }
     if (!registration || !(name === registration || name.endsWith('.' + registration))) return null;
     const dot = registration.indexOf('.');

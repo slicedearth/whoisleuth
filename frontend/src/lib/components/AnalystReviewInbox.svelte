@@ -233,7 +233,7 @@
     </details>
   {/if}
   {#if inbox.items.length || inbox.truncated}
-  <div class="inbox-heading">
+  <div class="inbox-heading" class:has-context={Boolean(focusedCaseId || selectedSubjectKey)}>
     <div>
       <h2 id="review-inbox-title" tabindex="-1">Retained review items</h2>
       {#if focusedCaseId}<p>Associated with the selected Case.</p>{/if}
@@ -242,7 +242,6 @@
   </div>
   {/if}
 
-  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if selectedSubjectKey}
     <p class="selected-review" role="status">{filteredByQueue.length ? 'Showing the selected review and its retained history.' : 'The selected review is unavailable in the admitted inbox. No other review has been substituted.'} <a href="/monitor?view=inbox&queue=all#review-inbox-title">Show all review items</a></p>
   {/if}
@@ -253,6 +252,7 @@
       {#if attentionOnly}<p role="status">Attention needed · {filteredByQueue.length} {filteredByQueue.length === 1 ? 'item' : 'items'}</p>{/if}
     </div>
   {/if}
+  <div class="queue-settings">
   <div class="filters" role="group" aria-label="Review queue">
     <select aria-label="Choose review queue" value={attentionOnly ? '' : queue}
       onchange={event => {
@@ -322,8 +322,10 @@
       <button type="button" class="btn reset" onclick={resetDetailFilters}>Reset advanced filters</button>
     </div>
   </details>
+  </div>
   {/if}
 
+  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if visible.length}
     <AnalystWorkbench label="Review items" selected={currentItem?.id ?? null} detailTitle="Review detail" onclose={() => expandedId = null}>
       {#snippet queue()}
@@ -331,8 +333,8 @@
           {#each visible as item (item.id)}
             <li class:inspected={expanded === item.id}>
               <strong>{item.title}</strong>
+              <span>{item.nextAction.replaceAll('_', ' ')} · {item.lifecycle.state.replaceAll('_', ' ')}</span>
               <span>{item.evidenceFamily.replaceAll('_', ' ')} · {item.completeness}</span>
-              <span>{item.lifecycle.state.replaceAll('_', ' ')} · {item.nextAction.replaceAll('_', ' ')}</span>
               <button class="btn" type="button" aria-label={`Inspect review: ${item.title}`} aria-controls={`review-detail-${encodeURIComponent(item.id)}`} aria-pressed={expanded === item.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => expandedId = item.id)} onkeydown={event => openRetainedPeek(event, () => expandedId = item.id)}>Inspect</button>
             </li>
           {/each}
@@ -402,7 +404,10 @@
   .filters button{display:flex;gap:7px;align-items:center;min-height:36px;padding:3px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .filters button.active{border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .08);color:var(--interface-accent)}
   .filters button span{color:var(--muted);font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
-  .advanced-filters{margin:-8px 0 18px}.advanced-filters>summary{width:fit-content;min-height:44px;align-content:center;cursor:pointer;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
+  .queue-settings{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin-bottom:12px}
+  .advanced-filters{min-width:0}
+  .advanced-filters[open]{flex-basis:100%}
+  .queue-settings .filters{margin:4px 0;flex:1 1 auto;min-width:0}.advanced-filters>summary{width:fit-content;min-height:44px;align-content:center;cursor:pointer;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .detail-filters{--grid-min:13rem;align-items:end;margin-top:12px}
   .detail-filters select,.detail-filters input{min-width:0}
   .detail-filters .reset:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -410,7 +415,9 @@
   .items{display:grid;gap:0;margin:0;padding:0;list-style:none}
   .items>li{min-width:0}
   .review-queue { display: grid; list-style: none; margin: 0; padding: 0; }
-  .review-queue li { display: grid; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .review-queue li { display: grid; gap: .25rem; padding: .75rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .review-queue li.inspected { background:var(--selection-surface); box-shadow:inset 3px 0 var(--interface-accent); }
+  .review-queue li:focus-within:not(.inspected) { background:var(--control-hover); }
   .review-queue span { color: var(--muted); font-size: var(--text-xs); }
   .review-queue button { justify-self: start; min-height: 44px; }
   .selected-review{margin:14px 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5;overflow-wrap:anywhere}
@@ -418,7 +425,9 @@
   .warning{color:var(--amber)}
   .limitations{margin:18px 0 0;padding-left:20px}
   @media(max-width:640px){
-    .filters{display:block;margin:4px 0 8px}
+    .filters{display:block}
+    .inbox-heading:not(.has-context):not(:focus-within){position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+    .queue-settings{gap:2px 10px;margin-bottom:6px}
     .filters button{display:none}
     .filters select{display:block;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
     .filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}

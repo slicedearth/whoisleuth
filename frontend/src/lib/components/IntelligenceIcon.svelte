@@ -12,6 +12,7 @@
     | 'technology'
     | 'analysis'
     | 'case'
+    | 'inbox'
     | 'nameserver'
     | 'origin'
     | 'ip'
@@ -31,6 +32,8 @@
     | 'star-filled'
     | 'ellipsis'
     | 'arrow-right'
+    | 'arrow-up'
+    | 'arrow-down'
     | 'arrow-up-right'
     | 'minus';
 
@@ -75,16 +78,16 @@
     <circle cx="10" cy="10.5" r="2"/>
     <path class="icon-detail" d="M7.8 16c.8-2.1 3.6-2.1 4.4 0M14.5 12h1.5M14.5 15.5h1.5"/>
   {:else if name === 'network'}
-    <path class="icon-detail" d="m7.8 11 7.8-3.6M7.8 13l7.8 3.6"/>
-    <circle class="icon-wash" cx="6" cy="12" r="2"/>
-    <circle class="icon-wash" cx="17.5" cy="6.5" r="2"/>
-    <circle class="icon-wash" cx="17.5" cy="17.5" r="2"/>
+    <path class="icon-detail" d="m7.8 11 8.4-4M7.8 13l8.4 4"/>
+    <circle class="icon-wash" cx="6" cy="12" r="2.25"/>
+    <circle class="icon-wash" cx="18" cy="6" r="2.25"/>
+    <circle class="icon-wash" cx="18" cy="18" r="2.25"/>
   {:else if name === 'dns'}
     <circle class="icon-wash" cx="12" cy="12" r="8.5"/>
     <path d="M3.8 12h16.4M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5S14.3 18.1 12 20.5M12 3.5C9.7 5.9 8.5 8.7 8.5 12s1.2 6.1 3.5 8.5"/>
   {:else if name === 'http'}
     <rect class="icon-wash" x="3.5" y="5" width="17" height="14" rx="2"/>
-    <path d="M3.5 9h17M7 7h.1M10 7h.1M7 12.5l2 2-2 2M11.5 16.5H16"/>
+    <path d="M3.5 9h17M7 7h.1M10 7h.1M7 12.5h10M7 15.5h5"/>
   {:else if name === 'tls'}
     <path class="icon-wash" d="M12 3.5 19 6v5.5c0 4.4-2.8 7.4-7 9-4.2-1.6-7-4.6-7-9V6z"/>
     <rect x="8.5" y="10.5" width="7" height="5.5" rx="1.2"/>
@@ -103,6 +106,8 @@
     <circle class="icon-wash" cx="12" cy="12" r="8.5"/>
     <circle cx="12" cy="12" r="4.5"/>
     <path d="M12 3.5V6M12 18v2.5M3.5 12H6M18 12h2.5m-11.4.2 2 2 4-4.4"/>
+  {:else if name === 'inbox'}
+    <path d="M3 13l3-8h12l3 8v6H3zM3 13h5l2 3h4l2-3h5"/>
   {:else if name === 'case'}
     <path class="icon-wash" d="M3.5 7.5h6l2-2h9v13H3.5z"/>
     <path d="M3.5 7.5h6l2-2h9v13H3.5zM8 12h8M8 15.5h5"/>
@@ -145,13 +150,19 @@
     <path d="M5 12h14"/>
   {:else if name === 'arrow-right'}
     <path d="M5 12h14m-6-6 6 6-6 6"/>
+  {:else if name === 'arrow-up'}
+    <path d="M12 19V5m-6 6 6-6 6 6"/>
+  {:else if name === 'arrow-down'}
+    <path d="M12 5v14m-6-6 6 6 6-6"/>
   {:else if name === 'arrow-up-right'}
     <path d="m7 17 10-10M7 7h10v10"/>
-  {:else if name === 'lookup' || name === 'search' || name === 'command'}
+  {:else if name === 'command'}
+    <rect class="icon-wash" x="3" y="4.5" width="18" height="15" rx="3"/>
+    <path d="m7 9 3 3-3 3M12.5 15H17"/>
+  {:else if name === 'lookup' || name === 'search'}
     <circle class="icon-wash" cx="10.5" cy="10.5" r="6.5"/>
     <circle cx="10.5" cy="10.5" r="6.5"/>
     <path d="m15.5 15.5 5 5"/>
-    {#if name === 'command'}<path class="icon-detail" d="M8 9.2 10 11l-2 1.8M11.5 13h3"/>{/if}
   {:else if name === 'discover'}
     <circle class="icon-wash" cx="12" cy="12" r="8.5"/>
     <circle cx="12" cy="12" r="8.5"/>

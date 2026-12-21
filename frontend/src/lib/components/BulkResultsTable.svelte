@@ -187,12 +187,12 @@
 <div class="table-wrap results-table" bind:this={tableRoot}>
   <table>
     <thead><tr>
-      <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('domain')}>Domain {sortKey === 'domain' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>
-      {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {sortKey === 'availability' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
-      {#if columns.includes('risk')}<th aria-sort={sortKey === 'risk' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('risk')}>Risk {sortKey === 'risk' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
-      {#if columns.includes('website')}<th aria-sort={sortKey === 'activity' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('activity')}>Website {sortKey === 'activity' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
-      {#if columns.includes('registrar')}<th aria-sort={sortKey === 'registrar' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('registrar')}>Registrar {sortKey === 'registrar' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
-      {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {sortKey === 'mutation' ? (sortDirection === 1 ? '↑' : '↓') : ''}</button></th>{/if}
+      <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
+      {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {#if sortKey === 'availability'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
+      {#if columns.includes('risk')}<th aria-sort={sortKey === 'risk' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('risk')}>Risk {#if sortKey === 'risk'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
+      {#if columns.includes('website')}<th aria-sort={sortKey === 'activity' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('activity')}>Website {#if sortKey === 'activity'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
+      {#if columns.includes('registrar')}<th aria-sort={sortKey === 'registrar' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('registrar')}>Registrar {#if sortKey === 'registrar'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
+      {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {#if sortKey === 'mutation'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('review')}<th>Review</th>{/if}
       {#if columns.includes('case')}<th>Case</th>{/if}
       {#if hasDraftActions}<th>Actions</th>{/if}
@@ -253,7 +253,7 @@
 <style>
   .model-context,.review-hint{margin:10px 0;color:var(--muted);font-size:var(--text-xs)}
   .column-picker{margin:4px 0}.column-picker summary{min-height:44px;align-content:center;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:flex;flex-wrap:wrap;gap:10px 18px;min-width:0;margin:10px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--mono)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
-  .sort{min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
+  .sort{display:inline-flex;gap:4px;align-items:center;min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .domain{display:flex;gap:7px}
   .star{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;border:0;background:none;color:var(--amber);cursor:pointer}
@@ -288,7 +288,14 @@
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
   .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel-raised);font-size:var(--text-2xs)}
-  .risk-row td { padding-block:0 var(--space-3); border-top:0; }
+  @media (hover:hover) {
+    .results-table tbody tr:not(.risk-row):hover { background:var(--control-hover); }
+  }
+  .results-table tbody tr.risk-expanded,.results-table tbody tr.risk-expanded:hover,.results-table tbody tr.risk-row {
+    background:var(--selection-surface);
+    box-shadow:inset 3px 0 var(--interface-accent);
+  }
+  .risk-row td { padding:0 var(--space-3) var(--space-3); border-top:0; }
   .result-layout { container: bulk-list / inline-size; min-width: 0; }
   td[data-label="Website"] { overflow-wrap: normal; }
   @container bulk-list (width >= 56rem) {
@@ -314,8 +321,8 @@
   th,.draft-actions>a,.draft-actions>button{white-space:nowrap}
   @container bulk-list (width < 56rem) {
     .domain-content{min-width:0}
-    .results-table tr.risk-row { display:block; border-top:0; padding-top:0; }
-    .results-table tr.risk-row td { padding:0; }
+    .results-table tr.risk-row { display:block; border-top:0; padding:0; }
+    .results-table tr.risk-row td { padding:0 var(--space-3) var(--space-3); }
     .results-table tr.risk-expanded { padding-bottom:var(--space-2); }
     .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
     .results-table tr > td.mobile-secondary { overflow-wrap:anywhere }

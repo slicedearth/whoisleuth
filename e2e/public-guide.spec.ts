@@ -445,7 +445,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
   await expect(references.getByRole('link')).toHaveCount(3);
   await expect(references.getByRole('link', { name: /IETF RFC 3912: WHOIS protocol/u })).toHaveAttribute('href', 'https://www.rfc-editor.org/rfc/rfc3912');
   await expect(page.getByRole('link', { name: 'Inspect synthetic registration evidence', exact: true })).toHaveAttribute('href', '/demo');
-  await expect(page.getByRole('link', { name: 'Open docs/registry-data-contract.md' })).toHaveAttribute(
+  await expect(page.getByRole('link', { name: 'Read the technical guide' })).toHaveAttribute(
     'href',
     'https://github.com/slicedearth/whoisleuth/blob/main/docs/registry-data-contract.md',
   );

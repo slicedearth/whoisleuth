@@ -67,8 +67,7 @@
         question: fact?.label ?? conflict.label,
         sourceLabel: 'Compare the sources',
         stateLabel: 'Conflicting results',
-        // The fact's question already quotes the disagreement title.
-        detail: fact?.label.includes(conflict.reason) ? '' : conflict.reason,
+        detail: fact?.detail || conflict.reason,
         href: fact?.destination ?? conflict.href,
         more: openQuestions.length,
       };
@@ -201,7 +200,8 @@
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
-          <span class="metric-action">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
+          <span class="metric-action" aria-hidden="true"></span>
+            <span class="sr-only">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
         </button>
         <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
       {/each}
@@ -351,7 +351,10 @@
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .metric-action{color:var(--accent);font-size:var(--text-2xs)}
+  .metric-action{display:grid;place-items:center;width:16px;height:16px;color:var(--interface-accent)}
+  .metric-action::before,.metric-action::after{content:'';grid-area:1/1;width:12px;height:2px;background:currentColor;border-radius:2px}
+  .metric-trigger:not(.selected) .metric-action::after{transform:rotate(90deg)}
+  @media(forced-colors:active){.metric-action::before,.metric-action::after{background:ButtonText}}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}

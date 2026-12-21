@@ -119,7 +119,7 @@
 <div class="local-nav-shell" bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
   {#if trackCurrent}
     <label class="local-nav-select">
-      <span>Jump to section</span>
+      <span>Jump to<span> section</span></span>
       <select aria-label="Jump to section" value={activeHref || links[0]?.href || ''} onchange={jumpToSection}>
         {#each links as link}<option value={link.href}>{link.label}</option>{/each}
       </select>

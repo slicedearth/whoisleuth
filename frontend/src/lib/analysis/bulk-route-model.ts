@@ -204,17 +204,17 @@ function riskBand(score: number): Readonly<{ band: Exclude<BulkRiskBand, 'inconc
   if (score >= 70) return {
     band: 'elevated',
     label: 'Elevated',
-    summary: 'Elevated Risk triage priority. Review the attributed factors; this is not a maliciousness determination.',
+    summary: 'Review this result first. A high score alone doesn’t establish malicious activity.',
   };
   if (score >= 40) return {
     band: 'review',
     label: 'Review',
-    summary: 'Risk triage indicates review priority. The band is a heuristic, not a finding.',
+    summary: 'Review the factors behind this score before deciding what to do.',
   };
   return {
     band: 'lower',
     label: 'Lower',
-    summary: 'Lower Risk triage is neutral. It does not establish safety, legitimacy, ownership, or absence of concern.',
+    summary: 'Lower review priority. A low score doesn’t establish that a domain is safe.',
   };
 }
 

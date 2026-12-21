@@ -159,13 +159,13 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await page.setViewportSize({ width: 320, height: 700 });
   await visitPublicPage(page, '/cli');
   const siteMenu = page.locator('.site-menu');
-  await siteMenu.getByText('Menu', { exact: true }).click();
+  await siteMenu.locator('summary').click();
   const mobileNavigation = siteMenu.getByRole('navigation', { name: 'Public navigation' });
   for (const [label, href] of [['Demo', '/demo'], ['Resources', '/resources'], ['CLI', '/cli']] as const) {
     await expect(mobileNavigation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
   }
   await expect(mobileNavigation.getByRole('link', { name: 'Overview', exact: true })).toHaveCount(0);
-  await siteMenu.getByText('Menu', { exact: true }).click();
+  await siteMenu.locator('summary').click();
   await page.getByRole('button', { name: 'Browse documentation', exact: true }).click();
   documentation = page.getByRole('navigation', { name: 'Documentation' });
   await expect(documentation.getByRole('link', { name: 'Methodology', exact: true })).toBeVisible();
@@ -178,9 +178,10 @@ test('the narrow homepage menu closes on outside clicks without blocking other c
   await page.setViewportSize({ width: 390, height: 844 });
   await visitPublicPage(page, '/');
   const menu = page.locator('.site-menu');
-  const trigger = menu.getByText('Menu', { exact: true });
+  const trigger = menu.locator('summary');
   const navigation = menu.getByRole('navigation', { name: 'Public navigation' });
 
+  await expect(trigger).toHaveAccessibleName('Menu');
   await trigger.press('Enter');
   await expect(navigation).toBeVisible();
   await navigation.click({ position: { x: 4, y: 4 } });
@@ -316,6 +317,29 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
       await expectNoHorizontalOverflow(page);
     }
   }
+});
+
+test('the command index stays beside the current detail on wide screens, with a filtered keyboard return', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.goto('/cli/commands#command-lookup');
+  const index = page.getByRole('navigation', { name: 'Filtered commands' });
+  const detail = page.locator('[data-command-detail="lookup"]');
+  await expect(detail).toBeFocused();
+  await expect(index.locator('[aria-current] code')).toHaveText('lookup');
+  const left = (await index.boundingBox())!;
+  expect(left.x + left.width).toBeLessThanOrEqual((await detail.boundingBox())!.x);
+  const search = page.getByRole('searchbox', { name: 'Search commands' });
+  await search.fill('workflow-plan');
+  await expect(index.getByRole('link')).toHaveCount(1);
+  await detail.locator('.back-to-results').click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('workflow-plan');
+  await page.locator('article[data-command="workflow-plan"] .command-open').press('Enter');
+  await expect(index.locator('[aria-current] code')).toHaveText('workflow-plan');
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(index).toBeHidden();
+  await expect(page.locator('[data-command-detail="workflow-plan"]')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('filters and opens the canonical CLI catalogue entirely by keyboard', async ({ page }) => {

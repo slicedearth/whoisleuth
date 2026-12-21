@@ -66,6 +66,26 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768
       expect((await new AxeBuilder({ page }).include('.asset-graph').withRules(['heading-order', 'label-content-name-mismatch']).analyze()).violations).toEqual([]);
       const legend = graph.getByRole('list', { name: 'Evidence groups' }).getByRole('button');
       if (await legend.count()) await expect(legend.first()).toHaveAccessibleName(/^.+, \d+ nodes$/u);
+      const trace = graph.getByRole('combobox', { name: 'Trace connections' });
+      await expect(trace).toBeVisible();
+      await trace.selectOption({ label: 'example.test · Target' });
+      await expect(graph.getByRole('status').filter({ hasText: 'connected to example.test' })).toBeVisible();
+      const map = graph.locator('.relationship-map');
+      const links = map.locator('.links path:not(.link-flow)');
+      const traced = await links.evaluateAll(paths => paths.filter(p => !p.classList.contains('muted')).length);
+      expect(traced).toBeGreaterThan(0);
+      expect(traced).toBeLessThan(await links.count());
+      const peers = map.locator('.node:not(.kind-target)');
+      expect(await peers.count()).toBeGreaterThan(0);
+      await expect(peers.locator('svg')).toHaveCount(await peers.count());
+      if (viewport.width === 320) {
+        const traceRows = map.locator('.map-mobile li');
+        await expect(traceRows.first()).toBeVisible();
+        for (const row of await traceRows.all()) await expect(row.locator('span').first()).toHaveText('example.test');
+      }
+      await map.getByRole('button', { name: 'Reset visual filters' }).click();
+      await expect(trace).toHaveValue('');
+      await expect(map.locator('.links path.muted')).toHaveCount(0);
       const summary = graph.locator('summary').filter({ hasText: /^Review \d+ exact relationships$/ });
       const count = Number((await summary.innerText()).match(/\d+/)?.[0]);
       expect(count).toBeGreaterThan(400);

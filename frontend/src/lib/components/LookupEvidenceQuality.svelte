@@ -180,7 +180,7 @@
                     data-contributor-id={contributor.id}
                     data-provenance={contributor.provenance}
                   >
-                    <StatusMark name={contributor.provenancePresentation.icon} circled className="presentation-icon" />
+                    <StatusMark name={contributor.provenancePresentation.icon} size={16} className="presentation-icon" />
                     <span class="contributor-copy"><strong>{contributor.label}</strong><small>{contributor.provenancePresentation.label}</small></span>
                     <span class="sr-only">{contributor.provenancePresentation.assistiveText}</span>
                   </li>
@@ -311,12 +311,12 @@
   .state.tone-caution,.freshness.tone-caution{border-color:var(--amber);border-style:dashed;color:var(--amber)}
   .state.tone-conflict,.freshness.tone-conflict{border-color:var(--danger);border-style:dashed;color:var(--danger)}
   .contributors{display:grid;gap:4px;margin:7px 0 0;padding:0;list-style:none}
-  .contributors li{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:start;gap:5px;min-width:0;color:var(--muted)}
+  .contributors li{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:start;gap:7px;min-width:0;color:var(--muted)}
   .contributor-copy{display:grid;gap:3px;min-width:0}
   .contributors strong,.contributors small{overflow-wrap:anywhere}
   .contributors strong{color:var(--text);font-size:var(--text-2xs)}
   .contributors small{color:var(--muted);font:var(--text-2xs) var(--font-sans)}
-  .contributors :global(.presentation-icon){margin-top:1px}
+  .contributors :global(.presentation-icon){margin-top:calc((1.45 * var(--text-2xs) - 16px)/2)}
   .truncated{display:block;width:max-content;margin-top:5px;color:var(--amber);font:650 var(--text-2xs) var(--mono)}
   .observation-time,.timing span,.supports{color:var(--text);font-size:var(--text-2xs);line-height:1.45;overflow-wrap:anywhere}
   .observed .freshness{margin-top:4px}

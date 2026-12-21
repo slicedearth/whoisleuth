@@ -5,6 +5,13 @@ import { resolveCommandReferenceHash, commandReferenceSections } from '../fronte
 import { relatedPublicReferences } from '../frontend/src/lib/public-reference-navigation.ts';
 import { PUBLIC_PRERENDERED_ROUTES } from '../lib/prerendered-routes.mts';
 
+test('guide questions link to the section that answers the search', () => {
+  const search = createDocumentationSearch();
+  const guide = '/resources/ip-asn-investigation';
+  assert.ok(search('redirect').some(result => result.href === guide + '#questions'));
+  assert.ok(search('routing pivot').some(result => result.href === guide), 'more than one section matches');
+});
+
 const publicRoutes = new Set<string>(PUBLIC_PRERENDERED_ROUTES);
 function isPublicDocumentationHref(href: string): boolean {
   if (!href.startsWith('/') || href.startsWith('//') || href.includes('?')) return false;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CoverageTrack from '#lib/components/CoverageTrack.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { SYNTHETIC_BRAND } from '#lib/synthetic-brand.ts';
   import { evidenceStatusChipClass } from '#lib/analysis/evidence-status-tone.ts';
@@ -168,7 +169,7 @@
   </article>
 
   <article class="preview-panel lookup-panel">
-    <header><span>Lookup</span><small><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} /></small></header>
+    <header><span>Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} /></small><span class="mutation">{selected.mutation}</span></header>
     <label class="mobile-domain-picker">
       <span>Example domain</span>
       <select bind:value={selectedCandidateId}>
@@ -203,7 +204,7 @@
       {#if previewView === 'overview'}
         <div class="assessment">
           <div><small>Registration</small><strong>{selected.availability}</strong></div>
-          <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong></div>
+          <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong><CoverageTrack complete={completeSourceCount} total={directSourceCount} /></div>
           <div><small>Next review</small><strong>{compactMonitorAction}</strong><span class="triage-score">Risk triage {selected.risk}/100</span></div>
         </div>
         <div class="preview-findings" role="group" aria-label="Synthetic lookup summary">
@@ -300,10 +301,16 @@
   .mobile-domain-picker{display:none}
   .preview-tab-panel{min-width:0}
   .preview-tab-panel:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .assessment{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border)}
-  .assessment div{display:grid;gap:4px;padding:13px;background:var(--panel)}.assessment small{color:var(--muted);font:var(--text-2xs) var(--mono)}.assessment strong{color:var(--text);font:750 1.05rem var(--mono)}.assessment strong span{color:var(--muted);font-size:.75rem}.assessment .triage-score{color:var(--muted);font:600 var(--text-2xs) var(--mono)}
-  .preview-findings{display:grid;gap:1px;padding:1px;background:var(--border)}
-  .preview-findings p{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:center;margin:0;padding:13px;background:var(--panel)}
+  .mutation{display:none}
+  .assessment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px}
+  .assessment div:last-child{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;border-top:1px solid var(--border)}
+  .assessment div:last-child small{grid-column:1/-1}
+  .assessment div:first-child{padding-right:8px}
+  .assessment div{display:grid;align-content:start;min-width:0;gap:4px;padding-block:12px;overflow-wrap:anywhere}
+  .assessment small{color:var(--muted);font:550 var(--text-xs) var(--font-sans)}
+  .assessment strong{color:var(--text);font:700 1rem var(--font-sans)}.assessment strong span{color:var(--muted);font-size:.75rem}.assessment .triage-score{color:var(--muted);font:600 var(--text-2xs) var(--mono)}
+  .preview-findings{display:grid;gap:2px;padding:6px 14px;border-top:1px solid var(--border)}
+  .preview-findings p{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:center;margin:0;padding:7px 0;background:var(--panel)}
   .preview-findings strong{min-width:0;font:650 var(--text-xs) var(--font-sans);overflow-wrap:anywhere}
   .finding-state{justify-self:start;padding:3px 7px}
   .mobile-source-summary{display:none}
@@ -324,14 +331,14 @@
   @container homepage-preview (width > 640px){
     .lookup-panel{display:flex;flex-direction:column;align-self:stretch}
     .preview-tab-panel:has(.assessment){display:grid;grid-template-rows:auto 1fr}
-    .preview-findings{grid-auto-rows:1fr}
-    .assessment div{align-content:start;gap:8px;padding-block:18px}
+    .preview-findings{align-content:center;gap:12px}
+    .assessment div{gap:6px;padding-block:14px}
     .preview-tab-panel{flex:1 1 auto}
     .preview-tab-panel.source-view{display:flex}
     .preview-tab-panel.source-view .preview-evidence-map{display:flex;width:100%;flex:1 1 auto;align-items:center}
     /* The three-column summary narrows between the stacked and wide layouts;
        scale its values and padding so single-word states are never clipped. */
-    .assessment div{padding-inline:clamp(9px,1.65cqi,13px)}
+    .assessment{padding-inline:clamp(9px,1.65cqi,13px)}
     .assessment strong{font-size:clamp(.88rem,2.2cqi,1.05rem)}
   }
   @container homepage-preview (max-width:640px){.product-preview{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto}.lookup-panel{grid-column:1 / -1;grid-row:1}.discover-panel{grid-column:1;grid-row:2}.monitor-panel{grid-column:2;grid-row:2}}
@@ -344,7 +351,10 @@
     .mobile-domain-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 9px;border-bottom:1px solid var(--border);color:var(--muted);font:650 var(--text-2xs) var(--mono)}
     .mobile-domain-picker select{width:100%;min-width:0;min-height:44px;padding-block:5px;border:1px solid var(--border);border-radius:var(--radius-sm);background-color:var(--panel-raised);color:var(--text);font:650 .75rem var(--mono)}
     .preview-evidence-map{display:none}
-    .assessment{grid-template-columns:repeat(2,minmax(0,1fr))}.assessment div:last-child{grid-column:1 / -1}
+    .lookup-panel .subject{display:none}
+    .lookup-panel header .mutation{display:block;min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--font-sans);text-align:end;overflow-wrap:anywhere}
+    .assessment div:last-child{display:flex;flex-wrap:wrap;justify-content:space-between}
+    .assessment div:last-child small{flex:1 0 100%}
     .mobile-source-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border);list-style:none}
     .mobile-source-summary li{display:flex;min-height:44px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:8px 9px;background:var(--panel)}
     .mobile-source-summary li:last-child{grid-column:1 / -1}

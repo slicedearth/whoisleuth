@@ -108,7 +108,15 @@
   $effect(()=>{if(page>pageCount)page=pageCount;});
 </script>
 
-<section class="wl-toolbar card" bind:this={componentRoot}><div class="top-actions toolbar"><button class="btn" onclick={downloadWatchlists} disabled={!names.length}>Export JSON</button><label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label><button class="btn danger" onclick={() => void clearAllAndFocus()} disabled={!names.length}>Clear all watchlists</button></div></section>
+<section class="wl-toolbar" bind:this={componentRoot} aria-label="Watchlist files">
+  <div class="top-actions toolbar">
+    <label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label>
+    {#if names.length}
+      <button class="btn" onclick={downloadWatchlists}>Export JSON</button>
+      <button class="btn danger" onclick={() => void clearAllAndFocus()}>Clear all watchlists</button>
+    {/if}
+  </div>
+</section>
 {#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
 
 {#if names.length}
@@ -221,7 +229,8 @@
 
 <style>
   .message{color:var(--accent);font-size:var(--text-sm)}
-  .wl-toolbar{padding:var(--card-pad);margin-bottom:var(--card-pad)}
+  .wl-toolbar{margin:0 0 var(--space-3)}
+  .top-actions .danger{margin-inline-start:auto}
   .watchlists,.history,.recovery{padding:var(--card-pad)}
   .watchlists table{min-width:44rem;table-layout:fixed}
   .watchlists th,.watchlists td{overflow-wrap:anywhere}

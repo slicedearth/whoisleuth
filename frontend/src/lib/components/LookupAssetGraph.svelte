@@ -67,7 +67,7 @@
       <div>
         <p class="eyebrow">Observed assets and dependencies</p>
         <h4 id={headingId}>Evidence graph</h4>
-        <p>Change lenses to examine the same separately attributed evidence without starting another request.</p>
+        <p>Choose a view to explore the relationships found in this Lookup.</p>
       </div>
       {#if graph.truncated}<span class="partial">Partial graph</span>{/if}
     </header>
@@ -86,7 +86,7 @@
     {#if projection.edges.length}
       <BoundedRelationshipMap headingLevel={5}
         title={`${labels[lens]} evidence relationships`}
-        description="Nodes describe this Lookup’s retained evidence. Dashed edges indicate partial or uncertain collection, not absent relationships."
+        description="Dashed lines indicate limited evidence. Use the list below for exact relationships."
         nodes={projection.nodes}
         links={projection.links}
         focusNodeId={graph.targetId}

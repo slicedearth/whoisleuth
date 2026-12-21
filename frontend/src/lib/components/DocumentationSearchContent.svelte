@@ -42,7 +42,7 @@
     <label for={`${id}-query`}>Command, task or term</label>
     <input id={`${id}-query`} bind:this={input} type="search" bind:value={query} onkeydown={moveFocus} maxlength="256" autocomplete="off" placeholder="Try DKIM or verify-artifact">
   </form>
-  <p class="search-status" role="status">{loading ? 'Loading documentation index…' : failed ? 'Search is unavailable.' : !query.trim() ? 'Search the public guides, commands and glossary.' : results.length ? `${results.length} matching destination${results.length === 1 ? '' : 's'}.` : 'No matching documentation. Try a shorter term.'}</p>
+  <p class="search-status" role="status">{loading ? 'Loading documentation index…' : failed ? 'Search is unavailable.' : !query.trim() ? 'Search the public guides, commands and glossary.' : results.length ? `Showing ${results.length} matching destination${results.length === 1 ? '' : 's'}.` : 'No matching documentation. Try a shorter term.'}</p>
   {#if failed}<p>{DEFERRED_MODULE_RECOVERY_DETAIL}</p><button class="btn" type="button" onclick={reloadDeferredModulePage}>Reload page</button>{/if}
   <ul bind:this={resultsList}>{#each results as result (result.href)}<li><a href={result.href} onkeydown={moveFocus} onclick={event => { if (handlesLocalLink(event)) { event.preventDefault(); void onopen(result.href); } }}><small>{result.category}</small><strong>{result.title}</strong><span>{result.description}</span></a></li>{/each}</ul>
 </div>

@@ -238,11 +238,11 @@ function decisionActions(
 
 function coverageConclusion(entry: EvidenceCoverageEntry): string {
   const conclusions: Readonly<Record<EvidenceCoverageState, string>> = {
-    complete: `${entry.label} was observed in the bounded Lookup evidence.`,
-    not_found: `${entry.label} was not observed in the bounded evidence; this does not establish generic absence.`,
+    complete: `${entry.label} was observed in this Lookup.`,
+    not_found: `${entry.label} was not found in the sources checked.`,
     skipped: `${entry.label} was not collected for this Lookup.`,
-    partial: `${entry.label} contributed partial evidence with retained limitations.`,
-    unsupported: `${entry.label} is unsupported by the selected source path.`,
+    partial: `${entry.label} returned incomplete results.`,
+    unsupported: `${entry.label} is not supported by the selected source.`,
     unavailable: `${entry.label} was unavailable for this Lookup.`,
     unknown: `${entry.label} has an unknown evidence state.`,
   };
@@ -261,7 +261,7 @@ function coverageFact(
   const evidenceState = COVERAGE_STATE[entry.state];
   return {
     id: `lookup-evidence:${entry.id}`,
-    question: `What did ${entry.label} establish in this bounded Lookup?`,
+    question: `What did this Lookup find for ${entry.label}?`,
     conclusion: coverageConclusion(entry),
     importance: ['partial', 'unavailable', 'unknown'].includes(entry.state) ? 'medium' : 'low',
     evidenceState,
@@ -357,6 +357,16 @@ function decisionFreshness(values: readonly DecisionFactFreshness[]): DecisionFa
   return 'unknown';
 }
 
+function decisionQuestion(entry: LookupDecisionEntry): string {
+  switch (entry.id) {
+    case 'http-cross-site-final-origin': return 'Where did the website redirect?';
+    case 'tls-hostname-authorization': return 'Does the certificate cover the requested hostname?';
+    case 'page-canonical-origin': return 'Which address does the page call its main address?';
+    case 'page-open-graph-origin': return 'Which address does the page use for social previews?';
+  }
+  return entry.title;
+}
+
 function decisionFact(
   entry: LookupDecisionEntry,
   coverageEntries: readonly EvidenceCoverageEntry[],
@@ -381,8 +391,8 @@ function decisionFact(
   }
   return {
     id: `lookup-decision:${entry.id}`,
-    question: `What does the separately attributed evidence establish for "${entry.title}"?`,
-    conclusion: `${entry.title}. ${entry.detail}`,
+    question: decisionQuestion(entry),
+    conclusion: entry.id === 'tls-hostname-authorization' ? `${entry.title}. ${entry.detail}` : entry.detail,
     importance: entry.importance,
     evidenceState: decisionEvidenceState(entry, contributors),
     freshness: decisionFreshness(attributed.map((item) => item.freshness)),

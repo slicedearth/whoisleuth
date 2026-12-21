@@ -433,8 +433,10 @@
   .action-summary span { color: var(--muted); font-size: var(--text-xs); }
   .action-summary strong { color: var(--text); }
   .action-summary .attention, .action-summary .attention strong { color: var(--amber); }
-  .summary-links { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-  .summary-links a { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); text-decoration: none; color: var(--text); min-width: 0; }
+  .summary-links { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap:0 var(--space-4); border-top:1px solid var(--border); }
+  .summary-links a { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 12px; min-height:44px; padding:12px 4px; border-bottom:1px solid var(--border); text-decoration:none; min-width:0; font-size:var(--text-sm); }
+  .summary-links strong { flex:0 0 6rem; }
+  .summary-links a:is(:hover,:focus-visible) strong { text-decoration:underline; text-underline-offset:.18em; }
   .summary-links a:hover { background: var(--panel-raised); }
   .summary-links span { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .summary-editor { min-width: 0; border-block: 1px solid var(--border); }

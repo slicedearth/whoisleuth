@@ -523,8 +523,8 @@ describe('Lookup Decision Fact projection', () => {
     }
     const boundedNonObservation = facts.find((item) => item.id === 'lookup-evidence:dns');
     assert.equal(boundedNonObservation?.evidenceState, 'not_observed_in_bounded_evidence');
-    assert.match(boundedNonObservation?.conclusion ?? '', /bounded evidence/iu);
-    assert.match(boundedNonObservation?.conclusion ?? '', /does not establish generic absence/iu);
+    assert.equal(boundedNonObservation?.conclusion, 'DNS was not found in the sources checked.');
+    assert.deepEqual(boundedNonObservation?.contradictions, []);
     assert.equal(facts.find((item) => item.id === 'lookup-evidence:tls')?.freshness, 'not_applicable');
     assert.equal(facts.find((item) => item.id === 'lookup-evidence:whois')?.freshness, 'stale');
     assert.equal(facts.find((item) => item.id === 'lookup-evidence:analysis')?.freshness, 'unknown');

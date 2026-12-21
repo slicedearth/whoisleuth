@@ -101,7 +101,7 @@ test('review navigation spans pages and an explicit checkpoint restores filters,
   await expect(briefing).toContainText('30 at resume, not a count of newly collected evidence');
   await expect(briefing).toContainText(saved.question!);
   await expect(briefing).toContainText('30 unchanged · 0 changed · 0 newly matching');
-  await inbox.getByText('Advanced filters', { exact: true }).click();
+  await inbox.getByText('Advanced filters · 2 active', { exact: true }).click();
   await expect(inbox.getByRole('combobox', { name: 'Item type', exact: true })).toHaveValue('case');
   await expect(inbox.getByRole('combobox', { name: 'Source', exact: true })).toHaveValue('case');
   await items.first().getByRole('button', { name: 'Previous item', exact: true }).click();

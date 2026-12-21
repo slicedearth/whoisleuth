@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { getContext } from 'svelte';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
@@ -93,12 +94,12 @@
   {#if !timeline.length}
     <p class="timeline-empty">No evidence captured yet. Open this case from a Lookup or Bulk result to record the first observation.</p>
   {:else if timelineExpanded}
-    <ol id={`timeline-list-${record.id}`} class="timeline-list" aria-labelledby={`timeline-heading-${record.id}`}>
+    <ol id={`timeline-list-${record.id}`} class="timeline-list evidence-path" aria-labelledby={`timeline-heading-${record.id}`}>
       {#each visibleTimeline as entry (entry.snapshot.id)}
         {@const snapId=`snap-${record.id}-${entry.snapshot.id}`}
         {@const bodyId=`snap-body-${record.id}-${entry.snapshot.id}`}
         {@const isExpanded=expandedSnapshots.has(entry.snapshot.id)}
-        <li class="timeline-entry">
+        <li class="timeline-step"><div class="timeline-entry">
           <div class="timeline-entry-head">
             <button id={snapId} class="timeline-toggle" aria-expanded={isExpanded} aria-controls={isExpanded ? bodyId : undefined} onclick={()=>toggleSnapshot(entry.snapshot.id)}>
               <span class="timeline-index">#{entry.displayIndex}</span>
@@ -126,7 +127,7 @@
                 {@const formatted=formatChangeEntry(change)}
                 <li class="timeline-change" class:tone-danger={formatted.tone==='danger'} class:tone-warn={formatted.tone==='warn'} class:tone-good={formatted.tone==='good'}>
                   <strong>{formatted.label}</strong><span class="change-kind">{formatted.kind}</span>
-                  <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true">→</span><span>{formatted.afterText}</span></span>
+                  <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><span>{formatted.afterText}</span></span>
                 </li>
               {/each}
             </ul>
@@ -150,7 +151,7 @@
               {/each}
             </div>
           {/if}
-        </li>
+        </div></li>
       {/each}
     </ol>
     {#if changedOnly && visibleTimeline.length===1 && timeline.length>1}
@@ -164,10 +165,12 @@
   .evidence{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-xs)}.evidence dt{color:var(--muted)}.evidence dd{margin:0;overflow-wrap:anywhere}.evidence small{display:block;margin-top:3px;color:var(--amber);line-height:1.45}
   .evidence-risk,.risk-model{display:flex;align-items:baseline;column-gap:7px}.evidence-risk{flex-wrap:wrap;row-gap:2px}.risk-model{color:var(--muted);font-size:var(--text-2xs)}
   .timeline{margin-top:4px}.timeline-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px}.timeline-header h3{margin:0;font:700 var(--text-sm) var(--font-heading)}.timeline-header small{margin-left:8px;color:var(--muted);font-size:var(--text-2xs);font-weight:400}.timeline-controls{display:flex;flex-wrap:wrap;gap:7px}.timeline-controls button,.timeline-toggle{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--mono)}.timeline-controls button[aria-pressed="true"]{color:var(--interface-accent);border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .07)}.timeline-empty,.timeline-filter-note,.timeline-incomparable-note{color:var(--muted);font-size:var(--text-xs)}.timeline-empty{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .timeline-list.evidence-path,.journal .timeline-list.evidence-path{gap:0;--track-node:30px}
+  .timeline-step{padding-inline-start:var(--track-indent);padding-bottom:12px;min-width:0}
   .timeline-list,.timeline-changes{display:grid;gap:10px;margin:0;padding:0;list-style:none}.timeline-entry{padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}.timeline-entry-head,.timeline-badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.timeline-toggle{display:flex;gap:8px;align-items:baseline;padding-block:6px;text-align:start;background:var(--panel);cursor:pointer;font-size:var(--text-xs);line-height:1.45}.timeline-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.timeline-toggle time{min-width:0;overflow-wrap:anywhere}.timeline-index{color:var(--muted);font-size:var(--text-2xs);font-weight:700}.timeline-badge{padding:3px 8px;border:1px solid var(--border);border-radius:99px;font:600 var(--text-2xs) var(--mono)}.timeline-baseline{color:var(--accent2)}.timeline-changed{color:var(--danger)}.timeline-incomparable{color:var(--amber)}.timeline-repeat{display:flex;flex-wrap:wrap;gap:2px 6px;color:var(--muted);font:600 var(--text-2xs)/1.45 var(--mono)}
-  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values span{overflow-wrap:anywhere;word-break:break-word}.change-arrow{color:var(--muted)}
+  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values span{overflow-wrap:anywhere;word-break:break-word}.change-arrow{display:grid;place-items:center;color:var(--muted)}
   .timeline-detail{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.timeline-group:not(:last-child){margin-bottom:10px}.timeline-group h4{margin:0 0 6px;color:var(--muted);font:600 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.timeline-group dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:var(--text-xs)}.timeline-group dt{color:var(--muted)}.timeline-group dd{margin:0;overflow-wrap:anywhere;word-break:break-word}.timeline-filter-note{margin-top:10px}
-  @media(max-width:800px){.timeline-change,.timeline-group dl{grid-template-columns:1fr}.timeline-entry-head{align-items:flex-start;flex-direction:column}.timeline-toggle{width:100%;justify-content:flex-start}.change-values{display:grid;grid-template-columns:1fr}}
+  @media(max-width:800px){.timeline-change,.timeline-group dl{grid-template-columns:1fr}.timeline-entry-head{align-items:flex-start;flex-direction:column}.timeline-toggle{width:100%;justify-content:flex-start}.change-values{display:grid;grid-template-columns:1fr}.change-arrow :global(svg){transform:rotate(90deg)}}
   @media(max-width:480px){.timeline-toggle{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:2px}.timeline-toggle time{grid-column:1 / -1;color:var(--muted);font-size:var(--text-2xs)}}
   .collection-limit{display:block;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   .snapshot-factors{display:grid;gap:6px;margin:0;padding-left:18px}

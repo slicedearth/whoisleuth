@@ -4,6 +4,7 @@ export type NavigationIcon =
   | 'discover'
   | 'bulk'
   | 'case'
+  | 'inbox'
   | 'watchlist'
   | 'brand'
   | 'registry'
@@ -64,7 +65,7 @@ export const monitorNavigation = {
     href: '/monitor',
     label: 'Review inbox',
     detail: 'Review changes, evidence gaps and due follow-ups',
-    icon: 'case',
+    icon: 'inbox',
     keywords: ['respond', 'case', 'response', 'campaign', 'follow-up', 'inbox'],
     activeQuery: {
       name: 'view',

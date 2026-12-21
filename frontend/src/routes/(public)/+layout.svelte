@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, setContext } from 'svelte';
+  import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import BrandWordmark from '#lib/components/BrandWordmark.svelte';
   import SiteFooter from '#lib/components/SiteFooter.svelte';
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
@@ -90,7 +91,7 @@
     </nav>
     <div class="public-navigation-mobile">
       <details class="site-menu" bind:this={siteMenu}>
-        <summary>Menu</summary>
+        <summary><span class="sr-only">Menu</span><span class="menu-icon"><IntelligenceIcon name="menu" size={18} /></span><span class="close-icon"><IntelligenceIcon name="close" size={18} /></span></summary>
         <nav aria-label="Public navigation">
           {#each publicHeaderNavigation as item}
             {@const current = publicItemCurrent(item.href)}
@@ -146,7 +147,9 @@
   .public-navigation-mobile :global(.theme-trigger){height:44px;justify-content:center;gap:0;padding:0}
   .public-navigation-mobile :global(.theme-trigger-label),.public-navigation-mobile :global(.theme-trigger .chevron){display:none}
   .site-menu{position:static}
-  .site-menu>summary{list-style:none}
+  .site-menu>summary{list-style:none;width:44px}
+  .menu-icon,.close-icon{display:grid;place-items:center}
+  .site-menu:not([open]) .close-icon,.site-menu[open] .menu-icon{display:none}
   .site-menu>summary::-webkit-details-marker{display:none}
   .site-menu[open]>summary{border-color:var(--accent);color:var(--accent);background:rgb(var(--accent-rgb) / .08)}
   .site-menu nav{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;width:min(250px,calc(100vw - 24px));gap:4px;padding:8px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:0 16px 42px rgb(var(--shadow-rgb) / .32)}

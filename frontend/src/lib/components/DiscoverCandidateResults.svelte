@@ -111,6 +111,7 @@
     brandRetention?: Snippet;
     calibration?: Snippet;
   } = $props();
+  let listView = $state(false);
   let filtersOpen = $state(typeof window === 'undefined' || window.matchMedia('(min-width:701px)').matches);
   let selectionHeader: HTMLElement;
 
@@ -291,7 +292,11 @@
       {candidateSortGuidance(candidateSort, structured)}
     </p>
   </details>
-  <div class="candidate-list">
+  <div class="candidate-layout" role="group" aria-label="Candidate layout">
+    <button type="button" aria-pressed={!listView} onclick={() => listView = false}>Cards</button>
+    <button type="button" aria-pressed={listView} onclick={() => listView = true}>List</button>
+  </div>
+  <div class="candidate-list" class:dense={listView}>
     {#each rows as candidate, index (candidate.domain)}
       <div class="candidate" class:has-ct={candidate.certificateEvidence}>
         <input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>
@@ -370,6 +375,22 @@
   .review-options>:global(details[open]){flex-basis:100%}
   .candidate-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;align-items:start;margin-top:12px}
   .candidate{display:flex;gap:10px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .candidate-layout{display:flex;align-items:center;flex-wrap:wrap;gap:3px;justify-self:end;margin-top:8px}
+  .candidate-layout button{background:transparent;border:1px solid transparent;color:var(--muted);border-radius:var(--radius-sm);min-height:40px;padding-inline:14px;font-size:var(--text-xs);font-weight:600}
+  .candidate-layout button:hover,.candidate:hover{background:var(--control-hover)}
+  .candidate-layout button[aria-pressed=true]{background:var(--selection-surface);color:var(--interface-accent);border-color:var(--interface-accent)}
+  .candidate-list.dense{grid-template-columns:minmax(0,1fr);gap:0;border-top:1px solid var(--border)}
+  .dense .candidate{border:0;border-bottom:1px solid var(--border);border-radius:0;padding:8px;align-items:baseline}
+  .dense .candidate:has(:checked){box-shadow:inset 3px 0 var(--interface-accent)}
+  .dense .candidate-body{container-type:inline-size}
+  .dense .candidate-body label{min-height:32px;align-content:center}
+  .candidate-badges:empty{display:none}
+  @container(min-width:540px){
+    .dense .candidate-body label{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:2px 12px}
+    .dense .candidate-body label small{grid-area:1/2;margin:0}
+    .dense .candidate-badges{grid-area:1/3;margin:0}
+    .dense .unicode-domain,.dense .script-summary{grid-column:1/-1}
+  }
   .candidate.has-ct{align-items:flex-start}
   .candidate input{margin-top:2px}
   .candidate-body{flex:1;min-width:0}

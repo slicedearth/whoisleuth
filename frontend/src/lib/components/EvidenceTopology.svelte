@@ -249,8 +249,8 @@
                   class="node-surface"
                 />
               {/if}
-              <circle cx={node.x + 22} cy={node.y + 23} r="12" class="glyph-disc" />
-              <g transform={`translate(${node.x + 12} ${node.y + 13})`} class="node-source-icon">
+              <circle cx={node.x + 22} cy={node.y + node.height / 2} r="12" class="glyph-disc" />
+              <g transform={`translate(${node.x + 12} ${node.y + node.height / 2 - 10})`} class="node-source-icon">
                 {@render sourceIcon(node.id, node.family)}
               </g>
               <foreignObject
@@ -392,11 +392,10 @@
   .source-node.state-unavailable .status-dot,.source-node.state-unsupported .status-dot,.source-node.state-not_found .status-dot,.source-node.state-skipped .status-dot,.source-node.state-disabled .status-dot{fill:var(--muted)}
   .mobile-target{display:none}
   .source-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:7px;margin:10px 0 0;padding:0;list-style:none}
-  .source-rail li{min-width:0}
-  .source-rail li{--source-color:var(--muted)}
+  .source-rail li{display:grid;min-width:0;--source-color:var(--muted)}
   .source-rail a,.source-rail li>div{display:grid;grid-template-columns:26px minmax(0,1fr);gap:7px;align-items:center;min-height:44px;padding:6px 7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);text-decoration:none;transition:border-color .16s,background .16s,box-shadow .16s}
   .source-rail a:hover,.source-rail a:focus-visible,.source-rail li.active a,.source-rail li.active>div{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06);box-shadow:inset 2px 0 var(--accent)}
-  .source-glyph{display:grid;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}
+  .source-glyph{display:grid;grid-row:1 / span 2;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}
   .source-glyph :global(.source-icon){width:16px;height:16px}
   .source-copy{min-width:0}
   .source-copy strong{display:block;overflow-wrap:anywhere}
@@ -426,17 +425,18 @@
     .key-intro{flex-basis:100%}.key-state{flex-basis:100%;margin-left:0}
     .topology-frame{display:none}
     .mobile-target{display:grid;position:relative;gap:2px;margin-top:14px;padding:10px 12px 11px;border:1px solid var(--accent);border-radius:var(--radius-md);background:color-mix(in srgb,var(--accent) 9%,var(--panel));box-shadow:0 0 18px rgb(var(--accent-rgb) / .08)}
-    .mobile-target::after{content:"";position:absolute;bottom:-19px;left:11px;height:18px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .mobile-target span{color:var(--accent);font:750 var(--text-2xs) var(--mono);letter-spacing:.06em;text-transform:uppercase}
     .mobile-target strong,.mobile-target small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .mobile-target strong{font:750 var(--text-sm) var(--mono)}
     .mobile-target small{color:var(--muted);font:var(--text-2xs) var(--mono)}
     .source-rail,.compact .source-rail{position:relative;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:18px;padding:0 0 0 22px;border-top:0}
-    .source-rail::before{content:"";position:absolute;top:-18px;bottom:28px;left:11px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .source-rail li{position:relative}
-    .source-rail li::before{content:"";position:absolute;z-index:0;top:29px;left:-11px;width:11px;border-top:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
+    .source-rail li::after{content:"";position:absolute;top:-8px;bottom:0;left:-11px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
+    .source-rail li:first-child::after{top:-18px}
+    .source-rail li:last-child::after{bottom:50%}
+    .source-rail li::before{content:"";position:absolute;z-index:0;top:50%;left:-11px;width:11px;border-top:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .source-rail a,.source-rail li>div,.compact .source-rail a,.compact .source-rail li>div{display:grid;position:relative;z-index:1;grid-template-columns:30px minmax(0,1fr);gap:8px;min-height:58px;padding:8px 9px}
-    .source-glyph,.compact .source-glyph{display:grid;width:28px;height:28px;grid-row:1 / span 2}
+    .source-glyph,.compact .source-glyph{display:grid;width:28px;height:28px}
     .source-glyph :global(.source-icon){width:18px;height:18px}
     .source-copy strong,.compact .source-copy strong{font-size:var(--text-xs)}
     .source-copy small,.compact .source-copy small{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}

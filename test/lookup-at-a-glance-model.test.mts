@@ -230,6 +230,9 @@ describe('Lookup At-a-glance Decision Fact projection', () => {
     assert.equal(unresolved.displayedItems[0]?.destination, '#registry');
 
     const decisionItem = disagreements.displayedItems[0]!;
+    assert.equal(decisionItem.label, 'Registrar differs between registration sources');
+    assert.equal(unresolved.displayedItems[0]?.label, 'Statuses comparison is incomplete');
+    assert.equal(decisionItem.detail, 'Example Registry Registrar compared with Example WHOIS Registrar.');
     assert.deepEqual(decisionItem.contributors.map((source) => source.label), ['Registry RDAP', 'WHOIS']);
     assert.deepEqual(decisionItem.contributors.map((source) => source.id), ['evidence:rdap', 'evidence:whois']);
     assert.deepEqual(decisionItem.contributors[0]?.limitations, []);

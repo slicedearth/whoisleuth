@@ -48,14 +48,14 @@
 <section class="brand-review card" aria-labelledby="brand-review-title" aria-busy={anyLoading}>
   <div class="review-heading">
     <div>
-      <p class="eyebrow">Explicit associations</p>
+      <p class="eyebrow">Outstanding work</p>
       <h2 id="brand-review-title">Brand review inbox</h2>
       {#if inbox.activeProfile}
-        <p>Existing review work for cases explicitly associated with <strong>{inbox.activeProfile.name}</strong>.</p>
+        <p>Cases linked to <strong>{inbox.activeProfile.name}</strong>.</p>
       {:else if inbox.sources.activePreference === 'unavailable'}
         <p>The active-profile preference is unavailable, so profile-scoped review work is suppressed until it can be reread.</p>
       {:else}
-        <p>Set a Brand Profile active to view its explicitly associated case-review work.</p>
+        <p>Select an active profile to see its linked Cases.</p>
       {/if}
     </div>
     <strong class:numeric={numericMetric}>{metricText}{#if numericMetric}{' '}<span class="sr-only">{inbox.items.length === 1 ? 'review item' : 'review items'}</span>{/if}</strong>
@@ -69,7 +69,7 @@
 
   {#if ready && inbox.activeProfile}
     <div class="association-row">
-      <p class="association-count">{inbox.associatedCaseCount} associated case{inbox.associatedCaseCount === 1 ? '' : 's'} · keyed by <code>{inbox.activeProfile.id}</code></p>
+      <p class="association-count">{inbox.associatedCaseCount} associated case{inbox.associatedCaseCount === 1 ? '' : 's'} · Profile ID <code>{inbox.activeProfile.id}</code></p>
       <a class="btn secondary" href={`/monitor?view=certificates&profile=${encodeURIComponent(inbox.activeProfile.id)}`}>Open central certificate inbox</a>
     </div>
     {#if inbox.items.length}
@@ -89,7 +89,7 @@
       </ol>
       <Pagination currentPage={currentPage} {pageCount} setPage={(value) => { page = value; }} ariaLabel="Brand review inbox pages" />
     {:else}
-      <p class="empty">No current analyst-review row is retained for the associated cases.</p>
+      <p class="empty">No items to review in the linked Cases.</p>
     {/if}
   {/if}
 
@@ -119,7 +119,7 @@
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
   .review-heading>strong.numeric{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
   .association-count,.display-bound,.empty,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}
-  .association-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.association-row .association-count{margin:0}.association-row a{flex:0 0 auto}
+  .association-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.association-row .association-count{margin:0}.association-row a{flex:0 0 auto}
   .display-bound{margin:10px 0 0}
   .source-state.unavailable{padding:9px;border:1px dotted var(--muted);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted)}
   code{overflow-wrap:anywhere}
