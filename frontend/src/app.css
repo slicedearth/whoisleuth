@@ -958,7 +958,8 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
     mask-image:radial-gradient(ellipse 47% 50% at 42% 50%, #000 12%, transparent 100%);
   }
 }
-.shell > header { position: sticky; top: 0; z-index: 30; grid-area: header; display: flex; min-width: 0; height: var(--console-toolbar-height); align-items: center; justify-content: space-between; padding-inline: 24px; border-bottom: 1px solid var(--border); background: var(--panel); }
+/* Cover fractional pixels above the sticky toolbar while scrolling. */
+.shell > header { position: sticky; top: 0; box-shadow: 0 -1px 0 var(--panel); z-index: 30; grid-area: header; display: flex; min-width: 0; height: var(--console-toolbar-height); align-items: center; justify-content: space-between; padding-inline: 24px; border-bottom: 1px solid var(--border); background: var(--panel); }
 .shell > header > a { display: flex; min-width: 0; gap: 10px; align-items: center; font-family: var(--mono); }
 .console-brand-copy { display: contents; }
 .console-brand-copy small { display: none; }
