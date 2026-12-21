@@ -54,6 +54,22 @@ test('a selection belongs to its tab and page origin only', () => {
   assert.equal(navigationKeepsSelection({ pageOrigin: null }, 'https://shared.example/'), false);
 });
 
+test('long source hostnames are never clipped or allowed to invalidate the intake declaration', async () => {
+  for (const length of [152, 153, 160]) {
+    const suffix = `.${'a'.repeat(60)}.${'b'.repeat(60)}.example`;
+    const host = 'c'.repeat(length - suffix.length) + suffix;
+    const selection = prepareSelection({ kind: 'link', url: 'https://store.example/', pageUrl: `https://${host}/private?omitted`, selectedAt: SELECTED_AT });
+    assert.equal(selection.state, 'ready');
+    if (selection.state !== 'ready') return;
+    assert.equal(selection.seenOnHostname, host);
+    const handoff = buildIntakeHandoff(selection);
+    const result = await reviewMessageInput(new TextEncoder().encode(handoff.linkText), 'text', SELECTED_AT);
+    const report = applyIntakeContextInput(result, JSON.stringify(handoff.context));
+    assert.equal(report.distributionContext?.reference, length === 152 ? `Seen on ${host}` : null);
+    assert.doesNotMatch(JSON.stringify(handoff.context), /private|omitted/);
+  }
+});
+
 test('the handoff is the existing private intake input and declaration, admitted by the real readers', async () => {
   const selection = prepareSelection({ kind: 'link', url: 'https://shared.example/login/verify?session=private-token', pageUrl: 'https://shared.example/support/help', selectedAt: SELECTED_AT });
   assert.equal(selection.state, 'ready');

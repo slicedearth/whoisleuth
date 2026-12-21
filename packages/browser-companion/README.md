@@ -18,6 +18,8 @@ network request.
   holding only the address, with its query and fragment removed, and an optional
   `whoisleuth.intake-context` version-1 declaration: channel `website`, the
   selection time, a fixed source label and `Seen on <host>` when known.
+  If that reference exceeds 160 characters, the preview explains why the
+  declaration omits it rather than shortening the hostname.
 
 It refuses non-web addresses (`chrome:`, `file:`, `data:`, `javascript:`),
 embedded credentials and over-long addresses. A refusal clears the previous

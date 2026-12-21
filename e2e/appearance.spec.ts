@@ -64,6 +64,37 @@ test('the Dashboard hands off the selected depth without collecting', async ({ p
   expect(requests).toBe(0);
 });
 
+test('Dashboard keeps URL details out of Lookup navigation, history and reload requests', async ({ page }) => {
+  const marker = 'private-dashboard-fixture';
+  const unexpected: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/lookup' || request.url().includes(marker) || request.postData()?.includes(marker)) {
+      unexpected.push(url.pathname);
+    }
+  });
+  await page.goto('/dashboard');
+  const target = page.locator('#dashboard-target');
+  await target.fill(`https://${marker}@sample.example/`);
+  await target.press('Enter');
+  await expect(page.locator('#dashboard-target-error')).toContainText('without credentials');
+  for (const depth of ['Fast', 'Deep']) {
+    await page.getByRole('radio', { name: depth, exact: true }).check();
+    await target.fill(`https://sample.example:8443/${marker}?${marker}#${marker}`);
+    await target.press('Enter');
+    const path = `/lookup?q=sample.example&depth=${depth.toLowerCase()}`;
+    await expect(page).toHaveURL(path);
+    await page.reload();
+    await expect(page.locator('#query')).toHaveValue('sample.example');
+    await page.goBack();
+    await expect(target).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(path);
+    await page.goBack();
+  }
+  expect(unexpected).toEqual([]);
+});
+
 test('reading preferences persist without touching saved work and synchronise between tabs', async ({ page }) => {
   await page.goto('/resources');
   const trigger = page.getByRole('button', { name: /^Colour theme,/u });

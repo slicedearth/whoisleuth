@@ -629,7 +629,11 @@ test('the Console navigation exposes semantic groups without changing link order
 test('the privacy-safe browser handoff previews exact third-party disclosure before opening', async ({ page }) => {
   await page.goto('/dashboard');
   await migrateLegacyBrowserData(page, {
-    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('handoff-case', 'handoff.invalid', 'new'), caseRecord('handoff-case-two', 'handoff.invalid', 'new')] },
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
+      caseRecord('handoff-case', 'handoff.invalid', 'new'),
+      caseRecord('handoff-case-two', 'handoff.invalid', 'new'),
+      caseRecord('closed-case', 'closed.invalid', 'resolved'),
+    ] },
   });
   await openDashboardSecondaryWorkspaces(page);
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
@@ -665,9 +669,12 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   await caseSelector.selectOption({ label: secondLabel });
   await page.getByRole('button', { name: 'Record handoff locally' }).click();
   await expect(page.locator('.browser-handoff [role="status"]')).toContainText('Recorded the reviewed handoff');
+  await expect(caseSelector.getByRole('option', { name: firstLabel, exact: true })).toHaveCount(1);
+  await expect(caseSelector.getByRole('option', { name: /closed\.invalid/ })).toHaveCount(0);
   const stored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2, minimumRevision: 2 });
   const records = stored.records.map(record => record.value);
   expect(records.find(record => record.id === 'handoff-case')?.manualTrail).toEqual([]);
+  expect(records.find(record => record.id === 'closed-case')?.status).toBe('resolved');
   expect(records.find(record => record.id === 'handoff-case-two')?.manualTrail).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'handoff' })]));
 
   await page.setViewportSize({ width: 320, height: 700 });

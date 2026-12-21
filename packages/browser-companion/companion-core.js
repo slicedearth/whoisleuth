@@ -7,6 +7,7 @@ export const LINK_FILE_NAME = 'whoisleuth-intake-link.txt';
 export const CONTEXT_FILE_NAME = 'whoisleuth-intake-context.json';
 export const SOURCE_LABEL = 'Browser companion selection';
 export const MAX_SELECTED_URL_LENGTH = 2048;
+const MAX_CONTEXT_REFERENCE = 160;
 
 export const REFUSALS = Object.freeze({
   missing: 'No link or page address was supplied by the selection.',
@@ -99,6 +100,14 @@ export function pageOrigin(value) {
   return admitted.ok ? admitted.url.origin : null;
 }
 
+/** Keep the complete hostname or omit it. A shortened host can identify another site.
+ * @param {string | null} hostname */
+export function sourceReference(hostname) {
+  if (!hostname) return null;
+  const label = `Seen on ${hostname}`;
+  return label.length <= MAX_CONTEXT_REFERENCE ? label : null;
+}
+
 /**
  * Build the existing private intake handoff: a plain-text input holding only
  * the selected address, and an optional version-1 distribution declaration.
@@ -119,7 +128,7 @@ export function buildIntakeHandoff(selection) {
         channel: 'website',
         observedAt: selection.selectedAt,
         sourceLabel: SOURCE_LABEL,
-        reference: selection.seenOnHostname ? `Seen on ${selection.seenOnHostname}` : null,
+        reference: sourceReference(selection.seenOnHostname),
         observerLabel: null,
         vantageLabel: null,
       },

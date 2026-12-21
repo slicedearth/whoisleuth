@@ -20,8 +20,8 @@ export const mailLabels: Readonly<Record<BulkMailFilter, string>> = {
   '': 'Any mail state',
   mail: 'MX observed',
   no_mail: 'No MX observed',
-  authenticated: 'SPF and DMARC observed',
-  auth_gap: 'SPF or DMARC gap',
+  authenticated: 'MX, SPF and DMARC observed',
+  auth_gap: 'MX observed, SPF or DMARC gap',
   unknown: 'Incomplete evidence',
 };
 

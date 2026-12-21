@@ -387,6 +387,7 @@
   async function recheckLookupCase() {
     const target = caseObservationTarget;
     if (!target || session.loading) return;
+    session.collectSelectedUrl = false;
     session.request.query = target;
     session.request.lookupMode = lookupEvidenceDepth;
     await lookupCaseWorkspace.recheck(() => runLookup({ refreshCaseEvidence: true }));

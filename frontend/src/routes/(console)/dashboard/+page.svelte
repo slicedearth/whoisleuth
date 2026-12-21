@@ -1,5 +1,6 @@
 <script lang="ts">
   import LookupEntry from '#lib/components/LookupEntry.svelte';
+  import { prepareLookupCollectionTarget } from '../../../../../packages/evidence/lookup-target.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
@@ -34,6 +35,7 @@
   const openSavedWorkSearch = getContext<(origin: HTMLElement) => Promise<void>>(CONSOLE_SAVED_WORK_SEARCH);
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
+  let targetError = $state('');
   let lookupDepth = $state<'fast' | 'deep'>('fast');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
   let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
@@ -41,7 +43,13 @@
 
   function openLookup(event: SubmitEvent) {
     event.preventDefault();
-    if (lookupTarget.trim()) void goto(`/lookup?${new URLSearchParams({ q: lookupTarget.trim(), depth: lookupDepth })}`);
+    try {
+      const q = prepareLookupCollectionTarget(lookupTarget);
+      targetError = '';
+      void goto(`/lookup?${new URLSearchParams({ q, depth: lookupDepth })}`);
+    } catch {
+      targetError = 'Enter a domain, IP address or ASN. Links must use HTTP or HTTPS without credentials.';
+    }
   }
 
 
@@ -266,12 +274,14 @@
   <label for="dashboard-target">Investigate a target</label>
   <LookupEntry bind:depth={lookupDepth}>
     {#snippet field()}
-      <input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"
+        oninput={() => targetError = ''} aria-invalid={targetError ? 'true' : undefined} aria-describedby={targetError ? 'dashboard-target-error' : undefined}>
     {/snippet}
     {#snippet action()}
       <button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button>
     {/snippet}
   </LookupEntry>
+  {#if targetError}<p id="dashboard-target-error" role="alert">{targetError}</p>{/if}
   <p class="lookup-intent">{lookupDepth === 'fast' ? 'Registration first.' : 'Detailed evidence.'} Review the plan in Lookup before sending any requests.</p>
   <div class="dashboard-actions">
     <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>

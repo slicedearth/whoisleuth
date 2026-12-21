@@ -243,6 +243,8 @@ type CaseEditExpectations = {
   expectedCaseTypes?: readonly CaseTypeId[];
 };
 export type CasePatch = Omit<Partial<CaseInput>, 'domain'> & CaseEditExpectations & {
+  /** Recheck open-only selections against the current record at write time. */
+  requireOpenCase?: true;
   /** Let bundled evidence refresh without replacing a retained rank when all list slots are occupied. */
   omitPopularityRankAtCapacity?: true;
 };

@@ -400,6 +400,9 @@ export function updateCase(
     assertCaseResponseObject(readCaseResponseObject(objectRecord(objectRecord(raw).recheck).responseObject), scopedCase);
   }
   if (patch.evidenceLink !== undefined && patch.evidenceLinkWithdrawal !== undefined) throw new TypeError('Record or withdraw one evidence relationship at a time.');
+  if (patch.requireOpenCase && caseStatusIsClosed(current.status)) {
+    throw new Error('This Case has closed. Select an open Case before saving.');
+  }
   if (patch.title !== undefined && patch.expectedTitle !== undefined && patch.expectedTitle !== (current.title ?? '')) {
     throw new Error('The incident title changed after this draft was started. Reload and review the current title before saving; your draft has not been applied.');
   }

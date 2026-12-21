@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCase } from '../packages/cases/case-model.mts';
+import { createCase, updateCase } from '../packages/cases/case-model.mts';
 import { caseActivity, orderedCaseActivity } from '../frontend/src/lib/analysis/case-activity.ts';
 import { caseWorkspaceRelationships } from '../frontend/src/lib/analysis/case-workspace-relationships.ts';
 
@@ -11,6 +11,14 @@ const after = '2026-04-01T12:00:00.000Z';
 function retained(domain = 'activity.example') {
   return createCase({ domain, evidence: { capturedAt: at, firstCapturedAt: before, nameservers: ['ns.shared.example'] } }, at);
 }
+
+test('a Case closed after selection refuses an open-only handoff without recording an event', () => {
+  const record = retained();
+  const patch = { requireOpenCase: true, trailEvent: { kind: 'handoff', summary: 'Prepared a local handoff.' } } as const;
+  assert.equal(updateCase([record], record.id, patch, after).record.manualTrail.length, 1);
+  assert.throws(() => updateCase([{ ...record, status: 'resolved' }], record.id, patch, after), /Case has closed/);
+  assert.deepEqual(record.manualTrail, []);
+});
 
 test('Case activity keeps supplied clocks distinct, retains ties and sorts unavailable times last', () => {
   const record = retained();

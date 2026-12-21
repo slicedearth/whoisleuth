@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
-import { openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { expandLookupFamilies, openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
 
 test('selected URL collection is deliberate and retains scope without its path or query in a Case', async ({ page }, testInfo) => {
   const hostname = 'portal.example.test';
@@ -98,6 +98,11 @@ test('selected URL collection is deliberate and retains scope without its path o
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`selected-url-result-${theme}-${width}.png`) }); }
     }
   }
+  await expandLookupFamilies(page);
+  await page.getByRole('button', { name: 'Recheck and refresh Case', exact: true }).click();
+  await expect.poll(() => requests).toEqual(['GET', 'POST', 'GET']);
+  await expect(page.locator('#query')).toHaveValue(hostname);
+  await expect(page.getByRole('button', { name: 'Run lookup', exact: true })).toBeEnabled();
 });
 
 test('subdomain evidence keeps its collection identity through display, Case storage and selected pins', async ({ page }, testInfo) => {

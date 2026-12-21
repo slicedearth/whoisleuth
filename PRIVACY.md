@@ -552,6 +552,10 @@ security.txt and external intelligence results are not retained as a hosted
 investigation record. Hosting, edge and function providers can retain ordinary
 request or function-log metadata under their own configured policies.
 
+When you open Lookup from the Dashboard with a URL, only the hostname and
+selected depth go into the destination address. The original path, query and
+fragment are not included.
+
 By default, for a URL pasted into Lookup, the browser sends only its full hostname for
 collection, without the port, path, query or fragment. Credential-bearing URLs
 are rejected. Deliberate retention of an exact Incident URL in a Case remains
@@ -1089,8 +1093,9 @@ the selected address without its query or fragment, the source page's origin
 (scheme, host and port) and the selection time in session memory for that tab.
 A refused link clears the previous selection and badge. Neither address is
 saved on refusal. You can save the selected address as a local text file and
-an optional intake declaration that includes the selection time and source
-hostname. The companion reads no page content, cookies, sign-in state or form
+an optional intake declaration that includes the selection time and the source
+hostname when its complete reference fits within 160 characters.
+The companion reads no page content, cookies, sign-in state or form
 values, makes no network request and sends nothing to WHOISleuth or anyone else.
 
 The isolated `dnssec-validate` and `mail-transport` commands require a selected

@@ -1,7 +1,7 @@
 // @ts-check
 // Popup: shows the pending selection for the active tab, or prepares the
 // tab's own address after an explicit click. Files are local downloads only.
-import { buildIntakeHandoff, pageOrigin, prepareSelection, refusal, selectionTabRefusal } from './companion-core.js';
+import { buildIntakeHandoff, pageOrigin, prepareSelection, refusal, selectionTabRefusal, sourceReference } from './companion-core.js';
 
 const byId = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 const key = (/** @type {number} */ tabId) => `pending:${tabId}`;
@@ -22,7 +22,10 @@ function show(/** @type {import('./companion-core.js').Selection} */ selection) 
   byId('kind').textContent = selection.kind === 'link' ? 'Selected link' : 'This page’s address';
   byId('host').textContent = selection.hostname;
   byId('path').textContent = selection.path;
-  byId('seen-on').textContent = selection.seenOnHostname ?? 'Not recorded';
+  const host = selection.seenOnHostname;
+  byId('seen-on').textContent = host && !sourceReference(host)
+    ? `${host} (too long for the intake declaration; omitted)`
+    : host ?? 'Not recorded';
   byId('selected-at').textContent = selection.selectedAt;
   byId('removed').textContent = [selection.queryRemoved ? 'The query was removed and is not kept.' : '', selection.fragmentRemoved ? 'The fragment was removed.' : ''].filter(Boolean).join(' ');
   byId('preview').hidden = false;

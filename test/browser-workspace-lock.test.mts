@@ -40,3 +40,15 @@ test('disposed callbacks cannot trigger a later lock', () => {
   const state = timer(), callback = [...state.scheduled.keys()][0]!;
   state.control.dispose(); state.advance(400_000); callback(); state.control.activity(); assert.equal(state.expired(), 0); assert.equal(state.scheduled.size, 0);
 });
+test('trusted input before a deferred timeout cannot extend an expired interval', () => {
+  for (const now of [300_000, 600_000, -1, NaN]) {
+    const state = timer();
+    const [pending] = state.scheduled.keys();
+    state.setTime(now);
+    state.control.activity();
+    assert.equal(state.expired(), 1);
+    assert.equal(state.scheduled.size, 0);
+    pending!();
+    assert.equal(state.expired(), 1);
+  }
+});

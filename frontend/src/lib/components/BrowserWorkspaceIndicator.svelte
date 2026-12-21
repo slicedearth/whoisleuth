@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { BROWSER_WORKSPACE_DIRECTORY_EVENT, currentBrowserWorkspaceId, DEFAULT_BROWSER_WORKSPACE, DEFAULT_BROWSER_WORKSPACE_NAME } from '#lib/browser-workspace-context.ts';
   import BrowserWorkspaceLock from './BrowserWorkspaceLock.svelte';
+  import { unlockedBrowserWorkspaceId } from '#lib/browser-workspace-unlock.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
   let { destination = false, compact = false, layout }: {
     destination?: boolean;
@@ -9,14 +10,15 @@
     layout?: Snippet<[identity: Snippet, markerControls: Snippet]>;
   } = $props();
   let name = $state('Loading…');
-  let encrypted = $state(false);
-  let selectedId = $state<string | null>(null);
+  // Unlock mounts the console; changing workspaces replaces the document.
+  // A directory read can fail without ending this unlocked session.
+  const unlockedId = unlockedBrowserWorkspaceId();
   let localApplication = $state(false);
   let marker = $state('none');
   let identity: string | null = null;
-  function resolveIdentity(key: string | null, label: string, id: string | null = null, protectedWorkspace = false) {
+  function resolveIdentity(key: string | null, label: string) {
     if (key !== identity || key === null) marker = 'none';
-    identity = key; name = label; selectedId = id; encrypted = protectedWorkspace;
+    identity = key; name = label;
   }
   onMount(() => {
     localApplication = isLocalApplication();
@@ -35,7 +37,7 @@
         if (id === DEFAULT_BROWSER_WORKSPACE) { resolveIdentity(id, DEFAULT_BROWSER_WORKSPACE_NAME); return; }
         const { browserWorkspaceDirectory } = await import('#lib/browser-workspace-directory.ts');
         const workspace = await browserWorkspaceDirectory.ready(id);
-        if (active && request === generation) resolveIdentity(workspace.id, workspace.name, workspace.id, Boolean(workspace.encryption));
+        if (active && request === generation) resolveIdentity(workspace.id, workspace.name);
       } catch { if (active && request === generation) resolveIdentity(null, 'Unavailable'); }
     };
     void refresh();
@@ -62,7 +64,7 @@
         <strong>{name}</strong>
         <a href="/dashboard#workspaces">{localApplication ? 'Workspace details' : 'Manage workspaces'}</a>
       {/if}
-      {#if encrypted && selectedId}<BrowserWorkspaceLock id={selectedId} />{/if}
+      {#if unlockedId}<BrowserWorkspaceLock id={unlockedId} />{/if}
     {/if}
 </div>
 {/snippet}
