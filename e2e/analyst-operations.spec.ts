@@ -859,7 +859,7 @@ test('the central certificate inbox keeps CT, live TLS, CAA, certificate digest,
   }, { destination: '/brands' });
 
   const brandReview = page.getByRole('region', { name: 'Brand review inbox' });
-  const centralInboxLink = brandReview.getByRole('link', { name: 'Open central certificate inbox' });
+  const centralInboxLink = brandReview.getByRole('link', { name: 'Review certificates for this profile' });
   await expect(centralInboxLink).toHaveAttribute('href', '/monitor?view=certificates&profile=certificate-operations-profile');
   await centralInboxLink.click();
   await expect(page).toHaveURL(/\/monitor\?view=certificates&profile=certificate-operations-profile$/u);

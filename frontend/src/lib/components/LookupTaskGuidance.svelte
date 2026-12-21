@@ -36,7 +36,7 @@
 
 <style>
   .task-guidance{display:grid;grid-template-columns:minmax(0,26rem) minmax(0,1fr);gap:8px 20px;align-items:end;margin-block:12px;padding-top:12px;border-top:1px solid var(--border)}
-  label{display:grid;min-width:0;gap:5px;color:var(--muted);font:650 var(--text-xs) var(--mono)}
+  label{display:grid;min-width:0;gap:5px;color:var(--muted);font:650 var(--text-xs) var(--font-sans)}
   select{width:100%;min-width:0}
   details{min-width:0}
   summary{padding:12px 0;cursor:pointer;font-size:var(--text-sm)}

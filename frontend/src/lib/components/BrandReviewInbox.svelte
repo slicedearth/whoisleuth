@@ -70,7 +70,7 @@
   {#if ready && inbox.activeProfile}
     <div class="association-row">
       <p class="association-count">{inbox.associatedCaseCount} associated case{inbox.associatedCaseCount === 1 ? '' : 's'} · Profile ID <code>{inbox.activeProfile.id}</code></p>
-      <a class="btn secondary" href={`/monitor?view=certificates&profile=${encodeURIComponent(inbox.activeProfile.id)}`}>Open central certificate inbox</a>
+      <a class="btn secondary" href={`/monitor?view=certificates&profile=${encodeURIComponent(inbox.activeProfile.id)}`}>Review certificates for this profile</a>
     </div>
     {#if inbox.items.length}
       <p class="display-bound">Showing {firstVisible}–{lastVisible} of {inbox.items.length} retained local review rows.</p>

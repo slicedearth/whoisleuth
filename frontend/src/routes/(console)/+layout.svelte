@@ -395,7 +395,7 @@
         <div class="context-bar">
           <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
           {@render identity()}
-          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend<span class="separator"> ·</span></span> <strong>{capabilityStatus()}</strong></p>
+          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend<span aria-hidden="true" class="separator">·</span></span> <strong>{capabilityStatus()}</strong></p>
           <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">Public homepage</a>
         </div>
         <div class="context-details">
@@ -509,6 +509,7 @@
     main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
   }
   .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
+  .context-backend .separator{margin-inline-start:5px}
   .context-backend>strong{color:var(--text);font-weight:600}
   .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
   .context-storage{margin-top:0;font:inherit;color:var(--muted)}

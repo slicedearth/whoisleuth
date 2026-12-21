@@ -776,7 +776,7 @@ test('keeps an expected missing registry protocol out of limited Bulk outcomes',
   await sourceCoverage.selectOption('complete');
   await selectBulkResultView(page, 'Review');
   await expect(page.getByRole('region', { name: 'Review one result' })).toContainText(
-    'whois: unsupported (no IANA-published service)',
+    'WHOIS: unsupported (no IANA-published service)',
   );
   await page.getByRole('button', { name: 'Next unresolved' }).click();
   const officialLookup = page.getByRole('region', { name: 'Review one result' }).getByRole('link', { name: /Open official registry lookup/ });
@@ -1282,6 +1282,8 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(page.getByRole('button', { name: 'Create case for none.example', exact: true })).toBeVisible();
   await expect(row('one-case.example').getByRole('combobox', { name: 'Disposition for one-case.example' })).toBeVisible();
   await expect(row('one-case.example').getByLabel('Incident Case')).toHaveCount(0);
+  await expect(row('one-case.example').getByRole('link', { name: 'Open case for one-case.example' }))
+    .toHaveAttribute('href', `/cases?case=${encodeURIComponent(single.id)}`);
   // Two independent incidents need an explicit choice before a disposition is shown.
   const picker = row('two-cases.example').getByLabel('Incident Case');
   await expect(picker).toBeVisible();
@@ -1305,7 +1307,14 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     await expectNoHorizontalOverflow(page);
     const single = row('one-case.example');
     if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
-    await expectOptionTextFits(single.getByRole('combobox', { name: 'Disposition for one-case.example' }), 'all');
+    const disposition = single.getByRole('combobox', { name: 'Disposition for one-case.example' });
+    await expectOptionTextFits(disposition, 'all');
+    const clipped = await disposition.evaluate(select => {
+      const table = select.closest('.results-table')!.getBoundingClientRect();
+      const control = select.getBoundingClientRect();
+      return Math.max(table.left - control.left, control.right - table.right);
+    });
+    expect(clipped, `Disposition control clipped at ${width}px`).toBeLessThanOrEqual(1);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
   }
 });

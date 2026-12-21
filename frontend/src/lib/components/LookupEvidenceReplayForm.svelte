@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import ComparedValue from './ComparedValue.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
@@ -257,7 +258,7 @@
               <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
             {/if}
             <p class="case-status" role="status" aria-live="polite" aria-atomic="true">{caseStatus}</p>
-            {#if caseRecord}<a class="case-link" href={`/monitor?case=${encodeURIComponent(caseRecord.id)}`}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
+            {#if caseRecord}<a class="case-link" href={caseWorkspaceHref(caseRecord.id)}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
           </section>
 
           {#if caseRecord && replayCheckpointFacts.length}

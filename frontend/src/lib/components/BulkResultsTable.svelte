@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { onDestroy, tick } from 'svelte';
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
@@ -188,14 +189,14 @@
 <div class="table-wrap results-table" bind:this={tableRoot}>
   <table>
     <thead><tr>
-      <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
+      <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><span class="sort-label" aria-hidden="true">Sort by</span><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
       {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {#if sortKey === 'availability'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('risk')}<th aria-sort={sortKey === 'risk' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('risk')}>Risk {#if sortKey === 'risk'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('website')}<th aria-sort={sortKey === 'activity' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('activity')}>Website {#if sortKey === 'activity'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('registrar')}<th aria-sort={sortKey === 'registrar' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('registrar')}>Registrar {#if sortKey === 'registrar'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {#if sortKey === 'mutation'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('review')}<th>Review</th>{/if}
-      {#if columns.includes('case')}<th>Case</th>{/if}
+      {#if columns.includes('review')}<th>Row review</th>{/if}
+      {#if columns.includes('case')}<th>Case disposition</th>{/if}
       {#if hasDraftActions}<th>Actions</th>{/if}
     </tr></thead>
     <tbody>
@@ -224,7 +225,7 @@
             {:else if !caseAvailable}<span class="source-unavailable">Case unavailable</span>
             {:else}
               {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
-              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" href={`/monitor?case=${encodeURIComponent(row.caseRecord.id)}`} aria-label={`Open case for ${row.domain}`}>Open</a></div>
+              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
               {:else if row.errorRow && row.error === LOOKUP_INVALID_QUERY_MESSAGE}<span class="source-unavailable">Rejected as not a lookup target</span>
               {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}>＋ Create case</button>{/if}
             {/if}
@@ -259,7 +260,7 @@
   .domain{display:flex;gap:7px}
   .star{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;border:0;background:none;color:var(--amber);cursor:pointer}
   .star.unavailable{color:var(--muted);cursor:not-allowed}
-  .domain-content{min-width:200px}
+  .domain-content{min-width:8rem}
   .domain-content,td strong,td small{display:block;max-width:300px;overflow-wrap:anywhere}
   td strong{font-size:var(--text-sm)}
   td small{margin-top:4px;color:var(--danger);font-size:var(--text-2xs)}
@@ -287,7 +288,8 @@
   .draft-actions{display:grid;grid-template-columns:auto auto;gap:4px;align-items:center}
   .draft-actions a,.draft-actions button{min-height:30px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--mono);text-align:center}
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
-  .case-cell{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+  .case-cell{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}
+  .case-cell select{width:100%}
   .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel-raised);font-size:var(--text-2xs)}
   @media (hover:hover) {
     .results-table tbody tr:not(.risk-row):hover { background:var(--control-hover); }
@@ -298,36 +300,54 @@
   }
   .risk-row td { padding:0 var(--space-3) var(--space-3); border-top:0; }
   .result-layout { container: bulk-list / inline-size; min-width: 0; }
+  .sort-label { display:none; }
   td[data-label="Website"] { overflow-wrap: normal; }
   @container bulk-list (width >= 56rem) {
-    td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
-    td[data-label="Review"] { min-width:6.25rem; }
     .mobile-row-toggle { display:none; }
     .row-primary-actions { padding-left:31px; }
-    .case-disp { min-width:11.25rem; }
-    .review-state{min-width:8rem}
   }
-  @container bulk-list (56rem <= width < 66rem) {
+  @container bulk-list (width >= 66rem) {
+    td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
+    td[data-label="Case"]:has(.case-cell) { min-width:12.75rem; }
+    .review-state { min-width:8rem; }
+  }
+  @container bulk-list (66rem <= width < 72rem) {
     .results-table :is(th,td) { padding-inline:6px; }
-    .domain-content { min-width:7rem; }
     .results-table thead th { letter-spacing:.02em; }
-    td[data-label="Risk"] { min-width:6.5rem; }
-    td[data-label="Website"] { min-width:6.25rem; }
-    td[data-label="Review"] { min-width:5.25rem; }
+    td[data-label="Case"]:has(.case-cell) { min-width:12rem; }
   }
   .case-open{color:var(--accent);font-size:var(--text-2xs);font-weight:700}
   .case-track{white-space:nowrap}
   .row-primary-actions{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
   .row-primary-actions button{min-height:32px;padding:4px 0;border:0;background:none;color:var(--accent);font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.2em}
   th,.draft-actions>a,.draft-actions>button{white-space:nowrap}
-  @container bulk-list (width < 56rem) {
+  @container bulk-list (width < 66rem) {
     .domain-content{min-width:0}
     .results-table tr.risk-row { display:block; border-top:0; padding:0; }
     .results-table tr.risk-row td { padding:0 var(--space-3) var(--space-3); }
     .results-table tr.risk-expanded { padding-bottom:var(--space-2); }
-    .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
+    .results-table tr > td[data-label="Case"]:has(.case-cell)::before { content:"Case disposition"; }
+    .results-table tr > td[data-label="Review"]::before { content:"Row review"; }
     .results-table tr > td.mobile-secondary { overflow-wrap:anywhere }
     .row-primary-actions button{min-height:44px}
+  }
+  @container bulk-list (56rem <= width < 66rem) {
+    /* Keep sorting and every field available while the table is too narrow for eight columns. */
+    thead,thead tr { display:flex; flex-wrap:wrap; width:100%; }
+    thead tr { align-items:center; padding:0; border-top:1px solid var(--border); }
+    .sort-label { display:inline; margin-inline-end:12px; color:var(--muted); font:600 var(--text-xs) var(--font-sans); letter-spacing:normal; text-transform:none; }
+    th:not([aria-sort]) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; padding:0; }
+    th[aria-sort] { padding:0; border:0; }
+    .sort { min-height:44px; color:var(--accent); }
+    .sort:hover,.sort:focus-visible { text-decoration:underline; text-underline-offset:.2em; }
+    .results-table tbody tr { grid-template-columns:repeat(4,minmax(0,1fr)); align-items:start; }
+    .results-table tbody td:first-child,.results-table tbody td.mobile-secondary { grid-column:auto; }
+    .results-table tbody td.mobile-secondary { grid-template-columns:minmax(0,1fr); gap:4px; }
+    .results-table tbody td[data-label="Actions"] { grid-column:1/-1; }
+    .results-table td.no-actions { display:none; }
+  }
+  @container bulk-list (width < 56rem) {
+    .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
     .results-table td.no-actions,.results-table tr:not(.mobile-expanded) td.mobile-secondary{display:none}
   }
   @container bulk-list (36rem <= width < 56rem) {

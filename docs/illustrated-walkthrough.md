@@ -24,10 +24,16 @@ Open the [mail example](https://www.whoisleuth.com/examples#mail-claim).
 ## 2. Check it in the console
 
 Sign in. Use **Open the package reviewer** in the example or find **Review
-evidence package** on Dashboard. Choose the ZIP and select **Open temporary
-Case review**. This opens a copy, not a new Case in your workspace.
+evidence package** on Dashboard. Choose the ZIP.
 
-![Temporary Case review with the MX observation ticked, the original selected and a result beside the two matching sets of names.](assets/mail-claim-result.png)
+![Case handoff completeness with the number of matching originals above the Open temporary Case review button.](assets/mail-claim-handoff.png)
+
+1. Look for **1 of 1** original file references with matching bytes. That
+   confirms the original is present, not that the claim is correct.
+2. Select **Open temporary Case review**. This opens a copy without adding a
+   Case to your workspace. You don’t need to download the Case JSON.
+
+![Temporary Case review with the MX observation ticked, the original selected and the result below both sets of names.](assets/mail-claim-result.png)
 
 1. Tick **MX hosts**. The saved observation is called a **pin** in the Case.
 2. Under **Original to check against**, choose `lookup-evidence.json`.

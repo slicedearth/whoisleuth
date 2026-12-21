@@ -60,7 +60,7 @@ const METHODOLOGY_TOPICS = Object.freeze([
 const COVERAGE_DISTINCTIONS = Object.freeze([
   Object.freeze({ id: 'implemented', label: 'What the software can check', description: 'The catalogue lists features built into the software, where they run and what evidence they can return.' }),
   Object.freeze({ id: 'reviewed', label: 'What we test', description: 'Repeatable examples or checks against a versioned specification test how a feature handles results and failures. They do not test live services.' }),
-  Object.freeze({ id: 'runtime', label: 'What answered in your Lookup', description: 'Check the source status and observation time in your own result. A listed service may not have answered that request.' }),
+  Object.freeze({ id: 'runtime', label: 'Which sources responded during your lookup', description: 'Check the source status and observation time in your own result. A listed service may not have answered that request.' }),
   Object.freeze({ id: 'optional', label: 'What needs extra setup', description: 'Some checks require a site setting, a specific mode, a file, credentials or separate authorisation.' }),
   Object.freeze({ id: 'unsupported', label: 'What is outside the scope', description: 'For example, preparing a response does not send it, and ordinary Lookup does not start a separate active check.' }),
   Object.freeze({ id: 'partial', label: 'What a partial result means', description: 'A source may fail or reach a limit before returning all the data. An omitted field does not prove that the record is missing.' }),

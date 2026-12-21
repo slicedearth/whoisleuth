@@ -1021,7 +1021,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 @media (max-width: 330px) {
   .shell > header { padding-inline: 8px; }
   .console-header-actions { gap: 4px; }
-  .console-sign-out { padding-inline: 4px; font-size: var(--text-2xs); }
+  .console-sign-out { padding-inline: 8px; font-size: var(--text-2xs); }
 }
 
 @media (max-width: 600px) {
@@ -1031,9 +1031,6 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 }
 
 @container bulk-list (width < 56rem) {
-  /* A tablet with a side panel can leave less room than a phone in landscape. */
-  .results-table { overflow: visible; }
-  .results-table table, .results-table tbody { display: block; }
   .results-table thead {
     position: absolute;
     width: 1px;
@@ -1043,6 +1040,12 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
     clip-path: inset(50%);
     white-space: nowrap;
   }
+}
+
+@container bulk-list (width < 66rem) {
+  /* A tablet with a side panel can leave less room than a phone in landscape. */
+  .results-table { overflow: visible; }
+  .results-table table { display: block; }
   .results-table tbody { display: grid; }
   .results-table tr {
     display: grid;

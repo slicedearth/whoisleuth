@@ -753,7 +753,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await page.goto('/coverage');
   await expect(page.locator('.distinction-grid article')).toHaveCount(PUBLIC_COVERAGE_SUMMARY.distinctions.length);
   await expect(page.getByRole('heading', { name: 'What we test' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'What answered in your Lookup' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Which sources responded during your lookup' })).toBeVisible();
   const open = page.getByRole('button', { name: 'Open capability catalogue' });
   await expect(open).toBeEnabled();
   await open.focus();

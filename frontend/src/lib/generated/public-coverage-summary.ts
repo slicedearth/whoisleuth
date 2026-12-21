@@ -13,7 +13,7 @@ export const PUBLIC_COVERAGE_SUMMARY = {
     },
     {
       "id": "runtime",
-      "label": "What answered in your Lookup",
+      "label": "Which sources responded during your lookup",
       "description": "Check the source status and observation time in your own result. A listed service may not have answered that request."
     },
     {

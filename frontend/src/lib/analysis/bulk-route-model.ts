@@ -1,6 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import type { BulkTriageRow } from './bulk-triage.ts';
 import type { ScanResult } from './bulk-result-model.ts';
+import { bulkSourceName } from './bulk-source-coverage.ts';
 import { RISK_MODEL_VERSION } from './scoring.ts';
 import { outreachAction } from '../drafts.ts';
 import { webCollectionScoreLimitation } from '../../../../packages/evidence/collection-quality.mts';
@@ -117,7 +118,7 @@ function riskModelVersion(row: ScanResult): number | null {
 function coverageLabel(row: ScanResult): string {
   return [...row.sourceCoverage]
     .sort((left, right) => left.source.localeCompare(right.source) || left.state.localeCompare(right.state))
-    .map((item) => `${item.source} ${item.state.replaceAll('_', ' ')}`)
+    .map((item) => `${bulkSourceName(item.source)} ${item.state.replaceAll('_', ' ')}`)
     .join(' · ') || 'Source states not recorded';
 }
 

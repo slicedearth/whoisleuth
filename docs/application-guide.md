@@ -35,6 +35,12 @@ for a single target, or [Bulk](#bulk) for a list. [Brands](#brands) organises
 candidate review, and [Workspaces and encryption](#workspaces-and-encryption)
 explains where saved work lives and how to protect it.
 
+| If you see… | Check this first |
+|---|---|
+| An empty Dashboard after changing browser or device | Open the original browser profile and workspace. Signing in doesn’t copy its saved Cases. See [Resume and recover](#resume-and-recover). |
+| A result with missing sources | Check the selected [collection depth](#fast-and-deep-collection) and each source’s state before repeating the request. |
+| A claim you can’t reproduce from a ZIP | Check that the original is included and belongs to the selected observation. Start with the [worked example](illustrated-walkthrough.md). |
+
 Reading density defaults to **Comfortable**. Choose **Compact** for denser rows
 and full-width console workspaces, or **Spacious** for more room between
 records. Turn off decorative effects for plain backgrounds

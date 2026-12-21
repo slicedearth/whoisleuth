@@ -101,7 +101,7 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     await retry.click();
     await expect(due).toContainText('second-review.example');
     await expect(retry).toHaveCount(0);
-    await expect(recent.getByRole('heading', { name: 'Recent Cases', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Saved work', exact: true })).toBeFocused();
     await failNextBrowserLocalCollectionRead(page, 'cases');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(retry).toBeEnabled();
@@ -231,8 +231,9 @@ test('Dashboard opens its exact attention set and retains a direct recent Case d
   await page.goBack();
   const direct = items.getByRole('link', { name: /^Open Case for review\.example/u });
   await expect(direct).toHaveAttribute('href', '/cases?case=navigation-case');
-  await expect(page.getByRole('region', { name: 'Recent Cases' })).toContainText('All saved Cases are listed under');
-  await expect(page.getByRole('region', { name: 'Recent Cases' })).not.toContainText('review.example');
+  const savedWork = page.getByRole('region', { name: 'Saved work', exact: true });
+  await expect(savedWork).toContainText('All saved Cases are listed under');
+  await expect(savedWork).not.toContainText('review.example');
   await direct.click();
   await expect(page).toHaveURL('/cases?case=navigation-case');
   await expect(page.locator('#case-head-navigation-case')).toBeVisible();

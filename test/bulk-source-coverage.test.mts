@@ -25,7 +25,7 @@ describe('authority-aware Bulk source coverage', () => {
     assert.deepEqual(limitedBulkSources('example.dev', coverage), []);
     assert.equal(
       describeBulkSourceCoverage('example.dev', unsupportedWhois),
-      'whois: unsupported (no IANA-published service)',
+      'WHOIS: unsupported (no IANA-published service)',
     );
   });
 

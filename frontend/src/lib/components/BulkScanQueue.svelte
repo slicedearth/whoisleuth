@@ -203,7 +203,7 @@
   .profile-context.limitation{color:var(--amber)}
   .handoff{margin-top:0;color:var(--accent);font-size:var(--text-sm)}
   .queue-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:7px}
-  .queue-title{font:700 var(--text-sm) var(--mono)}
+  .queue-title{font:700 var(--text-sm) var(--font-sans)}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .input-limit{margin:8px 0 0;color:var(--danger);font-size:var(--text-xs)}
   textarea{width:100%;min-height:104px;padding:12px;background:rgb(var(--bg-rgb) / .78);font-family:var(--mono);font-size:var(--text-sm)}

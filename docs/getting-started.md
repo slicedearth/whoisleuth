@@ -64,11 +64,14 @@ node --env-file=.env.local server.mts
 npm run dev
 ```
 
-Open the frontend URL and sign in with the development password. Vite forwards
-`/api` requests to `http://localhost:3000`; starting Vite alone cannot provide
-sign-in or collection. If port 3000 is occupied, stop the conflicting service
-or use the filesystem-local application below. Starting either server does not
-start an investigation; collection begins when you request it in the Console.
+Open the frontend URL and sign in with the development password. Starting
+either server does not start an investigation.
+
+| Symptom | What to check |
+|---|---|
+| Public pages open, but the console can’t connect | Keep both terminals running. Vite forwards `/api` requests to `http://localhost:3000`. |
+| Port 3000 is busy | Identify what is using it. If you need that service, try the [filesystem-local application](#filesystem-local-application). |
+| The server starts but won’t accept the development password | Check that the server loaded the intended `.env.local`. Restart it after changing settings. Keep passwords out of logs. |
 
 ### Production build on the Express host
 
@@ -92,7 +95,8 @@ passwords, session secrets, provider credentials or production configuration.
 For the Console with a filesystem workspace, see the separate
 [local application](../packages/local-application/README.md). Build the frontend,
 then run `npm run local:app -- --workspace ../review-workspace --init --offline`.
-Choose a folder outside the checkout for real work. This mode uses a private
+The example keeps the workspace one level above the checkout. Use a private
+folder outside the checkout for your own records. This mode uses a private
 launch link rather than the hosting password and does not use IndexedDB for
 saved collections. `npm run local:package:check` verifies an installed package
 against the current production build. For an existing workspace, run

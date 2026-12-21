@@ -100,6 +100,10 @@ export function classifyBulkSourceCoverage(
   return retained.some(({ state }) => COMPLETED_SOURCE_STATES.has(state)) ? 'complete' : 'unrecorded';
 }
 
+export function bulkSourceName(source: string): string {
+  return ['rdap', 'whois', 'dns', 'tls', 'http'].includes(source) ? source.toUpperCase() : source;
+}
+
 export function describeBulkSourceCoverage(
   domain: unknown,
   observation: BulkSourceCoverageObservation,
@@ -108,6 +112,6 @@ export function describeBulkSourceCoverage(
   const state = text(observation.state);
   if (!source || !state) return 'unrecorded source';
   return isExpectedUnsupportedBulkSource(domain, observation)
-    ? `${source}: unsupported (no IANA-published service)`
-    : `${source}: ${state}`;
+    ? `${bulkSourceName(source)}: unsupported (no IANA-published service)`
+    : `${bulkSourceName(source)}: ${state.replaceAll('_', ' ')}`;
 }

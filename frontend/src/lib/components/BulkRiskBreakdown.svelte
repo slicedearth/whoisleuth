@@ -37,7 +37,7 @@
   <dl>
     <div><dt>Model</dt><dd>{risk.modelLabel}</dd></div>
     <div><dt>Scan depth</dt><dd>{tokenLabel(risk.scanDepth)}</dd></div>
-    <div><dt>Brand Profile</dt><dd>{risk.provenanceLabel}</dd></div>
+    <div><dt>Brand profile</dt><dd>{risk.provenanceLabel}</dd></div>
     <div><dt>Source states</dt><dd>{risk.coverageLabel}</dd></div>
   </dl>
   {#if risk.limitations.length}
