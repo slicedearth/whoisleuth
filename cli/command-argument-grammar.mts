@@ -15,7 +15,12 @@ export type ParsedCommandArguments<Command extends CliCommand = CliCommand> = Pa
 export function parseCommandArguments<Command extends CliCommand>(command: Command, argv: readonly string[]): ParsedCommandArguments<Command> {
   try { return parseCliGrammar(command, commandDefinition(command).grammar, argv); }
   catch (cause) {
-    if (cause instanceof CliGrammarError) throw new CliUsageError(cause.message);
+    if (cause instanceof CliGrammarError) {
+      // Use only known, request-free invocations. Never complete an example
+      // with a pasted target, file name or unrecognised option.
+      const hint = command === 'lookup' ? 'whoisleuth lookup example.test --plan' : `whoisleuth ${command} --help`;
+      throw new CliUsageError(cause.message.includes('whoisleuth ') ? cause.message : `${cause.message} Try "${hint}".`);
+    }
     throw cause;
   }
 }

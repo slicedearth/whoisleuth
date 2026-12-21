@@ -36,16 +36,32 @@ type CliCommandCatalogueFilter = Readonly<{
   common: boolean;
   group: CliHelpGroup | null;
   mode: 'offline' | 'network' | null;
+  find?: string | null;
 }>;
+
+function matchesTerms(definition: CliCommandDefinition, terms: readonly string[]): boolean {
+  if (!terms.length) return true;
+  const { command, help, reference, documentation, grammar, collection } = definition;
+  const text = [
+    command, help.group, help.summary, reference.description, collection.scope,
+    ...documentation.supportedSchemaIdentifiers, ...documentation.outputFormats,
+    ...documentation.primaryEvidenceArtefacts, ...grammar.options.map(option => option.option),
+  ].join(' ').toLowerCase();
+  return terms.every(term => term.startsWith('--')
+    ? grammar.options.some(option => option.option === term)
+    : text.includes(term));
+}
 
 function selectCliCommands(
   definitions: readonly CliCommandDefinition[],
   filter: CliCommandCatalogueFilter,
 ): readonly CliCommand[] {
+  const terms = filter.find?.toLowerCase().split(/\s+/u) ?? [];
   return Object.freeze(definitions
     .filter((definition) => !filter.common || definition.documentation.common)
     .filter((definition) => filter.group === null || definition.help.group === filter.group)
     .filter((definition) => filter.mode === null || definition.collection.mode === filter.mode)
+    .filter((definition) => matchesTerms(definition, terms))
     .map((definition) => definition.command));
 }
 
@@ -75,7 +91,7 @@ function buildCliCommandCatalogue(options: Readonly<{
 }
 
 function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCommandCatalogueFilter): string {
-  const filtered = filter.common || filter.group !== null || filter.mode !== null;
+  const filtered = filter.common || filter.group !== null || filter.mode !== null || Boolean(filter.find);
   const lines = [
     `WHOISleuth CLI ${catalogue.packageVersion}`,
     'Command catalogue',
@@ -91,7 +107,7 @@ function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCo
       `  ${commandDefinition(entry.command).help.summary}.`,
     );
   }
-  if (catalogue.commands.length === 0) lines.push('No commands match the selected filters.');
+  if (catalogue.commands.length === 0) lines.push('No commands match the selected filters. Try fewer words or omit the group or mode.');
   return `${lines.join('\n')}\n`;
 }
 

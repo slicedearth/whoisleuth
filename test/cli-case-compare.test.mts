@@ -192,6 +192,7 @@ test('case compare browses the same grouped changes offline, without values unle
   const revealed = await invoke([...argv, '--show-values'], '4q');
   assert.equal(revealed.code, EXIT_CODES.SUCCESS, revealed.stderr);
   assert.match(revealed.stdout, /baseline: "2026-08-22T00:00:00\.000Z"/u);
+  assert.match(revealed.stdout, /baseline: .* │ .*comparison:/u);
   const mismatch = await invoke([...argv, '--receipt-digest', 'f'.repeat(64)], 'q');
   assert.equal(mismatch.code, EXIT_CODES.PARTIAL_FAILURE);
   assert.match(mismatch.stdout, /canonical digest\s+differs\. Nothing was compared/u);

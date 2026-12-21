@@ -1,5 +1,7 @@
+import { openFileForInspection } from '../lib/bounded-file.mts';
 import { classifyQuery, isDirectLookupTarget } from '../lib/classify.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { HELP_COMMANDS_BY_GROUP, commandDefinition, commandNetworkLabel, type CliHelpGroup } from './command-reference.mts';
 import {
   INVESTIGATION_PLAN_RECIPE_LABELS,
   INVESTIGATION_PLAN_RECIPES,
@@ -10,7 +12,7 @@ import {
   type LookupBrowserInput,
   type LookupBrowserOutput,
 } from './lookup-browser.mts';
-import type { TerminalEnvironment } from './terminal-presentation.mts';
+import { wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
 import { MAX_INTERACTIVE_ANSWER_BYTES, MAX_INTERACTIVE_ANSWER_SCALARS, boundedInteractiveAnswer, readBoundedInteractiveLine } from './terminal-input.mts';
 
 type InteractiveLauncherInput = LookupBrowserInput;
@@ -27,6 +29,69 @@ type InteractiveLauncherOptions = Readonly<{
   question?: InteractiveQuestion;
 }>;
 
+const GROUPS: ReadonlyMap<string, CliHelpGroup> = new Map([
+  ['i', 'investigate'], ['r', 'respond'], ['a', 'assure'], ['u', 'utilities'],
+]);
+
+function launchMenu(output: InteractiveLauncherOutput): string {
+  if ((output.columns ?? 80) < 66 || (output.rows ?? 24) < 24) return [
+    'WHOISleuth · check plan before Lookup',
+    ' 1 Fast Lookup      2 Deep Lookup',
+    'Work offline',
+    ' 3 Workflow plan    4 List commands',
+    ' 5 Browse Lookup    6 Compare Lookups',
+    ' 7 Log proof        8 Timestamp proof',
+    ' 9 Check a claim    v Verify a file',
+    'Command help',
+    ' i Investigate      r Respond',
+    ' a Assure           u Utilities',
+    ' s Search           q Exit',
+    '',
+  ].join('\n');
+  return [
+    'WHOISleuth interactive launch',
+    '',
+    'Collect after checking the plan',
+    '  1  Fast Lookup · registration first, DNS fallback for domains',
+    '  2  Deep Lookup · adds website and TLS checks for domains',
+    '',
+    'Work offline',
+    '  3  Build an investigation workflow plan',
+    '  4  List commands',
+    '  5  Browse a saved Lookup',
+    '  6  Compare two saved Lookups',
+    '  7  Review certificate-log proof files',
+    '  8  Review timestamp-token files',
+    '  9  Check one Case claim in a local evidence ZIP',
+    '  v  Identify and verify a saved file',
+    '',
+    'Browse command help · nothing runs',
+    '  i  Investigate       r  Respond',
+    '  a  Assure            u  Utilities',
+    '  s  Search by task, format or flag',
+    '  q  Exit',
+    '',
+  ].join('\n');
+}
+
+/** Keep each command with its request label and summary on the same page. */
+function commandPages(group: CliHelpGroup, output: InteractiveLauncherOutput): string[][] {
+  const width = Math.max(39, Math.min(160, (output.columns ?? 80) - 1));
+  const height = Math.max(9, Math.min(80, (output.rows ?? 24) - 3));
+  let page: string[] = [];
+  const pages = [page];
+  for (const [index, command] of HELP_COMMANDS_BY_GROUP[group].entries()) {
+    const title = `${String(index + 1).padStart(2)}  ${command} [${commandNetworkLabel(command)}]`;
+    const lines = wrapTerminalOutput(`${title}\n    ${commandDefinition(command).help.summary}`, width).split('\n');
+    if (page.length + lines.length > height) {
+      page = [];
+      pages.push(page);
+    }
+    page.push(...lines);
+  }
+  return pages;
+}
+
 function canLaunchInteractiveCli(
   input: InteractiveLauncherInput | null | undefined,
   output: InteractiveLauncherOutput | null | undefined,
@@ -34,6 +99,33 @@ function canLaunchInteractiveCli(
 ): boolean {
   return input?.isTTY === true
     && canBrowseLookup(input, output, environment);
+}
+
+/** Route by the local ZIP header, never the filename. The prefix is not
+ * evidence: the chosen verifier reads and validates the entire input afresh. */
+async function savedFileCommand(path: string, signal?: AbortSignal): Promise<string[]> {
+  try {
+    const { handle, before } = await openFileForInspection(path, 'Saved file', signal ? { signal } : {});
+    try {
+      if (!before.isFile() || before.size === 0n) throw new CliUsageError('Choose a non-empty regular file.');
+      const header = Buffer.alloc(4);
+      let offset = 0;
+      while (offset < header.length && offset < before.size) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await handle.read(header, offset, header.length - offset, offset);
+        if (!bytesRead) throw new CliUsageError('The saved file changed. Select it again.');
+        offset += bytesRead;
+      }
+      const zip = offset === header.length && header.readUInt32LE() === 0x04034b50;
+      return ['verify-artifact', ...(zip ? ['--package'] : []), '--', path];
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof CliUsageError) throw error;
+    throw new CliUsageError('Could not open the saved file. Choose a readable local file, not a link or folder.');
+  }
 }
 
 async function launchInteractiveCli(options: InteractiveLauncherOptions): Promise<string[] | null> {
@@ -59,27 +151,39 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     write('Closed without starting collection.\n');
     return null;
   };
-  write([
-      'WHOISleuth interactive launch',
-      '',
-      'Collect after checking the plan',
-      '  1  Fast Lookup · registration and DNS',
-      '  2  Deep Lookup · includes website and TLS checks',
-      '',
-      'Work offline',
-      '  3  Build an investigation workflow plan',
-      '  4  List commands',
-      '  5  Browse a saved Lookup',
-      '  6  Compare two saved Lookups',
-      '  7  Review certificate-log proof files',
-      '  8  Review timestamp-token files',
-      '  9  Check one Case claim in a local evidence ZIP',
-      '',
-      '  q  Exit',
-      '',
-    ].join('\n'));
-  const selection = await promptUntilValid('Select [1-9, q]: ',
-    value => /^(?:[1-9]|q|quit|exit)?$/iu.test(value), 'Choose a listed number or q.');
+  let selection: string;
+  for (;;) {
+    write(launchMenu(options.output));
+    selection = (await promptUntilValid('Select a number or letter: ',
+      value => GROUPS.has(value.toLowerCase()) || /^(?:[1-9svq]|quit|exit)?$/iu.test(value),
+      'Choose a listed number or letter, or q to quit.')).toLowerCase();
+    const group = GROUPS.get(selection);
+    if (!group) break;
+    const commands = HELP_COMMANDS_BY_GROUP[group];
+    const pages = commandPages(group, options.output);
+    let page = 0;
+    for (;;) {
+      write(`\nHelp · ${group} · ${page + 1}/${pages.length}\n${pages[page]!.join('\n')}\n`);
+      const choice = (await promptUntilValid(`No.  ${pages.length > 1 ? 'n/p page  ' : ''}b back  q exit: `,
+        value => /^[bq]?$/iu.test(value) || (pages.length > 1 && /^[np]$/iu.test(value))
+          || (/^[1-9]\d*$/u.test(value) && Number(value) <= commands.length),
+        'Choose a listed number for help, b to go back or q to quit.')).toLowerCase();
+      if (choice === 'b') break;
+      if (!choice || choice === 'q') return leave();
+      if (choice === 'n' || choice === 'p') page = (page + (choice === 'n' ? 1 : -1) + pages.length) % pages.length;
+      else return [commands[Number(choice) - 1]!, '--help'];
+    }
+  }
+  if (selection === 's') {
+    const term = await ask('Search commands (for example, --browse): ');
+    return term ? ['commands', '--find', term] : leave();
+  }
+  if (selection === 'v') {
+    const path = await ask('Saved file to verify offline (Enter to cancel): ');
+    if (!path) return leave();
+    if (path === '-') throw new CliUsageError('Choose a named local file.');
+    return savedFileCommand(path, options.signal);
+  }
   if (!/^[1-9]$/u.test(selection)) return leave();
   if (selection === '4') return ['commands'];
   if (selection === '7' || selection === '8') return ['review-evidence', '--assist-proof', selection === '7' ? 'ct' : 'timestamp'];
@@ -89,7 +193,8 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     return ['verify-artifact', '--package', '--pick-claim', '--', archive];
   }
   if (selection === '5' || selection === '6') {
-    write('Use the original CLI Lookup JSON, not a browser replay export.\n');
+    write(selection === '5' ? 'Choose a saved CLI Lookup or a portable Lookup evidence export.\n'
+      : 'Choose two saved domain Lookups or two evidence exports of the same target. Do not mix formats.\n');
     const left = await ask(selection === '5' ? 'Saved Lookup file: ' : 'Earlier or left Lookup file: ');
     if (!left || left === '-') throw new CliUsageError('Choose a named saved Lookup file.');
     if (selection === '5') return ['view', '--browse', '--', left];

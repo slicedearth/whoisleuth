@@ -52,7 +52,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
   }),
   diff: commandSeed({
     reference: {
-      description: 'Compare two artefacts from the same saved Lookup, Lookup evidence export, Bulk-session, or domain-portfolio family.',
+      description: 'Compare two saved Lookups, two Lookup evidence exports, two Bulk sessions or two domain portfolios.',
       example: 'whoisleuth diff left.json right.json --json',
       boundary: 'Comparison is offline, and both inputs must belong to the same supported family. Saved Lookups and Lookup evidence exports are compared as left and right in the order given; each side keeps its own observation or export time. Bulk-session and domain-portfolio exports must be given earlier first, by saved-session or review time. Saved Lookups can describe the same or different domains; --browse opens their searchable comparison panels, and for two evidence exports it separates observed changes, collection differences, interpretation differences and not-comparable rows. Same-domain comparisons preserve observation times and collection uncertainty. Two Lookup evidence exports for one target, including browser downloads, use the same validation and difference classes as browser evidence replay. For a multi-session Bulk export, --left-session selects a session from the left file and --right-session selects one from the right; missing, unavailable, equal, and different evidence remain separate states.',
     },

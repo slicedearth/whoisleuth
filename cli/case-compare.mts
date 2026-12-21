@@ -158,16 +158,18 @@ function comparisonOverview(document: ComparisonView): string[] {
   return lines;
 }
 
-function comparisonGroupLines(group: ComparisonView['groups'][number], valuesIncluded: boolean): string[] {
+function comparisonGroup(group: ComparisonView['groups'][number], valuesIncluded: boolean) {
   const changes = group.rows.length;
   const lines = [`${group.label}: ${changes ? `${changes} change${changes === 1 ? '' : 's'}` : 'no changes'}`];
+  const pairStarts = new Set<number>();
   for (const row of group.rows) {
     lines.push(`  ${STATE_LABELS[row.state]} · ${safeTerminalValue(row.field)}${row.order ? ' (record order)' : ''}${row.recordId ? ` · ${safeTerminalValue(row.recordId)}` : ''}`);
     if (valuesIncluded) {
+      pairStarts.add(lines.length);
       lines.push(`    baseline: ${safeTerminalValue(JSON.stringify(row.baseline ?? null))}`, `    comparison: ${safeTerminalValue(JSON.stringify(row.comparison ?? null))}`);
     }
   }
-  return lines;
+  return { lines, pairStarts };
 }
 
 function comparisonLimitations(document: ComparisonView): string[] {
@@ -177,7 +179,7 @@ function comparisonLimitations(document: ComparisonView): string[] {
 function formatComparison(document: ComparisonView): string {
   return [
     ...comparisonOverview(document),
-    ...document.groups.flatMap(group => ['', ...comparisonGroupLines(group, document.valuesIncluded)]),
+    ...document.groups.flatMap(group => ['', ...comparisonGroup(group, document.valuesIncluded).lines]),
     '', ...comparisonLimitations(document), '',
   ].join('\n');
 }
@@ -185,5 +187,5 @@ function formatComparison(document: ComparisonView): string {
 function comparisonPanels(document: ComparisonView): LookupBrowserPanel[] {
   const tabs = { evidence: 'Evidence', recipient_scope: 'Scope', issuance: 'Issuance' } as const;
   return [{ id: 'overview', label: 'Overview', lines: [...comparisonOverview(document), '', ...comparisonLimitations(document)] },
-    ...document.groups.map(group => ({ id: group.group, label: tabs[group.group], lines: comparisonGroupLines(group, document.valuesIncluded) }))];
+    ...document.groups.map(group => ({ id: group.group, label: tabs[group.group], ...comparisonGroup(group, document.valuesIncluded) }))];
 }

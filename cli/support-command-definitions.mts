@@ -48,12 +48,12 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   commands: commandSeed({
     reference: {
       description: 'List the installed command contracts in terminal or versioned JSON form.',
-      example: 'whoisleuth commands --json',
+      example: 'whoisleuth commands --find "compare saved lookups"',
       boundary: 'Catalogue generation is offline. It reports declared command modes and limits without executing collection or inspecting local evidence.',
     },
     collection: { scope: 'Reads the embedded command catalogue and performs no collection.' },
     summary: 'List installed command contracts',
-    options: ['--common', '--group', '--mode', '--json', '--quiet', '--no-color'],
+    options: ['--common', '--find', '--group', '--mode', '--json', '--quiet', '--no-color'],
     positionals: NO_POSITIONALS,
     constraints: Object.freeze([]),
     handlerOwner: 'support',

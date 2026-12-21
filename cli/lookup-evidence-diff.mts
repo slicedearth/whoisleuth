@@ -7,6 +7,7 @@ import {
 import { CliUsageError } from './errors.mts';
 import { readCliLookupEvidenceReplay } from './lookup-evidence-replay.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
+import type { LookupBrowserPanel } from './lookup-browser-view.mts';
 
 // Compares two exported evidence files with the same replay validation and
 // difference classification used by browser evidence replay, so a browser
@@ -98,16 +99,21 @@ export function formatCliLookupEvidenceDiff(document: CliLookupEvidenceDiffDocum
   return `${output.join('\n')}\n`;
 }
 
-type EvidenceDiffPanel = Readonly<{ id: string; label: string; lines: readonly string[] }>;
 type DiffRow = CliLookupEvidenceDiffDocument['comparison']['rows'][number];
 
-function rowLines(rows: readonly DiffRow[]): string[] {
-  return rows.flatMap((row) => [
-    `${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`,
-    `  Left:  ${safeTerminalValue(row.left)}`,
-    `  Right: ${safeTerminalValue(row.right)}`,
-    `  ${safeTerminalValue(row.explanation)}`,
-  ]);
+function rowPanel(id: string, label: string, rows: readonly DiffRow[], empty: string): LookupBrowserPanel {
+  const lines: string[] = [];
+  const pairStarts = new Set<number>();
+  for (const row of rows) {
+    lines.push(`${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`);
+    pairStarts.add(lines.length);
+    lines.push(
+      `  Left:  ${safeTerminalValue(row.left)}`,
+      `  Right: ${safeTerminalValue(row.right)}`,
+      `  ${safeTerminalValue(row.explanation)}`,
+    );
+  }
+  return Object.freeze({ id, label, lines: Object.freeze(lines.length ? lines : [empty]), pairStarts });
 }
 
 /**
@@ -115,13 +121,13 @@ function rowLines(rows: readonly DiffRow[]): string[] {
  * the existing observed, collection and interpretation classes. Rows the
  * classification marks not comparable stay apart from collection differences.
  */
-export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiffDocument): readonly EvidenceDiffPanel[] {
+export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiffDocument): readonly LookupBrowserPanel[] {
   const rows = document.comparison.rows.filter((row) => row.kind !== 'unchanged');
   const notComparable = rows.filter((row) => lookupEvidenceReplayDiffLabel(row) === 'not comparable');
   const of = (kind: DiffRow['kind']) => rows.filter((row) => row.kind === kind && !notComparable.includes(row));
   const observed = of('observed_change'), collection = of('collection_quality_difference'), interpretation = of('interpretation_difference');
   const { counts, truncated } = document.comparison;
-  const panel = (id: string, label: string, lines: readonly string[], empty: string): EvidenceDiffPanel =>
+  const panel = (id: string, label: string, lines: readonly string[], empty: string): LookupBrowserPanel =>
     Object.freeze({ id, label, lines: Object.freeze(lines.length ? [...lines] : [empty]) });
   return Object.freeze([
     panel('summary', 'Summary', [
@@ -137,10 +143,10 @@ export function buildCliLookupEvidenceDiffPanels(document: CliLookupEvidenceDiff
       ...(truncated ? ['The comparison reached its row limit; further rows are not listed or counted above.'] : []),
       ...(rows.length ? [] : [LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES]),
     ], LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES),
-    panel('observed', 'Observed changes', rowLines(observed), 'No observed changes.'),
-    panel('collection', 'Collection differences', rowLines(collection), 'No collection differences.'),
-    panel('interpretation', 'Interpretation differences', rowLines(interpretation), 'No interpretation differences.'),
-    panel('unresolved', 'Not comparable', rowLines(notComparable), 'Every listed difference had comparable coverage.'),
+    rowPanel('observed', 'Observed changes', observed, 'No observed changes.'),
+    rowPanel('collection', 'Collection differences', collection, 'No collection differences.'),
+    rowPanel('interpretation', 'Interpretation differences', interpretation, 'No interpretation differences.'),
+    rowPanel('unresolved', 'Not comparable', notComparable, 'Every listed difference had comparable coverage.'),
     panel('limits', 'Limitations', document.limitations.map((item) => `- ${safeTerminalValue(item)}`), 'No limitations were recorded.'),
   ]);
 }

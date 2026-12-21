@@ -32,13 +32,20 @@ installation and updates. The CLI runs locally without a hosted account.
 whoisleuth --help
 whoisleuth commands --common
 whoisleuth commands --group investigate --mode network
+whoisleuth commands --find "compare saved lookups"
+whoisleuth commands --find --browse --mode offline
 whoisleuth lookup --help
 whoisleuth lookup example.test --deep --plan --json
 ```
 
 The command index groups work under Investigate, Respond, Assure and Utilities.
-Filters combine by intersection. `commands --json` emits the versioned local
-catalogue without reading evidence or running the selected commands.
+Filters combine by intersection. `--find` takes one argument of up to 160
+characters with one to eight space-separated terms. Matching ignores case.
+Terms starting with `--` match complete option names; other terms match parts
+of the command name, group, summary, description, collection scope, format,
+schema, artefact or option names. All terms must match. `commands --json`
+emits the filtered versioned catalogue without reading evidence, repeating
+search text or running the listed commands.
 
 An eligible domain, reserved documentation domain, IP address or ASN can occupy
 command position as Lookup shorthand. Use explicit `lookup` where input needs
@@ -65,7 +72,8 @@ address. The CLI does not inherit hosted login, provider configuration or
 hosted operation limits.
 
 `lookup --plan` classifies a target and lists intended source families and
-disclosures without collecting. Fast is the Lookup default. Deep adds the
+disclosures without collecting. Fast is the Lookup default. It can check DNS
+delegation if RDAP provides no usable domain record. Deep adds the
 applicable registration, DNS, HTTP, TLS, page, technology and network context.
 Optional browser providers are not implicit CLI actions.
 

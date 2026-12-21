@@ -53,6 +53,8 @@ const SECTION_LABELS = new Set([
   'Boundary',
   'Certificate warning data',
   'Command catalogue',
+  'Command options',
+  'Common options',
   'Collection',
   'Example',
   'Key facts',

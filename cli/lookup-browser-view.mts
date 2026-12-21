@@ -3,7 +3,8 @@ import type { CliLookupDiffDocument } from './lookup-diff.mts';
 import { formatTerminalLookup, safeTerminalValue } from './formatters/terminal.mts';
 import { formatSavedLookupFreshness } from './formatters/terminal-shared.mts';
 import {
-  BULK_DOMAIN_COMPARISON_FOCUSES, bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparisonFocus,
+  BULK_DOMAIN_COMPARISON_FOCUSES, bulkComparisonCategoryLabel, bulkComparisonStateInFocus,
+  unresolvedBulkComparisonCount, type BulkDomainComparisonFocus,
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import {
   presentTerminalOutput,
@@ -27,6 +28,8 @@ type LookupBrowserPanel = Readonly<{
   id: string;
   label: string;
   lines: readonly string[];
+  /** The first logical line in each pair. Only the formatter can declare pairs. */
+  pairStarts?: ReadonlySet<number>;
 }>;
 
 type LookupBrowserCollectionSource = Readonly<{
@@ -153,16 +156,20 @@ function buildLookupDiffBrowserPanels(document: CliLookupDiffDocument, focus: Lo
     ],
   }];
   for (const category of new Set(rows.map((row) => row.category))) {
-    panels.push({
-      id: category, label: `${category[0]!.toUpperCase()}${category.slice(1)}`,
-      lines: rows.filter((row) => row.category === category).flatMap((row) => [
-        `${safeTerminalValue(row.label)} [${row.state.replaceAll('_', ' ')}]`,
+    const lines: string[] = [];
+    const pairStarts = new Set<number>();
+    for (const row of rows) {
+      if (row.category !== category) continue;
+      lines.push(`${safeTerminalValue(row.label)} [${row.state.replaceAll('_', ' ')}]`);
+      pairStarts.add(lines.length);
+      lines.push(
         `  Left: ${safeTerminalValue(row.left)}`,
         `  Right: ${safeTerminalValue(row.right)}`,
         `  Source: ${safeTerminalValue(row.source)}`,
         ...row.limitations.map((value) => `  ${safeTerminalValue(value)}`), '',
-      ]),
-    });
+      );
+    }
+    panels.push({ id: category, label: bulkComparisonCategoryLabel(category), lines, pairStarts });
   }
   return panels;
 }
@@ -241,20 +248,47 @@ export function searchBodyWidth(width: number): number {
   return width - 2; // Reserve the match pointer and its space before wrapping.
 }
 
-function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number, contentOffset = 0): number {
-  let offset = 0;
-  for (let index = 0; index < lineIndex && index < panel.lines.length; index++) {
-    offset += wrapLookupBrowserLines(panel.lines[index]!, width).length;
+/** Wrap each side separately. Search keeps logical line indices even when a
+ * terminal resize puts both sides on the same display row. */
+function layoutPanel(panel: LookupBrowserPanel, width: number, match?: Pick<LookupBrowserSearchMatch, 'lineIndex' | 'contentOffset'>) {
+  const body: string[] = [];
+  let hit = 0;
+  function wrap(index: number, columns: number) {
+    const rows = wrapLookupBrowserLines(panel.lines[index]!, columns);
+    if (match && match.lineIndex === index) {
+      let remaining = match.contentOffset;
+      let line = 0;
+      while (line < rows.length - 1 && remaining > 0) {
+        remaining -= rows[line]!.toLocaleLowerCase('en-US').replace(/\s/gu, '').length;
+        if (remaining < 0) break;
+        line++;
+      }
+      hit = body.length + line;
+      rows[line] = `› ${rows[line]}`;
+    }
+    return rows;
   }
-  if (contentOffset) {
-    const rows = wrapLookupBrowserLines(panel.lines[lineIndex] ?? '', width);
-    for (const row of rows.slice(0, -1)) {
-      contentOffset -= row.toLocaleLowerCase('en-US').replace(/\s/gu, '').length;
-      if (contentOffset < 0) break;
-      offset++;
+  // Two 45-column cells, a three-column divider and room on either side
+  // for a search pointer. The layout must not change when a search starts.
+  const cell = Math.floor((width - (match ? 5 : 7)) / 2);
+  for (let index = 0; index < panel.lines.length; index++) {
+    if (cell >= 45 && panel.pairStarts?.has(index) && index + 1 < panel.lines.length) {
+      const left = wrap(index, cell);
+      const right = wrap(++index, cell);
+      for (let row = 0; row < Math.max(left.length, right.length); row++) {
+        const value = left[row] ?? '';
+        const padding = ' '.repeat(cell + 2 - terminalDisplayWidth(value));
+        body.push(`${value}${padding} │ ${right[row] ?? ''}`.trimEnd());
+      }
+    } else {
+      body.push(...wrap(index, width));
     }
   }
-  return offset;
+  return { body, hit };
+}
+
+function renderedPanelLineOffset(panel: LookupBrowserPanel, lineIndex: number, width: number, contentOffset = 0): number {
+  return layoutPanel(panel, width, { lineIndex, contentOffset }).hit;
 }
 
 function renderStandaloneBrowserFrame(
@@ -309,6 +343,7 @@ function buildLookupBrowserHelpFrame(
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
     options.collecting ? '  ? / Esc  return to collection progress' : '  / search panels · n/N next/previous',
     ...(options.diffFocus ? ['  f  All → Differences → Unresolved'] : []),
+    ...(options.collecting ? [] : ['  b  switch to the previous position']),
     ...(options.collecting ? [] : ['  ? / Esc  return · q quit']),
   ], options);
 }
@@ -396,6 +431,7 @@ function buildLookupBrowserFrame(
     environment?: TerminalEnvironment;
     searchStatus?: string;
     searchMatch?: LookupBrowserSearchMatch;
+    canGoBack?: boolean;
     /** The saved Lookup diff review focus, shown in the status line and footer controls. */
     diffFocus?: LookupDiffFocus;
   }> = {},
@@ -422,12 +458,8 @@ function buildLookupBrowserFrame(
   ];
   const footerLineCount = 2;
   const match = options.searchMatch;
-  const bodyWidth = match ? searchBodyWidth(width) : width;
-  const body = wrapLookupBrowserLines(panel.lines.join('\n'), bodyWidth);
-  if (match && !match.heading) {
-    const hit = renderedPanelLineOffset(panel, match.lineIndex, bodyWidth, match.contentOffset);
-    if (hit < body.length) body[hit] = `› ${body[hit]}`;
-  }
+  const bodyWidth = match && !match.heading ? searchBodyWidth(width) : width;
+  const { body } = layoutPanel(panel, bodyWidth, match?.heading ? undefined : match);
   const bodyCapacity = Math.max(1, height - header.length - footerLineCount);
   const maximumScrollOffset = Math.max(0, body.length - bodyCapacity);
   const requestedScrollOffset = Number.isSafeInteger(options.scrollOffset) ? Number(options.scrollOffset) : 0;
@@ -436,11 +468,19 @@ function buildLookupBrowserFrame(
   const firstVisibleLine = body.length ? scrollOffset + 1 : 0;
   const lastVisibleLine = body.length ? scrollOffset + visibleBody.length : 0;
   const focus = options.diffFocus ? ` · ${LOOKUP_DIFF_FOCUS_LABELS[options.diffFocus]}` : '';
+  const location = `View ${activeIndex + 1}/${panels.length}`;
+  const controls = options.diffFocus ? '←→ ↑↓ / find f focus' : '←→ panels ↑↓ scroll / find';
+  const back = options.canGoBack ? ' b back' : '';
+  const shortcuts = `${controls}${back} ? help q quit`;
   const footer = [
-    options.searchStatus || `View ${activeIndex + 1}/${panels.length} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
-    options.diffFocus ? '←→ ↑↓ / find f focus ? help q quit' : '←→ panels ↑↓ scroll / find ? help q quit',
+    options.searchStatus ? `${location} · ${options.searchStatus}` : `${location} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
+    terminalDisplayWidth(shortcuts) <= width ? shortcuts : `←→ / find${back}${options.diffFocus ? ' f focus' : ''} ? help q quit`,
   ].map((line) => clipTerminalLine(line, width));
-  const rendered = renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], options);
+  // A comparison is not a key/value listing. Automatic status colouring
+  // would give one side more weight than the other.
+  const rendered = renderStandaloneBrowserFrame([...header, ...visibleBody, ...footer], {
+    ...options, color: options.color === true && !panel.pairStarts?.size,
+  });
   let value = rendered;
   if (options.color) {
     // Decorate only the chrome, after clipping. Evidence and plain output stay untouched.
@@ -448,7 +488,7 @@ function buildLookupBrowserFrame(
     const palette = options.palette ?? 'auto';
     lines[0] = tone(lines[0]!.trimEnd(), 'accent', palette);
     lines[3] = header[3]!.replace(/\[\d+ [^\]]+\]/u, tab => `\u001b[7m${tab}\u001b[0m`);
-    lines[lines.length - 1] = footer[1]!.replace(/(^| )(←→|↑↓|\/|f|\?|q)(?= )/gu,
+    lines[lines.length - 1] = footer[1]!.replace(/(^| )(←→|↑↓|\/|b|f|\?|q)(?= )/gu,
       (_, space: string, key: string) => space + tone(key, 'accent', palette));
     value = lines.join('\n');
   }

@@ -114,6 +114,7 @@ the target to additional sources.
 
 const HELP_FOOTER = `
 Run "whoisleuth commands" for the full list, including specialist tools.
+Search by task, format or flag: whoisleuth commands --find "compare saved lookups"
 Run "whoisleuth <command> --help" for usage, examples and limits.
 
 Common options (where supported):
@@ -244,6 +245,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--quiet': flag('Suppress ordinary terminal presentation.', 'idempotent'),
   '--no-color': flag('Suppress ANSI colour in terminal output.', 'idempotent'),
   '--common': flag('Show only commands marked as common.'),
+  '--find': text('Find a task, format or exact option such as --browse. Quote multiple words to require all of them.', true),
   '--group': enumeration('Filter commands by task group.', ['investigate', 'respond', 'assure', 'utilities']),
   '--mode': enumeration('Filter commands by offline or network collection mode.', ['offline', 'network']),
   '--workflow': text('Label the workflow recorded in the evidence manifest.', true),

@@ -394,7 +394,7 @@ describe('privacy data-flow catalogue', () => {
         assert.equal(collection[2], undefined);
       }
       assert.ok(help.includes(definition.collection.scope));
-      const boundary = help.split('\nBoundary:\n  ')[1]?.split('\n\nOptions:')[0];
+      const boundary = help.split('\nBoundary:\n  ')[1]?.split('\n\nCommon options:')[0];
       assert.equal(boundary?.replaceAll('.\n  ', '. '), definition.reference.boundary, definition.command);
     }
 

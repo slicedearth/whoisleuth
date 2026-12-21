@@ -163,6 +163,13 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   let searchMatchIndex = 0;
   let searchTruncated = false;
   let renderedWidth = 100;
+  // Keep one in-memory return point, not a history of navigation or queries.
+  // The panel and match arrays are replaced, never mutated, on each jump.
+  const position = () => ({
+    panels, activeIndex, diffFocus, scrollOffset, renderedWidth,
+    searchQuery, searchMatches, searchMatchIndex, searchTruncated,
+  });
+  let previous: ReturnType<typeof position> | null = null;
   let inputDecoder = new StringDecoder('utf8');
 
   return new Promise<UnknownRecord>((resolve, reject) => {
@@ -208,6 +215,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           panels,
           activeIndex,
           scrollOffset,
+          canGoBack: previous !== null,
           ...geometry,
           environment,
           ...(searchStatus ? { searchStatus } : {}),
@@ -272,11 +280,12 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       searchMatchIndex = 0;
       searchTruncated = false;
     };
-    const movePanel = (offset: number, preserveSearch = false) => {
+    const movePanel = (offset: number) => {
       if (!panels.length) return;
+      previous = position();
       activeIndex = (activeIndex + offset + panels.length) % panels.length;
       scrollOffset = 0;
-      if (!preserveSearch) clearSearch();
+      clearSearch();
       redraw();
     };
     const scrollBy = (offset: number) => {
@@ -333,7 +342,16 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       }
       redraw();
     };
+    const goBack = () => {
+      if (!previous) return;
+      const saved = previous;
+      previous = position();
+      ({ panels, activeIndex, diffFocus, scrollOffset, searchQuery, searchMatches, searchMatchIndex, searchTruncated } = saved);
+      if (renderedWidth !== saved.renderedWidth && searchMatches.length) applySearchMatch();
+      else redraw();
+    };
     const commitSearch = () => {
+      previous = position();
       searchQuery = searchDraft.trim();
       const result = findLookupBrowserMatches(panels, searchQuery);
       searchMatches = result.matches;
@@ -347,6 +365,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
     };
     const moveSearchMatch = (offset: number) => {
       if (!searchMatches.length) return;
+      if (searchMatches.length > 1) previous = position();
       searchMatchIndex = (searchMatchIndex + offset + searchMatches.length) % searchMatches.length;
       applySearchMatch();
     };
@@ -441,10 +460,13 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           searchDraft = '';
           searchNotice = '';
           redraw();
+        } else if (character === 'b' || character === 'B') {
+          goBack();
         } else if ((character === 'f' || character === 'F') && options.diffPanels) {
           // Keep the current panel when the new focus still has it; otherwise return to the overview. Search matches
           // belonged to the previous panels, so they are cleared rather than remapped.
           const currentId = panels[activeIndex]?.id;
+          previous = position();
           diffFocus = LOOKUP_DIFF_FOCUS_ORDER[(LOOKUP_DIFF_FOCUS_ORDER.indexOf(diffFocus) + 1) % LOOKUP_DIFF_FOCUS_ORDER.length]!;
           panels = [...options.diffPanels(diffFocus)];
           activeIndex = Math.max(0, panels.findIndex((panel) => panel.id === currentId));
@@ -459,12 +481,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         else if (character === 'k' || character === 'K') scrollBy(-1);
         else if (/^[1-9]$/u.test(character)) {
           const requested = Number(character) - 1;
-          if (requested < panels.length) {
-            activeIndex = requested;
-            scrollOffset = 0;
-            clearSearch();
-            redraw();
-          }
+          if (requested < panels.length) movePanel(requested - activeIndex);
         }
       }
     };

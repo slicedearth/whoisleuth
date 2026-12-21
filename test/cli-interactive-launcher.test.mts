@@ -1,7 +1,12 @@
 import { EventEmitter } from 'node:events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canReadInteractiveLine } from '../cli/terminal-input.mts';
+import { HELP_COMMANDS_BY_GROUP } from '../cli/command-reference.mts';
+import { terminalDisplayWidth } from '../cli/lookup-browser-view.mts';
 
 import {
   MAX_INTERACTIVE_ANSWER_BYTES,
@@ -40,6 +45,83 @@ function questionAnswers(values: readonly string[]) {
 }
 
 describe('interactive CLI launcher', () => {
+  test('opens offline help by task, returns to the launcher and requires a named file for verification', async () => {
+    const run = async (...answers: string[]) => {
+      const terminal = launcherFixture();
+      const argv = await launchInteractiveCli({ ...terminal, environment: { TERM: 'xterm' }, question: questionAnswers(answers) });
+      assert.match(terminal.output.value, /registration first, DNS fallback for domains/u);
+      assert.doesNotMatch(terminal.output.value, /--private|private\.zip|Start this collection/u);
+      return argv;
+    };
+    for (const group of Object.keys(HELP_COMMANDS_BY_GROUP) as (keyof typeof HELP_COMMANDS_BY_GROUP)[]) {
+      assert.deepEqual(await run(group[0]!, '1'), [HELP_COMMANDS_BY_GROUP[group][0], '--help']);
+    }
+    assert.deepEqual(await run('i', 'b', 's', '--browse'), ['commands', '--find', '--browse']);
+    assert.equal(await run('a', 'q'), null);
+    assert.equal(await run('s', ''), null);
+    assert.equal(await run('v', ''), null);
+    await assert.rejects(run('v', '-'), /named local file/u);
+  });
+
+  test('selects the full verifier from file bytes rather than the name without printing the path', async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'launcher-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const { PUBLIC_EXAMPLE: evidence } = await import('../frontend/src/lib/generated/public-example-outputs/claim-check-package.ts');
+    const { PUBLIC_EXAMPLE: saved } = await import('../frontend/src/lib/generated/public-example-outputs/saved-lookup-earlier.ts');
+    const zip = join(dir, 'private archive.json'), lookup = join(dir, 'private lookup');
+    const input = join(dir, 'other.zip');
+    await writeFile(zip, Buffer.from(evidence.binaryBase64, 'base64'));
+    await writeFile(lookup, saved.content);
+    await writeFile(input, '{}');
+    const { input: terminal, output } = launcherFixture();
+    const verify = (path: string) => launchInteractiveCli({
+      input: terminal, output, environment: { TERM: 'xterm' }, question: questionAnswers(['v', path]),
+    });
+    assert.deepEqual(await verify(zip), ['verify-artifact', '--package', '--', zip]);
+    assert.deepEqual(await verify(lookup), ['verify-artifact', '--', lookup]);
+    assert.deepEqual(await verify(input), ['verify-artifact', '--', input]);
+    await writeFile(input, '');
+    await assert.rejects(verify(input), /non-empty regular file/u);
+    await assert.rejects(verify(dir), /regular file|local file/u);
+    await assert.rejects(verify(join(dir, 'missing')), { message: 'Could not open the saved file. Choose a readable local file, not a link or folder.' });
+    assert.ok(!output.value.includes(dir));
+  });
+
+  test('at 40 by 12 the shortcuts and each page of command help fit above the prompt', async () => {
+    for (const group of Object.keys(HELP_COMMANDS_BY_GROUP) as (keyof typeof HELP_COMMANDS_BY_GROUP)[]) {
+      const terminal = launcherFixture();
+      terminal.output.columns = 40;
+      terminal.output.rows = 12;
+      const pages: string[] = [];
+      let answered = 0;
+      const argv = await launchInteractiveCli({
+        ...terminal, environment: { TERM: 'xterm' },
+        question: async prompt => {
+          const frame = terminal.output.value;
+          terminal.output.value = '';
+          const lines = (frame + prompt).split('\n');
+          assert.ok(lines.length <= 12, frame);
+          assert.ok(lines.every(line => terminalDisplayWidth(line) < 40), frame);
+          assert.ok(++answered < 40);
+          if (answered === 1) {
+            assert.match(frame, /Fast Lookup.*Deep Lookup/u);
+            assert.match(frame, /Verify a file/u);
+            return group[0]!;
+          }
+          pages.push(frame);
+          const count = Number(frame.match(/Help · \w+ · \d+\/(\d+)/u)?.[1]);
+          assert.ok(count > 1);
+          if (pages.length < count) return 'n';
+          if (pages.length === count) return 'p';
+          assert.equal(frame, pages.at(-3));
+          return 'q';
+        },
+      });
+      assert.equal(argv, null);
+      for (const command of HELP_COMMANDS_BY_GROUP[group]) assert.ok(pages.join('').includes(`  ${command} [`), command);
+    }
+  });
+
   test('routes offline saved review and comparison to the existing browser without a collection confirmation', async () => {
     for (const [answers, expected] of [
       [['5', '-retained.json'], ['view', '--browse', '--', '-retained.json']],

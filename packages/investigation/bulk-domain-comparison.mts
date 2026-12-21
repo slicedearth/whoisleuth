@@ -52,6 +52,11 @@ export type BulkDomainComparisonCategory =
   | 'source'
   | 'technology'
   | 'web';
+
+export function bulkComparisonCategoryLabel(category: BulkDomainComparisonCategory): string {
+  return category === 'dns' ? 'DNS' : category.charAt(0).toUpperCase() + category.slice(1);
+}
+
 export type BulkDomainComparisonSourceState = BulkSessionSourceState | 'not_recorded';
 
 export type BulkDomainComparisonRow = Readonly<{

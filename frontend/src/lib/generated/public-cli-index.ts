@@ -33,7 +33,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": true,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --common --group --mode --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --common --find --group --mode --json --quiet --no-color"
     },
     {
       "id": "manual",

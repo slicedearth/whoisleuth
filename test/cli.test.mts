@@ -173,10 +173,10 @@ describe('CLI argument parsing', () => {
       action: 'doctor', network: true, output: 'json', quiet: false, color: true,
     });
     assert.deepEqual(parseCliArguments(['commands', '--json']), {
-      action: 'commands', output: 'json', common: false, group: null, mode: null, quiet: false, color: true,
+      action: 'commands', output: 'json', common: false, find: null, group: null, mode: null, quiet: false, color: true,
     });
     assert.deepEqual(parseCliArguments(['commands', '--common', '--group', 'respond', '--mode', 'offline']), {
-      action: 'commands', output: 'terminal', common: true, group: 'respond', mode: 'offline', quiet: false, color: true,
+      action: 'commands', output: 'terminal', common: true, find: null, group: 'respond', mode: 'offline', quiet: false, color: true,
     });
     assert.throws(() => parseCliArguments(['completion', 'nushell']), /bash, zsh, fish, or powershell/u);
     assert.throws(() => parseCliArguments(['doctor', '--network', '--network']), /only once/u);
@@ -291,6 +291,13 @@ describe('CLI argument parsing', () => {
     assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --plan\n/u);
     assert.match(commandStdout.value(), /Collection:\n  Network unless --plan: Accepts one target\./u);
     assert.match(commandStdout.value(), /Boundary:\n  Fast is the default\./u);
+    const headings = ['Example:', 'Collection:', 'Command options:', 'Usage:', 'Boundary:', 'Common options:'];
+    let previous = -1;
+    for (const heading of headings) {
+      const offset = commandStdout.value().indexOf('\n' + heading + '\n');
+      assert.ok(offset > previous, `missing or out of order: ${heading}`);
+      previous = offset;
+    }
     assert.match(commandStdout.value(), /fixed publication and delivery\/cache summaries/u);
     assert.match(commandStdout.value(), /without retaining raw metadata values or making another request/u);
     assert.doesNotMatch(commandStdout.value(), /whoisleuth bulk/u);
@@ -336,6 +343,45 @@ describe('CLI argument parsing', () => {
       assert.equal(text.includes('for the full list'), flags.length > 0);
       assert.equal(text.split('whoisleuth <command> --help').length - 1, 1);
     }
+  });
+
+  test('finds tasks, formats and literal flags offline without interpreting a search term as an option', async () => {
+    for (const [term, expected] of [
+      ['Compare  saved LOOKUPS --browse', ['diff']],
+      ['--browse', ['case', 'view', 'diff']],
+      ['--brow', []],
+      ['--save-lookup', []],
+      ['--claim-pin', ['verify-artifact']],
+    ] as const) {
+      const stdout = capture(), stderr = capture();
+      const denied = () => { throw new Error('Catalogue search must not read inputs or collect'); };
+      const code = await runCli(['commands', '--find', term, '--mode', 'offline', '--json'], {
+        stdout: stdout.stream, stderr: stderr.stream, readDiffInput: denied, readArtifactInput: denied, runUnifiedLookup: denied,
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+      const report = JSON.parse(stdout.value());
+      assert.equal(report.version, 1);
+      assert.deepEqual(report.commands.map((item: { command: string }) => item.command).sort(), [...expected].sort(), term);
+    }
+    const stdout = capture();
+    assert.equal(await runCli(['commands', '--find', 'JSONL'], { stdout: stdout.stream }), EXIT_CODES.SUCCESS);
+    assert.match(stdout.value(), /bulk \[network unless --plan\]/u);
+    for (const term of ['  ', 'x'.repeat(161), 'one '.repeat(9)]) {
+      assert.throws(() => parseCliArguments(['commands', '--find', term]), /1 to 8 search terms/u);
+    }
+    const empty = capture();
+    await runCli(['commands', '--find', './private/path'], { stdout: empty.stream });
+    assert.match(empty.value(), /No commands match/u);
+    assert.doesNotMatch(empty.value(), /private/u);
+  });
+
+  test('suggests an offline correction for invalid options without printing the supplied target or argument', async () => {
+    const stdout = capture(), stderr = capture();
+    const code = await runCli(['lookup', 'private.example', '--fast', '--deep'], { stdout: stdout.stream, stderr: stderr.stream });
+    assert.equal(code, EXIT_CODES.USAGE);
+    assert.equal(stdout.value(), '');
+    assert.match(stderr.value(), /whoisleuth lookup example\.test --plan/u);
+    assert.doesNotMatch(stderr.value(), /private/u);
   });
 
   test('prints a versioned command catalogue for local tooling', async () => {

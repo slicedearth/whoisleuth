@@ -54,7 +54,7 @@ async function runCommandCatalogueCommand(
   dependencies: SupportCommandDependencies,
   context: CliCommandContext,
 ): Promise<number> {
-  const filter = { common: args.common, group: args.group, mode: args.mode };
+  const filter = { common: args.common, group: args.group, mode: args.mode, find: args.find };
   const selectedCommands = selectCliCommands(CLI_COMMAND_REGISTRY, filter);
   const catalogue = buildCliCommandCatalogue({
     commands: selectedCommands,

@@ -346,6 +346,7 @@ test('view and diff --browse open real evidence exports through the offline comm
     assert.equal(code, EXIT_CODES.SUCCESS, stderr);
     assert.equal(reads, argv[0] === 'view' ? 1 : 2);
     assert.match(output.value, argv[0] === 'view' ? /Portable Lookup evidence export/u : /Two portable Lookup evidence exports/u);
+    if (argv[0] === 'diff') assert.match(output.value, /Left: .* │ .*Right:/u);
     assert.match(output.value, /ns2\.example\.test/u);
     assert.equal(input.isRaw, false);
   }

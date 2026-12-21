@@ -374,12 +374,23 @@ function commandHelp(command: CliCommand): string {
   const collection = COMMAND_COLLECTION[command];
   const values = commandDefinition(command).grammar.options.filter(expandedOptionValues)
     .map(option => `\n${option.option} values:\n${option.values.map(value => `  ${value}`).join('\n')}\n`).join('');
-  const options = commandOptionHelp(command).map(option => {
+  const help = commandOptionHelp(command);
+  const renderOptions = (scope: CliOptionScope) => help.filter(option => option.scope === scope).map(option => {
     const range = option.ranges.map(item => `${item.whenOptionPresent ? `With ${item.whenOptionPresent}: ` : 'Range: '}${item.minimum}–${item.maximum}.`).join(' ');
     const policies = option.option === '--fail-on' ? ` Values: ${option.values.join(', ')}.` : '';
     return `  ${option.usage}\n    ${option.description}${option.defaultDescription ? ` Default: ${option.defaultDescription}.` : ''}${option.repeatable ? ' May be repeated.' : ''}${range ? ` ${range}` : ''}${policies}`;
   }).join('\n');
-  return `WHOISleuth ${command}\n${helpParagraphs(detail.description)}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nCollection:\n  ${commandNetworkLabel(command).replace(/^./u, first => first.toUpperCase())}: ${collection.scope}\n\nBoundary:\n  ${helpParagraphs(detail.boundary)}\n\nOptions:\n${options}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
+  const options = renderOptions('command');
+  return [
+    `WHOISleuth ${command}\n${helpParagraphs(detail.description)}`,
+    `Example:\n  ${detail.example}`,
+    `Collection:\n  ${commandNetworkLabel(command).replace(/^./u, first => first.toUpperCase())}: ${collection.scope}`,
+    ...(options ? [`Command options:\n${options}`] : []),
+    `Usage:\n  ${COMMAND_USAGE[command]}`,
+    `Boundary:\n  ${helpParagraphs(detail.boundary)}`,
+    `Common options:\n${renderOptions('common')}${values ? '\n' + values.trimEnd() : ''}`,
+    'Run "whoisleuth --help" to see the grouped command list.\n',
+  ].join('\n\n');
 }
 
 /** Resolve the exact help forms that need no configuration or command execution. */

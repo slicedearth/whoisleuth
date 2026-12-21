@@ -1,11 +1,11 @@
 # WHOISleuth CLI guide
 
-The first-party CLI runs on the operator's machine and does not call the hosted
-WHOISleuth deployment. Use this guide for installation, common commands,
-collection boundaries and output. Installed `whoisleuth --help`, focused
-`--help` and `whoisleuth commands` output are the authority for that installed
-version. The [CLI reference](cli-reference.md) covers durable command and
-artefact contracts.
+The CLI runs on your computer. It doesn't send your commands to the hosted
+console. Start with a [local practice run](#first-commands), then
+[compare two saved Lookups](#compare-saved-answers) or
+[check the mail servers in a fictional Case](https://www.whoisleuth.com/examples#mail-claim).
+For your installed version, run `whoisleuth --help` or add `--help` to a
+command. See the [CLI reference](cli-reference.md) for file formats and limits.
 
 ## Installation
 
@@ -103,6 +103,8 @@ The generated [privacy and data-flow catalogue](https://github.com/slicedearth/w
 lists the network, recipient, retention and export boundary for every command.
 
 - [Try the CLI offline](#first-commands) with fictional evidence.
+- [Identify a saved file](#identify-a-saved-file) before choosing a reader.
+- [Find a command](#command-groups) by task, format or flag.
 - [Move a Lookup to the browser](#move-a-lookup-to-the-browser) without sharing the original.
 - [Check a package](#portable-evidence-files) and reproduce a claim.
 - [Read exit codes](#formats-and-exit-behaviour) for scripts and automation.
@@ -126,19 +128,64 @@ whoisleuth doctor
 whoisleuth lookup example.test --plan --json
 ```
 
+### Compare saved answers
+
 For a first offline comparison, download **both** saved Lookup files from
 [Quick tasks](https://www.whoisleuth.com/cli#quick-tasks). In their folder, run:
 
 ```sh
 whoisleuth view synthetic-lookup-earlier.json --browse
+whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --browse
 whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json
 ```
 
 The first command opens a terminal reader. Use **←** and **→** to switch
 panels. Type **/** followed by a term, then press **Enter**. The pointer
-marks the matching row; **n** and **N** move between matches. Press **q**
-to leave the reader. The second
-prints the differences between those observations, without rechecking the domain.
+marks the matching row; **n** and **N** move between matches. Press **b**
+to switch back to your previous position and **q** to leave the reader.
+
+In the second command, press **f** to see just the differences. Search for
+`192.0.2.22` to jump to the new address. The same example in plain text
+(omit `--browse`) includes:
+
+```text
+A records [different]
+  Left:  192.0.2.10
+  Right: 192.0.2.22
+  Source: DNS evidence
+```
+
+**What changed?** The IPv4 address changed. The combined address list also
+shows this change, so two changed rows do not mean two separate incidents.
+The IPv6 address stayed the same. **What remains unknown?** Both registration
+labels say “registered”, but the files lack enough assessment evidence to
+compare them. Press **f** again for unresolved rows. The last command prints
+the same comparison as JSON for scripts. None of these commands rechecks the domain.
+
+### Identify a saved file
+
+Run `whoisleuth` and choose **v**. Type the path to a local file without
+shell quotes. The launcher checks the first four bytes to choose the evidence
+ZIP or JSON reader, regardless of the filename. The reader then verifies the
+file using its usual size and format checks. Or try one of these offline
+checks from the folder containing the examples:
+
+```sh
+whoisleuth verify-artifact -- ./synthetic-lookup-earlier.json
+whoisleuth verify-artifact --package -- ./synthetic-claim-review.zip
+```
+
+The ZIP is a separate [claim review example](#portable-evidence-files).
+Read **Artifact** for the format and **State** for the result. For example,
+`structure_valid` means the file fits its format; it does not establish who
+made it or whether the contents have changed.
+
+| What you have | Next step |
+| --- | --- |
+| `saved_lookup` | Keep the private original. Use `view` to read it or [export a replay copy](#move-a-lookup-to-the-browser). |
+| `lookup_evidence` | Read the portable copy with `view`. Use `diff` with another export of the same target, not a private original. |
+| A workspace backup | Use `inspect-archive` to review its sections without importing anything. |
+| An unrecognised file | Check its origin and format version. Renaming it will not convert it. |
 
 ### Collect a live result
 
@@ -167,6 +214,9 @@ evidence ZIP (see [portable evidence files](#portable-evidence-files)). In the t
 keys to change panels, `/` to search, `?` for help and `q` to close. Omit
 `--browse` for ordinary output or add `--json` for scripts. Comparison panels
 retain source uncertainty; an unavailable value is not an observed absence.
+At 97 columns or more, comparisons put related values side by side. Narrower
+terminals stack them. **b** switches between the last two locations, including
+panel, search and comparison focus. Closing the browser forgets both.
 Start with at least 40 columns and 12 rows. If the window shrinks, enlarge it
 to resume the same view or press `q` to leave. Collection continues while the
 view is hidden. Run `whoisleuth doctor` in that terminal to check browsing support.
@@ -671,19 +721,31 @@ Filter the canonical index without running the selected commands:
 ```bash
 whoisleuth commands --group investigate
 whoisleuth commands --group respond --mode offline
+whoisleuth commands --find "compare saved lookups"
+whoisleuth commands --find --browse --mode offline
+whoisleuth commands --find JSONL
 whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
 
 Root help lists common commands. Run `whoisleuth commands` for all of them.
+Use **--find** for words in the command descriptions, file formats and options.
+Quote multiple words to require all of them. A term starting with `--` must
+match a complete flag. If the list is empty, remove a word or another filter.
 The text list shows when a request is possible. For example, `doctor` needs
 `--network` to go online, whereas `lookup` needs `--plan` to stay offline.
 In the JSON catalogue and `--mode network` filter, network includes commands
 that can make requests, even if a particular invocation stays offline.
 
-For a guided choice run `whoisleuth` in an interactive terminal. Enter a menu
-number or **q** to quit. You can correct a mistyped number or Lookup target
-twice. Check the proposed plan: only **y** or **yes** starts collection.
+For a guided choice run `whoisleuth` in an interactive terminal:
+
+- Pick **i** Investigate, **r** Respond, **a** Assure or **u** Utilities.
+  Use **n** and **p** for the next and previous pages, a number for that
+  command's help, or **b** to go back.
+- **s** searches the catalogue. **v** verifies a file you select.
+- **1–9** on the main menu open the usual shortcuts. You can correct a mistyped
+  number or Lookup target twice. Check the proposed plan: only **y** or **yes**
+  starts collection. **q** exits the menu.
 
 The website command reference separates **Conditional network** from
 **Network required**. Its **Network-capable** filter includes both. Check the
@@ -701,7 +763,7 @@ the website's transient structured policy scope is not included in that export.
 
 | Mode | Behaviour |
 | --- | --- |
-| Fast Lookup | Registration-first triage without WHOIS or deeper website and TLS collection. |
+| Fast Lookup | Registration first. For domains, DNS delegation may be checked if RDAP provides no usable record. No WHOIS, website or TLS collection. |
 | Deep Lookup | Explicit RDAP, WHOIS, DNS, website, TLS, registrar-RDAP and observed-network collection where applicable. |
 | Compact Deep Bulk | Comparison fields from shared Lookup orchestration, omitting full-only collectors and response fields. |
 | Offline | Reads only the named local artefact, stdin or built-in catalogue. |
@@ -1294,9 +1356,16 @@ whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim
 
 To try it, download **Evidence package with one claim to check** from the
 [public examples](https://www.whoisleuth.com/examples#example-claim-check-package).
-It is a small synthetic package for a reserved domain; choosing
-1 and then 1 reproduces its one MX claim, and the browser's temporary Case review
-reaches the same result from the same file.
+Choose **1**, then **1**. Look for `Claim check: Reproduced from this copy`.
+The file lists the same two mail servers (MX hosts) as the Case for the same
+domain and time. That's different from the package check: a verified ZIP can
+still contain a claim that its files don't support. The [illustrated
+walkthrough](https://github.com/slicedearth/whoisleuth/blob/main/docs/illustrated-walkthrough.md)
+shows how to check the same file in the console.
+If the menu doesn't appear, use a terminal without `--json` or `--quiet`.
+In a script, supply both identifiers instead.
+
+#### How the picker works
 
 It reads the package once and lists, on stderr, the Case observations a claim
 check can compare (supported field, observed hostname and time). Under each,

@@ -792,7 +792,11 @@ export async function verifyOfflineArtifact(
 function offlineArtifactNextSteps(report: OfflineArtifactVerificationReport): readonly string[] {
   switch (report.artifact.kind) {
     case 'saved_lookup':
-      return ['Review retained source states without displaying target values:', '  whoisleuth source-report -- ./lookup.json'];
+      return [
+        'Review retained source states without displaying target values:', '  whoisleuth source-report -- ./lookup.json',
+        'Browse this private CLI original in a terminal:', '  whoisleuth view --browse -- ./lookup.json',
+        'To compare two saved domain Lookups, see "whoisleuth diff --help". Do not mix originals and exports.',
+      ];
     case 'case_export':
       return ['Read the Case records, including private analyst content:', '  whoisleuth case show -- ./cases.json'];
     case 'workspace_archive':
@@ -802,7 +806,11 @@ function offlineArtifactNextSteps(report: OfflineArtifactVerificationReport): re
         ? ['Inspect decrypted section metadata without restoring the archive:', '  whoisleuth inspect-archive --passphrase-file ./passphrase.txt -- ./workspace.encrypted.json']
         : ['Check the encrypted contents using a separate passphrase file:', '  whoisleuth verify-artifact --passphrase-file ./passphrase.txt -- ./workspace.encrypted.json'];
     case 'lookup_evidence':
-      return ['Review which fields this portable format preserves and omits:', '  whoisleuth interchange-report -- ./evidence.json'];
+      return [
+        'Review which fields this portable format preserves and omits:', '  whoisleuth interchange-report -- ./evidence.json',
+        'Browse this portable export in a terminal:', '  whoisleuth view --browse -- ./evidence.json',
+        'To compare two evidence exports of the same target, see "whoisleuth diff --help".',
+      ];
     case 'cli_case_pack':
       return ['Review the Case-pack compatibility and field exclusions:', '  whoisleuth interchange-report -- ./case-pack.json'];
     case 'signed_review_artifact':
