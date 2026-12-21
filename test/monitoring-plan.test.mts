@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
-import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
+import { buildWatchlistExport, normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CliUsageError } from '../cli/errors.mts';
@@ -152,6 +152,32 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
       return { code, stdout, stderr };
     }, readState: async () => JSON.parse(await readFile(state, 'utf8')) };
 }
+
+test('plans and approved ticks reject lossy membership without disabling local recovery', async t => {
+  const first = entry(['alpha.example']), last = entry(['beta.example']);
+  const hundred = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`Watch ${i}`, first]));
+  assert.equal(buildMonitoringPlan(selection(hundred), AT).counts.watchlistMemberships, 100);
+  for (const watchlists of [
+    { ...hundred, Extra: last },
+    { Review: first, ' Review ': last },
+    { Review: first, review: last },
+    { Review: first, Invalid: { results: null } },
+    { Review: first, Other: { results: [{ domain: 'invalid' }] } },
+    { Review: first, Other: { results: [...last.results, ...last.results] } },
+    { Review: first, Other: { results: [], domainMetadata: [{ domain: 'invalid' }] } },
+  ]) {
+    const source = { schema: 'whoisleuth.watchlists', version: 6, watchlists };
+    assert.ok(Object.keys(normalizeWatchlistStore(source).watchlists).length);
+    const input = selection(source);
+    assert.throws(() => buildMonitoringPlan(input, AT), /watchlist/i);
+    const h = await localHarness(t, input);
+    const result = await h.run(['--approve-network']);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /watchlist/i);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(await readdir(h.root), ['plan.json']);
+  }
+});
 
 test('the real command previews without requests and executes resumable priority-ordered compact evidence', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example', 'gamma.example']) }, { purpose: 'configuration',

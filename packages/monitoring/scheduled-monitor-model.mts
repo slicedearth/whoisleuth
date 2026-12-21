@@ -218,12 +218,17 @@ export function projectHostedCompactRecord<T extends Record<string, unknown>>(re
   return result as T;
 }
 
-export function projectHostedWatchlistEntry(value: unknown): WatchlistEntry | null {
+export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'write' | 'recover' = 'read'): WatchlistEntry | null {
   const input = plainRecord(value);
-  if (!input) return null;
+  if (!input || !Array.isArray(input.results)) return null;
+  if (input.results.length > MAX_SCHEDULED_DOMAINS && intent !== 'recover') {
+    if (intent === 'write') throw new TypeError(`Scheduled watchlists are limited to ${MAX_SCHEDULED_DOMAINS} domains.`);
+    return null;
+  }
   const normalized = normalizeWatchlistEntry(input);
   if (normalized.membershipRecovery) return null;
-  const results = normalized.results.slice(0, MAX_SCHEDULED_DOMAINS).map(projectHostedCompactRecord);
+  const observed = intent === 'recover' ? normalized.results.slice(0, MAX_SCHEDULED_DOMAINS) : normalized.results;
+  const results = observed.map(projectHostedCompactRecord);
   if (results.length === 0) return null;
   const domains = new Set(results.map((record) => record.domain));
   const baseline = normalized.baseline
@@ -258,14 +263,12 @@ export function projectHostedWatchlistEntry(value: unknown): WatchlistEntry | nu
   };
 }
 
-const normalizeScheduledEntry = projectHostedWatchlistEntry;
-
 function normalizeStoredWatchlist(value: unknown): ScheduledWatchlist | null {
   const record = plainRecord(value);
   if (!record) return null;
   const id = safeId(record.id);
   const name = normalizeScheduledWatchlistName(record.name);
-  const entry = normalizeScheduledEntry(record.entry);
+  const entry = projectHostedWatchlistEntry(record.entry, 'recover');
   if (!id || !name || !entry) return null;
   const enabled = record.enabled !== false;
   const intervalHours: ScheduledMonitorIntervalHours = typeof record.intervalHours === 'number'
@@ -574,14 +577,7 @@ export function createScheduledWatchlist({
   if (!safeId(id)) throw new Error('Scheduled watchlist identifier is invalid.');
   const timestamp = isoOrNull(now);
   if (!timestamp) throw new Error('Scheduled watchlist timestamp is invalid.');
-  const inputEntry = plainRecord(entry);
-  if (!inputEntry || !Array.isArray(inputEntry.results) || inputEntry.results.length === 0) {
-    throw new Error('The watchlist has no valid domains to monitor.');
-  }
-  if (inputEntry.results.length > MAX_SCHEDULED_DOMAINS) {
-    throw new Error(`Scheduled watchlists are limited to ${MAX_SCHEDULED_DOMAINS} domains.`);
-  }
-  const normalizedEntry = normalizeScheduledEntry(entry);
+  const normalizedEntry = projectHostedWatchlistEntry(entry, 'write');
   if (!normalizedEntry) throw new Error('The watchlist has no valid domains to monitor.');
   const created = normalizeStoredWatchlist({
     id,

@@ -6,6 +6,7 @@ import {
   BULK_PROFILE_CONTEXT_IMPORTED_LIMITATION,
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
   MAX_BULK_SESSIONS,
+  MAX_BULK_SESSION_SOURCES,
   buildBulkSessionExport,
   compareBulkSessions,
   enforceBulkSessionStoreBudget,
@@ -39,6 +40,41 @@ const ACTIVE_PROFILE_CONTEXT = Object.freeze({
   activeProfileId: 'profile-one',
   profileUpdatedAt: FIRST,
   limitation: '',
+});
+
+test('every Bulk source reconciles duplicate states and observation times without choosing input order', () => {
+  const coverage = (sourceCoverage: unknown[]) => normalizeBulkSessionResult(result('review.example', { sourceCoverage }))?.sourceCoverage;
+  for (const source of ['dns', 'http', 'tls', 'availability', 'rdap', 'whois', 'technology', 'other']) {
+    const full = { source, state: 'complete', observedAt: FIRST };
+    assert.deepEqual(coverage([full, { ...full }]), [full]);
+    const unavailable = [{ source, state: 'unavailable', observedAt: null }];
+    for (const conflict of [{ ...full, state: 'error' }, { ...full, observedAt: LATER }, { ...full, observedAt: null }]) {
+      for (const inputs of [[full, conflict], [conflict, full], [full, conflict, full]]) {
+        assert.deepEqual(coverage(inputs), unavailable);
+      }
+    }
+    assert.deepEqual(coverage([...Array(MAX_BULK_SESSION_SOURCES * 4).fill(full), { ...full, state: 'error' }]), unavailable);
+  }
+});
+
+test('saved-session text keeps conflicting source states apart from observed field changes', () => {
+  const sources = ['availability', 'http', 'tls', 'technology'].map(source => ({ source, state: 'complete' }));
+  const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+  const baseline = session('first', { results: [result('priority.invalid', { sourceCoverage: sources, webCollectionQuality: quality })] });
+  const next = (sourceCoverage: unknown[], truncated = false) => session('last', {
+    results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality, availability: 'available', activity: 'Parked',
+      comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['other'], truncated },
+        tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'c'.repeat(64) } } })],
+  });
+  const changes = (coverage: unknown[], truncated = false) => compareBulkSessions(baseline, next(coverage, truncated))!.rows[0]!.changes;
+  assert.equal(changes(sources).length, 5);
+  assert.equal(changes(sources, true).length, 4);
+  const conflicts = [...sources, ...sources.map(row => ({ ...row, state: 'error' }))];
+  for (const input of [conflicts, [...conflicts].reverse()]) {
+    const rows = changes(input);
+    assert.equal(rows.length, 4);
+    assert.ok(rows.every(text => text.includes('source: complete → unavailable')));
+  }
 });
 
 test('admitted Bulk storage formatting preserves exact compact bytes while unknown-input serialization retains admission', () => {

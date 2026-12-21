@@ -323,27 +323,31 @@ function group(
 function withLocalCommonality(
   relationship: CaseRelationshipGroup,
   workspaceCaseCount: number,
-  occurrenceCount = relationship.cases.length,
+  eligibleCaseCount: number,
+  occurrenceCount: number,
 ): CaseRelationshipGroup {
   const safeWorkspaceCount = Math.max(0, Math.min(MAX_RELATIONSHIP_CASES, Math.trunc(workspaceCaseCount)));
-  const safeOccurrenceCount = Math.max(0, Math.min(safeWorkspaceCount, Math.trunc(occurrenceCount)));
-  const frequency = safeWorkspaceCount
-    ? Math.round((safeOccurrenceCount / safeWorkspaceCount) * 1_000) / 10
+  const eligible = Math.min(safeWorkspaceCount, eligibleCaseCount);
+  const safeOccurrenceCount = Math.max(0, Math.min(eligible, Math.trunc(occurrenceCount)));
+  const frequency = eligible
+    ? Math.round((safeOccurrenceCount / eligible) * 1_000) / 10
     : 0;
-  const commonality = safeWorkspaceCount < 3
+  const commonality = eligible < 3
     ? 'limited_sample'
     : frequency >= 50
       ? 'widespread'
       : frequency >= 20
         ? 'shared'
         : 'focused';
-  const commonalityExplanation = commonality === 'limited_sample'
-    ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases. The sample is too small to characterise commonality.`
+  const interpretation = commonality === 'limited_sample'
+    ? 'The sample is too small to characterise commonality.'
     : commonality === 'widespread'
-      ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is widespread in this workspace and may reflect common infrastructure.`
+      ? 'This is widespread among comparable cases and may reflect common infrastructure.'
       : commonality === 'shared'
-        ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is shared across a material part of this workspace.`
-        : `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is focused within this workspace and cannot describe wider prevalence.`;
+        ? 'This is shared across a material part of the comparable sample.'
+        : 'This is focused within the comparable sample and cannot describe wider prevalence.';
+  const share = commonality === 'limited_sample' ? '' : ` (${frequency}%)`;
+  const commonalityExplanation = `Observed in ${safeOccurrenceCount} of ${eligible} comparable local cases${share}. Coverage: ${eligible} of ${safeWorkspaceCount} workspace cases. ${interpretation}`;
   return {
     ...relationship,
     workspaceCaseCount: safeWorkspaceCount,
@@ -397,7 +401,9 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   }
 
   const output: CaseRelationshipGroup[] = [];
+  let nameserverCount = 0, originCount = 0;
   for (const [value, records] of nameserverSets) {
+    nameserverCount += records.size;
     if (records.size < 2) continue;
     output.push(group(
       'nameserver_set',
@@ -409,6 +415,7 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
     ));
   }
   for (const [value, records] of finalOrigins) {
+    originCount += records.size;
     if (records.size < 2) continue;
     output.push(group(
       'http_final_origin',
@@ -435,13 +442,11 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   if (output.length > MAX_CASE_RELATIONSHIP_GROUPS) truncated = true;
   const groups = output.slice(0, MAX_CASE_RELATIONSHIP_GROUPS).map((item) => {
     const occurrenceCount = item.cases.length;
-    if (item.cases.length <= MAX_CASES_PER_RELATIONSHIP) {
-      return withLocalCommonality(item, seenIds.size, occurrenceCount);
-    }
-    truncated = true;
+    if (occurrenceCount > MAX_CASES_PER_RELATIONSHIP) truncated = true;
     return withLocalCommonality(
       { ...item, cases: item.cases.slice(0, MAX_CASES_PER_RELATIONSHIP) },
       seenIds.size,
+      item.type === 'nameserver_set' ? nameserverCount : originCount,
       occurrenceCount,
     );
   });
@@ -598,6 +603,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
   }
 
   const buckets = new Map<string, ProjectionBucket>();
+  const eligibleByType = new Map<string, Set<string>>();
   let truncated = projection.truncated || projection.relationships.length > relationships.length;
   for (const relationship of relationships) {
     const relationshipType = safeProjectionText(relationship.type, 80);
@@ -656,7 +662,13 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     }
     const bucket = buckets.get(key);
     if (!bucket) continue;
-    for (const [id, item] of caseMap) bucket.cases.set(id, item);
+    // Include singletons, but count an incident only once per evidence family.
+    const eligible = eligibleByType.get(bucket.type) ?? new Set<string>();
+    for (const [id, item] of caseMap) {
+      eligible.add(id);
+      bucket.cases.set(id, item);
+    }
+    eligibleByType.set(bucket.type, eligible);
     for (const [id, item] of (campaignsByDomain.get(domainEntity.id) || new Map())) bucket.campaigns.set(id, item);
     const method = safeProjectionText(relationship.method, 200);
     const classification = safeProjectionText(relationship.classification, 40);
@@ -717,9 +729,6 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     'favicon',
     'official_asset',
   ].map((value, index) => [value, index]));
-  const workspaceCaseIds = new Set(
-    [...casesByDomain.values()].flatMap((caseMap) => [...caseMap.keys()]),
-  );
   const candidates = [...buckets.values()].filter((bucket) => bucket.cases.size >= 2).map((bucket) => {
     const allCases = [...bucket.cases.values()].sort((left, right) => left.domain.localeCompare(right.domain) || left.id.localeCompare(right.id));
     const allCampaigns = [...bucket.campaigns.values()].sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
@@ -764,7 +773,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
       lineagePaths: allLineagePaths,
       omittedLineagePaths: bucket.omittedLineagePaths,
       limitations: projectionLimitations([...(nonPublicAddress ? [NON_PUBLIC_RELATIONSHIP_LIMITATION] : []), ...bucket.limitations]),
-    }, workspaceCaseIds.size, allCases.length);
+    }, casesById.size, eligibleByType.get(bucket.type)!.size, allCases.length);
   }).sort((left, right) => (Number(order.get(left.type)) - Number(order.get(right.type)))
     || left.value.localeCompare(right.value)
     || left.cases.map((item) => item.domain).join('|').localeCompare(right.cases.map((item) => item.domain).join('|')));

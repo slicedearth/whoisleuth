@@ -7,7 +7,7 @@ import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domai
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
+import { bulkTechnologyAllowsComparison, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import { RELATIONSHIP_EVIDENCE_VERSION, RELATIONSHIP_SOURCE_PROVENANCE_VERSION, SUPPORTED_RELATIONSHIP_EVIDENCE_VERSIONS } from '../contracts/offline-comparison.mts';
 import { normalizeRelationshipSourceProjection } from '../comparison/relationship-provenance.mts';
 import type { RelationshipObservation } from '../comparison/relationship-evidence.mts';
@@ -369,7 +369,7 @@ function domainList(value: unknown): string[] {
   return [...output];
 }
 
-function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCoverage[]; truncated: boolean } {
+function normalizeSourceCoverage(value: unknown, legacy: boolean): { rows: BulkSessionSourceCoverage[]; truncated: boolean } {
   if (!Array.isArray(value)) return { rows: [], truncated: false };
   const output: BulkSessionSourceCoverage[] = [];
   const seen = new Map<string, BulkSessionSourceCoverage>();
@@ -379,10 +379,11 @@ function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCover
     const item = record(candidate);
     const source = boundedText(item?.source, 40);
     const state = boundedText(item?.state, 20);
-    if (!SOURCE_RE.test(source) || !SOURCE_STATES.has(state)) continue;
+    if (!SOURCE_RE.test(source)) continue;
+    const observedAt = legacy ? null : normalizeExplicitIsoTimestamp(item?.observedAt);
     const previous = seen.get(source);
     if (previous) {
-      if (source === 'dns' && previous.state !== state) {
+      if (previous.state !== state || previous.observedAt !== observedAt) {
         previous.state = 'unavailable';
         previous.observedAt = null;
       }
@@ -392,14 +393,16 @@ function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCover
       truncated = true;
       continue;
     }
-    const retained = { source, state: state as BulkSessionSourceState, observedAt: normalizeExplicitIsoTimestamp(item?.observedAt) };
+    const retained: BulkSessionSourceCoverage = SOURCE_STATES.has(state)
+      ? { source, state: state as BulkSessionSourceState, observedAt }
+      : { source, state: 'unavailable', observedAt: null };
     seen.set(source, retained);
     output.push(retained);
   }
-  const dns = seen.get('dns');
-  if (truncated && dns) {
-    dns.state = 'unavailable';
-    dns.observedAt = null;
+  // Beyond the inspection bound a duplicate could contradict any retained source.
+  if (truncated) for (const row of output) {
+    row.state = 'unavailable';
+    row.observedAt = null;
   }
   return { rows: output, truncated };
 }
@@ -518,7 +521,7 @@ export function normalizeBulkComparisonEvidence(value: unknown): BulkSessionComp
     technology: {
       state: technologyState as BulkSessionComparisonEvidence['technology']['state'],
       ids: technologyUsable ? ids : [],
-      truncated: technologyUsable && technology.truncated === true,
+      truncated: technologyUsable && (technology.truncated !== false || !Array.isArray(technology.ids) || technology.ids.length > ids.length),
     },
     tls: {
       state: tlsState as BulkSessionComparisonEvidence['tls']['state'],
@@ -532,6 +535,7 @@ export function normalizeBulkSessionResult(
   value: unknown,
   inheritedProfileContext?: BulkProfileContextProvenance,
   onDnsRetention?: (retention: BulkDnsRetention) => void,
+  legacy = false,
 ): BulkSessionResult | null {
   const item = record(value);
   const domain = normalizeDomain(item?.domain);
@@ -559,7 +563,7 @@ export function normalizeBulkSessionResult(
   const profileClaimsUsable = profileContextReady && !impossibleNoProfileClaim;
   if (!profileClaimsUsable || readyWithoutActiveProfile) relationship.officialAssetHosts = [];
   const webCollectionQuality = normalizeWebCollectionQuality(item.webCollectionQuality, scanDepth);
-  const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage);
+  const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage, legacy);
   const dns = normalizeBulkDnsEvidence(item.dns, sourceCoverage.truncated ? undefined : onDnsRetention);
   // An omitted coverage entry could contradict the retained DNS block's status.
   if (dns && sourceCoverage.truncated) dns.status = 'unavailable';
@@ -660,7 +664,7 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
     if (publicLegacyRow && Number(record(record(candidate)?.relationship)?.version) >= RELATIONSHIP_SOURCE_PROVENANCE_VERSION) {
       throw new TypeError('Bulk schema 4 cannot contain newer relationship source evidence; no evidence was interpreted.');
     }
-    const result = normalizeBulkSessionResult(candidate, inheritedProfileContext);
+    const result = normalizeBulkSessionResult(candidate, inheritedProfileContext, undefined, publicLegacyRow);
     if (!result || !allowed.has(result.domain) || seen.has(result.domain)) {
       return null;
     }
@@ -669,7 +673,6 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
     if (publicLegacyRow) {
       result.observedAt = null;
       result.relationship.sourceEvidence = {};
-      result.sourceCoverage = result.sourceCoverage.map((source) => ({ ...source, observedAt: null }));
     }
     seen.add(result.domain);
     results.push(result);
@@ -849,28 +852,33 @@ export function areBulkRiskScoresComparable(previous: BulkSessionResult, current
 
 function resultChanges(previous: BulkSessionResult, current: BulkSessionResult): string[] {
   const changes: string[] = [];
-  if (previous.availability !== current.availability) changes.push(`Registration: ${previous.availability} → ${current.availability}`);
+  const previousSources = sourceStateMap(previous);
+  const currentSources = sourceStateMap(current);
+  const comparable = (source: string, embedded = false) => [previousSources, currentSources]
+    .every(states => states.get(source) === 'complete' || (embedded && !states.has(source)));
+  if (previous.availability !== current.availability && comparable('availability')) changes.push(`Registration: ${previous.availability} → ${current.availability}`);
   if (areBulkRiskScoresComparable(previous, current) && previous.risk !== current.risk) {
     changes.push(`Risk: ${previous.risk ?? 'unavailable'} → ${current.risk ?? 'unavailable'}`);
   }
   if (previous.registrar !== current.registrar) changes.push(`Registrar: ${previous.registrar} → ${current.registrar}`);
-  if (previous.activity !== current.activity
+  if (previous.activity !== current.activity && comparable('http')
     && webCollectionAllowsComparison('activityStatus', previous.webCollectionQuality, previous.scanDepth)
     && webCollectionAllowsComparison('activityStatus', current.webCollectionQuality, current.scanDepth)) changes.push(`Website: ${previous.activity} → ${current.activity}`);
   const previousComparison = previous.comparisonEvidence;
   const currentComparison = current.comparisonEvidence;
-  if (JSON.stringify(previousComparison?.technology.ids ?? null)
+  if (comparable('technology', true) && bulkTechnologyAllowsComparison(previousComparison?.technology, previous.webCollectionQuality)
+    && bulkTechnologyAllowsComparison(currentComparison?.technology, current.webCollectionQuality)
+    && JSON.stringify(previousComparison?.technology.ids ?? null)
     !== JSON.stringify(currentComparison?.technology.ids ?? null)) {
     changes.push(`Technology IDs: ${previousComparison?.technology.ids.join(', ') || 'not recorded'} → ${currentComparison?.technology.ids.join(', ') || 'not recorded'}`);
   }
-  if ((previousComparison?.tls.issuerLabel ?? null) !== (currentComparison?.tls.issuerLabel ?? null)) {
+  const tlsComparable = previousComparison?.tls.state === 'success' && currentComparison?.tls.state === 'success' && comparable('tls', true);
+  if (tlsComparable && (previousComparison?.tls.issuerLabel ?? null) !== (currentComparison?.tls.issuerLabel ?? null)) {
     changes.push(`TLS issuer: ${previousComparison?.tls.issuerLabel || 'not recorded'} → ${currentComparison?.tls.issuerLabel || 'not recorded'}`);
   }
-  if ((previousComparison?.tls.spkiSha256 ?? null) !== (currentComparison?.tls.spkiSha256 ?? null)) {
+  if (tlsComparable && (previousComparison?.tls.spkiSha256 ?? null) !== (currentComparison?.tls.spkiSha256 ?? null)) {
     changes.push(`TLS public key: ${previousComparison?.tls.spkiSha256 || 'not recorded'} → ${currentComparison?.tls.spkiSha256 || 'not recorded'}`);
   }
-  const previousSources = sourceStateMap(previous);
-  const currentSources = sourceStateMap(current);
   for (const source of [...new Set([...previousSources.keys(), ...currentSources.keys()])].sort()) {
     const before = previousSources.get(source) ?? 'not recorded';
     const after = currentSources.get(source) ?? 'not recorded';
@@ -921,6 +929,8 @@ export function compareBulkSessions(
       'This compares compact saved observations, not historical provider data or raw source payloads.',
       'A source-state change may reflect collection availability rather than a change to the domain.',
       'A missing row means it was not completed in that saved session; it does not establish domain removal.',
+      ...([baseline, current].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated))
+        ? ['Truncated technology identifiers are not compared as complete sets.'] : []),
       ...(riskIncomparable
         ? ['Risk deltas are omitted unless both rows retain the same ready Brand Profile provenance, scan depth, versioned Risk model and complete web collection for Deep observations.']
         : []),

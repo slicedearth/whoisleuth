@@ -12,7 +12,7 @@ import { selectScheduledMonitorTick, SCHEDULED_MONITOR_RETRY_DELAY_MS, type Sche
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
 import { LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_STATE_VERSION, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_VERSION, MAX_LOCAL_MONITOR_STATE_BYTES, LOCAL_MONITOR_STALE_RUN_MS } from '../packages/contracts/monitoring-plan.mts';
 import { MAX_WATCHLIST_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
-import { CliUsageError } from './errors.mts';
+import { CliReviewError, CliUsageError } from './errors.mts';
 import type { LookupDependency } from './runner-types.mts';
 
 type MonitorPlan = ReturnType<typeof buildMonitoringPlan>;
@@ -20,7 +20,12 @@ type LocalState = { schema: typeof LOCAL_MONITOR_STATE_SCHEMA; version: typeof L
   configurationDigestSha256: string; quota: { day: string; attempts: number }; scheduler: ScheduledMonitorState };
 
 export function readLocalMonitoringPlan(raw: string, at: string): MonitorPlan {
-  return buildMonitoringPlan(parseBoundedJson(raw, { maximumBytes: MAX_WATCHLIST_IMPORT_BYTES, label: 'Monitoring plan' }), at);
+  const input = parseBoundedJson(raw, { maximumBytes: MAX_WATCHLIST_IMPORT_BYTES, label: 'Monitoring plan' });
+  try {
+    return buildMonitoringPlan(input, at);
+  } catch {
+    throw new CliReviewError('Review the plan settings, watchlist limits and distinct names and domains. No lookups started.');
+  }
 }
 
 /** The execution identity excludes private watchlist notes and saved evidence. */

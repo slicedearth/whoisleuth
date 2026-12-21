@@ -210,6 +210,17 @@ function bulkSession(
   };
 }
 
+const completeWeb = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+
+function bulkPair(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const make = (id: string, end: string, value: Record<string, unknown>) =>
+    bulkSession(id, id, end, [bulkResult('comparison.example', { webCollectionQuality: completeWeb, ...value })], { startedAt: EARLIER });
+  const input = { bulkSessions: [make('first', MIDDLE, before), make('last', LATER, after)],
+    bulkPairs: [{ earlierSessionId: 'first', laterSessionId: 'last' }] };
+  const item = buildComparisonLedgerIndex(input).items[0]!;
+  return { item, rows: buildComparisonLedgerDetails(input, { itemIds: item.id }).rows };
+}
+
 function watchlistEvent(overrides: Record<string, unknown> = {}) {
   return {
     checkedAt: LATER,
@@ -1297,6 +1308,62 @@ describe('retained comparison adapters', () => {
     assert.equal(details.rows.some((row) => row.field === 'Website activity'), false);
   });
 
+  test('uses source and derived row clocks without backdating fields to the session finish', () => {
+    const http = '2026-06-01T00:01:00.000Z', row = '2026-06-01T00:03:00.000Z';
+    const { rows, item } = bulkPair({
+      observedAt: row, sourceCoverage: [{ source: 'http', state: 'complete', observedAt: http },
+        { source: 'availability', state: 'complete', observedAt: EARLIER },
+        { source: 'tls', state: 'complete', observedAt: row }],
+    }, { activityStatus: 'parked', availability: 'available', risk: 50, observedAt: null,
+      comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['new'], truncated: false },
+        tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'b'.repeat(64) } } });
+    assert.equal(item.earlier.observedAt, null);
+    assert.equal(item.later.observedAt, null);
+    assert.ok(item.limitations.some(text => text.includes('Session completion') && text.includes(MIDDLE) && text.includes(LATER)));
+    for (const [field, expected] of [['Website activity', http], ['Availability', EARLIER], ['TLS issuer', row],
+      ['TLS public key', row], ['tls source state', row], ['Risk score', row], ['Technology IDs', null]]) {
+      const detail = rows.find(candidate => candidate.field === field);
+      assert.ok(detail, String(field));
+      assert.equal(detail.earlier.observedAt, expected);
+      assert.equal(detail.later.observedAt, null);
+      assert.equal(detail.earlier.retainedAt, MIDDLE);
+      assert.equal(detail.later.retainedAt, LATER);
+    }
+  });
+
+  test('duplicate coverage must agree before a Website change is comparable', () => {
+    const http = { source: 'http', state: 'complete', observedAt: EARLIER };
+    const other = { ...http, state: 'error' };
+    const activity = (sourceCoverage: unknown[]) => bulkPair({ sourceCoverage }, { activityStatus: 'parked' })
+      .rows.find(row => row.field === 'Website activity');
+    assert.equal(activity([http, http])?.state, 'different');
+    for (const coverage of [[http, other], [other, http]]) {
+      const detail = activity(coverage);
+      assert.equal(detail?.state, 'collection_changed');
+      assert.equal(detail?.completeness, 'partial');
+      assert.equal(detail?.earlier.observedAt, null);
+    }
+  });
+
+  test('explicitly truncated and projection-clipped technology sets are never complete or equivalent', () => {
+    const technology = (ids: string[], truncated = false) => ({ comparisonEvidence: {
+      version: 1, technology: { state: 'success', ids, truncated }, tls: bulkResult('comparison.example').comparisonEvidence.tls,
+    } });
+    const ids = Array.from({ length: 12 }, (_, i) => `id-${i}`);
+    for (const clipped of [technology(ids, true), technology([...ids, 'tail'])]) {
+      for (const full of [technology(ids), technology(['different'])]) {
+        for (const { rows, item } of [bulkPair(clipped, full), bulkPair(full, clipped)]) {
+          assert.equal(item.completeness, 'partial');
+          assert.equal(item.truncated, true);
+          const detail = rows.find(candidate => candidate.field === 'Technology IDs');
+          assert.equal(detail?.state, 'incomplete');
+          assert.equal(detail?.truncated, true);
+          assert.equal(detail?.completeness, 'partial');
+        }
+      }
+    }
+  });
+
   test('compares every retained technology ID rather than display-bounded serialisation', () => {
     const common = Array.from({ length: 11 }, (_, index) => `tech-${String(index).padStart(2, '0')}`);
     const evidence = (ids: string[]) => ({
@@ -1305,10 +1372,10 @@ describe('retained comparison adapters', () => {
       tls: { state: 'success', issuerLabel: 'Example CA', spkiSha256: 'a'.repeat(64) },
     });
     const earlier = bulkSession('bulk-tail-earlier', 'Earlier tail', EARLIER, [
-      bulkResult('tail.reservation.invalid', { comparisonEvidence: evidence([...common, 'zz-tail-a']) }),
+      bulkResult('tail.reservation.invalid', { webCollectionQuality: completeWeb, comparisonEvidence: evidence([...common, 'zz-tail-a']) }),
     ]);
     const later = bulkSession('bulk-tail-later', 'Later tail', LATER, [
-      bulkResult('tail.reservation.invalid', { comparisonEvidence: evidence([...common, 'zz-tail-b']) }),
+      bulkResult('tail.reservation.invalid', { webCollectionQuality: completeWeb, comparisonEvidence: evidence([...common, 'zz-tail-b']) }),
     ]);
     const input = {
       bulkSessions: [earlier, later],

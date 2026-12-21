@@ -325,7 +325,7 @@ export async function mutateScheduledMonitoring(
   command: ScheduledMonitoringCommand,
   fetcher: typeof fetch = fetch,
 ): Promise<ScheduledMonitoringResponse> {
-  const projected = command.action !== 'delete' && command.entry ? projectHostedWatchlistEntry(command.entry) : null;
+  const projected = command.action !== 'delete' && command.entry ? projectHostedWatchlistEntry(command.entry, 'write') : null;
   if (command.action !== 'delete' && command.entry && !projected) throw new TypeError('Hosted monitoring needs observed domains; candidate-only metadata cannot enable collection.');
   const payload = command.action === 'delete' || !projected ? command : { ...command, entry: projected };
   const result = await requestJsonCapped(ENDPOINT, {

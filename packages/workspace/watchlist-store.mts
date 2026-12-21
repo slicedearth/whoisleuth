@@ -201,7 +201,7 @@ function assertHistoricalQuality(entry: Record<string, unknown>, version: number
   }
 }
 
-export function normalizeWatchlistStore(raw: unknown): WatchlistStore {
+export function normalizeWatchlistStore(raw: unknown, membership: 'recover' | 'exact' = 'recover'): WatchlistStore {
   assertWorkspaceInputGraph(raw, 'Watchlist store');
   const root = plainRecord(raw);
   if (root?.schema === WATCHLIST_SCHEMA) assertWorkspaceDeclaredVersion(raw, 'Watchlist store');
@@ -210,13 +210,36 @@ export function normalizeWatchlistStore(raw: unknown): WatchlistStore {
   }
   const source = watchlistMap(raw);
   const watchlists: WatchlistCollection = {};
+  // A recovery read may salvage a subset. A collection plan must account for every selection.
+  const names = membership === 'exact' ? new Set<string>() : null;
+  if (names && (!source || Object.keys(source).length > MAX_WATCHLISTS)) {
+    throw new TypeError(`Select a valid collection of at most ${MAX_WATCHLISTS} watchlists.`);
+  }
   if (!source) return { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists };
   for (const [rawName, rawEntry] of Object.entries(source).slice(0, MAX_WATCHLIST_INPUTS)) {
     const name = normalizeWatchlistName(rawName);
     const entry = plainRecord(rawEntry);
-    if (!name || !entry || !Array.isArray(entry.results) || entry.results.length > MAX_WATCHLIST_DOMAINS) continue;
+    if (!name || !entry || !Array.isArray(entry.results) || entry.results.length > MAX_WATCHLIST_DOMAINS) {
+      if (names) throw new TypeError('A selected watchlist is invalid or oversized.');
+      continue;
+    }
     assertHistoricalQuality(entry, root?.schema === WATCHLIST_SCHEMA ? watchlistStoreVersion(root) : null);
-    defineEntry(watchlists, name, normalizeWatchlistEntry(entry, { recoverLegacyMembership: root?.schema === WATCHLIST_SCHEMA && root.version === 5 }));
+    const normalized = normalizeWatchlistEntry(entry, { recoverLegacyMembership: root?.schema === WATCHLIST_SCHEMA && root.version === 5 });
+    if (names) {
+      const key = name.toLowerCase();
+      if (names.has(key)) throw new TypeError('Selected watchlist names must be distinct.');
+      names.add(key);
+      // Normalisation preserves metadata order and appends missing observed domains.
+      for (const field of ['results', 'domainMetadata'] as const) {
+        const rows = entry[field];
+        if (rows === undefined && field === 'domainMetadata') continue;
+        if (!Array.isArray(rows) || rows.length > normalized[field].length
+          || rows.some((row, index) => plainRecord(row)?.domain !== normalized[field][index]?.domain)) {
+          throw new TypeError('Selected watchlist domains must be valid, canonical and distinct.');
+        }
+      }
+    }
+    defineEntry(watchlists, name, normalized);
     if (Object.keys(watchlists).length >= MAX_WATCHLISTS) break;
   }
   return { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists };

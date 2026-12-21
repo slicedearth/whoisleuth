@@ -501,6 +501,30 @@ describe('projection-backed cross-case relationships', () => {
     assert.doesNotMatch(relationship.commonalityExplanation || '', /rare on the internet/i);
   });
 
+  test('HTTP commonality counts observed origins, not unrelated Fast cases, in both summaries', () => {
+    const observed = (host: string, origin: string) => caseRecord(`case-${host}`, `${host}.invalid`, [
+      snapshot({ inputHostname: `${host}.invalid`, observationHostname: `${host}.invalid`, source: 'lookup',
+        httpSummaryVersion: 1, httpEvidenceStatus: 'success', httpResponseStatus: 200, httpFinalOrigin: origin }),
+    ]);
+    const shared = [observed('alpha', 'https://shared.invalid'), observed('beta', 'https://shared.invalid')];
+    const fast = Array.from({ length: 9 }, (_, i) => caseRecord(`case-fast-${i}`, `fast-${i}.invalid`, [
+      snapshot({ source: 'lookup', scanDepth: 'fast', nameservers: ['ns.other.invalid'] }),
+    ]));
+    for (const cases of [shared, [...shared, ...fast], [...shared, ...fast, observed('gamma', 'https://other.invalid')]]) {
+      const projected = buildInvestigationProjection({ cases: { version: CASE_SCHEMA_VERSION, cases } }, { generatedAt: CAPTURED });
+      for (const summary of [buildCaseRelationships(cases), buildInvestigationCaseRelationships(projected)]) {
+        const group = requiredValue(summary.groups.find(item => item.type === 'http_final_origin'));
+        const eligible = cases.length === 12 ? 3 : 2;
+        assert.equal(group.workspaceCaseCount, cases.length);
+        assert.equal(group.localOccurrenceCount, 2);
+        assert.equal(group.localFrequencyPercent, eligible === 3 ? 66.7 : 100);
+        assert.equal(group.commonality, eligible === 3 ? 'widespread' : 'limited_sample');
+        assert.ok(group.commonalityExplanation?.includes(`2 of ${eligible} comparable local cases`));
+        assert.ok(group.commonalityExplanation?.includes(`Coverage: ${eligible} of ${cases.length} workspace cases`));
+      }
+    }
+  });
+
   test('marks a group and summary partial when referenced provenance is unavailable', () => {
     const projection = investigationFixture();
     const relationship = projection.relationships.find((item) => item.type === 'domain_uses_nameserver_set');

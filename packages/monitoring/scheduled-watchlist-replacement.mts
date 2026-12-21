@@ -102,7 +102,7 @@ export function planHostedWatchlistReplacement(options: Readonly<{
   now?: string | undefined;
 }>): HostedWatchlistReplacementPlan {
   const { hosted } = options;
-  const entry = projectHostedWatchlistEntry(options.localEntry);
+  const entry = projectHostedWatchlistEntry(options.localEntry, 'write');
   if (!entry) throw new TypeError('Hosted monitoring needs observed domains; candidate-only metadata cannot enable collection.');
   const intervalHours = options.intervalHours ?? hosted.intervalHours;
   const replacement = createScheduledWatchlist({
