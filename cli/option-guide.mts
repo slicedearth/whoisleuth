@@ -1,6 +1,7 @@
-import { commandDefinition, commandNetworkLabel, commandOptionHelp, type CliCommand } from './command-reference.mts';
+import { commandDefinition, commandNetworkLabel, commandOptionHelp, offlineHeader, type CliCommand } from './command-reference.mts';
 import { optionExclusions } from './completion.mts';
 import { CliUsageError } from './errors.mts';
+import { wrapTerminalOutput } from './terminal-presentation.mts';
 
 /** Describe only registered options, never the supplied search text. Shared with the preview prompts. */
 export function optionGuide(command: CliCommand, key: string): string[] {
@@ -29,7 +30,7 @@ export function optionGuide(command: CliCommand, key: string): string[] {
   return lines;
 }
 
-export function explainCommandOption(commands: readonly CliCommand[], key: string): string {
+export function explainCommandOption(commands: readonly CliCommand[], key: string, width = 80): string {
   const sections: string[] = [];
   for (const command of commands) {
     const lines = optionGuide(command, key);
@@ -42,11 +43,11 @@ export function explainCommandOption(commands: readonly CliCommand[], key: strin
     }
     sections.push([
       `${command} [${commandNetworkLabel(command)}]`,
-      ...lines.map(line => '  ' + line),
+      ...lines.map(line => wrapTerminalOutput('  ' + line, width)),
       ...(example ? [`  Example: ${example.trim()}`] : []),
       `  Full syntax: whoisleuth ${command} --help`,
     ].join('\n'));
   }
   if (!sections.length) throw new CliUsageError('No matching option. Use an exact flag such as --browse, or remove the command filters.');
-  return ['Option guide (offline). Examples are not run.', ...sections].join('\n\n') + '\n';
+  return [offlineHeader('option guide') + '\nExamples are not run.', ...sections].join('\n\n') + '\n';
 }

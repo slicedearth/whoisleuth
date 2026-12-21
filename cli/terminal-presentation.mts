@@ -70,6 +70,7 @@ const SECTION_LABELS = new Set([
   'Network',
   'Mail',
   'Quick start',
+  'Quick start (no requests)',
   'Registration',
   'Result',
   'Review saved evidence',
@@ -139,6 +140,45 @@ function tone(
   return `${ANSI_BY_PALETTE[palette][selectedTone]}${value}${ANSI_RESET}`;
 }
 
+/** A caret rail marks the span between the shared prefix and suffix of two
+ * bounded display values. Only the comparison owner decides comparability.
+ * Keep the values intact; neither a marker nor ANSI becomes evidence. */
+export function fieldPair(left: string, right: string, columns: number | null, palette: TerminalPalette | false = false): [string[], string[]] {
+  if (!columns) return [[left], [right]];
+  const width = columns;
+  const segmenter = new Intl.Segmenter('und', { granularity: 'grapheme' });
+  function side(line: string) {
+    const prefix = line.match(/^ *[^:]+: */u)?.[0] ?? '';
+    const units = Array.from(segmenter.segment(line.slice(prefix.length)), part => part.segment);
+    return { prefix, units };
+  }
+  const a = side(left), b = side(right);
+  const limit = Math.min(a.units.length, b.units.length);
+  let start = 0, end = 0;
+  while (start < limit && a.units[start] === b.units[start]) start++;
+  while (start + end < limit && a.units.at(-1 - end) === b.units.at(-1 - end)) end++;
+  // A shortened preview cannot establish where the difference ends.
+  const shortened = left.endsWith('…') || right.endsWith('…');
+  function rows({ prefix, units }: ReturnType<typeof side>) {
+    const lines: string[] = [];
+    let row = prefix, rail = ' '.repeat(prefix.length);
+    function flush() {
+      lines.push(row);
+      if (rail.trim()) lines.push(tone(rail.trimEnd(), 'accent', palette));
+      row = rail = '';
+    }
+    for (const [i, unit] of units.entries()) {
+      const cells = Array.from(unit).reduce((count, character) => count + terminalCharacterWidth(character), 0);
+      if (rail.length + cells > width) flush();
+      row += unit;
+      rail += (!shortened && i >= start && i < units.length - end ? '^' : ' ').repeat(cells);
+    }
+    flush();
+    return lines;
+  }
+  return [rows(a), rows(b)];
+}
+
 function statusTone(value: string): TerminalTone | null {
   const normalized = value.trim().toLowerCase();
   if (/^(?:success|complete|completed|pass|passed)(?:\b|\s|·|\()/u.test(normalized)) {
@@ -175,7 +215,8 @@ function wrapLine(line: string, width: number): string[] {
   const prefix = keyValue ? `${keyValue[1]}${keyValue[2]}` : leading;
   let remaining = keyValue ? keyValue[3] || '' : line.slice(leading.length);
   const firstPrefix = prefix;
-  const continuationPrefix = ' '.repeat(Math.min(prefix.length, Math.floor(width / 2)));
+  const flagList = /^\s*(?:(?:With [^,]+, )?[Ii]ncompatible with|Available|Selected|Needed|Requires): --/u.test(line);
+  const continuationPrefix = flagList ? leading + '  ' : ' '.repeat(Math.min(prefix.length, Math.floor(width / 2)));
   const lines: string[] = [];
   let currentPrefix = firstPrefix;
   while (remaining) {
@@ -237,11 +278,12 @@ function neutralizeTerminalText(value: string): string {
 }
 
 function presentTerminalOutput(value: string, presentation: TerminalPresentation): string {
-  const wrapped = wrapTerminalOutput(value, presentation.width);
-  if (!presentation.color) return wrapped;
-  const trailingNewline = wrapped.endsWith('\n');
-  const lines = wrapped.replace(/\n$/u, '').split('\n').map((line) => colorizeLine(line, presentation.palette));
-  return `${lines.join('\n')}${trailingNewline ? '\n' : ''}`;
+  if (!presentation.color) return wrapTerminalOutput(value, presentation.width);
+  return value.split('\n').map((line, index) => {
+    const header = index === 0 && line.startsWith('WHOISleuth CLI ') && line.endsWith(' · offline');
+    const rows = presentation.width === null ? [line] : wrapLine(line, presentation.width);
+    return rows.map(row => header ? tone(row, 'dim', presentation.palette) : colorizeLine(row, presentation.palette)).join('\n');
+  }).join('\n');
 }
 
 export {

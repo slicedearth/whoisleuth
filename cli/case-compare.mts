@@ -162,14 +162,16 @@ function comparisonGroup(group: ComparisonView['groups'][number], valuesIncluded
   const changes = group.rows.length;
   const lines = [`${group.label}: ${changes ? `${changes} change${changes === 1 ? '' : 's'}` : 'no changes'}`];
   const pairStarts = new Set<number>();
+  const differenceStarts = new Set<number>();
   for (const row of group.rows) {
     lines.push(`  ${STATE_LABELS[row.state]} · ${safeTerminalValue(row.field)}${row.order ? ' (record order)' : ''}${row.recordId ? ` · ${safeTerminalValue(row.recordId)}` : ''}`);
     if (valuesIncluded) {
       pairStarts.add(lines.length);
+      if (row.state === 'changed' && row.baseline != null && row.comparison != null) differenceStarts.add(lines.length);
       lines.push(`    baseline: ${safeTerminalValue(JSON.stringify(row.baseline ?? null))}`, `    comparison: ${safeTerminalValue(JSON.stringify(row.comparison ?? null))}`);
     }
   }
-  return { lines, pairStarts };
+  return { lines, pairStarts, differenceStarts };
 }
 
 function comparisonLimitations(document: ComparisonView): string[] {

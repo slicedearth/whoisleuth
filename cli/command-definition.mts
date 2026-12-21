@@ -90,41 +90,24 @@ const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact']
 // Human-facing command reference kept separate from command execution so
 // additions do not expand the already broad runtime controller.
 
-const HELP_INTRO = `WHOISleuth CLI
-Domain investigation from your terminal.
-
-Quick start:
+const HELP_INTRO = `Quick start (no requests):
   whoisleuth lookup example.test --plan
-  whoisleuth commands --common
   whoisleuth lookup --help
+  whoisleuth commands --find "compare saved lookups"
 
-These commands make no requests. A plan shows the sources and limits.
-With no arguments, an interactive terminal can open a launcher;
-it shows a plan and asks before collecting. Otherwise you see this help.
-
-Live collection:
-  whoisleuth example.test
-  whoisleuth lookup example.test --deep
-  cat domains.txt | whoisleuth bulk --jsonl
-
-These commands contact sources immediately, without a confirmation prompt.
-Fast lookup is the default; deep collection is optional and can disclose
-the target to additional sources.
+Network commands and bare targets collect without a confirmation prompt.
+Fast lookup is the default; deep collection may disclose the target to more sources.
+--plan shows sources and limits offline where supported.
 `;
 
 const HELP_FOOTER = `
-Run "whoisleuth commands" for the full list, including specialist tools.
-Search by task, format or flag: whoisleuth commands --find "compare saved lookups"
-Explain a flag offline: whoisleuth commands --explain --browse
-In a terminal, run whoisleuth with no arguments and choose b to build a command without running it.
-Run "whoisleuth <command> --help" for usage, examples and limits.
+More: whoisleuth commands · whoisleuth <command> --help
+Flags: whoisleuth commands --explain --browse
+Run whoisleuth alone in a terminal for the launcher. It shows a plan and
+asks before collecting. Choose b to preview a command without running it.
 
-Common options (where supported):
-  --json, --jsonl    Machine-readable output; diagnostics go to stderr
-  --output <file>    Save privately and atomically; --force replaces a file
-  --no-color         Disable terminal colours
-  --config <file>    Read explicit defaults; --profile selects a named set
-                     For registry-scaffold, --profile selects a fixture; --config is not accepted.
+Defaults: --config <file> with optional --profile <name>.
+For registry-scaffold, --profile selects a fixture; --config is not accepted.
 
 Copyright 2026 slicedearth. Licensed under AGPL-3.0-only.
 Source and licence: ${WHOISLEUTH_SOURCE_REPOSITORY_URL}

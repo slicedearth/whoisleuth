@@ -1,3 +1,4 @@
+import metadata from '../package.json' with { type: 'json' };
 import { INVESTIGATION_PLAN_RECIPES, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
 import type {
   CliOptionValueKind,
@@ -43,6 +44,11 @@ import {
 import { COMMAND_SEEDS } from './command-seeds.mts';
 
 const COMMAND_ORDER = Object.freeze(Object.keys(CLI_COMMAND_SEMANTICS)) as readonly CliCommand[];
+export const VERSION = metadata.version;
+
+export function offlineHeader(topic: string): string {
+  return `WHOISleuth CLI ${VERSION} · ${topic} · offline`;
+}
 
 function commandOptionDefinition(command: CliCommand, option: CliOption): CliOptionDefinition {
   return COMMAND_SEEDS[command].optionOverrides?.[option] ?? CLI_OPTION_DEFINITIONS[option];
@@ -318,14 +324,14 @@ const HELP_GROUP_LABELS: Readonly<Record<CliHelpGroup, string>> = Object.freeze(
 function renderRootHelpCommands(): string {
   return (Object.keys(HELP_COMMANDS_BY_GROUP) as CliHelpGroup[]).map((group) => {
     const lines = HELP_COMMANDS_BY_GROUP[group].filter(command => commandDefinition(command).documentation.common).map((command) => {
-      const definition = commandDefinition(command);
-      return `  ${command.padEnd(20, ' ')} ${definition.help.summary}.`;
+      const summary = commandDefinition(command).help.summary.replace(/ offline$/u, '');
+      return `  ${command.padEnd(16)} ${summary} [${commandNetworkLabel(command)}]`;
     });
     return `${HELP_GROUP_LABELS[group]}:\n${lines.join('\n')}`;
   }).join('\n\n');
 }
 
-const HELP = `${HELP_INTRO}\n${renderRootHelpCommands()}\n${HELP_FOOTER}`;
+const HELP = `${offlineHeader('help')}\n\n${HELP_INTRO}\n${renderRootHelpCommands()}\n${HELP_FOOTER}`;
 
 function commandOwnsOption(command: CliCommand, option: string): boolean {
   return commandDefinition(command).grammar.options.some((candidate) => candidate.option === option);
@@ -382,7 +388,7 @@ function commandHelp(command: CliCommand): string {
   }).join('\n');
   const options = renderOptions('command');
   return [
-    `WHOISleuth ${command}\n${helpParagraphs(detail.description)}`,
+    `${offlineHeader(command + ' help')}\n${helpParagraphs(detail.description)}`,
     `Example:\n  ${detail.example}`,
     `Collection:\n  ${commandNetworkLabel(command).replace(/^./u, first => first.toUpperCase())}: ${collection.scope}`,
     `Usage:\n  ${COMMAND_USAGE[command]}`,

@@ -720,6 +720,102 @@ describe('lookup terminal evidence browser', () => {
     assert.equal(styled.replace(/\u001b\[[\d;]+m/gu, ''), plain);
   });
 
+  test('filters local actions, navigates split arrows and restores search, panel and scroll positions', async () => {
+    const input = new BrowserInput(), output = new BrowserOutput();
+    output.columns = 40;
+    output.rows = 12;
+    const browsing = browseLookupDocument(lookupDocument(), { input, output, environment: { TERM: 'xterm', NO_COLOR: '1' } });
+    const press = (text: string) => {
+      input.emit('data', text);
+      return output.value.split('\u001b[2J\u001b[H').at(-1)!;
+    };
+    assert.match(output.value, /: actions/u);
+    assert.match(press(':'), /Local actions · 1\/\d+[\s\S]*› Panel 1/u);
+    press('\u001b[');
+    assert.match(press('B'), /› Panel 2/u);
+    assert.match(press('\r'), /View 2\/10/u);
+    assert.match(press(':ds\u007fNs'), /› Panel 4 · DNS/u);
+    const dns = press('\r');
+    assert.match(dns, /DNS:\n[\s\S]*View 4\/10 · lines 1-/u);
+    assert.doesNotMatch(press(':bottom\r'), /lines 1-/u);
+    assert.equal(press('b'), dns);
+    assert.match(press(':search\r'), /evidence browser search/u);
+    const first = press('example.test\r');
+    assert.match(first, /Match 1\//u);
+    assert.match(press(':next match\r'), /Match 2\//u);
+    assert.equal(press(':back\r'), first);
+    assert.match(press(':help\r'), /:  find a panel or local action/u);
+    assert.equal(press('?'), first);
+    assert.match(press(':q?b\r'), /No matches/u);
+    assert.equal(press('\u001bx'), first);
+    assert.doesNotMatch(press(':clear\r'), /Match 1\//u);
+    assert.doesNotMatch(output.value, /must-not-render|\u001b\[[0-9;]+m/u);
+    for (const frame of output.value.split('\u001b[2J\u001b[H').slice(1)) {
+      assert.ok(frame.split('\n').length <= 12 && frame.split('\n').every(line => terminalDisplayWidth(line) <= 40), frame);
+    }
+    press('q');
+    await browsing;
+    assert.equal(input.isRaw, false);
+    assert.equal(input.listenerCount('data'), 0);
+    assert.equal(output.listenerCount('resize'), 0);
+  });
+
+  test('the action filter bounds text, refuses malformed input and keeps the selected row visible on resize', async () => {
+    const input = new BrowserInput(), output = new BrowserOutput();
+    const browsing = browseLookupDocument(lookupDocument(), { input, output, color: false, environment: { TERM: 'xterm' } });
+    const latest = () => output.value.split('\u001b[2J\u001b[H').at(-1)!;
+    input.emit('data', ':\u001b[A');
+    output.columns = 40;
+    output.rows = 12;
+    output.emit('resize');
+    assert.match(latest(), /› Bottom of panel/u);
+    input.emit('data', 'a'.repeat(MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES + 1));
+    input.emit('data', '\r');
+    assert.match(latest(), /Local actions[\s\S]*input is limited/u);
+    assert.doesNotMatch(output.value, /aaaaa/u);
+    input.emit('data', Buffer.from([0xff]));
+    assert.match(latest(), /valid UTF-8/u);
+    input.emit('data', '\u00ad');
+    assert.match(latest(), /not valid bounded/u);
+    assert.doesNotMatch(latest(), /\u00ad/u);
+    input.emit('data', '界'.repeat(MAX_LOOKUP_BROWSER_SEARCH_SCALARS + 1));
+    assert.match(latest(), /search is limited/u);
+    assert.ok(latest().split('\n').every(line => terminalDisplayWidth(line) <= 40));
+    input.emit('data', '\u001bxq');
+    await browsing;
+  });
+
+  test('underlines only the differing grapheme span of a declared change across stacked and aligned views', () => {
+    const panel = { id: 'dns', label: 'DNS', pairStarts: new Set([1, 4]), differenceStarts: new Set([1]), lines: [
+      'Mail servers [different]', '  Left: 界e\u0301.example.test', '  Right: 界界.example.test',
+      'Other [unavailable]', '  Left: 界e\u0301.example.test', '  Right: 界界.example.test',
+    ] };
+    const query = findLookupBrowserMatches([panel], '界界').matches[0]!;
+    for (const width of [40, 96, 97, 160]) {
+      const options = { panels: [panel], width, height: 24 };
+      const plain = buildLookupBrowserFrame({}, options).value;
+      const styled = buildLookupBrowserFrame({}, { ...options, color: true, palette: 'light' }).value;
+      assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), plain);
+      assert.match(styled, /\u001b\[1;34m +\^/u);
+      assert.equal(plain.match(/\^/gu)?.length, 3);
+      assert.doesNotMatch(plain.split('Other [unavailable]')[1]!, /\^/u);
+      if (width < 97) assert.match(plain, /\n {10}\^\n  Right: 界界.example.test\n {11}\^\^\n/u);
+      else assert.match(plain, /\n {10}\^ +│ {12}\^\^\n/u);
+      const match = buildLookupBrowserFrame({}, { ...options, searchMatch: query }).value;
+      assert.match(match, /› +Right: \[界界\]/u);
+      assert.doesNotMatch(match, /\^/u);
+      for (const frame of [plain, styled, match]) assert.ok(frame.split('\n').every(line => terminalDisplayWidth(line) <= width));
+    }
+    const long = '界'.repeat(44);
+    const changed = { ...panel, lines: ['Nameservers [different]', '  Left: ' + long, '  Right: ' + long + 'more'] };
+    for (const width of [40, 97]) {
+      const frame = buildLookupBrowserFrame({}, { panels: [changed], width, height: 24 }).value;
+      assert.equal(frame.match(/界/gu)?.length, 88);
+      assert.equal(frame.match(/\^/gu)?.length, 4);
+      assert.ok(frame.split('\n').every(line => terminalDisplayWidth(line) <= width));
+    }
+  });
+
   test('stacks narrow comparisons, aligns wide pairs, and locates wrapped matches on the correct side', () => {
     const panel = { id: 'dns', label: 'DNS', pairStarts: new Set([1]), lines: [
       'Nameservers', '  Left: ' + '界'.repeat(70) + ' alpha', '  Right: ' + 'word '.repeat(24) + 'bravo', 'Source: retained',
@@ -760,7 +856,7 @@ describe('lookup terminal evidence browser', () => {
           : ['  Left: mail.example.test                        │   Right: relay.example.test']),
         'Source: saved files',
         width === 40 ? 'View 1/1 · lines 1-4/4' : 'View 1/1 · lines 1-3/3',
-        '←→ panels ↑↓ scroll / find ? help q quit',
+        width === 40 ? '←→ ↑↓ : actions / find ? help q quit' : '←→ panels ↑↓ scroll : actions / find ? help q quit',
       ].join('\n');
       for (const palette of ['light', 'dark'] as const) {
         const rendered = buildLookupBrowserFrame({ mode: 'deep', query: 'example.test' },
@@ -1210,6 +1306,31 @@ describe('saved Lookup diff review focus', () => {
   const fixture = readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8');
   const AT = '2026-08-15T00:00:00.000Z';
 
+  test('plain, linear, redirected and JSON results stay free of terminal change markers', async () => {
+    const changed = fixture.replaceAll('Example Registrar', 'Other Registrar');
+    const read = async (isTTY: boolean, ...flags: string[]) => {
+      const output = new BrowserOutput(), error = capture();
+      output.columns = 40;
+      output.isTTY = isTTY;
+      const code = await runCli(['diff', 'earlier.json', 'later.json', ...flags], {
+        stdout: output, stderr: error.stream, environment: { TERM: 'xterm' }, now: () => AT,
+        readDiffInput: source => source === 'earlier.json' ? fixture : changed,
+        runUnifiedLookup: () => assert.fail('No collection during comparison'),
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, error.value());
+      return output.value;
+    };
+    const tty = await read(true, '--no-color');
+    assert.match(tty, /Left:  Example Registrar\n {9}\^{7}\n  Right: Other Registrar\n {9}\^{5}\n/u);
+    assert.equal(tty.match(/\^/gu)?.length, 12, 'do not underline unavailable fields');
+    const json = await read(true, '--json');
+    assert.equal(json, await read(false, '--json'));
+    assert.equal(JSON.parse(json).comparison.counts.different, 1);
+    for (const result of [json, await read(false), await read(true, '--linear'), await read(true, '--plain')]) {
+      assert.doesNotMatch(result, /\^|\u001b/u);
+    }
+  });
+
   test('focus views filter existing rows and always keep the full counts', () => {
     const document = parseSavedLookupDocument(fixture);
     const same = compareSavedLookupDocuments(document, document, AT, { domainMode: 'same' });
@@ -1249,7 +1370,7 @@ describe('saved Lookup diff review focus', () => {
     const write = output.write.bind(output);
     output.write = (chunk: string) => { frames.push(chunk); return write(chunk); };
     let reads = 0;
-    const keys = ['/Example Registrar\r', 'f', 'l', 'f', 'f', '?', '?', 'q'];
+    const keys = ['/Example Registrar\r', 'f', 'l', ':focus\r', 'f', '?', '?', 'q'];
     input.resume = () => {
       input.paused = false;
       for (const key of keys) queueMicrotask(() => input.emit('data', key));
@@ -1270,6 +1391,7 @@ describe('saved Lookup diff review focus', () => {
     assert.ok(!text[differences]!.includes('Match 1/'));
     // The current Registration panel still has a row in this focus, so it stays: the recorded difference is shown.
     assert.match(text[differences]!, /Registrar \[different\][\s\S]*Other Registrar/u);
+    assert.match(text[differences]!, /Other Registrar\n +\^\^\^\^\^\n/u);
     assert.match(text[differences]!, /View 2\/2/u);
     // l moves on to the overview, which keeps every count.
     const overview = at('different: 1', differences);

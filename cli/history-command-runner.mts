@@ -167,6 +167,7 @@ async function runRetainedDiffCommand(
   const selected = prepareCliRetainedArtifactDiff(
     leftInput, rightInput, { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId }, true,
   );
+  const width = args.reading ? null : context.presentation(args.color).width;
   if (selected.kind === 'lookup_evidence') {
     const { reviewCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
     const { document: evidenceDiff, observations } = await reviewCliLookupEvidenceDiff(leftInput, rightInput, context.now());
@@ -177,7 +178,7 @@ async function runRetainedDiffCommand(
     if (!args.quiet) {
       context.writeStdout(args.output === 'json'
         ? formatJsonDocument(evidenceDiff)
-        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff, observations, args.reading === 'plain'), args.color));
+        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff, observations, args.reading === 'plain', width), args.color));
     }
     return EXIT_CODES.SUCCESS;
   }
@@ -188,7 +189,7 @@ async function runRetainedDiffCommand(
   } else if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
-      : context.terminal(formatCliRetainedArtifactDiff(document, observations, args.reading === 'plain'), args.color));
+      : context.terminal(formatCliRetainedArtifactDiff(document, observations, args.reading === 'plain', width), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }

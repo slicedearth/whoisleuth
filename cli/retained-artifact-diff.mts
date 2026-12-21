@@ -488,9 +488,9 @@ export function buildCliRetainedArtifactDiff(
 }
 
 export function formatCliRetainedArtifactDiff(
-  document: CliRetainedArtifactDiffDocument, observations: readonly string[] = [], plain = false,
+  document: CliRetainedArtifactDiffDocument, observations: readonly string[] = [], plain = false, width: number | null = null,
 ): string {
-  if (document.schema !== CLI_COMPARISON_LEDGER_SCHEMA) return formatCliLookupDiff(document, observations, plain);
+  if (document.schema !== CLI_COMPARISON_LEDGER_SCHEMA) return formatCliLookupDiff(document, observations, plain, width);
   if (plain) return [
     `family: ${document.artifactFamily}`,
     `left retained: ${document.left.retainedAt}`,

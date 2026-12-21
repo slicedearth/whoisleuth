@@ -1,11 +1,10 @@
-import { createRequire } from 'node:module';
-
 import { abortable } from '../lib/abort.mts';
 import { isCliCommandForOwner, parseCliArguments } from './arguments.mts';
 import type { CliArguments } from './arguments.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import {
   HELP,
+  VERSION,
   commandDefinition,
   commandHelp,
   isCliCommand,
@@ -29,8 +28,6 @@ import {
   type TerminalPalette,
 } from './terminal-presentation.mts';
 
-const require = createRequire(import.meta.url);
-const { version: VERSION } = require('../package.json') as { version: string };
 const MAX_STDIN_BYTES = 4096;
 
 async function readStdinBounded(

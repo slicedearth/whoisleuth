@@ -7,6 +7,7 @@ import {
 import { CliUsageError } from './errors.mts';
 import { readCliLookupEvidenceReplay } from './lookup-evidence-replay.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
+import { fieldPair } from './terminal-presentation.mts';
 import { observationRows, replayStamps } from './formatters/lookup-reading.mts';
 import type { LookupBrowserPanel } from './lookup-browser-view.mts';
 
@@ -81,7 +82,7 @@ export async function reviewCliLookupEvidenceDiff(
 }
 
 export function formatCliLookupEvidenceDiff(
-  document: CliLookupEvidenceDiffDocument, observations: readonly string[] = [], plain = false,
+  document: CliLookupEvidenceDiffDocument, observations: readonly string[] = [], plain = false, width: number | null = null,
 ): string {
   const { counts } = document.comparison;
   if (plain) return [
@@ -108,8 +109,8 @@ export function formatCliLookupEvidenceDiff(
   if (!rows.length) output.push(LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES);
   for (const row of rows) {
     output.push(`${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`);
-    output.push(`  Left:  ${safeTerminalValue(row.left)}`);
-    output.push(`  Right: ${safeTerminalValue(row.right)}`);
+    output.push(...fieldPair(`  Left:  ${safeTerminalValue(row.left)}`, `  Right: ${safeTerminalValue(row.right)}`,
+      row.kind === 'observed_change' ? width : null).flat());
     output.push(`  ${safeTerminalValue(row.explanation)}`);
   }
   if (document.comparison.truncated) output.push('', 'The comparison reached its row limit; further rows are not listed.');
@@ -123,16 +124,18 @@ type DiffRow = CliLookupEvidenceDiffDocument['comparison']['rows'][number];
 function rowPanel(id: string, label: string, rows: readonly DiffRow[], empty: string): LookupBrowserPanel {
   const lines: string[] = [];
   const pairStarts = new Set<number>();
+  const differenceStarts = new Set<number>();
   for (const row of rows) {
     lines.push(`${safeTerminalValue(row.label)} [${lookupEvidenceReplayDiffLabel(row)}]`);
     pairStarts.add(lines.length);
+    if (row.kind === 'observed_change') differenceStarts.add(lines.length);
     lines.push(
       `  Left:  ${safeTerminalValue(row.left)}`,
       `  Right: ${safeTerminalValue(row.right)}`,
       `  ${safeTerminalValue(row.explanation)}`,
     );
   }
-  return Object.freeze({ id, label, lines: Object.freeze(lines.length ? lines : [empty]), pairStarts });
+  return Object.freeze({ id, label, lines: Object.freeze(lines.length ? lines : [empty]), pairStarts, differenceStarts });
 }
 
 /**

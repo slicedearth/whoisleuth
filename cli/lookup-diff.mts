@@ -12,6 +12,7 @@ import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord 
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
+import { fieldPair } from './terminal-presentation.mts';
 
 export const CLI_LOOKUP_DIFF_SCHEMA = 'whoisleuth.cli.lookup-diff';
 export const CLI_LOOKUP_DIFF_VERSION = 1;
@@ -255,7 +256,7 @@ export function compareLookupProjections(
   };
 }
 
-function formatCliLookupDiff(document: CliLookupDiffDocument, observations: readonly string[] = [], plain = false): string {
+function formatCliLookupDiff(document: CliLookupDiffDocument, observations: readonly string[] = [], plain = false, width: number | null = null): string {
   const { rows, counts } = document.comparison;
   if (plain) return [
     `left: ${safeTerminalValue(document.left.domain)} (${document.left.mode})`,
@@ -287,8 +288,8 @@ function formatCliLookupDiff(document: CliLookupDiffDocument, observations: read
   if (unchanged.length) output.push(`Unchanged fields: ${unchanged.map(row => safeTerminalValue(row.label)).join(', ')}`, '');
   for (const row of [...observed, ...unavailable]) {
     output.push(`${safeTerminalValue(row.label)} [${safeTerminalValue(row.state).replaceAll('_', ' ')}]`);
-    output.push(`  Left:  ${safeTerminalValue(row.left)}`);
-    output.push(`  Right: ${safeTerminalValue(row.right)}`);
+    output.push(...fieldPair(`  Left:  ${safeTerminalValue(row.left)}`, `  Right: ${safeTerminalValue(row.right)}`,
+      row.state === 'different' ? width : null).flat());
     output.push(`  Source: ${safeTerminalValue(row.source)}`);
   }
   output.push('', 'Limitations:');

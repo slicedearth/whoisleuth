@@ -8,11 +8,14 @@ import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 /** Installed discovery, help and planning checks; no collection is performed. */
 export async function checkInstalledCliDiscovery(temporaryRoot: string, packageVersion: string, run: RunInstalledCli): Promise<void> {
   const help = await run(['--help'], 'help');
-  if (!help.startsWith('WHOISleuth CLI\n')
+  if (!help.startsWith(`WHOISleuth CLI ${packageVersion} · help · offline\n`)
     || !help.includes('Fast lookup is the default; deep collection')
-    || !help.includes('an interactive terminal can open a launcher')
+    || !help.includes('Run whoisleuth alone in a terminal for the launcher')
     || !help.includes('asks before collecting')
-    || !help.includes('without a confirmation prompt.\nFast lookup is the default')) {
+    || !help.includes('Network commands and bare targets collect without a confirmation prompt.')
+    || !/^  lookup\s+[^\n]+\[network unless --plan\]$/mu.test(help)
+    || !/^  doctor\s+[^\n]+\[offline unless --network\]$/mu.test(help)
+    || !help.includes('For registry-scaffold, --profile selects a fixture; --config is not accepted.')) {
     throw new TypeError('Installed CLI help contract failed.');
   }
   const zeroArgumentHelp = await run([], 'zero-argument redirected help');

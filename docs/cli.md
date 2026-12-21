@@ -90,20 +90,33 @@ in quotes, too.
 ## Choose how to read results
 
 Run `whoisleuth` in an interactive terminal. Use the arrow keys and Enter,
-type part of a task to narrow the list, or enter the listed number. Press
-**b** for a command preview. Choose a command and shell, enter the arguments
-and options, and press Enter to see the quoted command. Use **undo** to remove
-an option. Nothing runs until you deliberately run the resulting command.
-Arguments appear on screen; do not type secrets.
+type part of a task to narrow the list, or enter the listed number. Choose
+**b** for an offline command preview. Start with **1** Lookup, **2** view
+or **3** diff, or type another command or search term. Choose a shell and
+enter arguments. The draft shows which arguments you supplied and lists
+selected flags without repeating paths, targets or free text.
+
+Type an available flag to add it, or **undo** to remove the last selection.
+At the option prompt, press **Enter** for a quoted preview. **Esc** or
+**q** cancels. Nothing runs until you deliberately run the resulting command.
+Your input and the final preview appear on screen; do not type secrets.
 
 - **Explain a flag:** `whoisleuth commands --explain --browse` lists compatible
   commands, dependencies and conflicts without making a request.
 - **Read once:** `lookup`, `view` and `diff` accept `--linear` for one labelled
   item at a time, or `--plain` for compact text with no terminal decoration.
   Pick one presentation. Use `--json` instead for structured data.
-- **Browse:** open panels with `--browse`, type **/** to search and **?**
-  for help. The highlighted match is a position in the text, not a finding.
-  Compare source observation times separately from file creation times.
+- **Browse:** after opening evidence with `--browse`, press **:** to find a
+  panel or local action. Type to filter, use the up and down arrows, then
+  press **Enter** to select or **Esc** to close. These actions change only
+  the view. Use **b** to go back, **/** to search displayed evidence and
+  **?** for help. A search match in brackets is not a finding.
+- **Compare:** in a terminal, carets (`^`) underline the differing span in
+  comparable Lookup fields. In the browser, wide terminals show both sides
+  together; narrow ones stack them. An active match takes priority over
+  carets on that pair. A shortened value may have no underline. Read the
+  field status and source limitations, and distinguish observation times
+  from file creation times.
 - **Return later:** the [file guide and shortcuts](https://www.whoisleuth.com/resources#files)
   explain what each reader accepts. The installed [Lookup guide](cli-lookup.md)
   includes an offline comparison.
@@ -163,7 +176,10 @@ whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
 
-Root help lists common commands. Run `whoisleuth commands` for all of them.
+Root help lists common commands and their request behaviour. The offline
+heading describes help itself. A command labelled `network unless --plan`
+can contact sources without asking for confirmation when you run it.
+Run `whoisleuth commands` for the full list.
 Use **--find** for words in the command descriptions, file formats and options.
 Quote multiple words to require all of them. A term starting with `--` must
 match a complete flag. If the list is empty, remove a word or another filter.

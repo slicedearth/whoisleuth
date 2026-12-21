@@ -105,6 +105,45 @@ describe('interactive CLI launcher', () => {
     assert.match(requirement, /If run: network requests possible/u);
   });
 
+  test('starts with numbered choices and keeps a masked draft as inputs and flags change', async () => {
+    for (const columns of [40, 100]) {
+      const { input, output } = launcherFixture();
+      output.columns = columns;
+      const answers = ['b', '3', 'posix', 'private-a.json', 'private-b.json', '--output', 'private-c.json', 'undo', 'q'];
+      const frames: string[] = [];
+      const result = await launchInteractiveCli({ input, output, environment: { TERM: 'xterm' }, question: async prompt => {
+        frames.push(output.value + prompt);
+        output.value = '';
+        return answers.shift()!;
+      } });
+      assert.equal(result, null);
+      assert.equal(answers.length, 0);
+      assert.match(frames[1]!, /1  lookup[\s\S]+2  view[\s\S]+3  diff[\s\S]+Esc or q cancels/u);
+      assert.match(frames[4]!, /Arguments: sources ×1/u);
+      assert.match(frames[5]!, /Draft: diff · posix\nArguments: sources ×2\nSelected: none/u);
+      assert.match(frames[7]!, /Selected: --output\nEnter previews · Esc or q cancels/u);
+      assert.match(frames[8]!, /Selected: none/u);
+      assert.doesNotMatch(frames.join(''), /private-|If run:/u);
+      const lists = frames.filter(frame => frame.includes('Available:'));
+      assert.equal(lists.length, 3);
+      for (const frame of lists) {
+        const flags = frame.split('Available:\n')[1]!.split('\nDraft:')[0]!;
+        assert.ok(flags.split('\n').every(line => line.startsWith('  --') && terminalDisplayWidth(line) < columns));
+        if (columns === 100) assert.match(flags, /--\S+ {2,}--/u);
+      }
+    }
+  });
+
+  test('cancels from a command search, shell, positional or option value without a preview', async () => {
+    for (const answers of [['q'], ['view', 'q'], ['1', 'posix', 'q'], ['1', 'posix', 'example.test', '--observer', 'q']]) {
+      const { input, output } = launcherFixture();
+      assert.equal(await launchInteractiveCli({
+        input, output, question: questionAnswers(['b', ...answers]), environment: { TERM: 'xterm' },
+      }), null);
+      assert.doesNotMatch(output.value, /If run:|whoisleuth '/u);
+    }
+  });
+
   test('treats a quoted or dropped path as one literal and rejects ambiguous selections', async () => {
     assert.equal(interactivePath('"C:\\My Files\\a.json" '), 'C:\\My Files\\a.json');
     assert.equal(interactivePath("'/Saved Files/$(literal).json' "), '/Saved Files/$(literal).json');

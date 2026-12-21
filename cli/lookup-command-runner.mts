@@ -3,7 +3,7 @@ import { classifyQuery } from '../lib/classify.mts';
 import type { CliArguments } from './arguments.mts';
 import { CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { buildCliLookupPlan, formatCliLookupPlan } from './lookup-plan.mts';
+import { buildCliLookupPlan, formatCliLookupPlan, presentLookupPlan } from './lookup-plan.mts';
 import { plainLookupPlan } from './formatters/lookup-reading.mts';
 import { createCliProgressEvents } from './progress-events.mts';
 import type { CliCommandContext, LookupDependency } from './runner-types.mts';
@@ -71,9 +71,10 @@ async function runLookupCommand(
 
   if (args.plan) {
     const plan = buildCliLookupPlan(query, classified, args.deep, Boolean(selectedUrl));
-    context.writeStdout(args.output === 'json'
-      ? formatJsonDocument(plan)
-      : context.terminal(args.reading === 'plain' ? plainLookupPlan(plan) : formatCliLookupPlan(plan), args.color));
+    if (args.output === 'json') context.writeStdout(formatJsonDocument(plan));
+    else if (args.reading) {
+      context.writeStdout(context.terminal(args.reading === 'plain' ? plainLookupPlan(plan) : formatCliLookupPlan(plan), args.color));
+    } else context.writeStdout(presentLookupPlan(plan, context.presentation(args.color)));
     return EXIT_CODES.SUCCESS;
   }
   const { runLookupCollection } = await import('./lookup-collection-runner.mts');

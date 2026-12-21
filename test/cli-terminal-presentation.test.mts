@@ -7,7 +7,9 @@ import {
   appendPublicationMetadataLines,
 } from '../cli/formatters/terminal-metadata.mts';
 import { createTerminalProgress, lookupStage, safeProgressMessage } from '../cli/progress.mts';
-import { runCli } from '../cli/runner.mts';
+import { runCli, VERSION } from '../cli/runner.mts';
+import { CLI_COMMAND_REGISTRY, commandNetworkLabel, HELP } from '../cli/command-reference.mts';
+import { optionGuide } from '../cli/option-guide.mts';
 import {
   HTTP_DELIVERY_LIMITATIONS,
   PAGE_PUBLICATION_LIMITATIONS,
@@ -39,6 +41,60 @@ function captureTerminal({ isTTY = true, columns = 52 }: { isTTY?: boolean; colu
 }
 
 describe('CLI terminal presentation', () => {
+  test('short help retains discovery, conditional collection and configuration boundaries', () => {
+    assert.ok(HELP.trimEnd().split('\n').length <= 45);
+    assert.ok(HELP.startsWith(`WHOISleuth CLI ${VERSION} · help · offline\n`));
+    for (const command of CLI_COMMAND_REGISTRY.filter(item => item.documentation.common)) {
+      const row = HELP.split('\n').find(line => line.startsWith('  ' + command.command + ' '));
+      assert.ok(row?.endsWith('[' + commandNetworkLabel(command.command) + ']'), command.command);
+    }
+    for (const text of ['whoisleuth commands --find', 'whoisleuth commands --explain --browse',
+      'whoisleuth <command> --help', 'without a confirmation prompt', 'asks before collecting',
+      '--plan shows sources', 'registry-scaffold, --profile selects a fixture; --config is not accepted']) {
+      assert.ok(HELP.includes(text), text);
+    }
+    assert.doesNotMatch(HELP, /help all/u);
+  });
+
+  test('uses a shared dim header and the classified registrable boundary only on colour terminals', async () => {
+    const render = async (args: string[], noColor = false) => {
+      const stdout = captureTerminal({ columns: 100 }), stderr = captureTerminal();
+      const result = await runCli(args, {
+        stdout: stdout.stream, stderr: stderr.stream, environment: { TERM: 'xterm', NO_COLOR: noColor ? '1' : '' },
+        runUnifiedLookup: () => assert.fail('Offline display must not collect'),
+      });
+      assert.equal(result, EXIT_CODES.SUCCESS, stderr.value());
+      return stdout.value();
+    };
+    for (const [args, title] of [
+      [['--help'], 'help'], [['view', '--help'], 'view help'],
+      [['commands', '--explain', '--browse'], 'option guide'],
+      [['lookup', 'login.example.co.uk', '--plan'], 'lookup preflight'],
+    ] as const) {
+      const styled = await render([...args]);
+      assert.equal(styled.split('\n')[0], `\u001b[2mWHOISleuth CLI ${VERSION} · ${title} · offline\u001b[0m`);
+      assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), await render([...args], true));
+      if (title === 'lookup preflight') {
+        const domain = '\u001b[1;36mexample\u001b[0m\u001b[2m.co.uk\u001b[0m';
+        assert.ok(styled.includes('Target: ' + domain + '\nSubmitted hostname: login.' + domain));
+      }
+    }
+    assert.match(await render(['lookup', '192.0.2.1', '--plan']), /Target: 192\.0\.2\.1\n/u);
+  });
+
+  test('preserves the entire conflicting flag list with hanging indents at each width', async () => {
+    const original = optionGuide('lookup', '--browse').find(line => line.startsWith('Incompatible with:'))!;
+    for (const columns of [40, 64, 100, 160]) {
+      const stdout = captureTerminal({ columns });
+      assert.equal(await runCli(['commands', '--explain', '--browse'], {
+        stdout: stdout.stream, stderr: captureTerminal().stream, environment: { TERM: 'xterm', NO_COLOR: '1' },
+      }), EXIT_CODES.SUCCESS);
+      const block = stdout.value().match(/^  Incompatible with:.*(?:\n    --.*)*/mu)![0];
+      assert.ok(block.split('\n').every(line => line.length <= columns), block);
+      assert.equal(block.trim().replace(/\n    /gu, ' '), original);
+    }
+  });
+
   test('explains installed, command-specific options offline, without printing unrecognised input', async () => {
     const capture = async (...args: string[]) => {
       const stdout = captureTerminal({ isTTY: false }), stderr = captureTerminal({ isTTY: false });

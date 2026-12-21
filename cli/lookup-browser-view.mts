@@ -7,6 +7,7 @@ import {
   unresolvedBulkComparisonCount, type BulkDomainComparisonFocus,
 } from '../packages/investigation/bulk-domain-comparison.mts';
 import {
+  fieldPair,
   presentTerminalOutput,
   tone,
   terminalCharacterWidth,
@@ -16,6 +17,7 @@ import {
 } from './terminal-presentation.mts';
 
 import { MIN_LOOKUP_BROWSER_HEIGHT, MIN_LOOKUP_BROWSER_WIDTH } from './terminal-input.mts';
+import { hasUnsafeCliText } from './errors.mts';
 import { lookupStage } from './progress.mts';
 
 const MAX_LOOKUP_BROWSER_HEIGHT = 80;
@@ -31,6 +33,8 @@ type LookupBrowserPanel = Readonly<{
   lines: readonly string[];
   /** The first logical line in each pair. Only the formatter can declare pairs. */
   pairStarts?: ReadonlySet<number>;
+  /** Subset with an explicit change, never inferred from the displayed text. */
+  differenceStarts?: ReadonlySet<number>;
 }>;
 
 type LookupBrowserCollectionSource = Readonly<{
@@ -163,10 +167,12 @@ function buildLookupDiffBrowserPanels(
   for (const category of new Set(rows.map((row) => row.category))) {
     const lines: string[] = [];
     const pairStarts = new Set<number>();
+    const differenceStarts = new Set<number>();
     for (const row of rows) {
       if (row.category !== category) continue;
       lines.push(`${safeTerminalValue(row.label)} [${row.state.replaceAll('_', ' ')}]`);
       pairStarts.add(lines.length);
+      if (row.state === 'different') differenceStarts.add(lines.length);
       lines.push(
         `  Left: ${safeTerminalValue(row.left)}`,
         `  Right: ${safeTerminalValue(row.right)}`,
@@ -174,7 +180,7 @@ function buildLookupDiffBrowserPanels(
         ...row.limitations.map((value) => `  ${safeTerminalValue(value)}`), '',
       );
     }
-    panels.push({ id: category, label: bulkComparisonCategoryLabel(category), lines, pairStarts });
+    panels.push({ id: category, label: bulkComparisonCategoryLabel(category), lines, pairStarts, differenceStarts });
   }
   return panels;
 }
@@ -213,7 +219,7 @@ function boundedSearchText(value: unknown): string {
   const text = typeof value === 'string' ? value : '';
   if (Buffer.byteLength(text, 'utf8') > MAX_LOOKUP_BROWSER_SEARCH_BYTES
     || Array.from(text).length > MAX_LOOKUP_BROWSER_SEARCH_SCALARS
-    || /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(text)) {
+    || hasUnsafeCliText(text)) {
     throw new RangeError(`Lookup browser search is limited to ${MAX_LOOKUP_BROWSER_SEARCH_SCALARS} characters and ${MAX_LOOKUP_BROWSER_SEARCH_BYTES} UTF-8 bytes.`);
   }
   return text;
@@ -286,22 +292,35 @@ function markMatch(rows: string[], offset: number, length: number, color: boolea
 /** Wrap each side separately. Search keeps logical line indices even when a
  * terminal resize puts both sides on the same display row. */
 function layoutPanel(panel: LookupBrowserPanel, width: number,
-  match?: Pick<LookupBrowserSearchMatch, 'lineIndex' | 'contentOffset' | 'contentLength'>, color = false) {
+  match?: Pick<LookupBrowserSearchMatch, 'lineIndex' | 'contentOffset' | 'contentLength'>, palette: TerminalPalette | false = false) {
   const body: string[] = [];
   let hit = 0;
   function wrap(index: number, columns: number) {
     const active = match?.lineIndex === index;
     const rows = wrapLookupBrowserLines(panel.lines[index]!, columns - (active ? 2 : 0));
-    if (active) hit = body.length + markMatch(rows, match.contentOffset, match.contentLength, color);
+    if (active) hit = body.length + markMatch(rows, match.contentOffset, match.contentLength, Boolean(palette));
     return rows;
   }
   // Two 45-column cells, a three-column divider and room on either side
   // for a search pointer. The layout must not change when a search starts.
   const cell = Math.floor((width - (match ? 5 : 7)) / 2);
   for (let index = 0; index < panel.lines.length; index++) {
-    if (cell >= 45 && panel.pairStarts?.has(index) && index + 1 < panel.lines.length) {
-      const left = wrap(index, cell);
-      const right = wrap(++index, cell);
+    if (panel.pairStarts?.has(index) && index + 1 < panel.lines.length) {
+      const wide = cell >= 45;
+      // Give an active match priority so brackets and carets never compete.
+      const difference = panel.differenceStarts?.has(index) && match?.lineIndex !== index && match?.lineIndex !== index + 1;
+      if (!wide && !difference) {
+        body.push(...wrap(index, width));
+        continue;
+      }
+      const [left, right]: [string[], string[]] = difference
+        ? fieldPair(panel.lines[index]!, panel.lines[index + 1]!, wide ? cell : width, palette)
+        : [wrap(index, cell), wrap(index + 1, cell)];
+      index++;
+      if (!wide) {
+        body.push(...left, ...right);
+        continue;
+      }
       for (let row = 0; row < Math.max(left.length, right.length); row++) {
         const value = left[row] ?? '';
         const padding = ' '.repeat(cell + 2 - terminalDisplayWidth(value));
@@ -369,9 +388,40 @@ function buildLookupBrowserHelpFrame(
       ? '  Progress is not saved.'
       : '  ↑/↓ j/k PgUp/PgDn Home/End  scroll',
     options.collecting ? '  ? / Esc  return to collection progress' : '  / search panels · n/N next/previous',
+    ...(options.collecting ? [] : ['  :  find a panel or local action']),
     ...(options.diffFocus ? ['  f  All → Differences → Unresolved'] : []),
     ...(options.collecting ? [] : ['  b  switch to the previous position']),
     ...(options.collecting ? [] : ['  ? / Esc  return · q quit']),
+  ], options);
+}
+
+function visibleQuery(query: string, available: number): string {
+  let visible = query;
+  if (terminalDisplayWidth(visible) > available) {
+    const characters = Array.from(visible);
+    let start = characters.length;
+    let remaining = available - 1;
+    while (start && (remaining -= terminalCharacterWidth(characters[start - 1]!)) >= 0) start--;
+    visible = '…' + characters.slice(start).join('');
+  }
+  return visible;
+}
+
+export function buildLookupActionsFrame(
+  labels: readonly string[], selected: number, query: string, notice: string,
+  options: Readonly<{ width: number; height?: number; color: boolean; palette: TerminalPalette }>,
+): string {
+  const { width, height } = boundedBrowserDimensions(options);
+  const capacity = height - 4;
+  const start = Math.max(0, Math.min(labels.length - capacity, selected - Math.floor(capacity / 2)));
+  const choices = labels.slice(start, start + capacity).map((label, i) =>
+    `${start + i === selected ? '›' : ' '} ${label}`);
+  return renderStandaloneBrowserFrame([
+    `Local actions · ${labels.length ? selected + 1 : 0}/${labels.length}`,
+    'Filter  ' + visibleQuery(query || 'type a panel or action', width - 8),
+    notice || '↑↓ move · Enter select · Esc close',
+    '',
+    ...(choices.length ? choices : ['No matches. Backspace to edit.']),
   ], options);
 }
 
@@ -382,14 +432,7 @@ function buildLookupBrowserSearchFrame(
   options: Readonly<{ width?: number; height?: number; color?: boolean; palette?: TerminalPalette }> = {},
 ): string {
   const available = boundedBrowserDimensions(options).width - 'Search  '.length;
-  let visible = query || 'type a bounded term';
-  if (terminalDisplayWidth(visible) > available) {
-    const characters = Array.from(visible);
-    let start = characters.length;
-    let remaining = available - 1;
-    while (start && (remaining -= terminalCharacterWidth(characters[start - 1]!)) >= 0) start--;
-    visible = '…' + characters.slice(start).join('');
-  }
+  const visible = visibleQuery(query || 'type a bounded term', available);
   return renderStandaloneBrowserFrame([
     'WHOISleuth evidence browser search',
     boundedTargetLine(safeTerminalValue(document.query, 'unknown target'), boundedBrowserDimensions(options).width),
@@ -489,7 +532,7 @@ function buildLookupBrowserFrame(
   ];
   const footerLineCount = 2;
   const bodyWidth = match && !match.heading ? searchBodyWidth(width) : width;
-  const { body } = layoutPanel(panel, bodyWidth, match?.heading ? undefined : match, options.color === true);
+  const { body } = layoutPanel(panel, bodyWidth, match?.heading ? undefined : match, options.color ? options.palette ?? 'auto' : false);
   const bodyCapacity = Math.max(1, height - header.length - footerLineCount);
   const maximumScrollOffset = Math.max(0, body.length - bodyCapacity);
   const requestedScrollOffset = Number.isSafeInteger(options.scrollOffset) ? Number(options.scrollOffset) : 0;
@@ -499,12 +542,13 @@ function buildLookupBrowserFrame(
   const lastVisibleLine = body.length ? scrollOffset + visibleBody.length : 0;
   const focus = options.diffFocus ? ` · ${LOOKUP_DIFF_FOCUS_LABELS[options.diffFocus]}` : '';
   const location = `View ${activeIndex + 1}/${panels.length}`;
-  const controls = options.diffFocus ? '←→ ↑↓ / find f focus' : '←→ panels ↑↓ scroll / find';
   const back = options.canGoBack ? ' b back' : '';
-  const shortcuts = `${controls}${back} ? help q quit`;
+  const controls = ` / find${options.diffFocus ? ' f focus' : ''}${back} ? help q quit`;
+  const prompt = ['←→ panels ↑↓ scroll : actions', '←→ ↑↓ : actions', ': actions']
+    .find(prefix => terminalDisplayWidth(prefix + controls) <= width) ?? ': go';
   const footer = [
     options.searchStatus ? `${location} · ${options.searchStatus}` : `${location} · lines ${firstVisibleLine}-${lastVisibleLine}/${body.length}${focus}`,
-    terminalDisplayWidth(shortcuts) <= width ? shortcuts : `←→ / find${options.diffFocus ? ' f focus' : ''}${back} ? help q quit`,
+    `${prompt}${controls}`,
   ].map((line) => clipTerminalLine(line, width));
   // A comparison is not a key/value listing. Automatic status colouring
   // would give one side more weight than the other.
@@ -518,7 +562,7 @@ function buildLookupBrowserFrame(
     const palette = options.palette ?? 'auto';
     lines[0] = tone(lines[0]!.trimEnd(), 'accent', palette);
     lines[3] = header[3]!.replace(/\[\d+ [^\]]+\]/u, tab => `\u001b[7m${tab}\u001b[0m`);
-    lines[lines.length - 1] = footer[1]!.replace(/(^| )(←→|↑↓|\/|b|f|\?|q)(?= )/gu,
+    lines[lines.length - 1] = footer[1]!.replace(/(^| )(←→|↑↓|:|\/|b|f|\?|q)(?= )/gu,
       (_, space: string, key: string) => space + tone(key, 'accent', palette));
     value = lines.join('\n');
   }

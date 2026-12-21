@@ -92,6 +92,11 @@ test('evidence diff keeps the given order instead of inferring observation order
   assert.equal(terminal.code, EXIT_CODES.SUCCESS, terminal.stderr);
   assert.match(terminal.stdout, new RegExp(`^Left export {6}exported ${LATER}`, 'mu'));
   assert.match(terminal.stdout, /^ {2}Left: {2}ns2\.example\.test\n {2}Right: ns1\.example\.test$/mu);
+  const marked = formatCliLookupEvidenceDiff(document, [], false, 40);
+  assert.match(marked, /Left: {2}ns2\.example\.test\n {11}\^\n {2}Right: ns1\.example\.test\n {11}\^\n/u);
+  const panels = buildCliLookupEvidenceDiffPanels(document);
+  assert.ok(panels[1]!.differenceStarts?.size);
+  assert.ok(panels.slice(2).every(panel => !panel.differenceStarts?.size));
   assert.doesNotMatch(terminal.stdout, /Earlier|Later/u);
 });
 

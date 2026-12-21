@@ -1,4 +1,6 @@
 import type { ClassifiedQuery } from '../lib/classify.mts';
+import { offlineHeader } from './command-reference.mts';
+import { neutralizeTerminalText, presentTerminalOutput, tone, type TerminalPresentation } from './terminal-presentation.mts';
 import { LOOKUP_SOURCE_LABELS } from '../packages/evidence/lookup-collection-review.mts';
 import { plannedLookupSources, type LookupSourceId } from '../packages/evidence/lookup-collection-receipt.mts';
 
@@ -112,7 +114,7 @@ function buildCliLookupPlan(query: string, classified: ClassifiedQuery, deep: bo
 
 function formatCliLookupPlan(plan: CliLookupPlan): string {
   const lines = [
-    'WHOISleuth lookup preflight',
+    offlineHeader('lookup preflight'),
     `Target: ${plan.target.normalized}`,
     ...(plan.target.inputHostname && plan.target.inputHostname !== plan.target.normalized
       ? [`Submitted hostname: ${plan.target.inputHostname}`] : []),
@@ -130,6 +132,20 @@ function formatCliLookupPlan(plan: CliLookupPlan): string {
   }
   for (const limitation of plan.limitations) lines.push('', `Limitation: ${limitation}`);
   return `${lines.join('\n')}\n`;
+}
+
+export function presentLookupPlan(plan: CliLookupPlan, presentation: TerminalPresentation): string {
+  const text = presentTerminalOutput(neutralizeTerminalText(formatCliLookupPlan(plan)), presentation);
+  // Use the classifier's registrable domain, not the final two labels of the host.
+  const domain = plan.target.registrableDomain;
+  if (!presentation.color || plan.target.type !== 'domain' || !domain || domain !== plan.target.normalized) return text;
+  const boundary = domain.indexOf('.');
+  if (boundary < 1) return text;
+  return text.replace(/^(?:Target|Submitted hostname): ([a-z0-9.-]+)$/gmu, (line, host: string) => {
+    if (host !== domain && !host.endsWith('.' + domain)) return line;
+    return line.slice(0, -domain.length) + tone(domain.slice(0, boundary), 'accent', presentation.palette)
+      + tone(domain.slice(boundary), 'dim', presentation.palette);
+  });
 }
 
 export { buildCliLookupPlan, formatCliLookupPlan };

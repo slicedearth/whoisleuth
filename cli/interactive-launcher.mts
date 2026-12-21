@@ -8,13 +8,13 @@ import {
   INVESTIGATION_PLAN_RECIPE_LABELS,
   INVESTIGATION_PLAN_RECIPES,
 } from './investigation-plan.mts';
-import { buildCliLookupPlan, formatCliLookupPlan } from './lookup-plan.mts';
+import { buildCliLookupPlan, presentLookupPlan } from './lookup-plan.mts';
 import {
   canBrowseLookup,
   type LookupBrowserInput,
   type LookupBrowserOutput,
 } from './lookup-browser.mts';
-import { wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
+import { terminalPresentation, wrapTerminalOutput, type TerminalEnvironment } from './terminal-presentation.mts';
 import { MAX_INTERACTIVE_ANSWER_BYTES, MAX_INTERACTIVE_ANSWER_SCALARS, boundedInteractiveAnswer, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 
 type InteractiveLauncherInput = LookupBrowserInput;
@@ -74,8 +74,8 @@ async function navigateLauncher(options: InteractiveLauncherOptions): Promise<st
       `WHOISleuth · ${choices.length ? index + 1 : 0}/${choices.length}`,
       'Type to filter · ↑↓ move · Enter open',
       ...(items.length ? items : ['No matches. Backspace to edit.']),
-      'Numbers or letters · Esc cancel',
-      `Search: ${text}`,
+      'Esc cancel · q + Enter quit',
+      `› Select: ${text}`,
     ].map(line => clipTerminalLine(line, width)).join('\n');
     output.write('\u001b[2J\u001b[H' + frame);
   };
@@ -196,7 +196,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
 
   const question = options.question || ((prompt: string) => readBoundedInteractiveLine(prompt, options));
 
-  const ask = async (prompt: string) => boundedInteractiveAnswer(await question(prompt));
+  const ask = async (prompt: string) => boundedInteractiveAnswer(await question('› ' + prompt));
   const write = (value: string) => options.output.write(value);
   async function promptUntilValid(prompt: string, accepts: (value: string) => boolean, hint: string) {
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -238,7 +238,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   }
   if (selection === 'b') {
     const { previewInteractiveCommand } = await import('./interactive-command.mts');
-    await previewInteractiveCommand(ask, write);
+    await previewInteractiveCommand(ask, options.output);
     return null;
   }
   if (selection === 's') {
@@ -271,7 +271,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
   }
   if (selection === '3') {
     write(`\n${INVESTIGATION_PLAN_RECIPES.map((recipe, index) => `  ${index + 1}  ${INVESTIGATION_PLAN_RECIPE_LABELS[recipe]}`).join('\n')}\n\n`);
-    const recipeSelection = await promptUntilValid(`Workflow [1-${INVESTIGATION_PLAN_RECIPES.length}]: `,
+    const recipeSelection = await promptUntilValid(`[1-${INVESTIGATION_PLAN_RECIPES.length}] Workflow: `,
       value => /^[1-9]\d*$/u.test(value) && Number(value) <= INVESTIGATION_PLAN_RECIPES.length, 'Choose one listed workflow number.');
     const recipe = INVESTIGATION_PLAN_RECIPES[Number(recipeSelection) - 1];
     if (!recipe) throw new CliUsageError('Choose one listed workflow number.');
@@ -289,7 +289,7 @@ async function launchInteractiveCli(options: InteractiveLauncherOptions): Promis
     throw new CliUsageError(boundedCliErrorMessage(error, 'Invalid Lookup target'));
   }
   const plan = buildCliLookupPlan(query, classified, deep);
-  write(`\n${formatCliLookupPlan(plan)}\n`);
+  write(`\n${presentLookupPlan(plan, terminalPresentation(options.output, true, environment))}\n`);
   const confirmed = (await ask('Start this collection and open the evidence browser? [y/N] ')).toLowerCase();
   if (confirmed !== 'y' && confirmed !== 'yes') return leave();
   return ['lookup', query, deep ? '--deep' : '--fast', '--browse'];
