@@ -156,7 +156,7 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   expect(requests.some(url => /(?:signin|accounts|portal|identity)\.example/u.test(url) || url.includes(MARKER))).toBe(false);
 });
 
-test('an inserted label is highlighted without underlining unrelated characters on the shorter side', async ({ page }) => {
+test('differences highlight only changed characters without making hostnames look like links', async ({ page }) => {
   const inspector = await openInspector(page, false);
   await page.getByLabel('Link to inspect', { exact: true }).fill('https://shop.example/');
   await page.getByLabel('Displayed link text (optional)', { exact: true }).fill('shop-new.example');
@@ -164,8 +164,17 @@ test('an inserted label is highlighted without underlining unrelated characters 
   const summary = inspector.getByRole('group', { name: 'Summary', exact: true });
   await expect(summary.getByText('Hostnames differ')).toBeVisible();
   await expect(summary.locator('.domain-reading')).toHaveText(['shop-new.example', 'shop.example']);
-  await expect(summary.locator('.change')).toHaveText('-new');
+  await expect(summary.locator('mark')).toHaveText('-new');
+  await expect(summary.locator('mark')).toHaveCSS('text-decoration-line', 'none');
+  await expect(summary.locator('mark')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(summary.locator('.base')).toHaveCount(0);
+
+  await page.getByLabel('Link to inspect', { exact: true }).fill('https://sh0p-01.example/');
+  await page.getByLabel('Displayed link text (optional)', { exact: true }).fill('shop-11.example');
+  await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  await expect(summary.locator('.domain-reading')).toHaveText(['shop-11.example', 'sh0p-01.example']);
+  await expect(summary.locator('mark')).toHaveText(['o', '1', '0', '0']);
+  await expect(summary.getByRole('link')).toHaveCount(0);
 });
 
 test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {
@@ -183,10 +192,14 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   const row = (term: string) => summary.locator('dl > div').filter({ has: page.getByText(term, { exact: true }) }).locator('dd');
   await expect(row('Name shown to you')).toHaveText('help.example');
   await expect(row('Site named by the link')).toHaveText('login.example');
-  await expect(summary.locator('code .change')).toHaveText(['help', 'login']);
-  await expect(row('Addresses written inside it')).toHaveText('payments.example · link 2, found in the link’s text');
-  await expect(summary).toContainText('are different. This compares names only. It isn’t a safety or ownership check.');
-  await expect(summary).toContainText('It wasn’t followed, so it doesn’t show where a browser would be sent.');
+  // The l is shared, as is the domain ending.
+  await expect(summary.locator('code mark')).toHaveText(['he', 'p', 'ogin']);
+  const embedded = row('Addresses written inside it');
+  await expect(embedded.locator('li')).toHaveText('payments.example · link 2');
+  await expect(summary).toContainText('This compares names only. It isn’t a safety or ownership check.');
+  await expect(embedded).toContainText('not evidence of a redirect. No address was opened.');
+  const [directLeft, insideLeft] = await results.locator('article').evaluateAll(articles => articles.map(item => item.getBoundingClientRect().left));
+  expect(insideLeft!).toBeGreaterThan(directLeft!);
   await expect(results.getByRole('article', { name: 'Link 2 · inside another link', exact: true })).toContainText('Found insideLink 1');
 
   const toggle = inspector.getByRole('button', { name: 'Show a worked example', exact: true });
@@ -198,9 +211,9 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   const exampleSummary = example.getByRole('group', { name: 'Example summary', exact: true });
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Name shown to you' }).locator('dd')).toHaveText('portal.example');
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Site named by the link' }).locator('dd')).toHaveText('signin.example');
-  await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Addresses written inside it' }).locator('dd')).toHaveText('accounts.example · example link 2, found in the link’s text');
+  await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Addresses written inside it' }).locator('li')).toHaveText('accounts.example · example link 2');
   await expect(example.getByRole('article', { name: 'Example link 2 · inside another link', exact: true })).toContainText('Found insideExample link 1');
-  await expect(exampleSummary.locator('code .change')).toHaveText(['portal', 'signin']);
+  await expect(exampleSummary.locator('code mark')).toHaveText(['portal', 'signin']);
   await expect(example.getByRole('link')).toHaveCount(0);
   // The visitor's input, displayed text and review are untouched by the example.
   await expect(singleLink).toHaveValue(visitorLink);
@@ -239,7 +252,7 @@ test('pasted text gets one scoped summary and the worked example opens by its to
   const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
   const summary = results.getByRole('group', { name: 'Summary', exact: true });
   await expect(summary).toContainText('In the reviewed text: 3 links, with 1 address written inside them.');
-  await expect(results.getByText('It wasn’t followed, so it doesn’t show where a browser would be sent.', { exact: false })).toHaveCount(1);
+  await expect(results.getByText('not evidence of a redirect. No address was opened.', { exact: false })).toHaveCount(1);
   await expect(summary.locator('dl')).toHaveCount(0);
   await expect(results.getByRole('article')).toHaveCount(4);
   await expect(results.getByRole('article', { name: 'Link 3 · inside another link', exact: true })).toContainText('Found insideLink 2');

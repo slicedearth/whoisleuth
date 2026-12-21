@@ -360,7 +360,7 @@
   .topology-frame>svg{min-width:680px}
   .graph-background{fill:var(--panel-raised)}
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
-  .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:2;transition:opacity .16s,stroke-width .16s,filter .16s}
+  .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:var(--chart-line);stroke-linecap:round;stroke-linejoin:round;transition:opacity .16s,stroke-width .16s,filter .16s}
   .topology-edges path.active{stroke-width:3;filter:drop-shadow(0 0 4px rgb(var(--accent-rgb) / .55))}
   .topology-edges path.dimmed{opacity:.18}
   .topology-edges path.derived{stroke-dasharray:6 5}
@@ -437,10 +437,21 @@
     .source-rail li::before{content:"";position:absolute;z-index:0;top:50%;left:-11px;width:11px;border-top:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .source-rail a,.source-rail li>div,.compact .source-rail a,.compact .source-rail li>div{display:grid;position:relative;z-index:1;grid-template-columns:30px minmax(0,1fr);gap:8px;min-height:58px;padding:8px 9px}
     .source-glyph,.compact .source-glyph{display:grid;width:28px;height:28px}
+    .key-item:is(.family-network,.family-derived) i{clip-path:none;border-radius:4px 1px}
+    .family-registry .source-glyph{border-radius:4px}
+    .family-analyst .source-glyph{border-radius:9px}
+    :is(.family-network,.family-derived) .source-glyph{border-radius:7px 2px}
+    .family-derived .source-glyph{border-style:dashed}
+    .source-rail .family-derived::before{border-top-style:dashed}
     .source-glyph :global(.source-icon){width:18px;height:18px}
     .source-copy strong,.compact .source-copy strong{font-size:var(--text-xs)}
     .source-copy small,.compact .source-copy small{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
     .source-family,.compact .source-family{display:inline;margin-right:6px;font-size:var(--text-2xs)}
-    .source-state,.compact .source-state{grid-column:2;margin:0;padding:0;font-size:var(--text-2xs)}
+    .source-state,.compact .source-state{display:flex;align-items:center;gap:5px;grid-column:2;margin:0;padding:0;font-size:var(--text-2xs)}
+    .source-state::before{content:"";flex:none;border:3.5px solid currentColor;border-radius:50%}
+  }
+  @media(forced-colors:active){
+    .source-spectrum{display:none}
+    .key-state i{border:3.5px solid CanvasText}
   }
 </style>

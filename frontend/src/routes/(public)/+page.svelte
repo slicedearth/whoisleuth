@@ -10,10 +10,10 @@
   import { revealOnScroll } from '#lib/reveal.ts';
 
   const evidenceSources = [
-    { title: 'Registration first', description: 'WHOIS and RDAP stay separate. Authoritative registry evidence takes priority; positive authoritative DNS delegation can support registered status when registry results are inconclusive.' },
+    { title: 'Registration first', description: 'Compare the registry’s RDAP and WHOIS records separately. When the registry gives no clear answer, an authoritative DNS delegation can support a finding of registration.' },
     { title: 'Supporting context', description: 'DNS, certificates, mail and website checks help explain a domain without overriding registration evidence.' },
     { title: 'Offline intake', description: 'Review supplied text, messages and supported files locally without opening their links.', guide: { label: 'Read the intake guide', href: '/resources#tool-lookup-input' } },
-    { title: 'Evidence handoff', description: 'Keep sources and decisions in a case, review the selected disclosure and export a packet to share yourself.', guide: { label: 'Read the handoff guide', href: '/resources/reporting-and-takedown-guidance' } },
+    { title: 'Evidence handoff', description: 'Save sources and decisions in a Case. Choose what to share, preview the recipient’s copy and export it for delivery.', guide: { label: 'Read the handoff guide', href: '/resources/reporting-and-takedown-guidance' } },
   ];
 
 </script>
@@ -81,7 +81,8 @@
     min-width:0;
     padding-bottom:22px;
   }
-  .hero-kicker {margin:0 0 16px}
+  /* The desktop masthead already carries the descriptor beside the wordmark. */
+  .hero-kicker {display:none;margin:0 0 16px}
   .hero h1 {
     margin:0 0 18px;
     font:700 clamp(1.6rem,9cqi,3.65rem)/1.09 var(--font-heading);
@@ -104,6 +105,7 @@
   .all-resources{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:18px;color:var(--accent);font:700 var(--text-sm) var(--font-sans)}
   @media(max-width:980px){
     .hero{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;max-width:760px;margin-inline:auto}
+    .hero-kicker{display:flex}
     .hero-copy{max-width:550px;padding:0 0 24px}
     .hero-preview{grid-area:auto}
     .start-options{margin-top:14px}

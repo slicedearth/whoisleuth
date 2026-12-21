@@ -87,12 +87,12 @@
 <style>
   .timeline-background{fill:var(--panel-raised)}
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
-  .timeline-axis{stroke:var(--border-strong);stroke-width:2}
+  .timeline-axis{stroke:var(--border-strong);stroke-width:var(--chart-line);stroke-linecap:round}
   .event-registry{--event-color:var(--visual-registration-stroke)}
   .event-certificate{--event-color:var(--visual-certificate-stroke)}
   .event-observation{--event-color:var(--visual-observation-stroke)}
   .event line{stroke:color-mix(in srgb,var(--event-color) 48%,var(--border-strong));stroke-width:1}
-  .event-shape{fill:var(--panel);stroke:var(--event-color);stroke-width:3}
+  .event-shape{fill:var(--panel);stroke:var(--event-color);stroke-width:var(--chart-marker);stroke-linejoin:round}
   .latest-ping{fill:none;stroke:var(--event-color);stroke-width:2}
   .event-label,.event-date{font-family:var(--mono)}
   .event-label{fill:var(--text);font-size:13px;font-weight:750}

@@ -9,6 +9,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
+  import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import ArtifactPreview from './ArtifactPreview.svelte';
   import CaseImageReview from './CaseImageReview.svelte';
   import CaseImageLineage from './CaseImageLineage.svelte';
@@ -24,6 +25,12 @@
   } = $props();
   let input = $state<HTMLInputElement>();
   let summary = $state<HTMLElement>();
+  export function openFiles(origin: HTMLElement) {
+    const disclosure = summary?.parentElement;
+    if (!summary || !(disclosure instanceof HTMLDetailsElement) || !restoreSubmittedFocus(origin, summary, origin)) return;
+    disclosure.open = true;
+    summary.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
   let source = $state('');
   let observedAt = $state('');
   let pending = $state.raw<readonly SelectedCaseAttachment[]>([]);

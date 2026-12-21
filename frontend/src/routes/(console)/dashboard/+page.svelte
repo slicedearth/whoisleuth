@@ -19,6 +19,7 @@
   import {
     DASHBOARD_REQUIRED_COLLECTION_IDS,
     buildDashboardAttentionSummary,
+    dashboardRecentCases,
     dashboardCollectionRecordCount,
     dashboardWorkspaceState,
     type DashboardAttentionSummary as DashboardAttentionSummaryModel,
@@ -51,7 +52,8 @@
   let firstUseTool = $state<'guide' | 'import' | ''>('');
   let savedFileOpenRequest = $state.raw<SavedFileOpenRequest>();
   $effect(() => {
-    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure') openSavedWorkTools();
+    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure'
+      || page.url.searchParams.get('review') === 'package') openSavedWorkTools();
   });
   let workspaceState = $state<DashboardWorkspaceState>('loading');
   let attentionSummary = $state<DashboardAttentionSummaryModel | null>(null);
@@ -147,7 +149,7 @@
     if (!current()) return;
     workspaceState = nextWorkspaceState;
     counts = nextCounts;
-    recentCases = [...caseRecords].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 5);
+    recentCases = dashboardRecentCases(caseRecords, nextAttention);
     recentBulkSessions = [...((documents.get('bulk_sessions') ?? []) as BrowserLocalCollectionDocumentMap['bulk_sessions'])]
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 3);
     attentionSummary = nextAttention;
@@ -302,6 +304,7 @@
   {#if recentCases.length}
     <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong><DomainReading name={record.domain} /></strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
   {:else if counts.cases === null}<p>Cases could not be read.</p>
+  {:else if counts.cases > 0}<p>All saved Cases are listed under <a class="text-link" href="#dashboard-attention-title">Attention needed</a>.</p>
   {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
   {#if recentBulkSessions.length}
     <section class="recent-bulk" aria-labelledby="recent-bulk-title">
@@ -337,6 +340,14 @@
     <DeferredSurface
       load={() => import('#lib/components/DashboardSecondaryWorkspaces.svelte')}
       props={{mode:firstUseTool || 'all',onsummarychange:refreshLocalSummary,savedFileOpenRequest}}
+      onready={() => {
+        if (page.url.searchParams.get('review') === 'package'
+          && (document.activeElement === document.body || document.activeElement?.id === 'main-content')) {
+          const target = document.getElementById('investigation-package-title');
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: 'center' });
+        }
+      }}
       loadingLabel="Loading saved-work tools."
       unavailableLabel="Saved-work tools could not be loaded."
       placeholder="workspace"

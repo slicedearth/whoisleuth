@@ -29,11 +29,14 @@ export const DASHBOARD_REQUIRED_COLLECTION_IDS = Object.freeze([
 
 export type DashboardWorkspaceState = 'loading' | 'first_use' | 'returning' | 'unavailable';
 
+export const DASHBOARD_ATTENTION_PREVIEW_SIZE = 3;
+
 export type DashboardAttentionItem = Readonly<{
   subjectKey: string;
   title: string;
   detail: string;
   href: string;
+  caseLink?: Pick<CaseRecord, 'id' | 'domain' | 'updatedAt' | 'status'>;
   savedNotesHref?: string;
   lifecycle: AnalystReviewLifecycle;
   dueAt: string | null;
@@ -86,6 +89,15 @@ function safeTime(value: string | null): number {
   return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
 }
 
+/** Only the visible preview offers direct Case links. Other subjects and off-screen
+ * queue items must not displace a recent Case, even at the same hostname. */
+export function dashboardRecentCases(records: readonly CaseRecord[], summary: DashboardAttentionSummary | null) {
+  const featured = new Set(summary?.items.slice(0, DASHBOARD_ATTENTION_PREVIEW_SIZE).map(item => item.caseLink?.id));
+  return records.filter(record => !featured.has(record.id))
+    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id))
+    .slice(0, 5);
+}
+
 export function buildDashboardAttentionSummary(input: Readonly<{
   inbox: Pick<AnalystReviewInbox, 'items' | 'truncated'>;
   cases: readonly CaseRecord[];
@@ -95,17 +107,18 @@ export function buildDashboardAttentionSummary(input: Readonly<{
   const now = typeof input.now === 'string' && Number.isFinite(Date.parse(input.now))
     ? new Date(input.now).toISOString()
     : new Date(0).toISOString();
-  const withNotes = new Set(input.cases.filter(record => record.notes.length).map(record => record.id));
+  const cases = new Map(input.cases.map(record => [record.id, record]));
   const bySubject = new Map<string, DashboardAttentionItem>();
   for (const item of input.inbox.items) {
     if (!analystReviewNeedsAttention(item.lifecycle)) continue;
+    const record = item.kind === 'case' && item.caseId ? cases.get(item.caseId) : undefined;
     bySubject.set(item.subjectKey, {
       subjectKey: item.subjectKey,
       title: item.title,
       detail: item.kind === 'case' ? 'Awaiting an analyst decision.' : item.detail,
       href: analystReviewAttentionHref(item.subjectKey),
-      ...(item.kind === 'case' && item.caseId && withNotes.has(item.caseId)
-        ? { savedNotesHref: caseSavedNotesHref(item.caseId) } : {}),
+      ...(record ? { caseLink: { id: record.id, domain: record.domain, updatedAt: record.updatedAt, status: record.status } } : {}),
+      ...(record?.notes.length ? { savedNotesHref: caseSavedNotesHref(record.id) } : {}),
       lifecycle: item.lifecycle,
       dueAt: item.dueAt,
       source: item.source,

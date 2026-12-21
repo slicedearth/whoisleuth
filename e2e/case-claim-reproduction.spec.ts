@@ -248,6 +248,30 @@ test('the recipient review reports a comparable contradiction from the packaged 
   expect(lookupRequests).toBe(0);
 });
 
+test('the walkthrough recovers its example from filtered results and opens the signed-in reviewer', async ({ page }) => {
+  await page.goto('/examples#mail-claim');
+  const lesson = page.getByRole('region', { name: 'Did the original record both mail servers?' });
+  await expect(lesson.getByRole('list', { name: 'Mail servers named in the Case' }).locator('li')).toHaveText(['backup.example.test', 'mail.example.test']);
+  const reveal = lesson.getByText('Reveal the original MX answer', { exact: true });
+  await reveal.focus();
+  await reveal.press('Enter');
+  await expect(lesson.getByRole('list', { name: 'Mail servers in the original' }).locator('li'))
+    .toHaveText(['mail.example.test (priority 10)', 'backup.example.test (priority 20)']);
+  await expect(lesson.getByText('Both names match.', { exact: true })).toBeVisible();
+  await reveal.press('Enter');
+  await expect(lesson).toContainText('whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim');
+  await page.getByLabel('Example type').selectOption('output');
+  await expect(page.locator('article[data-example="claim-check-package"]')).toHaveCount(0);
+  await lesson.getByRole('link', { name: 'Open the example ZIP in the gallery' }).focus();
+  await page.keyboard.press('Enter');
+  const card = page.locator('article[data-example="claim-check-package"]');
+  await expect(card.getByRole('button', { name: 'Download example' })).toBeVisible();
+  await expect(card.getByRole('button', { name: /Close synthetic input/u })).toBeFocused();
+  await lesson.getByRole('link', { name: 'Open the package reviewer' }).click();
+  await expect(page.getByLabel('Review evidence package', { exact: true })).toHaveValue('');
+  await expect(page.locator('#investigation-package-title')).toBeInViewport();
+});
+
 test('the public claim example downloads as one package whose claim the recipient review reproduces', async ({ page }) => {
   let lookupRequests = 0;
   await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });

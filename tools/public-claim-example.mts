@@ -31,8 +31,9 @@ function syntheticLookupEvidence(): Uint8Array {
 export async function buildPublicClaimExample(applicationVersion: string) {
   const original = syntheticLookupEvidence();
   const created = { ...createCase({ domain: DOMAIN, title: 'Synthetic mail claim review' }, CASE_AT), id: PUBLIC_CLAIM_EXAMPLE_IDS.caseId };
+  const hosts = MX.map(item => item.exchange).sort();
   const pins = appendCaseEvidencePin(created.evidencePins, {
-    field: 'dns.mx', label: 'MX hosts', value: MX.map(item => item.exchange).sort().join(' · '), source: 'Recursive resolver',
+    field: 'dns.mx', label: 'MX hosts', value: hosts.join(' · '), source: 'Recursive resolver',
     observationHostname: DOMAIN, observedAt: OBSERVED_AT, collectionDepth: 'fast', completeness: 'complete', truncated: false,
   }, CASE_AT).map((pin, index, all) => index === all.length - 1 ? { ...pin, id: PUBLIC_CLAIM_EXAMPLE_IDS.pinId } : pin);
   const attachment = readCaseAttachment({ id: PUBLIC_CLAIM_EXAMPLE_IDS.attachmentId, fileName: 'lookup-evidence.json', mediaType: 'application/json',
@@ -42,5 +43,9 @@ export async function buildPublicClaimExample(applicationVersion: string) {
   const built = await buildInvestigationPackage({ workflow: 'Case review', configurationDigestSha256: null, artifacts: [
     { content: caseReviewDocument(record, CASE_AT) }, { content: original, mediaType: 'application/octet-stream' },
   ] }, CASE_AT, applicationVersion);
-  return Object.freeze({ bytes: built.bytes, digestSha256: createHash('sha256').update(built.bytes).digest('hex') });
+  return Object.freeze({
+    bytes: built.bytes,
+    digestSha256: createHash('sha256').update(built.bytes).digest('hex'),
+    walkthrough: { domain: DOMAIN, observedAt: OBSERVED_AT, hosts, records: MX, original: attachment.fileName },
+  });
 }

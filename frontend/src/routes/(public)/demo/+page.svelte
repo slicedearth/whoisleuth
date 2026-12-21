@@ -707,7 +707,11 @@
   {#if practiceStarted}{#key practiceGeneration}<DeferredSurface load={()=>import('#lib/components/CasePractice.svelte')} props={{onreset:(scenario:CasePracticeScenario)=>{practiceRequested=scenario;practiceGeneration+=1;},visible:practiceOpen,requestedScenario:practiceRequested}} onready={()=>{if(practiceGeneration>0||practiceRequested!==null)document.getElementById('case-practice-title')?.focus();}} loadingLabel="Opening the isolated case practice." unavailableLabel="Case practice could not be loaded." />{/key}{/if}
 </details>
 
-<section class="demo-footer"><div><p>Ready for live investigation?</p><PublicConsoleCta /></div><p><a href="/">Return to the public overview</a></p></section>
+<section class="demo-footer">
+  <div><p>Ready for live investigation?</p><PublicConsoleCta /></div>
+  <div><p><a href="/examples#mail-claim">Practise checking a Case against its original file</a></p>
+    <p><a href="/">Return to the public overview</a></p></div>
+</section>
 
 <style>
   .demo-context { margin: 6px 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; }

@@ -388,14 +388,14 @@
     <div class:triage-notice={triageUndo} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
     <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} class:wide-workspace={wideWorkspace} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
-      <div class="console-top">
+      <div class="console-top" class:with-selection={showCaseContext}>
       <section class="console-context" aria-label="Current investigation context">
         <BrowserWorkspaceIndicator compact>
         {#snippet layout(identity, markerControls)}
         <div class="context-bar">
           <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
           {@render identity()}
-          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend ·</span> <strong>{capabilityStatus()}</strong></p>
+          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend<span class="separator"> ·</span></span> <strong>{capabilityStatus()}</strong></p>
           <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">Public homepage</a>
         </div>
         <div class="context-details">
@@ -508,7 +508,6 @@
     main[data-workspace='triage']{padding-inline:clamp(22px,2.4vw,44px)}
     main[data-workspace='management']{padding-inline:clamp(24px,3vw,48px)}
   }
-  .context-bar :global(.workspace-scope a),.context-homepage{text-decoration:underline;text-underline-offset:.2em}
   .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
   .context-backend>strong{color:var(--text);font-weight:600}
   .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
@@ -518,7 +517,7 @@
   .console-context>:global(:not(.context-bar):not(.context-details)){flex:1 1 100%}
   .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
   .context-details>details[open]{flex:1 1 100%}
-  .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:36px;color:var(--accent);text-underline-offset:3px}
+  .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:36px;color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
   .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
   @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
   /* Keep the workspace and Tab references aligned. */
@@ -555,20 +554,26 @@
   .command-icon{display:none}
   @media(max-width:900px){.command-trigger{display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}
   @media(max-width:720px){
+    .shell>main{padding-top:8px}
     .console-context{gap:0 14px;margin-bottom:10px}
     .console-top>.console-context{grid-column:1/-1}
-    /* Tab references shares the last context row on phones; it drops below when either disclosure opens or a storage warning needs the room. */
+    /* Only share the final row while it contains a single closed storage control. */
     main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-inline-start:0;border-bottom:0}
-    main:not([data-presentation='bench']) .console-top:is(:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
+    main:not([data-presentation='bench']) .console-top:is(.with-selection,:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
     main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
     .presentation-workspace{gap:8px}
     .context-bar{gap:0 10px;justify-content:space-between}
-    .context-backend{padding:2px 7px;border-radius:var(--radius-sm);background:var(--panel-raised);font-size:var(--text-2xs)}
+    .context-backend{font-size:var(--text-2xs)}
     .context-bar :global(.workspace-scope.compact){font-weight:500}
-    .context-homepage{min-height:44px}
+    .context-homepage,.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:44px}
     .context-details{gap:0 14px}
     /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
-    main:not([data-presentation='bench']) .context-details{flex:1 1 100%;padding-inline-end:9rem}
-    main:not([data-presentation='bench']) .console-context:is(:has(.context-settings[open]),:has(.context-storage-mode)) .context-details{padding-inline-end:0}
+    .context-details{flex:1 1 100%}
+    main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open]),:has(.context-storage-mode),:has(.tab-reference-disclosure[open])) .context-details{padding-inline-end:8.25rem}
+  }
+  @media(max-width:460px){
+    .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}
+    .context-backend .separator{display:none}
+    .context-backend strong{font-size:var(--text-xs)}
   }
 </style>

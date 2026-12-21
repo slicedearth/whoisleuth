@@ -24,7 +24,24 @@ test('a single domain can be entered normally', async ({ page }) => {
   await expect(page.getByRole('radio', { name: /Deep/u })).not.toBeChecked();
   await expect(page.locator('.input-help')).toContainText(/Lists accept commas, semicolons, tabs or new lines/u);
   await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run lookup' })).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+  const submit = page.getByRole('button', { name: 'Run lookup', exact: true });
+  await expect(submit).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+  await expect(submit).toHaveAccessibleDescription('Fast');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeHidden();
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Deep');
+  await query.fill('https://portal.example.test/checkout');
+  await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Deep · selected URL');
+  await openLookupOptionalSources(page);
+  await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Deep · selected URL · 1 optional source');
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('radio', { name: /Fast/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Fast');
+  await query.fill('one.example\ntwo.example');
+  await expect(page.getByRole('button', { name: 'Open 2 in Bulk' })).toHaveAccessibleDescription('');
 });
 
 test('ordinary URL lookup sends only its full hostname and rejects credentials before collection', async ({ page }) => {

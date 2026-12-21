@@ -111,6 +111,14 @@
     selectedUrl: collectSelectedUrl && deepMode && selectedUrlEligible,
   }));
   const domainEligible = $derived(targetType === 'domain' && entryCount === 1);
+  const runScope = $derived.by(() => {
+    if (entryCount > 1 || loading || inputTooLarge || lookupDisabled) return '';
+    if (!deepMode) return 'Fast';
+    const selections = ['Deep'];
+    if (selectedUrlEligible && collectSelectedUrl) selections.push('selected URL');
+    if (domainEligible && selectedSourceCount) selections.push(`${selectedSourceCount} optional source${selectedSourceCount === 1 ? '' : 's'}`);
+    return selections.join(' · ');
+  });
   const loadingDetail = $derived(lookupMode === 'fast'
     ? 'Fast lookup is checking authoritative registration evidence and omitting slower web, WHOIS, and enrichment sources.'
     : 'Collecting separately attributed sources eligible for the submitted target.');
@@ -150,9 +158,12 @@
       <textarea id="query" bind:value={query} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} placeholder="example.com" autocomplete="off" spellcheck="false" rows="1" onkeydown={handleQueryKeydown} oninput={(event) => onquerychange?.(event.currentTarget.value)}></textarea>
       {#if query}<button type="button" class="clear" aria-label="Clear query" onclick={() => { query = ''; onquerychange?.(''); }}><IntelligenceIcon name="close" size={18} /></button>{/if}
     </div>
-    <button class="primary" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={loading || !entryCount || inputTooLarge || Boolean(lookupDisabled)}>
-      {loading ? 'Looking up…' : entryCount > 1 ? `Open ${Math.min(entryCount, entryLimit)} in Bulk` : 'Run lookup'}
-    </button>
+    <div class="run-action">
+      {#if runScope}<span class="run-scope" id="lookup-run-scope">{runScope}</span>{/if}
+      <button class="primary" aria-describedby={runScope ? 'lookup-run-scope' : undefined} aria-keyshortcuts="Control+Enter Meta+Enter" disabled={loading || !entryCount || inputTooLarge || Boolean(lookupDisabled)}>
+        {loading ? 'Looking up…' : entryCount > 1 ? `Open ${Math.min(entryCount, entryLimit)} in Bulk` : 'Run lookup'}
+      </button>
+    </div>
   </div>
   {#if inputTooLarge}<p class="error" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before continuing.</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -197,7 +208,7 @@
         : targetType === 'asn' ? 'Deep adds separately attributed WHOIS evidence to ASN registration. Domain, website and DNS enrichment do not apply.'
         : targetType === 'ipv4' || targetType === 'ipv6' ? 'Deep adds WHOIS and eligible public-address reverse DNS. Domain, website and TLS enrichment do not apply.'
         : 'Deep collects only families eligible for the admitted target. Review a supported single target below; lists continue in Bulk.'
-      : 'Fast checks registration evidence and skips web, WHOIS and enrichment sources.'}</p>
+      : 'Fast checks registration evidence. Domains may need a DNS fallback. It skips website, WHOIS and enrichment checks.'}</p>
   </fieldset>
   {#if collapsible}
     <button class="setup-toggle" type="button" aria-expanded={setupOpen} aria-controls={setupControlIds} onclick={() => setupOpen = !setupOpen}>
@@ -262,8 +273,12 @@
 <style>
   .cli-bridge{margin-top:16px;min-width:0;padding:var(--card-pad)}.cli-bridge>summary{min-height:44px}
   .search{padding:var(--card-pad)}
-  .search-label{display:block;margin-bottom:9px;font:700 var(--text-sm) var(--mono)}
-  .input-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  .search-label{display:block;margin-bottom:9px;font:700 var(--text-sm)/1.4 var(--mono);text-wrap:balance}
+  .input-row{display:flex;flex-wrap:wrap;gap:10px}
+  .input-row .query-field{flex:1 1 16rem}
+  .run-action{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px;max-width:100%;margin-inline-start:auto}
+  .run-action .primary{min-height:44px}
+  .run-scope{max-width:19ch;color:var(--muted);font:600 var(--text-xs)/1.4 var(--font-sans);text-align:end;text-wrap:balance}
   .query-field{position:relative;min-width:0}
   .query-field textarea{display:block;width:100%;min-height:54px;padding:14px 48px 10px 12px;background:rgb(var(--bg-rgb) / .78);font-family:var(--mono);font-size:var(--text-sm)}
   .clear{position:absolute;right:7px;top:9px;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:inherit}
@@ -273,8 +288,7 @@
   .setup[hidden],#lookup-setup-more[hidden]{display:none}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .input-help span{display:inline-block;margin-left:6px;color:var(--muted);font-family:var(--mono)}
-  /* Touch-only devices rarely have a hardware keyboard; the button remains the visible action. */
-  @media(hover:none) and (pointer:coarse){.shortcut-hint{display:none!important}}
+  @media(max-width:600px),(hover:none) and (pointer:coarse){.input-help .shortcut-hint{display:none}}
   .incident-input-note{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .06);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .lookup-mode{margin:12px 0 0;padding:0;border:0}
   .lookup-mode legend{margin-bottom:8px;color:var(--text);font:700 var(--text-xs) var(--mono)}
@@ -305,8 +319,10 @@
   .intelligence-option{margin:8px 0 0}
   .intelligence-option span{color:var(--muted)}
   @media(max-width:600px){
-    .input-row{grid-template-columns:1fr}
-    .input-row .primary{width:100%;min-height:44px}
+    .search-label{font-family:var(--font-heading);font-size:var(--text-xs)}
+    .input-row .query-field,.run-action{flex-basis:100%}
+    .run-scope{flex:1;max-width:none;min-width:8ch;text-align:start;overflow-wrap:anywhere}
+    .run-action .primary:only-child{width:100%}
     .loading-note{grid-template-columns:auto minmax(0,1fr)}
     .cancel-lookup{grid-column:2;justify-self:start}
   }

@@ -216,7 +216,7 @@ test('Quick and Advanced Case Response presentations keep one record and focus t
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
   await openCaseSection(page, 'Summary');
   const start = workspace.getByRole('region', { name: 'Start this Case', exact: true });
-  await start.getByRole('button', { name: 'Open observation', exact: true }).click();
+  await start.getByRole('button', { name: 'Record an observation', exact: true }).click();
   const quickObservation = workspace.getByRole('region', { name: 'Case observations', exact: true });
   await expect(quickObservation.getByRole('button', { name: 'Pin evidence', exact: true })).toBeVisible();
   await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();

@@ -931,6 +931,8 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   const issuerRow = comparison.getByRole('row', { name: /Certificate TLS issuer label/u });
   await expect(issuerRow).toContainText('CN=Fixture Authority One');
   await expect(issuerRow).toContainText('CN=Fixture Authority Two');
+  await expect(issuerRow.locator('.exact-value mark').first()).toBeVisible();
+  await expect(comparison.locator('tr:not([data-state="different"]) .exact-value mark')).toHaveCount(0);
   await expect(comparison.getByRole('row', { name: /Certificate TLS public-key fingerprint/u })).toBeVisible();
   await expect(comparison.getByText('Evidence freshness')).toBeVisible();
   await expect(comparison.getByRole('link', { name: 'View result row' })).toHaveCount(56);

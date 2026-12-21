@@ -183,6 +183,11 @@ test('selected Case context has compact native controls and readable expanded co
       const collapsed = await context.boundingBox();
       expect(collapsed).not.toBeNull();
       expect(collapsed!.height).toBeLessThan(viewport.height / 3);
+      if (viewport.width <= 390) {
+        const references = await page.getByText('Tab references', { exact: true }).boundingBox();
+        expect(references).not.toBeNull();
+        expect(references!.y).toBeGreaterThanOrEqual(collapsed!.y + collapsed!.height);
+      }
       const summary = context.locator(':scope > details > summary');
       await summary.focus(); await page.keyboard.press('Enter');
       await expect(context.locator(':scope > details')).toHaveAttribute('open', '');

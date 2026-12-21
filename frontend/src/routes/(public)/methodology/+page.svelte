@@ -19,18 +19,18 @@
   currentHref="/methodology"
   eyebrow="Current evidence rules"
   title="Evidence methodology"
-  summary={['How WHOISleuth attributes evidence, records source state and limits conclusions.']}
+  summary={['Follow a finding back to its source, see what the check returned and decide what you can conclude.']}
   sections={pageSections}
 >
   <div class:print-cards-only={printFieldCardsOnly}>
     <section class="worked-examples" id="worked-claims" aria-labelledby="worked-claims-title">
       <h2 id="worked-claims-title">Inspect a claim</h2>
-      <p>Open a fictional example to follow the claim back to its source accounts. These are the same supplied records used in the <a href="/examples">input examples</a>, not live findings.</p>
+      <p>Compare two reports or see what a failed recheck tells you. Both exercises use the same fictional records as the <a href="/examples">input examples</a>.</p>
       {#each PUBLIC_METHODOLOGY.examples as example}
         <details id={`method-example-${example.id}`}>
           <summary>{example.title}</summary>
           <p><strong>Claim:</strong> {example.claim}</p>
-          <p><strong>What follows:</strong> {example.conclusion}</p>
+          <p><strong>What the evidence supports:</strong> {example.conclusion}</p>
           <ul class="source-links" aria-label={`${example.title} source links`}>
             {#each example.sources as source}<li><a href={`#method-source-${example.id}-${source.id}`}>{source.role}: {source.label}</a></li>{/each}
           </ul>
@@ -42,7 +42,7 @@
                 <dl>
                   <dt>Source</dt><dd>{source.source}</dd>
                   <dt>{source.sourceState === 'unavailable' ? 'Attempt recorded at' : 'Observed at'}</dt><dd><EvidenceTimestamp value={source.observedAt} copyable={false} /></dd>
-                  <dt>Observation hostname</dt><dd>{#if source.observationHostname}<code>{source.observationHostname}</code>{:else}Not recorded{/if}</dd>
+                  <dt>Hostname checked</dt><dd>{#if source.observationHostname}<code>{source.observationHostname}</code>{:else}Not recorded{/if}</dd>
                   <dt>Source state</dt><dd>{source.sourceState}</dd>
                   <dt>Coverage</dt><dd>{source.completeness}</dd>
                 </dl>

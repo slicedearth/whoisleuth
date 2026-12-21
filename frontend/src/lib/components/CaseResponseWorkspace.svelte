@@ -80,6 +80,7 @@
   $effect(() => { if (advancedInitially) presentationMode = 'advanced'; });
 
   let mutationBusy = $state(false);
+  let attachments = $state<ReturnType<typeof CaseAttachments>>();
   let actionStage = $state<ReturnType<typeof CaseActionStage>>();
   let packetWorkspace = $state<ReturnType<typeof CaseResponsePacketWorkspace>>();
   let outcomeStage = $state<ReturnType<typeof CaseOutcomeStage>>();
@@ -181,6 +182,12 @@
     }
   }
 
+  async function openFiles(origin: HTMLElement) {
+    await selectSection('evidence');
+    await tick();
+    if (activeSection === 'evidence') attachments?.openFiles(origin);
+  }
+
   async function openStage(stage: CaseResponseStageId) {
     await selectSection(CASE_STAGE_SECTION[stage]);
     await tick();
@@ -258,23 +265,30 @@
     <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>Advanced</button>
   </div>
   <div class="case-section" role="group" hidden={activeSection !== 'summary'} aria-label="Case summary">
-  {#if !caseHasWork && record.notes.length}
-    <section class="next-action-summary" aria-label="Saved local notes">
-      <h3>{countLabel(record.notes.length, 'local note')} saved</h3>
-      <p>No Lookup snapshot attached to this Case.</p>
-      <div class="case-summary-actions">
-        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'saved')}>Review saved notes</button>
-      </div>
-    </section>
-  {:else if !caseHasWork}
-    <section class="next-action-summary" aria-label="Start this Case">
-      <h3>Start with a note or evidence</h3>
-      <p>Save what you know without running a Lookup, or open the observation view to review or attach evidence.</p>
-      <div class="case-summary-actions">
-        <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'editor')}>Record a note without collecting</button>
-        <button class="btn" type="button" onclick={() => void openStage('observation')}>Open observation</button>
-      </div>
-    </section>
+  {#if !caseHasWork}
+    <div role="group" aria-label="Retained Case records">
+      <section class="case-intro" aria-label={record.notes.length ? 'Saved local notes' : 'Start this Case'}>
+        {#if record.notes.length}
+          <h3>{countLabel(record.notes.length, 'local note')} saved</h3>
+          <p>No Lookup snapshot attached to this Case.</p>
+        {:else}
+          <h3>Start with a note or evidence</h3>
+          <p>Record what you know, keep an original file or pin an observation.</p>
+        {/if}
+        <div class="case-summary-actions">
+          {#if record.notes.length}
+            <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'saved')}>Review saved notes</button>
+          {:else}
+            <button class="btn" type="button" onclick={(event) => void onopennote(event.currentTarget, 'editor')}>Record a note without collecting</button>
+          {/if}
+          <button class="btn" type="button" onclick={(event) => void openFiles(event.currentTarget)}>Attach original files</button>
+          <button class="btn" type="button" onclick={() => void openStage('observation')}>Record an observation</button>
+        </div>
+        {#if record.manualTrail.length}
+          <a class="text-link" href={caseWorkspaceHref(record.id, 'history')}>Review {countLabel(record.manualTrail.length, 'manual step')}</a>
+        {/if}
+      </section>
+    </div>
   {/if}
   {#if investigationContext}
     <dl class="case-context" aria-label="Current Case context">
@@ -310,9 +324,10 @@
         <button class="btn" type="button" onclick={() => void openStage(currentResponseStage!.id)}>Open {currentResponseStage.label.toLowerCase()}</button>
       </div>
     {/if}
+    {#if caseHasWork}
     <div class="summary-links" role="group" aria-label="Retained Case records">
       {#each [
-        { section: 'evidence', label: 'Evidence', detail: `${countLabel(record.evidenceHistory.length, 'snapshot')} · ${countLabel(record.evidencePins.length, 'pin')} · ${countLabel(record.sightings.length, 'sighting')}` },
+        { section: 'evidence', label: 'Evidence', detail: `${countLabel(record.evidenceHistory.length, 'snapshot')} · ${countLabel(record.evidencePins.length, 'pin')} · ${countLabel(record.sightings.length, 'sighting')}${record.attachments?.length ? ` · ${countLabel(record.attachments.length, 'file')}` : ''}` },
         { section: 'assessment', label: 'Assessment', detail: `${countLabel(record.decisions.length, 'decision')} · ${countLabel(record.assertions.length, 'assertion')}` },
         { section: 'response', label: 'Response', detail: `${countLabel(record.actions.length, 'action')} · ${countLabel(actionSummary.followUpDue, 'follow-up')} due` },
         { section: 'history', label: 'History', detail: `${countLabel(record.notes.length, 'note')} · ${countLabel(record.manualTrail.length, 'manual step')}` },
@@ -322,6 +337,7 @@
         }}><strong>{item.label}</strong><span>{item.detail}</span></a>
       {/each}
     </div>
+    {/if}
     <details class="summary-editor">
       <summary>Classification and incident links <span>{caseTypeSummary(record)}</span></summary>
       <CaseWorkflowDetails {record} {onsaved} {oncommitted} {onmessage} />
@@ -336,7 +352,7 @@
         {#if activeSection === 'evidence' || visited.evidence}
           {@render evidence()}
           <CaseObservationStage {record} {mutationBusy} {persist} {sourcePinTarget} mode={presentationMode} />
-          <CaseAttachments {record} {mutationBusy} {persistOperation} {onmessage} />
+          <CaseAttachments bind:this={attachments} {record} {mutationBusy} {persistOperation} {onmessage} />
           <CaseMessageIntake {record} {mutationBusy} {persistOperation} />
           <CaseContextReviewEntry {record} {mutationBusy} {persistOperation} />
           <DeferredSurface load={() => import('./CaseRenderedCapture.svelte')}
@@ -448,8 +464,13 @@
   .next-action-summary span { color: var(--muted); font-size: var(--text-xs); }
   .next-action-summary p { grid-column: 1/-1; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
   .next-action-summary .btn { justify-self: start; }
-  .case-summary-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .case-intro { display:grid; justify-items:start; gap:6px; padding-block:4px; min-width:0; }
+  .case-intro h3,.case-intro p { margin:0; }
+  .case-intro p { color:var(--muted); font-size:var(--text-sm); line-height:1.5; }
+  .case-summary-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .case-summary-actions .btn { min-height:44px; }
   @media (max-width: 480px) {
+    .case-summary-actions,.case-summary-actions .btn { width:100%; }
     .case-context { grid-template-columns: minmax(0,1fr); }
     .summary-links { grid-template-columns: minmax(0,1fr); }
     .next-action-summary { grid-template-columns: minmax(0,1fr); }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import PublicReferenceSidebar from '#lib/components/PublicReferenceSidebar.svelte';
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { publicReferenceDestination, relatedPublicReferences } from '#lib/public-reference-navigation.ts';
   import { publicReferenceSection } from '#lib/workspaces.ts';
   import { revealDocumentationTarget } from '#lib/documentation-anchors.ts';
@@ -28,6 +29,12 @@
   } = $props();
 
   const section = $derived(publicReferenceSection(currentHref));
+  const scenes = {
+    '/resources': 'records', '/examples': 'compare', '/methodology': 'timeline',
+    '/coverage': 'connections', '/link-inspector': 'message',
+    '/cli': 'terminal', '/cli/commands': 'terminal',
+  } as const;
+  const scene = $derived(Object.hasOwn(scenes, currentHref) ? scenes[currentHref as keyof typeof scenes] : 'search');
   const parent = $derived(section?.href === currentHref ? null : section);
   const breadcrumbLabel = $derived(publicReferenceDestination(currentHref)?.label ?? title);
   const breadcrumbTrail = $derived([
@@ -102,12 +109,15 @@
   <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={tool ? breadcrumbs : undefined} />
   <article class="reference-document" bind:this={article}>
     {#if !tool}{@render breadcrumbs()}{/if}
-    <header class="reference-heading">
-      <p class="eyebrow page-kicker">{eyebrow}</p>
-      <h1>{title}</h1>
-      {#each summary as paragraph}<p>{paragraph}</p>{/each}
-      {#if actions}<div class="reference-actions">{@render actions()}</div>{/if}
-    </header>
+    <div class="reference-intro">
+      <header class="reference-heading">
+        <p class="eyebrow page-kicker">{eyebrow}</p>
+        <h1>{title}</h1>
+        {#each summary as paragraph}<p>{paragraph}</p>{/each}
+        {#if actions}<div class="reference-actions">{@render actions()}</div>{/if}
+      </header>
+      <div class="reference-motif" aria-hidden="true"><InvestigationSketch {scene} /></div>
+    </div>
 
     <div class="reference-body"><div class="reference-content">{@render children()}</div></div>
 
@@ -126,7 +136,18 @@
   .breadcrumbs{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin:0 0 16px;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);line-height:1.4}
   /* Keep breadcrumb links at least 24px tall for pointer and touch targets. */
   .breadcrumbs a{display:inline-flex;align-items:center;min-height:24px;color:var(--accent)}
-  .reference-heading{max-width:900px;padding:0 0 var(--section-gap)}
+  .reference-intro{display:flex;justify-content:space-between;gap:28px;container:reference-intro / inline-size}
+  .reference-heading{min-width:0;max-width:900px;padding:0 0 var(--section-gap)}
+  .reference-motif{display:none}
+  @container reference-intro (min-width:55rem){
+    :global(:root:not([data-effects='minimal'])) .reference-motif{
+      display:grid;place-items:center;align-self:flex-start;flex:none;
+      width:7.5rem;aspect-ratio:1;margin-inline-end:1.25rem;
+      border:1px solid var(--border);border-radius:50%;
+      background:rgb(var(--interface-accent-rgb) / .035);
+    }
+    .reference-motif :global(svg){width:6.5rem}
+  }
   .reference-document :global(.section-intro > p:not(.eyebrow)){max-width:65ch;text-wrap:pretty}
   .reference-body :global(article > p){line-height:1.65}
   .reference-heading h1{max-width:820px;margin:.35rem 0 .8rem;font:680 clamp(1.9rem,4vw,2.65rem)/1.16 var(--font-heading);letter-spacing:var(--title-tracking)}
@@ -166,7 +187,7 @@
     .reference-document,.reference-document :global(*) { visibility:visible; }
     .reference-shell { display:block; }.reference-document { max-width:none; --text:#111; --muted:#333; --accent:#111; --interface-accent:#111; --panel:white; --panel-raised:#f5f5f5; --surface:white; --bg:white; --border:#aaa; color:#111; background:white; }
     .reference-document :global(pre) { white-space:pre-wrap; overflow-wrap:anywhere; }
-    .reference-document :global(nav),.reference-document :global(button),.reference-document :global(.reference-actions),.reference-document :global(form) { display:none!important; }
+    .reference-motif,.reference-document :global(nav),.reference-document :global(button),.reference-document :global(.reference-actions),.reference-document :global(form) { display:none!important; }
     .reference-document :global(details) { break-inside:auto; }.reference-document :global(h2),.reference-document :global(h3) { break-after:avoid; }
     :global(body:has(.reference-shell)) { background:white; color:black; }
     :global(body:has(.reference-shell))::before { display:none; }

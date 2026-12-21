@@ -51,6 +51,21 @@ for (const viewport of VIEWPORTS) {
         await expect(header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true })).toBeVisible();
         await expect(context.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
         await expect(homepage).toBeVisible();
+        const workspace = context.getByRole('note', { name: 'Active workspace', exact: true });
+        await expect(workspace).toContainText('Default');
+        const [name, home, settings, references] = await Promise.all([
+          boundingBox(workspace.getByRole('link')), boundingBox(homepage),
+          boundingBox(context.getByText('Storage and display', { exact: true })),
+          boundingBox(page.getByText('Tab references', { exact: true })),
+        ]);
+        for (const [left, right] of [[name, home], [settings, references]] as const) {
+          expect(left.height).toBeGreaterThanOrEqual(44);
+          expect(right.height).toBeGreaterThanOrEqual(44);
+          expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+          expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThanOrEqual(1);
+        }
+        expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);
+        expect((await boundingBox(context)).height).toBeLessThanOrEqual(96);
         await expect(header.getByRole('button', { name: 'Search console navigation', exact: true })).toBeVisible();
         await expect(signOutButton).toBeVisible();
         await expect(header.getByRole('button', { name: 'Toggle navigation', exact: true })).toBeVisible();

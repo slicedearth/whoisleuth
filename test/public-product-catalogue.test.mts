@@ -274,7 +274,8 @@ describe('public product catalogue', () => {
     assert.equal(recheck.sources[1]!.sourceState, 'unavailable');
     assert.equal(recheck.sources[1]!.observationHostname, null);
     assert.ok(Date.parse(recheck.sources[0]!.observedAt) < Date.parse(recheck.sources[1]!.observedAt));
-    assert.match(recheck.sources[0]!.role, /not current contrary evidence/u);
+    assert.match(recheck.sources[0]!.role, /Earlier capture only/u);
+    assert.match(recheck.conclusion, /not evidence for or against the current state/u);
     assert.match(recheck.conclusion, /Not established.*no later page content/u);
     for (const example of methodology.examples) {
       assert.ok(METHODOLOGY_TOPICS.some(topic => example.rule.href === `#method-${topic.id}`));

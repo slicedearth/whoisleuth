@@ -9,61 +9,61 @@ export const PUBLIC_CLI_LOOKUP_SAMPLES = Object.freeze({
 const METHODOLOGY_TOPICS = Object.freeze([
   Object.freeze({
     id: 'authority',
-    title: 'Authority-aware registration decisions',
-    summary: 'Authoritative registration publications take precedence. If they are inconclusive, positive authoritative DNS delegation can support registered status at medium confidence. Missing DNS never proves availability; HTTP, mail, page and analyst signals remain supporting context.',
+    title: 'How to tell whether a domain is registered',
+    summary: 'Authoritative registration publications take precedence. If they are inconclusive, positive authoritative DNS delegation can support registered status at medium confidence. That means the parent zone lists nameservers for the domain. Missing DNS never proves availability. A website, mail service or analyst report alone cannot decide registration.',
     states: Object.freeze(['complete', 'partial', 'unavailable', 'unsupported', 'conflicting', 'stale']),
   }),
   Object.freeze({
     id: 'families',
-    title: 'Separately attributed evidence families',
-    summary: 'Registration, DNS, routing, certificate, TLS, transport, HTTP, page, imported, browser-local and analyst-authored records retain their own source identities and limitations.',
+    title: 'Keep each source separate',
+    summary: 'A registry record, DNS answer, network route, certificate, connection, HTTP response and captured page each describe something different. Read each with its own source and limits. Imported files, local records and analyst notes also keep their own origins.',
     states: Object.freeze(['observed', 'derived', 'imported', 'analyst-authored']),
   }),
   Object.freeze({
     id: 'evidence-state',
-    title: 'Absence is never manufactured',
-    summary: 'Missing, malformed, skipped, blocked, unsupported, rate-limited, unavailable, partial, stale and inconclusive evidence stays explicit instead of becoming a favourable or negative finding.',
+    title: 'When a check cannot answer the question',
+    summary: 'A timeout does not mean a record is missing. Check whether the source answered, which fields it returned and when. Skipped, blocked, unsupported, rate-limited, incomplete, unreadable and stale results leave questions open.',
     states: Object.freeze(['complete', 'partial', 'unavailable', 'unsupported', 'conflicting', 'stale']),
   }),
   Object.freeze({
     id: 'triage',
-    title: 'Explainable secondary triage',
-    summary: 'Risk and Opportunity organise analyst attention through versioned factors and limitations. Neither score is an ownership, legitimacy, safety, intent or maliciousness verdict.',
+    title: 'Use scores to decide what to review first',
+    summary: 'Risk and Opportunity help prioritise work. Read the factors, scoring version and limitations before comparing scores. Neither score proves ownership, legitimacy, safety or harmful intent.',
     states: Object.freeze(['explainable', 'versioned', 'bounded', 'secondary']),
   }),
   Object.freeze({
     id: 'review-items',
     title: 'Review Items and explicit decisions',
-    summary: 'Stable subject identities and material fingerprints preserve lifecycle history while reopening evidence that actually changed. Decisions are analyst actions, never inferred from an empty field.',
+    summary: 'The inbox keeps earlier decisions and can reopen an item when relevant evidence changes. A blank field is not a decision. Record your choice explicitly.',
     states: Object.freeze(['due', 'acknowledged', 'snoozed', 'dismissed', 'reopened']),
   }),
   Object.freeze({
     id: 'modes',
-    title: 'Distinct request and review modes',
-    summary: 'Fast, Deep, Compact, Bulk, offline review and monitoring retain separate request, storage, scoring, cancellation and partial-result contracts.',
+    title: 'Choose the right kind of check',
+    summary: 'Fast, Deep, Compact, Bulk and monitoring differ in what they request, save and score. Check the collection plan, including what happens if a request fails or you cancel. Offline review works with evidence you supply.',
     states: Object.freeze(['fast', 'deep', 'compact', 'bulk', 'offline', 'monitor']),
   }),
   Object.freeze({
     id: 'jobs',
     title: 'Three analyst jobs',
-    summary: 'Investigate covers evidence collection and review. Respond covers reviewed action preparation. Assure covers retained change, integrity and controls.',
+    summary: 'Investigate to collect and review evidence. Respond to record a decision and prepare a request. Assure to check what changed, verify saved files and review controls.',
     states: Object.freeze(['investigate', 'respond', 'assure']),
   }),
   Object.freeze({
     id: 'non-inference',
-    title: 'Deliberate non-inferences',
-    summary: 'Observed similarity, shared infrastructure, a certificate, a score, a registry publication or missing evidence does not by itself establish safety, ownership, control, attribution, intent, legal status or maliciousness.',
+    title: 'What the evidence cannot prove',
+    summary: 'Two similar sites can share a server without sharing an operator. A certificate, score, registry entry, resemblance or missing record alone cannot tell you who controls a site, whether it is safe or lawful, or what anyone intended.',
     states: Object.freeze(['no safety verdict', 'no ownership claim', 'no attribution claim', 'no intent claim']),
   }),
 ] as const);
 
 const COVERAGE_DISTINCTIONS = Object.freeze([
-  Object.freeze({ id: 'implemented', label: 'Implemented capability', description: 'A checked-in capability family with an owned execution and evidence contract.' }),
-  Object.freeze({ id: 'reviewed', label: 'Fixture- or contract-reviewed support', description: 'Deterministic fixtures or a versioned contract exercise the declared shape and failure states; this is not a live availability measurement.' }),
-  Object.freeze({ id: 'optional', label: 'Optional or configuration-dependent', description: 'The implementation exists, but deployment configuration, an explicit variant, local input, a credential, or separate authorisation may be required.' }),
-  Object.freeze({ id: 'runtime', label: 'Runtime availability', description: 'Availability is evaluated only when a deliberate operation runs. This public catalogue does not probe a source or deployment.' }),
-  Object.freeze({ id: 'unsupported', label: 'Unsupported or intentionally excluded', description: 'The declared boundary excludes behaviours such as arbitrary execution, automatic enforcement, implicit active collection and unbounded custody.' }),
-  Object.freeze({ id: 'partial', label: 'Bounded omissions and partial results', description: 'Limits, truncation, source failure and unsupported states remain visible; omitted data is never reported as absent.' }),
+  Object.freeze({ id: 'implemented', label: 'What the software can check', description: 'The catalogue lists features built into the software, where they run and what evidence they can return.' }),
+  Object.freeze({ id: 'reviewed', label: 'What we test', description: 'Repeatable examples or checks against a versioned specification test how a feature handles results and failures. They do not test live services.' }),
+  Object.freeze({ id: 'runtime', label: 'What answered in your Lookup', description: 'Check the source status and observation time in your own result. A listed service may not have answered that request.' }),
+  Object.freeze({ id: 'optional', label: 'What needs extra setup', description: 'Some checks require a site setting, a specific mode, a file, credentials or separate authorisation.' }),
+  Object.freeze({ id: 'unsupported', label: 'What is outside the scope', description: 'For example, preparing a response does not send it, and ordinary Lookup does not start a separate active check.' }),
+  Object.freeze({ id: 'partial', label: 'What a partial result means', description: 'A source may fail or reach a limit before returning all the data. An omitted field does not prove that the record is missing.' }),
 ] as const);
 
 const CLI_PUBLIC_GUIDANCE = Object.freeze({

@@ -152,7 +152,7 @@
   {#if profileContextState === 'loading'}<p class="profile-context" role="status" aria-live="polite">Loading saved Brand Profile context. Scanning and retries remain unavailable until this read settles.</p>
   {:else if profileContextState === 'unavailable'}<p class="profile-context limitation" role="alert">Brand Profile context is unavailable. A scan may continue with trust, allowlist, profile matches, and profile-dependent conclusions retained as inconclusive.</p>
   {:else if profileName}<p class="profile-context">Active profile: <strong>{profileName}</strong>. Official, partner and allowlisted domains stay listed but are kept out of high-risk triage and Monitor saves.</p>
-  {:else}<p class="profile-context">No active Brand Profile.</p>{/if}
+  {/if}
   {#if collapsed}
     <div class="run-summary">
       <p>{#if summaryKind === 'saved'}<strong>Saved session</strong> · {completed} of {total} recorded · {mode === 'deep' ? 'Deep' : 'Fast'}{:else}<strong>Scan complete</strong> · {summary}{/if}</p>
@@ -174,7 +174,7 @@
     <button class="primary" onclick={start} disabled={!canStart}>{scanLabel}</button>
     {#if running}<button class="btn" onclick={togglePause}>{paused ? 'Resume' : 'Pause'}</button><button class="btn danger" onclick={cancel}>Cancel</button>{/if}
   </div>
-  <p class="mode-help">{mode === 'deep' ? 'Deep adds compact WHOIS, DNS, website, TLS, mail and technology evidence. Open a domain in Lookup for full source detail.' : 'Fast checks registration evidence only.'} {pacingOptions.find((option) => option.id === pacing)?.detail ?? 'Request pacing'}; at most {concurrency} {concurrency === 1 ? 'lookup runs' : 'lookups run'} in parallel.</p>
+  <p class="mode-help">{mode === 'deep' ? 'Deep adds compact WHOIS, DNS, website, TLS, mail and technology evidence. Open a domain in Lookup for full source detail.' : 'Fast checks registration evidence. Domains may need a DNS fallback.'} {pacingOptions.find((option) => option.id === pacing)?.detail ?? 'Request pacing'}; at most {concurrency} {concurrency === 1 ? 'lookup runs' : 'lookups run'} in parallel.</p>
   <CollectionPreflight {preflight} />
   {#if running || total}<div class="progress" role="progressbar" aria-label="Bulk scan progress" aria-valuemin="0" aria-valuemax={total} aria-valuenow={completed}><span style:width={`${total ? completed / total * 100 : 0}%`}></span></div>{/if}
   {#if running || total}<p class="progress-detail">{progress.completed} of {progress.total} processed · {progress.percent}% · {progress.label}</p>{/if}

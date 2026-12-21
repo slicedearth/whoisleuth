@@ -243,14 +243,14 @@
   .history-limit{margin:7px 0 0;color:var(--amber);font-size:var(--text-2xs);line-height:1.45}
   .ct-trend{max-width:100%;margin:8px 0 0;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}
   .ct-trend .elapsed-label{font-weight:700;text-transform:uppercase;letter-spacing:.04em}
-  .ct-trend .trend-segment{stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+  .ct-trend .trend-segment{stroke:var(--accent);stroke-width:var(--chart-line);stroke-linecap:round}
   .ct-trend .area-stop-top{stop-color:var(--accent);stop-opacity:var(--chart-area-alpha)}
   .ct-trend .area-stop-bottom{stop-color:var(--accent);stop-opacity:0}
   .ct-trend .trend-hit{fill:transparent}
   .ct-trend .trend-guide{stroke:var(--accent);stroke-width:1;stroke-dasharray:2 4}
   .ct-trend .trend-hover :is(.trend-guide,.chart-tooltip){opacity:0;transition:opacity .15s ease}
   .ct-trend .trend-hover:hover :is(.trend-guide,.chart-tooltip){opacity:1}
-  .ct-trend .trend-marker{fill:var(--panel);stroke:var(--accent);stroke-width:3}
+  .ct-trend .trend-marker{fill:var(--panel);stroke:var(--accent);stroke-width:var(--chart-marker)}
   .ct-trend .trend-marker.capped{fill:var(--panel);stroke:var(--amber)}
   .ct-trend-summary{display:none}
   .ct-trend figcaption{padding:7px 10px;border-top:1px solid var(--border);color:var(--muted);font-size:var(--text-2xs);line-height:1.45}

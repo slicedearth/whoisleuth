@@ -1,6 +1,7 @@
 <script lang="ts">
   import CoverageTrack from '#lib/components/CoverageTrack.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
+  import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import { SYNTHETIC_BRAND } from '#lib/synthetic-brand.ts';
   import { evidenceStatusChipClass } from '#lib/analysis/evidence-status-tone.ts';
 
@@ -148,10 +149,10 @@
 </script>
 
 <div class="preview-frame">
-<div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Synthetic</span></div>
+<div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Fictional data</span></div>
 <section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
   <article class="preview-panel discover-panel">
-    <header><span>Candidates</span><small>Sources</small></header>
+    <header><span>Choose a name</span><small>Complete sources</small></header>
     <div class="candidate-list">
       {#each previewCandidates as candidate}
         <button
@@ -159,9 +160,11 @@
           class:selected={candidate.id === selected.id}
           class="candidate-row"
           aria-pressed={candidate.id === selected.id}
+          aria-controls="homepage-preview-panel"
           onclick={() => selectedCandidateId = candidate.id}
         >
-          <span><strong><DomainReading name={candidate.domain} compare={SYNTHETIC_BRAND.officialDomain} /></strong><small>{candidate.mutation}</small></span>
+          <strong><DomainReading name={candidate.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={candidate.id === 'alternate-tld'} /></strong>
+          <small>{candidate.mutation}</small>
           <b>{candidateCompleteSourceCount(candidate)}/{directSourceCount}<span class="sr-only"> direct evidence sources complete</span></b>
         </button>
       {/each}
@@ -169,7 +172,7 @@
   </article>
 
   <article class="preview-panel lookup-panel">
-    <header><span>Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} /></small><span class="mutation">{selected.mutation}</span></header>
+    <header><span>Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={selected.id === 'alternate-tld'} /></small><span class="mutation">{selected.mutation}</span></header>
     <label class="mobile-domain-picker">
       <span>Example domain</span>
       <select bind:value={selectedCandidateId}>
@@ -201,6 +204,7 @@
       tabindex="0"
       aria-labelledby={`homepage-preview-tab-${previewView}`}
     >
+      {#key selected.id}
       {#if previewView === 'overview'}
         <div class="assessment">
           <div><small>Registration</small><strong>{selected.availability}</strong></div>
@@ -249,6 +253,7 @@
           {/each}
         </ol>
       {/if}
+      {/key}
     </div>
   </article>
 
@@ -264,8 +269,8 @@
 </div>
 
 <p class="preview-note">
-  <span>Example investigation · fictional data</span>
-  <a href={`/demo?example=${selected.id}`}>Explore this example<span class="sr-only">: {selected.domain}</span></a>
+  <span class="sr-only" role="status">{selected.domain}: {completeSourceCount} of {directSourceCount} sources complete. {monitorAction}.</span>
+  <a href={`/demo?example=${selected.id}`}>Explore this example<span class="sr-only">: {selected.domain}</span><IntelligenceIcon name="arrow-right" size={16} /></a>
 </p>
 
 <style>
@@ -279,7 +284,9 @@
   .frame-path::before{content:"";width:.6em;height:.6em;border:2px solid var(--brand-mark-secondary);border-radius:50%;margin-right:3px}
   @media(prefers-reduced-motion:no-preference){
     :global(:root:not([data-effects='minimal'])) .candidate-row{transition:background-color .16s,border-color .16s}
+    :global(:root:not([data-effects='minimal'])) .preview-tab-panel > *{animation:reveal-evidence .16s ease-out}
   }
+  @keyframes reveal-evidence{from{transform:translateY(2px);opacity:.78}}
   .frame-chip{color:var(--muted);flex:0 0 auto;padding:2px 8px;border:1px solid var(--border);border-radius:999px;font-size:.75rem;letter-spacing:.08em;text-transform:uppercase}
   .product-preview{display:grid;grid-template-columns:.88fr 1.22fr;grid-template-rows:auto auto;gap:10px;align-items:start}
   .discover-panel{grid-column:1;grid-row:1}.monitor-panel{grid-column:1;grid-row:2}.lookup-panel{grid-column:2;grid-row:1 / 3}
@@ -289,13 +296,16 @@
   .preview-panel header small{min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--mono);text-align:end;overflow-wrap:anywhere}
   .monitor-panel header{flex-wrap:wrap;gap:4px 12px}
   .monitor-panel header small{font-size:var(--text-2xs);text-align:start}
-  .discover-panel header small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}
+  .discover-panel header small{color:var(--muted);font:600 var(--text-2xs)/1.25 var(--font-sans)}
   .candidate-list{display:grid;gap:4px;padding:8px}
-  .candidate-row{display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
+  .candidate-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;min-width:0;align-items:baseline;gap:5px 8px;padding:10px 9px;border:0;border-left:2px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left;cursor:pointer}
   .candidate-row:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel-raised))}.candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+  .candidate-row:is(:hover,:focus-visible) strong{color:var(--interface-accent)}
   .candidate-row.selected{border-left-color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .065)}
-  .candidate-row>span{min-width:0}.candidate-row strong,.candidate-row small{display:block;overflow-wrap:anywhere}
-  .candidate-row strong{font:650 var(--text-xs) var(--mono)}.candidate-row small{margin-top:3px;color:var(--muted);font-size:.75rem}.candidate-row b{flex:0 0 auto;color:var(--muted);font:700 .75rem var(--mono)}
+  .candidate-row strong,.candidate-row small{min-width:0;overflow-wrap:anywhere}
+  .candidate-row strong{grid-column:1/-1;font:650 var(--text-xs)/1.45 var(--mono)}
+  .candidate-row small{color:var(--muted);font-size:.75rem}
+  .candidate-row b{color:var(--muted);font:700 .75rem var(--mono)}
   .preview-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:6px;border-bottom:1px solid var(--border);background:var(--panel-raised)}
   .preview-tabs button{min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans);text-align:center;cursor:pointer}
   .preview-tabs button:hover,.preview-tabs button.active{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:var(--panel);color:var(--accent)}
@@ -328,9 +338,13 @@
   .mobile-next-action{display:none}
   .lookup-timeline{display:grid;gap:0;margin:0;padding:16px 18px;list-style:none}.lookup-timeline li{display:grid;position:relative;grid-template-columns:12px minmax(0,1fr);gap:8px;min-height:68px}.lookup-timeline li::before{content:"";position:absolute;top:13px;bottom:-7px;left:4px;width:1px;background:var(--border)}.lookup-timeline li:last-child::before{display:none}.lookup-timeline li>span{z-index:1;width:9px;height:9px;margin-top:8px;border:2px solid var(--muted);border-radius:50%;background:var(--panel)}.lookup-timeline li.changed>span{border-color:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .32)}.lookup-timeline li strong,.lookup-timeline li small{display:block}.lookup-timeline li strong{font:650 var(--text-xs) var(--mono)}.lookup-timeline li small{margin-top:4px;color:var(--muted);font-size:.75rem;line-height:1.35}.lookup-timeline .change-summary{color:var(--accent)}
   .monitor-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;padding:1px;background:var(--border)}.monitor-summary>div{display:grid;gap:5px;padding:11px;background:var(--panel)}.monitor-summary small{color:var(--muted);font:var(--text-2xs) var(--mono)}.monitor-summary>div strong{color:var(--text);font:750 1rem var(--mono)}.monitor-summary p{display:flex;grid-column:1 / -1;gap:8px;align-items:center;margin:0;padding:10px;background:var(--panel)}.monitor-summary p span{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .35)}.monitor-summary p strong{font:650 var(--text-2xs) var(--mono)}
-  .preview-note a{display:inline-flex;align-items:center;min-height:44px;font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
-  .preview-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 12px;margin:4px 0 0;color:var(--muted);font:var(--text-2xs) var(--mono);text-align:center}
+  .preview-note a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
+  .preview-note{display:flex;justify-content:flex-end;margin:4px 0 0}
   @container homepage-preview (width > 640px){
+    .preview-frame{padding:14px}
+    .product-preview{gap:12px}
+    .frame-bar{padding-bottom:12px}
+    .candidate-list{gap:6px;padding:10px}
     .lookup-panel{display:flex;flex-direction:column;align-self:stretch}
     .preview-tab-panel:has(.assessment){display:grid;grid-template-rows:auto 1fr}
     .preview-findings{align-content:center;gap:12px}
@@ -346,7 +360,10 @@
   @container homepage-preview (max-width:640px){.product-preview{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto}.lookup-panel{grid-column:1 / -1;grid-row:1}.discover-panel{grid-column:1;grid-row:2}.monitor-panel{grid-column:2;grid-row:2}}
   @container homepage-preview (max-width:520px){
     .preview-frame{padding:6px}.frame-bar{padding-bottom:6px}
-    .preview-note{text-align:start;justify-content:center}
+    .frame-chip{font-family:var(--font-sans);letter-spacing:normal;text-transform:none}
+    .frame-bar{flex-wrap:wrap;row-gap:5px}
+    .frame-path{flex:1 1 19ch}
+    .preview-note{justify-content:center}
     .product-preview{grid-template-columns:minmax(0,1fr)}
     .lookup-panel{grid-column:auto;grid-row:auto}
     .discover-panel,.monitor-panel{display:none}

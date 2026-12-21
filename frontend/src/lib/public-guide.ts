@@ -12,6 +12,7 @@ export type PublicGuideStep = {
 
 export type PublicGuideGoal = {
   id: string;
+  scene: 'search' | 'message' | 'compare' | 'timeline';
   title: string;
   summary: string;
   requirements: string;
@@ -41,6 +42,7 @@ export type GuideFaq = {
 export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   Object.freeze({
     id: 'inspect-one-domain',
+    scene: 'search',
     title: 'Investigate a domain',
     summary: 'Check registration first, then review DNS, certificate and website context.',
     requirements: 'Console access and a domain to investigate. Choose collection explicitly in Lookup.',
@@ -53,6 +55,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'review-a-message',
+    scene: 'message',
     title: 'Review a suspicious message',
     summary: 'Inspect supplied text or a message file locally. Compare displayed links with their destinations before choosing any lookup.',
     requirements: 'Console access and text or a selected file. Open Review a message, link or selected file in Lookup; review does not open its links.',
@@ -65,6 +68,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'find-brand-lookalikes',
+    scene: 'compare',
     title: 'Examine a brand candidate',
     summary: 'For brand lookalikes, compare the candidate with the official identity, review its source and decide which evidence needs a closer look.',
     requirements: 'Console access, a brand profile and a candidate. Discover can help prepare a shortlist; similarity is a lead, not a verdict.',
@@ -78,6 +82,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'track-important-findings',
+    scene: 'timeline',
     title: 'Continue a saved case',
     summary: 'Reopen retained evidence, review changes and decide the next follow-up without losing the earlier record.',
     requirements: 'Console access and the browser or local-application filesystem workspace containing the case, or a compatible backup to import. Unlock first if the browser workspace is encrypted.',

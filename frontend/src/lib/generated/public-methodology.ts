@@ -3,8 +3,8 @@ export const PUBLIC_METHODOLOGY = {
   "topics": [
     {
       "id": "authority",
-      "title": "Authority-aware registration decisions",
-      "summary": "Authoritative registration publications take precedence. If they are inconclusive, positive authoritative DNS delegation can support registered status at medium confidence. Missing DNS never proves availability; HTTP, mail, page and analyst signals remain supporting context.",
+      "title": "How to tell whether a domain is registered",
+      "summary": "Authoritative registration publications take precedence. If they are inconclusive, positive authoritative DNS delegation can support registered status at medium confidence. That means the parent zone lists nameservers for the domain. Missing DNS never proves availability. A website, mail service or analyst report alone cannot decide registration.",
       "states": [
         "complete",
         "partial",
@@ -16,8 +16,8 @@ export const PUBLIC_METHODOLOGY = {
     },
     {
       "id": "families",
-      "title": "Separately attributed evidence families",
-      "summary": "Registration, DNS, routing, certificate, TLS, transport, HTTP, page, imported, browser-local and analyst-authored records retain their own source identities and limitations.",
+      "title": "Keep each source separate",
+      "summary": "A registry record, DNS answer, network route, certificate, connection, HTTP response and captured page each describe something different. Read each with its own source and limits. Imported files, local records and analyst notes also keep their own origins.",
       "states": [
         "observed",
         "derived",
@@ -27,8 +27,8 @@ export const PUBLIC_METHODOLOGY = {
     },
     {
       "id": "evidence-state",
-      "title": "Absence is never manufactured",
-      "summary": "Missing, malformed, skipped, blocked, unsupported, rate-limited, unavailable, partial, stale and inconclusive evidence stays explicit instead of becoming a favourable or negative finding.",
+      "title": "When a check cannot answer the question",
+      "summary": "A timeout does not mean a record is missing. Check whether the source answered, which fields it returned and when. Skipped, blocked, unsupported, rate-limited, incomplete, unreadable and stale results leave questions open.",
       "states": [
         "complete",
         "partial",
@@ -40,8 +40,8 @@ export const PUBLIC_METHODOLOGY = {
     },
     {
       "id": "triage",
-      "title": "Explainable secondary triage",
-      "summary": "Risk and Opportunity organise analyst attention through versioned factors and limitations. Neither score is an ownership, legitimacy, safety, intent or maliciousness verdict.",
+      "title": "Use scores to decide what to review first",
+      "summary": "Risk and Opportunity help prioritise work. Read the factors, scoring version and limitations before comparing scores. Neither score proves ownership, legitimacy, safety or harmful intent.",
       "states": [
         "explainable",
         "versioned",
@@ -52,7 +52,7 @@ export const PUBLIC_METHODOLOGY = {
     {
       "id": "review-items",
       "title": "Review Items and explicit decisions",
-      "summary": "Stable subject identities and material fingerprints preserve lifecycle history while reopening evidence that actually changed. Decisions are analyst actions, never inferred from an empty field.",
+      "summary": "The inbox keeps earlier decisions and can reopen an item when relevant evidence changes. A blank field is not a decision. Record your choice explicitly.",
       "states": [
         "due",
         "acknowledged",
@@ -63,8 +63,8 @@ export const PUBLIC_METHODOLOGY = {
     },
     {
       "id": "modes",
-      "title": "Distinct request and review modes",
-      "summary": "Fast, Deep, Compact, Bulk, offline review and monitoring retain separate request, storage, scoring, cancellation and partial-result contracts.",
+      "title": "Choose the right kind of check",
+      "summary": "Fast, Deep, Compact, Bulk and monitoring differ in what they request, save and score. Check the collection plan, including what happens if a request fails or you cancel. Offline review works with evidence you supply.",
       "states": [
         "fast",
         "deep",
@@ -77,7 +77,7 @@ export const PUBLIC_METHODOLOGY = {
     {
       "id": "jobs",
       "title": "Three analyst jobs",
-      "summary": "Investigate covers evidence collection and review. Respond covers reviewed action preparation. Assure covers retained change, integrity and controls.",
+      "summary": "Investigate to collect and review evidence. Respond to record a decision and prepare a request. Assure to check what changed, verify saved files and review controls.",
       "states": [
         "investigate",
         "respond",
@@ -86,8 +86,8 @@ export const PUBLIC_METHODOLOGY = {
     },
     {
       "id": "non-inference",
-      "title": "Deliberate non-inferences",
-      "summary": "Observed similarity, shared infrastructure, a certificate, a score, a registry publication or missing evidence does not by itself establish safety, ownership, control, attribution, intent, legal status or maliciousness.",
+      "title": "What the evidence cannot prove",
+      "summary": "Two similar sites can share a server without sharing an operator. A certificate, score, registry entry, resemblance or missing record alone cannot tell you who controls a site, whether it is safe or lawful, or what anyone intended.",
       "states": [
         "no safety verdict",
         "no ownership claim",
@@ -99,7 +99,7 @@ export const PUBLIC_METHODOLOGY = {
   "examples": [
     {
       "id": "conflicting-page-accounts",
-      "title": "Two page accounts disagree",
+      "title": "Two reviews of a page disagree",
       "claim": "A password form appeared in the supplied capture.",
       "conclusion": "The capture supports that limited statement. It does not establish what every visitor saw, who controlled the page or whether credentials were submitted.",
       "sources": [
@@ -119,7 +119,7 @@ export const PUBLIC_METHODOLOGY = {
         },
         {
           "id": "other-review",
-          "role": "Contrary account",
+          "role": "Different finding",
           "label": "Separate page review",
           "value": "A separate supplied review reports that no password form was seen.",
           "source": "Fictional separate reviewer account",
@@ -133,12 +133,12 @@ export const PUBLIC_METHODOLOGY = {
         }
       ],
       "unknowns": [
-        "The other review has no recorded path or viewport, so the accounts are not directly comparable.",
-        "The current page, operator and any credential submission remain unestablished."
+        "The other review did not record the page path or the size of the visible page area. The results are not directly comparable.",
+        "We do not know what the page shows now, who runs it or whether anyone entered a password."
       ],
       "rule": {
         "href": "#method-families",
-        "label": "Keep source accounts separate"
+        "label": "Keep each source separate"
       },
       "example": {
         "href": "/examples#example-case-assess-input",
@@ -149,11 +149,11 @@ export const PUBLIC_METHODOLOGY = {
       "id": "unavailable-page-recheck",
       "title": "A later recheck did not complete",
       "claim": "The password form has been removed.",
-      "conclusion": "Not established. An unavailable recheck supplies no later page content. The earlier observation is context, not evidence for or against the current state.",
+      "conclusion": "Not established. The recheck returned no later page content. The earlier capture is not evidence for or against the current state.",
       "sources": [
         {
           "id": "earlier-capture",
-          "role": "Earlier context, not current contrary evidence",
+          "role": "Earlier capture only",
           "label": "Selected page observation",
           "value": "A form asking for a password appears in the supplied fictional capture.",
           "source": "Analyst supplied fictional capture",
@@ -181,12 +181,11 @@ export const PUBLIC_METHODOLOGY = {
         }
       ],
       "unknowns": [
-        "No complete later observation supports removal or continued presence.",
-        "A comparable review of the same page would be needed; this example starts no collection."
+        "We cannot tell whether the form is still there. A fresh check of the same page under similar conditions could help."
       ],
       "rule": {
         "href": "#method-evidence-state",
-        "label": "Keep unavailable evidence distinct from absence"
+        "label": "When a check cannot answer the question"
       },
       "example": {
         "href": "/examples#example-case-recheck-input",

@@ -3,33 +3,33 @@ export const PUBLIC_COVERAGE = {
   "distinctions": [
     {
       "id": "implemented",
-      "label": "Implemented capability",
-      "description": "A checked-in capability family with an owned execution and evidence contract."
+      "label": "What the software can check",
+      "description": "The catalogue lists features built into the software, where they run and what evidence they can return."
     },
     {
       "id": "reviewed",
-      "label": "Fixture- or contract-reviewed support",
-      "description": "Deterministic fixtures or a versioned contract exercise the declared shape and failure states; this is not a live availability measurement."
-    },
-    {
-      "id": "optional",
-      "label": "Optional or configuration-dependent",
-      "description": "The implementation exists, but deployment configuration, an explicit variant, local input, a credential, or separate authorisation may be required."
+      "label": "What we test",
+      "description": "Repeatable examples or checks against a versioned specification test how a feature handles results and failures. They do not test live services."
     },
     {
       "id": "runtime",
-      "label": "Runtime availability",
-      "description": "Availability is evaluated only when a deliberate operation runs. This public catalogue does not probe a source or deployment."
+      "label": "What answered in your Lookup",
+      "description": "Check the source status and observation time in your own result. A listed service may not have answered that request."
+    },
+    {
+      "id": "optional",
+      "label": "What needs extra setup",
+      "description": "Some checks require a site setting, a specific mode, a file, credentials or separate authorisation."
     },
     {
       "id": "unsupported",
-      "label": "Unsupported or intentionally excluded",
-      "description": "The declared boundary excludes behaviours such as arbitrary execution, automatic enforcement, implicit active collection and unbounded custody."
+      "label": "What is outside the scope",
+      "description": "For example, preparing a response does not send it, and ordinary Lookup does not start a separate active check."
     },
     {
       "id": "partial",
-      "label": "Bounded omissions and partial results",
-      "description": "Limits, truncation, source failure and unsupported states remain visible; omitted data is never reported as absent."
+      "label": "What a partial result means",
+      "description": "A source may fail or reach a limit before returning all the data. An omitted field does not prove that the record is missing."
     }
   ],
   "summary": {
@@ -1143,9 +1143,9 @@ export const PUBLIC_COVERAGE = {
     }
   ],
   "intentionallyExcluded": [
-    "Internet-wide or live-uptime coverage claims",
-    "Arbitrary command, path, query-language, agent-protocol, submission, enforcement, or monitoring execution",
-    "Inference of safety, ownership, control, attribution, intent, maliciousness, legal status, or universal completeness",
-    "Automatic promotion of missing, stale, unsupported, unavailable, partial, blocked, or conflicting evidence into absence"
+    "The catalogue does not claim to cover the entire internet or measure service uptime.",
+    "A catalogue entry does not let you run arbitrary commands, paths, queries or protocols, submit reports, enforce decisions or start monitoring.",
+    "A check alone cannot establish who owns or controls a site, whether it is safe or lawful, what someone intended or whether you have all the evidence.",
+    "Missing, stale, unavailable, unsupported, partial, blocked or conflicting results do not establish absence."
   ]
 } as const;

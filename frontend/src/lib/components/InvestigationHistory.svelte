@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from './InvestigationSketch.svelte';
   import { tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -105,7 +106,7 @@
     <h4 tabindex="-1" bind:this={heading}>{response.total} retained observation{response.total === 1 ? '' : 's'}</h4>
     {#if response.total !== response.availableTotal}<p>Showing {response.total} of {response.availableTotal} admitted records for this identity.</p>{/if}
     {#if response.total}<p class="interval">{formatEvidenceDate(response.firstObservedAt, 'Unknown first observation')} – {formatEvidenceDate(response.lastObservedAt, 'Unknown last observation')}</p>
-    {:else}<p>No admitted records match this view.</p>{/if}
+    {:else}<div class="empty-state inline"><InvestigationSketch scene="timeline" /><p>No saved observations match this view. Clear the filters to see all available history.</p></div>{/if}
     {#if response.partial}<p>Some saved evidence or source coverage is incomplete.</p>{/if}
     {#if sourceError}<p role="alert">{sourceError}</p>{/if}
     <ol>

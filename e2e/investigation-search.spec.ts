@@ -291,7 +291,11 @@ test('optional retained topology preserves full source list, long identity pivot
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('topology-first', first), caseRecord('topology-independent', first), caseRecord('topology-second', second)] },
     'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [campaign('topology-campaign', 'Long-name topology review', [first, second])] }),
   });
-  await expect(page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem')).toHaveCount(3);
+  const featured = page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for /u });
+  const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
+  await expect(featured.or(otherCases)).toHaveCount(3);
+  expect(await featured.or(otherCases).evaluateAll(links => links.map(link => link.getAttribute('href')).sort()))
+    .toEqual(['/cases?case=topology-first', '/cases?case=topology-independent', '/cases?case=topology-second']);
   const before = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 3 });
   const campaignsBefore = await readBrowserLocalCollection(page, 'campaigns', { minimumRecords: 1 });
   await openDashboardSecondaryWorkspaces(page);
@@ -334,8 +338,10 @@ test('optional retained topology preserves full source list, long identity pivot
   await expect(sourceList.locator('li.highlighted').first()).toBeFocused();
   const map = relationships.getByRole('region', { name: 'Retained one-hop topology', exact: true });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(map.locator('.map-frame svg')).toBeVisible();
-  await expect(map.locator('path[marker-end]')).toHaveCount(5);
+  const graph = map.locator('.map-frame > svg.data-chart');
+  await expect(graph).toBeVisible();
+  await expect(graph.locator('path[marker-end]')).toHaveCount(5);
+  await expect(graph.locator('.node > svg[data-icon="network"]')).toHaveCount(5);
   await map.locator('.map-frame').scrollIntoViewIfNeeded();
   const box = await map.locator('.map-frame').boundingBox();
   expect(box).not.toBeNull();
@@ -749,7 +755,8 @@ test('saved-work search reports a worker load failure without blaming empty or u
   await expect(search.getByRole('alert')).toContainText('Saved-work search could not be prepared. No saved records were changed.');
   await expect(search.getByRole('button', { name: 'Reload page', exact: true })).toBeVisible();
   await expect(search).not.toContainText('No indexed saved work matched');
-  await expect(page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for retained\.example/u }))
+    .toHaveAttribute('href', '/cases?case=worker-failure');
 });
 
 test('saved-work search indexes a rich admitted Case workspace off the main thread and reports phase measurements', async ({ page }) => {

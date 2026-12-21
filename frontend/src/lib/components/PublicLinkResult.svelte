@@ -24,7 +24,7 @@
   const named = (index: number) => `${labelPrefix ? `${labelPrefix} ` : ''}link ${index}`;
   const embeddedCount = $derived(intake.links.length - topLevel.length);
   const summaryLabel = $derived(labelPrefix ? `${labelPrefix.charAt(0).toUpperCase()}${labelPrefix.slice(1)} summary` : 'Summary');
-  const EMBEDDED_CAVEAT = 'An address written inside a link was read from its text. It wasn’t followed, so it doesn’t show where a browser would be sent.';
+  const EMBEDDED_CAVEAT = 'An address inside a link is part of its text, not evidence of a redirect. No address was opened.';
   const heading = (index: number) => { const name = named(index); return name.charAt(0).toUpperCase() + name.slice(1); };
 </script>
 
@@ -34,7 +34,7 @@
   <div class="summary" role="group" aria-label={summaryLabel}>
     {#if link.displayedHostname}
       <p class="comparison"><strong>{link.displayedDestination === 'same_host' ? 'Hostnames match' : 'Hostnames differ'}</strong>
-        {#if link.displayedDestination !== 'same_host'}<span>Underlines mark the parts that differ, where available.</span>{/if}
+        {#if link.displayedDestination !== 'same_host'}<span>Highlights show which characters differ, where available.</span>{/if}
       </p>
     {/if}
     <dl>
@@ -42,15 +42,14 @@
         <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
       {/if}
       <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.displayedHostname ? null : link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
-      <div><dt>Addresses written inside it</dt><dd>
-        {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}, found in the link’s text</li>{/each}</ul>
+      <div class:embedded={embedded.length > 0}><dt>Addresses written inside it</dt><dd>
+        {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}</li>{/each}</ul><p>{EMBEDDED_CAVEAT}</p>
         {:else}None found{/if}
       </dd></div>
     </dl>
     {#if link.displayedHostname}
-      <p>{link.displayedDestination === 'same_host' ? 'The name shown to you and the site named by the link match.' : 'The name shown to you and the site named by the link are different.'} This compares names only. It isn’t a safety or ownership check.</p>
+      <p>This compares names only. It isn’t a safety or ownership check.</p>
     {/if}
-    {#if embedded.length}<p>{EMBEDDED_CAVEAT}</p>{/if}
   </div>
 {:else if topLevel.length > 1}
   <div class="summary" role="group" aria-label={summaryLabel}>
@@ -61,7 +60,7 @@
 {#each intake.links as link, index (link.id)}
   {@const exactUrl = targets.get(link.id)}
   {@const parent = link.parentId ? position.get(link.parentId) : undefined}
-  <article aria-labelledby={`${idPrefix}-${link.id}`}>
+  <article class:embedded={Boolean(link.parentId)} aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
     <dl>
       <div><dt>Hostname</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code><button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button></dd></div>
@@ -84,14 +83,18 @@
   .summary{display:grid;gap:10px;margin-block:14px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .summary dl{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:14px}
   .summary dl>div{grid-template-columns:minmax(0,1fr);align-content:start;gap:4px;overflow-wrap:anywhere}
-  .summary dl>div:last-child{grid-column:1/-1;border-top:1px solid var(--border);padding-top:10px}
+  .summary dl>div:last-child{grid-column:1/-1}
   .summary dt{font-size:var(--text-sm)}
   .summary dd>code{font:650 clamp(1.06rem,2.2vw,1.4rem)/1.5 var(--mono)}
   .summary dl>div:not(:last-child){background:var(--panel-raised);border-radius:var(--radius-sm);padding:10px 12px}
   .summary .comparison{display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;font-size:var(--text-sm)}
   .comparison strong{font-size:var(--text-md);color:var(--text)}
-  .summary p{margin:0}.summary ul{margin:0;padding-inline-start:1.2rem}
+  .summary p{margin:0}.summary ul{margin:0;padding:0;list-style:none}
+  .summary dd p{margin-top:6px}
+  .summary dd p,.summary>p:not(.comparison){font-size:var(--text-sm);color:var(--muted)}
   article{border-top:1px solid var(--border);padding-block:18px}
+  .embedded{margin-inline-start:8px;padding-inline-start:14px;border-inline-start:2px solid var(--border-strong)}
+  article.embedded{margin-block:0 18px;border-top:none;padding-block:8px}
   .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
   dt{color:var(--muted)}dd{margin:0;min-width:0}dd>button{margin-left:10px}
   details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}

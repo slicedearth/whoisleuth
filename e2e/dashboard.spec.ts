@@ -85,7 +85,7 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await history.getByText('Filter history', { exact: true }).click();
   await history.getByLabel('Record role').selectOption('case_evidence');
   await history.getByRole('button', { name: 'Apply history filters' }).click();
-  await expect(history).toContainText('No admitted records match this view');
+  await expect(history).toContainText('No saved observations match this view');
   await corpus.getByLabel('Search this Case export').fill(retained.domain);
   await expect(results).toHaveCount(0);
   await expect(corpus).toContainText('No indexed saved work matched that search');
@@ -717,7 +717,10 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
 
   await expect(page.locator('.attention-grid article', { hasText: 'Open Cases' }).locator('strong')).toHaveText('1');
   const recent = page.getByRole('region', { name: 'Recent Cases' });
-  await expect(recent.getByRole('listitem')).toHaveCount(2);
+  await expect(recent.getByRole('listitem')).toHaveCount(1);
+  await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
+  await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for open\.invalid/u }))
+    .toHaveAttribute('href', '/cases?case=case-open');
   await expect(recent.getByRole('link', { name: /^Watchlists/ })).toContainText('2');
   await expect(recent.getByRole('link', { name: /^Brand profiles/ })).toContainText('2');
   await expect(page.getByRole('heading', { name: 'Attention needed' })).toBeVisible();

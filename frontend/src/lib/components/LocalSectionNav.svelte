@@ -5,6 +5,7 @@
   let {
     label,
     links,
+    subject,
     trackCurrent = false,
     onnavigate,
     action,
@@ -12,6 +13,7 @@
   }: {
     label: string;
     links: Array<{ href: `#${string}`; label: string }>;
+    subject?: string;
     trackCurrent?: boolean;
     onnavigate?: (href: `#${string}`) => void;
     action?: Snippet | undefined;
@@ -117,6 +119,11 @@
 </script>
 
 <div class="local-nav-shell" bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
+  {#if subject}
+    <a class="reading-subject" href="#overview" onclick={event => activateLink(event, '#overview')}>
+      <bdi dir="ltr">{subject}</bdi><span>Overview</span>
+    </a>
+  {/if}
   {#if trackCurrent}
     <label class="local-nav-select">
       <span>Jump to<span> section</span></span>
@@ -140,6 +147,17 @@
 </div>
 
 <style>
+  .reading-subject {
+    grid-column:1/-1; display:flex; align-items:center; justify-content:space-between;
+    min-width:0; min-height:36px; padding:5px 10px; gap:10px;
+    color:var(--text); background:var(--panel); border-bottom:1px solid var(--border);
+    font:650 var(--text-xs)/1.35 var(--mono); text-decoration:none;
+  }
+  .reading-subject bdi { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .reading-subject span { color:var(--interface-accent); font-family:var(--font-sans); }
+  .reading-subject:hover span { text-decoration:underline; text-underline-offset:.2em; }
+  .reading-subject:focus-visible { outline-offset:-3px; }
+  @media (max-height:440px) { .reading-subject { display:none; } }
   .with-action { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .local-nav-action { padding-inline: 4px 6px; }
   @media (max-width: 600px) {

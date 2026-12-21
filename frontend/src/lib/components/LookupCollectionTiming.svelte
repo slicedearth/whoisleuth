@@ -141,7 +141,7 @@
   .bar-stop-start{stop-color:var(--accent);stop-opacity:.12}
   .bar-stop-end{stop-color:var(--accent);stop-opacity:.36}
   .rejected .bar-stop-start,.rejected .bar-stop-end{stop-color:var(--danger)}
-  .timing-source circle{fill:var(--accent);stroke:var(--panel);stroke-width:2}
+  .timing-source circle{fill:var(--accent);stroke:var(--panel);stroke-width:var(--chart-line)}
   .timing-source.rejected rect{stroke:var(--danger)}
   .timing-source.rejected circle{fill:var(--danger)}
   .timing-limit{margin:7px 0 0;color:var(--muted);font-size:var(--text-2xs)}

@@ -49,6 +49,8 @@
      area fills fade to transparent so they never read as extra data. */
   --chart-grid: color-mix(in srgb, var(--border) 85%, transparent);
   --chart-grid-dash: 3 5;
+  --chart-line: 2px;
+  --chart-marker: 2.5px;
   --chart-axis-text: var(--muted);
   --chart-surface: var(--panel-raised);
   --chart-area-alpha: .26;
@@ -164,6 +166,10 @@
   --type-supporting-size: var(--text-xs);
   --type-body-size: var(--text-sm);
   --type-data-size: var(--text-xs);
+  --type-page-size: clamp(1.58rem, 2.6vw, 2rem);
+  --type-section-size: clamp(1.2rem, 1.05rem + .5vw, 1.4rem);
+  --type-card-size: var(--text-lg);
+  --type-caption-size: var(--text-xs);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -183,18 +189,18 @@
 :root[data-theme="light"] {
   color-scheme: light;
   /* Neutral surfaces separate the workspace, reading areas and controls. */
-  --bg: #f3f6f9;
-  --bg-rgb: 243 246 249;
+  --bg: #eff3f7;
+  --bg-rgb: 239 243 247;
   --panel: #ffffff;
   --panel-rgb: 255 255 255;
-  --panel-raised: #edf2f6;
+  --panel-raised: #e8eff5;
   --surface: var(--panel);
   --reading-surface: var(--panel);
   --border: #cbd6de;
   --border-strong: #93a7b6;
   --text: #142939;
-  --muted: #465e70;
-  --muted-subtle: #546878;
+  --muted: #40566a;
+  --muted-subtle: #4b6275;
   --accent: #005f9e;
   --accent-rgb: 0 95 158;
   --accent2: #006b49;
@@ -351,15 +357,20 @@ body {
 :where(h1, h2) { letter-spacing: var(--title-tracking); }
 :where(p, li) { text-wrap: pretty; }
 :where(time, table, .stat-grid, .chip, .badge, .status, .workspace-view-nav) { font-variant-numeric: tabular-nums; }
-:where(code, kbd, pre, samp) { font-variant-ligatures: none; }
+:where(figcaption, caption) { font-size:var(--type-caption-size); line-height:1.55; }
+:where(.shell .card > p, .shell .section-head p, .reading-layout p) { max-inline-size:74ch; }
 :where(.toolbar, .workspace-view-nav, .btn, .primary, summary) > svg { flex-shrink: 0; vertical-align: -.16em; }
 :where(.card) .card:not(a, button) { box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-effects='minimal']) :where(.workspace-view-nav button, .workspace-view-nav a, summary, .chip, .badge, .btn, .primary, .shell aside nav a, .metric-trigger, .candidate, .results-table tbody tr) {
-    transition: border-color .14s;
+  /* Change foreground and surface together, even during a theme switch. */
+  :root:not([data-effects='minimal']) :where(.workspace-view-nav button, .workspace-view-nav a, summary, .chip, .badge, .btn, .shell aside nav a, .metric-trigger, .candidate, .results-table tbody tr) {
+    transition: border-color .14s, box-shadow .14s;
   }
   :root:not([data-effects='minimal']) .shell summary:has(> .disclosure-heading)::before {
     transition: transform .15s var(--ease-out);
+  }
+  :root:not([data-effects='minimal']) :where(.comparison-result, .comparison-values, details.disclosure[open] > :nth-child(2)) {
+    animation: chart-fade .16s var(--ease-out);
   }
 }
 
@@ -555,12 +566,13 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
 .chip, .badge {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: 5px;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--muted);
-  font: 600 var(--text-2xs) var(--mono);
+  font: 600 var(--type-label-size)/1.3 var(--mono);
   white-space: nowrap;
 }
 .chip.good, .badge.good { color: var(--accent2); border-color: rgb(var(--accent2-rgb) / var(--semantic-border-alpha)); background: rgb(var(--accent2-rgb) / var(--semantic-fill-alpha)); }
@@ -596,7 +608,7 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
    Labelled fact tiles used for diagnostics, registry summaries, and the
    DNS/HTTP/TLS/page evidence grids. auto-fill keeps large desktop widths
    filled and stacks cleanly on narrow screens without extra media queries. */
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .stat-grid > * {
   min-width: 0;
   margin: 0;
@@ -605,7 +617,13 @@ button.danger:hover:not(:disabled), .btn.danger:hover:not(:disabled) { border-co
   border-radius: var(--radius-md);
   background: var(--panel);
 }
-.stat-grid small { display: block; color: var(--muted); font: 600 var(--text-2xs) var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.stat-grid small { display: block; color: var(--muted); font: 650 var(--type-label-size)/1.4 var(--font-heading); letter-spacing: .04em; text-transform: uppercase; }
+@media (forced-colors: none) and (prefers-contrast: no-preference) {
+  .card .stat-grid > :not(a, button, [role], [tabindex]) {
+    border-color: transparent;
+    background: var(--panel-raised);
+  }
+}
 .stat-grid strong { display: block; margin-top: 6px; font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
 .stat-grid p { margin: 5px 0 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
@@ -731,7 +749,8 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 
 /* Header row inside a card/section: title block left, status right. */
 .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 18px; align-items: start; }
-.section-head h2, .section-head h3 { margin: 0; font-size: 1.02rem; }
+.section-head h2, .section-head h3 { margin: 0; font: 690 var(--type-card-size)/1.35 var(--font-heading); }
+.section-head h2 { font-size: var(--type-section-size); }
 .section-head .eyebrow { margin: 0 0 3px; }
 .section-head > span:last-child:not(.chip):not(.badge) { color: var(--muted); font: 600 var(--text-2xs) var(--font-sans); letter-spacing: .05em; text-transform: uppercase; }
 .section-head > span.info:last-child:not(.chip):not(.badge) { color: var(--accent); }
@@ -757,6 +776,10 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .empty-state:is(.card, section) { display: grid; place-content: center; justify-items: center; gap: 8px; padding: var(--card-pad); text-align: center; }
 .empty-state h2, .empty-state h3 { margin: 0; }
 .empty-state p { margin: 0; color: var(--muted); max-width: 46ch; }
+.empty-state > svg { width: 5.25rem; margin-block: 2px 6px; }
+.empty-state.inline { display:flex; align-items:center; gap:14px; margin-block:16px; }
+.empty-state.inline > svg { flex:0 0 3.5rem; margin:0; }
+.empty-state.inline p { font-size:var(--type-supporting-size); line-height:1.55; }
 .empty-state a { color: var(--accent); font-weight: 700; }
 
 /* Route-scoped status line announced via aria-live. */
@@ -836,6 +859,44 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .shell .heading h1 { font-family: var(--font-heading); }
 .shell .local-nav-shell { top: calc(var(--console-toolbar-height) + 8px); }
 .shell .result-section { --local-nav-anchor-offset: calc(var(--console-toolbar-height) + var(--result-nav-height, 60px) + 16px); }
+
+mark.value-change {
+  color: inherit;
+  background: rgb(var(--amber-rgb) / .24);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgb(var(--amber-rgb) / .65);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+@media (forced-colors: active), print {
+  mark.value-change { outline: 1px solid currentColor; box-shadow:none; }
+}
+
+/* Normal page printing never opens disclosures or overrides a scoped export. */
+@media print {
+  html:has(.shell):not(:has(dialog[open])) {
+    color-scheme:light;
+    --text:#121212; --muted:#343434; --muted-subtle:#444; --bg:white;
+    --accent:#143953; --interface-accent:#143953; --success:#0d462c; --accent2:#0d462c;
+    --amber:#5c3900; --danger:#701330; --border:#aaa; --border-strong:#555;
+    --panel:white; --surface:white; --reading-surface:white; --panel-raised:#f1f3f5;
+  }
+  body:not(:has(dialog[open])) .shell { display:block; padding:0; overflow:visible; }
+  body:not(:has(dialog[open])) .shell > main { display:block; width:100%; padding:0; }
+  body:not(:has(dialog[open])) .shell main:has(.result-root) :is(form.search, #lookup-setup-extras) { display:none; }
+  body:not(:has(dialog[open])) .shell :is(.local-nav-shell, .context-bar, .result-actions, .result-root > .presentation) { display:none; }
+  body:not(:has(dialog[open])) .shell > :is(header, aside, footer) { display:none; }
+  body:not(:has(dialog[open])) .shell :is(.reading-grid, .evidence-sections, .comparison-frame) { display:block; container-type:normal; }
+  body:not(:has(dialog[open])) .shell :is(.comparison, .ledger-table, .lookup-evidence-reading) :is(.table-wrap, pre, table) {
+    min-width:0; max-width:100%; overflow:visible; white-space:pre-wrap; overflow-wrap:anywhere;
+  }
+  body:not(:has(dialog[open])) .shell :is(.result-head, .glance-header, .stat-grid > *, .visual-legend, .comparison tr, .value-grid section) { break-inside:avoid; }
+  :is(.reference-document, .result-root, .comparison, .ledger-table) :is(h2,h3,h4,caption,summary) { color:#111; break-after:avoid; }
+  :is(.reference-document, .result-root, .comparison, .ledger-table) :is(p,li) { widows:3; orphans:3; }
+  :is(.reference-document, .result-root, .comparison, .ledger-table) :is(figure,pre,img,tbody tr) { break-inside:avoid; }
+  .reference-document :is(.step, .evidence-table [role=row]) { break-inside:avoid; }
+  .reference-document :is(pre, code) { overflow-wrap:anywhere; white-space:pre-wrap; }
+}
 .shell > aside {
   grid-area: sidebar;
   position: sticky;
@@ -919,7 +980,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 .shell .heading .eyebrow { display: none; }
 :root[data-console-style='terminal'] .shell .heading .eyebrow { display: block; }
 :root[data-console-style='terminal'] .heading .eyebrow::before { content: "// "; color: var(--muted); }
-.heading h1 { margin: 0; font: 680 clamp(1.58rem,2.6vw,2rem)/1.18 var(--font-heading); letter-spacing: var(--title-tracking); }
+.heading h1 { margin: 0; font: 680 var(--type-page-size)/1.18 var(--font-heading); letter-spacing: var(--title-tracking); }
 .heading p:not(.eyebrow), .muted { color: var(--muted); line-height: 1.55; }
 .heading > div > p:not(.eyebrow) { margin: 6px 0 0; max-width: 78ch; font-size: var(--text-md); }
 

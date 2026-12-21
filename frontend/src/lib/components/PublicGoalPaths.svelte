@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PublicGuideGoal } from '#lib/public-guide.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
+  import InvestigationSketch from './InvestigationSketch.svelte';
 
   let {
     goals,
@@ -13,29 +14,40 @@
   } = $props();
 </script>
 
-<div class="goal-paths" class:guide={linkSteps} role="region" aria-label={ariaLabel}>
-  {#each goals as goal}
-    <article id={linkSteps ? goal.id : undefined} aria-labelledby={`goal-${goal.id}-title`}>
-      <h3 id={`goal-${goal.id}-title`}>{goal.title}</h3>
-      <p>{goal.summary}</p>
-      <p class="requirements"><strong>What you need</strong> {goal.requirements}</p>
-      <ol aria-label={`${goal.title} steps`}>
-        {#each goal.steps as step, index}
-          <li><span class="ordinal" aria-hidden="true">{index+1}</span>
-            {#if linkSteps}
-              <a href={step.href}>{step.label}</a>
-            {:else}
-              <span>{step.label}</span>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-      <div class="path-actions">
-        {#if !linkSteps}
-          <a href={`/resources#${goal.id}`} aria-label={`Read the guide: ${goal.title}`}>Read the guide <IntelligenceIcon name="arrow-right" size={16} /></a>
+{#snippet instructions(goal: PublicGuideGoal)}
+  <p>{goal.summary}</p>
+  <p class="requirements"><strong>What you need:</strong> {goal.requirements}</p>
+  <ol aria-label={`${goal.title} steps`}>
+    {#each goal.steps as step, index}
+      <li><span class="ordinal" aria-hidden="true">{index+1}</span>
+        {#if linkSteps}
+          <a href={step.href}>{step.label}</a>
+        {:else}
+          <span>{step.label}</span>
         {/if}
-        <a href={goal.example.href}>{goal.example.label} <IntelligenceIcon name="arrow-right" size={16} /></a>
-      </div>
+      </li>
+    {/each}
+  </ol>
+  <div class="path-actions">
+    {#if !linkSteps}
+      <a href={`/resources#${goal.id}`} aria-label={`Read the guide: ${goal.title}`}>Read the guide <IntelligenceIcon name="arrow-right" size={16} /></a>
+    {/if}
+    <a href={goal.example.href}>{goal.example.label} <IntelligenceIcon name="arrow-right" size={16} /></a>
+  </div>
+{/snippet}
+
+<div class="goal-paths" class:guide={linkSteps} role="region" aria-label={ariaLabel}>
+  {#each goals as goal (goal.id)}
+    <article aria-labelledby={`goal-${goal.id}-title`}>
+      {#if linkSteps}
+        <details id={goal.id}>
+          <summary><h3 id={`goal-${goal.id}-title`}><InvestigationSketch scene={goal.scene} />{goal.title}</h3></summary>
+          <div class="instructions">{@render instructions(goal)}</div>
+        </details>
+      {:else}
+        <h3 id={`goal-${goal.id}-title`}>{goal.title}</h3>
+        {@render instructions(goal)}
+      {/if}
     </article>
   {/each}
 </div>
@@ -68,18 +80,25 @@
   .path-actions{display:flex;flex-wrap:wrap;gap:0 20px;margin-top:auto;padding-top:16px}
   .path-actions a{display:inline-flex;min-height:44px;align-items:center;gap:6px;color:var(--accent);font:650 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .path-actions a:hover,.path-actions a:focus-visible{color:var(--text)}
-  .guide{grid-template-columns:1fr;gap:0}
-  .guide article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 28px;padding:22px 0;border:0;border-top:1px solid var(--border);border-radius:0;background:transparent}
-  .guide h3{font-family:var(--font-sans)}
-  .guide li{font-family:var(--font-sans);font-size:.9375rem}
-  .guide p{font-size:.9375rem}
-  .guide p{grid-column:1;margin:0}
-  .guide ol{grid-column:2;grid-row:1/3;align-self:start;margin:0}
-  .guide .path-actions{grid-column:2;grid-row:3;align-self:start;padding-top:0}
+  .guide{align-items:start}
+  .guide article{padding:0;background:var(--panel);border-radius:var(--radius-md)}
+  .guide article:has(summary:is(:hover,:focus-visible)){border-color:var(--interface-accent)}
+  summary{padding:14px 16px;border-radius:var(--radius-md);scroll-margin-block:var(--reference-anchor-offset,24px) 12px}
+  summary:is(:hover,:focus-visible){background:var(--selection-surface)}
+  .guide h3{display:inline-flex;align-items:center;vertical-align:middle;gap:14px;width:calc(100% - 2em);font:650 1rem/1.35 var(--font-sans);letter-spacing:normal;overflow-wrap:anywhere}
+  .guide h3 :global(svg){flex:none;width:4.75rem}
+  .instructions{margin:0 18px;padding-block:4px 10px;border-top:1px solid var(--border)}
+  .guide li,.guide p{font-size:.9375rem}
+  .guide ol{display:grid;gap:0;margin-top:12px}
+  .guide li a{min-height:40px}
+  .guide .path-actions{padding-top:6px}
+  @media(max-width:760px){.guide{grid-template-columns:1fr}}
   @media(max-width:680px){
     .goal-paths{grid-template-columns:1fr}
-    .guide article{grid-template-columns:1fr}
-    .guide ol{grid-column:1;grid-row:auto;margin-top:6px}
-    .guide .path-actions{grid-column:1;grid-row:auto}
+    summary{padding:12px}
+    .guide h3{gap:10px}
+    .guide h3 :global(svg){width:3.75rem}
+    .instructions{margin-inline:12px}
   }
+  @media print{.guide{grid-template-columns:1fr}.guide article{break-inside:avoid}}
 </style>

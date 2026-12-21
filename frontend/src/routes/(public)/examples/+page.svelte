@@ -1,5 +1,6 @@
 <script lang="ts">
   import PublicExampleGallery from '#lib/components/PublicExampleGallery.svelte';
+  import ClaimWalkthrough from '#lib/components/ClaimWalkthrough.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
 
@@ -10,7 +11,9 @@
 
   let checkReleases = $state(false);
   const releaseReview = $derived(checkReleases ? reviewReleaseDependencies(releaseExample, '2026-06-01T00:00:00.000Z') : null);
+  let gallery = $state<PublicExampleGallery>();
   const pageSections = [
+    { href: '#mail-claim', label: 'Check a mail claim' },
     { href: '#worked-outcomes-title', label: 'Investigation outcomes' },
     { href: '#client-versions', label: 'Try a release check' },
     { href: '#example-gallery-title', label: 'Example formats' },
@@ -33,6 +36,7 @@
   {/snippet}
 
   <p class="example-boundary">All examples use fixed fictional data. Opening or downloading them runs no command.</p>
+  <ClaimWalkthrough showFile={() => void gallery?.showExample('claim-check-package')} />
 
   <section class="worked-outcomes" aria-labelledby="worked-outcomes-title">
     <h2 id="worked-outcomes-title">Start with the investigation outcome</h2>
@@ -40,11 +44,11 @@
     <div class="outcome-grid">
       <article id="source-disagreement">
         <h3>Two sources disagree</h3>
-        <p><strong>Outcome:</strong> Keep both accounts. A report of no form does not erase a capture showing one when the reviewed conditions are unknown.</p>
+        <p><strong>Outcome:</strong> One capture shows a password form. The other reviewer saw none. Keep both records until you know whether they checked the same page under the same conditions.</p>
         <details><summary>Evidence and next step</summary>
-          <p>A supplied capture shows a password form. A separate review reports none, but records neither its path nor viewport.</p>
-          <p>Link both accounts to the conclusion and identify the missing comparison conditions. A later timeout does not settle their disagreement.</p>
-          <a href="/methodology#method-example-conflicting-page-accounts">Inspect the two source accounts</a>
+          <p>The second review records neither the page path nor the size of the browser window. Those details could explain why the page looked different.</p>
+          <p>Attach both records to your conclusion and note what is missing. A later timeout does not settle the disagreement.</p>
+          <a href="/methodology#method-example-conflicting-page-accounts">Compare the two reports</a>
           <a href="/demo?practice=contradictory-sources#case-practice">Try the conflicting-source practice</a>
         </details>
       </article>
@@ -91,7 +95,7 @@
     {/if}
   </section>
 
-  <PublicExampleGallery />
+  <PublicExampleGallery bind:this={gallery} />
 
   <aside class="interpretation card" aria-labelledby="interpretation-title">
     <h2 id="interpretation-title">How to read the examples</h2>

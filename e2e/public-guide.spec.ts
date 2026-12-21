@@ -158,7 +158,15 @@ test('public task guides and reference sections are available before client hydr
     const caseGuide = starts.getByRole('article', { name: 'Continue a saved case', exact: true }).getByRole('link', { name: 'Read the guide' });
     await caseGuide.focus(); await caseGuide.press('Enter');
     await expect(page).toHaveURL(/\/resources#track-important-findings$/u);
-    await expect(page.locator('#track-important-findings')).toBeInViewport();
+    const task = page.locator('#track-important-findings');
+    await expect(task).toBeInViewport();
+    const summary = task.locator('summary');
+    await expect(summary).toContainText('Continue a saved case');
+    await summary.focus();
+    if (!await task.evaluate(element => element.hasAttribute('open'))) await summary.press('Enter');
+    await expect(task.getByRole('link', { name: 'Reopen the case' })).toBeVisible();
+    await summary.press('Space');
+    await expect(task).not.toHaveAttribute('open', '');
     await page.goto('/cli');
     const sections = page.getByRole('navigation', { name: 'CLI sections' });
     await expect(sections).toBeVisible();
@@ -275,7 +283,10 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await page.goto('/');
 
   await expect(page.getByRole('heading', { name: /Understand a domain.+Before you act/u })).toBeVisible();
-  await expect(page.locator('.hero-kicker')).toHaveText('Domain intelligence console');
+  await expect(page.locator('.public-brand small')).toHaveText('Domain intelligence console');
+  await expect(page.locator('.public-brand small')).toBeVisible();
+  await expect(page.locator('.hero-kicker')).toHaveCount(1);
+  await expect(page.locator('.hero-kicker')).toBeHidden();
   // The combined wordmark carries the magnifier, so the header shows one wordmark and no separate mark.
   await expect(page.locator('.public-header .wordmark')).toHaveCount(1);
   await expect(page.locator('.public-header .mark')).toHaveCount(0);
@@ -291,6 +302,8 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(page.locator('.product-preview .preview-panel')).toHaveCount(3);
   const candidateButtons = page.locator('.discover-panel .candidate-row');
   await expect(candidateButtons).toHaveCount(3);
+  await expect(page.locator('.discover-panel header')).toContainText('Choose a name');
+  await expect(candidateButtons.first()).toHaveAttribute('aria-controls', 'homepage-preview-panel');
   await expect(page.getByRole('button', { name: /^exampleshop-login\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
   const previewTabs = page.getByRole('tablist', { name: 'Lookup result layout preview' });
   await expect(previewTabs.getByRole('tab', { name: 'At a glance' })).toHaveAttribute('aria-selected', 'true');
@@ -304,6 +317,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(page.locator('.mobile-source-summary > li')).toHaveCount(5);
   await page.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
   await expect(page.getByRole('button', { name: /^examplesh0p\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.preview-note').getByRole('status')).toContainText('examplesh0p.example: 2 of 4 sources complete');
   await expect(page.locator('.lookup-panel > header small')).toHaveText('examplesh0p.example');
   await expect(topology).toContainText('Unavailable');
   await expect(topology).toContainText('Repeat certificate');
@@ -342,6 +356,7 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(mobileDomainPicker).toBeVisible();
   await mobileDomainPicker.selectOption('alternate-tld');
   await expect(page.locator('.lookup-panel > header small')).toHaveText('exampleshop.invalid');
+  await expect(page.locator('.lookup-panel > header mark')).toHaveText('invalid');
   await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
   await expect(previewOverview.getByText('Official label on alternate TLD', { exact: true }).locator('..')).toContainText('Context');
   await previewTabs.getByRole('tab', { name: 'Evidence' }).click();
@@ -389,7 +404,7 @@ test('homepage preview follows its column width and preserves the chosen evidenc
   const longName = candidates.locator('strong').filter({ hasText: 'exampleshop-login.example' });
   await candidate.click();
   await expect(candidate).toHaveAttribute('aria-pressed', 'true');
-  await expect(lookup.locator('header .change')).toHaveText('0');
+  await expect(lookup.locator('header mark')).toHaveText('0');
   await expect(lookup.locator('header small')).toHaveText('examplesh0p.example');
 
   for (const theme of ['light', 'dark'] as const) {
@@ -524,13 +539,19 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(page.locator('.page-sections')).toBeVisible();
   const taskPaths = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
   await expect(taskPaths).toBeVisible();
-  await expect(taskPaths.getByRole('heading', { name: 'Investigate a domain' })).toBeVisible();
+  const domain = taskPaths.locator('#inspect-one-domain');
+  await expect(domain.locator('summary')).toContainText('Investigate a domain');
+  await expect(domain).not.toHaveAttribute('open', '');
+  await domain.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(domain).toHaveAttribute('open', '');
   const lookupStep = taskPaths
     .getByRole('list', { name: 'Investigate a domain steps' })
     .getByRole('link', { name: 'Lookup', exact: true });
   await expect(lookupStep).toHaveAttribute('href', '#tool-lookup');
   await lookupStep.click();
   await expect(page.locator('#tool-lookup')).toBeInViewport();
+  await taskPaths.locator('#track-important-findings summary').click();
   const trackingPath = taskPaths.getByRole('list', { name: 'Continue a saved case steps' });
   const trackingSteps = trackingPath.getByRole('link');
   await expect(trackingSteps).toHaveCount(3);
@@ -630,6 +651,9 @@ test('homepage and guide remain usable on a narrow mobile viewport', async ({ pa
 
   await page.goto('/');
   await expect(page.locator('.hero-kicker')).toBeVisible();
+  await expect(page.locator('.hero-kicker')).toHaveText('Domain intelligence console');
+  await expect(page.locator('.public-brand small')).toHaveCount(1);
+  await expect(page.locator('.public-brand small')).toBeHidden();
   await expect(page.locator('.hero .mark')).toHaveCount(0);
   await expect(page.locator('.product-preview .preview-panel')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
@@ -678,6 +702,14 @@ test('public starting points keep guide and fictional practice navigation separa
     await expect(paths.getByRole('article')).toHaveCount(4);
     for (const goal of publicGuideGoals) {
       const card = paths.getByRole('article', { name: goal.title, exact: true });
+      if (pathname === '/resources') {
+        const disclosure = card.locator('details');
+        await expect(disclosure).toHaveAttribute('id', goal.id);
+        await expect(disclosure.locator('summary svg')).toHaveAttribute('data-sketch', goal.scene);
+        await expect(disclosure).not.toHaveAttribute('open', '');
+        await disclosure.locator('summary').click();
+        await expect(disclosure).toHaveAttribute('open', '');
+      }
       await expect(card).toContainText(goal.requirements);
       await expect(card.getByRole('link', { name: goal.example.label })).toHaveAttribute('href', goal.example.href);
     }
@@ -692,6 +724,16 @@ test('public starting points keep guide and fictional practice navigation separa
         for (const [width, height] of [[320, 700], [390, 844], [1024, 768], [1280, 720]] as const) {
           await page.setViewportSize({ width, height });
           await expectNoHorizontalOverflow(page);
+          if (pathname === '/') {
+            const comparison = page.locator('.frame-path strong');
+            await expect(comparison).toHaveText('exampleshop.example');
+            const lines = await comparison.evaluate(el => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return range.getClientRects().length;
+            });
+            expect(lines).toBe(1);
+          }
           const links = paths.getByRole('link');
           await links.nth(1).focus(); await page.keyboard.press('Shift+Tab');
           await expectFocusedResultsVisible(page, links.first(), links.first());
@@ -718,6 +760,26 @@ test('public starting points keep guide and fictional practice navigation separa
   await expect(practiceScenario).toHaveValue('email-only');
   expect(await page.evaluate(() => (window as unknown as { guideStorageAttempts: number }).guideStorageAttempts)).toBe(0);
   expect(collectionRequests).toEqual([]);
+});
+
+test('resource task links open the intended instructions and preserve the other choices', async ({ page }) => {
+  await page.goto('/resources#review-a-message');
+  const tasks = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
+  await expect(tasks.locator('summary')).toHaveCount(4);
+  await expect(tasks.locator('details[open]')).toHaveAttribute('id', 'review-a-message');
+  await expect(tasks.getByRole('link', { name: 'Supply material', exact: true })).toBeVisible();
+  await tasks.locator('#review-a-message summary').click();
+  await expect(tasks.locator('details[open]')).toHaveCount(0);
+  for (const width of [320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const sizes = await tasks.locator('summary svg').evaluateAll(elements => elements.map(element => {
+      const {width, height} = element.getBoundingClientRect();
+      return {width, height};
+    }));
+    expect(sizes).toHaveLength(4);
+    expect(sizes.every(size => size.width >= 50 && size.height >= 28 && size.width === sizes[0]?.width)).toBe(true);
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('public footer links remain reachable without overlap on mobile', async ({ page }) => {

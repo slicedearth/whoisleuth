@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     type LookupEvidenceReplay,
@@ -213,7 +214,18 @@
           </dl>
           <p class="note">Sides keep the order the files were chosen; an export time does not show when each source was observed.</p>
           <div class="comparison-counts"><span><strong>{comparison.counts.observedChanges}</strong> observed</span><span><strong>{comparison.counts.collectionDifferences}</strong> collection limits</span><span><strong>{comparison.counts.interpretationDifferences}</strong> interpretation</span></div>
-          <ol>{#each comparison.rows.filter((item) => item.kind !== 'unchanged') as row}<li data-comparison-kind={row.kind}><div><strong>{row.label}</strong><span>{lookupEvidenceReplayDiffLabel(row)}</span></div><dl class="comparison-values"><div><dt>Left</dt><dd>{row.left}</dd></div><div><dt>Right</dt><dd>{row.right}</dd></div></dl><small>{row.explanation}</small></li>{/each}</ol>
+          <ol>
+            {#each comparison.rows.filter((item) => item.kind !== 'unchanged') as row}
+              <li data-comparison-kind={row.kind}>
+                <div><strong>{row.label}</strong><span>{lookupEvidenceReplayDiffLabel(row)}</span></div>
+                <dl class="comparison-values">
+                  <div><dt>Left</dt><dd><ComparedValue value={row.left} other={row.right} comparable={row.kind === 'observed_change'} /></dd></div>
+                  <div><dt>Right</dt><dd><ComparedValue value={row.right} other={row.left} comparable={row.kind === 'observed_change'} /></dd></div>
+                </dl>
+                <small>{row.explanation}</small>
+              </li>
+            {/each}
+          </ol>
           {#if !comparison.rows.some((item) => item.kind !== 'unchanged')}<p>{LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES}</p>{/if}
         {/if}
       </section>

@@ -56,6 +56,9 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
     for (const width of [320, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       await expect(subject).toBeVisible();
+      const readingLink = result.locator('.reading-subject');
+      await expect(readingLink).toHaveAttribute('href', '#overview');
+      await expect(readingLink.locator('bdi')).toHaveText(hostname);
       await expect(depth).toBeVisible();
       await expect(keepCase).toBeVisible();
       await expect(exportControl).toBeVisible();
@@ -103,6 +106,18 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await expect(nextReview).toBeHidden();
   await expect(limited).toBeVisible();
   await expect(facts).toBeVisible();
+  const readingLink = result.locator('.reading-subject');
+  await readingLink.focus();
+  await readingLink.press('Enter');
+  await expect(page).toHaveURL(/#overview$/u);
+  await expect(overview).toBeInViewport();
+  await expect(page.locator('form.search')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('form.search')).toBeHidden();
+  await expect(readingLink).toBeHidden();
+  await expect(subject).toBeVisible();
+  await expect(facts).toBeVisible();
+  await expect(nextReview).toBeHidden();
   expect(requests).toBe(1);
 });
 

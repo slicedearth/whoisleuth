@@ -166,6 +166,15 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab')).toHaveCount(4);
+    // Counts appear as the corresponding collections are read. Visit each
+    // deferred view before measuring a completely populated tab strip.
+    for (const view of ['certificates', 'rules', 'timeline']) {
+      const button = tabs.locator(`#tab-${view}`);
+      await button.click();
+      await expect(page).toHaveURL(url => url.searchParams.get('view') === view);
+      await expect(button.locator('.tab-count')).toHaveText(/^\d+$/u);
+    }
+    await expect(tabs.locator('.tab-count')).toHaveCount(4);
     await tabs.evaluate((element, dir) => { element.setAttribute('dir', dir); }, direction);
     const before = page.url();
     await tabs.getByRole('tab').last().locator('.tab-label').evaluate(element => { element.textContent = 'A substantially longer translated navigation label'; });
@@ -176,7 +185,10 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
         && buttons.every(button => {
           const box = button.getBoundingClientRect();
           const parts = [...button.querySelectorAll('.tab-label, .tab-count')];
-          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && parts.length === 2
+          if (parts.length !== 2) return false;
+          const label = parts[0]!.getBoundingClientRect(), count = parts[1]!.getBoundingClientRect();
+          const gap = Math.max(count.left - label.right, label.left - count.right);
+          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && gap >= 3 && gap <= 10
             && parts.every(part => part.getBoundingClientRect().left >= box.left && part.getBoundingClientRect().right <= box.right
               && part.scrollWidth <= part.clientWidth + 1);
         });

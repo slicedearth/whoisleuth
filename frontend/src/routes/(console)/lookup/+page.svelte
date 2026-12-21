@@ -709,13 +709,10 @@
 {/if}
 
 {#if session.observation.response}
+  {@const subject = show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query)}
   <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
     <LookupResultHeader
-      title={show(
-        session.observation.response.inputHostname ||
-          session.observation.response.registrableDomain ||
-          session.observation.response.query,
-      )}
+      title={subject}
       state={show(availability.state)}
       isSubdomain={Boolean(session.observation.response.isSubdomain)}
       registrableDomain={show(session.observation.response.registrableDomain)}
@@ -757,6 +754,7 @@
     <div class="reading-grid">
     <LocalSectionNav
       label="Result sections"
+      {subject}
       bind:height={resultNavHeight}
       links={resultSectionLinks()}
       trackCurrent
@@ -1144,6 +1142,8 @@
     .reading-grid .evidence-sections { --result-nav-height:0px; }
     .reading-grid :global(.local-nav-shell) { display:grid; max-height:calc(100dvh - var(--console-toolbar-height) - 24px); overflow:auto; background:var(--panel); }
     .reading-grid :global(.local-nav-shell .local-nav) { flex-direction:column; min-width:0; overflow:visible; }
+    .reading-grid :global(.reading-subject) { flex-wrap:wrap; gap:2px 8px; padding:10px 12px; }
+    .reading-grid :global(.reading-subject bdi) { white-space:normal; overflow-wrap:anywhere; }
     .reading-grid :global(.local-nav a) { white-space:normal; overflow-wrap:anywhere; min-height:40px; display:flex; align-items:center; }
     .reading-grid :global(.local-nav a.active) { box-shadow:inset 3px 0 currentColor; color:var(--interface-accent); background:var(--selection-surface); }
     .reading-grid :global(.local-nav-action) { min-width:0; border-top:1px solid var(--border); }

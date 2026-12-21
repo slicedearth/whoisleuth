@@ -176,7 +176,10 @@ for (const timezoneId of ['Pacific/Honolulu', 'Pacific/Kiritimati']) {
       const inbox = page.getByRole('region', { name: 'Brand review inbox' });
       await expect(inbox).toContainText(`Saved Case · observed ${expected}`);
       await page.goto('/dashboard');
-      await expect(page.locator('.recent-cases time')).toHaveText(expected);
+      const item = page.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')
+        .filter({ has: page.getByRole('link', { name: 'Open Case for dated.invalid', exact: true }) });
+      await expect(item.locator('time')).toHaveAttribute('datetime', NOW);
+      await expect(item.locator('time')).toHaveText(expected);
       await page.goto('/cases');
       const time = page.locator('#case-head-dated-case time');
       await expect(time).toHaveAttribute('datetime', NOW);

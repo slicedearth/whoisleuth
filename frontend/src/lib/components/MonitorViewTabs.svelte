@@ -65,11 +65,11 @@
   .count-pending{display:inline-block;vertical-align:middle;width:1em;height:1em;border:2px dotted currentColor;border-radius:50%}
   @media(prefers-reduced-motion:no-preference){:global(:root:not([data-effects="minimal"])) .count-pending{animation:pending 1.2s ease-in-out infinite alternate}}
   @keyframes pending{to{opacity:.55}}
-  .tab-count{min-inline-size:2ch;color:var(--muted);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:end}
+  .tab-count{min-inline-size:1.6em;padding-inline:4px;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:center;line-height:1.55}
   @media(max-width:700px){
     .monitor-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
-    .monitor-views button{justify-content:space-between;gap:5px;padding:7px 6px;font-size:var(--text-xs)}
-    .tab-count{font-size:var(--text-2xs);text-align:center}
+    .monitor-views button{justify-content:flex-start;gap:6px;padding:7px 6px;font-size:var(--text-xs)}
+    .tab-count{font-size:var(--text-2xs)}
     .monitor-views:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
     .monitor-views:has(> :nth-child(3):last-child) button{
       flex-direction:column;

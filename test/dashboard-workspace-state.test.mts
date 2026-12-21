@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import candidateWatchInput from './fixtures/brand-candidate-workflow/candidate-watch-input-v1.json' with { type: 'json' };
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
+import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildWorkspaceReviewInbox } from '../frontend/src/lib/analysis/workspace-review-inbox.ts';
 import { requiredValue } from './value-assertions.mts';
 
 import {
   DASHBOARD_REQUIRED_COLLECTION_IDS,
   buildDashboardAttentionSummary,
+  dashboardRecentCases,
   dashboardWorkspaceState,
 } from '../frontend/src/lib/analysis/dashboard-workspace-state.ts';
 import {
@@ -68,6 +70,40 @@ describe('Dashboard workspace and attention states', () => {
     assert.equal(dashboardWorkspaceState(empty), 'first_use');
     assert.equal(dashboardWorkspaceState(empty.map((entry, index) => index === 2 ? { status: 'unavailable' as const } : entry)), 'unavailable');
     assert.equal(dashboardWorkspaceState(empty.map((entry, index) => index === 0 ? { status: 'ready' as const, count: 1 } : entry)), 'returning');
+  });
+
+  test('only visible Case actions displace a recent Case, never a shared hostname or a related review', () => {
+    const records = Array.from({ length: 9 }, (_, index) => ({
+      ...createCase({ domain: 'shared.example', note: 'Local note' }, NOW), id: `case-${index}`,
+    }));
+    const reviews = records.map((record, index): AnalystReviewItem => {
+      const kind = index === 0 ? 'comparison' : 'case';
+      return {
+        ...item(),
+        title: `Review ${record.domain}`,
+        kind,
+        evidenceFamily: kind,
+        subjectKey: analystReviewSubjectKey(kind, [record.id]),
+        caseId: record.id,
+        caseDomain: record.domain,
+        dueAt: `2026-08-22T0${index}:00:00.000Z`,
+      };
+    });
+    const summary = buildDashboardAttentionSummary({
+      inbox: {
+        items: reviews.map(review => ({ ...review, lifecycle: analystReviewLifecycle(review, emptyAnalystReviewStateStore(), NOW) })),
+        truncated: false,
+      },
+      cases: records, watchlistCount: 0, now: NOW,
+    });
+    assert.equal(summary.attentionNeeded, 9);
+    assert.equal(summary.items[0]?.caseLink, undefined);
+    assert.equal(summary.items[1]?.caseLink?.id, 'case-1');
+    assert.equal(summary.items[1]?.caseLink?.updatedAt, NOW);
+    assert.equal(summary.items[1]?.savedNotesHref, '/cases?case=case-1&section=history#case-saved-notes-case-1');
+    assert.deepEqual(dashboardRecentCases(records, summary).map(record => record.id),
+      ['case-0', 'case-3', 'case-4', 'case-5', 'case-6']);
+    assert.deepEqual(dashboardRecentCases(records, null), records.slice(0, 5));
   });
 
   test('uses retained Brand candidate decisions in both the Inbox and Dashboard attention', () => {

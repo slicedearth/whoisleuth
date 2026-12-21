@@ -729,9 +729,9 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   });
   await page.goto('/methodology');
   await expect(page.locator('.topic-grid article')).toHaveCount(PUBLIC_METHODOLOGY.topics.length);
-  await expect(page.getByRole('heading', { name: 'Authority-aware registration decisions' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Deliberate non-inferences' })).toBeVisible();
-  const authority = page.locator('.topic-grid article').filter({ has: page.getByRole('heading', { name: 'Authority-aware registration decisions' }) });
+  await expect(page.getByRole('heading', { name: 'How to tell whether a domain is registered' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What the evidence cannot prove' })).toBeVisible();
+  const authority = page.locator('#method-authority');
   await expect(authority).toContainText('positive authoritative DNS delegation can support registered status at medium confidence');
   await expect(authority).toContainText('Missing DNS never proves availability');
   for (const theme of ['light', 'dark'] as const) {
@@ -752,13 +752,17 @@ test('renders methodology and deferred coverage from fixed metadata without requ
 
   await page.goto('/coverage');
   await expect(page.locator('.distinction-grid article')).toHaveCount(PUBLIC_COVERAGE_SUMMARY.distinctions.length);
+  await expect(page.getByRole('heading', { name: 'What we test' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What answered in your Lookup' })).toBeVisible();
   const open = page.getByRole('button', { name: 'Open capability catalogue' });
   await expect(open).toBeEnabled();
   await open.focus();
   await page.keyboard.press('Enter');
   const catalogue = page.getByTestId('public-coverage-catalogue');
   await expect(catalogue).toBeVisible();
-  await expect(catalogue.getByRole('status')).toContainText('implemented capability families');
+  await expect(catalogue.getByRole('status')).toContainText('capabilities');
+  await expect(catalogue).toContainText('tested behaviour, not live availability');
+  await expect(catalogue.locator('dd').filter({ hasText: /^\s*$/u })).toHaveCount(0);
   const optional = catalogue.getByRole('heading', { name: 'Optional scheduled monitoring worker', exact: true });
   const standard = catalogue.getByRole('heading', { name: 'DNS intelligence', exact: true });
   await expect(optional).toBeVisible();
@@ -779,7 +783,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await expect(cards).toHaveCount(1);
   await expect(standard).toBeVisible();
   await expect(cards).toContainText('Resolver answers are point-in-time publications and do not prove provider ownership or control.');
-  await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${total} implemented capability families.`);
+  await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${total} capabilities.`);
   await search.fill('point-in-time publications');
   await expect(cards).toHaveCount(1);
   await expect(standard).toBeVisible();
@@ -787,7 +791,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await expect(cards).toHaveCount(0);
   await optionalOnly.check();
   await search.fill('private-coverage-query.example.test');
-  await expect(catalogue.getByRole('status')).toHaveText(`Showing 0 of ${total} implemented capability families.`);
+  await expect(catalogue.getByRole('status')).toHaveText(`Showing 0 of ${total} capabilities.`);
   await expect(catalogue.getByText(/No capabilities match the selected filters/u)).toBeVisible();
   expect(await page.evaluate(() => `${location.href} ${JSON.stringify(localStorage)} ${JSON.stringify(sessionStorage)}`)).not.toContain('private-coverage-query');
   await reset.focus(); await page.keyboard.press('Enter');
@@ -887,7 +891,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
   await accountDetails.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(accountDetails).toHaveAttribute('open', '');
-  await expect(accounts).toContainText('neither its path nor viewport');
+  await expect(accounts).toContainText('neither the page path nor the size of the browser window');
   for (const story of await stories.all()) {
     const details = story.locator('details');
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
@@ -974,7 +978,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await accounts.getByRole('link', { name: 'Inspect the two source accounts', exact: true }).click();
+  await accounts.getByRole('link', { name: 'Compare the two reports', exact: true }).click();
   await expect(page).toHaveURL(/\/methodology#method-example-conflicting-page-accounts$/u);
   await expect(page.locator('#method-example-conflicting-page-accounts')).toHaveAttribute('open', '');
   await page.goto('/examples');

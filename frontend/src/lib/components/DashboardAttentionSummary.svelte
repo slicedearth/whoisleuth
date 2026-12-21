@@ -1,6 +1,9 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import type { DashboardAttentionSummary } from '#lib/analysis/dashboard-workspace-state.ts';
+  import { DASHBOARD_ATTENTION_PREVIEW_SIZE, type DashboardAttentionSummary } from '#lib/analysis/dashboard-workspace-state.ts';
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { statusLabel } from '#lib/analysis/case-record-decisions.ts';
+  import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { analystReviewAttentionHref } from '#lib/analysis/analyst-review-attention.ts';
 
   let { summary }: { summary: DashboardAttentionSummary } = $props();
@@ -16,7 +19,7 @@
   const counts = $derived(metrics.filter(metric => metric.value > 0));
   const empty = $derived(metrics.filter(metric => metric.value === 0));
   const hasCounts = $derived(counts.length > 0);
-  const preview = $derived(summary.items.slice(0, 3));
+  const preview = $derived(summary.items.slice(0, DASHBOARD_ATTENTION_PREVIEW_SIZE));
   const commonReason = $derived(preview.length > 1 && preview.every(item =>
     item.source === preview[0]?.source && item.detail === preview[0]?.detail && !item.dueAt)
     ? preview[0] : null);
@@ -24,7 +27,7 @@
 
 <section class="attention card" aria-labelledby="dashboard-attention-title">
   <header>
-    <h2 id="dashboard-attention-title">Attention needed</h2>
+    <h2 id="dashboard-attention-title" tabindex="-1">Attention needed</h2>
     <a class="text-link" href={analystReviewAttentionHref()}>Open review inbox</a>
   </header>
   {#if summary.attentionNeeded > 0}<p>{summary.attentionNeeded} {summary.limitedReview ? 'displayed' : 'retained'} review {summary.attentionNeeded === 1 ? 'item' : 'items'} awaiting attention.</p>{/if}
@@ -34,13 +37,26 @@
       {#if commonReason}<p class="shared-reason">{commonReason.source} · {commonReason.detail}</p>{/if}
       <ol class:compact={Boolean(commonReason)} aria-label="Items needing attention">
         {#each preview as item}
+          {@const record = item.caseLink}
+          {@const reference = record && preview.some(other => other.caseLink?.domain === record.domain && other.caseLink.id !== record.id) ? caseNumber(record.id) : ''}
           <li>
-            <a href={item.href}>{item.title}</a>
+            <div class="subject">
+              <a href={item.href} aria-label={reference ? `${item.title} · ${reference}` : undefined}>{item.title}</a>
+              {#if record}
+                <span>{reference ? `${reference} · ` : ''}{statusLabel(record.status)} · Updated <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span>
+              {/if}
+            </div>
+            {#if record}
+              {@const linkedCase = reference ? `${record.domain} · ${reference}` : record.domain}
+              <div class="case-actions">
+                <a href={caseWorkspaceHref(record.id)}>Open Case<span class="sr-only"> for {linkedCase}</span></a>
+                {#if item.savedNotesHref}
+                  <a href={item.savedNotesHref}>Saved notes<span class="sr-only"> for {linkedCase}</span></a>
+                {/if}
+              </div>
+            {/if}
             {#if !commonReason}<span class="source">{item.source}{#if item.dueAt} · Due {formatEvidenceDate(item.dueAt)}{/if}</span>
             <small>{item.detail}</small>{/if}
-            {#if item.savedNotesHref}
-              <a class="notes" href={item.savedNotesHref}>Saved notes<span class="sr-only"> for {item.title}</span></a>
-            {/if}
           </li>
         {/each}
       </ol>
@@ -85,14 +101,15 @@
   .contributors ol { margin:0; padding:0; list-style:none; }
   .contributors li { display:grid; gap:3px 14px; align-items:baseline; padding:10px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
   .contributors a { justify-self:start; color:var(--accent);font-size:var(--text-sm); font-weight:650; text-decoration:underline; text-underline-offset:.18em; }
-  .contributors .notes { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-xs); }
+  .subject { display:grid; min-width:0; gap:3px; }
+  .case-actions { display:flex; flex-wrap:wrap; gap:0 14px; }
+  .case-actions a { display:inline-flex; align-items:center; min-height:44px; font-size:var(--text-xs); }
   .contributors span,.contributors small,.contributors>p { color:var(--muted); font-size:var(--text-xs); line-height:1.45; }
   .contributors>p { margin:4px 0; }
   .contributors a{font-weight:600;text-decoration-thickness:1px;text-decoration-color:color-mix(in srgb,currentColor 52%,transparent)}
   .contributors a:is(:hover,:focus-visible){text-decoration-color:currentColor}
   .contributors .shared-reason{margin-block:4px 10px}
-  .contributors .compact li{grid-template-columns:minmax(0,1fr) auto;align-items:center;min-height:48px;padding:2px 0}
-  .contributors .compact .notes{grid-column:2;grid-row:1}
+  .contributors .compact li{align-items:center;min-height:48px;padding:8px 0}
   .attention-grid details{grid-column:1/-1;min-width:0;color:var(--muted);font-size:var(--text-xs)}
   .attention-grid details[open]{flex-basis:100%}
   .attention-grid summary{min-height:44px;align-content:center}
@@ -100,9 +117,9 @@
   @container(min-width:430px) {
     .contributors li { grid-template-columns:minmax(0,1fr) minmax(0,auto); }
     .contributors small { grid-column:1/-1; }
-    .contributors li:has(.notes) .source { grid-column:1; grid-row:2; }
-    .contributors li:has(.notes) { align-items:center; row-gap:0; }
-    .contributors .notes { grid-column:2; grid-row:1 / 3; justify-self:end; }
+    .contributors li:has(.case-actions) .source { grid-column:1; }
+    .contributors li:has(.case-actions) { align-items:center; row-gap:0; }
+    .case-actions { grid-column:2; grid-row:1; justify-self:end; }
   }
   @container(max-width:600px) {
     .attention-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; }

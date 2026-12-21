@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from './InvestigationSketch.svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { tick } from 'svelte';
@@ -219,7 +220,7 @@
       </details>
     {/if}
   {:else}
-    <p class="empty">No Bulk sessions have been saved in this workspace.</p>
+    <div class="empty-state inline"><InvestigationSketch scene="records" /><p>No Bulk sessions have been saved in this workspace.</p></div>
   {/if}
   {/if}
 </section>
@@ -252,8 +253,7 @@
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
   tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
-  .limitations,.empty{color:var(--muted);font-size:var(--text-sm)}
-  .empty{margin:18px 0 0}
+  .limitations{color:var(--muted);font-size:var(--text-sm)}
   @media(max-width:700px){
     .section-heading,article{display:grid}
     .save-row,.compare-controls{grid-template-columns:1fr}

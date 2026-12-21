@@ -42,6 +42,10 @@ investigation request, requires no sign-in and writes no console workspace data.
 
 ## Quick start
 
+[Check a fictional Case step by step](docs/illustrated-walkthrough.md).
+Use the same example file in the console or the terminal to see whether the
+original evidence supports a saved claim.
+
 Try the CLI without setting up a server. With Node.js 24 or later and npm:
 
 ```sh
@@ -168,6 +172,7 @@ current writers and direct migrations are described in the
 | Document | Use it for |
 | --- | --- |
 | [Application guide](docs/application-guide.md) | Browser tools, evidence states, saved work and exports. |
+| [Illustrated walkthrough](docs/illustrated-walkthrough.md) | Check a saved observation against its original file and write up the result. |
 | [Development setup](docs/getting-started.md) | Local setup, development and verification. |
 | [CLI guide](docs/cli.md) and [reference](docs/cli-reference.md) | Installed commands, output and safety. |
 | [Candidate review](docs/brand-candidate-review.md) | Brand candidates, selected feeds and watchlist priorities. |

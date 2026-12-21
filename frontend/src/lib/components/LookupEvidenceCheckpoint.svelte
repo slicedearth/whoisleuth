@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import {
     compareAcquisitionTransitionPins,
     compareCheckpointPins,
@@ -154,8 +155,8 @@
           <article data-state={item.state}>
             <div><strong>{item.label}</strong><span>{item.state.replaceAll('_', ' ')}</span></div>
             <dl>
-              <div><dt>Checkpoint</dt><dd>{item.before}</dd></div>
-              <div><dt>Current</dt><dd>{item.after ?? 'Not recorded in this observation'}</dd></div>
+              <div><dt>Checkpoint</dt><dd><ComparedValue value={item.before} other={item.after} comparable={item.state === 'changed'} /></dd></div>
+              <div><dt>Current</dt><dd><ComparedValue value={item.after ?? 'Not recorded in this observation'} other={item.before} comparable={item.state === 'changed' && item.after !== null} /></dd></div>
             </dl>
             <small>{item.source} · {item.observedAt ?? 'Observation time unavailable'}</small>
           </article>

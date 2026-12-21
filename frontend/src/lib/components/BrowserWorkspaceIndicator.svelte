@@ -54,11 +54,11 @@
     {#if destination}
       Backup and import workspace: <strong>{name}</strong>
     {:else}
-      <span>Workspace ·</span>
       {#if marker !== 'none'}<span class="workspace-marker" class:blue={marker === 'blue'} class:violet={marker === 'violet'} class:amber={marker === 'amber'} aria-hidden="true"></span>{/if}
       {#if compact}
-        <a class="workspace-link" href="/dashboard#workspaces"><strong>{name}</strong><span class="sr-only"> · {localApplication ? 'Workspace details' : 'Manage workspaces'}</span></a>
+        <a class="workspace-link" href="/dashboard#workspaces"><span class="workspace-label">Workspace<span class="separator"> ·</span></span><strong>{name}</strong><span class="sr-only"> · {localApplication ? 'Workspace details' : 'Manage workspaces'}</span></a>
       {:else}
+        <span>Workspace ·</span>
         <strong>{name}</strong>
         <a href="/dashboard#workspaces">{localApplication ? 'Workspace details' : 'Manage workspaces'}</a>
       {/if}
@@ -82,11 +82,17 @@
 <style>
   .workspace-scope{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;margin:0 0 12px;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere;min-width:0}.workspace-scope strong{color:var(--text);min-width:0}.workspace-scope a{margin-left:auto;color:var(--accent);text-underline-offset:3px}
   .workspace-scope.compact{margin:0;flex:0 1 auto;gap:0 5px;align-items:center;min-width:0}
-  .workspace-link{display:inline-flex;align-items:center;min-width:0;min-height:36px;color:var(--interface-accent)}
+  .workspace-link{display:inline-flex;align-items:center;gap:5px;min-width:0;min-height:36px;color:var(--interface-accent);text-decoration:none}
+  .workspace-label{color:var(--muted);white-space:nowrap}
   .workspace-scope .workspace-link{margin-left:0}
   .workspace-scope .workspace-link strong{color:inherit}
   @media(max-width:720px),(pointer:coarse){.workspace-link{min-height:44px}}
-  .workspace-scope.compact strong{font-weight:600}
+  .workspace-scope.compact strong{font-weight:600;text-decoration:underline;text-underline-offset:.2em}
+  @media(max-width:460px){
+    .workspace-link{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;line-height:1.4}
+    .workspace-label{font-size:var(--text-2xs)}
+    .separator{display:none}
+  }
   .workspace-marker { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; align-self: center; }
   .workspace-marker.blue { background: #3687c4; } .workspace-marker.violet { background: #926dc9; } .workspace-marker.amber { background: #bc852d; }
   .marker-preview { min-width: 0; }

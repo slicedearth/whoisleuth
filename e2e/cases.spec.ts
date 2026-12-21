@@ -1274,7 +1274,7 @@ test('a new Case starts with its first step and shows closure checks once it has
   await createCase(page, 'first-step.example');
   await openCaseSection(page, 'Summary');
   const start = page.getByRole('region', { name: 'Start this Case', exact: true });
-  await expect(start.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
+  await expect(start.getByRole('button', { name: 'Record an observation', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
   await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
@@ -1284,6 +1284,12 @@ test('a new Case starts with its first step and shows closure checks once it has
   });
   const noteShortcut = start.getByRole('button', { name: 'Record a note without collecting' });
   await expect(noteShortcut).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Retained Case records' })).not.toContainText('0 snapshots');
+  await start.getByRole('button', { name: 'Attach original files' }).press('Enter');
+  const files = page.locator('.case-files');
+  await expect(files.locator(':scope > summary')).toBeFocused();
+  await expect(files.getByText('Choose original files')).toBeVisible();
+  await openCaseSection(page, 'Summary');
   await noteShortcut.press('Enter');
   const note = page.getByRole('textbox', { name: 'Add note', exact: true });
   await expect(note).toBeFocused();
@@ -1296,6 +1302,7 @@ test('a new Case starts with its first step and shows closure checks once it has
   const notesSummary = page.getByRole('region', { name: 'Saved local notes' });
   await expect(notesSummary.getByRole('heading')).toHaveText('1 local note saved');
   await expect(notesSummary).toContainText('No Lookup snapshot attached');
+  await expect(notesSummary.getByRole('button', { name: 'Attach original files' })).toBeVisible();
   await expect(start).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 700 });
   await useTheme(page, 'dark');

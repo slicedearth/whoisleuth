@@ -1,6 +1,6 @@
 <script lang="ts">
   import { downloadLocalFile } from '#lib/download-local-file.ts';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
   import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleId, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import {
@@ -74,6 +74,16 @@
     } finally {
       if (active && request === loadGeneration) loadingId = '';
     }
+  }
+
+  export async function showExample(id: PublicExampleId) {
+    format = 'all';
+    direction = 'all';
+    await tick();
+    const button = document.querySelector<HTMLButtonElement>(`#example-${id} button`);
+    button?.focus();
+    button?.scrollIntoView({ block: 'center' });
+    if (openedId !== id) await toggleOutput(id);
   }
 
   async function copyOutput(example: ExampleOutput) {

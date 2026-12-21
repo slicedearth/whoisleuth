@@ -187,21 +187,19 @@ test('the console command palette filters destinations and remains keyboard oper
   await expect(dialog.getByRole('option', { name: /^Review inbox/ })).toBeVisible();
   await expect(dialog.getByRole('option', { name: /^Campaigns/ })).toBeVisible();
   await expect(dialog.getByRole('option')).toHaveCount(2);
-  for (const group of ['Start', 'Investigate', 'Respond', 'Assure']) {
+  // A group name can also appear in a guide title. Keep every navigation
+  // destination in order and check incidental matches by their real group.
+  for (const group of ['Start', 'Investigate', 'Respond', 'Assure', 'Public']) {
     await search.fill(group);
-    const commands = consoleCommandNavigation.filter(command => command.group === group);
-    expect(commands.length).toBeGreaterThan(0);
+    const commands = consoleCommandNavigation.filter(command =>
+      [command.label, command.detail, command.group, ...command.keywords]
+        .some(value => value.toLowerCase().includes(group.toLowerCase())));
+    expect(commands.some(command => command.group === group)).toBe(true);
     await expect(dialog.getByRole('option')).toHaveCount(commands.length);
     await expect(dialog.locator('.command-copy strong')).toHaveText(commands.map(command => command.label));
     await expect(dialog.locator('[data-command-group]')).toHaveText(commands.map(command => command.group));
+    if (group === 'Investigate') await expect(dialog.getByRole('option', { name: /^Investigate a domain .*Documentation/u })).toBeVisible();
   }
-  await search.fill('Public');
-  const publicMatches = consoleCommandNavigation.filter((command) => (
-    `${command.label} ${command.detail} ${command.group} ${command.keywords.join(' ')}`.toLowerCase().includes('public')
-  ));
-  await expect(dialog.getByRole('option')).toHaveCount(publicMatches.length);
-  await expect(dialog.locator('.command-copy strong')).toHaveText(publicMatches.map((command) => command.label));
-  await expect(dialog.locator('[data-command-group]')).toHaveText(publicMatches.map((command) => command.group));
   await expect(dialog.getByRole('option', { name: /Overview/u })).toBeVisible();
   await search.fill('review inbox');
   await expect(dialog.getByRole('option', { name: /^Review inbox/ })).toBeVisible();

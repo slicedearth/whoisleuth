@@ -1,6 +1,16 @@
 # Application guide
 
-WHOISleuth organises work under three analyst jobs:
+Choose a starting point:
+
+| I want to… | Start here | Look for |
+|---|---|---|
+| Learn without running a lookup | [Illustrated walkthrough](illustrated-walkthrough.md) | The same mail server names in a Case and its original file |
+| Investigate one name | [Lookup](#lookup) | Which sources answered, when, and what still needs checking |
+| Review a list | [Bulk](#bulk) | Rows worth opening, including incomplete results |
+| Continue an investigation | [Dashboard](#dashboard) | Work needing attention and recent Cases |
+| Share a finding | [Prepare a handoff](#prepare-a-handoff) | The exact evidence your recipient can check |
+
+The console groups tools by what you want to do:
 
 - **Investigate** collects and compares evidence.
 - **Respond** records decisions and prepares response material.
@@ -301,10 +311,34 @@ result that simply reuses a submitted report.
 
 ## Lookup
 
-Lookup accepts one domain, IP address or ASN. A pasted URL is reduced to its
-hostname; credentials, unsupported schemes and ambiguous input are rejected.
+### Choose what to collect
+
+![Lookup form showing the target and current mode beside Run lookup, then the Fast and Deep choices above Collection preflight.](assets/lookup-scope.png)
+
+1. Enter a domain, IP address or autonomous system number (ASN). A list opens
+   in Bulk. For a normal domain lookup, a pasted web address supplies the
+   hostname. Addresses with credentials, unsupported schemes and ambiguous
+   inputs are rejected.
+2. Choose **Fast** for registration first. A domain may need a DNS fallback.
+   Choose **Deep** for detailed evidence. Check the mode beside **Run lookup**
+   and open **Collection preflight** to review the requests before you start.
+   The reserved name in the illustration is for practice only.
+
+### Read the result
+
 Once a result is shown, the preflight, optional sources and intake tools fold
 under **Lookup options**; the query, analyst question and depth stay visible.
+
+In a long result, the navigation bar shows the subject and the current
+section. Use the subject link to return to the overview. When comparing
+two answers, read both values: highlighted parts show where the text
+differs. An unavailable answer is not an empty value.
+
+| If you see… | Check this first |
+|---|---|
+| No website details | Check the selected depth. Fast doesn't visit the site. |
+| Sources that disagree | Open **Source quality → Compare source outcomes**. Compare their times and which question each source answered. |
+| An incomplete result | Read that source's **Limitations and scope** before deciding whether a new request is necessary. |
 
 **Collection preflight** lists the sources that will run for the target and this
 deployment, with optional providers shown separately. Each source's **Data and
@@ -1279,7 +1313,9 @@ the Case number, record time and source are in **Case details and options**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
 the exact stored value. Start an empty Case with a note or evidence.
 **Record a note without collecting** opens the note field in **History** without
-fetching or attaching evidence. **Open observation** opens the evidence view.
+fetching or attaching evidence. **Attach original files** takes you to file
+selection. **Record an observation** opens the form for describing a fact
+and where you saw it. You don't need to run a lookup to use these actions.
 A note-only Case shows the note count on **Summary**. **Review saved notes**
 opens those notes in History from either Summary or the Case list.
 The checks before pausing or closing appear once the Case has evidence,
@@ -1385,6 +1421,9 @@ open and further saves are blocked: copy any later edits, reload, check the save
 record and do not repeat the submission until you know its outcome.
 
 ### Ask another analyst to reproduce a claim
+
+To try this without sharing a real Case, use the
+[illustrated mail example](illustrated-walkthrough.md).
 
 For a second opinion, open **Response → Review with another analyst** and select
 the originals the reviewer needs. **Check handoff contents** confirms the files and

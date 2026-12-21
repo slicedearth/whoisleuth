@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type {
     ComparisonLedgerMode,
@@ -92,7 +93,13 @@
   <div class="exact-details">
     <div class="value-grid" aria-label="Exact retained values">
       {#each ([['Earlier', row.earlier], ['Later', row.later]] as const) as [label, side] (label)}
-        <section><h4>{label} exact value</h4><code>{side.value ?? 'Not retained'}</code><small>Observed: {when(side.observedAt)}</small></section>
+        {@const other = label === 'Earlier' ? row.later : row.earlier}
+        <section>
+          <h4>{label} exact value</h4>
+          <code><ComparedValue value={side.value ?? 'Not retained'} other={other.value}
+            comparable={side.value !== null && row.state === 'different'} /></code>
+          <small>Observed: {when(side.observedAt)}</small>
+        </section>
       {/each}
     </div>
     <dl class="row-contract">
@@ -238,5 +245,11 @@
     .row-contract,.side-metadata dl,.source-grid,.value-grid{grid-template-columns:1fr}
     .ledger-cards header{display:block}
     .ledger-cards header small{display:block;margin-top:6px}
+  }
+  @media print{
+    .report-choice,.ledger-table{display:none}
+    .ledger-cards{display:grid;gap:12px}
+    .ledger-cards article{break-inside:avoid}
+    .ledger-cards header{break-after:avoid}
   }
 </style>

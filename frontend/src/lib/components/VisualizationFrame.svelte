@@ -70,8 +70,8 @@
 <style>
   .visual-frame{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}
   .visual-frame:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .visual-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin:9px 0 0;padding:0;list-style:none}
-  .visual-legend li{display:flex;align-items:center;gap:6px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  .visual-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0 2px;list-style:none}
+  .visual-legend li{display:flex;align-items:center;min-width:0;gap:8px;color:var(--muted);font:620 var(--type-caption-size)/1.35 var(--font-heading);overflow-wrap:anywhere}
   .legend-mark{--legend-colour:var(--muted);display:inline-block;width:10px;height:10px;flex:0 0 auto;border:2px solid var(--legend-colour);border-radius:50%;background:var(--panel)}
   .legend-mark.shape-square{border-radius:2px}
   .legend-mark.shape-diamond{border-radius:1px;transform:rotate(45deg)}

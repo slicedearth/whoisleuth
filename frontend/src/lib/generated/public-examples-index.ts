@@ -118,3 +118,25 @@ export const PUBLIC_EXAMPLES_INDEX = {
     "Copying or downloading an example changes no workspace data and does not execute the displayed command."
   ]
 } as const;
+// Generated from canonical runtime-neutral metadata. Do not edit by hand.
+export const CLAIM_WALKTHROUGH = {
+  "domain": "example.test",
+  "observedAt": "2026-08-22T00:00:00.000Z",
+  "hosts": [
+    "backup.example.test",
+    "mail.example.test"
+  ],
+  "records": [
+    {
+      "priority": 10,
+      "exchange": "mail.example.test"
+    },
+    {
+      "priority": 20,
+      "exchange": "backup.example.test"
+    }
+  ],
+  "original": "lookup-evidence.json",
+  "file": "synthetic-claim-review.zip",
+  "command": "whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim"
+} as const;

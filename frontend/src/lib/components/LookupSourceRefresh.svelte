@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     requestLookupSourceRefresh, mergeLookupSourceRefreshLedger, sourceRefreshObservationTimes, MAX_LOOKUP_SOURCE_REFRESH_HISTORY,
@@ -163,7 +164,10 @@
                   {#each comparisons(result, index) as row (row.field)}
                     <article data-state={row.state}>
                       <header><strong>{row.label}</strong><span>{row.state.replaceAll('_', ' ')}</span></header>
-                      <dl><div><dt>Before</dt><dd>{row.before}</dd></div><div><dt>Refreshed</dt><dd>{row.after ?? 'Not recorded'}</dd></div></dl>
+                      <dl>
+                        <div><dt>Before</dt><dd><ComparedValue value={row.before} other={row.after} comparable={row.state === 'changed'} /></dd></div>
+                        <div><dt>Refreshed</dt><dd><ComparedValue value={row.after ?? 'Not recorded'} other={row.before} comparable={row.state === 'changed' && row.after !== null} /></dd></div>
+                      </dl>
                       <small>{row.source} · {row.observedAt ?? 'Observation time unknown'}</small>
                       {#if row.state === 'incomparable'}<p>{row.limitations[0]}</p>{/if}
                     </article>

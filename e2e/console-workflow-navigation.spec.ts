@@ -79,7 +79,8 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
   await context.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });
   await seedWork(page);
   const recent = page.getByRole('region', { name: 'Recent Cases', exact: true });
-  await expect(recent).toContainText('review.example');
+  const due = page.getByRole('list', { name: 'Items needing attention' });
+  await expect(due).toContainText('review.example');
   const peer = await context.newPage();
   try {
     await peer.goto('/cases');
@@ -89,7 +90,7 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     // Chromium automation keeps every page focused; deliver the reactivation
     // event explicitly without reloading, altering storage or invoking app code.
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(recent).toContainText('second-review.example');
+    await expect(due).toContainText('second-review.example');
     await expect(page).toHaveURL('/dashboard');
     await failNextBrowserLocalCollectionRead(page, 'cases');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -98,7 +99,7 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     await expect(recent).toContainText('Cases could not be read');
     await expect(page.getByRole('heading', { name: 'Get started', exact: true })).toHaveCount(0);
     await retry.click();
-    await expect(recent).toContainText('second-review.example');
+    await expect(due).toContainText('second-review.example');
     await expect(retry).toHaveCount(0);
     await expect(recent.getByRole('heading', { name: 'Recent Cases', exact: true })).toBeFocused();
     await failNextBrowserLocalCollectionRead(page, 'cases');
@@ -170,6 +171,12 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   const attention = page.getByRole('region', { name: 'Attention needed', exact: true }).first();
   await expect(attention.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')).toHaveCount(3);
   await expect(attention).toContainText('6 retained review items');
+  const featured = attention.getByRole('link', { name: /^Open Case for /u });
+  const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
+  await expect(featured).toHaveCount(3);
+  await expect(otherCases).toHaveCount(3);
+  expect(await featured.or(otherCases).evaluateAll(links => links.map(link => link.getAttribute('href')).sort()))
+    .toEqual(Array.from({ length: 6 }, (_, index) => `/cases?case=saved-case-${index}`));
   const search = page.getByRole('button', { name: 'Search saved work', exact: true });
   await expect(search).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeInViewport({ ratio: 1 });
@@ -222,7 +229,11 @@ test('Dashboard opens its exact attention set and retains a direct recent Case d
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Attention needed' })).toBeVisible();
   await page.goBack();
-  await page.getByRole('region', { name: 'Recent Cases' }).getByRole('link', { name: /review\.example/ }).click();
+  const direct = items.getByRole('link', { name: /^Open Case for review\.example/u });
+  await expect(direct).toHaveAttribute('href', '/cases?case=navigation-case');
+  await expect(page.getByRole('region', { name: 'Recent Cases' })).toContainText('All saved Cases are listed under');
+  await expect(page.getByRole('region', { name: 'Recent Cases' })).not.toContainText('review.example');
+  await direct.click();
   await expect(page).toHaveURL('/cases?case=navigation-case');
   await expect(page.locator('#case-head-navigation-case')).toBeVisible();
   expect(collectionRequests).toEqual([]);
@@ -247,7 +258,9 @@ test('held checkpoint reads cannot restore cleared references or cross an actual
     await page.getByRole('button', { name: `Pin checkpoint ${checkpoint} for comparison`, exact: true }).click();
     await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(indicator(page)).toHaveText('Default');
-    await expect(page.locator('.recent-cases')).toContainText('retained-checkpoint.example');
+    const retained = page.getByRole('list', { name: 'Items needing attention' })
+      .getByRole('link', { name: 'Open Case for retained-checkpoint.example', exact: true });
+    await expect(retained).toHaveAttribute('href', `/cases?case=${caseId}`);
     let entered!: () => void, release!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const held = new Promise<void>(resolve => { release = resolve; });

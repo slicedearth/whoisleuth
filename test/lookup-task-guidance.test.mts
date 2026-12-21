@@ -15,7 +15,9 @@ describe('Lookup task guidance', () => {
     assert.equal(lookupTaskGuidance('acquisition').recommendation, 'deep');
     assert.equal(lookupTaskGuidance('incident').recommendation, 'deep');
     assert.equal(lookupTaskGuidance('owned').recommendation, 'deep');
-    assert.match(lookupTaskGuidance('general').requestExplanation, /omits WHOIS, DNS, HTTP, TLS/iu);
+    const fast = lookupTaskGuidance('general').requestExplanation;
+    assert.match(fast, /may check DNS delegation if RDAP has no usable record/u);
+    assert.match(fast, /skips WHOIS, website, TLS and optional intelligence/u);
   });
 
   test('is bounded, deterministic, and defaults unknown input without starting work', () => {

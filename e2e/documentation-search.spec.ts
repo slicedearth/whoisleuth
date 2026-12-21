@@ -211,7 +211,7 @@ test('methodology claims keep contrary accounts and unavailable rechecks inspect
       }
     }
   }
-  await conflict.getByRole('link', { name: 'Contrary account: Separate page review', exact: true }).click();
+  await conflict.getByRole('link', { name: 'Different finding: Separate page review', exact: true }).click();
   await expect(contrary).toBeInViewport();
   expect(await page.evaluate(() => Reflect.get(window, 'methodologyStorageAttempts'))).toBe(0);
   await conflict.getByRole('link', { name: 'Inspect the fictional assessment input', exact: true }).click();
@@ -260,7 +260,7 @@ test('methodology field cards print independently without saved work and restore
   const toggle = disclosure.locator('summary');
   const choice = disclosure.getByRole('checkbox', { name: 'Print field cards only', includeHidden: true });
   const cards = page.getByRole('region', { name: 'Printable analyst reference', includeHidden: true });
-  const authority = page.getByRole('heading', { name: 'Authority-aware registration decisions', includeHidden: true });
+  const authority = page.getByRole('heading', { name: 'How to tell whether a domain is registered', includeHidden: true });
   const claims = page.getByRole('region', { name: 'Inspect a claim', exact: true, includeHidden: true });
   await expect(claims).toHaveCount(1);
   await expect(disclosure).not.toHaveAttribute('open', '');

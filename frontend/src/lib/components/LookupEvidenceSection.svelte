@@ -51,7 +51,7 @@
     gap: 10px;
     margin: 0 0 12px;
     color: var(--section-accent);
-    font: 700 var(--text-sm) var(--font-heading);
+    font: 690 var(--type-card-size)/1.35 var(--font-heading);
   }
   h3::after {
     content: '';

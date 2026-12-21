@@ -360,6 +360,14 @@ test('reviews retained case, website and watchlist changes without turning incom
   await expect(caseRow.locator('.side-metadata').nth(1).getByText('incomplete', { exact: true })).toBeVisible();
   await expect(caseRow.getByRole('region', { name: 'Earlier source metadata' })).toBeVisible();
   await expect(caseRow.getByRole('region', { name: 'Later source metadata' })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(caseRow).toBeHidden();
+  const printed = review.locator('.ledger-cards');
+  await expect(printed.getByText('registered', { exact: true })).toBeVisible();
+  await expect(printed.getByText('unknown', { exact: true })).toBeVisible();
+  await expect(printed.getByRole('checkbox')).toHaveCount(0);
+  await page.emulateMedia({ media: 'screen' });
+  await expect(caseRow).toBeVisible();
   await expect(review.getByRole('link', { name: 'Open owning record' })).toHaveAttribute(
     'href',
     '/cases?case=ledger-case&section=evidence',

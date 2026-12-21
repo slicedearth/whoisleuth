@@ -266,6 +266,7 @@
 <section class="cli-section" id="more" aria-labelledby="more-title">
   <div class="section-intro"><p class="eyebrow">More documentation</p><h2 id="more-title">Examples, evidence rules and request policy</h2></div>
   <nav class="more-links" aria-label="CLI documentation links">
+    <a href="/examples#mail-claim"><strong>Check a Case claim</strong><span>Try one fictional evidence ZIP in the terminal and console.</span></a>
     <a href="/examples"><strong>Example output</strong><span>Inspect fictional command and export output.</span></a>
     <a href="/methodology"><strong>Evidence methodology</strong><span>Review provenance and interpretation rules.</span></a>
     <a href="/request-policy"><strong>Request policy</strong><span>Understand network and automation boundaries.</span></a>
