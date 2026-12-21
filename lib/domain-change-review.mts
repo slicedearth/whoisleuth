@@ -82,7 +82,7 @@ function normaliseRecord(value: unknown, apex: string, label: string) {
   return Object.freeze({ owner: owner(input.owner, apex, `${label}.owner`), type, ttl, ...normaliseValue(type, input.value, `${label}.value`) });
 }
 
-function normaliseSnapshots(value: unknown, apex: string, label: string, legacy: boolean) {
+function normaliseSnapshots(value: unknown, apex: string, label: string, legacy: boolean, generatedAt: string) {
   if (!Array.isArray(value) || value.length > MAX_DOMAIN_CHANGE_VANTAGES) throw new TypeError(`${label} must contain no more than ${MAX_DOMAIN_CHANGE_VANTAGES} snapshots.`);
   let totalRecords = 0;
   let totalQueries = 0;
@@ -105,13 +105,18 @@ function normaliseSnapshots(value: unknown, apex: string, label: string, legacy:
       },
     });
     totalQueries += queries.length;
+    // Validate the supplied state first. Future answers retain their times
+    // and values, but cannot qualify a matrix row or a packet change.
+    const observedAt = timestamp(item.observedAt, `${label}[${index}].observedAt`);
+    const future = observedAt > generatedAt;
     return Object.freeze({
       label: text(item.label, `${label}[${index}].label`, 120),
       source: text(item.source, `${label}[${index}].source`, 240),
-      state,
-      observedAt: timestamp(item.observedAt, `${label}[${index}].observedAt`),
+      state: future && state === 'observed' ? 'partial' as const : state,
+      observedAt,
       records: Object.freeze(records),
-      queries,
+      queries: future ? Object.freeze(queries.map(query => query.state === 'observed'
+        ? Object.freeze({ ...query, state: 'partial' as const }) : query)) : queries,
     });
   });
   if (new Set(snapshots.map((item) => item.label.toLowerCase())).size !== snapshots.length) throw new TypeError(`${label} labels must be unique.`);
@@ -268,9 +273,10 @@ export function reviewDomainChange(inputRaw: unknown, generatedAtValue = new Dat
   const input = requireRecord(inputRaw, 'Domain change input');
   if (input.schema !== DOMAIN_CHANGE_INPUT_SCHEMA || !SUPPORTED_DOMAIN_CHANGE_INPUT_VERSIONS.includes(input.version as number)) throw new TypeError(`Domain change input must use ${DOMAIN_CHANGE_INPUT_SCHEMA} version 1 or ${DOMAIN_CHANGE_INPUT_VERSION}.`);
   exactKeys(input, ROOT_KEYS, 'Domain change input');
+  const generatedAt = timestamp(generatedAtValue, 'generatedAt');
   const apex = domain(input.domain, 'domain');
-  const authoritySnapshots = normaliseSnapshots(input.authoritySnapshots ?? [], apex, 'authoritySnapshots', input.version === 1);
-  const resolverSnapshots = normaliseSnapshots(input.resolverSnapshots ?? [], apex, 'resolverSnapshots', input.version === 1);
+  const authoritySnapshots = normaliseSnapshots(input.authoritySnapshots ?? [], apex, 'authoritySnapshots', input.version === 1, generatedAt);
+  const resolverSnapshots = normaliseSnapshots(input.resolverSnapshots ?? [], apex, 'resolverSnapshots', input.version === 1, generatedAt);
   const authorityMatrix = recordMatrix(authoritySnapshots);
   const resolverMatrix = recordMatrix(resolverSnapshots);
   const acmeDependencies = normaliseAcme(input.acmeDependencies ?? [], apex);
@@ -285,6 +291,9 @@ export function reviewDomainChange(inputRaw: unknown, generatedAtValue = new Dat
   const observedResolverCount = resolverSnapshots.filter((item) => item.state === 'observed').length;
   const incompleteVantages = [...authoritySnapshots, ...resolverSnapshots].filter((item) => item.state !== 'observed');
   const gateReasons = [
+    ...incompleteVantages.filter(item => item.observedAt > generatedAt).map(item => `${item.label} evidence is after the review time.`),
+    ...(certificate && certificate.observedAt > generatedAt ? ['Certificate evidence is after the review time.'] : []),
+    ...(hsts && hsts.observedAt > generatedAt ? ['HSTS evidence is after the review time.'] : []),
     ...(observedAuthorityCount < 2
       ? ['At least two complete authority observations are required before a domain change can be marked ready.'] : []),
     ...(!authorityMatrix.length
@@ -311,7 +320,7 @@ export function reviewDomainChange(inputRaw: unknown, generatedAtValue = new Dat
   return Object.freeze({
     schema: DOMAIN_CHANGE_REVIEW_SCHEMA,
     version: DOMAIN_CHANGE_REVIEW_VERSION,
-    generatedAt: timestamp(generatedAtValue, 'generatedAt'),
+    generatedAt,
     domain: apex,
     state: reviewRequired ? 'review' as const : 'ready' as const,
     sourceObservations: Object.freeze({

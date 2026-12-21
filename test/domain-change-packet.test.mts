@@ -118,6 +118,20 @@ describe('domain change packet', () => {
     assert.equal(verified.state, 'verified');
   });
 
+  test('future authority observations cannot claim a change in a verifiable packet', async () => {
+    for (const side of ['preChange', 'postChange'] as const) {
+      const value = packetInput();
+      value[side].authoritySnapshots[0]!.observedAt = '2026-08-05T06:00:00.001Z';
+      const packet = await buildDomainChangePacket(value, NOW);
+      assert.equal(packet.state, 'review');
+      assert.equal(packet.gate.pass, false);
+      assert.match(packet.gate.reasons.join(' '), /after the review time/u);
+      assert.deepEqual(packet.summary.changedAuthoritativeRecordSets, []);
+      assert.equal(packet.evidence[side].sourceObservations.authorities[0]!.queries[0]!.state, 'partial');
+      assert.equal((await verifyOfflineArtifact(JSON.stringify(packet))).state, 'verified');
+    }
+  });
+
   test('keeps unavailable and inconsistent authority evidence out of the changed-set summary', async () => {
     const unavailable = packetInput();
     unavailable.postChange.authoritySnapshots = unavailable.postChange.authoritySnapshots.map((snapshot) => ({

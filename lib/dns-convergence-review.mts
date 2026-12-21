@@ -102,6 +102,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
     throw new TypeError(`DNS convergence input must use ${DNS_CONVERGENCE_INPUT_SCHEMA} version 1 or ${DNS_CONVERGENCE_INPUT_VERSION}.`);
   }
   exactKeys(input, ROOT_KEYS, 'DNS convergence input');
+  const generatedAt = requireIsoTimestamp(generatedAtValue, 'generatedAt');
   const apex = requireDomainName(input.domain, 'domain');
   const expected = expectedRows(input.expected, apex);
   if (!Array.isArray(input.snapshots) || input.snapshots.length < 2 || input.snapshots.length > MAX_DNS_CONVERGENCE_SNAPSHOTS) {
@@ -135,7 +136,24 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
   }).sort((left, right) => left.observedAt.localeCompare(right.observedAt) || left.observer.localeCompare(right.observer));
   const observers = [...new Set(snapshots.map((item) => item.observer))];
   if (observers.length < 2) throw new TypeError('DNS convergence review requires at least two distinct observer labels.');
-  const latestByObserver = observers.map((observer) => snapshots.filter((item) => item.observer === observer).at(-1)!);
+  // Keep the full history, but never choose a winner within a conflicting
+  // latest cohort or replace an ineligible cohort with an older observation.
+  const withheld: string[] = [];
+  const signature = (item: typeof snapshots[number]) => JSON.stringify([
+    item.source, item.state,
+    item.records.map(record => JSON.stringify(record)).sort(),
+    item.queries.map(query => JSON.stringify(query)).sort(),
+  ]);
+  const latestByObserver = observers.flatMap((observer) => {
+    const history = snapshots.filter(item => item.observer === observer);
+    const latest = history.at(-1)!;
+    const cohort = history.filter(item => item.observedAt === latest.observedAt);
+    if (latest.observedAt > generatedAt) withheld.push(`${observer} latest evidence is after the review time.`);
+    else if (cohort.length > 1 && new Set(cohort.map(signature)).size > 1) {
+      withheld.push(`${observer} has conflicting observations at its latest time.`);
+    } else return [latest];
+    return [];
+  });
   const keys = [...new Set([
     ...expected.map((item) => `${item.owner}\u0000${item.type}`),
     ...snapshots.flatMap((item) => item.queries.map((entry) => `${entry.owner}\u0000${entry.type}`)),
@@ -160,7 +178,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
       });
     });
     const complete = observations.filter((item) => item.state === 'observed');
-    const incomplete = observations.some((item) => item.state !== 'observed');
+    const incomplete = withheld.length > 0 || observations.some((item) => item.state !== 'observed');
     const signatures = new Set(complete.map((item) => JSON.stringify(item.values)));
     const aligned = complete.length >= 2 && signatures.size === 1;
     const matchesExpected = expectedRow
@@ -180,6 +198,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
     });
   });
   const reasons = Object.freeze([
+    ...withheld,
     ...(rows.length === 0 ? ['No comparable owner and record-type scope was supplied or observed.'] : []),
     ...rows.filter((row) => row.state !== 'converged').map((row) => `${row.owner} ${row.type} is ${row.state}.`),
     ...latestByObserver.filter((item) => item.state !== 'observed').map((item) => `${item.observer} latest evidence is ${item.state}.`),
@@ -187,7 +206,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
   return Object.freeze({
     schema: DNS_CONVERGENCE_REVIEW_SCHEMA,
     version: DNS_CONVERGENCE_REVIEW_VERSION,
-    generatedAt: requireIsoTimestamp(generatedAtValue, 'generatedAt'),
+    generatedAt,
     domain: apex,
     state: reasons.length ? 'review' as const : 'converged' as const,
     observers: Object.freeze(observers),

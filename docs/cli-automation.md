@@ -161,6 +161,12 @@ and `unavailable` queries do not. Omitted queries are not queried. Version-1
 inputs remain readable but establish query scope only for supplied records.
 An expected empty set alone cannot establish an observed empty answer.
 
+Convergence uses one latest observation per observer. If reports at that
+time disagree, the observer cannot establish agreement. The review keeps
+the conflicting reports and does not substitute an older answer. Observations
+dated after the review cannot establish convergence or change readiness.
+Check the source timestamps before repeating the review.
+
 Domain-control review version 3 keeps renewal reminders separate from observed
 configuration: `due` and `not_due` describe the chosen review date, not DNS or
 registration changes. Incomplete evidence remains `partial` even when a reminder
