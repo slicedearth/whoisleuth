@@ -110,6 +110,18 @@ describe('cross-case relationships', () => {
     });
   });
 
+  test('validates an observed service hostname against its owning Case before grouping', () => {
+    const saved = (observationHostname: string) => snapshot({
+      observationHostname, nameservers: ['ns.shared.invalid'],
+    });
+    const summary = buildCaseRelationships([
+      caseRecord('case-a', 'a.invalid', [saved('login.a.invalid')]),
+      caseRecord('case-b', 'b.invalid', [saved('b.invalid')]),
+      caseRecord('case-c', 'c.invalid', [saved('notc.invalid')]),
+    ]);
+    assert.deepEqual(summary.groups.map(group => group.cases.map(item => item.id)), [['case-a', 'case-b']]);
+  });
+
   test('groups exact normalized nameserver sets independent of input order and casing', () => {
     const result = buildCaseRelationships([
       caseRecord('case-a', 'A.INVALID', [snapshot({ nameservers: ['NS2.SHARED.INVALID.', 'ns1.shared.invalid'] })]),

@@ -279,11 +279,11 @@ function normalizedOrigin(value: unknown): string {
   }
 }
 
-function latestNormalizedSnapshot(value: unknown): CaseEvidenceSnapshot | null {
+function latestNormalizedSnapshot(value: unknown, caseDomain: string): CaseEvidenceSnapshot | null {
   if (!Array.isArray(value)) return null;
   let latest: CaseEvidenceSnapshot | null = null;
   for (const candidate of value.slice(0, MAX_EVIDENCE_SNAPSHOTS_PER_CASE)) {
-    const snapshot = normalizeSnapshot(candidate);
+    const snapshot = normalizeSnapshot(candidate, { caseDomain });
     if (!snapshot) continue;
     if (!latest || Date.parse(snapshot.capturedAt) > Date.parse(latest.capturedAt)) latest = snapshot;
   }
@@ -382,7 +382,7 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
       if (Array.isArray(item.evidenceHistory)) truncated = true;
       continue;
     }
-    const snapshot = latestNormalizedSnapshot(item.evidenceHistory);
+    const snapshot = latestNormalizedSnapshot(item.evidenceHistory, domain);
     if (!snapshot) continue;
     seenIds.add(id);
     seenDomains.add(domain);
