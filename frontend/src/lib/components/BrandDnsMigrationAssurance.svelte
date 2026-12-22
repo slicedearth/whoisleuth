@@ -20,7 +20,6 @@
     type MigrationSubject,
   } from '../../../../packages/investigation/dns-migration-assurance.mts';
   import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
-  import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 
   let { active, register = null }: { active: BrandProfile; register?: BrandAssetRegisterProjection | null } = $props();
   const choices = $derived(migrationDomainChoices(active, register));
@@ -124,20 +123,14 @@
     error = '';
     try {
       const now = new Date($reviewClock).toISOString();
-      const claims: Record<string, string | null> = {};
-      for (const domain of domains) {
-        const raw = rollbackClaims[domain]?.trim() ?? '';
-        const claimed = raw ? normalizeExplicitIsoTimestamp(raw) : null;
-        if (raw && !claimed) throw new TypeError(`Enter the claimed rollback time for ${domain} as an ISO timestamp with an offset, or leave it empty.`);
-        claims[domain] = claimed;
-      }
       const subjects: MigrationSubject[] = [
         ...domains.map(domain => migrationSubject(choices.find(item => item.domain === domain)!)),
         ...services,
       ];
       result = assessDnsMigration({ generatedAt: now, subjects,
         domains: domains.map(domain => ({ domain, plan: plans[domain] ?? null, desired: migrationDesiredEvidence(active, domain, now),
-          later: observations.filter(item => item.domain === domain), tls: tlsObservations.filter(item => item.hostname === domain), rollbackClaimedAt: claims[domain] ?? null })),
+          later: observations.filter(item => item.domain === domain), tls: tlsObservations.filter(item => item.hostname === domain),
+          rollbackClaimedAt: rollbackClaims[domain]?.trim() || null })),
         services: serviceObservations });
       await tick();
       heading?.focus();
@@ -213,7 +206,12 @@
             <section aria-label={`Rollback checks for ${subject.hostname}`}><h5>Supposed rollback</h5>
               {#if subject.rollback}
                 <small>Claimed {subject.rollback.claimedAt}{subject.rollback.detail ? ` — ${subject.rollback.detail}` : ''}</small>
-                {#each subject.rollback.checks as check, index (`${index}-${check.source}`)}<small>{check.dependency} · {check.source} · {check.record}: {stateLabel(check.state)}{check.required ? '' : ' (not required)'}</small>{/each}
+                {#each subject.rollback.checks as check, index (`${index}-${check.source}`)}
+                  <small>
+                    {check.dependency} · {check.source} · {check.record}:
+                    {check.state === 'matches' ? 'Matches previous state' : check.state === 'differs' ? 'Differs from previous state' : stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}
+                  </small>
+                {/each}
               {:else}<small>No rollback claimed.</small>{/if}
             </section>
           </div>

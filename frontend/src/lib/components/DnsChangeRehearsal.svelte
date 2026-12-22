@@ -15,6 +15,7 @@
     registryNameservers,
     currentGlue = [],
     currentDs = [],
+    observation = null,
     currentMx = [],
     currentCaa = [],
     currentCriticalAddresses = [],
@@ -27,6 +28,7 @@
     registryNameservers: readonly string[];
     currentGlue?: readonly unknown[];
     currentDs?: readonly unknown[];
+    observation?: Parameters<typeof buildDnsChangeRehearsalExport>[1]['observation'];
     currentMx?: readonly unknown[];
     currentCaa?: readonly unknown[];
     currentCriticalAddresses?: readonly unknown[];
@@ -80,7 +82,7 @@
   const { nameservers: nameserverLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
 
   function downloadReview() {
-    const payload = buildDnsChangeRehearsalExport(result, { domain });
+    const payload = buildDnsChangeRehearsalExport(result, { domain, observation });
     downloadLocalFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `whoisleuth-dns-change-rehearsal-${domain}-${new Date().toISOString().slice(0, 10)}.json`);
   }
 </script>

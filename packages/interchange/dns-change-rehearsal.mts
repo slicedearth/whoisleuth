@@ -5,6 +5,7 @@ import {
 import { canonicalPublicIpAddress } from '../evidence/public-address-policy.mts';
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
 import { validNullMxSet } from '../evidence/dns-query-outcome.mts';
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 
 export {
   DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
@@ -477,22 +478,44 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
   };
 }
 
+type BaselineAnswer = Readonly<{ values: readonly string[] | null; complete: boolean; observedAt: string | null }>;
+type BaselineObservation = Readonly<{
+  domain: string;
+  registryDs: BaselineAnswer;
+  mx: BaselineAnswer & { hostname: string | null; outcome: string | null; source: string | null };
+}>;
+
 export function buildDnsChangeRehearsalExport(
   rehearsal: DnsChangeRehearsal,
-  input: Readonly<{ domain: unknown; generatedAt?: unknown }>,
+  input: Readonly<{ domain: unknown; generatedAt?: unknown; observation?: BaselineObservation | null | undefined }>,
 ) {
   const domain = hostname(String(input.domain ?? ''));
   if (!domain) throw new Error('A valid rehearsal domain is required.');
   const generatedAtValue = typeof input.generatedAt === 'string' && Number.isFinite(Date.parse(input.generatedAt))
     ? new Date(Date.parse(input.generatedAt)).toISOString()
     : new Date().toISOString();
+  // Empty arrays also occur in older exports with no query. Qualify only
+  // explicit negatives measured for this rehearsal's domain by export time.
+  const evidence = input.observation;
+  function emptyAt(answer: BaselineAnswer, values: readonly string[]) {
+    const at = normalizeExplicitIsoTimestamp(answer.observedAt);
+    return at && at <= generatedAtValue && answer.complete && answer.values?.length === 0 && !values.length ? at : null;
+  }
+  const baseline = rehearsal.observed.complete && evidence?.domain === domain ? evidence : null;
+  const dsEmptyAt = baseline && emptyAt(baseline.registryDs, rehearsal.observed.ds);
+  const mxNoDataAt = baseline && baseline.mx.hostname === domain && baseline.mx.source === 'dns'
+    && baseline.mx.outcome === 'no_data' && emptyAt(baseline.mx, rehearsal.observed.mx);
   return {
     schema: DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
     schemaVersion: DNS_CHANGE_REHEARSAL_VERSION,
     generatedAt: generatedAtValue,
     domain,
     reviewState: rehearsal.ready ? 'ready_for_procedural_review' : 'unresolved',
-    observed: rehearsal.observed,
+    observed: {
+      ...rehearsal.observed,
+      ...(dsEmptyAt ? { dsEmptyAt } : {}),
+      ...(mxNoDataAt ? { mxNoDataAt } : {}),
+    },
     analystProposed: rehearsal.proposed,
     findings: rehearsal.findings,
     sequence: rehearsal.sequence,

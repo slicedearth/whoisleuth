@@ -79,7 +79,16 @@
     {#if step}
       <h4 bind:this={heading} tabindex="-1">Checkpoint {index+1} of {steps.length} · {step.host}</h4>
       <p>{step.source} · observed {step.event} · known by {step.known}</p>
-      {#each step.facts as fact}<p>{fact.field} · {fact.value}</p>{/each}
+      {#each step.facts as fact}
+        {#if fact.value.length > 256}
+          <details>
+            <summary>{fact.field} · Show full value</summary>
+            <p>{fact.value}</p>
+          </details>
+        {:else}
+          <p>{fact.field} · {fact.value}</p>
+        {/if}
+      {/each}
       {#if !answer}
         <label>Family alias<input bind:value={family} maxlength="40" disabled={index>0} /></label>
         <label>Use<select bind:value={use} disabled={index>0}><option value="practice">Practice</option><option value="assessment">Assessment</option></select></label>

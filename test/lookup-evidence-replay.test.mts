@@ -308,7 +308,7 @@ test('replay validates and summarizes a current first-party export without raw r
   assert.ok(replay.facts.some((fact) => fact.id === 'registration.registrar'
     && fact.sourceId === 'rdap'
     && fact.sourceState === 'success'));
-  assert.ok(replay.contradictions.some((value) => value.includes('Statuses')));
+  assert.ok(!replay.contradictions.some((value) => value.includes('Statuses')), 'an unsupported supplied conflict is not evidence');
   assert.ok(replay.unknowns.some((value) => value.includes('WHOIS')));
   assert.ok(replay.recommendedSteps.some((value) => value.includes('historical evidence')));
   assert.ok(replay.graph.edges.some((edge) => edge.kind === 'presents-certificate'));

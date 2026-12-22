@@ -46,7 +46,7 @@ import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../pack
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
-import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
+import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
@@ -736,16 +736,15 @@ export async function parseLookupEvidenceReplay(
   }
   for (const [id, full] of fullValues) comparisonKeys[id] = await sha256ArtifactBytes(new TextEncoder().encode(full));
 
-  // A historical first-event comparison can disagree with both retained
-  // publications. Only repeat date conflicts the observations still support.
-  const registry = replaySourcesById.get('rdap'), directory = replaySourcesById.get('whois');
-  const current = compareRegistrySources(rdapParsed, whoisParsed, {
-    rdapStatus: registry?.complete === false ? 'partial' : registry?.state,
-    whoisStatus: directory?.complete === false ? 'partial' : directory?.state,
-    rdapFetchedAt: registry?.observedAt, whoisQueriedAt: directory?.observedAt, generatedAt: exportedAt,
+  // Derive current conflicts from the publications, not supplied conclusions.
+  // Earlier exports retain their original interpretation except for unsupported date conflicts.
+  const current = compareRegistrySources(rdapPublicationAvailable ? rdapParsed : null, whoisPublicationAvailable ? whoisParsed : null, {
+    rdapStatus: rdapDiagnosticState, whoisStatus: whoisDiagnosticState,
+    rdapFetchedAt: rdap.fetchedAt, whoisQueriedAt: whois.queriedAt, generatedAt: document.generatedAt,
   });
+  const comparison = schemaVersion >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION ? current : analysis.registryComparison;
   const contradictions = unique([
-    ...comparisonContradictions(analysis.registryComparison, 'Registry RDAP and WHOIS', current),
+    ...comparisonContradictions(comparison, 'Registry RDAP and WHOIS', current),
     ...comparisonContradictions(analysis.registrarPublicationComparison, 'Registry and registrar RDAP'),
   ], 16);
   const unknowns = unique(replaySources.flatMap((item) => (

@@ -234,8 +234,8 @@ function parseValues(raw: string): UnknownRecord[] {
   try {
     scanBoundedJson(raw);
     parsed = JSON.parse(raw);
-  } catch {
-    throw new TypeError('Source reliability input must be valid bounded JSON without duplicate keys.');
+  } catch (cause) {
+    throw new TypeError('Source reliability input must be valid bounded JSON without duplicate keys.', { cause });
   }
   const values = Array.isArray(parsed) ? parsed : [parsed];
   if (values.length === 0 || values.length > MAX_SOURCE_RELIABILITY_DOCUMENTS) {

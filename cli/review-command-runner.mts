@@ -14,7 +14,6 @@ import {
   MAX_OFFLINE_ARTIFACT_BYTES,
   formatOfflineArtifactVerification,
   isCompleteOfflineArtifactVerification,
-  UnsupportedOfflineArtifactError,
   verifyOfflineArtifact,
 } from './artifact-verify.mts';
 import { MAX_CASE_PACK_INPUT_BYTES, buildCliCasePack, formatCliCasePack } from './case-pack.mts';
@@ -23,9 +22,8 @@ import {
   compareLookupDocument,
   parseCliLookupDocument,
 } from './compare.mts';
-import { boundedCliErrorMessage, CliReviewError, CliUsageError } from './errors.mts';
-import { InvalidJsonTextError } from '../packages/analysis/bounded-json.mts';
-import { ArtifactIntegrityError } from '../packages/evidence/artifact-integrity.mts';
+import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { reportOfflineReviewFailure } from './offline-review-errors.mts';
 import { LOCAL_MMDB_REVIEW_SCHEMA, LOCAL_MMDB_REVIEW_VERSION } from './local-mmdb-review.mts';
 import EXIT_CODES from './exit-codes.mts';
 import {
@@ -179,15 +177,7 @@ async function runVerifyArtifactCommand(
     manifest = Object.freeze({ raw, entryId: args.manifestEntryId });
   }
 
-  const report = await verifyOfflineArtifact(input, { passphrase, manifest }).catch((error: unknown) => {
-    if (error instanceof InvalidJsonTextError) throw new CliReviewError(error.reason === 'duplicate'
-      ? 'Found a duplicate JSON key. Request an unambiguous export.'
-      : 'Found invalid JSON. Check for a truncated file or export it again.');
-    if (error instanceof UnsupportedOfflineArtifactError) throw new CliReviewError('Found an unsupported schema or version. Check the export type and verifier version.');
-    if (error instanceof ArtifactIntegrityError) throw new CliReviewError('An integrity check failed. Compare with the original export before relying on this copy.');
-    if (error instanceof TypeError) throw new CliReviewError('Could not verify the document structure or limits. Check the file format and export it again.');
-    throw error;
-  });
+  const report = await verifyOfflineArtifact(input, { passphrase, manifest }).catch(reportOfflineReviewFailure);
   writeReviewReport(context, args, report, formatOfflineArtifactVerification);
   return args.strictExit && !isCompleteOfflineArtifactVerification(report)
     ? EXIT_CODES.PARTIAL_FAILURE
@@ -211,7 +201,7 @@ async function runInterchangeReportCommand(
   const report = await buildInterchangeFidelityReport(input, {
     generatedAt: context.now(),
     passphrase,
-  });
+  }).catch(reportOfflineReviewFailure);
   writeReviewReport(context, args, report, formatInterchangeFidelityReport);
   return EXIT_CODES.SUCCESS;
 }
@@ -229,7 +219,12 @@ async function runSourceReportCommand(
     'source reliability input',
     'source-report requires one JSON file or lookup documents on stdin.',
   );
-  const report = buildSourceReliabilityReport(input, context.now());
+  let report;
+  try {
+    report = buildSourceReliabilityReport(input, context.now());
+  } catch (error) {
+    reportOfflineReviewFailure(error);
+  }
   writeReviewReport(context, args, report, formatSourceReliabilityReport);
   return EXIT_CODES.SUCCESS;
 }

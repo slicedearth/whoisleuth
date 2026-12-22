@@ -47,7 +47,6 @@ export const OUTCOME_OBSERVATION_STATES = Object.freeze({
   conditions_not_comparable: 'Recheck conditions or exact-object evidence could not be matched',
   before_proposal_retained: 'Stale: measured before this proposal was retained',
   before_reported_action: 'Stale: measured before the linked reported action',
-  after_review_time: 'Measured after this review time; not assessed',
 });
 export type OutcomeObservationState = keyof typeof OUTCOME_OBSERVATION_STATES;
 export const OUTCOME_TARGET_STATES = Object.freeze({
@@ -104,9 +103,16 @@ export function reviewContainmentOutcome(record: CaseRecord, proposals: readonly
     || current[0]!.retainedAt !== proposal.attachment.retainedAt) throw new TypeError('The selected proposal file changed or is no longer retained. Read the retained proposals again.');
   const retainedAt = proposal.attachment.retainedAt;
   if (time(retainedAt) > time(generatedAt)) throw new TypeError('The selected proposal was retained after this review time.');
-  const summaryPin = containmentProposalSummaryPin(record, proposal.attachment.digestSha256);
+  if (time(proposal.rehearsal.generatedAt) > time(retainedAt)) throw new TypeError('The selected rehearsal was generated after the proposal was retained.');
+  const cutoff = time(generatedAt);
+  const evidencePins = record.evidencePins.filter(pin => time(pin.createdAt) <= cutoff
+    && (!pin.observedAt || time(pin.observedAt) <= cutoff));
+  const summaryPin = containmentProposalSummaryPin({ evidencePins }, proposal.attachment.digestSha256);
   const objects = caseIncidentObjects(record).map(item => item.object);
-  const others = proposals.filter(item => item !== proposal);
+  const others = proposals.filter(item => item !== proposal && time(item.attachment.retainedAt) <= cutoff
+    && time(item.rehearsal.generatedAt) <= time(item.attachment.retainedAt));
+  const reviews = (record.observedEffects?.reviews ?? []).filter(review =>
+    time(review.observedAt) <= cutoff && time(review.createdAt) <= cutoff);
   const targets = proposal.rehearsal.inputs.filter(input => input.role === 'reported').map(input => {
     const object = objects.find(candidate => digestText(containmentObjectKey(candidate)) === input.objectDigest) ?? null;
     const otherProposals = others.filter(item => item.rehearsal.inputs.some(other => other.objectDigest === input.objectDigest))
@@ -118,7 +124,7 @@ export function reviewContainmentOutcome(record: CaseRecord, proposals: readonly
     for (const action of record.actions) for (const event of action.history) {
       const relevant = isCaseDeliveryEvent(event) || event.nextState === 'acknowledged' || event.providerOutcome || event.objectOutcome;
       if (!relevant) continue;
-      const afterReview = time(event.occurredAt) > time(generatedAt);
+      const afterReview = time(event.occurredAt) > cutoff;
       // Only the event's own recorded scope counts; the action's current scope is mutable.
       if (!event.responseObjects) {
         if (!afterReview && action.responseObjects?.some(bound => sameCaseResponseObject(bound, object))) unscopedReports++;
@@ -139,16 +145,14 @@ export function reviewContainmentOutcome(record: CaseRecord, proposals: readonly
     const contextReports = byTime(scoped.filter(item => !linked.includes(item)).map(describeReport));
     const latestConfiguredAt = reports.filter(report => report.category === 'configured_action_reported').at(-1)?.occurredAt ?? null;
     const host = hostOf(object);
-    const reviews = record.observedEffects?.reviews ?? [];
     const describeObservation = (review: CaseObservedEffectReview) => {
       let state: OutcomeObservationState;
-      if (time(review.observedAt) > time(generatedAt)) state = 'after_review_time';
-      else if (time(review.observedAt) <= time(retainedAt)) state = 'before_proposal_retained';
+      if (time(review.observedAt) <= time(retainedAt)) state = 'before_proposal_retained';
       else if (latestConfiguredAt && time(review.observedAt) <= time(latestConfiguredAt)) state = 'before_reported_action';
       else if (!review.recheck) state = 'conditions_not_recorded';
       else if (review.recheck.conditionsMatch !== 'comparable') state = 'conditions_not_comparable';
       else if (review.completeness !== 'complete' || review.state === 'not_checked' || review.state === 'unavailable') state = 'partial';
-      else if (!comparableEffectPin(review, record.evidencePins)) state = 'conditions_not_comparable';
+      else if (!comparableEffectPin(review, evidencePins)) state = 'conditions_not_comparable';
       else state = review.state === 'still_observed' ? 'still_observed' : 'change_recorded';
       return { reviewId: review.id, observedAt: review.observedAt, sourceClass: review.sourceClass, recordedState: review.state,
         completeness: review.completeness, conditions: review.recheck?.conditionsMatch ?? 'not_recorded', state };
@@ -226,7 +230,7 @@ export function formatContainmentOutcomeReview(review: ContainmentOutcomeReview)
     if (target.unscopedReports) lines.push(`- Not associated: ${target.unscopedReports} event(s) without recorded object scope`);
     if (target.reportsAfterReviewTime) lines.push(`- Outside this review: ${target.reportsAfterReviewTime} event(s) recorded after the review time`);
     for (const item of target.observations) lines.push(`- Observation ${item.observedAt}: ${OUTCOME_OBSERVATION_STATES[item.state]} (${item.recordedState}, ${item.completeness}, conditions ${item.conditions.replaceAll('_', ' ')})`);
-    if (!target.observations.length) lines.push('- No observation of this exact object is retained.');
+    if (!target.observations.length) lines.push('- No observation of this exact object by the review time.');
     for (const item of target.hostObservations) lines.push(`- Host-level context ${item.observedAt}: ${item.recordedState}, not assessed for this URL object`);
     if (target.otherProposals.length) lines.push(`- Other retained proposals also name this object: ${target.otherProposals.map(item => `${escape(item.attachmentId)} (retained ${item.retainedAt})`).join('; ')}`);
   }

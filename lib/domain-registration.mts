@@ -324,7 +324,18 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
           abuse = { handle: null, name: null, org: parsed.registrar || null, email: parsed.abuseEmail || null, phone: parsed.abusePhone || null };
         }
         publication = parsed;
-        publicationTime = whoisChain[0]?.queriedAt;
+        const registry = whoisChain[1];
+        publicationTime = registry?.queriedAt ?? whoisChain[0]?.queriedAt;
+        // A failed onward referral limits the chain, not the registry's own
+        // publication. Never take dates from the failing hop or a conflict.
+        if (parsed.chainStatus === 'partial' && parsed.failedHop && !parsed.conflictingHop
+          && registry && registry.server === parsed.authoritativeHop
+          && whoisChain.findIndex(hop => hop.server === parsed.failedHop) > 1) {
+          const prefix = parseWhoisChain(whoisChain.slice(0, 2), domain);
+          if (prefix.chainStatus === 'complete' && prefix.registrationStatus === 'registered') {
+            publication = prefix;
+          }
+        }
         if (!dnssec) dnssec = parsed.dnssec || null;
         registrationSource = 'whois';
       }

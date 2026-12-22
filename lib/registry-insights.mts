@@ -356,7 +356,7 @@ export function buildRegistryInsights(input: {
   registrarRdapParsed?: unknown;
   registrarRdapStatus?: unknown;
   registrarRdapFetchedAt?: unknown;
-}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion; legacyComparison?: boolean; historicalDates?: boolean }> = {}) {
+}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion; legacyComparison?: boolean }> = {}) {
   const version = options.version ?? REGISTRY_INSIGHTS_VERSION;
   if (!isSupportedRegistryInsightsVersion(version)) throw new TypeError('Unsupported registry insight version.');
   const rdap = record(input.rdapParsed);
@@ -364,7 +364,6 @@ export function buildRegistryInsights(input: {
   const registrarRdap = record(input.registrarRdapParsed);
   const comparison = compareRegistrySources(rdap, whois, {
     legacyComparison: options.legacyComparison === true,
-    historicalDates: options.historicalDates === true,
     rdapFetchedAt: input.rdapFetchedAt,
     whoisQueriedAt: input.whoisQueriedAt,
     generatedAt: input.generatedAt,

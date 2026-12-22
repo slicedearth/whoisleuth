@@ -99,7 +99,7 @@ test('missing prerequisites stop progress in order, and a supposed rollback need
 test('service and rollback evidence is chosen by source measurement, never by a newer file, and tied disagreements establish nothing', () => {
   const plan = planFor(ALPHA, {}, [{ hostname: WWW, addresses: ['192.0.2.20'] }]);
   const domain = { domain: ALPHA, plan, desired: desired(), later: [observe(dnsChangeRecheck(ALPHA), ALPHA)], rollbackClaimedAt: ROLLBACK_AT };
-  const service = (observedAt: string | null, a: string[] | null, exportedAt = REVIEW_AT, label = 'www') => ({ hostname: WWW, exportedAt, observedAt, a, aaaa: null, sourceLabel: label });
+  const service = (observedAt: string | null, a: string[] | null, exportedAt = REVIEW_AT, label = 'www') => ({ hostname: WWW, exportedAt, observedAt, a, aaaa: [], sourceLabel: label });
   const run = (services: Parameters<typeof assessDnsMigration>[0]['services']) => assessDnsMigration({ generatedAt: REVIEW_AT,
     subjects: [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)], domains: [domain], services }).subjects[1]!;
   // Measured at rehearsal time, undated, or after the review: re-exported later, still ineligible.
@@ -162,6 +162,93 @@ function reviewDomain(later: MigrationDomainEvidence['later'], options: Partial<
     { domain: ALPHA, plan: planFor(ALPHA), desired: desired(), later, rollbackClaimedAt: null, ...options },
   ], services: [] }).subjects[0]!;
 }
+
+test('rollback checks distinguish an explicitly empty DS or MX baseline from missing evidence', () => {
+  const sample = (at: string, empty: boolean) => {
+    const data = empty ? dnsChangeMxRecheck(ALPHA, []) : dnsChangeMxRecheck(ALPHA);
+    if (empty) Object.assign(data.rdap.parsed, { delegationSigned: false, dsData: [] });
+    data.diagnostics.rdap.fetchedAt = data.dns.observedAt = data.dns.delegation.observedAt = at;
+    return observe(data as unknown as ReturnType<typeof dnsChangeRecheck>, ALPHA, at);
+  };
+  const before = sample('2026-08-19T00:00:00Z', true);
+  const plan = (observation?: typeof before) => dnsChangePlan(ALPHA, {
+    dnssecChange: 'enable', currentDs: [], proposedMx: INTENDED_MX, currentMx: [],
+  }, observation);
+  const check = (document: ReturnType<typeof plan>, later: typeof before) => {
+    const result = reviewDomain([later], {
+      plan: readDnsMigrationPlan(JSON.stringify(document)), rollbackClaimedAt: ROLLBACK_AT,
+    });
+    return result.rollback!.checks.filter(row => row.required && row.record !== 'NS').map(row => [row.record, row.state]);
+  };
+  const empty = sample(AFTER_ROLLBACK, true), present = sample(AFTER_ROLLBACK, false);
+  const unknown = [['DS', 'not_verified'], ['MX', 'not_verified']];
+  assert.deepEqual(check(plan(), empty), unknown);
+  const incomplete = plan();
+  assert.deepEqual(check({ ...incomplete, observed: { ...incomplete.observed, complete: false } }, present), unknown);
+  for (const field of ['dsEmptyAt', 'mxNoDataAt']) {
+    const invalid = { ...incomplete, observed: { ...incomplete.observed, [field]: AFTER_ROLLBACK } };
+    assert.throws(() => readDnsMigrationPlan(JSON.stringify(invalid)), /empty DNS answer/u);
+  }
+  assert.deepEqual(check(plan(empty), empty), unknown, 'a later measurement cannot qualify the baseline');
+  assert.deepEqual(check(plan(before), empty), [['DS', 'matches'], ['MX', 'matches']]);
+  assert.deepEqual(check(plan(before), present), [['DS', 'differs'], ['MX', 'differs']]);
+  assert.deepEqual(check(plan(before), { ...empty, registryDs: { ...empty.registryDs, complete: false },
+    mx: { ...empty.mx, outcome: 'name_not_found' } }), unknown);
+  assert.deepEqual(check(plan({ ...before, registryDs: { ...before.registryDs, complete: false },
+    mx: { ...before.mx, hostname: WWW } }), empty), unknown);
+});
+
+test('a rollback must follow its rehearsal and be known by review time', () => {
+  const earlier = observe(dnsChangeRecheck(ALPHA), ALPHA);
+  for (const rollbackClaimedAt of ['bad', '2026-08-19T00:00:00Z', PLAN_AT, '2026-08-22T00:01:00Z']) {
+    assert.throws(() => reviewDomain([earlier], { rollbackClaimedAt }), /rollback/u);
+  }
+  assert.throws(() => reviewDomain([], { plan: null, rollbackClaimedAt: ROLLBACK_AT }), /rollback/u);
+  const equal = reviewDomain([earlier], { rollbackClaimedAt: '2026-08-21T02:00:00+02:00' });
+  assert.equal(equal.rollback?.claimedAt, RECHECK_AT);
+  assert.deepEqual(equal.rollback?.checks, []);
+  assert.equal(reviewDomain([], { rollbackClaimedAt: REVIEW_AT }).rollback?.claimedAt, REVIEW_AT);
+});
+
+test('an exact service address match needs both families for cutover and rollback', () => {
+  const address = '192.0.2.20', v6 = '2001:db8::20';
+  for (const ipv4 of [true, false]) {
+    const intended = ipv4 ? [address] : [v6];
+    const plan = planFor(ALPHA, {}, [{ hostname: WWW, addresses: intended }]);
+    const run = (other: string[] | null) => {
+      const service = { hostname: WWW, exportedAt: REVIEW_AT, observedAt: AFTER_ROLLBACK,
+        a: ipv4 ? intended : other, aaaa: ipv4 ? other : intended, sourceLabel: 'Service' };
+      const report = assessDnsMigration({ generatedAt: REVIEW_AT,
+        subjects: [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)],
+        domains: [{ domain: ALPHA, plan: { ...plan, beforeCriticalAddresses: plan.plannedCriticalAddresses },
+          desired: desired(), later: [], rollbackClaimedAt: ROLLBACK_AT }], services: [service] });
+      const row = report.subjects[1]!;
+      return [row.intended[0]!.state, row.rollback!.checks[0]!.state];
+    };
+    assert.deepEqual(run([ipv4 ? v6 : address]), ['differs', 'differs']);
+    assert.deepEqual(run(null), ['not_verified', 'not_verified']);
+    assert.deepEqual(run([]), ['matches', 'matches']);
+  }
+});
+
+test('the saved Lookup worker distinguishes family NODATA from unknown and name-wide negatives', async () => {
+  for (const [detail, truncated] of [['no_data', false], ['no_data', true], ['name_not_found', false], ['empty_answer', false], [null, false]] as const) {
+    const body = dnsChangeRecheck(ALPHA);
+    Object.assign(body.dns.records, { a: ['192.0.2.20'], aaaa: [] });
+    Object.assign(body.dns.diagnostics, {
+      a: { status: 'success', detail: 'records', discarded: 0, truncated: false },
+      aaaa: { status: 'not_found', detail, discarded: 0, truncated },
+    });
+    const text = serializeCliLookupDocument(buildCliLookupDocument(WWW, {
+      type: 'domain', inputHostname: WWW, registrableDomain: ALPHA, isSubdomain: true, value: ALPHA,
+    }, { diagnostics: body.diagnostics, rdap: body.rdap, availability: { domain: ALPHA, observationHostname: WWW,
+      dns: body.dns, applicable: true, state: 'registered', confidence: 'high' } }, REVIEW_AT, 'deep'));
+    const read = await runLookupEvidenceReplayOperation({ kind: 'dns_change', file: new Blob([text]), includeMx: true, includeMigrationContext: true });
+    assert.ok(read.kind === 'dns_change' && read.result.serviceAddresses);
+    assert.deepEqual(read.result.serviceAddresses.a, ['192.0.2.20']);
+    assert.deepEqual(read.result.serviceAddresses.aaaa, detail === 'no_data' && !truncated ? [] : null);
+  }
+});
 
 test('every selected Lookup participates, even when the newest disagreement is seventh or last', async () => {
   const match = await savedObservation(RECHECK_AT, RECHECK_AT);
@@ -238,7 +325,7 @@ test('later service address and certificate contradictions survive the sixth obs
     const result = assessDnsMigration({ generatedAt: REVIEW_AT, subjects: [subject(ALPHA), subject(WWW, 'service_hostname', ALPHA)],
       domains: [{ domain: ALPHA, plan, desired: desired(), later: [observe(dnsChangeRecheck(ALPHA), ALPHA)], rollbackClaimedAt: ROLLBACK_AT,
         tls: order.map(item => ({ ...item, hostname: ALPHA, spkiSha256: item.changed ? old : key })) }],
-      services: order.map(item => ({ ...item, hostname: WWW, a: [item.changed ? '198.51.100.20' : '192.0.2.20'], aaaa: null })) });
+      services: order.map(item => ({ ...item, hostname: WWW, a: [item.changed ? '198.51.100.20' : '192.0.2.20'], aaaa: [] })) });
     for (const row of result.subjects) {
       assert.equal(row.prerequisite, 'dependency_differs');
       assert.equal(row.rollback?.checks.at(-1)?.state, 'matches');

@@ -82,6 +82,14 @@ test('a two-domain cutover review names the unverified dependency that prevents 
   await expect(gamma.getByRole('region', { name: `Intended state checks for ${GAMMA}` })).toContainText(/certificate · TLS public key · Selected Lookup 3 · SPKI SHA-256: Differs from plan/u);
   await expect(gamma).toContainText('differs from the intended state');
   await expect(alpha.getByRole('region', { name: `Rollback checks for ${ALPHA}` })).toContainText('No rollback claimed');
+  const claim = review.getByLabel(/Claimed rollback time/u).first();
+  await claim.fill('2026-08-19T00:00:00Z');
+  await review.getByRole('button', { name: 'Review migration readiness' }).click();
+  await expect(review.getByRole('alert')).toContainText('after its rehearsal');
+  await expect(result).toHaveCount(0);
+  await claim.fill('2026-08-20T12:00:00Z');
+  await review.getByRole('button', { name: 'Review migration readiness' }).click();
+  await expect(alpha.getByRole('region', { name: `Rollback checks for ${ALPHA}` })).toContainText('previous DS');
   for (const [width, theme] of [[390, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 }); await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);

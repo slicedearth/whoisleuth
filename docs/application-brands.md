@@ -100,10 +100,16 @@ matches the hostname.
 3. Review delegation, DNSSEC, mail, replacement TLS public keys and service
    addresses. Measurements must follow the rehearsal and be no later than
    their own file and the review. Conflicting answers at the same time,
-   missing samples and incomplete answers cannot establish a match.
-4. To check a claimed rollback, enter its time with a timezone. The separate
-   rollback checks compare only later measurements with the previous values
-   retained in the rehearsal, including the previous public key.
+   missing samples and incomplete answers cannot establish a match. For a
+   service hostname, check both A and AAAA. If you intend to serve only one
+   family, the other needs an explicit no-data response from the resolver.
+4. To check a claimed rollback, enter its time with a timezone, after the
+   rehearsal and no later than the review. Rollback checks compare only
+   measurements after that claim with the previous values, including the
+   previous public key. A planned DNSSEC or mail change still needs a check
+   if the previous set was empty. Rehearsals can record when the registry
+   explicitly reported an unsigned delegation or the resolver returned no
+   MX data. An empty list without that evidence remains unverified.
 
 Nothing is queried, changed or saved. For one domain at the command line,
 use `review-evidence --against-lookup`.

@@ -14,6 +14,20 @@ const baseline:DetectionRule = {id:'a',name:'First rule',enabled:true,riskDelta:
   conditions:[{field:'registrar',operator:'equals',value:'initial'}]};
 const candidate:DetectionRule = {...baseline,conditions:[{field:'hasPasswordField',operator:'equals',value:false}]};
 
+test('replay exposes even the last matching retained value and marks empty lists as incomparable', async () => {
+  const nameservers = Array.from({ length: 6 }, (_, index) => 'ns' + index + '-' + 'a'.repeat(42) + '.example');
+  const a = createCase({ domain: 'store.example', evidence: { capturedAt: first, registrar: 'Initial', nameservers } }, first);
+  const b = updateCase([a], a.id, { evidence: { capturedAt: second, registrar: 'Later', nameservers: [] } }, second).record;
+  const [present, missing] = await incidentReplay({
+    files: [freeze(a, first), freeze(b, second)], at, baseline,
+    candidate: { ...candidate, conditions: [{ field: 'nameservers', operator: 'contains', value: 'ns5-' }] },
+  });
+  assert.equal(present?.candidate, 'match');
+  assert.equal(present?.facts.find(fact => fact.field === 'nameservers')?.value, nameservers.join(', '));
+  assert.equal(missing?.candidate, 'abstain');
+  assert.equal(missing?.facts.find(fact => fact.field === 'nameservers')?.value, 'Not comparable');
+});
+
 test('replay uses ordered frozen exports and withholds the future, labels and unobserved web values',async () => {
   const options = {files,at,baseline,candidate};
   const [early,late] = await incidentReplay({...options,files:[...files].reverse()});

@@ -492,7 +492,9 @@ are source states only. They never change the domain's availability result.
 WHOIS diagnostics may include query time, authoritative hop, failed hop, and
 conflicting hop. A partial chain can still contain useful published values;
 field comparison uses those values but does not treat a missing field in a
-partial chain as proof that WHOIS omitted it.
+partial chain as proof that WHOIS omitted it. If an onward referral fails,
+a complete, non-conflicting registry reply can still establish registration
+dates. The overall chain remains partial.
 
 `unsupported` means no service was published through the applicable IANA
 discovery source; it is not a failed query or evidence that the domain is absent.
@@ -794,6 +796,7 @@ attributed; readers preserve the registrable-domain scope of older captures.
 Version 30 adds attributed form destinations. Version 31 retains the WHOIS
 registration classification separately from collection completion. Version 32 attributes the lifecycle to its publication and
 interprets pending deletion alongside redemption and pending restoration.
+Its comparison and insights must both follow the current derivation.
 Versions 26–31 keep their original registry-insight derivation when replayed.
 Other historical reader shapes
 and unreleased checkpoints are unsupported.

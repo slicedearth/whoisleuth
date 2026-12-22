@@ -13,6 +13,9 @@ import { requiredValue } from './value-assertions.mts';
 import { whoisCollectionStatus } from '../lib/whois-authority.mts';
 import { MAX_WHOIS_BYTES } from '../lib/whois-transport.mts';
 import { resolveRegistrarIanaId } from '../lib/registrar-standing-contract.mts';
+import { resolveDomainRegistration } from '../lib/domain-registration.mts';
+import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { computeRiskScore } from '../packages/analysis/risk-scoring.mts';
 
 const IANA = 'whois.iana.org';
 const REGISTRY = 'whois.verisign-grs.com';
@@ -50,6 +53,36 @@ const registrarError = { server: REGISTRAR, error: 'connect ETIMEDOUT' };
 const registrarRateLimited = { server: REGISTRAR, response: 'WHOIS LIMIT EXCEEDED - please try again later.\n' };
 
 describe('analyzeWhoisChainAuthority', () => {
+  test('a failed referral cannot erase registry dates or manufacture a risk change', async t => {
+    const queriedAt = '2026-08-02T00:00:00.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(queriedAt) });
+    const reply = registryPositive.response.replace('1995-08-14', '2026-07-20').replace('2026-08-13', '2027-08-13');
+    const domain = 'example.com';
+    async function review(last: { server: string; error?: string; response?: string }, response = reply, at = queriedAt) {
+      const whoisChain = [{ ...ianaHop, queriedAt }, { server: REGISTRY, response, queriedAt: at }, { ...last, queriedAt }];
+      const { registration } = await resolveDomainRegistration(domain, {
+        rdapRecord: null, dnsDelegation: null, whoisChain,
+      }, networkFeaturePolicy());
+      assert.ok('createdDate' in registration, 'the registry established registration');
+      return {
+        status: parseWhoisChain(whoisChain, domain).chainStatus,
+        dates: [registration.createdDate, registration.expiryDate, registration.domainAgeDays],
+        risk: computeRiskScore({ ...registration, faviconMatch: true, hasPasswordField: true }),
+      };
+    }
+    const complete = await review(registrarThick);
+    assert.equal(complete.status, 'complete');
+    assert.equal(complete.dates[2], 12);
+    assert.ok(complete.dates[1]);
+    for (const failure of [registrarError, registrarRateLimited]) {
+      assert.deepEqual(await review(failure), { ...complete, status: 'partial' });
+    }
+    assert.deepEqual((await review(registrarNoMatch)).dates, [null, null, null]);
+    assert.deepEqual((await review(registrarError, reply, '2026-08-03T00:00:00Z')).dates, [null, null, null]);
+    const noDates = reply.split('\n').filter(line => !line.includes('Date:')).join('\n');
+    assert.deepEqual((await review({ ...registrarError, response: reply }, noDates)).dates, [null, null, null]);
+  });
+
   test('requires affirmative target-bound discovery before reporting no WHOIS service', () => {
     const record = 'domain: TEST\norganisation: Example Registry\nwhois: \nstatus: ACTIVE\nsource: IANA\n';
     const hop = { server: IANA, response: record };

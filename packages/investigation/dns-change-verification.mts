@@ -277,7 +277,7 @@ function pairMx(intended: readonly string[], observed: readonly string[]) {
  * `required` records that the caller made this comparison an exit-status gate. It never changes the state or reason;
  * without it the result is exactly the separately reported check.
  */
-export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation, options: Readonly<{ required?: boolean }> = {}) {
+export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation, options: Readonly<{ required?: boolean; rollbackToNoData?: boolean }> = {}) {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const mx = later.mx;
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
@@ -285,7 +285,8 @@ export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, la
   const rightHost = mx.hostname === plan.domain;
   let detail = '';
   if (plan.intendedMx === null) detail = 'The rehearsal intended MX values could not be read, so no comparison was made.';
-  else if (!plan.intendedMx.length) detail = 'The rehearsal does not specify an intended MX set. An empty field is not a request to remove MX records.';
+  else if (!plan.intendedMx.length && !options.rollbackToNoData) detail = 'The rehearsal does not specify an intended MX set. An empty field is not a request to remove MX records.';
+  else if (options.rollbackToNoData && mx.outcome !== 'no_data' && mx.outcome !== 'records') detail = 'The later MX answer must contain records or an explicit no-data response.';
   else if (!rightHost) detail = `The later Lookup observed ${mx.hostname ?? 'a hostname that was not retained'}, not ${plan.domain}. Evidence for another hostname cannot verify this MX set.`;
   else if (!mx.source) detail = 'No resolver MX observation was retained.';
   else if (mx.conflicting) detail = 'The retained MX answer and its derived mail fields disagree, so neither establishes the observed set.';

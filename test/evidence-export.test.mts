@@ -397,8 +397,18 @@ describe('lookup evidence export', () => {
     assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(exported));
   });
 
-  test('admits historical comparison and reconciliation only as one exact pair', () => {
+  test('retains a frozen 2.13.0 interpretation without admitting it for a new publication', async () => {
+    const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-comparison.json', import.meta.url));
+    const earlier = JSON.parse(bytes.toString('utf8'));
+    assert.equal(earlier.schemaVersion, 31);
+    validateLookupEvidenceArtifactStructure(earlier);
+    assert.equal((await parseLookupEvidenceReplay(bytes)).schemaVersion, 31);
+    assert.equal(earlier.analysis.registryComparison.counts.conflict, 2);
+  });
+
+  test('rejects obsolete interpretations even when comparison and reconciliation agree', async () => {
     const response = fixtureResponse();
+    recordValue(recordValue(response.whois).parsed).nameservers = ['ns2.example'];
     const options = { generatedAt: '2026-09-03T12:00:00.000Z' };
     const original = evidence.buildLookupEvidence(response, options);
     recordValue(recordValue(response.rdap).parsed).nameserversTruncated = true;
@@ -409,12 +419,11 @@ describe('lookup evidence export', () => {
     const historical = structuredClone(corrected);
     historical.analysis.registryComparison = original.analysis.registryComparison;
     historical.analysis.registryInsights = original.analysis.registryInsights;
-    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(historical));
-    for (const [comparison, insights] of [[corrected, historical], [historical, corrected]] as const) {
-      const mixed = structuredClone(comparison);
-      mixed.analysis.registryInsights = insights.analysis.registryInsights;
-      assert.throws(() => validateLookupEvidenceArtifactStructure(mixed), /registry insight derivation/u);
-    }
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical), /registry comparison derivation/u);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(historical));
+    assert.ok(!replay.contradictions.some(item => item.includes('Name servers')));
+    corrected.analysis.registryInsights = original.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(corrected), /registry insight derivation/u);
   });
 
   test('checks earlier DNSSEC and calendar comparisons without repeating those conclusions on new exports', () => {
@@ -434,7 +443,7 @@ describe('lookup evidence export', () => {
     assert.equal(created.status, 'conflict');
     dnssec.whoisDisplay = published.dnssec;
     created.whoisDisplay = published.createdDate;
-    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(historical));
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical), /registry comparison derivation/u);
     Object.assign(whois, published);
     const current = evidence.buildLookupEvidence(response, options);
     for (const label of ['DNSSEC', 'Created']) {

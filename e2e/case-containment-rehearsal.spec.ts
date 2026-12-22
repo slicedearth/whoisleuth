@@ -174,10 +174,15 @@ test('a shared-host rehearsal separates collateral from a narrower rule, keeps D
   await outcome.locator(':scope > summary').click();
   await outcome.getByRole('button', { name: 'Read retained proposals' }).click();
   await outcome.getByRole('radio').first().check();
-  // Review after the seeded later observation; the proposal was retained at the earlier fixed time.
+  const review: Locator = outcome.getByRole('region', { name: 'Containment outcome review' });
+  await page.clock.setFixedTime(at(5));
+  await outcome.getByRole('button', { name: 'Compare outcome evidence' }).click();
+  await expect(review.getByLabel('Observed', { exact: true })).toContainText('No observation of this exact object by the review time.');
+  await expect(review).not.toContainText(at(5, 30));
+  await expect(review).not.toContainText('Partial or unavailable observation');
+
   await page.clock.setFixedTime(at(6));
   await outcome.getByRole('button', { name: 'Compare outcome evidence' }).click();
-  const review: Locator = outcome.getByRole('region', { name: 'Containment outcome review' });
   await expect(review.getByRole('heading', { level: 5 })).toBeFocused();
   // The seeded delivery and acknowledgement do not cite this proposal, so they stay context; the partial view is unassessed.
   await expect(review).toContainText('Context, not linked: 2');

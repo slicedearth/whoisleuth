@@ -87,6 +87,10 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
     await conditions.getByLabel('Value').fill(value);
   }
   await draft('First registrar', 'initial');
+  await conditions.getByRole('button', { name: 'Add condition' }).click();
+  await conditions.getByLabel('Field').nth(1).selectOption('nameservers');
+  await conditions.getByLabel('Comparison').nth(1).selectOption('contains');
+  await conditions.getByLabel('Value').nth(1).fill('ns5-');
   await editor.getByRole('button', { name: 'Create custom rule' }).click();
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('');
   await draft('Other registrar', 'replacement');
@@ -94,7 +98,8 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
   await replay.locator(':scope > summary').press('Enter');
   await replay.getByLabel('Baseline rule').selectOption({ label: 'First registrar' });
   const first = '2026-02-01T00:00:00Z', second = '2026-02-04T00:00:00Z';
-  const early = createCase({ domain: 'store.example', evidence: { registrar: 'Initial', capturedAt: first } }, first);
+  const nameservers = Array.from({ length: 6 }, (_, index) => 'ns' + index + '-' + 'a'.repeat(42) + '.example');
+  const early = createCase({ domain: 'store.example', evidence: { registrar: 'Initial', capturedAt: first, nameservers } }, first);
   const later = updateCase([early], early.id, { evidence: { registrar: 'Replacement', capturedAt: second } }, second).record;
   const duplicate = Buffer.from(JSON.stringify(buildCaseExport([early], first)));
   await replay.getByLabel('Frozen Case exports').setInputFiles(['a', 'b'].map(name => ({
@@ -106,6 +111,15 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
     buffer: Buffer.from(JSON.stringify(buildCaseExport([item], i ? '2026-02-02T00:00:00Z' : second))),
   })));
   await expect(replay.getByRole('heading', { name: /Checkpoint 1 of 2/u })).toBeFocused();
+  await replay.getByText('nameservers · Show full value').press('Enter');
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    const full = replay.getByText(nameservers.join(', '));
+    await expect(full).toBeVisible();
+    expect(await full.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await expectNoHorizontalOverflow(page);
+  }
   await expect(replay).not.toContainText('Replacement');
   await expect(replay.getByText('Open next checkpoint')).toHaveCount(0);
   await replay.getByLabel('Family alias').fill('shared-template');

@@ -12,17 +12,18 @@ export class ReplayRefusal extends TypeError {}
 export type ReplaySelection = { files:Blob[]; baseline:DetectionRule; candidate:DetectionRule; at:string };
 export type Prediction = 'match' | 'no match' | 'abstain';
 
-function comparable(snapshot:CaseEvidenceSnapshot, field:string, cohort:string | null) {
-  return (field !== 'riskScore' || cohort !== null) && collectionFieldComparable(field,snapshot);
+function observedValue(snapshot:CaseEvidenceSnapshot, field:string, cohort:string | null) {
+  if (!Object.hasOwn(snapshot, field) || (field === 'riskScore' && cohort === null)
+    || !collectionFieldComparable(field, snapshot)) return null;
+  const value = snapshot[field as keyof CaseEvidenceSnapshot];
+  if (value == null || value === '' || (Array.isArray(value) && !value.length)
+    || (field === 'availability' && ['unknown', 'error'].includes(String(value)))) return null;
+  return value;
 }
 
 function predict(snapshot:CaseEvidenceSnapshot, rule:DetectionRule, cohort:string | null):Prediction {
   const matches = rule.conditions.map(condition => {
-    const key = condition.field;
-    if (!Object.hasOwn(snapshot,key) || !comparable(snapshot,key,cohort)) return null;
-    const value = snapshot[key as keyof CaseEvidenceSnapshot];
-    if (value == null || value === '' || Array.isArray(value) && !value.length ||
-        key === 'availability' && ['unknown','error'].includes(String(value))) return null;
+    if (observedValue(snapshot, condition.field, cohort) === null) return null;
     return conditionMatchesCase(condition, {evidenceHistory:[snapshot]});
   });
   if (rule.match === 'all' && matches.includes(false)) return 'no match';
@@ -73,9 +74,8 @@ export async function incidentReplay({ files, baseline, candidate, at }:ReplaySe
   return steps.map(({snapshot,...step}) => ({
     ...step, source:snapshot.source, riskCohort,
     facts:fields.map(field => {
-      const value = snapshot[field as keyof CaseEvidenceSnapshot];
-      const visible = comparable(snapshot,field,riskCohort) && value != null && value !== '';
-      return {field, value:visible ? String(value).slice(0,256) : 'Not comparable'};
+      const value = observedValue(snapshot, field, riskCohort);
+      return { field, value: Array.isArray(value) ? value.join(', ') : String(value ?? 'Not comparable') };
     }),
     baseline:predict(snapshot,baseline,riskCohort), candidate:predict(snapshot,candidate,riskCohort),
   }));

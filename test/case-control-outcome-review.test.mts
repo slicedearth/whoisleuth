@@ -101,6 +101,54 @@ test('a hostname answer cannot stand in for a page recheck, including in older r
   }
 });
 
+test('the same review excludes later exact observations, host context and other proposals from every output', () => {
+  const { record, page } = setup();
+  const first = retain(record, page, hostRule, at(1), at(1), 'first');
+  const later = retain(first.record, page, pathRule, at(3), at(4), 'unpublished');
+  const exact = observe(later.record, 5, 'changed', page);
+  const both = observe(exact, 6, 'still_observed', { kind: 'hostname', identifier: 'shared.example', incidentTargetId: null });
+  const reviewAt = (hour: number) => reviewContainmentOutcome(both, [first.proposal, later.proposal], 'first', at(hour));
+  const original = reviewContainmentOutcome(first.record, [first.proposal], 'first', at(2));
+  assert.deepEqual(reviewAt(2), original);
+  assert.equal(formatContainmentOutcomeReview(reviewAt(2)), formatContainmentOutcomeReview(original));
+  assert.deepEqual(reviewAt(4).targets[0]?.otherProposals.map(item => item.attachmentId), ['unpublished']);
+  assert.equal(reviewAt(5).targets[0]?.observations[0]?.observedAt, at(5));
+  assert.deepEqual(reviewAt(5).targets[0]?.hostObservations, []);
+  assert.equal(reviewAt(6).targets[0]?.hostObservations[0]?.observedAt, at(6));
+  const enteredLater = structuredClone(both);
+  for (const item of enteredLater.observedEffects.reviews) item.createdAt = at(7);
+  const excluded = reviewContainmentOutcome(enteredLater, [first.proposal], 'first', at(6)).targets[0]!;
+  assert.deepEqual(excluded.observations, []);
+  assert.deepEqual(excluded.hostObservations, []);
+  const summary = enteredLater.evidencePins.find(pin => pin.id === first.pinId)!;
+  summary.createdAt = at(7);
+  assert.equal(reviewContainmentOutcome(enteredLater, [first.proposal], 'first', at(6)).proposal.reportLink, 'not_established');
+  const futureDraft = { ...first.proposal, rehearsal: { ...first.proposal.rehearsal, generatedAt: at(7) } };
+  assert.throws(() => reviewContainmentOutcome(first.record, [futureDraft], 'first', at(2)), /generated after/u);
+});
+
+test('retained rehearsals must have a bounded unambiguous selection and agree with its outcomes', () => {
+  const { record, page } = setup();
+  const draft = previewContainmentRehearsal(record, {
+    reportedObjects: [page], protectedReferences: [{ label: 'Support', reference: 'https://shared.example/support' }],
+    control: hostRule,
+  }, at(1));
+  assert.equal(readContainmentRehearsalDocument(draft).result, 'touches_protected_reference');
+  const reported = draft.inputs[0]!, protectedPage = draft.inputs[1]!;
+  const read = (inputs: typeof draft.inputs) => readContainmentRehearsalDocument({ ...draft, inputs });
+  assert.throws(() => read([reported, { ...protectedPage, id: reported.id }]), /unique/u);
+  assert.throws(() => read([reported, { ...reported, id: 'reported-2' }]), /unique/u);
+  assert.throws(() => read([protectedPage]), /reported object/u);
+  assert.throws(() => read(Array.from({ length: 21 }, (_, i) => ({
+    ...reported, id: 'input-' + i, objectDigest: 'sha256:' + i.toString(16).padStart(64, '0'),
+  }))), /reported object/u);
+  assert.throws(() => read([reported, ...Array.from({ length: 21 }, (_, i) => ({ ...protectedPage, id: 'input-' + i }))]), /protected reference/u);
+  for (const mismatch of [
+    { result: 'distinguishes_selected_inputs' }, { flags: [] }, { counts: { ...draft.counts, protectedMatches: 0 } },
+    { inputs: [reported, { ...protectedPage, outcome: 'does_not_match' }] },
+  ]) assert.throws(() => readContainmentRehearsalDocument({ ...draft, ...mismatch }), /summary/u);
+});
+
 test('only events citing the selected proposal’s review are linked, and only comparable later observations are independent support', () => {
   let { record, page } = setup();
   const first = retain(record, page, hostRule, at(1), at(1), 'broad');
@@ -136,7 +184,9 @@ test('only events citing the selected proposal’s review are linked, and only c
   record = observe(record, 30, 'still_observed', page);
   review = reviewContainmentOutcome(record, proposals, 'narrow', at(13));
   assert.equal(review.targets[0]?.state, 'later_change_recorded');
-  assert.deepEqual(review.targets[0]?.observations.slice(-2).map(item => item.state), ['change_recorded', 'after_review_time']);
+  assert.equal(review.targets[0]?.observations.at(-1)?.state, 'change_recorded');
+  assert.ok(!JSON.stringify(review).includes(at(30)));
+  assert.ok(!formatContainmentOutcomeReview(review).includes(at(30)));
   assert.match(formatContainmentOutcomeReview(review), /cause not established/u);
   assert.equal(review.caseStatusChanged, false);
 

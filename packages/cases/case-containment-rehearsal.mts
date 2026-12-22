@@ -191,6 +191,28 @@ export const CONTAINMENT_REHEARSAL_LIMITATIONS = Object.freeze([
   'Only admitted parts are reported: host, scheme, port and, if you opt in, the path. Rejected input, credentials, queries and fragments are never included. Path digests identify exact values for later comparison; they are not anonymisation for short or guessable paths.',
 ] as const);
 
+function summariseRehearsal(
+  inputs: readonly { role: 'reported' | 'protected'; outcome: InputOutcome }[],
+  support: ControlSupport,
+) {
+  const reported = inputs.filter(item => item.role === 'reported'), protectedInputs = inputs.filter(item => item.role === 'protected');
+  const counts = {
+    intendedMatches: reported.filter(item => item.outcome === 'matches').length,
+    protectedMatches: protectedInputs.filter(item => item.outcome === 'matches').length,
+    missedTargets: reported.filter(item => item.outcome === 'does_not_match').length,
+    protectedNotMatched: protectedInputs.filter(item => item.outcome === 'does_not_match').length,
+    cannotTest: inputs.filter(item => item.outcome === 'cannot_test').length,
+  };
+  const flags = [
+    ...(counts.protectedMatches ? ['touches_protected_reference' as const] : []),
+    ...(counts.missedTargets ? ['misses_selected_target' as const] : []),
+    ...(counts.cannotTest ? ['inputs_not_tested' as const] : []),
+  ];
+  const result = support !== 'supported' || counts.cannotTest === inputs.length ? 'not_assessed' as const
+    : flags[0] ?? 'distinguishes_selected_inputs' as const;
+  return { counts, flags, result };
+}
+
 /** Select the reported objects from the Case’s exact object coverage; never invent one. */
 export function previewContainmentRehearsal(record: CaseRecord, raw: unknown, generatedAt: string) {
   iso(generatedAt, 'Rehearsal generation time');
@@ -224,21 +246,7 @@ export function previewContainmentRehearsal(record: CaseRecord, raw: unknown, ge
       ...selection.protectedReferences.map((item, index) => describe('protected', index, item.reference, {
         label: item.label, objectKind: null, objectDigest: null })),
   ];
-  const reported = inputs.filter(item => item.role === 'reported'), protectedInputs = inputs.filter(item => item.role === 'protected');
-  const counts = {
-    intendedMatches: reported.filter(item => item.outcome === 'matches').length,
-    protectedMatches: protectedInputs.filter(item => item.outcome === 'matches').length,
-    missedTargets: reported.filter(item => item.outcome === 'does_not_match').length,
-    protectedNotMatched: protectedInputs.filter(item => item.outcome === 'does_not_match').length,
-    cannotTest: inputs.filter(item => item.outcome === 'cannot_test').length,
-  };
-  const flags = [
-    ...(counts.protectedMatches ? ['touches_protected_reference' as const] : []),
-    ...(counts.missedTargets ? ['misses_selected_target' as const] : []),
-    ...(counts.cannotTest ? ['inputs_not_tested' as const] : []),
-  ];
-  const result = control.support !== 'supported' || counts.cannotTest === inputs.length ? 'not_assessed' as const
-    : flags[0] ?? 'distinguishes_selected_inputs' as const;
+  const { counts, flags, result } = summariseRehearsal(inputs, control.support);
   // Control identity uses the admitted form; an unsupported control is identified only
   // by its layer, scope and support state, so a rejected value is never echoed or digested.
   const admittedControl = control.support !== 'supported' ? { layer: selection.control.layer, scope: selection.control.scope, support: control.support }
@@ -394,15 +402,33 @@ export function readContainmentRehearsalDocument(raw: unknown) {
       host: item.host === null ? null : text(item.host, 'Rehearsal input host', 253),
       outcome: enumeration(item.outcome, ['matches', 'does_not_match', 'cannot_test'] as const, 'Rehearsal input outcome') };
   });
+  const reported = inputs.filter(input => input.role === 'reported');
+  if (!reported.length || reported.length > MAX_REHEARSAL_REPORTED_OBJECTS
+    || inputs.length - reported.length > MAX_REHEARSAL_PROTECTED_REFERENCES) {
+    throw new TypeError('Invalid number of reported objects or protected references.');
+  }
+  if (new Set(inputs.map(input => input.id)).size !== inputs.length
+    || new Set(reported.map(input => input.objectDigest)).size !== reported.length) {
+    throw new TypeError('Rehearsal input IDs and reported objects must be unique.');
+  }
+  const support = enumeration(control.support, ['supported', 'unsupported_layer', 'unknown_syntax'] as const, 'Control support');
+  const { counts, flags, result } = summariseRehearsal(inputs, support);
+  const suppliedCounts = exact(root.counts, Object.keys(counts), 'Rehearsal summary counts');
+  const suppliedFlags = array(root.flags, 'Rehearsal summary flags', flags.length, flags.length);
+  if (root.result !== result || flags.some((flag, index) => flag !== suppliedFlags[index])
+    || Object.entries(counts).some(([key, count]) => suppliedCounts[key] !== count)
+    || (support !== 'supported' && counts.cannotTest !== inputs.length)) {
+    throw new TypeError('The retained rehearsal summary does not match its inputs.');
+  }
   return {
     generatedAt: root.generatedAt as string,
     caseId: text(caseRef.id, 'Rehearsal Case ID', 240),
     domain: text(caseRef.domain, 'Rehearsal Case domain', 253),
     control: { layer: control.layer === null ? null : enumeration(control.layer, Object.keys(CONTAINMENT_CONTROL_LAYERS) as ContainmentControlLayer[], 'Control layer'),
       scope: control.scope === null ? null : enumeration(control.scope, Object.keys(CONTAINMENT_CONTROL_SCOPES) as ContainmentControlScope[], 'Control scope'),
-      support: enumeration(control.support, ['supported', 'unsupported_layer', 'unknown_syntax'] as const, 'Control support'),
+      support,
       host: control.host === null ? null : text(control.host, 'Control host', 253), digest },
-    result: enumeration(root.result, Object.keys(CONTAINMENT_REHEARSAL_RESULT_LABELS) as (keyof typeof CONTAINMENT_REHEARSAL_RESULT_LABELS)[], 'Rehearsal result'),
+    result,
     inputs,
   };
 }

@@ -93,12 +93,18 @@ test('reordered registration events agree across comparison, portable replay and
   sample.whois.parsed.createdDate = older;
   const events = [newer, older].map(date => ({ action: 'registration', date }));
   sample.rdap.parsed.events = events.slice(0, 1);
-  const historical = buildLookupEvidence(sample, { generatedAt: LATER });
-  assert.equal(historical.analysis.registryComparison.fields.find(row => row.label === 'Created')?.status, 'conflict');
-  // A retained first-match comparison was derived without considering event two.
-  recordValue(historical.sources.rdap.parsed).events = events;
+  const stale = buildLookupEvidence(sample, { generatedAt: LATER });
+  assert.equal(stale.analysis.registryComparison.fields.find(row => row.label === 'Created')?.status, 'conflict');
+  recordValue(stale.sources.rdap.parsed).events = events;
+  assert.throws(() => validateLookupEvidenceArtifactStructure(stale), /registry comparison derivation/u);
+
+  const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-events.json', import.meta.url));
+  const historical = JSON.parse(bytes.toString('utf8'));
+  assert.equal(historical.schemaVersion, 31);
+  assert.deepEqual(historical.sources.rdap.parsed.events, events);
+  assert.deepEqual(historical.analysis.registryComparison, stale.analysis.registryComparison);
   validateLookupEvidenceArtifactStructure(historical);
-  const replay = await parseLookupEvidenceReplay(JSON.stringify(historical), { includeCasePageContext: true });
+  const replay = await parseLookupEvidenceReplay(bytes, { includeCasePageContext: true });
   assert.equal(replay.caseEvidence?.createdDate, older);
   assert.equal(replay.contradictions.some(item => item.includes('Created')), false);
   for (const order of [events, [...events].reverse()]) {
@@ -106,11 +112,9 @@ test('reordered registration events agree across comparison, portable replay and
     const current = buildLookupEvidence(sample, { generatedAt: LATER });
     validateLookupEvidenceArtifactStructure(current);
     assert.equal(current.analysis.registryComparison.fields.find(row => row.label === 'Created')?.status, 'equivalent');
-    for (const [publication, other] of [[historical, current], [current, historical]] as const) {
-      const mixed = structuredClone(publication);
-      mixed.analysis.registryInsights = other.analysis.registryInsights;
-      assert.throws(() => validateLookupEvidenceArtifactStructure(mixed), /registry insight derivation/u);
-    }
+    const mixed = structuredClone(current);
+    mixed.analysis.registryInsights = stale.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(mixed), /registry insight derivation/u);
   }
 });
 

@@ -232,6 +232,7 @@
             registryNameservers={delegation.registryNameservers}
             currentGlue={rehearsalEvidence.currentGlue ?? []}
             currentDs={rehearsalEvidence.currentDs ?? []}
+            observation={rehearsalEvidence.verification ?? null}
             currentMx={rehearsalEvidence.currentMx ?? []}
             currentCaa={rehearsalEvidence.currentCaa ?? []}
             currentCriticalAddresses={rehearsalEvidence.currentCriticalAddresses ?? []}

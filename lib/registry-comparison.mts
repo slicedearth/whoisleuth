@@ -22,7 +22,6 @@ type RegistryComparisonOptions = {
   statusNormalizer?: (value: unknown) => string | null;
   rdapPair?: boolean;
   legacyComparison?: boolean;
-  historicalDates?: boolean;
   rdapFetchedAt?: unknown;
   whoisQueriedAt?: unknown;
   generatedAt?: unknown;
@@ -292,7 +291,7 @@ export function compareRegistrySources(
   const statusNormalizer = options.statusNormalizer || normalizeStatus;
   const normalizeDate = legacy ? legacyDate : (value: unknown) => registryDateIso(value)?.slice(0, 10);
   const dateField = (label: string, field: RegistrationDateField, fallbackAction: string) => {
-    if (!legacy && !options.historicalDates) {
+    if (!legacy) {
       const left = registrationDate(rdap, field, options.rdapFetchedAt, options.generatedAt);
       const right = registrationDate(whois, field, options.whoisQueriedAt, options.generatedAt);
       return compareField(label, field, left.raw ?? left.value ?? rdapLifecycleDate(rdap, field, fallbackAction),

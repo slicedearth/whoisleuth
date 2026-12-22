@@ -15,6 +15,7 @@ import {
 import type { CliArguments } from './arguments.mts';
 import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
 import { boundedCliErrorMessage, CliReviewError, CliUsageError } from './errors.mts';
+import { reportOfflineReviewFailure } from './offline-review-errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { formatJsonDocument } from './formatters/json.mts';
 import { readCliTextInput } from './input.mts';
@@ -130,6 +131,11 @@ async function runInspectArchiveCommand(
     reveal: args.reveal,
     requireMatch: args.requireMatch,
     expectedContentDigest: args.expectedContentDigest,
+  }).catch((error: unknown) => {
+    if (error instanceof Error && !(error instanceof TypeError)) {
+      throw new CliReviewError('Could not inspect the workspace archive. Check its format, version and any required passphrase.');
+    }
+    return reportOfflineReviewFailure(error);
   });
   if (!args.quiet) {
     dependencies.stdout.write(
@@ -187,7 +193,7 @@ async function runVerifySignatureCommand(
   const report = await verifyEvidencePackageSignature(input, publicKey).catch((cause: unknown) => {
     if (cause instanceof TypeError && cause.message.startsWith('Trusted public key file '))
       throw new CliReviewError('Trusted public key file must contain one readable Ed25519 public key within the file limit.');
-    throw cause;
+    return reportOfflineReviewFailure(cause);
   });
   let trustReport: SignerTrustReport | null = null;
   if (args.trustStoreSource) {

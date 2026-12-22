@@ -694,12 +694,9 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
       rdapStatus: rdapDiagnosticStatus, whoisStatus: whoisDiagnosticStatus,
       rdapFetchedAt: rdap.fetchedAt, whoisQueriedAt: whois.queriedAt, generatedAt: root.generatedAt,
     };
-    const matches = (options: { historicalDates?: boolean; legacyComparison?: boolean }) =>
-      isDeepStrictEqual(registryComparison, compareRegistrySources(rdapParsed, whoisParsed, { ...statuses, ...options }));
-    const historicalDates = version >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION && !matches({});
-    const legacyComparison = version < RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION
-      || historicalDates && !matches({ historicalDates });
-    if (legacyComparison && !matches({ legacyComparison })) fail('Lookup evidence registry comparison derivation');
+    const legacyComparison = version < RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION;
+    const expected = compareRegistrySources(rdapParsed, whoisParsed, { ...statuses, legacyComparison });
+    if (!isDeepStrictEqual(registryComparison, expected)) fail('Lookup evidence registry comparison derivation');
 
     const capabilities = record(registryInsights.rdapCapabilities, 'Lookup evidence RDAP capabilities');
     const registryCapabilities = record(capabilities.registry, 'Lookup evidence registry RDAP capabilities');
@@ -713,7 +710,6 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
     const rebuiltInsights = buildRegistryInsights({ ...statuses, rdapParsed, whoisParsed }, {
       rdapCapabilityCatalogReviewedAt: catalogReviewedAt,
       legacyComparison,
-      historicalDates,
       version: lookupEvidenceRegistryInsightsVersion(version),
     });
     const expectedInsights = version >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION

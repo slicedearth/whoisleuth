@@ -369,10 +369,11 @@ Only a complete observation of the same exact object, with comparable recorded
 recheck conditions, measured after the proposal was retained, after any linked
 containing-action report and no later than the review, counts as independent
 support. It is described as a later change, never as proof of enforcement or of
-what caused it. Observations without recorded conditions, partial, earlier or
-later ones, and host-level observations of a URL object stay visible but
-unassessed. Other retained proposals naming the same object are listed as
-context only; an earlier proposal and its reviews are never rewritten. An
+what caused it. Earlier or partial observations, those without recorded
+conditions and host-level observations of a URL stay visible but unassessed.
+Other proposals naming the same object are context only. The review and its
+exports exclude observations made or recorded and proposals retained after the review
+time. An earlier proposal and its reviews are never rewritten. An
 acknowledgement never closes the Case, and the review changes no action,
 request, closure or Case status. If the Case or its retained proposals change,
 the loaded list and comparison are withdrawn until you read them again.
