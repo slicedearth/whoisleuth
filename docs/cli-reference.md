@@ -185,7 +185,10 @@ an invalid import is not treated as an empty document.
 reports section metadata and digest-only search results unless `--reveal` is
 explicitly selected. Search compares standalone target identities, not URLs,
 and skips known notes, contact and raw-data fields. Revealed values use the
-same canonical identity as the match.
+same canonical identity as the match. With `--require-match`, a search that
+stopped at a limit is inconclusive, not a confirmed non-match. A mismatch
+against `--expect-content-digest` means the archive content differs from
+the expected copy.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
 evidence schema 32. Supported schemas 27–31 and exact v1 schema 26 remain
@@ -242,6 +245,11 @@ private contents. Encrypted workspace guidance uses a separate passphrase file,
 never a passphrase in command history. JSON output and `--quiet` are unchanged.
 
 ### Signer trust
+
+If `verify-signature` rejects a trusted key, check which public key you
+selected. A failed signature check is different: the signature could not
+be verified against the supplied contents and embedded key. Neither
+failure prints the key, the document or a verification report.
 
 Use `verify-signature package.json --trust-store-file trust.json --json` to
 check an explicitly selected fingerprint policy offline. The result contains

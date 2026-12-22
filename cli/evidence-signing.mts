@@ -23,6 +23,7 @@ import {
   type OfflineArtifactVerificationState,
 } from './artifact-verify.mts';
 import { parseBoundedJsonObject } from './bounded-json.mts';
+import { OfflineCheckFailure } from './offline-review-errors.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 export const SIGNED_EVIDENCE_PACKAGE_SCHEMA = 'whoisleuth.signed-evidence-package';
@@ -231,7 +232,7 @@ export async function verifyEvidencePackageSignature(
   const signedAt = canonicalTimestamp(value.signedAt);
   const publicDer = Buffer.from(signature.publicKeySpkiDerBase64, 'base64');
   if (keyId(publicDer) !== signature.keyIdSha256) {
-    throw new TypeError('Signed evidence package public-key identifier does not match its embedded key.');
+    throw new OfflineCheckFailure('key_id_mismatch');
   }
   const embeddedPublicKey = importPublicKey(
     publicDer,
@@ -246,16 +247,23 @@ export async function verifyEvidencePackageSignature(
   const signatureBytes = Buffer.from(signature.valueBase64, 'base64');
   if (signatureBytes.length !== 64
     || !verify(null, payloadBytes(payload, EVIDENCE_SIGNATURE_CANONICALIZATION), embeddedPublicKey, signatureBytes)) {
-    throw new TypeError('Signed evidence package failed Ed25519 verification.');
+    throw new OfflineCheckFailure('signature_invalid');
   }
   let artifactVerification: Awaited<ReturnType<typeof verifyOfflineArtifact>> | null = null;
   try { artifactVerification = await verifyOfflineArtifact(JSON.stringify(artifact)); } catch { /* Signature validity remains independently reportable. */ }
   let publicKeyMatched: boolean | null = null;
   const trustedKeySupplied = trustedPublicKeyPem !== undefined && trustedPublicKeyPem !== null;
   if (trustedKeySupplied) {
-    const trustedDer = spkiDer(importPublicKey(trustedPublicKeyPem, 'Trusted public key file'));
+    let trustedKey: KeyObject;
+    try {
+      trustedKey = importPublicKey(trustedPublicKeyPem, 'Trusted public key file');
+    } catch (error) {
+      if (error instanceof TypeError) throw new OfflineCheckFailure('invalid_trusted_key');
+      throw error;
+    }
+    const trustedDer = spkiDer(trustedKey);
     publicKeyMatched = trustedDer.equals(publicDer);
-    if (!publicKeyMatched) throw new TypeError('Signed evidence package does not match the trusted public key.');
+    if (!publicKeyMatched) throw new OfflineCheckFailure('signer_mismatch');
   }
   return Object.freeze({
     schema: EVIDENCE_SIGNATURE_VERIFICATION_SCHEMA,

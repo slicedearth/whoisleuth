@@ -190,11 +190,7 @@ async function runVerifySignatureCommand(
       dependencies,
     )
     : null;
-  const report = await verifyEvidencePackageSignature(input, publicKey).catch((cause: unknown) => {
-    if (cause instanceof TypeError && cause.message.startsWith('Trusted public key file '))
-      throw new CliReviewError('Trusted public key file must contain one readable Ed25519 public key within the file limit.');
-    return reportOfflineReviewFailure(cause);
-  });
+  const report = await verifyEvidencePackageSignature(input, publicKey).catch(reportOfflineReviewFailure);
   let trustReport: SignerTrustReport | null = null;
   if (args.trustStoreSource) {
     const trustRaw = await readArtifact(args.trustStoreSource, 'Signer trust store', dependencies, MAX_SIGNER_TRUST_STORE_BYTES);
