@@ -2951,7 +2951,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 ================================================================================
-@peculiar/asn1-schema@3.1.1
+@peculiar/asn1-schema@3.2.0
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -2978,7 +2978,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-@peculiar/asn1-x509@3.1.1
+@peculiar/asn1-x509@3.2.0
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -3005,7 +3005,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-@peculiar/asn1-x509-logotype@3.1.1
+@peculiar/asn1-x509-logotype@3.2.0
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -5828,7 +5828,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ================================================================================
-postal-mime@4.2.2
+postal-mime@4.3.0
 Relationship: direct production dependency
 Declared licence: MIT-0
 Licence source: LICENSE.txt
