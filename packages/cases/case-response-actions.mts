@@ -922,5 +922,18 @@ export function mergeCaseActions(
   fallback: string,
   validPinIds?: ReadonlySet<string>,
 ): CaseActionRecord[] {
-  return normalizeCaseActions([...local, ...imported], fallback, currentActionNormalizationOptions(validPinIds));
+  const actions = normalizeCaseActions([...local, ...imported], fallback, currentActionNormalizationOptions(validPinIds));
+  // The event and byte budgets are independent of the number of actions.
+  // A concurrent transition can change the derived applied flag, not the event.
+  const retained = new Map(actions.map(action => [action.id, new Map(action.history.map(event => [event.id, event]))]));
+  for (const action of local) {
+    const events = retained.get(action.id);
+    if (!events || action.history.some(event => {
+      const saved = events.get(event.id);
+      return !saved || actionEventContent(saved) !== actionEventContent(event);
+    })) {
+      throw new Error('The import would remove local response history or change a recorded event. Import into a separate workspace instead.');
+    }
+  }
+  return actions;
 }

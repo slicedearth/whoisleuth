@@ -59,6 +59,7 @@ import {
 } from './case-brand-profile-references.mts';
 import {
   caseInvestigationBranchReferences,
+  MAX_CASE_INVESTIGATION_BRANCHES,
   mergeCaseInvestigationBranches,
   normalizeCaseInvestigationBranches,
   type CaseInvestigationBranch,
@@ -68,6 +69,7 @@ import {
   mergeCaseActions,
   mergeCaseClosureHistories,
   mergeCaseObservedEffectHistories,
+  MAX_CASE_ACTIONS,
   MAX_CASE_ASSERTIONS,
   MAX_CASE_CLOSURES,
   MAX_CASE_DECISIONS,
@@ -102,7 +104,15 @@ function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-type ImportPatch = {
+type CaseImportOmissions = {
+  brandProfileReferencesOmitted: number;
+  authoredHistoryOmitted: number;
+  evidenceHistoryOmitted: number;
+  actionsOmitted: number;
+  branchesOmitted: number;
+};
+
+type ImportPatch = Omit<CaseImportOmissions, 'evidenceHistoryOmitted'> & {
   domain: string;
   title: string | undefined;
   rawId: string | null;
@@ -110,8 +120,6 @@ type ImportPatch = {
   disposition: CaseDisposition | undefined;
   reviewReasonCode: string | null | undefined;
   brandProfileIds: string[];
-  brandProfileReferencesOmitted: number;
-  authoredHistoryOmitted: number;
   source: CaseSource | undefined;
   evidenceHistory: CaseEvidenceSnapshot[];
   evidencePins: CaseEvidencePin[];
@@ -336,9 +344,14 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     buildCaseClosureLinkContext(observedEffects, actions),
   );
   const branchReferences = caseInvestigationBranchReferences({ evidencePins, actions, assertions });
+  const branches = importedVersion >= 11
+    ? normalizeCaseInvestigationBranches(record.branches, normalizedFallback, branchReferences, timestampOptions)
+    : [];
   const brandProfileReferences = importedVersion >= 12
     ? inspectCaseBrandProfileIds(record.brandProfileIds)
     : { ids: [], omitted: 0 };
+  const actionsOmitted = Math.max(0, (Array.isArray(record.actions) ? record.actions.length : 0) - actions.length);
+  const branchesOmitted = Math.max(0, (Array.isArray(record.branches) ? record.branches.length : 0) - branches.length);
   const authoredHistoryOmitted = [
     [record.evidencePins, evidencePins],
     [record.decisions, decisions],
@@ -348,7 +361,7 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     [Array.isArray(record.observedEffects) ? record.observedEffects : objectRecord(record.observedEffects).reviews, observedEffects.reviews],
     [Array.isArray(record.closures) ? record.closures : objectRecord(record.closures).records, closures.records],
   ].reduce((total, [candidates, retained]) => total
-    + Math.max(0, (Array.isArray(candidates) ? candidates.length : 0) - (retained as unknown[]).length), 0);
+    + Math.max(0, (Array.isArray(candidates) ? candidates.length : 0) - (retained as unknown[]).length), actionsOmitted + branchesOmitted);
   const workflow = readCaseWorkflowFields(record, domain, assertions, importedVersion);
   const hasWorkflow = record.workflowMetadata !== undefined || workflow.workflowMetadata.types.length > 0
     || workflow.workflowMetadata.incidentTargets.length > 0 || workflow.workflowMetadata.investigationContext !== null;
@@ -363,6 +376,8 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
       : undefined,
     brandProfileIds: brandProfileReferences.ids,
     brandProfileReferencesOmitted: brandProfileReferences.omitted,
+    actionsOmitted,
+    branchesOmitted,
     authoredHistoryOmitted,
     source: isValidSource(record.source) ? record.source : undefined,
     evidenceHistory: normalizeEvidenceHistory(rawEvidence, {
@@ -380,9 +395,7 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     sightings,
     observedEffects,
     closures,
-    branches: importedVersion >= 11
-      ? normalizeCaseInvestigationBranches(record.branches, normalizedFallback, branchReferences, timestampOptions)
-      : [],
+    branches,
     attachments: importedVersion >= INCIDENT_CASE_SCHEMA_VERSION ? readCaseAttachments(record.attachments) : undefined,
     evidenceLinks: readCaseEvidenceLinks(record.evidenceLinks),
     analystContext: readCaseAnalystContext(record.analystContext, importedVersion),
@@ -430,6 +443,26 @@ function retainLocalAuthoredRecords<T extends { id: string }>(
   return { records, omitted };
 }
 
+// Both inputs are normalised, unique and chronological. Retain same-ID
+// updates for the history merge, but reserve local slots before admitting
+// the newest incoming records. Normalising the combined list first can
+// silently evict the oldest local records.
+function admitUpdates<T extends { id: string }>(local: readonly T[], incoming: readonly T[], limit: number) {
+  const existing = new Set(local.map(item => item.id));
+  const additions = incoming.filter(item => !existing.has(item.id));
+  let excess = local.length + additions.length - limit;
+  if (excess <= 0) return incoming;
+  return incoming.filter(item => {
+    if (existing.has(item.id)) return true;
+    return excess-- <= 0;
+  });
+}
+
+function omittedRecords<T extends { id: string }>(local: readonly T[], incoming: readonly T[], kept: readonly T[]) {
+  const ids = new Set([...local, ...incoming].map(item => item.id));
+  return ids.size - kept.length;
+}
+
 /** @param {ImportPatch} patch @param {string} now @returns {CaseRecord} */
 function caseFromPatch(patch: ImportPatch, now: string): CaseRecord {
   return {
@@ -470,12 +503,11 @@ function caseFromPatch(patch: ImportPatch, now: string): CaseRecord {
  * than the local record. A patch with no/invalid updatedAt is never newer.
  * @param {CaseRecord} local
  * @param {ImportPatch} patch
- * @returns {CaseRecord}
  */
 function applyImportPatch(
   local: CaseRecord,
   patch: ImportPatch,
-): { record: CaseRecord; brandProfileReferencesOmitted: number; authoredHistoryOmitted: number; evidenceHistoryOmitted: number } {
+): CaseImportOmissions & { record: CaseRecord } {
   const importNewer = patch.updatedAt !== null && Date.parse(patch.updatedAt) > Date.parse(local.updatedAt);
   const fallback = patch.updatedAt || local.updatedAt;
   const noteSelection = retainLocalAuthoredRecords(local.notes, patch.notes, MAX_NOTES_PER_CASE);
@@ -484,10 +516,15 @@ function applyImportPatch(
   const evidencePins = normalizeCaseEvidencePins(pinSelection.records, fallback);
   const checkpointCollectionReceipts = mergeCaseCheckpointReceipts(local, patch, evidencePins);
   const pinIds = new Set(evidencePins.map((item) => item.id));
-  const actions = mergeCaseActions(local.actions, patch.actions, fallback, pinIds);
+  const incomingActions = admitUpdates(local.actions, patch.actions, MAX_CASE_ACTIONS);
+  const actions = mergeCaseActions(local.actions, incomingActions, fallback, pinIds);
   const assertionSelection = retainLocalAuthoredRecords(local.assertions, patch.assertions, MAX_CASE_ASSERTIONS);
   const assertions = normalizeCaseAssertions(assertionSelection.records, fallback, pinIds);
   const branchReferences = caseInvestigationBranchReferences({ evidencePins, actions, assertions });
+  const localBranches = local.branches ?? [];
+  const linkedBranches = normalizeCaseInvestigationBranches(patch.branches, fallback, branchReferences);
+  const branches = mergeCaseInvestigationBranches(localBranches,
+    admitUpdates(localBranches, linkedBranches, MAX_CASE_INVESTIGATION_BRANCHES), fallback, branchReferences);
   const sightingSelection = retainLocalAuthoredRecords(local.sightings, patch.sightings, MAX_CASE_SIGHTINGS);
   const sightings = normalizeCaseSightings(sightingSelection.records, fallback, pinIds);
   const sightingIds = new Set(sightings.map((item) => item.id));
@@ -537,7 +574,9 @@ function applyImportPatch(
   const attachments = mergeCaseAttachments(local.attachments, patch.attachments);
   const evidenceLinks = mergeCaseEvidenceLinks(local.evidenceLinks, patch.evidenceLinks);
   const { records: analystContext, omitted: analystContextOmitted } = mergeCaseAnalystContext(local.analystContext, patch.analystContext);
-  const authoredHistoryOmitted = patch.authoredHistoryOmitted
+  const actionsOmitted = omittedRecords(local.actions, patch.actions, actions);
+  const branchesOmitted = omittedRecords(localBranches, patch.branches, branches);
+  const authoredHistoryOmitted = patch.authoredHistoryOmitted + actionsOmitted + branchesOmitted
     + local.observedEffects.reviews.length + incomingReviews.length - observedEffects.reviews.length
     + local.closures.records.length + incomingClosures.length - closures.records.length
     + noteSelection.omitted
@@ -566,7 +605,7 @@ function applyImportPatch(
     sightings,
     observedEffects,
     closures,
-    branches: mergeCaseInvestigationBranches(local.branches ?? [], patch.branches, fallback, branchReferences),
+    branches,
     ...(attachments === undefined ? {} : { attachments }),
     ...(evidenceLinks === undefined ? {} : { evidenceLinks }),
     ...(analystContext === undefined ? {} : { analystContext }),
@@ -577,7 +616,8 @@ function applyImportPatch(
     notes: normalizeNotes(noteSelection.records, fallback),
     createdAt: patch.createdAt && Date.parse(patch.createdAt) < Date.parse(local.createdAt) ? patch.createdAt : local.createdAt,
     updatedAt: importNewer ? (patch.updatedAt ?? local.updatedAt) : local.updatedAt,
-  }, brandProfileReferencesOmitted: brandProfileReferences.omitted, authoredHistoryOmitted, evidenceHistoryOmitted: historySelection.omitted };
+  }, brandProfileReferencesOmitted: brandProfileReferences.omitted, authoredHistoryOmitted, evidenceHistoryOmitted: historySelection.omitted,
+    actionsOmitted: patch.actionsOmitted + actionsOmitted, branchesOmitted: patch.branchesOmitted + branchesOmitted };
 }
 
 function pickFreeId(preferred: unknown, domain: string, used: Set<string>): string {
@@ -705,12 +745,11 @@ function caseCollectionImportEnvelope(importedRaw: unknown): Record<string, unkn
  * reinterpreted.
  * @param {CaseRecord[]} localCases
  * @param {unknown} importedRaw
- * @returns {{ cases: CaseRecord[], added: number, updated: number, skipped: number, brandProfileReferencesOmitted: number, authoredHistoryOmitted: number, evidenceHistoryOmitted: number }}
  */
 export function mergeCases(
   localCases: CaseRecord[],
   importedRaw: unknown,
-): { cases: CaseRecord[]; added: number; updated: number; skipped: number; brandProfileReferencesOmitted: number; authoredHistoryOmitted: number; evidenceHistoryOmitted: number } {
+): CaseImportOmissions & { cases: CaseRecord[]; added: number; updated: number; skipped: number } {
   assertBoundedJsonStructure(importedRaw, 'Case import', CASE_INPUT_JSON_LIMITS);
   const importedEnvelope = caseCollectionImportEnvelope(importedRaw);
   const importedVersion = parseStoreVersion(importedEnvelope);
@@ -736,6 +775,7 @@ export function mergeCases(
   let skipped = imported.omitted;
   let brandProfileReferencesOmitted = 0;
   let authoredHistoryOmitted = 0;
+  let actionsOmitted = 0, branchesOmitted = 0;
   let evidenceHistoryOmitted = 0;
   const fallback = new Date(0).toISOString();
   const importedIds = new Set<string>();
@@ -767,6 +807,8 @@ export function mergeCases(
       byId.set(existing.id, merged.record);
       brandProfileReferencesOmitted += patch.brandProfileReferencesOmitted + merged.brandProfileReferencesOmitted;
       authoredHistoryOmitted += merged.authoredHistoryOmitted;
+      actionsOmitted += merged.actionsOmitted;
+      branchesOmitted += merged.branchesOmitted;
       evidenceHistoryOmitted += merged.evidenceHistoryOmitted;
       updated += 1;
     } else if (byId.size < MAX_CASES) {
@@ -776,6 +818,8 @@ export function mergeCases(
       byId.set(record.id, record);
       brandProfileReferencesOmitted += patch.brandProfileReferencesOmitted;
       authoredHistoryOmitted += patch.authoredHistoryOmitted;
+      actionsOmitted += patch.actionsOmitted;
+      branchesOmitted += patch.branchesOmitted;
       added += 1;
     } else {
       skipped += 1;
@@ -788,6 +832,8 @@ export function mergeCases(
     skipped,
     brandProfileReferencesOmitted,
     authoredHistoryOmitted,
+    actionsOmitted,
+    branchesOmitted,
     evidenceHistoryOmitted,
   };
 }

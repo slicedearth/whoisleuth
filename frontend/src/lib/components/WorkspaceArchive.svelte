@@ -218,15 +218,28 @@
           added:sum.added+item.added,
           updated:sum.updated+item.updated,
           skipped:sum.skipped+item.skipped,
+          campaignDomainsOmitted:sum.campaignDomainsOmitted+item.campaignDomainsOmitted,
+          rulesKept:sum.rulesKept+item.rulesKept,
           pruned:sum.pruned+item.pruned,
           brandProfileReferencesOmitted:sum.brandProfileReferencesOmitted+item.brandProfileReferencesOmitted,
           authoredHistoryOmitted:sum.authoredHistoryOmitted+item.authoredHistoryOmitted,
           evidenceHistoryOmitted:sum.evidenceHistoryOmitted+item.evidenceHistoryOmitted,
         }),
-        {added:0,updated:0,skipped:0,pruned:0,brandProfileReferencesOmitted:0,authoredHistoryOmitted:0,evidenceHistoryOmitted:0},
+        {added:0,updated:0,skipped:0,pruned:0,campaignDomainsOmitted:0,rulesKept:0,brandProfileReferencesOmitted:0,authoredHistoryOmitted:0,evidenceHistoryOmitted:0},
       );
       const pruning=result.results.filter(item=>item.pruned).map(item=>`${item.pruned} ${item.id==='relationshipObservations'?'relationship group':'evidence snapshot'}${item.pruned===1?'':'s'} pruned to fit`).join(', ');
-      const resultMessage=`Added backup data from ${result.results.length} sections: ${totals.added} new, ${totals.updated} existing matches, ${totals.skipped} skipped${totals.brandProfileReferencesOmitted?`, ${totals.brandProfileReferencesOmitted} Brand Profile reference${totals.brandProfileReferencesOmitted===1?'':'s'} omitted beyond the retained bounds`:''}${totals.authoredHistoryOmitted?`, ${totals.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${totals.authoredHistoryOmitted===1?'':'s'} omitted`:''}${totals.evidenceHistoryOmitted?`, ${totals.evidenceHistoryOmitted} imported evidence snapshot${totals.evidenceHistoryOmitted===1?'':'s'} omitted to preserve local history`:''}${pruning?`, ${pruning}`:''}.`;
+      const resultMessage = [
+        `Added backup data from ${result.results.length} sections: ${totals.added} new, ${totals.updated} existing matches, ${totals.skipped} skipped`,
+        totals.campaignDomainsOmitted ? `campaign domains omitted: ${totals.campaignDomainsOmitted}` : '',
+        totals.rulesKept ? `conflicting local rules kept: ${totals.rulesKept}` : '',
+        totals.brandProfileReferencesOmitted
+          ? `${totals.brandProfileReferencesOmitted} Brand Profile reference${totals.brandProfileReferencesOmitted === 1 ? '' : 's'} omitted beyond the retained bounds` : '',
+        totals.authoredHistoryOmitted
+          ? `${totals.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${totals.authoredHistoryOmitted === 1 ? '' : 's'} omitted` : '',
+        totals.evidenceHistoryOmitted
+          ? `${totals.evidenceHistoryOmitted} imported evidence snapshot${totals.evidenceHistoryOmitted === 1 ? '' : 's'} omitted to preserve local history` : '',
+        pruning,
+      ].filter(Boolean).join(', ') + '.';
       archiveReview=null;preview=null;selectedIds=[];archiveFile=null;
       clearCaseReview();
       clearRecordReview();
@@ -336,7 +349,11 @@
           <li class:unsupported={section.status==='unsupported'} class:blocked={section.status==='blocked'}>
             <label>
               <input type="checkbox" checked={selected(section.id)} disabled={section.status!=='ready'||busy} onchange={(event)=>void toggle(section.id,(event.currentTarget as HTMLInputElement).checked)}>
-              <span><strong>{section.label}</strong><small>{section.recordCount} in archive · {section.added} new · {section.updated} existing match{section.updated===1?'':'es'} · {section.skipped} skipped{section.brandProfileReferencesOmitted?` · ${section.brandProfileReferencesOmitted} Brand Profile reference${section.brandProfileReferencesOmitted===1?'':'s'} will be omitted`:''}{section.authoredHistoryOmitted?` · ${section.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${section.authoredHistoryOmitted===1?'':'s'} will be omitted`:''}{section.evidenceHistoryOmitted?` · ${section.evidenceHistoryOmitted} imported evidence snapshot${section.evidenceHistoryOmitted===1?'':'s'} will be omitted to preserve local history`:''}{section.pruned?` · ${section.pruned} ${section.id==='relationshipObservations'?'relationship group':'evidence snapshot'}${section.pruned===1?'':'s'} will be pruned`:''}</small></span>
+              <span><strong>{section.label}</strong><small>{section.recordCount} in archive · {section.added} new · {section.updated} existing match{section.updated===1?'':'es'} · {section.skipped} skipped{section.brandProfileReferencesOmitted?` · ${section.brandProfileReferencesOmitted} Brand Profile reference${section.brandProfileReferencesOmitted===1?'':'s'} will be omitted`:''}{section.authoredHistoryOmitted?` · ${section.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${section.authoredHistoryOmitted===1?'':'s'} will be omitted`:''}{section.evidenceHistoryOmitted?` · ${section.evidenceHistoryOmitted} imported evidence snapshot${section.evidenceHistoryOmitted===1?'':'s'} will be omitted to preserve local history`:''}{section.pruned?` · ${section.pruned} ${section.id==='relationshipObservations'?'relationship group':'evidence snapshot'}${section.pruned===1?'':'s'} will be pruned`:''}</small>
+                {#if section.actionsOmitted || section.branchesOmitted}<small>Of the omitted history, response actions: {section.actionsOmitted}; investigation branches: {section.branchesOmitted}. Saved records take priority.</small>{/if}
+                {#if section.campaignDomainsOmitted}<small>Campaign domains that won’t fit: {section.campaignDomainsOmitted}. Saved members take priority.</small>{/if}
+                {#if section.rulesKept}<small>Conflicting local rules kept: {section.rulesKept}. To review replacements, import a rules file under Custom rules.</small>{/if}
+              </span>
             </label>
             <span class="state">{section.status==='ready'?'Ready':section.status==='unsupported'?'Unsupported':'Blocked'}</span>
             {#if section.reason}<p>{section.reason}</p>{/if}

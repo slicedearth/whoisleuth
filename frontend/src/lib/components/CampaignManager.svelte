@@ -244,7 +244,20 @@
     if(mutating||refreshRequired)return;
     const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;
     mutating=true;
-    try{if(file.size>MAX_CAMPAIGN_IMPORT_BYTES)throw new Error('Campaign imports are limited to 2 MB.');const result=await importCampaigns(parseBoundedJson(await file.text(),{label:'Campaign import',maximumBytes:MAX_CAMPAIGN_IMPORT_BYTES}));page=1;memberPage=1;await reconcile(result.campaigns,`Imported ${result.added} new and ${result.updated} merged campaign${result.added+result.updated===1?'':'s'}${result.skipped?`; skipped ${result.skipped} invalid or over-limit record${result.skipped===1?'':'s'}`:''}.`);}
+    try {
+      if (file.size > MAX_CAMPAIGN_IMPORT_BYTES) throw new Error('Campaign imports are limited to 2 MB.');
+      const result = await importCampaigns(parseBoundedJson(await file.text(), {
+        label: 'Campaign import', maximumBytes: MAX_CAMPAIGN_IMPORT_BYTES,
+      }));
+      page = 1;
+      memberPage = 1;
+      const skipped = result.skipped
+        ? `; skipped ${result.skipped} invalid or over-limit record${result.skipped === 1 ? '' : 's'}` : '';
+      const omitted = result.campaignDomainsOmitted
+        ? `; campaign domains omitted at capacity: ${result.campaignDomainsOmitted}` : '';
+      await reconcile(result.campaigns,
+        `Imported ${result.added} new and ${result.updated} merged campaign${result.added + result.updated === 1 ? '' : 's'}${skipped}${omitted}.`);
+    }
     catch(cause){mutationFailure(cause,'Campaign import failed.');}finally{input.value='';mutating=false;}
   }
 

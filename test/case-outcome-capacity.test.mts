@@ -1,11 +1,83 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { responseCase } from './case-outcome-capacity-fixture.mts';
 import { buildCaseExport, createCase, mergeCases, normalizeCase, updateCase } from '../packages/cases/case-model.mts';
-import { enforceStoreBudget } from '../packages/cases/case-storage-model.mts';
+import { enforceStoreBudget, prepareCaseImport } from '../packages/cases/case-storage-model.mts';
+import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
+import { MAX_CASE_INVESTIGATION_BRANCHES } from '../packages/cases/case-investigation-branch-model.mts';
 import { buildCaseReport } from '../packages/cases/case-report.mts';
-import { MAX_CASE_CLOSURES, MAX_CASE_OBSERVED_EFFECT_REVIEWS } from '../packages/contracts/case-portability.mts';
+import { MAX_CASE_ACTIONS, MAX_CASE_ACTION_EVENTS_PER_ACTION, MAX_CASE_CLOSURES, MAX_CASE_OBSERVED_EFFECT_REVIEWS } from '../packages/contracts/case-portability.mts';
 
 const time = (minute: number) => new Date(Date.UTC(2026, 7, 1, 0, minute)).toISOString();
+
+test('Case and backup previews preserve every local action and branch and report displaced imports', async () => {
+  const local = responseCase(MAX_CASE_ACTIONS, MAX_CASE_INVESTIGATION_BRANCHES, 1);
+  const incoming = { ...responseCase(MAX_CASE_ACTIONS, MAX_CASE_INVESTIGATION_BRANCHES, 80), id: local.id };
+  const expected = incoming.actions.length + incoming.branches!.length;
+  const preview = prepareCaseImport([local], buildCaseExport([incoming], time(160)));
+  assert.equal(preview.authoredHistoryOmitted, expected);
+  assert.equal(preview.actionsOmitted, MAX_CASE_ACTIONS);
+  assert.equal(preview.branchesOmitted, MAX_CASE_INVESTIGATION_BRANCHES);
+  const saved = preview.cases[0]!;
+  assert.deepEqual(saved.actions, local.actions);
+  assert.deepEqual(saved.branches, local.branches);
+  const archive = await buildWorkspaceArchive({ cases: [incoming] }, { generatedAt: time(160) });
+  const current = { cases: [local] };
+  const review = await previewWorkspaceArchive(archive, current, { selectedSectionIds: ['cases'] });
+  const section = review.sections.find(item => item.id === 'cases')!;
+  assert.equal(section.authoredHistoryOmitted, expected);
+  assert.equal(section.actionsOmitted, MAX_CASE_ACTIONS);
+  assert.equal(section.branchesOmitted, MAX_CASE_INVESTIGATION_BRANCHES);
+  const merged = mergeReadyWorkspaceArchiveData(current, [section], time(161))[0]!;
+  assert.equal(merged.authoredHistoryOmitted, expected);
+  assert.deepEqual(merged.document, preview.cases);
+});
+
+test('a full branch list is preserved even when the related action fits', () => {
+  const local = responseCase(MAX_CASE_INVESTIGATION_BRANCHES, MAX_CASE_INVESTIGATION_BRANCHES, 1);
+  const incoming = { ...responseCase(1, 1, 80), id: local.id };
+  const preview = prepareCaseImport([local], buildCaseExport([incoming], time(100)));
+  assert.equal(preview.actionsOmitted, 0);
+  assert.equal(preview.branchesOmitted, 1);
+  assert.equal(preview.cases[0]!.actions.length, local.actions.length + 1);
+  assert.deepEqual(preview.cases[0]!.branches, local.branches);
+});
+
+test('event identity alone does not let a different event replace the local observation', () => {
+  const local = responseCase(1, 1, 1);
+  const incoming = structuredClone(local);
+  incoming.actions[0]!.history[0]!.provenance = 'a_changed_source';
+  const data = buildCaseExport([incoming], time(10));
+  assert.throws(() => prepareCaseImport([local], data), /change a recorded event/);
+});
+
+test('same-action updates cannot force an earlier local transition out of the event budget', () => {
+  const local = responseCase(1, 1, 1);
+  const action = local.actions[0]!;
+  const incoming = { ...local, actions: [{ ...action, history: Array.from({ length: MAX_CASE_ACTION_EVENTS_PER_ACTION }, (_, i) => ({
+    ...action.history[0]!, id: 'incoming-' + i, occurredAt: time(i + 5),
+  })) }] };
+  const data = buildCaseExport([incoming], time(75));
+  assert.throws(() => prepareCaseImport([local], data), /remove local response history/);
+  assert.equal(action.history.length, 1);
+});
+
+test('a free action slot admits a linked branch, counts an orphan and does not double-count repeat imports', () => {
+  const local = responseCase(MAX_CASE_ACTIONS - 1, 0, 1);
+  const incoming = { ...responseCase(2, 2, 80), id: local.id };
+  const data = buildCaseExport([incoming], time(95));
+  const first = prepareCaseImport([local], data);
+  const saved = first.cases[0]!;
+  assert.equal(first.authoredHistoryOmitted, 2);
+  assert.equal(saved.actions.length, MAX_CASE_ACTIONS);
+  assert.equal(saved.branches?.length, 1);
+  assert.deepEqual(saved.branches?.[0]?.actionIds, [saved.actions.at(-1)!.id]);
+  assert.deepEqual(saved.actions.slice(0, -1), local.actions);
+  const repeat = prepareCaseImport(first.cases, data);
+  assert.equal(repeat.authoredHistoryOmitted, 2);
+  assert.deepEqual(repeat.cases, first.cases);
+});
+
 const review = (minute: number) => ({
   state: 'not_reproduced', observedAt: time(minute), sourceClass: 'analyst', source: 'Independent review',
   completeness: 'complete', limitations: [],

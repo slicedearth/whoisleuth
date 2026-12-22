@@ -577,6 +577,11 @@ test.describe('browser-local campaigns', () => {
     await expect(page.locator('.members')).toContainText('present.invalid');
     await expect(page.locator('.members')).toContainText('missing.invalid');
     await expect(page.locator('.members')).toContainText('Case unavailable in this workspace');
+    payload.campaigns[0]!.domains = Array.from({ length: 50 }, (_, i) => `incoming-${i}.invalid`);
+    await page.getByLabel('Import campaigns JSON').setInputFiles({
+      name: 'full-campaign.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)),
+    });
+    await expect(page.getByRole('status').filter({ hasText: 'Imported 0 new' })).toContainText('campaign domains omitted at capacity: 2');
   });
 
   test('campaign management remains usable without horizontal overflow on mobile', async ({ page }) => {

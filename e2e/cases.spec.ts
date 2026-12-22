@@ -1268,6 +1268,23 @@ test('custom rules persist, can be disabled, and export a versioned safe schema'
   expect(payload.version).toBe(DETECTION_RULE_SCHEMA_VERSION);
   expect(payload.rules[0].enabled).toBe(false);
   expect(JSON.stringify(payload)).not.toContain('function');
+
+  payload.rules[0].enabled = true;
+  const older = { name: 'old-rules.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) };
+  const upload = page.getByLabel('Import JSON', { exact: true });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await upload.setInputFiles(older);
+  const review = page.getByRole('region', { name: 'Review custom rule replacements' });
+  await expect(review.getByRole('heading')).toBeFocused();
+  await expect(review).toContainText('Saved · Disabled');
+  await expect(review).toContainText('Incoming · Enabled');
+  await expect(rule).toHaveCSS('opacity', '1');
+  await expectNoHorizontalOverflow(page);
+  await review.getByRole('button', { name: 'Cancel import' }).press('Enter');
+  await expect(rule.getByRole('button', { name: 'Disabled' })).toHaveAttribute('aria-pressed', 'false');
+  await upload.setInputFiles(older);
+  await review.getByRole('button', { name: 'Replace saved rules and import' }).press('Enter');
+  await expect(rule.getByRole('button', { name: 'Enabled' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('custom-rule controls and results avoid horizontal overflow on mobile', async ({ page }) => {

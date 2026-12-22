@@ -13,7 +13,7 @@ import {
   updateDetectionRule as updateRule,
 } from './analysis/detection-rule-model.ts';
 import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
-import { assertLocalRecordCurrent } from './local-mutation-outcome.ts';
+import { assertLocalRecordCurrent, LocalRecordConflictError } from './local-mutation-outcome.ts';
 import { LEGACY_DETECTION_RULES_KEY } from './browser-local-data-contract.ts';
 import type { CaseRecord } from './cases.ts';
 import type {
@@ -71,12 +71,26 @@ export async function deleteDetectionRule(id: string, expected: DetectionRule | 
   });
 }
 
-export async function importDetectionRules(raw: unknown): Promise<{ rules: DetectionRule[]; added: number; updated: number; skipped: number }> {
-  return updateBrowserLocalData('detection_rules', (current) => {
-    const result = mergeDetectionRules(current, raw);
-    const rules = boundedRules(result.rules);
-    return { document: rules, result: { rules, added: result.added, updated: result.updated, skipped: result.skipped } };
+export async function prepareDetectionRuleImport(raw: unknown) {
+  const local = await loadDetectionRules();
+  const expected = serializeDetectionRuleStore(local);
+  const byId = new Map(local.map(rule => [rule.id, rule]));
+  const result = mergeDetectionRules(local, raw, 'replace');
+  const rules = boundedRules(result.rules);
+  const replacements = rules.flatMap(incoming => {
+    const saved = byId.get(incoming.id);
+    return saved && JSON.stringify(saved) !== JSON.stringify(incoming) ? [{ saved, incoming }] : [];
   });
+  return {
+    replacements,
+    added: result.added,
+    updated: result.updated,
+    skipped: result.skipped,
+    save: () => updateBrowserLocalData('detection_rules', (current) => {
+      if (serializeDetectionRuleStore(current) !== expected) throw new LocalRecordConflictError('custom rule collection');
+      return { document: rules, result: rules };
+    }),
+  };
 }
 
 export async function exportDetectionRules(): Promise<void> {

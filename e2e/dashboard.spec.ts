@@ -914,6 +914,31 @@ test('workspace selection reuses verified content while preview and merge see pe
   }
 });
 
+test('workspace backup reports excluded campaign domains separately and preserves disabled local rules', async ({ page }) => {
+  const domains = Array.from({ length: 50 }, (_, i) => `local-${i}.example`).sort();
+  const campaign = { id: 'at-capacity', name: 'Saved campaign', domains, createdAt: NOW, updatedAt: NOW };
+  const rule = { id: 'custom-rule', name: 'Saved rule', enabled: false, match: 'all', riskDelta: 1, tag: '',
+    conditions: [{ field: 'status', operator: 'equals', value: 'new' }] };
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [campaign] }),
+    'whoisleuth-detection-rules-v1': currentBrowserLocalDocument('detection_rules', { rules: [rule] }),
+  }, { destination: '/dashboard' });
+  const backup = await buildWorkspaceArchive({
+    campaigns: [{ ...campaign, domains: [domains[0], 'extra.example'] }],
+    detectionRules: [{ ...rule, enabled: true }],
+  }, { generatedAt: NOW });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await reviewWorkspaceBackup(page, { name: 'campaign.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  const preview = workspaceArchivePreview(page);
+  await expect(preview.getByText(/Campaign domains that won’t fit: 1/)).toBeVisible();
+  await expect(preview.getByText(/Conflicting local rules kept: 1/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await preview.getByRole('button', { name: 'Add selected data' }).click();
+  await expect(workspaceArchiveStatus(page)).toContainText('campaign domains omitted: 1, conflicting local rules kept: 1');
+  expect((await readBrowserLocalCollection(page, 'campaigns')).records).toMatchObject([{ value: { domains } }]);
+  expect((await readBrowserLocalCollection(page, 'detection_rules')).records).toMatchObject([{ value: { enabled: false } }]);
+});
+
 test('workspace backup shows exact Case changes and requires refresh after a peer edit', async ({ page }, testInfo) => {
   const local = { ...createCase({ domain: 'merge-review.example', note: 'Keep the saved review note' }, NOW), id: 'merge-review-case' };
   const changedAt = '2026-07-15T08:00:00.000Z';

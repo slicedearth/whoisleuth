@@ -385,6 +385,25 @@ function removeSections(archive: Awaited<ReturnType<typeof buildWorkspaceArchive
 }
 
 describe('portable workspace archive', () => {
+  test('preview and save keep local rules disabled and account for campaign members without a free slot', async () => {
+    const current = input();
+    current.detectionRules[0]!.enabled = false;
+    const localDomains = Array.from({ length: 50 }, (_, i) => `local-${i}.example`).sort();
+    current.campaigns[0]!.domains = localDomains;
+    const incoming = input();
+    incoming.campaigns[0]!.domains = [localDomains[0]!, 'first.example', 'second.example'];
+    const backup = await buildWorkspaceArchive(incoming, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(backup, current, { selectedSectionIds: ['campaigns', 'detectionRules'] });
+    const selected = preview.sections.filter(item => item.selected);
+    assert.equal(selected.find(row => row.id === 'campaigns')?.campaignDomainsOmitted, 2);
+    assert.equal(selected.find(row => row.id === 'detectionRules')?.rulesKept, 1);
+    const saved = mergeReadyWorkspaceArchiveData(current, selected, NOW);
+    assert.equal(saved.find(row => row.id === 'campaigns')?.campaignDomainsOmitted, 2);
+    assert.equal(saved.find(row => row.id === 'detectionRules')?.rulesKept, 1);
+    assert.deepEqual(saved.find(row => row.id === 'campaigns')?.document, current.campaigns);
+    assert.deepEqual(saved.find(row => row.id === 'detectionRules')?.document, current.detectionRules);
+  });
+
   test('blocks merging relationship groups that would displace current saved groups', async () => {
     const example = relationshipObservation();
     const groups = Array.from({ length: MAX_RELATIONSHIP_OBSERVATIONS }, (_, i) => ({

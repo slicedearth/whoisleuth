@@ -17,6 +17,7 @@ import {
   buildCampaignExport,
   mergeCampaigns,
 } from './campaign-model.mts';
+import { ArtifactIntegrityError } from '../evidence/artifact-integrity.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceInputGraph } from './hostile-input.mts';
 import {
@@ -183,6 +184,10 @@ export interface WorkspaceArchivePreviewSection extends Omit<WorkspaceArchiveSec
   pruned?: number;
   brandProfileReferencesOmitted?: number;
   authoredHistoryOmitted?: number;
+  actionsOmitted?: number;
+  branchesOmitted?: number;
+  campaignDomainsOmitted?: number;
+  rulesKept?: number;
   evidenceHistoryOmitted?: number;
   selected: boolean;
   normalizedSettings?: WorkspaceSettings | null;
@@ -212,6 +217,10 @@ interface WorkspaceMergeResult {
   pruned?: number;
   brandProfileReferencesOmitted?: number;
   authoredHistoryOmitted?: number;
+  actionsOmitted?: number;
+  branchesOmitted?: number;
+  campaignDomainsOmitted?: number;
+  rulesKept?: number;
   evidenceHistoryOmitted?: number;
   profiles?: BrandProfile[];
   settings?: WorkspaceSettings;
@@ -674,7 +683,7 @@ export async function readWorkspaceArchive(raw: unknown, options: WorkspaceArchi
     const actualBytes = byteLength(serialize(data));
     if (actualBytes !== entry.bytes) throw new Error(`${entry.id} failed its archive byte-count check.`);
     if (await checksum(data, options.cryptoProvider) !== entry.checksum) {
-      throw new Error(`${entry.id} failed its archive checksum check.`);
+      throw new ArtifactIntegrityError(`${entry.id} failed its archive checksum check.`);
     }
     const embedded = record(data);
     const embeddedVersion = embedded?.version;
@@ -896,6 +905,10 @@ function previewVerifiedWorkspaceArchive(
       pruned: result.pruned ?? 0,
       brandProfileReferencesOmitted: result.brandProfileReferencesOmitted ?? 0,
       authoredHistoryOmitted: result.authoredHistoryOmitted ?? 0,
+      actionsOmitted: result.actionsOmitted ?? 0,
+      branchesOmitted: result.branchesOmitted ?? 0,
+      campaignDomainsOmitted: result.campaignDomainsOmitted ?? 0,
+      rulesKept: result.rulesKept ?? 0,
       evidenceHistoryOmitted: result.evidenceHistoryOmitted ?? 0,
       selected,
       normalizedSettings: result.settings || null,

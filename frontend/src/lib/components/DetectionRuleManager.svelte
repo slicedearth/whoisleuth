@@ -12,7 +12,7 @@
     editDetectionRule,
     evaluateCasesAgainstRules,
     exportDetectionRules,
-    importDetectionRules,
+    prepareDetectionRuleImport,
     loadDetectionRules,
     previewDetectionRule,
     MAX_RULE_CONDITIONS,
@@ -47,6 +47,9 @@
   let mutating=$state(false);
   let refreshRequired=$state(false);
   let nameInput=$state<HTMLInputElement>();
+  type ImportPlan = Awaited<ReturnType<typeof prepareDetectionRuleImport>>;
+  let pendingImport = $state.raw<{plan: ImportPlan; summary: string; origin: Element | null} | null>(null);
+  let reviewHeading = $state<HTMLHeadingElement>();
   const draft=createDraftRevision(()=> 'new-rule');
 
   const evaluations=$derived(evaluateCasesAgainstRules(records,rules));
@@ -133,25 +136,50 @@
     finally{mutating=false;await restoreActionFocus(origin,index);}
   }
   async function download(){try{await exportDetectionRules();message='Exported the custom-rule collection.';}catch(cause){message=cause instanceof Error?cause.message:'Could not export custom rules.';}}
+  async function reviewImport(raw: unknown, describe: (plan: ImportPlan) => string) {
+    const origin = document.activeElement;
+    const plan = await prepareDetectionRuleImport(raw);
+    const summary = describe(plan);
+    if (!plan.replacements.length) {
+      await reconcile(await plan.save(), summary);
+      return;
+    }
+    message = '';
+    pendingImport = { plan, summary, origin };
+    await tick();
+    reviewHeading?.focus();
+  }
+  async function finishImport(replace: boolean) {
+    if (!pendingImport) return;
+    const { plan, summary, origin } = pendingImport;
+    pendingImport = null;
+    try {
+      if (replace) await reconcile(await plan.save(), summary);
+      else message = 'Import cancelled. No custom rules were changed.';
+    } catch (cause) {
+      mutationFailure(cause, 'Custom-rule import failed.');
+    } finally {
+      mutating = false;
+      await restoreActionFocus(origin);
+    }
+  }
   async function importFile(event:Event){
     const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];
     if(!file||mutating||refreshRequired)return;
     mutating=true;
     try{
       if(file.size>MAX_RULE_IMPORT_BYTES)throw new Error('Custom-rule imports are limited to 2 MB.');
-      const result=await importDetectionRules(parseBoundedJson(await file.text(),{label:'Custom-rule import',maximumBytes:MAX_RULE_IMPORT_BYTES}));
-      await reconcile(result.rules,`Imported ${result.added} new and ${result.updated} updated custom rule${result.added+result.updated===1?'':'s'}${result.skipped?`; skipped ${result.skipped} invalid or over-limit record${result.skipped===1?'':'s'}`:''}.`);
+      await reviewImport(parseBoundedJson(await file.text(),{label:'Custom-rule import',maximumBytes:MAX_RULE_IMPORT_BYTES}),result=>`Imported ${result.added} new and ${result.updated} updated custom rule${result.added+result.updated===1?'':'s'}${result.skipped?`; skipped ${result.skipped} invalid, duplicate or over-limit record${result.skipped===1?'':'s'}`:''}.`);
     }catch(cause){mutationFailure(cause,'Custom-rule import failed.');}
-    finally{input.value='';mutating=false;}
+    finally{input.value='';mutating=!!pendingImport;}
   }
   async function installPack(pack:StaticPagePatternPack){
     if(mutating||refreshRequired)return;
     mutating=true;
     try{
-      const result=await importDetectionRules(reviewedStaticPagePatternPackExport(pack.id));
-      await reconcile(result.rules,`Installed or restored ${pack.rules.length} reviewed rule${pack.rules.length===1?'':'s'} from “${pack.label}”. Existing built-in Risk scores were not changed.`);
+      await reviewImport(reviewedStaticPagePatternPackExport(pack.id),result=>`Installed or restored ${result.added+result.updated} reviewed rule${result.added+result.updated===1?'':'s'}${result.skipped?`; skipped ${result.skipped}`:''} from “${pack.label}”. Existing built-in Risk scores were not changed.`);
     }catch(cause){mutationFailure(cause,'Could not install the reviewed pack.');}
-    finally{mutating=false;}
+    finally{mutating=!!pendingImport;}
   }
   async function importPackFile(event:Event){
     const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];
@@ -160,10 +188,9 @@
     try{
       if(file.size>MAX_STATIC_PAGE_PATTERN_PACK_BYTES)throw new Error('Page-pattern pack imports are limited to 256 KB.');
       const pack=validateStaticPagePatternPack(parseBoundedJson(await file.text(),{label:'Page-pattern pack import',maximumBytes:MAX_STATIC_PAGE_PATTERN_PACK_BYTES}));
-      const result=await importDetectionRules(staticPagePatternPackRuleExport(pack));
-      await reconcile(result.rules,`Installed ${result.added} new and ${result.updated} updated rule${result.added+result.updated===1?'':'s'} from the validated local pack “${pack.label}”. Built-in Risk scores were not changed.`);
+      await reviewImport(staticPagePatternPackRuleExport(pack),result=>`Installed ${result.added} new and ${result.updated} updated rule${result.added+result.updated===1?'':'s'} from the validated local pack “${pack.label}”. Built-in Risk scores were not changed.`);
     }catch(cause){mutationFailure(cause,'Page-pattern pack import failed.');}
-    finally{input.value='';mutating=false;}
+    finally{input.value='';mutating=!!pendingImport;}
   }
   function packInstalled(pack:StaticPagePatternPack){return pack.rules.every((candidate)=>rules.some((rule)=>rule.id===candidate.id));}
   function countMatches(ruleId:string){return evaluations.filter((result)=>result.matchedRules.some((item)=>item.id===ruleId)).length;}
@@ -182,6 +209,29 @@
 
 <section class="rule-builder card">
   <header class="section-head"><div><p class="eyebrow">Custom detection</p><h2>Saved rules</h2><p>Combine bounded case-evidence checks without changing the built-in risk model.</p></div><div class="top-actions toolbar"><button class="btn" type="button" onclick={download} disabled={!rules.length}>Export JSON</button><label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={mutating || refreshRequired}></label></div></header>
+  {#if pendingImport}
+    <section class="import-review" aria-labelledby="rule-import-title">
+      <h3 id="rule-import-title" tabindex="-1" bind:this={reviewHeading}>Review custom rule replacements</h3>
+      <p>{pendingImport.plan.replacements.length} saved rule{pendingImport.plan.replacements.length === 1 ? '' : 's'} would change
+        and {pendingImport.plan.added} would be added.{pendingImport.plan.skipped ? ` Skipped: ${pendingImport.plan.skipped}.` : ''}</p>
+      {#each pendingImport.plan.replacements as pair (pair.saved.id)}
+        <div class="rule-pair">
+          {#each [pair.saved, pair.incoming] as rule, index}
+            <div>
+              <strong>{index === 0 ? 'Saved' : 'Incoming'} · {rule.enabled ? 'Enabled' : 'Disabled'}</strong>
+              <p>{rule.name}</p>
+              <small>Contribution: {rule.riskDelta} · Tag: {rule.tag || 'None'} · Match {rule.match}</small>
+              <ul>{#each rule.conditions as condition}<li>{conditionLabel(condition)}</li>{/each}</ul>
+            </div>
+          {/each}
+        </div>
+      {/each}
+      <div class="toolbar">
+        <button class="btn" type="button" onclick={() => finishImport(false)}>Cancel import</button>
+        <button class="primary" type="button" onclick={() => finishImport(true)}>Replace saved rules and import</button>
+      </div>
+    </section>
+  {/if}
   <form oninput={draft.changed} onchange={draft.changed} onsubmit={(event)=>{event.preventDefault();void create();}}>
     <div class="rule-fields">
       <label class="field">Name<input bind:this={nameInput} bind:value={name} maxlength={MAX_RULE_NAME_LENGTH} placeholder="Login page with copied assets" required></label>
@@ -276,7 +326,10 @@
 </section>
 
 <style>
-  .rule-builder{display:grid;gap:16px;padding:18px}.rule>header{display:flex;justify-content:space-between;gap:14px;align-items:start}.rule-builder h2,.test-results h2{margin:0}.rule-builder header p:not(.eyebrow),.rule-limits p,.test-results>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.test-results>.source-unavailable{padding:10px 12px;border:1px dotted var(--muted);border-radius:var(--radius-sm)}.rule>header>div:last-child{display:flex;flex-wrap:wrap;gap:8px}.rule-builder form{display:grid;gap:14px;container:rule-editor / inline-size}.rule-fields{display:grid;grid-template-columns:minmax(180px,1.7fr) repeat(3,minmax(150px,1fr));align-items:end;gap:10px}.condition-row label{display:grid;gap:5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.rule-fields input,.condition-row input{min-height:var(--control-h)}fieldset{display:grid;gap:10px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm)}legend{padding:0 6px;color:var(--text);font:700 var(--text-xs) var(--mono)}.condition-row{display:grid;grid-template-columns:minmax(15rem,1.4fr) 1fr 1.2fr auto;gap:8px;align-items:end}.remove-condition{align-self:end}.create{justify-self:start}.draft-preview{display:grid;gap:5px;padding:11px 12px;border:1px solid color-mix(in srgb,var(--accent) 36%,var(--border));border-radius:var(--radius-sm);background:color-mix(in srgb,var(--accent) 4%,var(--panel-raised))}.draft-preview>div{display:flex;justify-content:space-between;gap:10px}.draft-preview strong{font:700 var(--text-xs) var(--mono)}.draft-preview span,.draft-preview p,.draft-preview small{margin:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.draft-preview .warning{color:var(--amber)}.message{color:var(--accent);font-size:var(--text-sm)}.rule-limits{margin:12px 0;padding:14px}.rule-limits strong{font-size:var(--text-sm)}.rule-limits p{margin:5px 0 0}.rule-list{display:grid;gap:10px}.rule{display:grid;gap:10px;padding:16px}.rule.disabled{opacity:.62}.rule header>div:first-child{display:grid;gap:3px;min-width:0}.rule header strong{font:700 var(--text-md) var(--mono);overflow-wrap:anywhere}.rule header small,.rule li,.rule footer{color:var(--muted);font-size:var(--text-xs)}.rule ul{display:grid;gap:5px;margin:0;padding-left:18px}.rule footer{display:flex;flex-wrap:wrap;gap:16px;padding-top:9px;border-top:1px solid var(--border)}.rule footer strong{color:var(--text)}.test-results{display:grid;gap:12px;margin-top:12px;padding:16px}.test-results ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}.test-results li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 11px;border:1px solid var(--border);border-radius:var(--radius-sm)}.test-results li>div:first-child{display:grid;gap:3px;min-width:0}.test-results li strong{font-size:var(--text-sm);overflow-wrap:anywhere}.test-results small{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}.scores{display:flex;flex-wrap:wrap;justify-content:end;gap:7px;align-items:center}.scores span{color:var(--muted);font-size:var(--text-2xs);white-space:nowrap}
+  .import-review { display: grid; gap: 1rem; overflow-wrap: anywhere; }
+  .rule-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; border-block-start: 1px solid var(--border); padding-block-start: 1rem; }
+  .rule-pair p, .rule-pair ul { margin-block: .4rem; }
+  .rule-builder{display:grid;gap:16px;padding:18px}.rule>header{display:flex;justify-content:space-between;gap:14px;align-items:start}.rule-builder h2,.test-results h2{margin:0}.rule-builder header p:not(.eyebrow),.rule-limits p,.test-results>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.test-results>.source-unavailable{padding:10px 12px;border:1px dotted var(--muted);border-radius:var(--radius-sm)}.rule>header>div:last-child{display:flex;flex-wrap:wrap;gap:8px}.rule-builder form{display:grid;gap:14px;container:rule-editor / inline-size}.rule-fields{display:grid;grid-template-columns:minmax(180px,1.7fr) repeat(3,minmax(150px,1fr));align-items:end;gap:10px}.condition-row label{display:grid;gap:5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.rule-fields input,.condition-row input{min-height:var(--control-h)}fieldset{display:grid;gap:10px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm)}legend{padding:0 6px;color:var(--text);font:700 var(--text-xs) var(--mono)}.condition-row{display:grid;grid-template-columns:minmax(15rem,1.4fr) 1fr 1.2fr auto;gap:8px;align-items:end}.remove-condition{align-self:end}.create{justify-self:start}.draft-preview{display:grid;gap:5px;padding:11px 12px;border:1px solid color-mix(in srgb,var(--accent) 36%,var(--border));border-radius:var(--radius-sm);background:color-mix(in srgb,var(--accent) 4%,var(--panel-raised))}.draft-preview>div{display:flex;justify-content:space-between;gap:10px}.draft-preview strong{font:700 var(--text-xs) var(--mono)}.draft-preview span,.draft-preview p,.draft-preview small{margin:0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.draft-preview .warning{color:var(--amber)}.message{color:var(--accent);font-size:var(--text-sm)}.rule-limits{margin:12px 0;padding:14px}.rule-limits strong{font-size:var(--text-sm)}.rule-limits p{margin:5px 0 0}.rule-list{display:grid;gap:10px}.rule{display:grid;gap:10px;padding:16px}.rule.disabled{border-style:dashed}.rule header>div:first-child{display:grid;gap:3px;min-width:0}.rule header strong{font:700 var(--text-md) var(--mono);overflow-wrap:anywhere}.rule header small,.rule li,.rule footer{color:var(--muted);font-size:var(--text-xs)}.rule ul{display:grid;gap:5px;margin:0;padding-left:18px}.rule footer{display:flex;flex-wrap:wrap;gap:16px;padding-top:9px;border-top:1px solid var(--border)}.rule footer strong{color:var(--text)}.test-results{display:grid;gap:12px;margin-top:12px;padding:16px}.test-results ul{display:grid;gap:8px;margin:0;padding:0;list-style:none}.test-results li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 11px;border:1px solid var(--border);border-radius:var(--radius-sm)}.test-results li>div:first-child{display:grid;gap:3px;min-width:0}.test-results li strong{font-size:var(--text-sm);overflow-wrap:anywhere}.test-results small{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}.scores{display:flex;flex-wrap:wrap;justify-content:end;gap:7px;align-items:center}.scores span{color:var(--muted);font-size:var(--text-2xs);white-space:nowrap}
   .pattern-packs{display:grid;gap:12px;margin:12px 0;padding:16px}.pattern-packs>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.pattern-packs h2{margin:0;font:700 var(--text-md) var(--font-heading)}.pattern-packs header p:not(.eyebrow){margin:5px 0 0;color:var(--muted);font-size:var(--text-xs)}.pack-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.pack-grid article{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.pack-grid article>div{display:flex;justify-content:space-between;gap:8px}.pack-grid strong{font-size:var(--text-sm);overflow-wrap:anywhere}.pack-grid span,.pack-grid p,.pack-grid small{color:var(--muted);font-size:var(--text-2xs);line-height:1.45}.pack-grid p{margin:0}.pack-grid button{justify-self:start;margin-top:auto}
   .field-description{grid-column:1/-1;color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
   @container rule-editor (width < 49rem) {

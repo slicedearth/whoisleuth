@@ -48,6 +48,8 @@ export type WorkspaceImportSummary = {
   pruned: number;
   brandProfileReferencesOmitted: number;
   authoredHistoryOmitted: number;
+  campaignDomainsOmitted: number;
+  rulesKept: number;
   evidenceHistoryOmitted: number;
 };
 
@@ -74,6 +76,8 @@ function importSummary(
     pruned: result.pruned ?? 0,
     brandProfileReferencesOmitted: result.brandProfileReferencesOmitted ?? 0,
     authoredHistoryOmitted: result.authoredHistoryOmitted ?? 0,
+    campaignDomainsOmitted: result.campaignDomainsOmitted ?? 0,
+    rulesKept: result.rulesKept ?? 0,
     evidenceHistoryOmitted: result.evidenceHistoryOmitted ?? 0,
   };
 }
