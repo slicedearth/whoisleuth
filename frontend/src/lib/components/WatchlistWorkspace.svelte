@@ -126,7 +126,7 @@
     <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" use:horizontalKeyboardScroll>
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
-        <tbody>{#each pagedNames as name}{@const item=watchlists[name]}{#if item}{@const latest=item.history.at(-1)}
+        <tbody>{#each pagedNames as name}{const item = $derived(watchlists[name])}{#if item}{const latest = $derived(item.history.at(-1))}
           <tr>
             <th scope="row">{name}</th><td>{#if item.membershipRecovery}Paused — recovery required{:else}{watchlistActiveDomains(item).length}{/if}</td><td>{item.history.length}</td>
             <td><span class:changed={(latest?.changeCount || 0) > 0}>{latest?.changeCount || 0}</span></td>

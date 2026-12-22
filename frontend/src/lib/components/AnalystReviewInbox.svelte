@@ -243,7 +243,7 @@
       {#if showDrafts}
         <p class="notice">Discarding here clears the form for this visit. Save the current position again to replace any checkpoint copy.</p>
         <ol>{#each reviewDrafts as draft, index (draft.id)}
-          {@const label = inbox.items.find(item => item.id === draft.id)?.title ?? 'Review no longer in the current inbox'}
+          {const label = $derived(inbox.items.find(item => item.id === draft.id)?.title ?? 'Review no longer in the current inbox')}
           <li><strong>{label}</strong><p>{draft.rationale || 'No rationale entered.'}</p>
             {#if draft.uncertain}<p>This decision may already have been saved. Check its current state; discarding the form does not cancel or undo a write.</p>{/if}
             <button type="button" class="btn" aria-label={`Discard ${draft.uncertain ? 'uncertain ' : ''}draft ${index + 1}: ${label}`} onclick={event => void discardDraft(draft.id, event.currentTarget)}>{draft.uncertain ? 'Discard uncertain draft' : 'Discard draft'}</button>

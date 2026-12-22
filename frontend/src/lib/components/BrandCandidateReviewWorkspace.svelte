@@ -383,7 +383,7 @@
           <summary>Explainable pattern groups ({groups.length}{allGroups.length > groups.length ? ` of ${allGroups.length}` : ''})</summary>
           {#if allGroups.length > groups.length}<p>Showing the first {groups.length} groups. Narrow the candidate filters to review other groups; every candidate remains reachable in the queue.</p>{/if}
           {#each groups as key (JSON.stringify([active.id, key]))}
-            {@const contributors = visible.filter(row => row.matches.some(match => match.ruleKey === key))}
+            {const contributors = $derived(visible.filter(row => row.matches.some(match => match.ruleKey === key)))}
             <BrandPatternGroup members={contributors} ruleKey={key} reason={contributors[0]?.matches.find(match => match.ruleKey === key)?.reason ?? 'Retained matching rule'} {inspected} oninspect={domain => inspected = domain} />
           {/each}
         </details>
@@ -423,7 +423,7 @@
           {#each reasonSources as row (row.item.subjectKey)}<option value={row.item.subjectKey}>{row.candidate.domain}</option>{/each}
         </select></label>
         {#if reasonSourceRow?.lifecycle.decision}
-          {@const previous = reasonSourceRow.lifecycle.decision}
+          {const previous = $derived(reasonSourceRow.lifecycle.decision)}
           <p>Saved for <strong>{reasonSourceRow.candidate.domain}</strong> on {formatEvidenceDate(previous.reviewedAt)}.</p>
           <p class="saved-reason">{previous.rationale}</p>
           {#if previous.rationale.length > MAX_CANDIDATE_TEXT}<p>This reason is longer than the current {MAX_CANDIDATE_TEXT}-character limit and is shown in full here.</p>{/if}

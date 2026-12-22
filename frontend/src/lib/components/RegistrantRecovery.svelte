@@ -88,7 +88,7 @@
       <h4>{change[result.changed]}</h4>
       <div class="review-pair">
         {#each [result.before, result.after] as row, i}
-          {@const contact = row.registrarId ? resolveRegistrarReportingRoute(row.registrarId, new Date($reviewClock)).route : null}
+          {const contact = $derived(row.registrarId ? resolveRegistrarReportingRoute(row.registrarId, new Date($reviewClock)).route : null)}
           <article>
             <strong>{i ? 'Later' : 'Earlier'} · {row.observedAt}</strong>
             <p>{row.name ?? 'Name unavailable'} · IANA ID {row.registrarId ?? 'unknown'}</p>

@@ -89,8 +89,8 @@
   </div>
   <p role="status">{busy ? 'Updating review position…' : message}</p>
   {#if resumed}
-    {@const checkpoint = resumed.checkpoint}
-    {@const briefing = resumed.briefing}
+    {const checkpoint = $derived(resumed.checkpoint)}
+    {const briefing = $derived(resumed.briefing)}
     <section class="resume-briefing" aria-label="Return-to-work briefing">
       <p class="section-label">Return-to-work briefing</p>
       <p>Results when you resumed the checkpoint saved {formatEvidenceDate(checkpoint.updatedAt)}.</p>

@@ -241,7 +241,7 @@
     </div>
     <fieldset><legend>Conditions</legend>
       {#each conditions as condition,index}
-        {@const field=definition(condition.field)}
+        {const field = $derived(definition(condition.field))}
         <div class="condition-row">
           <label class="rule-field">
             <span>Field</span>

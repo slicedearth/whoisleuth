@@ -116,7 +116,7 @@
       {#if record.observedEffects.reviews.length}
         <ol class="records embedded-records" aria-label="Independent observed-effect reviews">
           {#each [...record.observedEffects.reviews].reverse() as review (review.id)}
-            {@const window = caseRecheckEvidenceWindow(record, review)}
+            {const window = $derived(caseRecheckEvidenceWindow(record, review))}
             <li><strong>{review.state.replaceAll('_', ' ')}</strong><p>{review.source}</p><p>Object: {review.responseObject ? `${review.responseObject.kind.replaceAll('_', ' ')} · ${review.responseObject.identifier}` : 'Unknown binding'}{review.objectOutcome ? ` · observed ${review.objectOutcome.replaceAll('_', ' ')}` : ''}</p>
               {#if review.recheck}<p><strong>{review.recheck.question}</strong><br>{review.recheck.targetHostname} · {review.recheck.conditions}<br><small>Conditions: {CASE_RECHECK_CONDITIONS[review.recheck.conditionsMatch]} · question {review.recheck.questionId}</small></p>{/if}
               <small>Review ID {review.id} · {review.observedAt} · {review.sourceClass} · {review.completeness}</small>
@@ -149,7 +149,7 @@
       {#if record.closures.records.length}
         <ol class="records embedded-records" aria-label="Deliberate case closures">
           {#each [...record.closures.records].reverse() as closure}
-            {@const qualification = caseClosureHistoryQualification(closure, record.actions)}
+            {const qualification = $derived(caseClosureHistoryQualification(closure, record.actions))}
             <li><strong>{closure.reason.replaceAll('_', ' ')}</strong><p>{closure.summary}</p><p>Scope: {closure.responseObject ? `${closure.responseObject.kind.replaceAll('_', ' ')} · ${closure.responseObject.identifier}` : 'Whole Case analyst decision'}</p><small>Closure ID {closure.id} · {closure.createdAt}</small>{#if closure.observedEffectReviewId}<small>Independent review: {closure.observedEffectReviewId}</small>{/if}{#if closure.actionId}<small>Provider action: {closure.actionId}</small>{/if}{#if qualification}<p class="inline-warning">{qualification}</p>{/if}{#if closure.limitations.length}<small>Limitations: {closure.limitations.join('; ')}</small>{/if}</li>
           {/each}
         </ol>

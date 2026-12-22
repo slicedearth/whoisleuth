@@ -86,8 +86,8 @@
         <select value={pairId} onchange={event => pairId = event.currentTarget.value}>
           <option value="">Choose an interval</option>
           {#each pairs as pair}
-            {@const before = history.find(snapshot => snapshot.id === pair.earlierSnapshotId)}
-            {@const after = history.find(snapshot => snapshot.id === pair.laterSnapshotId)}
+            {const before = $derived(history.find(snapshot => snapshot.id === pair.earlierSnapshotId))}
+            {const after = $derived(history.find(snapshot => snapshot.id === pair.laterSnapshotId))}
             <option value={comparisonLedgerCasePairIndexId(caseId, pair.earlierSnapshotId, pair.laterSnapshotId)}>{formatEvidenceDate(before?.capturedAt)} → {formatEvidenceDate(after?.capturedAt)} · {pair.earlierSnapshotId} → {pair.laterSnapshotId}</option>
           {/each}
         </select>

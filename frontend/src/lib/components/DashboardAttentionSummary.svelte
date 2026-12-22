@@ -37,8 +37,8 @@
       {#if commonReason}<p class="shared-reason">{commonReason.source} · {commonReason.detail}</p>{/if}
       <ol class:compact={Boolean(commonReason)} aria-label="Items needing attention">
         {#each preview as item}
-          {@const record = item.caseLink}
-          {@const reference = record && preview.some(other => other.caseLink?.domain === record.domain && other.caseLink.id !== record.id) ? caseNumber(record.id) : ''}
+          {const record = $derived(item.caseLink)}
+          {const reference = $derived(record && preview.some(other => other.caseLink?.domain === record.domain && other.caseLink.id !== record.id) ? caseNumber(record.id) : '')}
           <li>
             <div class="subject">
               <a href={item.href} aria-label={reference ? `${item.title} · ${reference}` : undefined}>{item.title}</a>
@@ -47,7 +47,7 @@
               {/if}
             </div>
             {#if record}
-              {@const linkedCase = reference ? `${record.domain} · ${reference}` : record.domain}
+              {const linkedCase = $derived(reference ? `${record.domain} · ${reference}` : record.domain)}
               <div class="case-actions">
                 <a href={caseWorkspaceHref(record.id)}>Open Case<span class="sr-only"> for {linkedCase}</span></a>
                 {#if item.savedNotesHref}

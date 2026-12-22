@@ -88,7 +88,7 @@
     {/if}
     <ol bind:this={sourceList} aria-label="Retained relationship sources">
       {#each response.rows as row (row.id)}
-        {@const related = row.from.id === entityId ? row.to : row.from}
+        {const related = $derived(row.from.id === entityId ? row.to : row.from)}
         <li tabindex="-1" data-from={row.from.id} data-to={row.to.id} class:highlighted={highlightedEntityId === row.from.id || highlightedEntityId === row.to.id}>
           {#if highlightedEntityId === row.from.id || highlightedEntityId === row.to.id}<small>Source row for the focused diagram identity</small>{/if}
           <h5>{labels[row.type]}</h5>

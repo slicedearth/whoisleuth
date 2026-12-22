@@ -96,7 +96,7 @@
     <p>Compare the context of references you have reviewed for {profile.name}. Choose up to {MAX_BRAND_REVIEW_REFERENCES} for this visit.</p>
     <details><summary>Reference scope and lifetime</summary><p>Context labels are your own notes for this review. PNG references come only from Cases associated with this Brand; files with ambiguous identities are left out. Choices and previews clear when this panel closes, its Brand or Case data refreshes, or you leave the page. Nothing is saved or exported.</p></details>
     {#if profile.pageBaseline}
-      {@const baseline = profile.pageBaseline}
+      {const baseline = $derived(profile.pageBaseline)}
       <section aria-label="Saved Brand page baseline">
         <label class="choice"><input type="checkbox" bind:checked={baselineSelected} disabled={!baselineSelected && count >= MAX_BRAND_REVIEW_REFERENCES} />Use the saved page baseline</label>
         <p>{baseline.domain} · Observed: {baseline.observedAt}<br />Lookup domain: {baseline.lookupDomain} · Canonical host: {baseline.canonicalHost ?? 'Not retained'}<br />Page title: {baseline.pageTitle ?? 'Not retained'}</p>
@@ -115,7 +115,7 @@
       <p role="status">{count} of {MAX_BRAND_REVIEW_REFERENCES} references selected. {message}</p>
       <ol aria-label="Selected Brand references">
         {#each selected as item, index (item.key)}
-          {@const file = files.find(candidate => candidate.key === item.key)}
+          {const file = $derived(files.find(candidate => candidate.key === item.key))}
           {#if file}<li>
             <h3>{file.attachment.fileName}</h3><a href={`/cases?case=${encodeURIComponent(file.reference.caseId)}`}>Open {file.caseNumber}</a>
             <p>Case domain: {file.caseDomain}<br />Declared source: {file.attachment.source ?? 'Not declared'}<br />Observed: {file.attachment.observedAt ?? 'Unknown'}<br />Retained: {file.attachment.retainedAt}</p>
@@ -137,7 +137,7 @@
     {#if busy}<div class="actions"><p role="status">Reading and checking selected originals…</p><button class="btn" onclick={closePreview}>Cancel preview</button></div>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if prepared?.length === 2}
-      {@const [first, second] = prepared}
+      {const [first, second] = $derived(prepared)}
       <section aria-label="Selected Brand image comparison">
         <ComparisonFrame>
           {#snippet header()}<h3 bind:this={heading} tabindex="-1">Two verified Brand originals</h3>{/snippet}

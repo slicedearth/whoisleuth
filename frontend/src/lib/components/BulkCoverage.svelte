@@ -91,7 +91,7 @@
 {/if}
 
 {#snippet ProfileListingChart(groups: CoverageGroup[], label: string)}
-  {@const chart = profileListingChart(groups)}
+  {const chart = $derived(profileListingChart(groups))}
   {#if chart.groups.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable chart must be keyboard reachable -->
     <div class="coverage-chart" role="img" tabindex="0" aria-label={`${label}. Registration outcomes form each stacked bar; the overlapping profile-listed count is shown separately. Exact counts are in the following table.`} use:horizontalKeyboardScroll>

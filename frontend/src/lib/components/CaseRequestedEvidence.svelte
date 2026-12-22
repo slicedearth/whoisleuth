@@ -101,7 +101,7 @@
   {#if requests.length}
     <ul class="requests" aria-label="Requested evidence">
       {#each requests as { owner, event, request, deliveries, concurrent, editable, deadline, due, label } (JSON.stringify([owner.id, event.id]))}
-        {@const amendments = record.actions.filter(item => item.originActionId === owner.id && item.amendment?.requestEventIds.includes(event.id))}
+        {const amendments = $derived(record.actions.filter(item => item.originActionId === owner.id && item.amendment?.requestEventIds.includes(event.id)))}
         <li>
           <strong>{request.summary}</strong>
           <p>{owner.recipient} · {label}</p>

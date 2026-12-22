@@ -54,7 +54,7 @@
 
   <div class="coverage"><h4 class="sr-only">Retained source coverage by evidence family</h4>
     {#each layers as layer}
-      {@const item = review.layerCoverage[layer.id]}
+      {const item = $derived(review.layerCoverage[layer.id])}
       <article class={`layer-${layer.id}`} data-layer={layer.id}>
         <strong>{layer.label}</strong>
         <span>{item.observed}/{review.memberCount} observed</span>

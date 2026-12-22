@@ -88,7 +88,7 @@
 </script>
 
 {#snippet FactorChart(score: ScoreExplanation)}
-  {@const chart = projectScoreFactors(score.factors)}
+  {const chart = $derived(projectScoreFactors(score.factors))}
   {#if chart.factors.length}
     <div class="factor-chart" aria-hidden="true">
       {#each chart.factors as factor}
@@ -150,7 +150,7 @@
 
   <div class="assessment-bands">
     {#if risk}
-      {@const band = riskBand(risk.score)}
+      {const band = $derived(riskBand(risk.score))}
       <section class="triage-band risk-band band-{band.id}" data-risk-band={band.id} aria-labelledby="risk-band-title">
         <header>
           <div>
@@ -212,7 +212,7 @@
     {/if}
 
     {#if task === 'acquisition' && opportunity}
-      {@const band = opportunityBand(opportunity.score)}
+      {const band = $derived(opportunityBand(opportunity.score))}
       <section class="triage-band opportunity-band band-{band.id}" data-opportunity-band={band.id} aria-labelledby="opportunity-band-title">
         <header>
           <div>

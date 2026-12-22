@@ -774,8 +774,8 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
     {#if planOpen}
       <ol id="investigation-plan" class="independent-grid" aria-label="Investigation guide steps">
         {#each stages as stage,index}
-          {@const progress = guide.stages.find((candidate) => candidate.id === stage.id)}
-          {@const isCurrent = currentStage?.id === stage.id}
+          {const progress = $derived(guide.stages.find((candidate) => candidate.id === stage.id))}
+          {const isCurrent = $derived(currentStage?.id === stage.id)}
           <li data-stage-id={stage.id} class:current={isCurrent} class:partial={progress?.outcome === 'partial'} class:complete={progress?.outcome === 'complete'} class:skipped={progress?.outcome === 'skipped'}>
             <details open={actionStage?.id === stage.id}>
               <summary>

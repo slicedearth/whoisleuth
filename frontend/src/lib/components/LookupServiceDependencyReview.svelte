@@ -218,7 +218,7 @@
       </div>
     {/if}
     {#if httpsSettings}
-      {@const { advertised, sample } = httpsSettings}
+      {const { advertised, sample } = $derived(httpsSettings)}
       <section class="https-settings" aria-labelledby="https-settings-title">
         <h5 id="https-settings-title">Advertised HTTPS settings beside the TLS sample</h5>
         <div class="https-sides">

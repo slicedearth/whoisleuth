@@ -116,9 +116,9 @@
     {#if period && !visibleTimeline.length}<p class="timeline-filter-note">No retained snapshots in this period.</p>{/if}
     <ol id={`timeline-list-${record.id}`} class="timeline-list evidence-path" aria-labelledby={`timeline-heading-${record.id}`}>
       {#each visibleTimeline as entry (entry.snapshot.id)}
-        {@const snapId=`snap-${record.id}-${entry.snapshot.id}`}
-        {@const bodyId=`snap-body-${record.id}-${entry.snapshot.id}`}
-        {@const isExpanded=expandedSnapshots.has(entry.snapshot.id)}
+        {const snapId = $derived(`snap-${record.id}-${entry.snapshot.id}`)}
+        {const bodyId = $derived(`snap-body-${record.id}-${entry.snapshot.id}`)}
+        {const isExpanded = $derived(expandedSnapshots.has(entry.snapshot.id))}
         <li class="timeline-step"><div class="timeline-entry">
           <div class="timeline-entry-head">
             <button id={snapId} class="timeline-toggle" aria-expanded={isExpanded} aria-controls={isExpanded ? bodyId : undefined} onclick={()=>toggleSnapshot(entry.snapshot.id)}>
@@ -149,7 +149,7 @@
           {#if entry.changes?.length}
             <ul class="timeline-changes" aria-label="Material changes from previous snapshot">
               {#each entry.changes as change}
-                {@const formatted=formatChangeEntry(change)}
+                {const formatted = $derived(formatChangeEntry(change))}
                 <li class="timeline-change" class:tone-danger={formatted.tone==='danger'} class:tone-warn={formatted.tone==='warn'} class:tone-good={formatted.tone==='good'}>
                   <strong>{formatted.label}</strong><span class="change-kind">{formatted.kind}</span>
                   <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><span>{formatted.afterText}</span></span>

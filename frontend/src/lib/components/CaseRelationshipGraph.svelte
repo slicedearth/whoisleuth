@@ -139,7 +139,7 @@
         <rect width={graph.width} height={graph.height} fill="url(#relationship-grid)" aria-hidden="true" />
         <g class="edges" aria-hidden="true">
           {#each graph.edges as edge (edge.id)}
-            {@const active = Boolean(selectedNode&&(edge.caseId===selectedNode.id||edge.relationshipId===selectedNode.id))}
+            {const active = $derived(Boolean(selectedNode&&(edge.caseId===selectedNode.id||edge.relationshipId===selectedNode.id)))}
             <!-- Membership edges have no direction: a selection draws them in once, with no ongoing flow. -->
             <path d={edgePath(edge)} pathLength="1" class:active class:chart-draw={active} />
           {/each}

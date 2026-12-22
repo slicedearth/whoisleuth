@@ -377,11 +377,11 @@
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
 
   {#if expandedId && detailFor(expandedId)}
-    {@const command = PUBLIC_CLI_INDEX.commands.find((item) => item.id === expandedId)!}
-    {@const detail = detailFor(expandedId)!}
-    {@const related = relatedCommands(expandedId)}
-    {@const previousCommand = adjacentCommand(-1)}
-    {@const nextCommand = adjacentCommand(1)}
+    {const command = $derived(PUBLIC_CLI_INDEX.commands.find((item) => item.id === expandedId)!)}
+    {const detail = $derived(detailFor(expandedId)!)}
+    {const related = $derived(relatedCommands(expandedId))}
+    {const previousCommand = $derived(adjacentCommand(-1))}
+    {const nextCommand = $derived(adjacentCommand(1))}
     {#key expandedId}
     <article class="command-workspace" id={`command-${command.id}`} data-command-detail={command.id} tabindex="-1">
       <header class="command-detail-heading">

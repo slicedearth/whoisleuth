@@ -33,8 +33,8 @@
 </script>
 
 {#if topLevel.length === 1}
-  {@const link = topLevel[0]!}
-  {@const embedded = inside(link.id)}
+  {const link = $derived(topLevel[0]!)}
+  {const embedded = $derived(inside(link.id))}
   <div class="summary" role="group" aria-label={summaryLabel}>
     {#if link.displayedHostname}
       <p class="comparison"><strong>{link.displayedDestination === 'same_host' ? 'Hostnames match' : 'Hostnames differ'}</strong>
@@ -63,10 +63,10 @@
   </div>
 {/if}
 {#each intake.links as link, index (link.id)}
-  {@const target = targets.get(link.id)}
-  {@const parts = publicLinkParts(link, target)}
-  {@const children = inside(link.id)}
-  {@const parent = link.parentId ? position.get(link.parentId) : undefined}
+  {const target = $derived(targets.get(link.id))}
+  {const parts = $derived(publicLinkParts(link, target))}
+  {const children = $derived(inside(link.id))}
+  {const parent = $derived(link.parentId ? position.get(link.parentId) : undefined)}
   <article class:embedded={Boolean(link.parentId)} aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
     <div class="parts" role="group" aria-label={`Address parts for ${named(index + 1)}`}>

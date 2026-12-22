@@ -164,7 +164,7 @@
     {#if record.evidencePins.length}
       <ol class="records">
         {#each [...record.evidencePins].reverse() as pin}
-          {@const anchorId = sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined}
+          {const anchorId = $derived(sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined)}
           <li id={anchorId} tabindex="-1">
             <CaseEvidenceFact {pin} copyable />
           </li>

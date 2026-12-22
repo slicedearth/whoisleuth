@@ -47,7 +47,7 @@
 {#if snapshots.length}
   <h3>Retained snapshots · {snapshots.length}</h3>
   {#each snapshots as entry (entry.snapshot.id)}
-    {@const snapshot = entry.snapshot}
+    {const snapshot = $derived(entry.snapshot)}
     <button type="button" onclick={event => inspectCheckpoint(event.currentTarget, snapshot.id)}>
       <strong>#{entry.displayIndex} · {evidenceSourceLabel(snapshot.source)}</strong>
       {#if references.checkpoints.some(pin => pin.caseId === record.id && pin.snapshotId === snapshot.id)}

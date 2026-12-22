@@ -381,7 +381,7 @@
     {/if}
 
     {#if surfaces.credentials.visible}
-      {@const credentialSurface = pageDisplay.credentialSurface}
+      {const credentialSurface = $derived(pageDisplay.credentialSurface)}
       <div class="evidence-component" id="evidence-credential-surface"
         ><DeferredSurface
           load={surfaces.credentials.load}

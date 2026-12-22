@@ -93,7 +93,7 @@
   <div class="exact-details">
     <div class="value-grid" aria-label="Exact retained values">
       {#each ([['Earlier', row.earlier], ['Later', row.later]] as const) as [label, side] (label)}
-        {@const other = label === 'Earlier' ? row.later : row.earlier}
+        {const other = $derived(label === 'Earlier' ? row.later : row.earlier)}
         <section>
           <h4>{label} exact value</h4>
           <code><ComparedValue value={side.value ?? 'Not retained'} other={other.value}

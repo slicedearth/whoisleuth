@@ -33,7 +33,7 @@
         <CasePacketCopySelection {deliveries} onverified={(inventories) => { verified = inventories; page = 0; }} />
         <ol start={page * pageSize + 1}>
           {#each deliveries.slice(page * pageSize, (page + 1) * pageSize) as delivery (delivery.key)}
-            {@const pins = verified.get(caseDeliveryCopyKey(delivery.receipt))}
+            {const pins = $derived(verified.get(caseDeliveryCopyKey(delivery.receipt)))}
             <li><strong>{delivery.receipt.recipient}</strong> · {formatEvidenceDate(delivery.event.occurredAt)}<br>
               {pins ? (pins.has(pinId) ? 'Included in this verified copy' : 'Not included in this verified copy') : 'Unknown · no verified copy'}</li>
           {/each}

@@ -223,7 +223,7 @@
       {/if}
       <dl class:single class:spacious={shown.length <= 2}>
         {#each shown as item (item.id)}
-          {@const visible = revealed.includes(item.id)}
+          {const visible = $derived(revealed.includes(item.id))}
           <div>
             <dt>{item.label}</dt>
             <dd>

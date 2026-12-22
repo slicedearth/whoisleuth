@@ -369,7 +369,7 @@
       </section>
     {/if}
     {#if replacement}
-      {@const plan = replacement.plan}
+      {const plan = $derived(replacement.plan)}
       <section class="restore-preview replacement-preview" aria-labelledby="replacement-preview-title">
         <h3 id="replacement-preview-title" bind:this={replacementHeading} tabindex="-1">Review hosted replacement: {plan.name}</h3>
         {#if replacement.delivery === 'refused'}

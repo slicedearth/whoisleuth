@@ -35,7 +35,7 @@
       <p>No retained assertions match a record ID marked withdrawn in this file.</p>
     {/if}
     {#if match && review}
-      {@const selected = review}
+      {const selected = $derived(review)}
       <h4>Matched assertions ({match.assertions.length})</h4>
       <ul>{#each match.assertions as assertion (assertion.id)}
         <li>{assertion.statement}<br><small>{assertion.provenance?.externalId} · {assertion.evidencePinIds.length} linked {assertion.evidencePinIds.length === 1 ? 'pin' : 'pins'}</small></li>
@@ -61,8 +61,8 @@
             {/key}{/if}
             <ol start={(page - 1) * pageSize + 1}>
               {#each selected.deliveries.slice((page - 1) * pageSize, page * pageSize) as delivery (delivery.key)}
-                {@const inventory = inventories.get(caseDeliveryCopyKey(delivery.receipt))}
-                {@const count = inventory ? [...selected.pinIds].filter(id => inventory.has(id)).length : null}
+                {const inventory = $derived(inventories.get(caseDeliveryCopyKey(delivery.receipt)))}
+                {const count = $derived(inventory ? [...selected.pinIds].filter(id => inventory.has(id)).length : null)}
                 <li><strong>{delivery.receipt.recipient}</strong> · {formatEvidenceDate(delivery.event.occurredAt)} · Packet …{delivery.receipt.packetDigestSha256.slice(-8)}<br>
                   {count === null ? 'Unknown · no verified copy' : count === 0 ? 'No linked pin IDs in this verified copy' : `${count} linked ${count === 1 ? 'pin ID' : 'pin IDs'} in this verified copy`}</li>
               {/each}

@@ -80,11 +80,11 @@
       </div>
       <p role="status" aria-live="polite">{#if !filtering}{review.attachments.length} {review.attachments.length === 1 ? 'reference' : 'references'}: {withBytes} with matching bytes in this copy, {withoutBytes} without.{:else if shown.length}Showing {shown.length} of {review.attachments.length} references.{:else}No reference matches this view. Clearing it shows all {review.attachments.length}.{/if}</p>
     {/if}
-    <ul>{#each shown as item (item.attachment.id)}{@const reference = `reference ${referenceNumber.get(item.attachment.id)}, ${item.attachment.fileName}`}<li><h4>{item.attachment.fileName}</h4><p>{item.attachment.source} · {item.attachment.byteLength.toLocaleString()} bytes</p><p>SHA-256: <code>{item.attachment.digestSha256}</code></p>
+    <ul>{#each shown as item (item.attachment.id)}{const reference = $derived(`reference ${referenceNumber.get(item.attachment.id)}, ${item.attachment.fileName}`)}<li><h4>{item.attachment.fileName}</h4><p>{item.attachment.source} · {item.attachment.byteLength.toLocaleString()} bytes</p><p>SHA-256: <code>{item.attachment.digestSha256}</code></p>
       {#if !item.entries.length}<p>Matching bytes are not in this package. No other workspace was searched.</p>{/if}
       {#each item.entries as entryId}
-        {@const file = review.files.get(entryId)}
-        {@const selected = activeFile?.attachmentId === item.attachment.id && activeFile.entryId === entryId}
+        {const file = $derived(review.files.get(entryId))}
+        {const selected = $derived(activeFile?.attachmentId === item.attachment.id && activeFile.entryId === entryId)}
         {#if file}<div class="file-actions"><button class="btn" type="button" onclick={() => downloadLocalFile(file, `${entryId}.bin`)}>Download original {entryId}<span class="sr-only"> for {reference}</span></button>
           {#if supportsArtifactPreview(item.attachment.mediaType)}<button class="btn" type="button" aria-expanded={selected} onclick={() => activeFile = selected ? null : { attachmentId: item.attachment.id, entryId }}>View original {entryId}<span class="sr-only"> for {reference}</span></button>{/if}</div>
           {#if selected}<ArtifactPreview {file} mediaType={item.attachment.mediaType} label={item.attachment.fileName} />{/if}

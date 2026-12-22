@@ -324,7 +324,7 @@
   </div>
 </section>
 {:else}
-{@const attentionBeside = (attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable)}
+{const attentionBeside = $derived((attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable))}
 <div class="dashboard-work-grid" class:single={!attentionBeside} aria-busy={summaryPending}>
 {#if attentionBeside}<div>
 {#if attentionSummary}

@@ -168,7 +168,7 @@
         <summary>Evidence and sources<span class="sr-only"> for {nextAction.label}</span></summary>
         <ul class="metric-items">
           {#each nextAction.contributingFactIds as factId (factId)}
-            {@const item = factsById.get(factId)}
+            {const item = $derived(factsById.get(factId))}
             <li class="metric-item" data-fact-id={factId}>
               {#if item}{@render factDetail(item)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
             </li>

@@ -189,7 +189,7 @@
     </ol>
     <Pagination {currentPage} {pageCount} setPage={value => void setPage(value)} ariaLabel="Retained gallery pages" pageInputLabel="Retained gallery page" />
     {#if comparison}
-      {@const pair = comparison}
+      {const pair = $derived(comparison)}
       <div class="prepared" role="region" aria-label="Selected retained file comparison">
         <h3 bind:this={heading} tabindex="-1">Two selected retained sources</h3>
         <details><summary>Selected-pair scope</summary><p>Only this pair was examined. Shared passages or pixels do not establish identity, maliciousness, legitimacy or independent collection.</p></details>

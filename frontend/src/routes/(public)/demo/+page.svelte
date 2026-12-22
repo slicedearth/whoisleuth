@@ -476,7 +476,7 @@
 </div>
 
 {#if example && !exampleHandled}
-  {@const candidate = example}
+  {const candidate = $derived(example)}
   <section class="example-entry" aria-label="Example from the homepage">
     <div>
       <strong>{candidate.domain}</strong>
@@ -592,8 +592,8 @@
     <h3 class="sr-only">Synthetic lookup evidence</h3>
 
     {#if independent}
-      {@const login = selected.facts.hasPasswordField === true}
-      {@const unknown = selected.availability === 'Unknown'}
+      {const login = $derived(selected.facts.hasPasswordField === true)}
+      {const unknown = $derived(selected.availability === 'Unknown')}
       {#key selected.id}
         <PublicDemoDecision question="What does this evidence support?"
           choices={login ? [

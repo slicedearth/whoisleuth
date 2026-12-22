@@ -96,8 +96,8 @@
           <small class="range">Saved relationship observed {formatEvidenceDate(cluster.firstObservedAt)} to {formatEvidenceDate(cluster.lastObservedAt)}</small>
           <ul>
             {#each cluster.observations as observation}
-              {@const incidents = casesForDomain(cases, observation.domain)}
-              {@const selectedCase = selectedCases.get(observation.domain)}
+              {const incidents = $derived(casesForDomain(cases, observation.domain))}
+              {const selectedCase = $derived(selectedCases.get(observation.domain))}
               <li>
                 <a href={`/lookup?q=${encodeURIComponent(observation.domain)}`}>{observation.domain}</a>
                 <small>{observation.complete && !observation.truncated ? 'Complete saved evidence' : 'Partial saved evidence'} · {formatEvidenceDate(observation.firstObservedAt)} to {formatEvidenceDate(observation.lastObservedAt)}</small>

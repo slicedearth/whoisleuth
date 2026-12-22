@@ -44,7 +44,7 @@
 
     <div class="posture-grid">
       {#each findings as finding}
-        {@const review = securityPostureReview(finding)}
+        {const review = $derived(securityPostureReview(finding))}
         <article class:review={review.kind === 'needsReview'} class:configured={review.kind === 'otherFindings' && finding.tone === 'configured'}>
           <div class="finding-head">
             <div><p>{finding.category}</p><h5>{finding.label}</h5></div>

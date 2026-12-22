@@ -200,7 +200,7 @@
     {#if result.state === 'insufficient_detail'}
       <p>The selected region doesn’t have enough distinctive detail. Try a larger area with several visible features.</p>
     {:else}
-      {@const searchResult = result}
+      {const searchResult = $derived(result)}
       <p>Similarity within these images is a lead, not proof of copying or common control. Other sizes or appearances may not be found.</p>
       {#if searchResult.masked === null}
         <p>Not enough detail remained after masking. Only the full crop is ranked.</p>
@@ -209,9 +209,9 @@
       {/if}
       <ol>
         {#each rankRegionCandidates(searchResult) as { original, index, match } (index)}
-          {@const file = selected[index]}
+          {const file = $derived(selected[index])}
           {#if file}
-            {@const context = destination(file)}
+            {const context = $derived(destination(file))}
             <li>
               {#if searchResult.masked}
                 <p>Full crop: {states[original.state]}{original.state === 'lead' ? ' · ' + describe(original.region) : ''}</p>

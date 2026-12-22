@@ -211,7 +211,7 @@
       <h3 id="domain-feed-result-title" tabindex="-1" bind:this={resultHeading}>Staged feed nominations</h3>
       {#if resultCampaign}<p>Attributed to campaign {campaign?.name ?? 'Name unavailable'}, revision {resultCampaign.revision}. Feed identity and publication clocks remain separate from the campaign’s review window. Editing, pausing or expiry cannot rewrite retained attribution.</p>{/if}
       {#each reviews as result}
-        {@const review = result.review}
+        {const review = $derived(result.review)}
         {#each result.warnings as warning}<p class="source-warning">{warning}</p>{/each}
         {#if review.truncated}<p class="source-warning">Showing {review.matches.length} candidates; more matches were omitted from this page. {resultOrigin === 'history' ? 'Use “Continue after reviewing this page” to review the remaining matches without changing selectors.' : 'Narrow the terms to review another selection, or explicitly review retained editions with catch-up.'}</p>{/if}
         <details class="source-details">

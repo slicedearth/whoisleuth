@@ -129,7 +129,7 @@
             <a class="btn source-case" href={finding.item.caseId ? caseWorkspaceHref(finding.item.caseId, 'evidence') : '/cases'}>Review source {finding.item.caseId ? 'Case' : 'Cases'}</a>
           {/if}
           {#if finding.retainedFact}
-            {@const fact = finding.retainedFact}
+            {const fact = $derived(finding.retainedFact)}
             <details class="fact-context">
               <summary>Retained fact</summary>
               <dl>

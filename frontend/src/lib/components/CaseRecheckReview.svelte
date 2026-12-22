@@ -384,7 +384,7 @@
       {#if retainedStatus}<p class="notice" role="status">{retainedStatus}</p>{/if}
       {#if retainedUnconfirmed}<p class="notice" role="status">This recheck carries a retained observation that is not confirmed for the selected question. Use retained evidence again, or remove that limitation line to record a manual observation.</p>{/if}
       {#if retainedOpen && retainedBaseline?.state === 'ready'}
-        {@const baseline = retainedBaseline.baseline}
+        {const baseline = $derived(retainedBaseline.baseline)}
         <section class="retained-recheck" aria-labelledby={`retained-recheck-${record.id}`}>
           <h5 id={`retained-recheck-${record.id}`} bind:this={retainedHeading} tabindex="-1">Retained evidence for this question</h5>
           <p>Baseline: {baseline.label} · {baseline.source} · {baseline.observationHostname ?? 'no recorded hostname'} · observed {formatEvidenceDate(baseline.observedAt)}. Choose one original this Case references. Its bytes are checked against the reference and read offline; nothing is collected, pinned or saved.</p>
@@ -398,7 +398,7 @@
             <p>This Case references no Lookup evidence originals.</p>
           {/if}
           {#if retainedCandidate}
-            {@const fact = retainedCandidate.fact}
+            {const fact = $derived(retainedCandidate.fact)}
             <div class="retained-result" data-eligible={retainedCandidate.eligible}>
               <h6 bind:this={retainedResultHeading} tabindex="-1">{retainedCandidate.eligible ? 'Can prefill this recheck' : 'Cannot answer this question'}</h6>
               {#if fact}

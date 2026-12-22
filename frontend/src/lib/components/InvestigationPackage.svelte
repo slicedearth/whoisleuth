@@ -281,17 +281,17 @@
       </section>{/if}
       <ul class="entries review-entries">
         {#each reviewRows as item (item.entry.id)}
-          {@const workspace = item.entry.schema === WORKSPACE_ARCHIVE_SCHEMA || item.entry.schema === ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA}
-          {@const file = review.contents.get(item.entry.id)}
-          {@const canReviewPacket = review.identityVerified && item.entry.schema === CASE_RESPONSE_PACKET_SCHEMA && !!file}
-          {@const packetOpen = activeArtifact?.id === item.entry.id && activeArtifact.kind === 'packet'}
-          {@const fileOpen = activeArtifact?.id === item.entry.id && activeArtifact.kind === 'file'}
+          {const workspace = $derived(item.entry.schema === WORKSPACE_ARCHIVE_SCHEMA || item.entry.schema === ENCRYPTED_WORKSPACE_ARCHIVE_SCHEMA)}
+          {const file = $derived(review.contents.get(item.entry.id))}
+          {const canReviewPacket = $derived(review.identityVerified && item.entry.schema === CASE_RESPONSE_PACKET_SCHEMA && !!file)}
+          {const packetOpen = $derived(activeArtifact?.id === item.entry.id && activeArtifact.kind === 'packet')}
+          {const fileOpen = $derived(activeArtifact?.id === item.entry.id && activeArtifact.kind === 'file')}
           <li class:rejected={item.state === 'rejected'}>
             <div class="entry-head"><h4>{item.entry.id}</h4><strong>{item.state === 'rejected' ? 'Rejected' : 'Bytes verified'}</strong></div>
             <p>{item.entry.byteLength.toLocaleString()} bytes · {item.entry.schema ?? 'Opaque or unversioned file'}{item.entry.version ? ` v${item.entry.version}` : ''}</p>
             {#if 'source' in item.entry}<dl class="source-facts"><div><dt>Declared source</dt><dd>{item.entry.source.identity ?? 'Unknown'}</dd></div><div><dt>Source observation</dt><dd>{item.entry.source.observedAt ?? 'Unknown'}</dd></div></dl>{:else}<p>This historical manifest has no source declaration or custody event.</p>{/if}
             {#if 'imageDerivation' in item.entry && item.entry.imageDerivation}
-              {@const derivation = item.entry.imageDerivation}
+              {const derivation = $derived(item.entry.imageDerivation)}
               <details class="image-derivation"><summary>Declared image edits: {derivation.operations.map(kind => kind === 'redact' ? 'redaction' : 'outline').join(', ')}</summary>
                 <dl class="source-facts"><div><dt>Method</dt><dd>{derivation.method}</dd></div><div><dt>Parent file</dt><dd class="digest">{derivation.source.digestSha256}</dd></div><div><dt>Parent size</dt><dd>{derivation.source.byteLength.toLocaleString()} bytes</dd></div><div><dt>Parent entry</dt><dd>{investigationImageParentIncluded(review.manifest, item.entry) ? 'Declared in this manifest' : 'Not declared in this manifest'}</dd></div></dl>
                 <p>The parent may itself be edited and need not be included. This declaration does not prove the edits or complete redaction.</p>
@@ -305,7 +305,7 @@
                 {#if canReviewPacket}<button class="btn" type="button" aria-expanded={packetOpen}
                   onclick={event => toggleArtifact(item.entry.id, 'packet', event.currentTarget)}>{packetOpen ? 'Close response packet review' : 'Review response packet'} {item.entry.id}</button>{/if}
               </div>
-              {@const mediaType = 'mediaType' in item.entry ? item.entry.mediaType : 'application/json'}
+              {const mediaType = $derived('mediaType' in item.entry ? item.entry.mediaType : 'application/json')}
               {#if supportsArtifactPreview(mediaType) && file}
                 <button class="btn" type="button" aria-expanded={fileOpen}
                   onclick={event => toggleArtifact(item.entry.id, 'file', event.currentTarget)}>{fileOpen ? 'Close inline review' : 'View'} {item.entry.id}</button>

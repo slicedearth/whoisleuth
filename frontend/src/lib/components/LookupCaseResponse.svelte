@@ -457,9 +457,9 @@
                 {/if}
                 <div class="conclusion-facts">
                   {#each selectableConclusionFacts as fact (fact.field)}
-                    {@const selected = draft.conclusionEvidence.some(
+                    {const selected = $derived(draft.conclusionEvidence.some(
                       (item) => item.field === fact.field,
-                    )}
+                    ))}
                     <div class:selected>
                       <label>
                         <input

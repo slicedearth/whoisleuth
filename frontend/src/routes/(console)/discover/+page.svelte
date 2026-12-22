@@ -857,7 +857,7 @@
   {#if profile&&mode!=='nameserver'}<div class="profile-context"><span>Active profile: <strong>{profile.name}</strong></span><button class="btn small" onclick={useProfile}>Use profile defaults</button></div>{/if}
   <div class="modes" role="tablist" aria-label="Discovery method">
     {#each ['typosquat', 'keyword', 'certificate-transparency', 'nameserver'] as method}
-      {@const id = method as Mode}
+      {const id = $derived(method as Mode)}
       <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class:active={mode===id} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
     {/each}
   </div>

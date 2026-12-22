@@ -111,7 +111,7 @@
     {#if sourceError}<p role="alert">{sourceError}</p>{/if}
     <ol>
       {#each response.entries as entry, index (entry.id)}
-        {@const row = `${historyId}-observation-${index}`}
+        {const row = $derived(`${historyId}-observation-${index}`)}
         <li>
           <div class="entry-heading"><time id={`${row}-time`} datetime={entry.observedAt}>{formatEvidenceDate(entry.observedAt)}</time><span>{entry.complete === true && entry.truncated !== true ? 'Complete' : entry.complete === null && entry.truncated !== true ? 'Completeness unknown' : 'Partial'}</span></div>
           <p>{investigationObservationLabels[entry.kind]} · <span id={`${row}-source`}>{entry.source}</span> · {entry.recordId}</p>

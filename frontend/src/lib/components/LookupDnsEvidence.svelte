@@ -152,7 +152,7 @@
           {/each}
         </div>
         {#if delegation.nameserverReview?.rows.length}
-          {@const review = delegation.nameserverReview}
+          {const review = $derived(delegation.nameserverReview)}
           <details class="authority-detail nameserver-review" open={review.attention > 0}>
             <summary>Nameserver maintenance review · {review.attention ? `${review.attention} of ${review.rows.length} need attention` : `${review.rows.length} answered`}</summary>
             <div>
@@ -177,7 +177,7 @@
             <summary>Direct nameserver observations</summary>
             <div>
               {#each delegation.authorities as authority}
-                {@const partialSamples = authority.state === 'success' && authority.attempts?.some(attempt => attempt.state !== 'success')}
+                {const partialSamples = $derived(authority.state === 'success' && authority.attempts?.some(attempt => attempt.state !== 'success'))}
                 <article>
                   <div><strong>{authority.nameserver}</strong><span class={`authority-state state-${partialSamples ? 'partial' : authority.state}`}>{partialSamples ? 'Partly checked' : authority.state}</span></div>
                   {#if authority.attempts?.length}

@@ -160,7 +160,7 @@
       <button type="button" class="btn" onclick={() => {horizon=24;}}>24 hours</button>
       <button type="button" class="btn" onclick={() => {horizon=168;}}>7 days</button>
       {#if cohort}
-        {@const n = cohort.counts}
+        {const n = $derived(cohort.counts)}
         <p>This is the latest check at or after {horizon} hours and before the report closes, not a reading at exactly {horizon} hours.</p>
         <p role="status">Not reproduced at latest comparable check: {n.notReproduced} of {cohort.due} due. {cohort.unresolved} of those due remain unresolved.</p>
         <p>Eligible: {cohort.eligible} · not yet due: {n.pending} · later observed: {n.observed} · reappeared: {n.returned}.</p>

@@ -181,7 +181,7 @@
 </details>
 
 {#snippet Trend(checks: HistoryCheck[], entryIndex: number)}
-  {@const trend = checkTrend(checks)}
+  {const trend = $derived(checkTrend(checks))}
   {#if trend.points.length > 1}
     <figure class="ct-trend">
       <svg class="data-chart" width={trend.width} height={trend.height} viewBox={`0 0 ${trend.width} ${trend.height}`} role="img" aria-label={`Certificate search trend across ${trend.points.length} retained checks, including ${cappedCheckLabel(trend.summary.partialChecks)}, positioned by elapsed check time`}>
@@ -203,7 +203,7 @@
           {/if}
         {/each}
         {#each trend.points as point}
-          {@const box = hoverBox(point)}
+          {const box = $derived(hoverBox(point))}
           <g class="trend-hover" aria-hidden="true">
             <rect class="trend-hit" x={point.x - 14} y="20" width="28" height="174"></rect>
             <line class="trend-guide" x1={point.x} x2={point.x} y1="24" y2={trend.baselineY}></line>

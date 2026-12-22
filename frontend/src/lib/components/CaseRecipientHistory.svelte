@@ -16,7 +16,7 @@
   {#if history.groups.length}
     <ul>
       {#each history.groups as group (`${group.actionType}|${group.recipient}`)}
-        {@const median = medianHours(group.elapsedHours)}
+        {const median = $derived(medianHours(group.elapsedHours))}
         <li>
           <strong>{group.recipient}</strong>
           <span>{group.actionType.replaceAll('_', ' ')} · {plural(group.caseCount, 'Case')}</span>

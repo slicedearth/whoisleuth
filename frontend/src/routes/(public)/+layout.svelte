@@ -108,7 +108,7 @@
     <a class="public-brand" href="/"><span class="brand-copy"><strong><BrandWordmark /><span class="sr-only"> overview</span></strong><small>Domain intelligence console</small></span></a>
     <nav class="public-navigation-desktop" aria-label="Public navigation">
       {#each publicHeaderNavigation as item}
-        {@const current = publicItemCurrent(item.href)}
+        {const current = $derived(publicItemCurrent(item.href))}
         <a data-public-route={item.href} class:active={Boolean(current)} aria-current={current} href={item.href}>{item.label}</a>
         {#if item.href === '/resources'}
           <details class="resource-menu" bind:this={resourcesMenu}>
@@ -118,7 +118,7 @@
               <div>
                 <strong>Investigation guides</strong>
                 {#each featuredGuides as guide}
-                  {@const href = `/resources/${guide.slug}`}
+                  {const href = $derived(`/resources/${guide.slug}`)}
                   <a tabindex="0" {href} aria-current={publicItemCurrent(href)} onclick={closeResources}>{guide.label}</a>
                 {/each}
                 <a tabindex="0" href="/resources#topics" onclick={closeResources}>All topics</a>
@@ -144,7 +144,7 @@
         <summary><span class="sr-only">Menu</span><span class="menu-icon"><IntelligenceIcon name="menu" size={18} /></span><span class="close-icon"><IntelligenceIcon name="close" size={18} /></span></summary>
         <nav aria-label="Public navigation">
           {#each publicHeaderNavigation as item}
-            {@const current = publicItemCurrent(item.href)}
+            {const current = $derived(publicItemCurrent(item.href))}
             <a class:active={Boolean(current)} aria-current={current} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
           {/each}
           {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}

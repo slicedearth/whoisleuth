@@ -87,7 +87,7 @@
         <p>Observation times are when the source was read, not when you opened the files. Distinct files stay separate; an old date is not a current deadline.</p>
         <ol aria-label="Selected expiry files">
           {#each report.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) as row (row.digest)}
-            {@const names = [...(official.get(row.domain) ?? [])].sort()}
+            {const names = $derived([...(official.get(row.domain) ?? [])].sort())}
             <li>
               <h3>{row.domain}</h3><p>{names.slice(0, 3).join(', ')}{names.length > 3 ? ` and ${names.length - 3} other Brand Profiles` : ''}</p>
               <p>Registry RDAP · {row.sourceState.replaceAll('_', ' ')} · {row.observedAt ? `Observed ${formatEvidenceDate(row.observedAt)}` : 'Observation time unavailable'}</p>

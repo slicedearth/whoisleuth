@@ -64,7 +64,7 @@
     <p role="status">Exact scoped matches: {review.comparison.events.filter(event => event.state === 'matched').length} · Outside selected scope: {review.comparison.events.filter(event => event.state === 'different').length} · Incomplete comparisons: {review.comparison.events.filter(event => event.state === 'incomplete').length}.{#if !linkClientId} Fields not selected were not compared.{/if}</p>
   {/if}
   <ol start={(page - 1) * 10 + 1}>{#each review.events.slice((page - 1) * 10, page * 10) as event (event.sequence)}
-    {@const match = review.comparison?.events.find(value => value.sequence === event.sequence)}
+    {const match = $derived(review.comparison?.events.find(value => value.sequence === event.sequence))}
     <li><strong>#{event.sequence} · {#if !linkClientId}{event.actorLabel ?? 'Actor unavailable'} · {/if}{event.kind.replaceAll('_', ' ')}</strong>
       <p><EvidenceTimestamp value={event.occurredAt} label="reported event time" /></p>
       <dl><div><dt>Applications</dt><dd>{event.applicationIds.join(', ') || 'Unavailable'}</dd></div><div><dt>Resource tenant</dt><dd>{event.tenantId ?? 'Unavailable'}</dd></div><div><dt>Protocol</dt><dd>{event.protocol.replaceAll('_', ' ')}</dd></div><div><dt>Reported result</dt><dd>{event.result}</dd></div></dl>

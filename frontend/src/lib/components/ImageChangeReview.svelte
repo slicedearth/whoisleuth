@@ -81,11 +81,11 @@
         <p>Filled cells contain a change; outlined rectangles are excluded. A filled cell is not necessarily changed throughout.</p>
       {/if}
       {#if result.tiles.length}
-      {@const compared = result}
+      {const compared = $derived(result)}
       <details ontoggle={(event) => { if (!event.currentTarget.open) selectedTile = null; }}><summary>Changed-region coordinates ({result.tiles.length})</summary>
         <ol start={page * 16 + 1}>
           {#each compared.tiles.slice(page * 16, (page + 1) * 16) as tile, index}
-            {@const tileIndex = page * 16 + index}
+            {const tileIndex = $derived(page * 16 + index)}
             <li>Left {tile.x}, top {tile.y}, {tile.width} × {tile.height}: {tile.changedPixels} of {tile.comparedPixels} compared pixels changed.
               <button class="btn small region-button" type="button" aria-expanded={selectedTile === tileIndex}
                 onclick={() => { selectedTile = selectedTile === tileIndex ? null : tileIndex; }}>Preview region {tileIndex + 1}</button>

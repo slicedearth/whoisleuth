@@ -186,10 +186,10 @@
       {#if references.length}
         <p>{selected.length} selected · {references.length - selected.length} not selected. Selection is not verification. Every selected reference must pass before export.</p>
         <ul class="file-list">{#each rows as file (file.id)}
-          {@const state = caseOriginalFileState(inspection, file)}
-          {@const change = checkContext?.comparison.changed.find(item => item.referenceId === file.id)}
-          {@const packetMatches = material.artefactReferences.filter(reference => reference.byteLength === file.byteLength && `sha256:${reference.digestSha256}` === file.digestSha256)}
-          {@const metadata = sharing.get(file.id)}
+          {const state = $derived(caseOriginalFileState(inspection, file))}
+          {const change = $derived(checkContext?.comparison.changed.find(item => item.referenceId === file.id))}
+          {const packetMatches = $derived(material.artefactReferences.filter(reference => reference.byteLength === file.byteLength && `sha256:${reference.digestSha256}` === file.digestSha256))}
+          {const metadata = $derived(sharing.get(file.id))}
           <li>
             <label><input type="checkbox" disabled={exporting} checked={selectedIds.includes(file.id)} onchange={event => selectReference(file.id, event.currentTarget.checked)}><span><strong>{file.fileName}</strong><small>{state === 'not_checked' ? 'Not checked' : state === 'verified' ? 'Verified bytes' : state === 'missing' ? 'Missing bytes' : 'Unverified bytes'} · {file.derivation ? 'Derived image' : 'Retained file'} · {file.byteLength.toLocaleString('en-AU')} bytes</small></span></label>
             <p>{packetMatches.length ? `${packetMatches.length} exact packet capture reference${packetMatches.length === 1 ? '' : 's'}` : 'Not referenced as a capture in this packet'}</p>

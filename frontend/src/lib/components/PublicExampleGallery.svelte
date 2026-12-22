@@ -157,10 +157,10 @@
         <code><CommandTokens value={example.command} /></code>
         <button type="button" disabled={!clientReady || Boolean(loadError)} aria-expanded={openedId === example.id} aria-controls={openedId === example.id && outputFor(example.id) ? `example-output-${example.id}` : undefined} onpointerenter={() => preloadOutput(example.id)} onfocus={() => preloadOutput(example.id)} aria-label={`${loadingId === example.id ? `Loading synthetic ${example.direction}` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`} for ${example.title}`} onclick={() => void toggleOutput(example.id)}>{loadingId === example.id ? `Loading synthetic ${example.direction}…` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`}</button>
         {#if openedId === example.id && outputFor(example.id)}
-          {@const output = outputFor(example.id)!}
-          {@const reading = publicExampleReadings[example.id]}
-          {@const binary = 'binaryBase64' in output}
-          {@const cue = locateExampleCue(example.id, output.content)}
+          {const output = $derived(outputFor(example.id)!)}
+          {const reading = $derived(publicExampleReadings[example.id])}
+          {const binary = $derived('binaryBase64' in output)}
+          {const cue = $derived(locateExampleCue(example.id, output.content))}
           <div class="example-output" id={`example-output-${example.id}`}>
             <strong>{output.notice}</strong>
             <div class="switch" role="group" aria-label={`View ${output.title}`}>

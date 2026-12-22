@@ -742,7 +742,7 @@
 {/if}
 
 {#if session.observation.response}
-  {@const subject = show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query)}
+  {const subject = $derived(show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query))}
   <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
     <LookupResultHeader
       title={subject}
@@ -933,7 +933,7 @@
     {/snippet}
 
     {#snippet sourceCheckpoint(category: CheckpointFact['category'], label: string)}
-      {@const facts = checkpointFacts.filter((fact) => fact.category === category)}
+      {const facts = $derived(checkpointFacts.filter((fact) => fact.category === category))}
       {#if session.observation.response?.type === 'domain' && facts.some(fact => fact.value !== null)}
         {#key session.observation.response}
           <DeferredSurface

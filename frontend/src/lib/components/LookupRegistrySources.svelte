@@ -275,7 +275,7 @@
           <h5 id="registrar-standing-actions-title">Matching official notices</h5>
           <ol>
             {#each standingActions as action (String(action.noticeId))}
-              {@const noticeUrl = registrarStandingOfficialSourceUrl(action.sourceUrl, 'icann_notice', String(action.noticeId || ''))}
+              {const noticeUrl = $derived(registrarStandingOfficialSourceUrl(action.sourceUrl, 'icann_notice', String(action.noticeId || '')))}
               <li>
                 <div>
                   <strong>{display(action.type)}</strong>
@@ -380,8 +380,8 @@
         <thead><tr><th scope="col">Field and source pair</th><th scope="col">First publication</th><th scope="col">Second publication</th><th scope="col">Assessment</th></tr></thead>
         <tbody>
           {#each comparisonLanes as row (row.id)}
-            {@const first=row.cells[0]}
-            {@const second=row.cells[1]}
+            {const first = $derived(row.cells[0])}
+            {const second = $derived(row.cells[1])}
             <tr>
               <th scope="row" data-label="Field and source pair"><strong>{row.label}</strong><small>{row.context}</small></th>
               <td data-label="First publication"><strong>{first?.column || 'Publication unavailable'}</strong><span>{first?.detail || 'No comparable value'}</span><small>Source state <code>{first?.state || 'unknown'}</code></small></td>
@@ -399,8 +399,8 @@
       </header>
       <ol>
         {#each comparisonLanes as row (row.id)}
-          {@const first=row.cells[0]}
-          {@const second=row.cells[1]}
+          {const first = $derived(row.cells[0])}
+          {const second = $derived(row.cells[1])}
           <li data-comparison-state={row.status || 'unknown'}>
             <details class="lane-card" open={row.status !== 'equivalent' && row.status !== 'equal'}>
               <summary>

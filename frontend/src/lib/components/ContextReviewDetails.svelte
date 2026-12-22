@@ -21,9 +21,9 @@
   <div class="comparison" class:three-way={presentation.reference} role="table" aria-label={presentation.reference ? 'Official, candidate and same-platform reference storefront evidence' : 'Official and candidate storefront evidence'}>
     <div class="comparison-row comparison-header" role="row"><span role="columnheader">Evidence</span><span role="columnheader">Official reference</span><span role="columnheader">Candidate</span>{#if presentation.reference}<span role="columnheader">Same-platform reference</span>{/if}</div>
     {#each presentation.fields as field}
-      {@const left = presentation.official[field.id]}
-      {@const right = presentation.candidate[field.id]}
-      {@const category = classifyStorefrontCategory(left, right, presentation.reference ? presentation.reference[field.id] : undefined)}
+      {const left = $derived(presentation.official[field.id])}
+      {const right = $derived(presentation.candidate[field.id])}
+      {const category = $derived(classifyStorefrontCategory(left, right, presentation.reference ? presentation.reference[field.id] : undefined))}
       <div class="comparison-row" role="row">
         <div role="rowheader"><strong>{field.label}</strong>
           <p class="category-outcome" data-outcome={category.outcome}>{STOREFRONT_CATEGORY_OUTCOMES[category.outcome]}</p>
@@ -43,11 +43,11 @@
       </div>
     {/each}
   </div>
-  {@const authority = report.observations.at(-1)}
+  {const authority = $derived(report.observations.at(-1))}
   {#if authority}<section><h5>{authority.label}</h5><p>{authority.detail}</p><p class="meta">{authority.source}</p></section>{/if}
 {:else if presentation.kind === 'platform'}
   {#each presentation.groups.slice((page - 1) * pageSize, page * pageSize) as group}
-    {@const first = group[0]!}
+    {const first = $derived(group[0]!)}
     <section class="object-history"><h5>{first.objectType} · {first.objectId}</h5><p class="meta">{first.platformOrigin} · {group.length} recorded observation{group.length === 1 ? '' : 's'}</p>
       <ol class="record-sequence">{#each group as row, index}<li>
         <div class="record-heading"><strong>{row.version ? `Version ${row.version}` : 'Version not supplied'}</strong><span>{index === group.length - 1 ? 'Latest recorded observation' : 'Earlier observation'}</span></div>
@@ -68,7 +68,7 @@
   </li>{/each}</ol>
 {:else if presentation.kind === 'connector'}
   {#each report.observations.slice((page - 1) * pageSize, page * pageSize) as observation, index}
-    {@const connector = presentation.connectors[(page - 1) * pageSize + index]}
+    {const connector = $derived(presentation.connectors[(page - 1) * pageSize + index])}
     <section class="connector-record"><div class="record-heading"><h5>{observation.label}</h5><span>{observation.state}</span></div>
       {#if connector}<dl class="review-facts">
         <div><dt>Package identity</dt><dd>{connector.package ?? 'Not established'}</dd></div><div><dt>Endpoint origin</dt><dd>{connector.origin ?? 'Not supplied'}</dd></div><div><dt>Local executable</dt><dd>{connector.executable ?? 'Not retained or unknown'}</dd></div>

@@ -164,7 +164,7 @@
                 <td>
                   <div class="case-pivots">
                     {#each hostname.affectedCaseIds as caseId}
-                      {@const record = caseById.get(caseId)}
+                      {const record = $derived(caseById.get(caseId))}
                       {#if record}<button class="case-pivot" type="button" onclick={() => openCase(caseId)}>{record.domain} · {formattedCaseNumber(record.id)}<span class="sr-only"> — retained hostname {hostname.hostname}</span></button>{/if}
                     {/each}
                   </div>

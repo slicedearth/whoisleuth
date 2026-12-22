@@ -90,7 +90,7 @@
               {#each candidate.issues as issue}<p>{issue}</p>{/each}
               <label class="check"><input type="checkbox" checked={selected.includes(candidate.id)} disabled={candidate.state === 'unsupported' || (!selected.includes(candidate.id) && selected.length >= MAX_SELECTED_INTAKE_PHONES)} onchange={event => toggle(candidate.id, event.currentTarget.checked)} />Select phone candidate {candidate.id.replace('phone-', '')}</label>
               {#if selected.includes(candidate.id)}
-                {@const draft = overrides[candidate.id]}
+                {const draft = $derived(overrides[candidate.id])}
                 <details>
                   <summary>Declaration for candidate {candidate.id.replace('phone-', '')}</summary>
                   <label class="check"><input type="checkbox" checked={Boolean(overrides[candidate.id])} onchange={event => override(candidate.id, event.currentTarget.checked)} />Use a different declaration for candidate {candidate.id.replace('phone-', '')}</label>
@@ -136,7 +136,7 @@
       <p>Phone extraction coverage: {retained.phoneCoverage.state.replaceAll('_', ' ')} · {retained.phoneCoverage.candidatesShown} candidates shown; unselected values are not included.</p>
       {#each retained.phones as phone}<p>{phone.canonical ?? 'No canonical number'} · {phone.state.replaceAll('_', ' ')} · {phone.occurrences.length} source occurrence(s) · declared {phone.declaration.role.replaceAll('_', ' ')}</p>{/each}
       {#if retained.destinationPair}
-        {@const pair = retained.destinationPair}
+        {const pair = $derived(retained.destinationPair)}
         <p>Destination comparison: {pair.state.replaceAll('_', ' ')}</p>
         <p>Displayed host: <code>{pair.displayed.hostname ?? pair.displayed.state}</code> · registration boundary: {pair.displayed.registrationDomain ?? 'unavailable'}</p>
         <p>Supplied destination host: <code>{pair.destination.hostname ?? pair.destination.state}</code> · registration boundary: {pair.destination.registrationDomain ?? 'unavailable'}</p>

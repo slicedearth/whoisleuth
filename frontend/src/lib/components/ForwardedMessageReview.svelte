@@ -100,7 +100,7 @@
       <p>Payment comparison uses labelled bank details in one plain-text body. Multipart or incomplete instructions remain unresolved.</p>
     </details>
     {#each result.groups as group (group.digest)}
-      {@const representative = group.entries.find(entry => entry.originalFile) ?? group.entries[0]}
+      {const representative = $derived(group.entries.find(entry => entry.originalFile) ?? group.entries[0])}
       <details>
         <summary>Same message bytes in {group.entries.length} selected files</summary>
         <ul>{#each group.entries as entry (entry.file)}

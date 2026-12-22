@@ -25,7 +25,7 @@
     {#if overview.bars.length}
       <div class="bars" class:four={overview.bars.length === 4}>
         {#each overview.bars as { period, count } (period.start)}
-          {@const active = !!selected && selected !== 'undated' && period.start === selected.start && period.end === selected.end}
+          {const active = $derived(!!selected && selected !== 'undated' && period.start === selected.start && period.end === selected.end)}
           <button type="button" aria-pressed={active} disabled={count === 0 && !active}
             aria-label={period.label + ' UTC · ' + count + (count === 1 ? ' record' : ' records')}
             onclick={() => choose(active ? null : period)}>

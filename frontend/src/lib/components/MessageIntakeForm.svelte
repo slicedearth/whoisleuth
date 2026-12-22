@@ -132,10 +132,10 @@
     {#if busy}<div class="actions"><span role="status">Reviewing selected input…</span><button type="button" class="btn" onclick={() => { clearReview(); message = 'Review cancelled. Nothing was saved.'; }}>Cancel review</button></div>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if result}
-      {@const report = result.report}
-      {@const phoneCount = result.phoneReview?.candidates.length ?? 0}
-      {@const selectedCount = report.schemaVersion === 2 ? (report.selectedEvidence?.phones.reduce((total, group) => total + group.occurrences.length, 0) ?? 0) : 0}
-      {@const phoneOnly = !report.links.length && phoneCount > 0}
+      {const report = $derived(result.report)}
+      {const phoneCount = $derived(result.phoneReview?.candidates.length ?? 0)}
+      {const selectedCount = $derived(report.schemaVersion === 2 ? (report.selectedEvidence?.phones.reduce((total, group) => total + group.occurrences.length, 0) ?? 0) : 0)}
+      {const phoneOnly = $derived(!report.links.length && phoneCount > 0)}
       {@render reviewContent?.(result)}
       <svelte:element this={headingLevel === 2 ? 'h2' : 'h3'} class="heading" bind:this={heading} tabindex="-1">{report.identityEventReview ? 'Identity event review' : phoneOnly ? 'Review contact evidence' : 'Extracted destinations'}</svelte:element>
       {#if phoneOnly}
@@ -151,9 +151,9 @@
       {/if}
       <ol class="links" start={(page - 1) * PAGE_SIZE + 1}>
         {#each links as link (link.id)}
-          {@const parent = link.parentId ? linksById.get(link.parentId) : undefined}
-          {@const linkClientId = link.authorisation?.kind === 'authorisation_parameters'
-            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null}
+          {const parent = $derived(link.parentId ? linksById.get(link.parentId) : undefined)}
+          {const linkClientId = $derived(link.authorisation?.kind === 'authorisation_parameters'
+            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null)}
           <li>
             {#if parent}
               <dl class="link-path" aria-label="Supplied link and encoded destination">
@@ -170,7 +170,7 @@
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
                 {#if link.authorisation.kind === 'authorisation_parameters'}
-                  {@const target = result.targets.find(target => target.id === link.id)}
+                  {const target = $derived(result.targets.find(target => target.id === link.id))}
                   {#if target?.exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
                     <SignInReferenceComparison origin={link.origin} exactUrl={target.exactUrl} clientId={link.authorisation.clientId}
                       redirectOrigin={link.authorisation.redirectOrigin} duplicateParameters={link.authorisation.duplicateParameters}

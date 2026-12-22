@@ -61,7 +61,7 @@
         {/if}
         <button class="btn small" type="button" disabled={!selected || busy} onclick={() => void compare()}>{busy ? 'Checking saved report…' : 'Compare with saved registration boundaries'}</button>
         {#if current?.context}
-          {@const context = current.context}
+          {const context = $derived(current.context)}
           <p role="status">{!context.dateKnown ? 'This sighting’s evidence time is unknown.' : context.laterBoundaries.length
             ? `The latest dated evidence predates ${context.laterBoundaries.length === 1 ? 'a declared registration boundary' : `${context.laterBoundaries.length} declared registration boundaries`}.`
             : context.boundaryCount ? 'No later declared boundary was found in this selected report.' : 'No registration boundary was declared in this selected report.'}</p>

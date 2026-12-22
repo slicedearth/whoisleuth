@@ -84,7 +84,7 @@
     {/if}
     <div class="evidence-groups">
       {#each [{ stance: 'supports', label: 'Supporting' }, { stance: 'contradicts', label: 'Contrary' }, { stance: 'unresolved', label: 'Unresolved' }, { stance: null, label: 'Unclassified links' }] as group}
-        {@const refs = selected.references.filter(reference => reference.stance === group.stance)}
+        {const refs = $derived(selected.references.filter(reference => reference.stance === group.stance))}
         {#if refs.length}<section aria-label={`${group.label} evidence`}><h4>{group.label} · {refs.length}</h4><ul>
           {#each refs as reference (reference.id)}<li>
             {#if reference.pin}<strong>{reference.pin.label}</strong><p>{reference.pin.value}</p><small>{reference.pin.source} · {caseRecheckEvidence(reference.pin).completeness} · {evidenceTime(reference.pin.observedAt)?.readable ?? 'Observation time unavailable'}</small>

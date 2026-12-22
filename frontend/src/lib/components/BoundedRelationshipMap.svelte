@@ -182,7 +182,7 @@
         {/each}
         <g class="links chart-fade">
           {#each graph.links as link (link.id)}
-            {@const path = forceGraphCurve(nodesById.get(link.sourceId)!, nodesById.get(link.targetId)!, link.id, directed)}
+            {const path = $derived(forceGraphCurve(nodesById.get(link.sourceId)!, nodesById.get(link.targetId)!, link.id, directed))}
             <path
               d={path}
               class:partial={link.kind === 'partial'}

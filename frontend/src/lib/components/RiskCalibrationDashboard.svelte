@@ -71,7 +71,7 @@
   {#if error}
     <div class="report-message error" role="alert"><strong>Summary not loaded</strong><span>{error}</span></div>
   {:else if dashboard}
-    {@const report = dashboard.report}
+    {const report = $derived(dashboard.report)}
     <div class="report-meta" aria-live="polite">
       <span class="report-file">{fileName} · generated {formatEvidenceDate(report.generatedAt)}</span>
       <button class="btn small" type="button" onclick={clearReport}>Clear summary</button>

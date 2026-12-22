@@ -75,7 +75,7 @@
     </div>
     <ul aria-label="Capture observations">
       {#each candidates.slice((page - 1) * pageSize, page * pageSize) as item (item.key)}
-        {@const activePage = String(item.index) === (item.side === 'first' ? firstPage : secondPage)}
+        {const activePage = $derived(String(item.index) === (item.side === 'first' ? firstPage : secondPage))}
         <li>
           <label>
             <input type="checkbox" checked={selection.includes(item.key)} disabled={selection.length >= MAX_CAPTURE_COMPARISON_CONTEXTS && !selection.includes(item.key)}
@@ -97,7 +97,7 @@
         {#if annotationsOpen}
           <ul aria-label="Analyst session declarations">
             {#each selected as item (item.key)}
-              {@const declaration = currentAnnotations[item.key]}
+              {const declaration = $derived(currentAnnotations[item.key])}
               <li>
                 <label class="session-choice">Session declaration — {item.label}
                   <select value={declaration?.value ?? ''} aria-describedby={`${instance}-session-help`} onchange={event => declareSession(item, event.currentTarget.value)}>

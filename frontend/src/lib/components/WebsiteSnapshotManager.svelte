@@ -307,7 +307,7 @@
     {:else if certificateInventory.length}
       <ul>
         {#each certificateInventory as item}
-          {@const certificate = item.certificate}
+          {const certificate = $derived(item.certificate)}
           {#if certificate}
             <li>
               <details>

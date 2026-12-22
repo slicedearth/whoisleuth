@@ -21,7 +21,7 @@
     <p role="status">{announcement}</p>
     <ul>
       {#each snapshot.plannedSources as source}
-        {@const settled = snapshot.settledSources.find(item => item.source === source)}
+        {const settled = $derived(snapshot.settledSources.find(item => item.source === source))}
         <li><span>{LOOKUP_SOURCE_LABELS[source]}</span>{' '}<strong class="evidence-status {settled ? evidenceStatusTone(settled.state) : 'loading'}" data-source-state={settled?.state ?? 'pending'}>{settled ? states[settled.state] : 'Waiting'}</strong></li>
       {/each}
     </ul>

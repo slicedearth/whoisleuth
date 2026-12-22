@@ -160,8 +160,8 @@
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
             <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
             {#each task.samples as sample}
-              {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
-              {@const filename = PUBLIC_CLI_LOOKUP_SAMPLES[sample].filename}
+              {const label = $derived(sample === 'earlier' ? 'Earlier JSON' : 'Later JSON')}
+              {const filename = $derived(PUBLIC_CLI_LOOKUP_SAMPLES[sample].filename)}
               <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download ${filename} for ${task.label}`} onclick={() => void downloadSample(sample)}><IntelligenceIcon name="download" size={15} />{filename}</button>
             {/each}
           </div>

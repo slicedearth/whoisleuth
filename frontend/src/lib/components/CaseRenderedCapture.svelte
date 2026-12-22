@@ -228,7 +228,7 @@
           {#if checking}<button class="btn" type="button" onclick={cancelAttachments}>Cancel attachment check</button>{/if}
           {#if attachments}
             {#if attachments.navigation}
-              {@const navigation = attachments.navigation}
+              {const navigation = $derived(attachments.navigation)}
               <details class="capture-navigation">
                 <summary>Selected navigation steps</summary>
                 <div class="navigation-body">
@@ -253,11 +253,11 @@
             <section aria-label="Selected capture attachment checks">
               <h4>Attachment bytes</h4>
               <ol>{#each attachments.matches as match, index}
-                {@const declaration = attachments.artifacts[index]!}
+                {const declaration = $derived(attachments.artifacts[index]!)}
                 <li><strong>Capture {match.capture} · {declaration.kind === 'screenshot' ? 'Screenshot' : 'DOM digest'}</strong>
                   <p>{declaration.fileName} · {match.state === 'matched' ? 'Byte count and digest match' : 'Matching bytes not found'}</p>
                   {#each match.matchingIds as id}
-                    {@const key = `${index}:${id}`}
+                    {const key = $derived(`${index}:${id}`)}
                     {#if supportsArtifactPreview(declaration.mimeType)}
                       <button class="btn" type="button" aria-expanded={activeArtifact === key}
                         onclick={event => { artifactTrigger = event.currentTarget; if (activeArtifact === key) void closeArtifact(); else activeArtifact = key; }}>{activeArtifact === key ? 'Close inline review' : 'View'} {id}</button>

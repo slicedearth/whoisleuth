@@ -135,8 +135,8 @@
       {:else if inspection.state === 'invalid' || !inspection.profile}
         <section class="empty-state card"><InvestigationSketch scene="search" /><h3>Unsupported input format</h3><p>Enter one bounded DNS hostname or suffix without a URL, path, port, or control character.</p></section>
       {:else}
-        {@const profile = inspection.profile}
-        {@const officialLookupUrl = safeOfficialRegistryLookupUrl(profile.officialLookupUrl)}
+        {const profile = $derived(inspection.profile)}
+        {const officialLookupUrl = $derived(safeOfficialRegistryLookupUrl(profile.officialLookupUrl))}
         <article class="inspection-card card">
           <header>
             <div><p class="eyebrow">{profile.explicitSuffixProfile ? 'Explicit suffix profile' : 'Generic fallback'}</p><h3>.{profile.suffixes[0]}</h3></div>
@@ -245,8 +245,8 @@
         <thead><tr><th>Suffix</th><th>Coverage</th><th>Registry access</th><th>WHOIS behaviour</th><th>Profile details</th></tr></thead>
         <tbody>
           {#each visibleRows as row}
-            {@const officialLookupUrl = safeOfficialRegistryLookupUrl(row.officialLookupUrl)}
-            {@const documentationLinks = registryDocumentationLinks(row.documentationUrls)}
+            {const officialLookupUrl = $derived(safeOfficialRegistryLookupUrl(row.officialLookupUrl))}
+            {const documentationLinks = $derived(registryDocumentationLinks(row.documentationUrls))}
             <tr>
               <td data-label="Suffix"><code>.{row.suffixes[0]}</code><small>{registrySupportLabel(row.registryClass)}</small></td>
               <td data-label="Coverage"><span class:documented={row.coverageState === 'access_documented'} class="coverage-badge">{registryCoverageLabel(row.coverageState)}</span></td>

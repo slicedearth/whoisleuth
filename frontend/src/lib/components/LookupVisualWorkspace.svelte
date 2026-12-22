@@ -160,7 +160,7 @@
           {/if}
           <ol>
             {#each traces as trace, index (trace.source.id)}
-              {@const active = trace === highlighted}
+              {const active = $derived(trace === highlighted)}
               <li class:undated={!trace.observedAt}>
                 <button type="button" aria-pressed={active} onclick={() => highlight(active ? '' : trace.source.id)}>
                   {#if trace.observedAt}<time datetime={trace.observedAt}>{formatEvidenceDate(trace.observedAt)}</time>

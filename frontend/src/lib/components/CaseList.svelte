@@ -64,7 +64,7 @@
         <time class="updated" datetime={record.updatedAt}>{formatDate(record.updatedAt)}</time>
       </a>
       {#if covers}
-        {@const review = latestRetainedCaseReview(record)}
+        {const review = $derived(latestRetainedCaseReview(record))}
         <div class="cover-context">
           <code>{caseNumber(record.id)}</code>
           <p>Retained domain: <span>{record.domain}</span></p>

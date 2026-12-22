@@ -24,7 +24,7 @@
     <select bind:value={selection} {disabled}>
       <option value="">Choose a changed Case</option>
       {#each changed as item (item.id)}
-        {@const record = review.current.find(record => record.id === item.id)}
+        {const record = $derived(review.current.find(record => record.id === item.id))}
         <option value={item.id}>{record?.title || item.domain} · {item.id}</option>
       {/each}
     </select>

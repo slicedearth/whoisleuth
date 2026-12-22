@@ -36,7 +36,7 @@
     {#if lesson}<blockquote>{lesson.body}</blockquote>{/if}
     {#if loadState === 'unavailable'}<p role="status">Saved templates could not be loaded.</p><button type="button" class="btn" onclick={load}>Retry loading templates</button>
     {:else if loadState === 'loading'}<p role="status">Loading saved templates.</p>
-    {:else if lesson && manager}{@const Manager = manager}<Manager {templates} {loadState} onchange={next => { templates = next; }} lessonSource={{ identity: `${record.id}:${lesson.id}`, body: lesson.body }} />{/if}
+    {:else if lesson && manager}{const Manager = $derived(manager)}<Manager {templates} {loadState} onchange={next => { templates = next; }} lessonSource={{ identity: `${record.id}:${lesson.id}`, body: lesson.body }} />{/if}
   {/if}
 </details>
 

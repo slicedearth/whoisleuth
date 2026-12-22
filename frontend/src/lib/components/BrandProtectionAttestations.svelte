@@ -131,7 +131,7 @@
   </header>
   <div class="attestation-grid">
     {#each PROTECTION_ATTESTATION_CONTROLS as control}
-      {@const retained = base?.protectionAttestations.find((item) => item.control === control)}
+      {const retained = $derived(base?.protectionAttestations.find((item) => item.control === control))}
       <fieldset>
         <legend>{labels[control]}</legend>
         <p>{retained ? `Last reviewed ${formatEvidenceDate(retained.assertedAt)}` : 'No recorded review'}</p>

@@ -124,7 +124,7 @@
         <div class="paged-results" tabindex="-1" role="group" aria-label="Evidence graph relationship results" bind:this={results}>
         <ul class="edge-list">
           {#each matchingEdges.slice(offset, offset + pageSize) as edge, index (edge.id)}
-            {@const active = highlighted?.edgeIds.has(edge.id) ?? false}
+            {const active = $derived(highlighted?.edgeIds.has(edge.id) ?? false)}
             <li class:partial-edge={edge.completeness !== 'complete'} class:highlighted={active}>
               <div>
                 <strong>{nodesById.get(edge.source)?.label ?? edge.source}</strong>
@@ -155,7 +155,7 @@
         <summary>Review {graph.sources.length} attributed source{graph.sources.length === 1 ? '' : 's'}</summary>
         <ul>
           {#each graph.sources as source, index (source.id)}
-            {@const active = source.id === highlighted?.source.id}
+            {const active = $derived(source.id === highlighted?.source.id)}
             <li class:highlighted={active}>
               <div><strong>{source.label}</strong><span class:partial-source={source.completeness !== 'complete'}>{source.completeness}</span></div>
               <p>{source.observedAt ? formatEvidenceDate(source.observedAt) : 'Observation time unavailable'}</p>

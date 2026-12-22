@@ -328,7 +328,7 @@
             </details>
           {/if}
           {#if candidate.certificateEvidence}
-            {@const ct = candidate.certificateEvidence}
+            {const ct = $derived(candidate.certificateEvidence)}
             <div class="ct-meta">
               <span class="ct-stat">{ct.certificateCount} distinct certificate{ct.certificateCount === 1 ? '' : 's'}</span>
               {#if ct.firstObservedAt}<span class="ct-stat">{CT_DATE_LABELS.firstObserved} <time datetime={ct.firstObservedAt}>{ct.firstObservedAt.slice(0, 10)}</time></span>{/if}

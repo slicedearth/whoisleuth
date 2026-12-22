@@ -157,7 +157,7 @@
     <p>Load restores recorded results without collection. Failed rows are kept until you deliberately retry them.</p>
     <div class="session-list">
       {#each sessions as session (session.id)}
-        {@const resume = planBulkSessionResume(session)}
+        {const resume = $derived(planBulkSessionResume(session))}
         <article class:current={session.id === currentSessionId}>
           <div>
             <h3>{session.name}</h3>
