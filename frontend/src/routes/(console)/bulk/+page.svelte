@@ -200,7 +200,13 @@
   let mode = $state<ScanMode>('fast');
   let pacing = $state<BulkPacing>('standard');
   let view = $state(createBulkViewState());
+  let retryStatus = $state('');
+  let retainedReasons = $state.raw<readonly string[]>([]);
   const scanController: BulkScanController = new BulkScanController((next) => {
+    if (next.revision !== scan.revision) {
+      retainedReasons = [];
+      if (!next.running) retryStatus = '';
+    }
     scan = next;
   });
   let scan: BulkScanState = $state.raw(scanController.state);
@@ -285,7 +291,6 @@
   });
   let bulkReviewStatus = $state('');
   let bulkReviewSourceState = $state<BrowserLocalCollectionLoadState>('idle');
-  let retryStatus = $state('');
   let localContextStatus = $state('');
   let workspaceToolsOpen = $state(false);
   let workspaceTool = $state<WorkspaceTool>('sessions');
@@ -1567,8 +1572,10 @@
     status: message => { status = message; },
     provenance,
   });
-  const run = (domains: string[], replace = true, preservePrior = false) =>
-    collection.run(domains, replace, preservePrior);
+  const run = (domains: string[], replace = true) => {
+    retryStatus = '';
+    return collection.run(domains, replace);
+  };
   async function start() {
     if (lookupDisabled) {
       status = lookupDisabled.reason || 'Lookup is disabled by deployment policy.';
@@ -1586,10 +1593,11 @@
   }
   async function runReviewed(domains: string[], label: string, requestedMode = mode) {
     const preserved = await collection.run(domains, false, true, requestedMode);
+    if (preserved) retainedReasons = preserved;
     retryStatus =
       preserved === null
         ? ''
-        : `${label} completed.${preserved.length ? ` ${preserved.length} stronger prior result${preserved.length === 1 ? ' was' : 's were'} retained.` : ''}`;
+        : `${label} completed.${preserved.length ? ` Kept ${preserved.length} previous result${preserved.length === 1 ? '' : 's'}.` : ''}`;
   }
   async function retryErrors() {
     if (profileSourceState === 'loading') {
@@ -1840,6 +1848,16 @@
   onsummarychanged={summary => { queueSummary = summary; }}
 />
 
+{#if retainedReasons.length}
+  <details class="compact-disclosure retained-results">
+    <summary>Why results were kept ({retainedReasons.length})</summary>
+    <ul>
+      {#each retainedReasons as reason}
+        <li>{reason}</li>
+      {/each}
+    </ul>
+  </details>
+{/if}
 {#if results.length}<FieldGuide terms={['Fast lookup', 'Deep lookup', 'Authoritative evidence']} />{/if}
 <p class="local-context-status" role="status">{localContextStatus}</p>
 
@@ -2034,6 +2052,9 @@
 {/if}
 
 <style>
+  .retained-results { margin-block: 12px; }
+  .retained-results ul { margin: 0; padding: 0 12px 12px 30px; overflow-wrap: anywhere; font-size: var(--text-sm); }
+  .retained-results li + li { margin-top: 6px; }
   .linked-session { padding: var(--card-pad); margin-block: 12px; overflow-wrap: anywhere; }
   .linked-session button { margin-inline-end: 6px; }
   #bulk-results-title { scroll-margin-block-start: calc(var(--console-toolbar-height,64px) + var(--triage-notice-height,0px) + 16px); }

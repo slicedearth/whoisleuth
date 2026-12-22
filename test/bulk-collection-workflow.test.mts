@@ -8,7 +8,7 @@ import {
 import { BulkScanController } from '../frontend/src/lib/controllers/bulk-scan-controller.ts';
 import { bulkQueryLimit } from '../frontend/src/lib/analysis/bulk-limits.ts';
 import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/lookup-response.ts';
-import { fetchCompactBulkLookup } from '../frontend/src/lib/analysis/bulk-lookup-controller.ts';
+import { BulkUsageLimitError, fetchCompactBulkLookup } from '../frontend/src/lib/analysis/bulk-lookup-controller.ts';
 import { parseDomainInput, previewBulkTargets, retainedListInput } from '../frontend/src/lib/analysis/utils.ts';
 
 function response(domain: string): CompactLookupHttpResponse {
@@ -208,6 +208,63 @@ test('Bulk rejects a concurrent run and cannot announce completion after cancell
   }
 });
 
+test('a new registration decision supersedes an older Deep row even when optional sources fall away', async () => {
+  let dropped = false;
+  const h = harness({ fetchLookup: async domain => {
+    const original = response(domain);
+    return dropped ? {
+      ...original,
+      availability: { ...original.availability, state: 'available', deepScanComplete: false },
+      diagnostics: { ...original.diagnostics, rdap: { status: 'not_found' } },
+    } : original;
+  } });
+  await h.workflow.run(['release.example'], true, false, 'deep');
+  assert.equal(h.scan.results[0]?.availability, 'registered');
+  dropped = true;
+  assert.deepEqual(await h.workflow.run(['release.example'], false, true, 'deep'), []);
+  assert.equal(h.scan.results[0]?.availability, 'available');
+  assert.equal(h.scan.results[0]?.sourceCoverage.find(row => row.source === 'rdap')?.state, 'not_found');
+  h.scan.dispose();
+});
+
+test('usage exhaustion stops queued Bulk requests without discarding settled rows or retrying', async () => {
+  const calls: string[] = [];
+  const waits: number[] = [];
+  const h = harness({ fetchLookup: (domain, mode, signal) => fetchCompactBulkLookup(domain, mode, signal, {
+    fetch: async () => {
+      calls.push(domain);
+      if (calls.length === 1) return Response.json(response(domain));
+      return Response.json({ error: 'The 24-hour network-operation allowance is exhausted.', errorCode: 'NETWORK_USAGE_LIMITED' },
+        { status: 429, headers: { 'Retry-After': '900' } });
+    },
+    wait: async ms => { waits.push(ms); },
+  }) });
+  const run = await h.workflow.run(['one.example', 'two.example', 'three.example'], true, false, 'deep');
+  assert.equal(run, null);
+  assert.deepEqual(calls, ['one.example', 'two.example']);
+  assert.deepEqual(waits, []);
+  assert.equal(h.scan.results[0]?.status, 'complete');
+  assert.equal(h.scan.state.running, false);
+  assert.match(h.statuses.at(-1)!, /24-hour network-operation allowance/);
+  assert.doesNotMatch(h.statuses.at(-1)!, /Cancelled|Completed 3/);
+  h.scan.dispose();
+});
+
+test('usage exhaustion stops an in-flight sibling before another target can start', async () => {
+  const started: string[] = [];
+  const h = harness({ fetchLookup: async (domain, _mode, signal) => {
+    started.push(domain);
+    if (domain === 'two.example') throw new BulkUsageLimitError('Monthly allowance exhausted.');
+    return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  } });
+  assert.equal(await h.workflow.run(['one.example', 'two.example', 'three.example']), null);
+  assert.deepEqual(started, ['one.example', 'two.example']);
+  assert.equal(h.scan.state.completed, 0);
+  assert.deepEqual(h.scan.results, []);
+  assert.match(h.statuses.at(-1)!, /Monthly allowance exhausted/);
+  h.scan.dispose();
+});
+
 test('Bulk retry retains stronger prior observations and reports the preservation', async () => {
   let fail = false;
   const h = harness({
@@ -223,7 +280,7 @@ test('Bulk retry retains stronger prior observations and reports the preservatio
   assert.equal(retained?.length, 1);
   assert.equal(h.scan.results[0]?.availability, original?.availability);
   assert.match(h.statuses.at(-1)!, /Attempted 1 of 1 lookups · 0 returned results · 1 failed/);
-  assert.match(h.statuses.at(-1)!, /Retained 1 stronger prior result/);
+  assert.match(h.statuses.at(-1)!, /Retained 1 previous result/);
   assert.ok(h.effects.includes('begin:false'));
   h.scan.dispose();
 });

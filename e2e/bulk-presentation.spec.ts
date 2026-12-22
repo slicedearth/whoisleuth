@@ -50,6 +50,49 @@ test('collapsed filters keep the meaning of each missing value and remove only t
   await expect(page.locator('#bulk-results-title')).toBeFocused();
 });
 
+test('a reviewed rescan shows a changed registration and explains only the retained row', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 860 });
+  const unavailable = 'unavailablewithalongnamethatneedstowraponanarrowdisplay.example';
+  const domains = ['released.example', unavailable];
+  let rescan = false;
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    if (rescan && domain === domains[1]) return route.fulfill({ status: 400, json: { error: 'Invalid query' } });
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: rescan ? 'available' : 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: rescan ? 'not_found' : 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await runBulkScan(page, domains);
+  await selectBulkResultView(page, 'List');
+  const released = page.locator('.results-table tbody tr[id]').filter({ hasText: 'released.example' });
+  await expect(released).toContainText(/registered/i);
+  await openBulkFilters(page);
+  await page.getByRole('button', { name: 'Select matched' }).click();
+  await page.getByRole('region', { name: '2 selected in the filtered set' })
+    .getByRole('button', { name: 'Actions', exact: true }).click();
+  rescan = true;
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Deep rescan selected' }).click();
+  const summary = page.locator('summary').filter({ hasText: 'Why results were kept (1)' });
+  await summary.press('Enter');
+  const details = page.locator('details').filter({ has: summary });
+  await expect(details.locator('li')).toHaveCount(1);
+  await expect(details.locator('li')).toContainText(`${unavailable}: The retry failed`);
+  await expect(released).toContainText(/\bavailable\b/i);
+  for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 840 });
+    await useTheme(page, theme);
+    await expect(details.locator('li')).toBeVisible();
+    expect((await boundingBox(summary)).height).toBeGreaterThanOrEqual(44);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await details.screenshot({ path: testInfo.outputPath(`bulk-retry-${width}-${theme}.png`) });
+  }
+  rescan = false;
+  await runBulkScan(page, ['another.example']);
+  await expect(summary).toHaveCount(0);
+});
+
 test('retries only the confirmed Fast rows and rejects an oversized Deep selection before confirmation', async ({ page }) => {
   const targets = Array.from({ length: 201 }, (_, i) => `retry${i}.example`);
   const requested: string[] = [];

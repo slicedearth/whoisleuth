@@ -2,7 +2,7 @@ import {
   normalizeBulkSessionResult,
   type BulkSessionResult,
 } from './bulk-session-model.ts';
-import { limitedBulkSources } from './bulk-source-coverage.ts';
+import { isCompletedBulkSource, limitedBulkSources } from './bulk-source-coverage.ts';
 
 import { bulkQueryLimit } from './bulk-limits.ts';
 
@@ -81,6 +81,11 @@ export function buildBulkRetryPlan(
   };
 }
 
+function registrationState(availability: string): string {
+  // A listing is a website signal on an already registered domain.
+  return availability === 'for_sale' ? 'registered' : availability;
+}
+
 export function preservePriorBulkResult(
   previousRaw: unknown,
   currentRaw: unknown,
@@ -91,20 +96,27 @@ export function preservePriorBulkResult(
     return { preserve: false, reason: '' };
   }
   if (current.status === 'error') {
-    return { preserve: true, reason: 'The retry failed, so the prior settled result was retained.' };
+    return { preserve: true, reason: 'The retry failed. Showing the previous result.' };
+  }
+  // The server decides registration. A source-level negative alone cannot decide it.
+  const state = registrationState(current.availability);
+  if (state !== registrationState(previous.availability)
+    && ['registered', 'available', 'expiring'].includes(state)
+    && ['high', 'medium'].includes(current.confidence)) {
+    return { preserve: false, reason: '' };
   }
   if (previous.scanDepth === 'deep' && current.scanDepth === 'fast') {
-    return { preserve: true, reason: 'The retry returned only Fast evidence, so the prior Deep result was retained.' };
+    return { preserve: true, reason: 'The retry returned only Fast evidence. Showing the previous Deep result.' };
   }
   const currentSources = new Map(current.sourceCoverage.map((item) => [item.source, item.state]));
   const regressed = previous.sourceCoverage
-    .filter((item) => item.state === 'complete')
+    .filter((item) => isCompletedBulkSource(item.state))
     .map((item) => item.source)
-    .filter((source) => currentSources.get(source) !== 'complete');
+    .filter((source) => !isCompletedBulkSource(currentSources.get(source)));
   return regressed.length
     ? {
         preserve: true,
-        reason: `The retry reduced complete coverage for ${regressed.slice(0, 6).join(', ')}, so the prior settled result was retained.`,
+        reason: `The retry lost coverage for ${regressed.slice(0, 6).join(', ')}${regressed.length > 6 ? ` and ${regressed.length - 6} more` : ''}. Showing the previous result.`,
       }
     : { preserve: false, reason: '' };
 }

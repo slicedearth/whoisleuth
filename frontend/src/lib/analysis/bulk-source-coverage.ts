@@ -22,6 +22,10 @@ const LIMITED_SOURCE_STATES = new Set([
 // or a registration decision; skipped and disabled sources and expected unpublished protocols have no outcome.
 const COMPLETED_SOURCE_STATES = new Set(['complete', 'success', 'not_found']);
 
+export function isCompletedBulkSource(state: string | undefined): boolean {
+  return state !== undefined && COMPLETED_SOURCE_STATES.has(state);
+}
+
 export type BulkSourceCoverageObservation = Readonly<{
   source: string;
   state: string;
@@ -97,7 +101,7 @@ export function classifyBulkSourceCoverage(
   const retained = observations(coverage);
   if (!retained.length) return 'unrecorded';
   if (limitedBulkSources(domain, retained).length) return 'limited';
-  return retained.some(({ state }) => COMPLETED_SOURCE_STATES.has(state)) ? 'complete' : 'unrecorded';
+  return retained.some(({ state }) => isCompletedBulkSource(state)) ? 'complete' : 'unrecorded';
 }
 
 export function bulkSourceName(source: string): string {

@@ -9,7 +9,7 @@ import { bulkProfileContextProvenance } from '../analysis/bulk-session-model.ts'
 import { bulkQueryLimit } from '../analysis/bulk-limits.ts';
 import { bulkConcurrency, type BulkPacing } from '../analysis/bulk-pacing.ts';
 import { failedBulkScanResult, normalizeBulkScanResult } from '../analysis/bulk-scan-normalizer.ts';
-import { fetchCompactBulkLookup } from '../analysis/bulk-lookup-controller.ts';
+import { BulkUsageLimitError, fetchCompactBulkLookup } from '../analysis/bulk-lookup-controller.ts';
 import { previewBulkTargets } from '../analysis/utils.ts';
 import type { ScanMode } from '../analysis/bulk-result-model.ts';
 import type { BulkScanController, BulkScanProfileSnapshot } from './bulk-scan-controller.ts';
@@ -136,15 +136,15 @@ export class BulkCollectionWorkflow {
         ? `Attempted ${completed} of ${total} lookups · ${completed - execution.failed} returned results · ${execution.failed} failed.`
         : `Completed ${completed} of ${total} lookups.`;
       this.effects.status(
-        `${outcome}${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} stronger prior result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
+        `${outcome}${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} previous result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
       );
       return [...execution.preservedReasons];
-    } catch {
+    } catch (cause) {
       const { completed, total } = this.scan.state;
       if (this.effects.active() && revision === this.scan.state.revision) {
-        this.effects.status(
-          `The scan stopped unexpectedly after ${completed} of ${total} lookups. Completed results remain available; review them before starting another scan.`,
-        );
+        this.effects.status(cause instanceof BulkUsageLimitError
+          ? `Scan stopped after ${completed} of ${total} lookups. ${cause.message}${this.scan.results.length ? ' Retained results remain available.' : ''}`
+          : `The scan stopped unexpectedly after ${completed} of ${total} lookups. Completed results remain available; review them before starting another scan.`);
       }
       return null;
     }

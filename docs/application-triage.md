@@ -120,6 +120,11 @@ sessions contain your targets, so treat them as investigation data.
 - **Review retry plan** lists the reason for each target. Staleness uses
   each row’s observation time, not the session start. Missing or future
   times are unknown and do not trigger a retry by themselves.
+- A changed registration decision can replace a row even when fewer sources
+  responded. If a retry failed or lost coverage, open **Why results were
+  kept** to see which domains kept their earlier evidence and why.
+- If the server reports an exhausted usage allowance, the queue stops.
+  Check the retained rows before resuming when the allowance resets.
 
 Selected rows can continue to Cases, exports or response preparation; selecting
 them does not contact any provider.

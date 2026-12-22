@@ -12,6 +12,7 @@ import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name
 import { bulkLookupTarget } from './utils.ts';
 
 export type BulkLookupMode = 'deep' | 'fast';
+export class BulkUsageLimitError extends Error {}
 
 type BulkLookupFetch = (
   input: string,
@@ -88,11 +89,12 @@ export async function fetchCompactBulkLookup(
     fetchImpl: (input, init) => fetcher(String(input), { signal: init?.signal ?? signal }),
   });
   let result = await request();
-  for (
-    let attempt = 0;
-    result.response.status === 429 && attempt < BULK_LOOKUP_RETRY_ATTEMPTS;
-    attempt += 1
-  ) {
+  for (let attempt = 0; result.response.status === 429; attempt++) {
+    const { body } = result;
+    if (body && typeof body === 'object' && 'errorCode' in body && body.errorCode === 'NETWORK_USAGE_LIMITED') {
+      throw new BulkUsageLimitError(lookupHttpErrorMessage(body, 429));
+    }
+    if (attempt >= BULK_LOOKUP_RETRY_ATTEMPTS) break;
     const delayMs = bulkLookupRetryDelayMs(result.response.headers.get('Retry-After'), now());
     await wait(delayMs, signal);
     result = await request();
