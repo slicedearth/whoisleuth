@@ -147,7 +147,7 @@ describe('offline source-health composition', () => {
       builders: { sslbl: () => sslblSnapshotHealth({ snapshot: {}, now }) },
       stdout: malformed.stream,
     }), 2);
-    assert.match(malformed.read(), /MALFORMED\s+SSL certificate/u);
+    assert.match(malformed.read(), /MALFORMED\s+Historical SSL certificate archive/u);
 
     const errors = writer();
     assert.equal(await main(['--strict', '--strict'], { stderr: errors.stream }), 2);

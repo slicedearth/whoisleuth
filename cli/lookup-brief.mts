@@ -190,7 +190,7 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
         : null,
     ), pageAnalysisSource.id],
     ['certificate-warning-data', 'Certificate warning data', sslbl.verdict === 'listed'
-      ? 'Listed certificate review lead'
+      ? sslbl.status === 'stale' ? 'Historical fingerprint match' : 'Listed certificate review lead'
       : sslbl.verdict === 'not_listed' && sslbl.status === 'success' && sslbl.complete === true
         ? 'No match in retained local snapshot'
         : Object.keys(sslbl).length
@@ -242,8 +242,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     ...(sslbl.verdict === 'listed' ? [{
       id: 'certificate-warning-review',
       action: 'Review the matching certificate fingerprint alongside current TLS, page, and infrastructure evidence.',
-      reason: 'The retained local warning-data snapshot contains the observed certificate fingerprint as a review lead.',
-      expectedOutcome: 'Determine whether the listing is relevant and current without treating it alone as a maliciousness verdict.',
+      reason: 'The fingerprint appears in a historical certificate list that is no longer updated.',
+      expectedOutcome: 'Assess the historical match against current evidence without treating it alone as a maliciousness verdict.',
       evidence: 'local SSLBL certificate snapshot',
     }] : []),
     {

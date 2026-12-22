@@ -1137,7 +1137,7 @@ describe('strict exit and machine progress events', () => {
     const root = await mkdtemp(join(tmpdir(), 'source-cache-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const path = join(root, 'unaccepted-cache.json');
-    await writeFile(path, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: NOW }));
+    await writeFile(path, writeSourceCache({ source: 'kev', current: null, lastAttemptAt: NOW }));
     for (const events of [false, true]) {
       const stdout = capture(), stderr = capture();
       const code = await runCli(['lookup', 'example.test', '--deep', '--json', '--source-cache', path, ...(events ? ['--events'] : [])], {

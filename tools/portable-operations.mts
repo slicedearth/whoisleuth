@@ -66,6 +66,7 @@ function instructionAlignment(start: string | null, target: string | null, activ
 }
 
 function explainControl(value: string | null, source: SourceId, active: ExplainedEdition) {
+  if (source === 'sslbl') return { state: 'retired', effect: 'Historical only. Stored controls and editions are no longer used by refresh or Lookup.' } as const;
   if (value === null) return { state: 'not_configured', effect: 'No control is stored. Refresh treats this source as disabled.' } as const;
   let control: ReturnType<typeof parseEditionControl>;
   try { control = parseEditionControl(value, source); } catch { return { state: 'unreadable', effect: 'The stored control cannot be read. Refresh cannot use it.' } as const; }
@@ -157,6 +158,9 @@ export async function runPortableOperations(args: readonly string[], options: Re
 
   const source = HOSTED_SOURCE_IDS.find(id => id === selection);
   if (!source) throw new PortableOperationUsageError('Select a supported retained source.');
+  if (source === 'sslbl' && command !== 'source-status') {
+    throw new PortableOperationUsageError('SSLBL is historical only. Use source-status to inspect the retained edition.');
+  }
   const store = createPortableOperationStore(directory, 'sources');
   if (command === 'source-status' && filename === '--explain') {
     return format({ source, explanation: await explainSourceStatus(store, source, new Date(now())) });

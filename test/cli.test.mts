@@ -1559,6 +1559,12 @@ test('terminal distinguishes complete negative certificate-warning evidence from
   assert.match(completeNegative, /Result\s+No match in retained snapshot/);
   assert.match(completeNegative, /Completeness\s+Complete/);
 
+  const archived = formatCertificateWarning({
+    sslblVersion: 1, source: 'sslbl', status: 'stale', verdict: 'listed', complete: false,
+  });
+  assert.match(archived, /Result\s+Historical fingerprint match/u);
+  assert.match(archived, /Historical context only; no current verdict/u);
+
   const incompleteNegative = formatCertificateWarning({
     sslblVersion: 1,
     source: 'sslbl',

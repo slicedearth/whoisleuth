@@ -8105,7 +8105,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
+        "Fetches only fixed publishers, not investigation targets. SSLBL is historical only; sync exits 4 without reading or writing a file or contacting the publisher. KEV updates a selected local cache and enforces a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
         "Each explicit invocation fetches only the selected public catalogue and reads or writes only its selected local file and transient lock.",
         "No lookup target, local file content or credentials are sent. Review candidates are not applied automatically."
       ],

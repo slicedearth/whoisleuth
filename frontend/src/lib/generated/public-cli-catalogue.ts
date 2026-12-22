@@ -464,7 +464,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--source-edition",
     "scope": "command",
     "usage": "--source-edition \u003cfile>",
-    "description": "Apply a reviewed local edition to a Deep Lookup, or recheck a saved Deep Lookup against SSLBL.",
+    "description": "Apply a reviewed KEV or registrar edition to a Deep Lookup, or recheck a saved Deep Lookup against a historical SSLBL edition.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -484,7 +484,7 @@ const SHARED_COMMAND_OPTIONS = [
     "option": "--source-cache",
     "scope": "command",
     "usage": "--source-cache \u003cfile>",
-    "description": "Read an SSLBL or KEV cache for a Deep Lookup, or SSLBL for offline certificate review; never refresh it.",
+    "description": "Read a KEV cache for a Deep Lookup, or an existing SSLBL cache for offline historical review; never refresh it.",
     "values": [],
     "repeatable": false,
     "ranges": [],
@@ -2375,8 +2375,8 @@ export const PUBLIC_CLI_CATALOGUE = {
       "group": "utilities",
       "common": false,
       "usage": "whoisleuth sources \u003csync> \u003csslbl|kev|registrar|infrastructure> \u003cfile> [--quiet]",
-      "example": "whoisleuth sources sync sslbl certificate-cache.json",
-      "boundary": "Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
+      "example": "whoisleuth sources sync kev kev-cache.json",
+      "boundary": "Fetches only fixed publishers, not investigation targets. SSLBL is historical only; sync exits 4 without reading or writing a file or contacting the publisher. KEV updates a selected local cache and enforces a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.",
       "collection": {
         "mode": "network",
         "scope": "One source per run; up to five bounded fixed publisher requests, with no retries or target input."

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
-import { SSLBL_SNAPSHOT_MAX_AGE_MS } from '../lib/sslbl-intelligence.mts';
+import { SSLBL_ARCHIVE } from '../lib/sslbl-intelligence.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import { CISA_KEV_CATALOG } from '../lib/generated/cisa-kev-catalog.mts';
@@ -20,9 +20,7 @@ import { safeFetchDetailed, readTextCapped } from '../lib/safe-fetch.mts';
 import { writePrivateFile } from '../cli/output-file.mts';
 import { prepareRetainedSourceData } from '../lib/retained-source-data.mts';
 import { sha256Text as sha256 } from './maintainer-tool-helpers.mts';
-import {
-  SSLBL_SOURCE_URL, MAX_SSLBL_SOURCE_BYTES, parseSslblCertificateCsv, assessSslblSnapshotUpdate, buildSslblSnapshotData,
-} from '../lib/sslbl-source.mts';
+import { verifySslblArchive } from './sslbl-snapshot.mts';
 import {
   KEV_SOURCE_URL as KEV_URL, MAX_KEV_SOURCE_BYTES as KEV_BYTES,
   assessKevPublisherUpdate, kevProjectionIsCurrent, projectKevPublisher, type KevProjection,
@@ -70,7 +68,7 @@ type Options = Readonly<{
   now?: Date; fetchSource?: FetchSource; baseline?: SourceDriftBaseline;
   requestTimeoutMs?: number; totalTimeoutMs?: number;
   stdout?: Writable; stderr?: Writable;
-  onRoutineProjection?: (source: 'sslbl' | 'kev', projection: unknown) => void;
+  onRoutineProjection?: (source: 'kev', projection: unknown) => void;
 }>;
 class SourceUnavailable extends Error {}
 
@@ -145,28 +143,10 @@ export async function auditSourceDrift(options: Options = {}) {
   // Independent checks continue after a failure. At most five source operations
   // run concurrently, with the shared deadline limiting the complete command.
   await Promise.all([
-    check('sslbl', 'Certificate intelligence', async () => {
-      const raw = await text(SSLBL_SOURCE_URL, MAX_SSLBL_SOURCE_BYTES);
-      const source = verifiedStage('Certificate feed format could not be parsed.', () => parseSslblCertificateCsv(raw));
-      const update = verifiedStage('Certificate feed failed timestamp, rollback or retained-snapshot integrity checks.', () =>
-        assessSslblSnapshotUpdate(source, now.toISOString(), { currentSnapshot: baseline.sslbl, allowLargeShrink: true }));
-      const previous = record(baseline.sslbl);
-      const overdue = now.getTime() - Date.parse(source.sourceUpdatedAt) > SSLBL_SNAPSHOT_MAX_AGE_MS;
-      const changed = source.sourceDigestSha256 !== previous.sourceDigestSha256;
-      const routine = !overdue && update.removed === 0 && changed;
-      if (routine && options.onRoutineProjection) options.onRoutineProjection('sslbl', buildSslblSnapshotData(source, now.toISOString()));
-      const edition = changed ? 'Publisher feed changed' : 'Publisher feed matches the bundled copy';
-      const detail = [`Added ${update.added}; removed ${update.removed}. ${edition} (updated ${source.sourceUpdatedAt}).`];
-      if (overdue) {
-        const days = SSLBL_SNAPSHOT_MAX_AGE_MS / 86_400_000;
-        detail.push(`Outside the ${days}-day freshness window. A newer publisher edition is needed.`);
-      }
-      if (update.removed) detail.push('Removals require explicit review.');
-      if (routine) detail.push('Routine additive or publisher-date change; deployed adoption was not checked.');
-      return { ...comparison(String(previous.sourceDigestSha256), source.sourceDigestSha256, update.currentEntries, update.nextEntries,
-        detail.join(' ')),
-        ...(routine ? { routineUpdate: true as const } : {}),
-        ...(overdue ? { status: 'drift' as const } : {}) };
+    check('sslbl', 'Historical certificate archive integrity', async () => {
+      const archived = verifiedStage('Historical certificate archive failed integrity checks.', () => verifySslblArchive(baseline.sslbl));
+      return comparison(SSLBL_ARCHIVE.entriesDigestSha256, archived.entriesDigestSha256, SSLBL_ARCHIVE.entryCount,
+        archived.entryCount, 'Final publication verified locally. The retired source is not polled; this checks integrity, not freshness.');
     }),
     check('kev', 'Exploited-vulnerability catalogue', async () => {
       const raw = await text(KEV_URL, KEV_BYTES);
@@ -266,7 +246,7 @@ export async function main(args = process.argv.slice(2), options: Options = {}):
       throw new TypeError('Usage: npm run sources:drift -- --live [--json] [--allow-routine-feed-drift] [--prepare-dir=NEW_DIRECTORY]');
     }
     if (directory) await mkdir(directory, { mode: 0o700 });
-    const candidates = new Map<'sslbl' | 'kev', unknown>();
+    const candidates = new Map<'kev', unknown>();
     const report = await auditSourceDrift(directory ? {
       ...options, onRoutineProjection: (source, projection) => { candidates.set(source, projection); },
     } : options);

@@ -1,10 +1,10 @@
 import { decodeRetainedSourceEdition, encodeRetainedSourceEdition } from '../packages/evidence/retained-source-edition.mts';
 import type { HostedSourceId } from '../packages/contracts/retained-source-edition.mts';
-import { admitSslblSnapshot, sslblSnapshotHealth, type SslblSnapshot } from './sslbl-intelligence.mts';
+import { admitSslblSnapshot, sslblSnapshotHealth } from './sslbl-intelligence.mts';
 import { admitKevProjection, kevProjectionIsCurrent, type KevProjection } from './cisa-kev-source.mts';
 import { admitRegistrarStandingCatalogue, registrarStandingCatalogueHealth, type Catalogue } from './registrar-standing.mts';
 
-export type LookupSourceEditions = Readonly<{ sslbl?: SslblSnapshot; kev?: KevProjection; registrar?: Catalogue }>;
+export type LookupSourceEditions = Readonly<{ kev?: KevProjection; registrar?: Catalogue }>;
 export type EditionFile = Readonly<{ text: string; digest: string }>;
 
 function notFuture(value: string, now: Date): void {

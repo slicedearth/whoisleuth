@@ -659,9 +659,9 @@ analyst search terms. Disabling the connection does not delete its cache;
 deletion is a separate operator action. Feed membership and a missing match
 are not verdicts about a domain.
 
-The retained SSLBL certificate projection is matched locally. Lookup
-does not send its target or certificate to SSLBL. Opening a separately labelled
-matching-record link is ordinary deliberate navigation to that provider.
+The historical SSLBL archive is matched locally. No refresh contacts SSLBL
+and Lookup does not send it a target or certificate. Opening a matching-record
+link in an older result is deliberate navigation to that provider.
 
 Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
@@ -684,8 +684,8 @@ selected ordinary Case export prepares an isolated in-memory index. The selected
 file is not merged with the workspace, and its record IDs are not used as links
 to records in the workspace. Closing either review discards its selection.
 
-An optional hosted source-edition worker contacts fixed public certificate,
-known-exploited, registrar-standing and infrastructure publishers independently
+An optional hosted source-edition worker contacts fixed public
+known-exploited vulnerability, registrar-standing and infrastructure publishers independently
 of lookups. Its site store contains bounded public projections, digests and
 controls. Registrar and infrastructure candidates require operator review. Authenticated
 production Deep domain Lookup reads fixed edition keys, not target-derived

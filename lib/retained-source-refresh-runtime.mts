@@ -1,4 +1,4 @@
-import { HOSTED_SOURCE_IDS } from '../packages/contracts/retained-source-edition.mts';
+import { REFRESH_SOURCE_IDS } from '../packages/contracts/retained-source-edition.mts';
 import { runSourceEditionCycle, type EditionCycle } from './retained-source-channel.mts';
 import { assessAutomaticSourceEdition, readAutomaticPublisher } from './retained-source-refresh.mts';
 import { observeReviewCandidate } from './retained-source-candidates.mts';
@@ -17,7 +17,7 @@ export async function runRetainedSourceRefreshCycle({
   const signal = AbortSignal.timeout(20_000);
   try {
     const store = openStore(signal);
-    return await Promise.all(HOSTED_SOURCE_IDS.map(source => runSourceEditionCycle({
+    return await Promise.all(REFRESH_SOURCE_IDS.map(source => runSourceEditionCycle({
       source, store, now, signal,
       async observe(id, current) {
         const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
@@ -27,6 +27,6 @@ export async function runRetainedSourceRefreshCycle({
       observeCandidate: (id, current, staged) => readCandidate(id, current, { now, signal, staged }),
     })));
   } catch {
-    return HOSTED_SOURCE_IDS.map(source => ({ source, status: 'unavailable' as const }));
+    return REFRESH_SOURCE_IDS.map(source => ({ source, status: 'unavailable' as const }));
   }
 }

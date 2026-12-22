@@ -164,11 +164,11 @@
     {#if sslbl.sslblVersion === 1 && sslbl.verdict === 'listed'}
       <aside class="sslbl-review-lead" aria-labelledby="sslbl-review-lead-title">
         <div>
-          <p class="eyebrow">Certificate review lead</p>
+          <p class="eyebrow">Historical certificate match</p>
           <h4 id="sslbl-review-lead-title"
             >The observed leaf certificate matched the local SSLBL snapshot</h4
           >
-          <p>This attributed warning data supports review and does not change Risk scoring.</p>
+          <p>This historical match does not establish current activity and does not change Risk scoring.</p>
         </div>
         <a class="button secondary" href="#evidence-sslbl">Review certificate evidence</a>
       </aside>

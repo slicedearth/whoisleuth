@@ -114,7 +114,8 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   }
   const invalidSourceCache = path.join(temporaryRoot, 'source-cache.json');
   await writeFile(invalidSourceCache, '{}\n', { mode: 0o600 });
-  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['sources', 'sync', 'kev', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'retired source sync refused', 4, /historical only.*no file was changed/iu);
   await run(['lookup', 'example.test', '--deep', '--source-cache', invalidSourceCache], 'Lookup invalid source cache rejected', 2, /No collection was started/u);
   if (await readFile(invalidSourceCache, 'utf8') !== '{}\n') throw new TypeError('Installed source sync overwrote a file it did not own.');
   const mailHeaderFixture = path.join(temporaryRoot, 'message.eml');

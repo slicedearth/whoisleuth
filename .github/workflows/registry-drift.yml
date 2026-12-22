@@ -77,6 +77,7 @@ jobs:
           const outcome = (code) => code === '0' ? 'Passed' : code === '1' ? 'Review needed'
             : code ? 'Check incomplete' : 'Not run or interrupted';
           const stateOf = (row) => row.status ?? row.state;
+          const routine = (row) => row.id === 'kev' && stateOf(row) === 'drift' && row.routineUpdate === true;
           const identityOf = (row) => row.label ?? row.path ?? row.id;
           const results = reports.map(([label, filename, key, code, allowRoutine]) => {
             try {
@@ -87,7 +88,7 @@ jobs:
                 || typeof stateOf(row) !== 'string' || !stateOf(row).trim()
                 || typeof identityOf(row) !== 'string' || !identityOf(row).trim())) throw new Error('Invalid report rows');
               const findings = rows.filter(row => stateOf(row) !== 'current');
-              const accepted = code === '0' && findings.every(row => allowRoutine && stateOf(row) === 'drift' && row.routineUpdate === true);
+              const accepted = code === '0' && findings.every(row => allowRoutine && routine(row));
               return { label, allowRoutine, findings, accepted, outcome: code === '0' && !accepted ? 'Check incomplete' : outcome(code) };
             } catch {
               return { label, accepted: false, outcome: code ? 'Check incomplete' : outcome(code), findings: null };
@@ -101,7 +102,7 @@ jobs:
               continue;
             }
             for (const row of findings.slice(0, 12)) {
-              const state = allowRoutine && stateOf(row) === 'drift' && row.routineUpdate === true ? 'routine publisher update' : text(stateOf(row));
+              const state = allowRoutine && routine(row) ? 'routine publisher update' : text(stateOf(row));
               let detail = `${text(identityOf(row))}: ${state}`;
               if (row.expectedItems !== undefined) detail += `; records ${text(row.expectedItems)} → ${text(row.observedItems)}`;
               if (row.expectedDigest) detail += `. Normalised digest ${text(row.expectedDigest)} → ${text(row.observedDigest)}`;

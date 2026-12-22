@@ -45,12 +45,11 @@ export async function runLookupCollection(
       const text = await context.readInput(args.sourceEdition.path, MAX_RETAINED_SOURCE_EDITION_BYTES, 'Source edition');
       const edition = await admitRetainedSourceData({ text, digest: args.sourceEdition.digest }, undefined, new Date(context.now()));
       dependencies.signal?.throwIfAborted();
-      if (!edition.current || edition.source === 'infrastructure') throw new TypeError();
-      sourceEditions = edition.source === 'sslbl' ? { sslbl: edition.data }
-        : edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
+      if (!edition.current || edition.source === 'infrastructure' || edition.source === 'sslbl') throw new TypeError();
+      sourceEditions = edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
     } catch {
       dependencies.signal?.throwIfAborted();
-      throw new CliUsageError('Could not verify a current Lookup edition from that file and digest. No collection was started.');
+      throw new CliUsageError('Could not verify a current KEV or registrar edition from that file and digest. No collection was started.');
     }
   }
   if (args.sourceCache) {
@@ -60,17 +59,17 @@ export async function runLookupCollection(
     try {
       const { readSourceCache } = await import('./source-cache.mts');
       const text = await context.readInput(args.sourceCache, MAX_CLI_SOURCE_CACHE_BYTES, 'Source edition cache');
-      const { admitted } = await readSourceCache(text, new Date(context.now()));
+      const { admitted } = await readSourceCache(text, new Date(context.now()), 'kev');
       dependencies.signal?.throwIfAborted();
       if (!admitted) {
         const reason = 'No edition has been accepted in this cache; using bundled data.';
         if (eventProgress.enabled) eventProgress.emit({ event: 'warning', reason });
         else context.writeStderr(`${reason}\n`);
-      } else if (!admitted.current) throw new TypeError();
-      else sourceEditions = admitted.source === 'sslbl' ? { sslbl: admitted.data } : { kev: admitted.data };
+      } else if (!admitted.current || admitted.source !== 'kev') throw new TypeError();
+      else sourceEditions = { kev: admitted.data };
     } catch {
       dependencies.signal?.throwIfAborted();
-      throw new CliUsageError('Could not verify a current Lookup edition from that cache. No collection was started.');
+      throw new CliUsageError('Could not verify a current KEV edition from that cache. Use view for historical certificate files. No collection was started.');
     }
   }
 

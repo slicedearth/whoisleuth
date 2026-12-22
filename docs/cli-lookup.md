@@ -191,7 +191,7 @@ supports explicit capture selection for offline comparison.
 
 ### Choose a retained source edition
 
-A Deep domain Lookup can use one deliberately selected reviewed source edition.
+A Deep domain Lookup can use one reviewed KEV or registrar edition.
 Pass `--source-edition FILE --source-digest sha256:…` with the independently
 recorded digest. An invalid or stale edition stops before collection. This
 does not add requests or automatically download a newer catalogue.
@@ -199,20 +199,25 @@ does not add requests or automatically download a newer catalogue.
 To maintain a local source cache independently of Lookups, run or schedule:
 
 ```bash
-whoisleuth sources sync sslbl certificate-cache.json
 whoisleuth sources sync kev known-exploited-cache.json
-whoisleuth lookup example.test --deep --source-cache certificate-cache.json
+whoisleuth lookup example.test --deep --source-cache known-exploited-cache.json
 ```
+
+SSLBL stopped adding certificates on 3 December 2026. Deep Lookup now checks
+the bundled archive locally for historical context only. A miss is inconclusive.
+Remove any scheduled `sources sync sslbl` command: it exits 4 without making
+a request or modifying your cache. Existing evidence exports, editions and
+cache files remain readable. A stale edition cannot establish a change.
 
 To recheck a retained leaf certificate without repeating the Lookup, use `whoisleuth view private-deep.json --source-cache certificate-cache.json --previous older-cache.json --json`. The earlier cache is optional; a reviewed `--source-edition FILE --source-digest sha256:…` can replace the selected cache. The report distinguishes TLS observation time from publisher, edition and review times. A new listing requires comparable publisher editions and the same observed leaf SHA-1. No match is not a safety verdict; no file, risk score or live source is changed.
 
 To compare two SSLBL editions across several saved Lookups, use `whoisleuth certificate-editions first.json second.json --source-cache current-sslbl.json --previous earlier-sslbl.json --json`. It reads 1 to 12 private saved Deep domain Lookups in the order given (8 MiB each, 32 MiB in total) and admits each edition once. Each observation is newly listed, no longer listed, unchanged or unassessed, from its exact retained leaf SHA-1 only. A leaf needs a measured TLS time no later than its saved file and the review; an undated or later time, and unavailable, stale, out-of-order or inconclusive evidence, stays unassessed. A file that cannot be read is reported by its position or edition slot without its path. Hostnames and fingerprints are omitted unless you add `--include-identifiers`, and file paths are never shown. The single-file `view` review is unchanged.
 
-Use an absolute file path in an OS scheduler. A daily schedule is sufficient;
-do not run multiple certificate downloads within five minutes. Sync checks
+Use an absolute file path in an OS scheduler. A daily schedule is sufficient.
+Leave at least five minutes between KEV requests. Sync checks
 only the named publisher set, sends no investigation data and keeps the last
 accepted edition on a failed or held check (exit 4). It records an attempt in
-the selected SSLBL or KEV cache even when no edition changes. A recent attempt
+the selected KEV cache even when no edition changes. A recent attempt
 or unchanged source exits 0; an invalid existing file exits 2 without checking
 the publisher. Lookup reads one selected cache locally; it does not refresh it.
 An empty cache uses bundled data with a notice. A stale or unverifiable edition

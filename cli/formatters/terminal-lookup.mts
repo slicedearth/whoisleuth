@@ -155,6 +155,7 @@ function addressSelectionLabel(value: unknown): string {
 }
 
 function certificateWarningVerdict(value: TerminalRecord): string {
+  if (value.verdict === 'listed' && value.status === 'stale') return 'Historical fingerprint match';
   if (value.verdict === 'listed') return 'Listed certificate review lead';
   if (value.verdict === 'not_listed' && value.status === 'success' && value.complete === true) {
     return 'No match in retained snapshot';
@@ -501,7 +502,9 @@ function formatTerminalLookup(
       certificateWarningLines.push(`Result         ${certificateWarningVerdict(sslbl)}`);
       const completeness = sourceCompleteness(sslbl);
       if (completeness) certificateWarningLines.push(`Completeness   ${completeness}`);
-      certificateWarningLines.push('Interpretation Review lead only; not a maliciousness verdict');
+      certificateWarningLines.push(sslbl.status === 'stale'
+        ? 'Interpretation Historical context only; no current verdict'
+        : 'Interpretation Review lead only; not a maliciousness verdict');
       if (detail !== 'summary' && sslbl.observedAt) certificateWarningLines.push(`Observed       ${safeTerminalValue(sslbl.observedAt)}`);
       if (detail === 'verbose') {
         const snapshot = terminalRecord(sslbl.snapshot);

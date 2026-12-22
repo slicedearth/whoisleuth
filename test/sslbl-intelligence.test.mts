@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 
 import {
   SSLBL_SNAPSHOT_EXPIRED_AGE_MS,
@@ -40,6 +41,23 @@ function tls(fingerprint = FINGERPRINT) {
 }
 
 describe('local SSLBL certificate intelligence', () => {
+  test('only the verified archive retains positive context after retirement, never a negative verdict', () => {
+    const now = '2028-01-01T00:00:00.000Z';
+    const leaf = SSLBL_CERTIFICATE_SNAPSHOT.fingerprintChunks[0]!.slice(0, 40);
+    const match = inspectSslblCertificate(tls(leaf), { now });
+    assert.equal(match.status, 'stale');
+    assert.equal(match.verdict, 'listed');
+    assert.equal(match.complete, false);
+    assert.equal(match.referenceUrl, null);
+    assert.match(match.detail, /historical/u);
+    assert.equal(match.snapshot.sourceUpdatedAt, SSLBL_CERTIFICATE_SNAPSHOT.sourceUpdatedAt);
+    const miss = inspectSslblCertificate(tls(), { now });
+    assert.equal(miss.verdict, 'inconclusive');
+    assert.equal(miss.complete, false);
+    const changed = { ...SSLBL_CERTIFICATE_SNAPSHOT, sourceDigestSha256: '0'.repeat(64) };
+    assert.equal(inspectSslblCertificate(tls(leaf), { snapshot: changed, now }).status, 'unavailable');
+  });
+
   test('requires explicit snapshot timestamps and canonicalizes offsets', () => {
     assert.equal(sslblSnapshotHealth({
       snapshot: snapshot([FINGERPRINT], { sourceUpdatedAt: '2026-07-20T12:00:00.000' }),

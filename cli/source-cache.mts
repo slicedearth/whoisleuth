@@ -1,11 +1,11 @@
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import {
-  isAutomaticSourceId, CLI_SOURCE_CACHE_SCHEMA, CLI_SOURCE_CACHE_VERSION, MAX_CLI_SOURCE_CACHE_BYTES,
-  type AutomaticSourceId, type RetainedSourceId,
+  isCacheSourceId, CLI_SOURCE_CACHE_SCHEMA, CLI_SOURCE_CACHE_VERSION, MAX_CLI_SOURCE_CACHE_BYTES,
+  type CacheSourceId, type RetainedSourceId,
 } from '../packages/contracts/retained-source-edition.mts';
 import { admitRetainedSourceData, type EditionFile } from '../lib/retained-source-data.mts';
 
-export type SourceCache = Readonly<{ source: AutomaticSourceId; lastAttemptAt: string; current: EditionFile | null }>;
+export type SourceCache = Readonly<{ source: CacheSourceId; lastAttemptAt: string; current: EditionFile | null }>;
 
 export function writeSourceCache(cache: SourceCache): string {
   return `${JSON.stringify({ schema: CLI_SOURCE_CACHE_SCHEMA, version: CLI_SOURCE_CACHE_VERSION, ...cache })}\n`;
@@ -19,7 +19,7 @@ export async function readSourceCache(text: string, now: Date, expected?: Retain
   }
   const attempt = Date.parse(lastAttemptAt);
   if (Object.keys(value).length !== 5 || value.schema !== CLI_SOURCE_CACHE_SCHEMA || value.version !== CLI_SOURCE_CACHE_VERSION
-    || !isAutomaticSourceId(source) || (expected !== undefined && source !== expected)
+    || !isCacheSourceId(source) || (expected !== undefined && source !== expected)
     || !Number.isFinite(attempt) || new Date(attempt).toISOString() !== lastAttemptAt || attempt > now.getTime()
     || !Object.hasOwn(value, 'current')) throw new TypeError('Unrecognised source edition cache.');
   let current: EditionFile | null = null;

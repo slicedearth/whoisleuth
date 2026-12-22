@@ -4,7 +4,6 @@ import { writePrivateFile } from '../cli/output-file.mts';
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import { MAX_KEV_SOURCE_BYTES, parseKevSource } from '../lib/cisa-kev-source.mts';
 import { prepareRetainedSourceData } from '../lib/retained-source-data.mts';
-import { MAX_SSLBL_SOURCE_BYTES, buildSslblSnapshotData, parseSslblCertificateCsv } from '../lib/sslbl-source.mts';
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import { MAX_SNAPSHOT_BYTES } from '../packages/contracts/common-infrastructure.mts';
 import { isRetainedSourceId } from '../packages/evidence/retained-source-edition.mts';
@@ -16,7 +15,6 @@ import {
 } from './registrar-standing-catalogue.mts';
 
 const USAGE = [
-  'npm run sources:prepare -- sslbl <new output.json> <certificate CSV>',
   'npm run sources:prepare -- kev <new output.json> <catalogue JSON>',
   'npm run sources:prepare -- registrar <new output.json> <IANA CSV> <ICANN HTML> <observed-at ISO timestamp>',
   'npm run sources:prepare -- infrastructure <new output.json> <reviewed snapshot JSON>',
@@ -38,8 +36,6 @@ export async function prepareSourceEdition(args: readonly string[], now = new Da
       registrarRows: parseIanaRegistrarCsv(csv),
       notices: parseIcannComplianceNotices(html, catalogueYear),
     }, { generatedAt, ianaObservedAt, catalogueYear });
-  } else if (source === 'sslbl' && args.length === 3) {
-    projection = buildSslblSnapshotData(parseSslblCertificateCsv(await read(input, MAX_SSLBL_SOURCE_BYTES)), generatedAt);
   } else if (source === 'kev' && args.length === 3) {
     projection = parseKevSource(await read(input, MAX_KEV_SOURCE_BYTES));
   } else if (source === 'infrastructure' && input === '--upstream' && args.length === 4 && second) {

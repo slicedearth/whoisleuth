@@ -29,6 +29,8 @@ import {
   projectLookupEvidenceWhoisSourcePublication,
 } from '../frontend/src/lib/analysis/evidence-export.ts';
 import { compareRegistrySources } from '../lib/registry-comparison.mts';
+import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
+import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
 import { caseEvidenceTimeline, currentCaseEvidence, normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
 import { buildRegistryInsights } from '../lib/registry-insights.mts';
@@ -604,6 +606,30 @@ test('replay sanitises terminal controls from exact public evidence without rewr
   assert.equal(replay.facts.find((fact) => fact.id === 'page.title')?.value, 'Account centre');
   assert.doesNotMatch(JSON.stringify(replay), /[\u0080-\u009f]|\p{Default_Ignorable_Code_Point}/u);
   assert.match(input, /[\u0080-\u009f]|\p{Default_Ignorable_Code_Point}/u);
+});
+
+test('historical certificate matches and earlier listings survive both evidence readers', async () => {
+  const fingerprintSha1 = SSLBL_CERTIFICATE_SNAPSHOT.fingerprintChunks[0]!.slice(0, 40);
+  for (const [generatedAt, historical] of [
+    ['2026-12-02T12:00:00.000Z', false], ['2028-12-02T12:00:00.000Z', true],
+  ] as const) {
+    const sslbl = inspectSslblCertificate({ certificate: { fingerprintSha1 } }, { now: generatedAt });
+    const document = buildLookupEvidence({
+      query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test', sslbl,
+    }, { generatedAt });
+    const entry = document.sources.sslbl!;
+    assert.equal(entry.status, historical ? 'stale' : 'success');
+    assert.equal(entry.verdict, 'listed');
+    assert.equal(entry.complete, !historical);
+    assert.equal(entry.fingerprintSha1, fingerprintSha1);
+    assert.equal(entry.snapshot!.sourceUpdatedAt, SSLBL_CERTIFICATE_SNAPSHOT.sourceUpdatedAt);
+    assert.equal(entry.snapshot!.digestSha256, SSLBL_CERTIFICATE_SNAPSHOT.entriesDigestSha256);
+    assert.equal(entry.snapshot!.ageSeconds, historical ? null : sslbl.snapshot.ageSeconds);
+    assert.equal(entry.referenceUrl === null, historical);
+    const serialised = JSON.stringify(document);
+    assert.equal((await parseLookupEvidenceReplay(serialised)).target, 'example.test');
+    assert.equal((await verifyOfflineArtifact(serialised)).state, 'structure_valid');
+  }
 });
 
 test('replay rejects current documents that carry excluded or arbitrary publication fields', async () => {

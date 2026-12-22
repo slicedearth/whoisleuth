@@ -161,7 +161,7 @@ const ENDPOINT_CLASS: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Derived analysis',
   'security-posture': 'Derived analysis',
   'security-txt': 'Selected well-known resource',
-  sslbl: 'Local warning-data snapshot',
+  sslbl: 'Historical certificate archive',
   'external-intelligence': 'Optional external provider',
 });
 
@@ -179,7 +179,7 @@ const SOURCE_DESCRIPTION: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Curated technology signatures evaluated against already observed page evidence.',
   'security-posture': 'Passive security controls derived from collected DNS, HTTP, TLS, and page evidence.',
   'security-txt': 'A bounded request for the selected well-known security contact resource.',
-  sslbl: 'A local comparison against a versioned certificate warning-data snapshot.',
+  sslbl: 'A local fingerprint comparison with the retired SSLBL archive. A miss is inconclusive.',
   'external-intelligence': 'Optional provider context retained with its own source state and limitations.',
 });
 

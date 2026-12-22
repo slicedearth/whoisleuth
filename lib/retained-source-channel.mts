@@ -80,8 +80,8 @@ export function parseEditionState(text: string | null): State {
 
 type RefreshResult = EditionFile | 'unchanged' | 'review_required' | 'unavailable' | EditionReview;
 
-// Reserve a slot before fetching. Concurrent invocations and manual reruns
-// cannot exceed the certificate publisher's five-minute minimum interval.
+// Reserve a slot before fetching so concurrent invocations and manual reruns
+// respect the same minimum interval.
 async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSourceId, now: Date, signal: AbortSignal) {
   const key = `attempt/${source}`;
   const attempt = await store.read(key, { signal });
@@ -104,6 +104,7 @@ export async function runSourceEditionCycle(options: Readonly<{
   observeCandidate?: (source: ReviewSourceId, current: EditionFile | null, staged: EditionFile | null) => Promise<RefreshResult>;
 }>): Promise<EditionCycle> {
   const { source, store, now, signal } = options;
+  if (source === 'sslbl') return { source, status: 'disabled' };
   const controlKey = `control/${source}`;
   const stateKey = `state/${source}`;
   try {

@@ -384,13 +384,17 @@ test('requires readable registry evidence, reports unresolved drift and accepts 
     assert.doesNotMatch(rendered, /<source>|`/u);
     assert.match(result.stdout, /::error title=Registry maintenance requires review::/u);
 
-    const routine = { id: 'sslbl', status: 'drift', routineUpdate: true };
-    await writeFile(sources, JSON.stringify({ checks: [routine] }));
+    const routine = { id: 'kev', status: 'drift', routineUpdate: true };
+    await writeFile(sources, JSON.stringify({ checks: [{ ...routine, id: 'sslbl' }] }));
     await writeFile(registrar, JSON.stringify({ checks: [{ id: 'iana_registrar_ids', status: 'current' }] }));
+    const retired = await execute();
+    assert.equal(retired.status, 1, retired.stderr);
+    assert.match(retired.rendered, /sslbl: drift/u);
+    await writeFile(sources, JSON.stringify({ checks: [routine] }));
     const accepted = await execute();
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.match(accepted.rendered, /Retained source catalogues \| Passed/u);
-    assert.match(accepted.rendered, /sslbl: routine publisher update/u);
+    assert.match(accepted.rendered, /kev: routine publisher update/u);
 
     for (const invalid of [null, '{invalid', '{"checks":[]}', '{"checks":[{"id":"iana_registrar_ids"}]}']) {
       if (invalid === null) await rm(registrar);

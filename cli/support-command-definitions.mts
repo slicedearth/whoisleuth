@@ -93,8 +93,8 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   sources: commandSeed({
     reference: {
       description: 'Synchronise a selected public source to one local file.',
-      example: 'whoisleuth sources sync sslbl certificate-cache.json',
-      boundary: 'Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.',
+      example: 'whoisleuth sources sync kev kev-cache.json',
+      boundary: 'Fetches only fixed publishers, not investigation targets. SSLBL is historical only; sync exits 4 without reading or writing a file or contacting the publisher. KEV updates a selected local cache and enforces a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.',
     },
     collection: { scope: 'One source per run; up to five bounded fixed publisher requests, with no retries or target input.' },
     summary: 'Synchronise a public source edition',

@@ -1078,6 +1078,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(snapshots).toHaveAttribute('aria-busy', 'false');
   const sslblReviewLead = page.getByRole('complementary', { name: 'The observed leaf certificate matched the local SSLBL snapshot' });
   await expect(sslblReviewLead).toBeVisible();
+  await expect(sslblReviewLead).toContainText('historical match does not establish current activity');
   await expect(sslblReviewLead).toContainText('does not change Risk scoring');
   await expect(sslblReviewLead.getByRole('link', { name: 'Review certificate evidence' })).toHaveAttribute('href', '#evidence-sslbl');
   // Derive direct-hash coverage from the actual cards, not a second anchor inventory.

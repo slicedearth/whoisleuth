@@ -16,6 +16,15 @@ import {
 export const SSLBL_INTELLIGENCE_VERSION = 1;
 export const SSLBL_SNAPSHOT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export const SSLBL_SNAPSHOT_EXPIRED_AGE_MS = 45 * 24 * 60 * 60 * 1000;
+// https://abuse.ch/blog/sslbl-is-being-retired/ — no additions from 3 December.
+const RETIRED_AT = Date.parse('2026-12-03T07:00:00.000Z');
+export const SSLBL_ARCHIVE = Object.freeze({
+  sourceUpdatedAt: '2026-12-02T10:33:06.000Z',
+  generatedAt: '2026-12-05T20:02:15.000Z',
+  sourceDigestSha256: '232f09b16ecff6bc9745fe1d237e6bdf1ac083dc17f8d4f6c941d8b01f8fb8b0',
+  entriesDigestSha256: 'b9957b11b55bd7343220b772d7c62b6e4930a9d72e4f374c006096a78835c0c4',
+  entryCount: 11_413,
+});
 export { MAX_SSLBL_SNAPSHOT_ENTRIES, MAX_SSLBL_FINGERPRINT_CHUNKS };
 
 type UnknownRecord = Record<string, unknown>;
@@ -151,9 +160,30 @@ export function admitSslblSnapshot(value: unknown): SslblSnapshot {
 function validatedSnapshot(value: unknown | undefined): ValidatedSslblSnapshot | null {
   if (value !== undefined) return (value && typeof value === 'object' ? admittedSnapshots.get(value) : undefined) ?? validateSnapshot(value);
   if (builtInSnapshotValidation === undefined) {
-    builtInSnapshotValidation = validateSnapshot(SSLBL_CERTIFICATE_SNAPSHOT);
+    builtInSnapshotValidation = validateArchive(SSLBL_CERTIFICATE_SNAPSHOT);
   }
   return builtInSnapshotValidation;
+}
+
+// Pin the publication and the recomputed membership digest independently of
+// the generated asset. An old cache cannot inherit the archive's exception.
+function validateArchive(value: unknown): ValidatedSslblSnapshot | null {
+  const validated = validateSnapshot(value);
+  return validated && isSslblArchive(validated.snapshot) ? validated : null;
+}
+
+export function isSslblArchive(snapshot: SslblSnapshot): boolean {
+  return snapshot.sourceUpdatedAt === SSLBL_ARCHIVE.sourceUpdatedAt
+    && snapshot.generatedAt === SSLBL_ARCHIVE.generatedAt
+    && snapshot.sourceDigestSha256 === SSLBL_ARCHIVE.sourceDigestSha256
+    && snapshot.entriesDigestSha256 === SSLBL_ARCHIVE.entriesDigestSha256
+    && snapshot.entryCount === SSLBL_ARCHIVE.entryCount;
+}
+
+function snapshotState(snapshot: SslblSnapshot, now: number, ageMs: number) {
+  if (now >= RETIRED_AT && isSslblArchive(snapshot)) return 'historical';
+  if (ageMs > SSLBL_SNAPSHOT_EXPIRED_AGE_MS) return 'expired';
+  return now >= RETIRED_AT || ageMs > SSLBL_SNAPSHOT_MAX_AGE_MS ? 'stale' : 'current';
 }
 
 function effectiveNow(value: string | number | Date | undefined): number {
@@ -200,23 +230,21 @@ export function sslblSnapshotHealth(
     });
   }
   const ageMs = now - Date.parse(sourceUpdatedAt);
-  const state = ageMs > SSLBL_SNAPSHOT_EXPIRED_AGE_MS
-    ? 'expired'
-    : ageMs > SSLBL_SNAPSHOT_MAX_AGE_MS
-      ? 'stale'
-      : 'current';
+  const state = snapshotState(validated.snapshot, now, ageMs);
+  const detail = {
+    historical: 'Verified historical SSLBL archive. The publisher stopped adding certificates on 3 December 2026.',
+    current: 'The local SSLBL certificate snapshot is current.',
+    stale: 'The local SSLBL certificate snapshot is stale; positive matches remain review leads and misses are inconclusive.',
+    expired: 'The local SSLBL certificate snapshot is too old to support a current comparison.',
+  }[state];
   return Object.freeze({
-    state,
+    state: state === 'historical' ? 'stale' : state,
     sourceUpdatedAt,
     generatedAt,
     ageSeconds: Math.floor(ageMs / 1000),
     entryCount: validated.snapshot.entryCount,
     digestSha256: validated.snapshot.entriesDigestSha256,
-    detail: state === 'current'
-      ? 'The local SSLBL certificate snapshot is current.'
-      : state === 'stale'
-        ? 'The local SSLBL certificate snapshot is stale; positive matches remain review leads and misses are inconclusive.'
-        : 'The local SSLBL certificate snapshot is too old to support a current comparison.',
+    detail,
   });
 }
 
@@ -281,17 +309,19 @@ export function inspectSslblCertificate(
     return unavailable(observedAt, fingerprintSha1, 'The local SSLBL certificate snapshot is future-dated and cannot support a current comparison.');
   }
   const ageMs = nowValue - Date.parse(sourceUpdatedAt);
-  if (ageMs > SSLBL_SNAPSHOT_EXPIRED_AGE_MS) {
+  const retired = nowValue >= RETIRED_AT;
+  const state = snapshotState(validated.snapshot, nowValue, ageMs);
+  if (state === 'expired') {
     return unavailable(observedAt, fingerprintSha1, 'The local SSLBL certificate snapshot is too old to support a current comparison.');
   }
   const listed = validated.fingerprints.has(fingerprintSha1);
-  const stale = ageMs > SSLBL_SNAPSHOT_MAX_AGE_MS;
+  const stale = state !== 'current';
   const verdict: SslblIntelligenceVerdict = listed
     ? 'listed'
     : stale
       ? 'inconclusive'
       : 'not_listed';
-  const referenceUrl = listed
+  const referenceUrl = listed && !retired
     ? `https://sslbl.abuse.ch/ssl-certificates/sha1/${fingerprintSha1}/`
     : null;
   return Object.freeze({
@@ -310,7 +340,11 @@ export function inspectSslblCertificate(
       entryCount: validated.snapshot.entryCount,
       digestSha256: validated.snapshot.entriesDigestSha256,
     }),
-    detail: listed
+    detail: retired
+      ? listed
+        ? 'The leaf certificate matches a historical SSLBL entry. This does not establish current activity.'
+        : 'No exact match in the historical SSLBL snapshot. The result is inconclusive.'
+      : listed
       ? stale
         ? 'The observed leaf certificate appears in the stale local SSLBL snapshot. Verify the current provider record before acting.'
         : 'The observed leaf certificate appears in the local SSLBL certificate snapshot.'
@@ -321,7 +355,8 @@ export function inspectSslblCertificate(
       'SSLBL matching uses the exact observed leaf-certificate SHA-1 fingerprint and makes no network request.',
       'No match is not evidence that the domain, certificate, or service is safe.',
       'Certificates can be reused across unrelated domains or infrastructure; a match does not prove ownership, intent, or current activity.',
-      ...(stale ? ['The snapshot is older than the current-evidence threshold and should be refreshed.'] : []),
+      ...(retired ? ['SSLBL stopped adding certificates on 3 December 2026.']
+        : stale ? ['The snapshot is older than the current-evidence threshold and should be refreshed.'] : []),
     ]),
   });
 }

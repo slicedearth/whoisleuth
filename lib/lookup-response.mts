@@ -281,7 +281,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     ? inspectCertificateWarningData(
         availability && typeof availability.tls === 'object' ? availability.tls : null,
         {
-          snapshot: options.sslblSnapshot === undefined ? options.sourceEditions?.sslbl : options.sslblSnapshot,
+          snapshot: options.sslblSnapshot,
           ...(options.sslblNow === undefined ? {} : { now: options.sslblNow }),
         },
       )
