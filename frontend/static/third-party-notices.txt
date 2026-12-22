@@ -64,7 +64,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-@modelcontextprotocol/core@2.5.0
+@modelcontextprotocol/core@2.6.0
 Relationship: transitive production dependency
 Declared licence: Apache-2.0
 Licence source: LICENSE
@@ -286,7 +286,7 @@ Documentation in this project (excluding specifications) is licensed under
 CC-BY-4.0. See https://creativecommons.org/licenses/by/4.0/legalcode for
 the full license text.
 ================================================================================
-@modelcontextprotocol/server@2.5.0
+@modelcontextprotocol/server@2.6.0
 Relationship: direct production dependency
 Declared licence: Apache-2.0
 Licence source: LICENSE
@@ -646,7 +646,7 @@ Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring@2.1.2
+@napi-rs/keyring@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -673,91 +673,91 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-@napi-rs/keyring-darwin-arm64@2.1.2
+@napi-rs/keyring-darwin-arm64@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-darwin-x64@2.1.2
+@napi-rs/keyring-darwin-x64@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-freebsd-x64@2.1.2
+@napi-rs/keyring-freebsd-x64@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-arm-gnueabihf@2.1.2
+@napi-rs/keyring-linux-arm-gnueabihf@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-arm64-gnu@2.1.2
+@napi-rs/keyring-linux-arm64-gnu@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-arm64-musl@2.1.2
+@napi-rs/keyring-linux-arm64-musl@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-riscv64-gnu@2.1.2
+@napi-rs/keyring-linux-riscv64-gnu@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-x64-gnu@2.1.2
+@napi-rs/keyring-linux-x64-gnu@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-linux-x64-musl@2.1.2
+@napi-rs/keyring-linux-x64-musl@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-win32-arm64-msvc@2.1.2
+@napi-rs/keyring-win32-arm64-msvc@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-win32-ia32-msvc@2.1.2
+@napi-rs/keyring-win32-ia32-msvc@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@napi-rs/keyring-win32-x64-msvc@2.1.2
+@napi-rs/keyring-win32-x64-msvc@2.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: locked optional platform package metadata
 
 This optional platform package declares MIT. It is installed separately on supported platforms, not included in this artefact. Its installed package provides its own licence notices.
 ================================================================================
-@netlify/blobs@11.1.13
+@netlify/blobs@11.1.15
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -785,14 +785,14 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-@netlify/dev-utils@6.1.2
+@netlify/dev-utils@6.1.3
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: package metadata
 
 The installed package declares MIT. It does not include a standalone licence document.
 ================================================================================
-@netlify/otel@7.0.10
+@netlify/otel@7.0.11
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -820,7 +820,7 @@ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-@netlify/runtime-utils@3.1.0
+@netlify/runtime-utils@3.2.1
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: package metadata
@@ -1088,7 +1088,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 ================================================================================
-@opentelemetry/api-logs@0.223.2
+@opentelemetry/api-logs@0.223.3
 Relationship: transitive production dependency
 Declared licence: Apache-2.0
 Licence source: LICENSE
@@ -1709,7 +1709,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 ================================================================================
-@opentelemetry/instrumentation@0.223.2
+@opentelemetry/instrumentation@0.223.3
 Relationship: transitive production dependency
 Declared licence: Apache-2.0
 Licence source: LICENSE
@@ -3005,7 +3005,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-@peculiar/asn1-x509-logotype@3.1.0
+@peculiar/asn1-x509-logotype@3.1.1
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -3150,7 +3150,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-ansis@4.5.0
+ansis@4.6.0
 Relationship: transitive production dependency
 Declared licence: ISC
 Licence source: LICENSE
@@ -4078,7 +4078,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ================================================================================
-es-module-lexer@3.0.5
+es-module-lexer@3.0.6
 Relationship: transitive production dependency
 Declared licence: MIT
 Licence source: LICENSE
@@ -5828,7 +5828,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ================================================================================
-postal-mime@4.2.1
+postal-mime@4.2.2
 Relationship: direct production dependency
 Declared licence: MIT-0
 Licence source: LICENSE.txt
@@ -5878,7 +5878,7 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
 TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
-qs@6.17.1
+qs@6.17.2
 Relationship: transitive production dependency
 Declared licence: BSD-3-Clause
 Licence source: LICENSE.md
@@ -6438,7 +6438,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ================================================================================
-tldts@7.6.8
+tldts@7.6.10
 Relationship: direct production dependency
 Declared licence: MIT
 Licence source: LICENSE

@@ -106,9 +106,10 @@
 </script>
 
 <div
-  class="deferred-surface"
-  class:reserved={loadState === 'loading' && placeholder !== 'none'}
-  class:workspace-placeholder={loadState === 'loading' && placeholder === 'workspace'}
+  class={['deferred-surface', {
+    reserved: loadState === 'loading' && placeholder !== 'none',
+    'workspace-placeholder': loadState === 'loading' && placeholder === 'workspace',
+  }]}
   data-deferred-state={loadState}
   data-deferred-placeholder={loadState === 'loading' ? placeholder : undefined}
   aria-busy={loadState === 'loading'}
