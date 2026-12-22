@@ -124,25 +124,36 @@ test('qualifies incomplete homepage counts and malformed cache values without in
   assert.equal(deliveryDisplay?.rows.find((row) => row.id === 'delivery.cache.age')?.value, 'Not established');
 });
 
-test('an undated live timeline cannot use a registry query in the future', t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-08-02T00:00:06Z') });
+test('live timelines use source clocks, not a slow or fast browser clock', t => {
+  t.mock.timers.enable({ apis: ['Date'] });
   const createdDateIso = '2026-08-02T00:00:02.000Z';
+  const expiryDateIso = '2027-08-13T04:00:00.000Z';
   const authoritativeHop = 'whois.registry.example';
   const lookup = {
     type: 'domain' as const, query: 'example.test', registrableDomain: 'example.test',
     diagnostics: { whois: { status: 'complete' } }, rdap: {}, availability: {},
     whois: {
-      parsed: { domainName: 'example.test', authoritativeHop, createdDateIso },
+      parsed: { domainName: 'example.test', authoritativeHop, createdDateIso, expiryDateIso },
       chain: [
         { server: 'whois.iana.org', queriedAt: '2026-08-02T00:00:01Z' },
         { server: authoritativeHop, queriedAt: '2026-08-02T00:00:07Z' },
       ],
     },
   };
-  assert.equal(buildLookupLifecycleDates(lookup).created, null);
-  t.mock.timers.tick(2_000);
-  assert.equal(buildLookupLifecycleDates({ ...lookup, observedAt: '2026-08-02T00:00:06Z' }).created, null);
-  assert.equal(buildLookupLifecycleDates({ ...lookup, observedAt: '2026-08-02T00:00:08Z' }).created, createdDateIso);
+  const rdap = {
+    ...lookup, whois: {}, diagnostics: { rdap: { status: 'success' } },
+    rdap: { fetchedAt: '2026-08-02T00:00:07Z', parsed: { domain: 'example.test', createdDateIso, expiryDateIso } },
+  };
+  const dates = { created: createdDateIso, expires: expiryDateIso, updated: null };
+  for (const clock of ['2026-08-01T23:55:07Z', '2026-08-02T00:00:06Z', '2026-08-02T00:00:08Z']) {
+    t.mock.timers.setTime(Date.parse(clock));
+    for (const result of [lookup, rdap]) {
+      assert.deepEqual(buildLookupLifecycleDates(result), dates);
+      assert.deepEqual(buildLookupLifecycleDates({ ...result, observedAt: '2026-08-02T00:00:06Z' }),
+        { created: null, expires: null, updated: null });
+      assert.deepEqual(buildLookupLifecycleDates({ ...result, observedAt: '2026-08-02T00:00:07Z' }), dates);
+    }
+  }
 });
 
 test('selects separately sourced lifecycle dates without treating missing values as dates', () => {

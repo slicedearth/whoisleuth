@@ -25,6 +25,7 @@ import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import { buildLookupLifecycleDates } from '../frontend/src/lib/analysis/lookup-lifecycle-display.ts';
+import { buildLookupCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
 import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -816,6 +817,41 @@ describe('runUnifiedLookup', () => {
       assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [creation, expiry]);
       assert.ok(row.sourceCoverage.some(item => item.source === 'whois' && item.state === state));
     }
+  });
+
+  test('a registry query after collection remains partial even when the browser is ahead', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-08-02T00:00:06Z') });
+    const target = classifiedDomain.inputHostname!;
+    const settlements: { source: string; state: string }[] = [];
+    const collectors = {
+      featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+      fetchRdapRecord: async () => null,
+      buildWhoisChain: async () => [
+        { server: 'whois.iana.org', queriedAt: '2026-08-02T00:00:01Z', response: 'refer: whois.registry.example' },
+        { server: 'whois.registry.example', queriedAt: '2026-08-02T00:00:07Z',
+          response: 'Domain Name: EXAMPLE.COM\nCreation Date: 2026-08-02T00:00:02Z\nRegistry Expiry Date: 2027-08-13T04:00:00Z' },
+      ],
+      onSourceSettled: (value: typeof settlements[number]) => settlements.push(value),
+    };
+    const result = await runFullLookup(classifiedDomain, collectors);
+    assert.equal(result.availability.domainAgeDays, null);
+    assert.equal(settlements.find(row => row.source === 'whois')?.state, 'partial');
+    assert.equal(result.diagnostics.whois.status, 'partial');
+    const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+    assert.ok(full.ok);
+    const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
+      target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }),
+    ), target);
+    assert.ok(compact.ok);
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(buildLookupLifecycleDates(full.value), { created: null, expires: null, updated: null });
+    const checkpoint = buildLookupCheckpointFacts(full.value);
+    for (const field of ['registration.created', 'registration.expires']) {
+      assert.equal(checkpoint.find(fact => fact.field === field)?.completeness, 'partial');
+    }
+    const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'deep', profile: null, candidate: null });
+    assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [null, null]);
+    assert.ok(row.sourceCoverage.some(item => item.source === 'whois' && item.state === 'partial'));
   });
 
   test('returns an availability-only payload for compact bulk lookups', async () => {

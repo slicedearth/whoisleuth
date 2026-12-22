@@ -3,7 +3,7 @@
 // output is diagnostic and cannot replace an inconclusive registry result.
 
 import type { WhoisHop } from './whois-chain.mts';
-import type { WhoisAuthority } from './whois-contracts.mts';
+import { whoisPublicationTime, type WhoisAuthority } from './whois-contracts.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
 import { MAX_WHOIS_BYTES } from './whois-transport.mts';
 import { domainToASCII } from 'node:url';
@@ -271,5 +271,12 @@ export function whoisCollectionStatus(chain: unknown, requestedDomain?: string):
     return 'error';
   }
   if (source.length === 1) return ianaDiscoveryHasNoWhoisService(chain, first, requestedDomain) ? 'unsupported' : 'partial';
-  return analyzeWhoisChainAuthority(source, requestedDomain).chainStatus;
+  const authority = analyzeWhoisChainAuthority(source, requestedDomain);
+  if (requestedDomain && authority.chainStatus === 'complete') {
+    // Only the collector shares a clock with the registry query. The
+    // browser's local time is not a capture boundary for a live response.
+    const queriedAt = whoisPublicationTime(chain, authority.authoritativeHop);
+    if (queriedAt !== null && (!queriedAt || queriedAt > new Date().toISOString())) return 'partial';
+  }
+  return authority.chainStatus;
 }

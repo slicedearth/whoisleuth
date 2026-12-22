@@ -1629,12 +1629,13 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
   await expect(guidance).not.toContainText(/recorded/iu);
 });
 
-test('the timeline keeps registry dates when the later WHOIS referral fails', async ({ page }) => {
+test('a slow browser keeps registry dates when the later WHOIS referral fails', async ({ page }) => {
   const domain = 'example.test';
   const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
   const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
   const discoveryAt = '2020-01-01T23:59:59.000Z';
   const registryAt = '2020-01-02T00:00:01.000Z';
+  await page.clock.setFixedTime('2020-01-02T00:00:00.000Z');
   const chain = [
     { server: 'whois.iana.org', queriedAt: discoveryAt },
     { server: hops.authoritativeHop, queriedAt: registryAt },
