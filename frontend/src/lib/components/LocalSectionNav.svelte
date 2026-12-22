@@ -34,10 +34,8 @@
 
   function registerLink(element: HTMLAnchorElement, href: string) {
     linkElements[href] = element;
-    return {
-      destroy() {
-        if (linkElements[href] === element) delete linkElements[href];
-      },
+    return () => {
+      if (linkElements[href] === element) delete linkElements[href];
     };
   }
 
@@ -158,7 +156,7 @@
     {#each links as link}
       <a
         href={link.href}
-        use:registerLink={link.href}
+        {@attach node => registerLink(node, link.href)}
         class={{ active: trackCurrent && activeHref === link.href }}
         aria-current={trackCurrent && activeHref === link.href ? 'location' : undefined}
         onclick={(event) => activateLink(event, link.href)}

@@ -206,7 +206,7 @@
 <div class="result-layout">
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
 <div class={['table-wrap results-table', { 'compact-reading': compactReading }]} bind:this={tableRoot}
-  role="region" aria-label="Scrollable result columns" tabindex={scrollable ? 0 : undefined} use:horizontalKeyboardScroll
+  role="region" aria-label="Scrollable result columns" tabindex={scrollable ? 0 : undefined} {@attach horizontalKeyboardScroll}
   bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
   <table bind:offsetWidth={tableWidth} bind:offsetHeight={tableHeight}>
     <thead><tr>

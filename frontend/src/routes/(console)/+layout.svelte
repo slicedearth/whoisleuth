@@ -417,7 +417,7 @@
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
     <div class={{ 'triage-notice': triageUndo }} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
-    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} {@attach node => keepFocusBelow(node, () => triageUndo && noticeDockHeight ? noticeDock : consoleHeader).destroy} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
       <div class={['console-top', { 'with-selection': showCaseContext }]}>
       <section class="console-context" aria-label="Current investigation context">

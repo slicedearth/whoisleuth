@@ -50,7 +50,7 @@
 
 <DataVisualization {id} {eyebrow} {title} {description} {metric} {metricLabel} compact>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the bounded chart is keyboard reachable -->
-  <div class={['visual-frame', { 'replace-on-mobile': fallbackMode === 'mobile' }]} role="img" tabindex="0" aria-label={visualLabel} use:horizontalKeyboardScroll>
+  <div class={['visual-frame', { 'replace-on-mobile': fallbackMode === 'mobile' }]} role="img" tabindex="0" aria-label={visualLabel} {@attach horizontalKeyboardScroll}>
     {@render visual()}
   </div>
   <ul class="visual-legend" aria-label={legendLabel}>

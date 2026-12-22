@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { horizontalKeyboardScroll } from '../frontend/src/lib/horizontal-keyboard-scroll.ts';
 import { keepFocusBelow } from '../frontend/src/lib/visible-focus.ts';
+
+test('a scroll region handles each arrow once and releases the key on removal', (context) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  Object.defineProperty(globalThis, 'getComputedStyle', {
+    configurable: true,
+    value: () => ({ overflowX: 'auto' }),
+  });
+  context.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'getComputedStyle', previous);
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle');
+  });
+  const region = Object.assign(new EventTarget(), {
+    clientWidth: 320,
+    scrollWidth: 960,
+    scrollLeft: 0,
+    scrollBy({ left = 0 }: ScrollToOptions) { this.scrollLeft += left; },
+  });
+  const arrow = () => region.dispatchEvent(Object.assign(
+    new Event('keydown', { cancelable: true }), { key: 'ArrowRight' },
+  ));
+
+  for (const position of [80, 160]) {
+    const detach = horizontalKeyboardScroll(region as unknown as HTMLElement);
+    assert.equal(arrow(), false);
+    assert.equal(region.scrollLeft, position);
+    detach();
+    assert.equal(arrow(), true);
+    assert.equal(region.scrollLeft, position);
+  }
+});
 
 test('sticky focus protection respects pointer release, modal ownership and teardown', (context) => {
   class ElementStub extends EventTarget {

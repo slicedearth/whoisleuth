@@ -14,5 +14,5 @@ export function horizontalKeyboardScroll(region: HTMLElement) {
   }
 
   region.addEventListener('keydown', onKeydown);
-  return { destroy: () => region.removeEventListener('keydown', onKeydown) };
+  return () => region.removeEventListener('keydown', onKeydown);
 }

@@ -743,7 +743,7 @@
 
 {#if session.observation.response}
   {const subject = $derived(show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query))}
-  <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
+  <section class="result-root" id="result" aria-labelledby="lookup-result-title" {@attach evidenceLinkNavigation}>
     <LookupResultHeader
       title={subject}
       state={show(availability.state)}

@@ -63,8 +63,11 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   expect(policies[0]).toContain("connect-src 'none'");
   await expect(search.getByText('Visual lead', { exact: true })).toBeVisible();
   await expect(search.getByText(/Retained file · 100 × 100 px/u)).toBeVisible();
-  const crop = search.getByRole('img', { name: 'Similar area of the retained image' }).locator('canvas');
-  expect(await crop.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3])).toBe(255);
+  for (const name of ['Selected area of the query screenshot', 'Similar area of the retained image']) {
+    const crop = search.getByRole('img', { name, exact: true }).locator('canvas');
+    await expect(crop).toBeVisible();
+    expect(await crop.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3])).toBe(255);
+  }
   for (const [width, theme] of [[360, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);

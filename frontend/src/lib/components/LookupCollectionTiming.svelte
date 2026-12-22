@@ -71,7 +71,7 @@
 
   {#if chart.sources.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable diagnostic chart must be keyboard reachable -->
-    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`} use:horizontalKeyboardScroll>
+    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${chartId}-bar`}><stop offset="0" class="bar-stop-start" /><stop offset="1" class="bar-stop-end" /></linearGradient>

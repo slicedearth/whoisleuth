@@ -1929,7 +1929,7 @@
 
 {#if results.length}
   <section id="results" class="triage card" tabindex="-1" aria-labelledby="bulk-results-title"
-    use:keepFocusBelow={() => mobileResultNavigation && getComputedStyle(mobileResultNavigation).position === 'sticky' ? mobileResultNavigation : null}>
+    {@attach node => keepFocusBelow(node, () => mobileResultNavigation && getComputedStyle(mobileResultNavigation).position === 'sticky' ? mobileResultNavigation : null).destroy}>
     <div class="results-heading"><h2 id="bulk-results-title" tabindex="-1">Results</h2><p>{filtered.length} of {results.length} rows · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p></div>
     <div class="mobile-result-switcher workspace-view-nav" role="group" aria-label="Bulk result view" bind:this={mobileResultNavigation}>
       <button type="button" aria-controls="bulk-review-panel" aria-pressed={mobileResultView==='review'} onpointerenter={()=>preloadResultView('review')} onfocus={()=>preloadResultView('review')} onclick={()=>chooseResultView('review')}>Review</button>

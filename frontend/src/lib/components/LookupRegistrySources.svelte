@@ -343,7 +343,7 @@
       {#if comparisonMatrix.truncated}<span class="partial">Partial visual</span>{/if}
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable matrix must be keyboard reachable -->
-    <div class="matrix-frame" role="img" tabindex="0" aria-label={`Pairwise registration agreement plot with ${comparisonMatrix.rows.length} source comparison lanes`} use:horizontalKeyboardScroll>
+    <div class="matrix-frame" role="img" tabindex="0" aria-label={`Pairwise registration agreement plot with ${comparisonMatrix.rows.length} source comparison lanes`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={comparisonMatrix.width} height={comparisonMatrix.height} viewBox={`0 0 ${comparisonMatrix.width} ${comparisonMatrix.height}`} aria-hidden="true">
         {#each comparisonMatrix.columns as column}
           <g class="publication-header" style={`--publication-color:${publicationColour(column.label)}`}>

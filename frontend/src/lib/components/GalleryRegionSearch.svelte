@@ -222,8 +222,8 @@
               {#if match.state === 'lead' && searchedRegion}
                 <ComparisonFrame>
                   {#snippet header()}<h5>Matched regions</h5>{/snippet}
-                  {#snippet left()}<figure><div role="img" aria-label="Selected area of the query screenshot"><canvas aria-hidden="true" use:renderCrop={searchResult.reference}></canvas></div><figcaption>Selected screenshot · {describe(searchedRegion!)}</figcaption></figure>{/snippet}
-                  {#snippet right()}<figure><div role="img" aria-label="Similar area of the retained image"><canvas aria-hidden="true" use:renderCrop={match.preview}></canvas></div><figcaption>Retained file · {describe(match.region)}</figcaption></figure>{/snippet}
+                  {#snippet left()}<figure><div role="img" aria-label="Selected area of the query screenshot"><canvas aria-hidden="true" {@attach node => renderCrop(node, searchResult.reference)}></canvas></div><figcaption>Selected screenshot · {describe(searchedRegion!)}</figcaption></figure>{/snippet}
+                  {#snippet right()}<figure><div role="img" aria-label="Similar area of the retained image"><canvas aria-hidden="true" {@attach node => renderCrop(node, match.preview)}></canvas></div><figcaption>Retained file · {describe(match.region)}</figcaption></figure>{/snippet}
                   {#snippet children()}<p>Verified file bytes · {file.attachment.source ?? 'Source not declared'} · <EvidenceTimestamp value={file.attachment.observedAt} label="observation time" unavailable="Time not recorded" /></p>{/snippet}
                 </ComparisonFrame>
               {/if}

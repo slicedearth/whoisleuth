@@ -675,7 +675,7 @@
           <section id={`packet-readiness-matrix-${record.id}`} class="readiness-matrix" tabindex="-1" aria-labelledby={`readiness-title-${record.id}`}>
             <div><strong id={`readiness-title-${record.id}`}>Profile-specific readiness matrix</strong><span>{packetReadiness.counts.complete} complete · {packetReadiness.counts.partial} partial · {packetReadiness.counts.stale} stale · {packetReadiness.counts.unavailable} unavailable · {packetReadiness.counts.not_provided} not provided</span></div>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
-            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0" use:horizontalKeyboardScroll>
+            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0" {@attach horizontalKeyboardScroll}>
               <table>
                 <thead><tr><th scope="col">Review input</th><th scope="col">State</th><th scope="col">Detail and limitations</th></tr></thead>
                 <tbody>{#each packetReadiness.rows as row}

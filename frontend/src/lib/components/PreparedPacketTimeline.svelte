@@ -17,7 +17,7 @@
   <p>Provider summary: {packet.responseLifecycle.providerOutcomeState}. Independent-review summary: {packet.responseLifecycle.observedChangeState}. Missing or ambiguous summary times remain unavailable.</p>
   <ul>{#each [...packet.escalationHistoryLimitations, ...packet.responseLifecycle.limitations] as limitation}<li>{limitation}</li>{/each}</ul>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -- bounded two-dimensional table has keyboard scroll access -->
-  <div class="table-scroll" role="region" tabindex="0" aria-label="Exact selected packet time fields" use:horizontalKeyboardScroll>
+  <div class="table-scroll" role="region" tabindex="0" aria-label="Exact selected packet time fields" {@attach horizontalKeyboardScroll}>
     <table><thead><tr><th scope="col">Time field</th><th scope="col">Meaning and source</th><th scope="col">Exact reference</th></tr></thead><tbody>
       {#each pageRows as row (row.id)}<tr><td>{#if row.at}<time datetime={row.at}>{row.at}</time>{:else}Time not included{/if}</td>
         <td><strong>{row.kind}</strong><br />{row.source}</td><td><code>{row.reference}</code></td></tr>{/each}

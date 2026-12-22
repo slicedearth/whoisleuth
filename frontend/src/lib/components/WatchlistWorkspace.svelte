@@ -123,7 +123,7 @@
   <section class="watchlists card">
     <p class="scroll-hint">Scroll across for all watchlist columns and actions.</p>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
-    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" use:horizontalKeyboardScroll>
+    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" {@attach horizontalKeyboardScroll}>
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
         <tbody>{#each pagedNames as name}{const item = $derived(watchlists[name])}{#if item}{const latest = $derived(item.history.at(-1))}

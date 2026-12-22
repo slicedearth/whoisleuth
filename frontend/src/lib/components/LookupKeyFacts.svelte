@@ -70,7 +70,7 @@
     window.addEventListener('pointercancel', up);
     window.addEventListener('blur', up);
     viewport?.addEventListener('resize', schedule);
-    return { destroy() {
+    return () => {
       resize.disconnect();
       cancelAnimationFrame(frame);
       root.removeEventListener('focusin', schedule);
@@ -80,13 +80,13 @@
       window.removeEventListener('pointercancel', up);
       window.removeEventListener('blur', up);
       viewport?.removeEventListener('resize', schedule);
-    } };
+    };
   }
 
 </script>
 
 {#if groups.length}
-  <section class="key-facts" aria-labelledby="lookup-key-facts-title" bind:this={keyFacts} use:keepRowVisible>
+  <section class="key-facts" aria-labelledby="lookup-key-facts-title" bind:this={keyFacts} {@attach keepRowVisible}>
     <div class="facts-heading">
       <h4 id="lookup-key-facts-title">Key facts</h4>
       <span role="status">{selected.length ? selected.length + ' on comparison shelf' : 'Select facts to compare or present'}</span>

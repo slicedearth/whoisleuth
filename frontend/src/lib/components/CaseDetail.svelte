@@ -269,12 +269,12 @@
       if (frame === null) frame = requestAnimationFrame(refresh);
     });
     resize.observe(navigation);
-    return { destroy() {
+    return () => {
       resize.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
       focus.destroy();
       article.style.removeProperty('--case-navigation-height');
-    } };
+    };
   }
   $effect(() => {
     const targetId = sourceAnchor ?? deepLinkTargetId;
@@ -339,7 +339,7 @@
     {@render drafts()}
   </div>
   </header>
-  <div class="case-sections" use:keepCaseControlsVisible>
+  <div class="case-sections" {@attach keepCaseControlsVisible}>
     {#if bench}
       <div class="pane-controls" role="group" aria-label="Evidence Bench views">
         {#each panes as name}

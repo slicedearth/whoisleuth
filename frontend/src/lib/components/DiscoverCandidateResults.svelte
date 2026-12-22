@@ -219,7 +219,7 @@
 </script>
 
 <section class="results card" aria-labelledby="discover-candidates-title"
-  use:keepFocusBelow={() => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null}>
+  {@attach node => keepFocusBelow(node, () => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null).destroy}>
   <header class={['section-head', { 'has-selection': selectedCount > 0 }]} bind:this={selectionHeader}>
     <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
     {#if selectedCount}

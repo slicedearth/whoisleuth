@@ -117,7 +117,7 @@
     {#if comparison}
       <p>Observation times: {comparison.time.state === 'unknown' ? 'not fully retained' : comparison.time.state === 'same_instant' ? 'the same instant' : 'different instants'}.</p>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every selected observation -->
-      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" use:horizontalKeyboardScroll>
+      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" {@attach horizontalKeyboardScroll}>
         <table>
           <caption>Declared conditions for {selected.length} selected observations</caption>
           <thead><tr><th scope="col">Condition</th>{#each selected as item (item.key)}<th scope="col">{item.label}<span>{item.context.domain}</span><span>{item.context.observedAt ?? 'Observation time not retained'}</span></th>{/each}</tr></thead>

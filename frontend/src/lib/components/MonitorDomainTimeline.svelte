@@ -37,7 +37,7 @@
     <header><div><p class="eyebrow">Change sequence</p><h4 id="domain-change-timeline-title">Domain check history</h4></div>{#if timeline.truncated}<span>Partial visual</span>{/if}</header>
     <p>Each column is a retained check. Filled cells show the categories with recorded changes; the exact before and after values remain below.</p>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable timeline must be keyboard reachable -->
-    <div class="timeline-frame" role="img" tabindex="0" aria-label={`Domain check history with ${timeline.events.length} checks and ${timeline.lanes.length} evidence categories`} use:horizontalKeyboardScroll>
+    <div class="timeline-frame" role="img" tabindex="0" aria-label={`Domain check history with ${timeline.events.length} checks and ${timeline.lanes.length} evidence categories`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={timeline.width} height={timeline.height} viewBox={`0 0 ${timeline.width} ${timeline.height}`} aria-hidden="true">
         {#each timeline.lanes as lane}
           <text x="8" y={lane.y + lane.height / 2 + 3}>{lane.label}</text>

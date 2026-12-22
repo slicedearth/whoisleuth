@@ -18,10 +18,8 @@ export function revealOnScroll(node: HTMLElement) {
     observer.disconnect();
   }, { rootMargin: '0px 0px -8% 0px' });
   observer.observe(node);
-  return {
-    destroy() {
-      observer.disconnect();
-      node.classList.remove('reveal-pending');
-    },
+  return () => {
+    observer.disconnect();
+    node.classList.remove('reveal-pending');
   };
 }
