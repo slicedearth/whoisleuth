@@ -1386,7 +1386,9 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expect(page.locator('.hero-full-title')).toBeHidden();
   await expect(page.locator('.hero-compact-title')).toBeVisible();
   await steps.press('Enter');
-  await expect(page.getByRole('button', { name: 'Use profile' })).toBeInViewport();
+  await expect(steps).toBeFocused();
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Use profile' })).toBeInViewport({ ratio: 1 });
   await page.getByRole('button', { name: 'Use profile' }).click();
   await page.getByRole('button', { name: 'Show example candidates' }).click();
   await expect(page.locator('.discover-candidates article')).toHaveCount(3);

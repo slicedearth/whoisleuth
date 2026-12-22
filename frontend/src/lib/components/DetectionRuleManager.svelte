@@ -341,6 +341,10 @@
     .condition-row label{min-width:0}
     .field-description{grid-row:2}
   }
+  @container rule-editor (width < 18rem) {
+    fieldset{padding-inline:0;border-inline:0;border-radius:0}
+    legend{padding-inline-start:0}
+  }
   @media(max-width:850px){.pack-grid{grid-template-columns:1fr}}
   @media(max-width:600px){.rule>header,.test-results li,.pattern-packs>header{align-items:stretch;flex-direction:column}.rule>header>div:last-child button,.create,fieldset>.btn,.pattern-packs>header>.btn{width:100%}.scores{justify-content:start}.scores button{width:100%}.pack-grid button{width:100%}}
 </style>

@@ -671,6 +671,14 @@ test('homepage preview follows its column width and preserves the chosen evidenc
       await expect(totals.locator('small')).toHaveText(['Retained checks', 'Changed fields']);
       await expect(totals.locator('strong')).toHaveText([/^\d+$/u, /^\d+$/u]);
       await page.evaluate(() => document.fonts.ready);
+      if (width === 1040) {
+        const labelLines = await totals.locator('small').evaluateAll(labels => labels.map(label => {
+          const range = document.createRange();
+          range.selectNodeContents(label);
+          return range.getClientRects().length;
+        }));
+        expect(labelLines[0]).toBe(labelLines[1]);
+      }
       for (const part of ['small', 'strong']) {
         const [first, second] = await totals.locator(part).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
         expect(Math.abs(first! - second!), part + ' in Monitor at ' + width).toBeLessThanOrEqual(1);

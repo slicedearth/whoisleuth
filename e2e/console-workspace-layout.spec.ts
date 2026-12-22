@@ -223,7 +223,11 @@ test('narrow rule choices keep the full meaning next to the field', async ({ pag
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/monitor?view=rules');
   const field = page.getByRole('combobox', { name: 'Field', exact: true });
-  await expectOptionTextFits(field, 'all');
+  for (const width of [640, 1024, 1440, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expectOptionTextFits(field, 'all');
+    await expectNoHorizontalOverflow(page);
+  }
   await field.selectOption('hasExternalPasswordForm');
   await expect(field).toHaveAccessibleDescription('Password form declares external destination');
   const description = page.getByText('Password form declares external destination', { exact: true });

@@ -58,7 +58,7 @@
   .filter-toggle { display: none; }
   .filter-grid {
     display: grid;
-    --choices: minmax(9rem,1fr) minmax(14rem,1.3fr) minmax(12rem,1fr);
+    --choices: minmax(9.5rem,1fr) minmax(14.5rem,1.3fr) minmax(12.5rem,1fr);
     grid-template-columns: minmax(0,2fr) var(--choices) auto;
     gap: 10px;
     align-items: end;
@@ -76,15 +76,13 @@
     .filter-toggle { display:inline-flex; min-height:var(--control-h); font-size:var(--text-xs); }
     .filter-toggle[aria-expanded="true"] { background:var(--selection-surface); }
     .filter-grid:not(.expanded) .options { display:none; }
-    .options { display:grid; grid-column:1/-1; gap:var(--space-2); align-items:end; grid-template-columns: minmax(8.6rem,2fr) minmax(0,3fr) auto; }
+    .options { display:grid; grid-column:1/-1; gap:var(--space-2); align-items:end; grid-template-columns: minmax(9.5rem,2fr) minmax(0,3fr) auto; }
     .disposition { grid-column: 2 / -1; }
     .sort { grid-column: 1 / 3; }
   }
   @container (width < 26rem) {
     .search { grid-column:1/-1; }
     .filter-toggle { justify-self:start; }
-  }
-  @container (width < 22.75rem) {
     .options { grid-template-columns:minmax(0,1fr) auto; }
     .options .field:not(.sort) { grid-column: 1 / -1; }
     .sort { grid-column: 1; }

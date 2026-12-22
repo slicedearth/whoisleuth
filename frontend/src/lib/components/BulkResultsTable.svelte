@@ -372,13 +372,12 @@
   }
   @container bulk-list (width >= 66rem) {
     td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
-    td[data-label="Case"]:has(.case-cell) { min-width:12.75rem; }
+    .case-cell { min-width:12rem; }
     .review-state { min-width:8rem; }
   }
   @container bulk-list (66rem <= width < 72rem) {
     .results-table :is(th,td) { padding-inline:6px; }
     .results-table thead th { letter-spacing:.02em; }
-    td[data-label="Case"]:has(.case-cell) { min-width:12rem; }
   }
   .case-open{color:var(--accent);font-size:var(--text-2xs);font-weight:700}
   .case-track{white-space:nowrap}

@@ -84,6 +84,7 @@
   let stepsOpen=$state(false);
   let heldWorkspaceHeight=$state(0);
   let stageTransitioning=$state(false);
+  let stageTransitionId=0;
   let discoverPreviewReady=$state(false);
   let releaseWorkspaceHeightTimer:ReturnType<typeof setTimeout>|null=null;
   let releaseWorkspaceHeightListener:(()=>void)|null=null;
@@ -302,6 +303,8 @@
   async function goToStage(target:View, destination?:'demo-visual-tab-evidence'|'demo-checks-title'){
     if(target!=='lookup')lookupCueOrigin=null;
     if(!available(target)||stageTransitioning)return;
+    const transitionId=++stageTransitionId;
+    const focusOrigin=document.activeElement;
     if(target!==view){
       coverGeometry=null;
       revealed=false;
@@ -319,7 +322,15 @@
     await tick();
     if(!active)return;
     await new Promise<void>((resolve)=>requestAnimationFrame(()=>resolve()));
-    if(!active)return;
+    if(!active||transitionId!==stageTransitionId)return;
+    // A deferred panel must not pull focus away from a newer interaction.
+    const currentFocus=document.activeElement;
+    if(stepsOpen||(currentFocus&&currentFocus!==document.body&&currentFocus!==focusOrigin)){
+      releaseWorkspaceHeight();
+      // Replacing the loading panel can scroll a focused control out of view.
+      if(currentFocus?.matches(':focus-visible'))currentFocus.scrollIntoView({block:'nearest',behavior:'instant'});
+      return;
+    }
     const detail=destination ? demoWorkspace?.querySelector<HTMLElement>('#'+destination) : null;
     (detail ?? demoWorkspace?.querySelector<HTMLElement>('[data-stage-heading]'))?.focus({preventScroll:true});
     const reducedMotion=reduceMotion();
@@ -541,8 +552,10 @@
 {:else if view==='brands'}
   <section class="demo-panel card" aria-labelledby="brand-heading">
     <p class="eyebrow">Brands</p><h2 id="brand-heading" data-stage-heading tabindex="-1">Define the official identity</h2>
-    <p>Check the brand name and the domains it uses before comparing similar names.</p>
-    <div class="handoff-row profile-handoff"><p>Use this profile as the starting point for Discover.</p><button class="primary" type="button" disabled={stageTransitioning} onclick={loadProfile}>Use profile</button></div>
+    <div class="handoff-row profile-handoff">
+      <p>Check the name and domains before continuing to Discover.</p>
+      <button class="primary" type="button" disabled={stageTransitioning} onclick={loadProfile}>Use profile</button>
+    </div>
     {#if BrandProfileListView}<div class="shared-profile"><BrandProfileListView profiles={[SYNTHETIC_DEMO_PROFILE]} activeId={SYNTHETIC_DEMO_PROFILE.id} {formatDate} readOnly /></div>{/if}
     <dl><div><dt>Products</dt><dd>{SYNTHETIC_DEMO_PROFILE.productNames.join(', ')}</dd></div><div><dt>Preferred coverage</dt><dd>{SYNTHETIC_DEMO_PROFILE.tlds.join(', ')}</dd></div></dl>
   </section>
@@ -919,7 +932,7 @@
     .demo-hero h1{font-size:1.65rem;line-height:1.14}.demo-hero.started{display:flex;flex-wrap:wrap;align-items:baseline;gap:9px}.demo-hero.started .eyebrow{flex:0 0 auto;margin:0}.demo-hero.started h1{margin:0;font-size:var(--text-md);letter-spacing:-.025em}.demo-hero.started .hero-full-title{display:none}.demo-hero.started .hero-compact-title{display:inline}
     .step-picker{display:flex;align-items:center;justify-content:space-between;margin-top:10px;gap:12px}
     .step-picker strong{font-size:var(--text-lg)}
-    .step-picker button{min-height:44px}
+    .step-picker button{min-height:44px;scroll-margin-block:6px}
     .demo-steps{display:none;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));margin:8px 0}
     .demo-steps.expanded{display:grid}
     .demo-steps button{min-height:48px;gap:4px;padding:6px 4px}

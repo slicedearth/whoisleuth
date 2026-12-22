@@ -569,3 +569,34 @@ test('public examples and demo stages terminate failed module activation with re
   await expect(workspace.getByRole('alert')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 });
+
+test('a delayed demo stage leaves the step picker in control after keyboard use', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const chunk = productionChunkPath('src/lib/components/demo-stages/brands.ts');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.origin === ALLOWED_ORIGIN && url.pathname === chunk, async route => {
+    await gate;
+    await route.fallback();
+  });
+  const workspace = page.locator('#demo-workspace');
+  const steps = page.getByRole('button', { name: 'All steps', exact: true });
+  try {
+    await page.goto('/demo');
+    await page.getByRole('button', { name: 'Begin with Brands' }).click();
+    await expect(workspace).toHaveAttribute('aria-busy', 'true');
+    await steps.press('Enter');
+    await expect(steps).toHaveAttribute('aria-expanded', 'true');
+    await steps.press('Enter');
+    await expect(steps).toHaveAttribute('aria-expanded', 'false');
+    await expect(steps).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(workspace.getByRole('heading', { name: 'Define the official identity' })).toBeVisible();
+  await expect(workspace).toHaveAttribute('aria-busy', 'false');
+  await expect(steps).toBeFocused();
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  await expect(workspace.getByRole('button', { name: 'Use profile' })).toBeInViewport({ ratio: 1 });
+});

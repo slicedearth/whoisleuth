@@ -1341,7 +1341,7 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(row('skipped-only.example')).toHaveCount(1);
   await expect(row('one-case.example')).toHaveCount(0);
   await coverage.selectOption('');
-  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1250, 'light'], [1280, 'light'], [1280, 'dark'], [1440, 'dark']] as const) {
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1250, 'light'], [1280, 'light'], [1280, 'dark'], [1440, 'dark'], [1600, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);

@@ -1007,10 +1007,27 @@ test('opens, filters and downloads a large synthetic example without workspace a
       await useTheme(page, theme);
       for (const [width, height] of [[1280, 720], [1024, 768], [390, 844], [320, 700]] as const) {
         await page.setViewportSize({ width, height });
-        await outcomes.scrollIntoViewIfNeeded();
+        // Start at the same anchor as the page outline. Centring the entire
+        // expanded section can place an arbitrary control under the sticky bar.
+        const heading = outcomes.locator('#worked-outcomes-title');
+        await heading.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
         await expectNoHorizontalOverflow(page);
         if (width === 320) {
+          const toolbar = page.locator('.reference-sidebar');
+          const bar = await toolbar.boundingBox();
+          expect(bar).not.toBeNull();
+          const belowToolbar = bar!.y + bar!.height;
+          expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(belowToolbar);
           expect((await new AxeBuilder({ page }).include('.worked-outcomes').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+          const controls = outcomes.locator('summary, a');
+          await expect(controls).toHaveCount(9);
+          await controls.first().focus();
+          for (const [index, control] of (await controls.all()).entries()) {
+            if (index) await page.keyboard.press('Tab');
+            await expect(control).toBeFocused();
+            await expect(control).toBeInViewport({ ratio: 1 });
+            expect((await control.boundingBox())!.y).toBeGreaterThanOrEqual(belowToolbar);
+          }
         }
         if (density === 'comfortable' && (width === 320 || width === 1280) && captureVisualEvidenceEnabled()) {
           await outcomes.screenshot({ path: testInfo.outputPath(`examples-outcomes-${theme}-${width}.png`) });

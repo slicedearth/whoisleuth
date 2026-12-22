@@ -114,7 +114,7 @@ test('saved Case views preserve failed drafts, reject concurrent replacement and
     await expect(panel.getByLabel('View name', { exact: true })).toHaveValue('Reviewed in another tab');
   } finally { await peer.close(); }
 
-  for (const width of [320, 390, 1024, 1280, 2560]) for (const theme of ['light', 'dark'] as const) {
+  for (const width of [320, 390, 440, 768, 1024, 1280, 2560]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
     await useTheme(page, theme);
     const toggle = filters.getByRole('button', { name: /Filters and sort/u });
