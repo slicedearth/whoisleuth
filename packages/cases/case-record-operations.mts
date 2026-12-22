@@ -172,6 +172,7 @@ export function normalizeCase(
     pinIds,
     sightingIds,
     timestampOptions,
+    { closures: record.closures, actions },
   );
   const closures = normalizeCaseClosureHistory(
     record.closures,
@@ -534,6 +535,9 @@ export function updateCase(
     {},
     buildCaseClosureLinkContext(observedEffects, actions),
   );
+  if (closures.records.length !== current.closures.records.length) {
+    throw new Error('This change would remove an existing closure. No changes were saved.');
+  }
   if (patch.closure !== undefined) {
     closures = appendCaseClosure(closures, patch.closure, now, observedEffects, actions, evidencePins);
   }

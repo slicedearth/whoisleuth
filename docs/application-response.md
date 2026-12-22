@@ -185,6 +185,13 @@ an email address its local part. It is your own history, not a rating, and an ac
 Provider outcomes stay separate from independent reviews, and downloaded reports
 contain counts only.
 
+A Case holds up to 40 independent reviews and 12 closure records, including
+object-level closures. At either limit, adding another record of that kind
+stops without replacing an earlier decision. Imports keep local records first.
+Remaining slots favour whole-Case decisions and their supporting reviews,
+newest first. The preview counts reviews and closures that cannot be added
+in the authored-history omissions shown before saving.
+
 For supported platforms, the Case shows official safety or rights-reporting routes
 for the selected Case types, each with a preparation checklist. For a custom host or
 advert, choose its platform yourself for this visit. Always confirm the current

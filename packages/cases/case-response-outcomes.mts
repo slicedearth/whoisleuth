@@ -110,12 +110,21 @@ function normalizeObservedEffectReview(
   };
 }
 
+/** Retain protected records first, then the newest others, in the original chronological order. */
+function retainHistory<T extends { id: string }>(all: T[], limit: number, protectedIds: ReadonlySet<string>): T[] {
+  if (all.length <= limit) return all;
+  const keep = new Set(all.filter(item => protectedIds.has(item.id)).map(item => item.id));
+  for (let index = all.length - 1; index >= 0 && keep.size < limit; index--) keep.add(all[index]!.id);
+  return all.filter(item => keep.has(item.id)).slice(-limit);
+}
+
 export function normalizeCaseObservedEffectHistory(
   raw: unknown,
   fallback: string,
   validPinIds?: ReadonlySet<string>,
   validSightingIds?: ReadonlySet<string>,
   options: CaseResponseTimestampOptions = {},
+  linked?: { closures: unknown; actions: readonly CaseActionRecord[] },
 ): CaseObservedEffectHistory {
   const root = record(raw);
   const source = Array.isArray(raw) ? raw : Array.isArray(root.reviews) ? root.reviews : [];
@@ -146,13 +155,23 @@ export function normalizeCaseObservedEffectHistory(
     ? true
     : root.preV13HistoryUnavailable === true;
   const retainedLimitations = limitations(root.limitations).filter((item) =>
-    !/^\d+ earlier observed-effect reviews? omitted by bounded retention\.$/u.test(item));
+    !/^\d+ (?:earlier )?observed-effect reviews? omitted by bounded retention\.$/u.test(item));
+  let reviews = all;
+  if (all.length > MAX_CASE_OBSERVED_EFFECT_REVIEWS) {
+    // Resolve valid links against the bounded input before discarding any excess observations.
+    const closures = linked && normalizeCaseClosureHistory(
+      linked.closures, fallback, new Set(byId.keys()), new Set(linked.actions.map(item => item.id)), options,
+      buildCaseClosureLinkContext({ reviews: all }, linked.actions),
+    );
+    reviews = retainHistory(all, MAX_CASE_OBSERVED_EFFECT_REVIEWS,
+      new Set(closures?.records.flatMap(item => item.observedEffectReviewId ? [item.observedEffectReviewId] : [])));
+  }
   return {
-    reviews: all.slice(-MAX_CASE_OBSERVED_EFFECT_REVIEWS),
+    reviews,
     omitted,
     preV13HistoryUnavailable,
     limitations: lifecycleLimitations([
-      ...(omitted ? [`${omitted} earlier observed-effect review${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
+      ...(omitted ? [`${omitted} observed-effect review${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
       ...(invalid ? [`${invalid} malformed or unlinked observed-effect review${invalid === 1 ? '' : 's'} omitted during normalisation.`] : []),
       ...(duplicateConflict ? [`${duplicateConflict} conflicting observed-effect review identit${duplicateConflict === 1 ? 'y was' : 'ies were'} reconciled deterministically.`] : []),
       ...(preV13HistoryUnavailable ? ['Migrated from a pre-v13 Case; earlier independent observed-effect review history is unavailable.'] : []),
@@ -170,6 +189,9 @@ export function appendCaseObservedEffectReview(
   validSightingIds?: ReadonlySet<string>,
   pins: readonly CaseEvidencePin[] = [],
 ): CaseObservedEffectHistory {
+  if (current.reviews.length >= MAX_CASE_OBSERVED_EFFECT_REVIEWS) {
+    throw new Error(`This Case already has ${MAX_CASE_OBSERVED_EFFECT_REVIEWS} independent reviews. No review was added.`);
+  }
   const item = record(raw);
   const created = normalizeObservedEffectReview({ ...item, id: freshId('effect-review'), createdAt: now }, now, validPinIds, validSightingIds);
   if (!created) throw new Error('An independent observed-effect review requires a valid state, time, source class, and source.');
@@ -260,7 +282,7 @@ function normalizeClosure(
 }
 
 export function buildCaseClosureLinkContext(
-  observedEffects: CaseObservedEffectHistory,
+  observedEffects: Pick<CaseObservedEffectHistory, 'reviews'>,
   actions: readonly CaseActionRecord[],
 ): CaseClosureLinkContext {
   return {
@@ -315,13 +337,14 @@ export function normalizeCaseClosureHistory(
     ? true
     : root.preV13HistoryUnavailable === true;
   const retainedLimitations = limitations(root.limitations).filter((item) =>
-    !/^\d+ earlier closure records? omitted by bounded retention\.$/u.test(item));
+    !/^\d+ (?:earlier )?closure records? omitted by bounded retention\.$/u.test(item));
+  const wholeCase = all.filter(closure => !closure.responseObject).at(-1);
   return {
-    records: all.slice(-MAX_CASE_CLOSURES),
+    records: retainHistory(all, MAX_CASE_CLOSURES, new Set(wholeCase ? [wholeCase.id] : [])),
     omitted,
     preV13HistoryUnavailable,
     limitations: lifecycleLimitations([
-      ...(omitted ? [`${omitted} earlier closure record${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
+      ...(omitted ? [`${omitted} closure record${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
       ...(invalid ? [`${invalid} malformed, unsupported, or unlinked closure record${invalid === 1 ? '' : 's'} omitted during normalisation.`] : []),
       ...(duplicateConflict ? [`${duplicateConflict} conflicting closure record identit${duplicateConflict === 1 ? 'y was' : 'ies were'} reconciled deterministically.`] : []),
       ...(preV13HistoryUnavailable ? ['Migrated from a pre-v13 Case; earlier deliberate closure history is unavailable.'] : []),
@@ -512,6 +535,9 @@ export function appendCaseClosure(
   actions: readonly CaseActionRecord[],
   evidencePins: readonly CaseEvidencePin[] = [],
 ): CaseClosureHistory {
+  if (current.records.length >= MAX_CASE_CLOSURES) {
+    throw new Error(`This Case already has ${MAX_CASE_CLOSURES} closure records. No closure was added.`);
+  }
   const item = record(raw);
   const reason = typeof item.reason === 'string' && CLOSURE_REASONS.has(item.reason)
     ? item.reason as CaseClosureReason

@@ -69,9 +69,11 @@ import {
   mergeCaseClosureHistories,
   mergeCaseObservedEffectHistories,
   MAX_CASE_ASSERTIONS,
+  MAX_CASE_CLOSURES,
   MAX_CASE_DECISIONS,
   MAX_CASE_EVIDENCE_PINS,
   MAX_CASE_MANUAL_TRAIL_EVENTS,
+  MAX_CASE_OBSERVED_EFFECT_REVIEWS,
   MAX_CASE_SIGHTINGS,
   normalizeCaseActions,
   normalizeCaseAssertions,
@@ -323,6 +325,7 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     pinIds,
     new Set(sightings.map((item) => item.id)),
     timestampOptions,
+    { closures: importedVersion >= 13 ? record.closures : undefined, actions },
   );
   const closures = normalizeCaseClosureHistory(
     importedVersion >= 13 ? record.closures : undefined,
@@ -342,6 +345,8 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     [record.assertions, assertions],
     [record.manualTrail, manualTrail],
     [record.sightings, sightings],
+    [Array.isArray(record.observedEffects) ? record.observedEffects : objectRecord(record.observedEffects).reviews, observedEffects.reviews],
+    [Array.isArray(record.closures) ? record.closures : objectRecord(record.closures).records, closures.records],
   ].reduce((total, [candidates, retained]) => total
     + Math.max(0, (Array.isArray(candidates) ? candidates.length : 0) - (retained as unknown[]).length), 0);
   const workflow = readCaseWorkflowFields(record, domain, assertions, importedVersion);
@@ -391,6 +396,18 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     createdAt: caseTimestampOrNull(record.createdAt, importedVersion),
     updatedAt: caseTimestampOrNull(record.updatedAt, importedVersion),
   };
+}
+
+function additionalOutcomes<T extends { id: string }>(local: readonly T[], imported: readonly T[]): T[] {
+  const existing = new Map(local.map(item => [item.id, item]));
+  return imported.filter(item => {
+    const previous = existing.get(item.id);
+    if (!previous) return true;
+    if (JSON.stringify(previous) !== JSON.stringify(item)) {
+      throw new Error('The import conflicts with a local review or closure. Import into a separate workspace instead.');
+    }
+    return false;
+  });
 }
 
 function retainLocalAuthoredRecords<T extends { id: string }>(
@@ -474,21 +491,44 @@ function applyImportPatch(
   const sightingSelection = retainLocalAuthoredRecords(local.sightings, patch.sightings, MAX_CASE_SIGHTINGS);
   const sightings = normalizeCaseSightings(sightingSelection.records, fallback, pinIds);
   const sightingIds = new Set(sightings.map((item) => item.id));
+  // The normalisers supply chronological histories. Fill free slots newest first
+  // within each priority, then let the merge restore chronological order.
+  const incomingClosures = additionalOutcomes(local.closures.records, patch.closures.records).reverse();
+  const incomingReviews = additionalOutcomes(local.observedEffects.reviews, patch.observedEffects.reviews).reverse();
+  const closureSlots = MAX_CASE_CLOSURES - local.closures.records.length;
+  const reviewSlots = MAX_CASE_OBSERVED_EFFECT_REVIEWS - local.observedEffects.reviews.length;
+  const reviewIds = new Set(local.observedEffects.reviews.map(item => item.id));
+  const selectedClosures: CaseClosureHistory['records'] = [];
+  // Prefer a whole-Case decision. Reserve its supporting review before filling spare slots.
+  for (const closure of incomingClosures.sort((a, b) => Number(!!a.responseObject) - Number(!!b.responseObject))) {
+    if (selectedClosures.length >= closureSlots) break;
+    const id = closure.observedEffectReviewId;
+    if (id && !reviewIds.has(id)) {
+      if (reviewIds.size >= MAX_CASE_OBSERVED_EFFECT_REVIEWS) continue;
+      reviewIds.add(id);
+    }
+    selectedClosures.push(closure);
+  }
+  const selectedReviews = incomingReviews.sort((a, b) => Number(reviewIds.has(b.id)) - Number(reviewIds.has(a.id)))
+    .slice(0, reviewSlots);
   const observedEffects = mergeCaseObservedEffectHistories(
     local.observedEffects,
-    patch.observedEffects,
+    { ...patch.observedEffects, reviews: selectedReviews },
     fallback,
     pinIds,
     sightingIds,
   );
   const closures = mergeCaseClosureHistories(
     local.closures,
-    patch.closures,
+    { ...patch.closures, records: selectedClosures },
     fallback,
     new Set(observedEffects.reviews.map((item) => item.id)),
     new Set(actions.map((item) => item.id)),
     buildCaseClosureLinkContext(observedEffects, actions),
   );
+  if (local.closures.records.some(item => !closures.records.some(kept => kept.id === item.id))) {
+    throw new Error('The import would remove a local closure. No changes were saved.');
+  }
   const brandProfileReferences = unionCaseBrandProfileIds(local.brandProfileIds, patch.brandProfileIds);
   const decisionSelection = retainLocalAuthoredRecords(local.decisions, patch.decisions, MAX_CASE_DECISIONS);
   const decisions = normalizeCaseDecisions(decisionSelection.records, fallback, pinIds);
@@ -498,6 +538,8 @@ function applyImportPatch(
   const evidenceLinks = mergeCaseEvidenceLinks(local.evidenceLinks, patch.evidenceLinks);
   const { records: analystContext, omitted: analystContextOmitted } = mergeCaseAnalystContext(local.analystContext, patch.analystContext);
   const authoredHistoryOmitted = patch.authoredHistoryOmitted
+    + local.observedEffects.reviews.length + incomingReviews.length - observedEffects.reviews.length
+    + local.closures.records.length + incomingClosures.length - closures.records.length
     + noteSelection.omitted
     + pinSelection.omitted
     + decisionSelection.omitted

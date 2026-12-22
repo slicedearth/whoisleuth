@@ -767,7 +767,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
     if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}`);
     if (review.limitations.length) lines.push(`  Limitations: ${escapeMarkdownInline(review.limitations.join('; '))}`);
   }
-  if (response.observedEffects.omitted) lines.push(`- Earlier independent reviews omitted by bound: ${response.observedEffects.omitted}`);
+  if (response.observedEffects.omitted) lines.push(`- Independent reviews not retained: ${response.observedEffects.omitted}`);
   if (!response.closures.records.length) lines.push('- No deliberate analyst closure recorded.');
   for (const closure of response.closures.records) {
     lines.push(`- **Closure · ${escapeMarkdownInline(closure.reason.replaceAll('_', ' '))}** (${escapeMarkdownInline(closure.createdAt)}): ${escapeMarkdownInline(closure.summary)}`);

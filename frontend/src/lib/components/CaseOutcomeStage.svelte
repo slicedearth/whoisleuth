@@ -126,7 +126,7 @@
           {/each}
         </ol>
       {/if}
-      {#if record.observedEffects.omitted}<p class="history-warning">{record.observedEffects.omitted} earlier independent review{record.observedEffects.omitted === 1 ? '' : 's'} omitted by bounded retention.</p>{/if}
+      {#if record.observedEffects.omitted}<p class="history-warning">Independent reviews not retained: {record.observedEffects.omitted}.</p>{/if}
 
       <form class="stack closure-form" data-recovery-form={closureDraft.form} aria-labelledby={`closure-title-${record.id}`} oninput={closureDraft.changed} onsubmit={(event) => { event.preventDefault(); void closeCaseDeliberately(); }}>
         <strong id={`closure-title-${record.id}`}>Deliberate analyst closure</strong>
@@ -154,7 +154,7 @@
           {/each}
         </ol>
       {/if}
-      {#if record.closures.omitted}<p class="inline-warning">{record.closures.omitted} closure records could not be retained. {record.closures.limitations.join(' ')}</p>{/if}
+      {#if record.closures.omitted}<p class="inline-warning">Closure records not retained: {record.closures.omitted}. {record.closures.limitations.join(' ')}</p>{/if}
     </div>
   </details>
 
