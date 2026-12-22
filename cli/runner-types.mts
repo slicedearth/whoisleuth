@@ -6,7 +6,7 @@ import type { TerminalProgress } from './progress.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
 import type { TerminalPresentation, WritableTerminal } from './terminal-presentation.mts';
 import type { canLaunchInteractiveCli, launchInteractiveCli } from './interactive-launcher.mts';
-import type { cleanupPendingOutputFiles } from './output-file.mts';
+import type { checkNewReportSupport, cleanupPendingOutputFiles } from './output-file.mts';
 import type { LookupCommandDependencies } from './lookup-command-runner.mts';
 import type { BulkCommandDependencies } from './bulk-command-runner.mts';
 import type { DiscoveryScanCommandDependencies } from './discovery-scan-command-runner.mts';
@@ -61,6 +61,7 @@ type CliDependencies = LookupCommandDependencies &
     canLaunchInteractiveCli?: typeof canLaunchInteractiveCli;
     launchInteractiveCli?: typeof launchInteractiveCli;
     cleanupPendingOutputFiles?: typeof cleanupPendingOutputFiles;
+    checkNewReportSupport?: typeof checkNewReportSupport;
   };
 
 type CliCommandContext = Readonly<{

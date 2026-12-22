@@ -39,7 +39,11 @@ and machine output contains no ANSI or transient progress text.
   that explicitly update their source still use their own checks.
 - Ordinary report destinations are checked before collection. A missing
   parent directory or a known existing file without `--force` stops the run
-  without a lookup. This does not guarantee write access. A new report never
+  without a lookup. New reports require hard links for atomic publication.
+  For a new report from a network-capable command, the CLI checks support
+  with a temporary empty file and link in that folder before collection.
+  Plans skip this probe. Choose a private folder on a compatible drive if
+  the check fails. This does not guarantee the final save. A new report never
   replaces a file that appeared during collection; a replacement refuses a
   detected change to the selected file.
 - Bulk and Discover scan use exclusive local file leases for their checkpoint

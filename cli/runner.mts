@@ -15,7 +15,7 @@ import { readCliHeaderInput, readCliTextInput } from './input.mts';
 import { INLINE_CLI_COMMANDS, runInlineCommand } from './inline-command-runner.mts';
 import type { InteractiveLauncherInput, InteractiveLauncherOutput } from './interactive-launcher.mts';
 import { invocationFileChecks, type SelectedCliFile } from './invocation-files.mts';
-import { cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
+import { checkNewReportSupport, cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
 import { boundedInteractiveAnswer, canReadInteractiveLine, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 import { createCliProgressEvents, type CliProgressEvents } from './progress-events.mts';
@@ -335,6 +335,11 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     const selectedReport = args.destination ?? (args.action === 'lookup' ? args.saveLookup : undefined);
     if (selectedReport && args.action !== 'case' && args.action !== 'workflow-run' && args.action !== 'indicator-set') {
       const admission = await preflightPrivateOutput(selectedReport, args.force === true);
+      if (!admission.force && isCliCommand(args.action) && commandDefinition(args.action).execution.networkEffect !== 'offline'
+        && !('plan' in args && args.plan)) {
+        dependencies.signal?.throwIfAborted();
+        await (dependencies.checkNewReportSupport ?? checkNewReportSupport)(selectedReport);
+      }
       const save = dependencies.writePrivateFile ?? writePrivateFile;
       const { signal } = dependencies;
       const ask = async (prompt: string) => boundedInteractiveAnswer(

@@ -34,7 +34,7 @@ class OutputWriteError extends CliOperationError {
 
 // A system error can include both the private path and the temporary filename.
 // In particular EPERM alone cannot identify a conflicting process or a lock.
-function outputFailure(error: unknown, attempts = 0, destination: string | null = null): Error {
+function outputFailure(error: unknown, attempts = 0, destination: string | null = null, linking = false): Error {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
   const operation = attempts ? 'replace the output' : 'write the output';
   const count = attempts > 1 ? ` after ${attempts} attempts` : '';
@@ -46,7 +46,10 @@ function outputFailure(error: unknown, attempts = 0, destination: string | null 
     : code === 'ENOENT' || code === 'ENOTDIR' ? 'Check that the output folder exists.'
     : 'Check the destination and available space.';
   const label = typeof code === 'string' && /^E[A-Z0-9_]{1,24}$/u.test(code) ? code : 'UNKNOWN';
-  return new OutputWriteError(label, `Could not ${operation}${count} (${label}). ${reason}`, destination);
+  const guidance = linking && ['ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EPERM', 'EACCES'].includes(label)
+    ? 'New reports need hard links. Check folder permissions or choose a private folder on a drive that supports hard links.'
+    : reason;
+  return new OutputWriteError(label, `Could not ${operation}${count} (${label}). ${guidance}`, destination);
 }
 
 type PendingOutputFile = {
@@ -127,6 +130,43 @@ function safeOutputPath(value: unknown): string {
     throw new CliUsageError('The .workflow.lock suffix is reserved for local file ownership.');
   }
   return target;
+}
+
+/** Exercise exclusive publication with an empty file, never the requested filename. */
+export async function checkNewReportSupport(path: string, linkFile: typeof link = link): Promise<void> {
+  const folder = dirname(safeOutputPath(path));
+  const probe = join(folder, `.output.${randomUUID()}.tmp`);
+  const alias = probe + '.link';
+  const owned: string[] = [];
+  let linking = false;
+  const track = (name: string) => {
+    owned.push(name);
+    pendingOutputFiles.set(name, { remove: () => unlink(name), published: false, settled: false });
+  };
+  try {
+    const handle = await open(probe, 'wx', 0o600);
+    track(probe);
+    await handle.close();
+    linking = true;
+    await linkFile(probe, alias);
+    track(alias);
+  } catch (error) {
+    throw outputFailure(error, 0, null, linking);
+  } finally {
+    for (const name of owned.reverse()) {
+      const pending = pendingOutputFiles.get(name);
+      if (!pending) continue;
+      try {
+        await pending.remove();
+        pendingOutputFiles.delete(name);
+      } catch {
+        pending.settled = true;
+      }
+    }
+  }
+  if (owned.some(name => pendingOutputFiles.has(name))) {
+    throw new CliOperationError('Could not remove the output check files. Inspect the selected folder before trying again.');
+  }
 }
 
 /** Check observable constraints without creating a file or promising write access. */
@@ -288,7 +328,7 @@ async function publishOutput(
         if (code === 'EEXIST') {
           throw new OutputExistsError(options.existingFileMessage || 'Output file already exists. Use --force to replace it.');
         }
-        throw outputFailure(error);
+        throw outputFailure(error, 0, null, true);
       }
       const pending = pendingOutputFiles.get(temporary);
       if (pending) pending.published = true;

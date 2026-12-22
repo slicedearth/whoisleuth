@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import {
   cleanupPendingOutputFiles,
   createBufferedOutput,
+  checkNewReportSupport,
   writePrivateFile,
   type OutputFileOperations,
 } from '../cli/output-file.mts';
@@ -122,6 +123,58 @@ test('publication preconditions run after the temporary file is closed and failu
     async beforePublish() { calls.push('validate'); throw new Error('fixture state changed'); },
   }, operations), /fixture state changed/u);
   assert.deepEqual(calls, ['open', 'write', 'sync', 'close', 'validate', 'unlink']);
+});
+
+test('an unsupported report folder stops collection before a request and leaves no probe files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-volume-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'private.json');
+  let requests = 0;
+  for (const code of ['ENOTSUP', 'EPERM']) {
+    let message = '';
+    const exit = await runCli(['lookup', 'example.test', '--json', '--output', target, '--force'], {
+      stdout: { write() { throw new Error('Unexpected report'); } },
+      stderr: { write(value) { message += value; } },
+      checkNewReportSupport: path => checkNewReportSupport(path, async (from, to) => {
+        assert.notEqual(from, target);
+        assert.notEqual(to, target);
+        assert.equal((await readFile(from)).length, 0);
+        throw Object.assign(new Error(root), { code });
+      }),
+      async runUnifiedLookup() { requests++; throw new Error('Unexpected collection'); },
+    });
+    assert.equal(exit, EXIT_CODES.LOOKUP_FAILED);
+    assert.equal(requests, 0);
+    assert.match(message, /hard links/u);
+    assert.ok(message.includes(code) && !message.includes(root));
+    assert.deepEqual(await readdir(root), []);
+  }
+  await checkNewReportSupport(target);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('a late hard-link failure leaves a competing report untouched and allows saving elsewhere', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-recover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'selected.json');
+  const alternate = join(root, 'alternative.json');
+  await writePrivateFile(target, 'new report', {
+    async recover(message) {
+      assert.match(message, /hard links/u);
+      assert.ok(!message.includes(root));
+      return { saveAs: alternate };
+    },
+  }, {
+    randomUUID, open, unlink, rename,
+    async link(from, to) {
+      if (to !== target) return link(from, to);
+      await writeFile(to, 'other writer', { flag: 'wx' });
+      throw Object.assign(new Error(root), { code: 'EOPNOTSUPP' });
+    },
+  });
+  assert.equal(await readFile(target, 'utf8'), 'other writer');
+  assert.equal(await readFile(alternate, 'utf8'), 'new report');
+  assert.deepEqual((await readdir(root)).sort(), ['alternative.json', 'selected.json']);
 });
 
 test('storage failure at each save boundary preserves the last file and permits a fresh save', async t => {
