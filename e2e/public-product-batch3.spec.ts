@@ -905,7 +905,9 @@ test('contains an optional chunk preload failure without a page error', async ({
   expect(pageErrors).toEqual([]);
 });
 
-test('opens, filters and downloads a large synthetic example without workspace access', async ({ page }, testInfo) => {
+test('opens, filters and downloads a large synthetic example without workspace access', async ({ page, browserName }, testInfo) => {
+  // Include links in native keyboard navigation on macOS WebKit.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   const investigationRequests = collectInvestigationRequests(page);
   const exampleChunks = new Map(PUBLIC_EXAMPLES_INDEX.examples.map(example =>
     [productionChunkPath(`src/lib/generated/public-example-outputs/${example.id}.ts`), example.id]));
@@ -1023,7 +1025,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
           await expect(controls).toHaveCount(9);
           await controls.first().focus();
           for (const [index, control] of (await controls.all()).entries()) {
-            if (index) await page.keyboard.press('Tab');
+            if (index) await page.keyboard.press(nextControl);
             await expect(control).toBeFocused();
             await expect(control).toBeInViewport({ ratio: 1 });
             expect((await control.boundingBox())!.y).toBeGreaterThanOrEqual(belowToolbar);
