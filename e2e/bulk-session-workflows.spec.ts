@@ -128,6 +128,33 @@ test('queued shortlist add then clear preserves unrelated stored members', { tag
   await expect(page.getByText('1 selected in the filtered set')).toHaveCount(0);
 });
 
+test('older saved Bulk results cannot replace a later Monitor check', async ({ page }) => {
+  const session = richBulkSessionStore(1).sessions[0]!;
+  const domain = session.domains[0]!;
+  const checkedAt = '2026-08-03T00:00:00.000Z';
+  const row = { domain, availability: 'available', scanDepth: 'fast' };
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([{
+      ...session, results: session.results.map(record => ({ ...record, observedAt: session.startedAt })),
+    }]),
+    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', { Review: {
+      updatedAt: checkedAt, results: [row], baseline: [row], history: [],
+    } }),
+  });
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await openBulkFilters(page);
+  const previous = (await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records;
+  await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
+  await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Review Monitor membership' });
+  await expect(review).toBeVisible();
+  await review.getByRole('button', { name: 'Confirm snapshot replacement', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect((await readBrowserLocalCollection(page, 'watchlists')).records).toEqual(previous);
+  await expect(page.getByText(/already contains a newer check/)).toBeVisible();
+});
+
 test('Monitor review conserves scoped membership and rejects stale replacement consent', async ({ page, context }) => {
   const session = richBulkSessionStore(1).sessions[0]!;
   const previous = { updatedAt: session.updatedAt, results: [

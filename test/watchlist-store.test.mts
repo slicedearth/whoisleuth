@@ -25,6 +25,24 @@ import { watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/works
 
 const NOW = '2026-07-14T08:00:00.000Z';
 
+test('an older or undated Bulk row cannot roll back a dated baseline, even alongside newer rows', () => {
+  const original = normalizeWatchlistStore({ Review: entry() }).watchlists;
+  const newer = '2026-07-15T00:00:00.000Z';
+  const next = { domain: 'example.invalid', availability: 'available', scanDepth: 'fast' as const, observedAt: newer };
+  for (const operation of ['merge', 'replace'] as const) {
+    for (const observedAt of ['2026-07-13T10:00:00.000Z', null, 'invalid']) {
+      const plan = planWatchlistUpdate(original, 'Review', [{ ...next, observedAt }, { ...next, domain: 'other.example' }], 'fast', operation);
+      assert.throws(() => applyReviewedWatchlistUpdate(original, plan), /newer check|observation time is unavailable/);
+      assert.equal(original.Review?.baseline[0]?.availability, 'registered');
+    }
+    const plan = planWatchlistUpdate(original, 'Review', [next], 'fast', operation);
+    const stored = applyReviewedWatchlistUpdate(original, plan).watchlists.Review!;
+    assert.equal(stored.history.at(-1)?.checkedAt, newer);
+    assert.equal(stored.baseline[0]?.availability, 'available');
+    assert.equal(Object.hasOwn(stored.results[0]!, 'observedAt'), false);
+  }
+});
+
 test('Monitor membership review distinguishes scoped evidence from complete replacement', () => {
   const a = { domain: 'first.example', availability: 'registered', scanDepth: 'fast' as const };
   const b = { domain: 'second.example', availability: 'registered', scanDepth: 'fast' as const };

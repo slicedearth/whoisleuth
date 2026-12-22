@@ -26,11 +26,34 @@ the save transaction checks the complete reviewed collection again before any
 confirmed removal. A failed refresh after a successful write is reported as a
 refresh failure, not a request to repeat the write.
 
+Workspace backups keep existing custom rules when the same ID has different
+settings. To replace them, use **Custom rules** to import a rule file or a
+page-pattern pack. Compare the saved and incoming settings, including whether
+each rule is enabled, then confirm or cancel the whole import. A change in
+another tab requires a fresh review.
+
+At the Brand candidate limit, a profile can still accept new evidence for
+an existing domain. If combining two profiles would exceed the candidate
+domain or exception limit, the profile import stops. A workspace backup
+keeps the Brand profiles section unselected and explains why.
+
+Campaign merges keep saved members first and report how many distinct incoming
+domains did not fit, separately from skipped campaigns. Case imports reserve
+space for saved actions and investigation branches before adding incoming
+records. The preview includes omitted actions and branches in its history
+total. If merging would remove or rewrite a saved response event, the import
+stops. Open the backup in a separate workspace to inspect both histories.
+
 Website snapshot imports check each ID before updating local history. An ID
 cannot move to a different domain or observation scope, and an older snapshot
 cannot replace a newer one. Conflicting copies of one ID stop the import.
 If the collection is full, the import reports how many snapshots it skipped
 and keeps the existing history.
+
+Saving a Bulk result to Monitor uses the observation time, not the time the
+session was reopened. A dated baseline cannot be overwritten by older or
+undated results. The retained clock covers the whole check. If a selection
+spans both sides of that check, rescan or use a separate watchlist.
 
 Watchlist schema 6 retains schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

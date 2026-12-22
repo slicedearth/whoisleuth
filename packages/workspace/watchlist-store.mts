@@ -49,7 +49,7 @@ export type WatchlistUpdatePreview = Readonly<{
   added: readonly string[];
   removed: readonly string[];
   previous: WatchlistEntry | null;
-  input: readonly CompactWatchlistRecord[];
+  input: readonly (CompactWatchlistRecord & { observedAt: string | null })[];
 }>;
 
 export type HostedWatchlistRestorePreview = Readonly<{
@@ -114,23 +114,41 @@ export function planWatchlistUpdate(current: WatchlistCollection, name: string, 
   const before = new Set(target.previous ? watchlistActiveDomains(target.previous) : []);
   const after = new Set([...(operation === 'merge' ? before : []), ...submitted.map(record => record.domain)]);
   if (after.size > MAX_WATCHLIST_DOMAINS) throw new Error(`The merged watchlist exceeds its ${MAX_WATCHLIST_DOMAINS}-domain limit. Existing members were preserved.`);
-  return freezePreview(structuredClone({ name: target.name, operation, mode, previous: target.previous, input: submitted,
+  // Compaction preserves order once missing and duplicate rows have been
+  // rejected. Keep each clock for this review only, not in the stored rows.
+  const dated = submitted.map((row, index) => ({ ...row, observedAt: normalizeExplicitIsoTimestamp(input[index]?.observedAt) }));
+  return freezePreview(structuredClone({ name: target.name, operation, mode, previous: target.previous, input: dated,
     retained: [...before].filter(domain => after.has(domain)).sort(),
     added: [...after].filter(domain => !before.has(domain)).sort(),
     removed: [...before].filter(domain => !after.has(domain)).sort() }));
 }
 
+/** History has a list-wide check time, not an independent clock per member. */
+export function assertWatchlistCheckOrder(previous: WatchlistEntry | null, earliest: string | null) {
+  if (!previous?.history.some(event => event.checkedAt && (!earliest || event.checkedAt > earliest))) return;
+  throw new Error(earliest
+    ? 'This watchlist already contains a newer check. Run a new Lookup or save this observation to a separate watchlist.'
+    : 'The observation time is unavailable. Rescan or save to a separate watchlist instead of replacing dated evidence.');
+}
+
 /** Reconcile consent inside the transaction, then retain only bounded history. */
-export function applyReviewedWatchlistUpdate(current: WatchlistCollection, reviewed: WatchlistUpdatePreview, checkedAt = new Date().toISOString()) {
+export function applyReviewedWatchlistUpdate(current: WatchlistCollection, reviewed: WatchlistUpdatePreview, checkedAt?: string) {
   const fresh = planWatchlistUpdate(current, reviewed.name, reviewed.input, reviewed.mode, reviewed.operation);
   if (JSON.stringify(fresh) !== JSON.stringify(reviewed)) throw new Error('The watchlist changed after review. Preview its membership again; nothing was overwritten.');
   // An explicit replacement removes active membership, not retained history.
   const selected = new Set(fresh.input.map(record => record.domain));
+  const fallback = normalizeExplicitIsoTimestamp(checkedAt);
+  const times = fresh.input.map(row => row.observedAt ?? fallback);
+  const dated = times.filter((time): time is string => time !== null).sort();
+  const complete = dated.length === times.length;
+  if (fresh.previous?.results.some(row => selected.has(row.domain))) {
+    assertWatchlistCheckOrder(fresh.previous, complete ? dated[0]! : null);
+  }
   const previous = fresh.operation === 'replace' && fresh.previous
     ? { ...fresh.previous, results: fresh.previous.results.filter(record => selected.has(record.domain)),
       domainMetadata: fresh.previous.domainMetadata.filter(record => selected.has(record.domain)) }
     : fresh.previous;
-  const appended = appendWatchlistScan(previous, fresh.input, { mode: fresh.mode, checkedAt });
+  const appended = appendWatchlistScan(previous, fresh.input, { mode: fresh.mode, checkedAt: complete ? dated.at(-1) : null });
   let entry = appended.entry;
   if (fresh.operation === 'merge' && fresh.previous) {
     const records = new Map(fresh.previous.results.map(record => [record.domain, record]));

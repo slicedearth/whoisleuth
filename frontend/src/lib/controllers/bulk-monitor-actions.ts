@@ -61,7 +61,9 @@ export class BulkMonitorActions {
         this.#update();
         return { status: 'Review retained, added and removed Monitor members before confirming. Nothing has been saved yet.', clearName: false };
       }
-      const changes = (await this.storage.saveSingle(name, findings[0]!.saved, mode)).changes;
+      const saved = findings[0]!.saved;
+      const observedAt = typeof saved.observedAt === 'string' ? saved.observedAt : undefined;
+      const changes = (await this.storage.saveSingle(name, saved, mode, observedAt)).changes;
       if (this.#disposed || generation !== this.#generation) return null;
       const status = changes.length
         ? `Updated ${name} with ${findings[0]!.domain} and recorded ${changes.length} material change${changes.length === 1 ? '' : 's'}.`
