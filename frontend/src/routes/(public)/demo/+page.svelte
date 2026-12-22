@@ -445,7 +445,7 @@
   path="/demo"
 />
 
-<section class="demo-hero" class:started={demoState.started}>
+<section class={['demo-hero', { started: demoState.started }]}>
   {#if !demoState.started && !practiceOpen && lookalike}
     <dl class="example-pair" aria-label="Spot the difference">
       <div><dt>Example brand</dt><dd><DomainReading name={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} compare={lookalike.domain} /></dd></div>
@@ -453,7 +453,7 @@
       <div><dt class="sr-only">Difference</dt><dd><HostnameSubstitution before={SYNTHETIC_DEMO_PROFILE.officialDomains[0]!} after={lookalike.domain} /></dd></div>
     </dl>
   {/if}
-  <p class="eyebrow" class:page-kicker={!demoState.started}>Demo</p>
+  <p class={['eyebrow', { 'page-kicker': !demoState.started }]}>Demo</p>
   <h1><span class="hero-full-title">Explore a domain investigation.</span><span class="hero-compact-title">Domain investigation</span></h1>
   {#if demoState.started || practiceOpen}
     <details class="demo-scope"><summary>About this demo</summary><p>{demoScope}</p></details>
@@ -494,13 +494,13 @@
     <strong>{stageName(SYNTHETIC_DEMO_STAGES[currentStageIndex]?.label ?? view)}</strong>
     <button class="btn" type="button" aria-expanded={stepsOpen} aria-controls="walkthrough-steps" onclick={()=>stepsOpen=!stepsOpen}>All steps</button>
   </div>
-  <nav class="demo-steps card" id="walkthrough-steps" class:expanded={stepsOpen} aria-label="Synthetic tool substeps">
+  <nav class={['demo-steps card', { expanded: stepsOpen }]} id="walkthrough-steps" aria-label="Synthetic tool substeps">
   {#each SYNTHETIC_DEMO_STAGES as item,index}
     <button
       type="button"
       disabled={!available(item.id as View)||stageTransitioning}
       aria-current={view===item.id?'step':undefined}
-      class:active={view===item.id}
+      class={{ active: view===item.id }}
       onpointerenter={()=>void ensureStage(item.id as View)}
       onfocus={()=>void ensureStage(item.id as View)}
       onclick={()=>void goToStage(item.id as View)}
@@ -512,7 +512,7 @@
 </nav>
 <p class="demo-stage-summary" aria-live="polite"><strong>Step {currentStageIndex+1} of {SYNTHETIC_DEMO_STAGES.length} in the full demo</strong><span>{stageDescriptions[view]}</span></p>
 {/if}
-<div class="demo-actions" class:idle={!demoState.started&&!message}>
+<div class={['demo-actions', { idle: !demoState.started&&!message }]}>
   {#if demoState.started}<button type="button" onclick={reset}>Reset demo</button>{/if}
   <span role="status" aria-label="Demo updates" aria-live="polite">{message}</span>
 </div>
@@ -581,8 +581,8 @@
     {/if}
     {#if showReading}
     <p>Use the scores to decide what to look at first. Open <strong>Why this score</strong> to see the reasons before choosing a name.</p>
-    <div class="filter-bar" role="group" aria-label="Candidate filters"><button class:active={candidateFilter==='all'} aria-pressed={candidateFilter==='all'} onclick={()=>candidateFilter='all'}>All candidates · 3</button><button class:active={candidateFilter==='high'} aria-pressed={candidateFilter==='high'} onclick={()=>candidateFilter='high'}>High priority · 1</button>{#if candidateFilter==='related'}<button class="active" aria-pressed="true">Related domains · {relatedDomains.length}</button>{/if}</div>
-    <div class="candidate-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class:review={candidate.risk>=40} class:high={candidate.risk>=70}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
+    <div class="filter-bar" role="group" aria-label="Candidate filters"><button class={{ active: candidateFilter==='all' }} aria-pressed={candidateFilter==='all'} onclick={()=>candidateFilter='all'}>All candidates · 3</button><button class={{ active: candidateFilter==='high' }} aria-pressed={candidateFilter==='high'} onclick={()=>candidateFilter='high'}>High priority · 1</button>{#if candidateFilter==='related'}<button class="active" aria-pressed="true">Related domains · {relatedDomains.length}</button>{/if}</div>
+    <div class="candidate-grid">{#each candidates as candidate}<article class="candidate card"><div><code><DomainReading name={candidate.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></code><span class={{ review: candidate.risk>=40, high: candidate.risk>=70 }}>Risk {candidate.risk}</span></div><p>{candidate.mutation} · {candidate.availability}</p><ul>{#each candidate.signals as signal}<li>{signal}</li>{/each}</ul><details><summary>Why this score</summary><ul>{#each candidate.riskFactors as factor}<li>{factor.label} · +{factor.points}</li>{/each}</ul></details>{#if candidate.provenance.certificateCount}<p class="provenance">{candidate.provenance.source} · {candidate.provenance.certificateCount} certificates · latest {shortDate(candidate.provenance.lastObservedAt)}</p>{/if}<button type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('lookup')} onfocus={()=>void ensureStage('lookup')} onclick={()=>inspect(candidate.id)}>Inspect {candidate.domain}</button></article>{/each}</div>
     {#if BulkRelationshipsView}<BulkRelationshipsView groups={relationshipGroups} truncated={false} limitations={[]} loadDomains={loadRelated} sourceContextId="synthetic-demo-v1" />{/if}
     {/if}
   </section>
@@ -623,7 +623,7 @@
     {/if}
     {#if showReading}
     <section class="demo-decision-brief card" aria-labelledby="demo-decision-title">
-      <header><h3 id="demo-decision-title">What to check first</h3><span class="priority-cue" class:review={selected.risk>=40}>{selectedRiskBand}</span></header>
+      <header><h3 id="demo-decision-title">What to check first</h3><span class={['priority-cue', { review: selected.risk>=40 }]}>{selectedRiskBand}</span></header>
       <div class="decision-layout">
         <div class="key-observations">
           <h4>What the evidence shows</h4>
@@ -719,9 +719,9 @@
       {#if lookupFamily==='relationships'}
       <div class="family-details card">
       <div class="demo-visual-switcher card" role="tablist" aria-label="Synthetic relationship and history view">
-        <button id="demo-visual-tab-evidence" type="button" role="tab" aria-selected={demoVisualView==='evidence'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='evidence'?0:-1} class:active={demoVisualView==='evidence'} onclick={()=>demoVisualView='evidence'} onkeydown={demoVisualTabKeydown}>Evidence <span>{lookupTopologyNodes.length}</span></button>
-        <button id="demo-visual-tab-relationships" type="button" role="tab" aria-selected={demoVisualView==='relationships'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='relationships'?0:-1} class:active={demoVisualView==='relationships'} onclick={()=>demoVisualView='relationships'} onkeydown={demoVisualTabKeydown}>Relationships <span>{selected.relationship?1:0}</span></button>
-        <button id="demo-visual-tab-timeline" type="button" role="tab" aria-selected={demoVisualView==='timeline'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='timeline'?0:-1} class:active={demoVisualView==='timeline'} onclick={()=>demoVisualView='timeline'} onkeydown={demoVisualTabKeydown}>Timeline <span>{lookupLifecycleEvents.length}</span></button>
+        <button id="demo-visual-tab-evidence" type="button" role="tab" aria-selected={demoVisualView==='evidence'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='evidence'?0:-1} class={{ active: demoVisualView==='evidence' }} onclick={()=>demoVisualView='evidence'} onkeydown={demoVisualTabKeydown}>Evidence <span>{lookupTopologyNodes.length}</span></button>
+        <button id="demo-visual-tab-relationships" type="button" role="tab" aria-selected={demoVisualView==='relationships'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='relationships'?0:-1} class={{ active: demoVisualView==='relationships' }} onclick={()=>demoVisualView='relationships'} onkeydown={demoVisualTabKeydown}>Relationships <span>{selected.relationship?1:0}</span></button>
+        <button id="demo-visual-tab-timeline" type="button" role="tab" aria-selected={demoVisualView==='timeline'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='timeline'?0:-1} class={{ active: demoVisualView==='timeline' }} onclick={()=>demoVisualView='timeline'} onkeydown={demoVisualTabKeydown}>Timeline <span>{lookupLifecycleEvents.length}</span></button>
       </div>
       <div id="demo-visual-panel" class="demo-visual-panel" role="tabpanel" aria-labelledby={'demo-visual-tab-'+demoVisualView}>
         {#if demoVisualView==='evidence'}
@@ -800,7 +800,7 @@
     <p>To keep a note for your own domain, <a href="/cases#new-case">open Cases in the console</a> (sign-in required) and choose <strong>Record a note without collecting</strong> in the new Case. No demo evidence is transferred.</p>
     <section class="retained-case card" aria-labelledby="retained-case-title"><div><p class="eyebrow">Retained baseline</p><h3 id="retained-case-title">Case evidence baseline</h3><p>The baseline preserves the separately attributed Lookup snapshot and analyst context.</p></div><dl><div><dt>Captured</dt><dd>2026-06-26</dd></div><div><dt>Source</dt><dd>Deep Lookup fixture</dd></div><div><dt>Priority</dt><dd>{selected.risk}/100</dd></div><div><dt>History entries</dt><dd>{caseRecord.evidenceHistory.length}</dd></div></dl></section>
     {#if !demoState.followUpReady}<div class="follow-up">{#if !independent}<p>One later check matched the first Lookup. Another found a difference.</p>{/if}<button class="primary" type="button" onclick={loadFollowUp}>Load later checks</button></div>{/if}
-    <h3 id="demo-checks-title" class:sr-only={!demoState.followUpReady} tabindex="-1">Timeline of checks for {selected.domain}</h3>
+    <h3 id="demo-checks-title" class={{ 'sr-only': !demoState.followUpReady }} tabindex="-1">Timeline of checks for {selected.domain}</h3>
     {#if independent && demoState.followUpReady}
       <PublicDemoDecision question="When did the recorded website detail first change?"
         choices={selected.observations.slice(1).map(entry => ({ label: formatDate(entry.capturedAt) }))}

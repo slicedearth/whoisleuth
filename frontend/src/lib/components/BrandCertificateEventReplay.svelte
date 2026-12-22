@@ -55,7 +55,11 @@
                 <summary>
                   <DisclosureToggleIcon />
                   <span class="event-summary"><strong>{date(event.observedAt)}</strong><small>Certificate …{event.certificateSha256.slice(-12)} · {event.names.length}/{event.dnsNameCount} retained names</small></span>
-                  <span class:review={event.state === 'review'} class:indeterminate={event.state === 'indeterminate'} class:aligned={event.state === 'aligned'} class="state">{stateLabel(event.state)}</span>
+                  <span class={['state', {
+                    review: event.state === 'review',
+                    indeterminate: event.state === 'indeterminate',
+                    aligned: event.state === 'aligned',
+                  }]}>{stateLabel(event.state)}</span>
                 </summary>
                 <div class="event-detail">
                   <dl>

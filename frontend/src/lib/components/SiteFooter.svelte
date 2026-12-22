@@ -16,7 +16,7 @@
     <p>WHOISleuth {__WHOISLEUTH_VERSION__} · build {revisionLabel} <span class="footer-credit">· © 2026 <a href="https://github.com/slicedearth" target="_blank" rel="noopener noreferrer">slicedearth<span class="sr-only"> (opens in a new tab)</span></a></span></p>
     <nav class="footer-links" aria-label="Footer">
       {#each publicFooterNavigation as item}
-        <a class:active={!console && page.url.pathname === item.href} aria-current={!console && page.url.pathname === item.href ? 'page' : undefined} href={item.href} target={console ? '_blank' : undefined} rel={console ? 'noopener noreferrer' : undefined}>{item.label}{#if console}<span class="sr-only"> (opens in a new tab)</span>{/if}</a>
+        <a class={{ active: !console && page.url.pathname === item.href }} aria-current={!console && page.url.pathname === item.href ? 'page' : undefined} href={item.href} target={console ? '_blank' : undefined} rel={console ? 'noopener noreferrer' : undefined}>{item.label}{#if console}<span class="sr-only"> (opens in a new tab)</span>{/if}</a>
       {/each}
       <a href={sourceHref} target="_blank" rel="noopener noreferrer">Source<span class="sr-only"> and licence (opens in a new tab)</span></a>
     </nav>

@@ -23,7 +23,7 @@
         <strong>All retained factors</strong>
         <ul>
           {#each factors as factor}
-            <li><span>{factor.label}</span><strong class:neutral={factor.neutral}>{factor.points > 0 ? '+' : ''}{factor.points}</strong></li>
+            <li><span>{factor.label}</span><strong class={{ neutral: factor.neutral }}>{factor.points > 0 ? '+' : ''}{factor.points}</strong></li>
           {/each}
         </ul>
         {#if factors.some(factor => factor.neutral)}

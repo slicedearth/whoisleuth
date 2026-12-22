@@ -46,8 +46,8 @@
     <div class="metrics" role="group" aria-label="Brand asset register summary">
       <article><span>Rows</span><strong>{projection.rows.length}</strong></article>
       <article><span>Direct scope</span><strong>{directCount}</strong></article>
-      <article><span>Associated Cases</span><strong class:numeric={projection.sources.cases.matchedCount !== null}>{sourceMetric(projection.sources.cases)}</strong></article>
-      <article><span>Qualifying relationships</span><strong class:numeric={projection.sources.relationships.matchedCount !== null}>{sourceMetric(projection.sources.relationships)}</strong></article>
+      <article><span>Associated Cases</span><strong class={{ numeric: projection.sources.cases.matchedCount !== null }}>{sourceMetric(projection.sources.cases)}</strong></article>
+      <article><span>Qualifying relationships</span><strong class={{ numeric: projection.sources.relationships.matchedCount !== null }}>{sourceMetric(projection.sources.relationships)}</strong></article>
     </div>
     {#if projection.state === 'partial'}
       <p class="partial">Coverage is partial. Open the register for source states and exact omission counts.</p>

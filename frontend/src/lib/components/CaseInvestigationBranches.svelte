@@ -75,7 +75,7 @@
       <ol class="branches">
         {#each [...record.branches].reverse() as branch}
           <li>
-            <div><strong>{branch.name}</strong><span class:resolved={branch.state === 'resolved'}>{branch.state}</span></div>
+            <div><strong>{branch.name}</strong><span class={{ resolved: branch.state === 'resolved' }}>{branch.state}</span></div>
             <p>{branch.evidencePinIds.length} pin{branch.evidencePinIds.length === 1 ? '' : 's'} · {branch.checkpointIds.length} checkpoint{branch.checkpointIds.length === 1 ? '' : 's'} · {branch.assertionIds.length} assertion{branch.assertionIds.length === 1 ? '' : 's'} · {branch.actionIds.length} action{branch.actionIds.length === 1 ? '' : 's'}</p>
             <CaseLinkedEvidence pins={record.evidencePins} ids={[...branch.evidencePinIds, ...record.evidencePins.filter(pin => pin.checkpointId && branch.checkpointIds.includes(pin.checkpointId)).map(pin => pin.id)]} />
             <small>Updated {branch.updatedAt}</small>

@@ -91,7 +91,7 @@
       </div>
       <div class="metrics" role="group" aria-label="Evidence coverage summary">
         <span data-summary="complete"><strong>{model.completeCount}</strong> complete</span>
-        <span data-summary="limited" class:attention={model.limitedCount > 0}><strong>{model.limitedCount}</strong> limited</span>
+        <span data-summary="limited" class={{ attention: model.limitedCount > 0 }}><strong>{model.limitedCount}</strong> limited</span>
         {#if model.totalMs !== null}<span><strong>{formatCollectionDuration(model.totalMs)}</strong> total</span>{/if}
       </div>
     </header>
@@ -147,8 +147,7 @@
         </div>
         {#each model.entries as entry (entry.id)}
           <div
-            class="quality-record"
-            class:limited={entry.countsAsLimited}
+            class={['quality-record', { limited: entry.countsAsLimited }]}
             role="rowgroup"
             data-evidence-id={entry.id}
             data-fact-id={entry.factId}
@@ -205,7 +204,7 @@
             </div>
             <div class="timing" role="cell">
               <span class="mobile-column-label" aria-hidden="true">Timing</span>
-              <span class:rejected={entry.timingOutcome === 'rejected'}>{formatCollectionDuration(entry.durationMs)}</span>
+              <span class={{ rejected: entry.timingOutcome === 'rejected' }}>{formatCollectionDuration(entry.durationMs)}</span>
               {#if entry.timingOutcome}<small>{entry.timingOutcome === 'rejected' ? 'Request error' : 'Collector returned'}</small>{/if}
             </div>
             <div class="supports" role="cell">

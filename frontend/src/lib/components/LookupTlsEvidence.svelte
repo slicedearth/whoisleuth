@@ -35,7 +35,7 @@
   </summary>
   <div class="evidence-body">
     <div class="tls-grid stat-grid">
-      {#each rows as row}<article><small>{row.label}</small><strong class:danger-text={row.danger}>{row.value}</strong></article>{/each}
+      {#each rows as row}<article><small>{row.label}</small><strong class={{ 'danger-text': row.danger }}>{row.value}</strong></article>{/each}
     </div>
     {#if findings.length}
       <ul class="finding-list tls-findings">{#each findings as finding}<li class="callout {finding.tone === 'warning' ? 'warn' : 'info'}"><strong>{finding.label}</strong><span>{finding.detail}</span></li>{/each}</ul>
@@ -50,7 +50,7 @@
               <circle cx={validity.fromX} cy="54" r="7" class="validity-bound"></circle>
               <circle cx={validity.toX} cy="54" r="7" class="validity-bound"></circle>
               {#if validity.hasObservation}
-                <line x1={validity.observedX} x2={validity.observedX} y1="24" y2="84" class:outside={!validity.observedWithinValidity} class="observed-line"></line>
+                <line x1={validity.observedX} x2={validity.observedX} y1="24" y2="84" class={['observed-line', { outside: !validity.observedWithinValidity }]}></line>
                 <text x={validity.observedX} y="17" text-anchor="middle">Observed</text>
               {/if}
               <text x={validity.fromX} y="93" text-anchor="middle">{validity.validFrom.slice(0, 10)}</text>
@@ -76,7 +76,7 @@
       </section>
     {/if}
     {#if leafCertificate.length}
-      <details class="tls-detail http-detail disclosure"><summary>Leaf certificate</summary><dl>{#each leafCertificate as row}<dt>{row.label}</dt><dd class:http-hash={row.hash}>{row.value}</dd>{/each}</dl></details>
+      <details class="tls-detail http-detail disclosure"><summary>Leaf certificate</summary><dl>{#each leafCertificate as row}<dt>{row.label}</dt><dd class={{ 'http-hash': row.hash }}>{row.value}</dd>{/each}</dl></details>
     {/if}
     {#if alternativeNames.length}
       <details class="tls-detail http-detail disclosure"><summary>Subject alternative names · {alternativeNames.length}{alternativeNamesTruncated ? ' · capped' : ''}</summary><ul>{#each alternativeNames as name}<li><strong>{name.type}</strong><b>{name.value}</b></li>{/each}</ul></details>

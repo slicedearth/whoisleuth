@@ -73,7 +73,7 @@
   </div>
 {/snippet}
 
-<div class="goal-paths" class:guide={linkSteps} role="region" aria-label={ariaLabel}>
+<div class={['goal-paths', { guide: linkSteps }]} role="region" aria-label={ariaLabel}>
   {#each goals as goal (goal.id)}
     <article aria-labelledby={`goal-${goal.id}-title`}>
       {#if linkSteps}

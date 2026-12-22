@@ -62,7 +62,7 @@
 
     <div class="groups" role="group" aria-label="Mail exposure groups">
       {#each groups as group}
-        <article class:active={activeState === group.state}>
+        <article class={{ active: activeState === group.state }}>
           <button type="button" aria-pressed={activeState === group.state} onclick={() => activeState = activeState === group.state ? '' : group.state}>
             <strong>{report.counts[group.state]}</strong>
             <span>{group.label}</span>

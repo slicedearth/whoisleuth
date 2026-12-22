@@ -118,7 +118,7 @@
         <span class="type-badge">{typeLabels[result.entityType]}</span>
         <h3>{result.label}</h3>
       </div>
-      <span class:partial={evidenceState(result) !== 'Complete'} class="evidence-state">{evidenceState(result)}</span>
+      <span class={['evidence-state', { partial: evidenceState(result) !== 'Complete' }]}>{evidenceState(result)}</span>
     </div>
     <dl>
       <div><dt>{fieldLabels[result.matchedField]}</dt><dd>{result.matchedValue}</dd></div>
@@ -146,7 +146,7 @@
   </article>
 {/snippet}
 
-<section class="investigation-search card" class:compact aria-labelledby={`${instanceId}-title`}>
+<section class={['investigation-search card', { compact }]} aria-labelledby={`${instanceId}-title`}>
   <div class="search-intro">
     <div>
       <p class="eyebrow">Find saved work</p>
@@ -235,7 +235,7 @@
     {:else if pending}
       <p class="result-status" role="status">Searching saved work…</p>
     {:else if response && response.state !== 'idle'}
-      <p class:error={response.state === 'invalid'} class="result-status" role="status" aria-live="polite">{response.detail}</p>
+      <p class={['result-status', { error: response.state === 'invalid' }]} role="status" aria-live="polite">{response.detail}</p>
     {/if}
 
     {#if response?.state === 'results'}

@@ -143,7 +143,10 @@
                 <div class="finding-heading">
                   <h6>{library.name} <span>{library.version}</span></h6>
                   {#if library.advisoryCount}
-                    <span class:critical={library.severity === 'critical'} class:high={library.severity === 'high'} class="advisory">{library.advisoryCount} advisory match{library.advisoryCount === 1 ? '' : 'es'}</span>
+                    <span class={['advisory', {
+                      critical: library.severity === 'critical',
+                      high: library.severity === 'high',
+                    }]}>{library.advisoryCount} advisory match{library.advisoryCount === 1 ? '' : 'es'}</span>
                   {:else}
                     <span class="catalog-neutral">No catalogue advisory match</span>
                   {/if}

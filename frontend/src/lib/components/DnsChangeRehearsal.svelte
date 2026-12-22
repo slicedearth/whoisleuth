@@ -175,7 +175,7 @@
       <section class="result">
         <div class="result-head">
           <strong>{result.ready ? 'Plan is ready for procedural review' : 'Plan has unresolved gates'}</strong>
-          <span class:ready={result.ready}>{result.ready ? 'ready' : 'review'}</span>
+          <span class={{ ready: result.ready }}>{result.ready ? 'ready' : 'review'}</span>
         </div>
         <div class="findings">
           {#each result.findings as finding}

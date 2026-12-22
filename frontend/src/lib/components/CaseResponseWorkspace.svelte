@@ -316,8 +316,8 @@
       <span><strong>{actionSummary.submitted}</strong> submitted</span>
       <span><strong>{actionSummary.acknowledged}</strong> acknowledged</span>
       <span><strong>{actionSummary.terminal}</strong> terminal</span>
-      <span class:attention={actionSummary.overdue > 0}><strong>{actionSummary.overdue}</strong> overdue</span>
-      <span class:attention={actionSummary.followUpDue > 0}><strong>{actionSummary.followUpDue}</strong> follow-up due</span>
+      <span class={{ attention: actionSummary.overdue > 0 }}><strong>{actionSummary.overdue}</strong> overdue</span>
+      <span class={{ attention: actionSummary.followUpDue > 0 }}><strong>{actionSummary.followUpDue}</strong> follow-up due</span>
     </div>
   {/if}
 
@@ -351,7 +351,7 @@
     {@render summary()}
   </div>
 
-  <div class="response-stages" class:quick-workspace={presentationMode === 'quick'}>
+  <div class={['response-stages', { 'quick-workspace': presentationMode === 'quick' }]}>
     {#key record.id}
       <div class="case-section" role="group" hidden={activeSection !== 'evidence'} aria-label="Case evidence">
         {#if activeSection === 'evidence' || visited.evidence}

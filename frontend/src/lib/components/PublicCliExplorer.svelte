@@ -331,9 +331,8 @@
 </script>
 
 <section
-  class="catalogue"
+  class={['catalogue', { 'reading-command': Boolean(expandedId) }]}
   id="commands"
-  class:reading-command={Boolean(expandedId)}
   aria-labelledby={expandedId ? 'selected-command-title' : 'cli-catalogue-title'}
   data-testid="public-cli-catalogue"
   data-client-ready={clientReady ? 'true' : 'false'}
@@ -348,7 +347,7 @@
     <button type="button" class="btn filter-toggle" disabled={!clientReady} aria-expanded={filtersOpen} aria-controls="command-extra-filters" onclick={() => filtersOpen = !filtersOpen}>
       Filters{filterCount ? ` (${filterCount} active)` : ''}<DisclosureToggleIcon expanded={filtersOpen} />
     </button>
-    <div id="command-extra-filters" class="extra-filters" class:expanded={filtersOpen}>
+    <div id="command-extra-filters" class={['extra-filters', { expanded: filtersOpen }]}>
     <label><span>Group</span><select bind:value={group} disabled={!clientReady}><option value="all">All groups</option>{#each PUBLIC_CLI_INDEX.groups as item}<option value={item}>{labelToken(item)}</option>{/each}</select></label>
     <label><span>Mode</span><select bind:value={mode} disabled={!clientReady}><option value="all">All modes</option>{#each Object.entries(CLI_REFERENCE_NETWORK_LABELS) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
     <label class="check"><input type="checkbox" bind:checked={commonOnly} disabled={!clientReady}><span>Common commands only</span></label>
@@ -479,7 +478,7 @@
                 <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
               </span>
-              <span class="command-action" class:sr-only={loadingId !== command.id}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
+              <span class={['command-action', { 'sr-only': loadingId !== command.id }]}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
             </a>
           </div>
           {#if !clientReady}<code class="offline-help"><CommandTokens value={`whoisleuth ${command.id} --help`} /></code>{/if}

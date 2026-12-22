@@ -167,7 +167,7 @@
     <div class="route-grid">
       {#each pagedRoutes as route (route.id)}
         <article>
-          <div><strong>{route.domain}</strong><span class:due={route.review === 'due'}>{route.review}</span></div>
+          <div><strong>{route.domain}</strong><span class={{ due: route.review === 'due' }}>{route.review}</span></div>
           <p>{route.actionType.replaceAll('_', ' ')} · {route.state.replaceAll('_', ' ')}</p>
           <small>{route.recipient}</small>
           <small>Source: {route.source}</small>

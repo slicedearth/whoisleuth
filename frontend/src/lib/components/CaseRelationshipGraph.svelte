@@ -141,17 +141,23 @@
           {#each graph.edges as edge (edge.id)}
             {const active = $derived(Boolean(selectedNode&&(edge.caseId===selectedNode.id||edge.relationshipId===selectedNode.id)))}
             <!-- Membership edges have no direction: a selection draws them in once, with no ongoing flow. -->
-            <path d={edgePath(edge)} pathLength="1" class:active class:chart-draw={active} />
+            <path d={edgePath(edge)} pathLength="1" class={{ active, 'chart-draw': active }} />
           {/each}
         </g>
         <g class="nodes">
           {#each graph.caseNodes as node (node.id)}
-            <g class="node case-node" class:selected={selectedCaseNodeId===node.id} class:pinned={graph.view.pinnedIds.includes(node.id)} role="button" tabindex="0" aria-pressed={selectedCaseNodeId===node.id} aria-label={`Case ${node.label}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectCase(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'case')}>
+            <g class={['node case-node', {
+              selected: selectedCaseNodeId===node.id,
+              pinned: graph.view.pinnedIds.includes(node.id),
+            }]} role="button" tabindex="0" aria-pressed={selectedCaseNodeId===node.id} aria-label={`Case ${node.label}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectCase(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'case')}>
               <title>Case: {node.label}</title>{#if selectedCaseNodeId===node.id}<rect class="selection-halo chart-fade" x={node.x-5} y={node.y-5} width={node.width+10} height={node.height+10} rx="12"/>{/if}<rect x={node.x} y={node.y} width={node.width} height={node.height} rx="8"/><circle cx={node.x+17} cy={node.y+16} r="9" class="node-icon-disc"/><IntelligenceIcon name="case" size={12} x={node.x+11} y={node.y+10} className="graph-node-icon"/><text x={node.x+RELATIONSHIP_GRAPH_LABEL_LAYOUT.inset} y={node.y+21}>{node.displayLabel}</text>
             </g>
           {/each}
           {#each graph.relationshipNodes as node (node.id)}
-            <g class="node relationship-node" class:selected={selectedRelationshipId===node.id} class:pinned={graph.view.pinnedIds.includes(node.id)} role="button" tabindex="0" aria-pressed={selectedRelationshipId===node.id} aria-label={`${node.label}: ${node.value}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectRelationship(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'relationship')}>
+            <g class={['node relationship-node', {
+              selected: selectedRelationshipId===node.id,
+              pinned: graph.view.pinnedIds.includes(node.id),
+            }]} role="button" tabindex="0" aria-pressed={selectedRelationshipId===node.id} aria-label={`${node.label}: ${node.value}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectRelationship(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'relationship')}>
               <title>{node.label}: {node.value}</title>{#if selectedRelationshipId===node.id}<rect class="selection-halo chart-fade" x={node.x-5} y={node.y-5} width={node.width+10} height={node.height+10} rx="12"/>{/if}<rect x={node.x} y={node.y} width={node.width} height={node.height} rx="8"/><circle cx={node.x+18} cy={node.y+16} r="10" class="node-icon-disc"/><IntelligenceIcon name={relationshipIcon(node)} size={14} x={node.x+11} y={node.y+9} className="graph-node-icon"/><text x={node.x+RELATIONSHIP_GRAPH_LABEL_LAYOUT.inset} y={node.y+21}>{node.displayLabel}</text>
             </g>
           {/each}

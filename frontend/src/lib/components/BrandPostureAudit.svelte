@@ -199,7 +199,7 @@
                       <strong class="wrap">{dependency.target}</strong>
                       <span>{dependency.kind.replaceAll('_', ' ')} · {dependency.scope.replaceAll('_', ' ')}</span>
                       <p>{dependency.source}</p>
-                      <small class:needs-evidence={dependency.review === 'needs_evidence'}>{dependency.review.replaceAll('_', ' ')}</small>
+                      <small class={{ 'needs-evidence': dependency.review === 'needs_evidence' }}>{dependency.review.replaceAll('_', ' ')}</small>
                     </article>
                   {/each}
                 </div>

@@ -74,7 +74,7 @@
   {#each presets as preset}
     <button
       type="button"
-      class:active={selectedPreset === preset.id}
+      class={{ active: selectedPreset === preset.id }}
       aria-pressed={selectedPreset === preset.id}
       onclick={() => selectPreset(preset.id)}
     >
@@ -138,7 +138,7 @@
     ></textarea>
   </label>
   <div class="dictionary-file">
-    <label class="btn" class:disabled={!dictionaryRelevant}>
+    <label class={['btn', { disabled: !dictionaryRelevant }]}>
       Import text file
       <input type="file" accept=".txt,text/plain" disabled={!dictionaryRelevant} onchange={importDictionary}>
     </label>

@@ -37,7 +37,7 @@
   <button class="btn" type="button" onclick={() => openStage('assessment')}>Open decision editor</button>
 {/if}
 <details>
-  <summary class:empty={!notes.length}>Saved notes · {notes.length}</summary>
+  <summary class={{ empty: !notes.length }}>Saved notes · {notes.length}</summary>
   {#each notes as item, index}
     <div>
       <small><EvidenceTimestamp value={item.createdAt} copyable={false} /></small>
@@ -47,7 +47,7 @@
   {:else}<p>No saved notes.</p>{/each}
 </details>
 <details>
-  <summary class:empty={!questions.length}>Open questions and assertions · {questions.length}</summary>
+  <summary class={{ empty: !questions.length }}>Open questions and assertions · {questions.length}</summary>
   {#each questions as item}
     <div>
       <small>{item.provenance ? 'Imported' : 'Analyst'} · {item.kind.replaceAll('_', ' ')}</small>
@@ -57,7 +57,7 @@
   <button class="btn small" type="button" onclick={openQuestions}>Edit assertions</button>
 </details>
 <details>
-  <summary class:empty={!record.evidencePins.length}>Evidence pins · {record.evidencePins.length}</summary>
+  <summary class={{ empty: !record.evidencePins.length }}>Evidence pins · {record.evidencePins.length}</summary>
   {#each record.evidencePins as pin, index}
     <details><summary>Pin {index + 1}: {caseExcerpt(pin.label)}</summary>
       <CaseEvidenceFact {pin} copyable />
@@ -66,7 +66,7 @@
   <button class="btn small" type="button" onclick={() => openStage('observation')}>Open observation editor</button>
 </details>
 <details>
-  <summary class:empty={!decisions.length}>Analyst decisions · {decisions.length}</summary>
+  <summary class={{ empty: !decisions.length }}>Analyst decisions · {decisions.length}</summary>
   {#each decisions as item}
     <div>
       <strong>{caseExcerpt(item.summary)}</strong>

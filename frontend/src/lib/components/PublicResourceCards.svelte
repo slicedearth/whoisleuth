@@ -11,7 +11,7 @@
   } = $props();
 </script>
 
-<div class="resource-grid" class:compact>
+<div class={['resource-grid', { compact }]}>
   {#each resources as resource}
     <article>
       {#if compact}<p class="eyebrow">{resource.eyebrow}</p>{/if}

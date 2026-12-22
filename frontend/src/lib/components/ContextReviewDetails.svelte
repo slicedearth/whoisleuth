@@ -18,7 +18,7 @@
       <section><h5>{item.label}</h5><strong>{item.value.hostname}</strong><p>{item.value.source}</p><EvidenceTimestamp value={item.value.observedAt} label={`${item.label} observation time`} /></section>
     {/each}
   </div>
-  <div class="comparison" class:three-way={presentation.reference} role="table" aria-label={presentation.reference ? 'Official, candidate and same-platform reference storefront evidence' : 'Official and candidate storefront evidence'}>
+  <div class={['comparison', { 'three-way': presentation.reference }]} role="table" aria-label={presentation.reference ? 'Official, candidate and same-platform reference storefront evidence' : 'Official and candidate storefront evidence'}>
     <div class="comparison-row comparison-header" role="row"><span role="columnheader">Evidence</span><span role="columnheader">Official reference</span><span role="columnheader">Candidate</span>{#if presentation.reference}<span role="columnheader">Same-platform reference</span>{/if}</div>
     {#each presentation.fields as field}
       {const left = $derived(presentation.official[field.id])}

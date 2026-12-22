@@ -185,7 +185,7 @@
       <h2 id="domain-passport-title">Portable domain settings</h2>
       <p>Move selected official-domain expectations between the browser Console and CLI. Integrity is verified locally before import.</p>
     </div>
-    <label class="btn file-btn" class:disabled={busy || writeDisabled}>Review passport<input type="file" accept="application/json,.json" onchange={choosePassport} disabled={busy || writeDisabled}></label>
+    <label class={['btn file-btn', { disabled: busy || writeDisabled }]}>Review passport<input type="file" accept="application/json,.json" onchange={choosePassport} disabled={busy || writeDisabled}></label>
   </header>
 
   <div class="passport-grid">
@@ -227,7 +227,7 @@
           {/if}
           <div class="field-grid">
             {#each DOMAIN_CONTROL_PASSPORT_FIELDS as field}
-              <label class:unavailable={!configuredFields.includes(field)}>
+              <label class={{ unavailable: !configuredFields.includes(field) }}>
                 <input type="checkbox" disabled={Boolean(capacityIssue) || !configuredFields.includes(field) || !selectedImports.includes(entry.domain) || !importEligible} checked={(importFields[entry.domain] ?? []).includes(field)} onchange={(event) => toggleField(entry.domain, field, event.currentTarget.checked)}>
                 <span>{fieldLabels[field]}</span>
                 <small>{passportFieldSummary(entry, field)}</small>

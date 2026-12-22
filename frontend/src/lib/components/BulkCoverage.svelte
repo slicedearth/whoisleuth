@@ -78,7 +78,7 @@
         <div class="plan-list">
           {#each coverage.plan.slice(0, 20) as row}
             <article>
-              <span class:high={row.priority === 'P1'} class="priority">{row.priority}</span>
+              <span class={['priority', { high: row.priority === 'P1' }]}>{row.priority}</span>
               <div><strong>{row.domain}</strong><span>{row.actionLabel} · {statusLabel(row.status)}{row.profileListed ? ' · Profile-listed' : ''}</span><small>{row.rationale}</small></div>
               <button class="btn small" onclick={() => loadDomains([row.domain])}>Load</button>
             </article>

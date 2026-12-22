@@ -35,7 +35,7 @@
   } = $props();
 </script>
 
-<div class="summaries stat-grid independent-grid" class:with-top={hasAssessment}>
+<div class={['summaries stat-grid independent-grid', { 'with-top': hasAssessment }]}>
   {#each facts as fact}
     <article>
       <small>{fact.label}</small>
@@ -66,7 +66,10 @@
   {#each diagnostics as diagnostic}
     <article>
       <small>{diagnostic.source}</small>
-      <strong class:error-state={diagnostic.status === 'error'} class:limited-state={diagnostic.status === 'disabled'}>{diagnostic.label}</strong>
+      <strong class={{
+        'error-state': diagnostic.status === 'error',
+        'limited-state': diagnostic.status === 'disabled',
+      }}>{diagnostic.label}</strong>
       <p>{diagnostic.detail}</p>
       <details class="source-inspector">
         <summary>Inspect source route</summary>

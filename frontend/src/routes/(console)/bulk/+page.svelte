@@ -1949,7 +1949,7 @@
       </BulkMobileDisclosure>
     </div>
 
-    <div id="bulk-review-panel" class:mobile-view-active={mobileResultView==='review'} class="mobile-result-panel review-result-panel">
+    <div id="bulk-review-panel" class={['mobile-result-panel review-result-panel', { 'mobile-view-active': mobileResultView==='review' }]}>
       {#if mobileResultView==='review'}
         <DeferredSurface
           load={()=>import('#lib/components/BulkReviewCockpit.svelte')}
@@ -1960,7 +1960,7 @@
       {/if}
     </div>
 
-    <div id="bulk-list-panel" class:mobile-view-active={mobileResultView==='list'} class="mobile-result-panel list-result-panel">
+    <div id="bulk-list-panel" class={['mobile-result-panel list-result-panel', { 'mobile-view-active': mobileResultView==='list' }]}>
       {#if mobileResultView==='list'}
       {#if comparisonJump && comparisonTargetIndex === -1}
         <div class="comparison-jump">
@@ -1992,8 +1992,7 @@
 
     <div
       id="bulk-analysis-panel"
-      class:mobile-view-active={mobileResultView==='analysis'}
-      class="mobile-result-panel analysis-result-panel"
+      class={['mobile-result-panel analysis-result-panel', { 'mobile-view-active': mobileResultView==='analysis' }]}
       data-analysis-preload-ready={analysisPreloadReady ? 'true' : 'false'}
     >
       {#if mobileResultView==='analysis'}
@@ -2028,7 +2027,7 @@
     </div>
   </section>
 
-  <div class:mobile-view-active={mobileResultView==='analysis'} class="mobile-result-panel extended-analysis-panel">
+  <div class={['mobile-result-panel extended-analysis-panel', { 'mobile-view-active': mobileResultView==='analysis' }]}>
     {#if mobileResultView==='analysis'}
     {#if relationshipSummary.groups.length || relationshipSummary.limitations.length}
       <BulkMobileDisclosure title="Relationships" description="Review shared infrastructure observed in this scan." onpreload={()=>preloadModule(()=>import('#lib/components/BulkRelationships.svelte'))} onopen={ensureRelationshipContext}>

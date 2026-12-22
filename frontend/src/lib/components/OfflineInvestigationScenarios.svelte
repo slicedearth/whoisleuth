@@ -87,14 +87,14 @@
       <fieldset>
         <legend>Choose the most defensible next step</legend>
         {#each step.choices as choice}
-          <label class:selected={choiceId === choice.id}>
+          <label class={{ selected: choiceId === choice.id }}>
             <input type="radio" name={`scenario-${scenario.id}-${step.id}`} value={choice.id} bind:group={choiceId}>
             <span>{choice.label}</span>
           </label>
         {/each}
       </fieldset>
       {#if evaluation}
-        <div class:correct={evaluation.correct} class="feedback" role="status">
+        <div class={['feedback', { correct: evaluation.correct }]} role="status">
           <strong>{evaluation.correct ? 'Defensible choice' : 'Review the evidence boundary'}</strong>
           <p>{evaluation.feedback}</p>
         </div>

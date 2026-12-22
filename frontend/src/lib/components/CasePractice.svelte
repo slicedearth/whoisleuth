@@ -67,7 +67,7 @@
   }
 </script>
 
-<div class="practice-reading" class:presentation>
+<div class={['practice-reading', { presentation }]}>
 {#if unavailableRequest}<p role="status">That exercise isn’t available. Choose another below.</p>{/if}
 <div class="practice-tasks" role="group" aria-labelledby="practice-tasks-title">
   <h3 id="practice-tasks-title">Start with a task</h3>

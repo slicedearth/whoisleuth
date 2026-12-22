@@ -35,8 +35,7 @@
 </script>
 
 <div
-  class="family-summary card"
-  class:expanded
+  class={['family-summary card', { expanded }]}
 >
   <span class="family-copy">
     <span class="description" id={descriptionId}>{description}</span>

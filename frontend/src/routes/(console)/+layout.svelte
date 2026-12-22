@@ -366,7 +366,7 @@
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class="shell" class:reading class:open={navOpen} class:rail-only={railOnly} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
+  <div class={['shell', { reading, open: navOpen, 'rail-only': railOnly }]} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
       <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
@@ -404,22 +404,22 @@
                 </button>
               {/if}
             </div>
-            {#each navigationGroup.items as item}<a class:active={isNavigationItemActive(item,page.url)} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
+            {#each navigationGroup.items as item}<a class={{ active: isNavigationItemActive(item,page.url) }} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
           </div>
         {/each}
       </nav>
       <details class="sidebar-favourites" bind:open={favouritesOpen}>
-        <summary onclick={() => railOnly = false} title="Favourites in this tab">{#if railOnly}<IntelligenceIcon name="star" size={18} />{/if}<span class:sr-only={railOnly}>Favourites in this tab</span></summary>
+        <summary onclick={() => railOnly = false} title="Favourites in this tab">{#if railOnly}<IntelligenceIcon name="star" size={18} />{/if}<span class={{ 'sr-only': railOnly }}>Favourites in this tab</span></summary>
         {#if favouritesOpen}<DeferredSurface load={() => import('#lib/components/ConsoleFavourites.svelte')} props={{ onnavigate: () => navOpen = false }} loadingLabel="Opening tab favourites…" unavailableLabel="Favourites could not be displayed. Saved evidence has not changed." />{/if}
       </details>
-      <nav class="reference-nav" aria-label="Reference"><p class="eyebrow">Reference</p>{#each referenceNavigation as item}<a class:active={page.url.pathname===item.href} aria-current={page.url.pathname===item.href?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} target={item.opensInNewTab?'_blank':undefined} rel={item.opensInNewTab?'noopener noreferrer':undefined} aria-label={item.opensInNewTab?`${item.label}. Opens in a new tab.`:undefined} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}</nav>
+      <nav class="reference-nav" aria-label="Reference"><p class="eyebrow">Reference</p>{#each referenceNavigation as item}<a class={{ active: page.url.pathname===item.href }} aria-current={page.url.pathname===item.href?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} target={item.opensInNewTab?'_blank':undefined} rel={item.opensInNewTab?'noopener noreferrer':undefined} aria-label={item.opensInNewTab?`${item.label}. Opens in a new tab.`:undefined} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}</nav>
       <div class="session"><ThemeSelector /></div>
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
-    <div class:triage-notice={triageUndo} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
+    <div class={{ 'triage-notice': triageUndo }} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
     <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} use:keepFocusBelow={() => triageUndo && noticeDockHeight ? noticeDock : consoleHeader} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
-      <div class="console-top" class:with-selection={showCaseContext}>
+      <div class={['console-top', { 'with-selection': showCaseContext }]}>
       <section class="console-context" aria-label="Current investigation context">
         <BrowserWorkspaceIndicator compact>
         {#snippet layout(identity, markerControls)}
@@ -457,7 +457,7 @@
         </BrowserWorkspaceIndicator>
         {#if showCaseContext && selectedCaseId}<DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />{/if}
       </section>
-      <div class="presentation-workspace" class:references-open={tabReferencesOpen && referenceContent === 'checkpoints'}>
+      <div class={['presentation-workspace', { 'references-open': tabReferencesOpen && referenceContent === 'checkpoints' }]}>
         <aside class="tab-references" aria-label="Tab reference bench">
           <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
             <summary>Tab references</summary>

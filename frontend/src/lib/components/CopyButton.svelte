@@ -28,9 +28,9 @@
   }
 </script>
 
-<span class="copy-control" class:manual={ManualText && state === 'failed'}>
+<span class={['copy-control', { manual: ManualText && state === 'failed' }]}>
   <button class="btn" type="button" onclick={() => void copy()}>{visibleLabel}<span class="sr-only">{context}</span></button>
-  <span class:sr-only={state !== 'failed'} aria-live="polite">{state === 'copied' ? `${description}: copied.` : state === 'failed' ? 'Clipboard unavailable. Select the value below to copy it.' : ''}</span>
+  <span class={{ 'sr-only': state !== 'failed' }} aria-live="polite">{state === 'copied' ? `${description}: copied.` : state === 'failed' ? 'Clipboard unavailable. Select the value below to copy it.' : ''}</span>
   {#if state === 'failed'}
     {#if ManualText}
       <span class="copy-fallback" role="textbox" aria-readonly="true" aria-label={`${description} manually`} tabindex="0"

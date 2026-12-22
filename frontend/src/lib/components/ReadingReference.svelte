@@ -73,7 +73,7 @@
   </p>
 </section>
 
-<section id="keys" class:printing aria-labelledby="keys-title">
+<section id="keys" class={{ printing }} aria-labelledby="keys-title">
   <h2 id="keys-title">Keyboard shortcuts</h2>
   <div class="choices">
     <label>Find a shortcut <input type="search" maxlength="64" placeholder="Try CLI or palette" bind:value={search} /></label>

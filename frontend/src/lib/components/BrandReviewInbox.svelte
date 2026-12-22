@@ -59,7 +59,7 @@
         <p>Select an active profile to see its linked Cases.</p>
       {/if}
     </div>
-    <strong class:numeric={numericMetric}>{metricText}{#if numericMetric}{' '}<span class="sr-only">{inbox.items.length === 1 ? 'review item' : 'review items'}</span>{/if}</strong>
+    <strong class={{ numeric: numericMetric }}>{metricText}{#if numericMetric}{' '}<span class="sr-only">{inbox.items.length === 1 ? 'review item' : 'review items'}</span>{/if}</strong>
   </div>
 
   {#if unavailable}
@@ -78,7 +78,7 @@
       <p class="display-bound">Showing {firstVisible}–{lastVisible} of {inbox.items.length} retained local review rows.</p>
       <ol class="review-items">
         {#each visibleItems as item (item.id)}
-          <li class:urgent={item.priority === 'urgent'} class:high={item.priority === 'high'}>
+          <li class={{ urgent: item.priority === 'urgent', high: item.priority === 'high' }}>
             <div>
               <p class="meta"><span>{item.kind.replaceAll('_', ' ')}</span><span>{item.completeness}</span><span>{item.sourceIds.join(', ').replaceAll('_', ' ')}</span></p>
               <h3>{item.title}</h3>

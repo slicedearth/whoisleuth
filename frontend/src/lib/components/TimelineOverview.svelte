@@ -23,7 +23,7 @@
       </div>
     </div>
     {#if overview.bars.length}
-      <div class="bars" class:four={overview.bars.length === 4}>
+      <div class={['bars', { four: overview.bars.length === 4 }]}>
         {#each overview.bars as { period, count } (period.start)}
           {const active = $derived(!!selected && selected !== 'undated' && period.start === selected.start && period.end === selected.end)}
           <button type="button" aria-pressed={active} disabled={count === 0 && !active}

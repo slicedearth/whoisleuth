@@ -144,7 +144,7 @@
   });
 </script>
 
-<section class="gallery" class:inline={Boolean(command)} aria-labelledby={headingId} data-testid="public-example-gallery">
+<section class={['gallery', { inline: Boolean(command) }]} aria-labelledby={headingId} data-testid="public-example-gallery">
   {#if command}<h4 id={headingId}>Example output</h4>
   {:else}<div class="gallery-heading"><div><p class="eyebrow">Inputs and outputs</p><h2 id={headingId}>Open a synthetic format</h2><p>Fictional examples for the current CLI.</p></div><label><span>Example type</span><select bind:value={direction} disabled={!clientReady}><option value="all">Inputs and outputs</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label><label><span>Format</span><select bind:value={format} disabled={!clientReady}><option value="all">All formats</option>{#each formats as item}<option value={item}>{item}</option>{/each}</select></label></div>{/if}
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
@@ -169,15 +169,15 @@
               {#if cue}<button type="button" aria-pressed={view === 'annotated'} onclick={() => view = 'annotated'}>Annotated</button>{/if}
             </div>
             <div class="views">
-              <textarea class="output-scroll" class:inactive={view !== 'data'} readonly wrap="off" spellcheck="false" aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
-              <div class="reading" class:inactive={view !== 'reading'} role="region" aria-label={`Interpretation of ${output.title}`}>
+              <textarea class={['output-scroll', { inactive: view !== 'data' }]} readonly wrap="off" spellcheck="false" aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
+              <div class={['reading', { inactive: view !== 'reading' }]} role="region" aria-label={`Interpretation of ${output.title}`}>
                 <code>{reading.cue}</code>
                 <p>{reading.meaning}</p>
                 <strong>Next step</strong>
                 <p>{reading.next}</p>
               </div>
               {#if cue}
-                <div class="reading annotated" class:inactive={view !== 'annotated'} role="region" aria-label={`Annotated ${output.title}`}>
+                <div class={['reading annotated', { inactive: view !== 'annotated' }]} role="region" aria-label={`Annotated ${output.title}`}>
                   <strong>{binary ? 'ZIP summary' : output.downloadName} · Line {cue.line}</strong>
                   <code>{cue.before}<mark>{reading.cue}</mark>{cue.after}</code>
                   <p>{reading.meaning}</p>

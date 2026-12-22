@@ -19,7 +19,7 @@
   <fieldset disabled={revealed}>
     <legend class="sr-only">Your choice</legend>
     {#each choices as option}
-      <label class:selected={choice === option.label}>
+      <label class={{ selected: choice === option.label }}>
         <input type="radio" name={id} value={option.label} bind:group={choice} autocomplete="off" />
         <span>{option.label}{#if option.context}<small>{option.context}</small>{/if}</span>
       </label>

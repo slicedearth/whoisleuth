@@ -97,8 +97,8 @@
 
     {#if audience === 'analyst'}
       <div class="metric-grid" role="group" aria-label="Analyst follow-up counts">
-        <article class:attention={counts.overdue > 0}><strong>{counts.overdue}</strong><span>Overdue</span><small>Non-terminal actions with a past due date</small></article>
-        <article class:attention={counts.followUpDue > 0}><strong>{counts.followUpDue}</strong><span>Follow-up due</span><small>Non-terminal actions with a reached follow-up date</small></article>
+        <article class={{ attention: counts.overdue > 0 }}><strong>{counts.overdue}</strong><span>Overdue</span><small>Non-terminal actions with a past due date</small></article>
+        <article class={{ attention: counts.followUpDue > 0 }}><strong>{counts.followUpDue}</strong><span>Follow-up due</span><small>Non-terminal actions with a reached follow-up date</small></article>
         <article><strong>{counts.readyForReview}</strong><span>Ready for review</span><small>Readiness is distinct from review or authorisation</small></article>
         <article><strong>{counts.submitted}</strong><span>Submitted</span><small>State explicitly recorded as submitted</small></article>
       </div>

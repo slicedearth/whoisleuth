@@ -443,7 +443,7 @@
           <article>
             <div class="hosted-summary">
               <div><strong>{item.name}</strong><small>{item.domainCount} domain{item.domainCount === 1 ? '' : 's'} · {item.intervalHours === 168 ? 'Weekly' : item.intervalHours === 24 ? 'Daily' : `Every ${item.intervalHours} hours`}</small></div>
-              <span class:paused={!item.enabled}>{statusLabel(item.status)}</span>
+              <span class={{ paused: !item.enabled }}>{statusLabel(item.status)}</span>
             </div>
             <dl>
               <div><dt>Next run</dt><dd>{item.nextRunAt ? formatDate(item.nextRunAt) : 'Paused'}</dd></div>

@@ -102,7 +102,7 @@
         <thead><tr><th>Threshold</th><th>Counts</th><th>Precision</th><th>Recall</th><th>Specificity</th><th>F1</th><th>Balanced accuracy</th></tr></thead>
         <tbody>
           {#each report.thresholds as metric}
-            <tr class:current={metric.threshold === report.currentReviewThreshold}>
+            <tr class={{ current: metric.threshold === report.currentReviewThreshold }}>
               <th scope="row">{metric.threshold}+{metric.threshold === report.currentReviewThreshold ? ' · current review band' : ''}</th>
               <td>TP {metric.truePositive} · FP {metric.falsePositive} · TN {metric.trueNegative} · FN {metric.falseNegative}</td>
               <td>{calibrationRateLabel(metric.precision)}<small>{calibrationIntervalLabel(metric.confidence95.precision)}</small></td>
@@ -118,7 +118,7 @@
 
     <div class="threshold-cards" aria-label="Threshold metrics">
       {#each report.thresholds as metric}
-        <article class:current={metric.threshold === report.currentReviewThreshold}>
+        <article class={{ current: metric.threshold === report.currentReviewThreshold }}>
           <h4>{metric.threshold}+{metric.threshold === report.currentReviewThreshold ? ' · current review band' : ''}</h4>
           <p>TP {metric.truePositive} · FP {metric.falsePositive} · TN {metric.trueNegative} · FN {metric.falseNegative}</p>
           <dl>

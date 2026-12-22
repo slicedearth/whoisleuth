@@ -771,8 +771,7 @@
       onBriefExport={downloadInvestigationBrief}
     />
     {#if session.observation.exportStatus || lookupEvidenceProjection.error}<p
-        class:portable-evidence-status={Boolean(lookupEvidenceProjection.error)}
-        class="local-context-status"
+        class={['local-context-status', { 'portable-evidence-status': Boolean(lookupEvidenceProjection.error) }]}
         role="status"
         aria-atomic="true">{session.observation.exportStatus || lookupEvidenceProjection.error}</p
       >{/if}

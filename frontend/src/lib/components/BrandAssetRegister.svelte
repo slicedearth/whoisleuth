@@ -138,7 +138,7 @@
       <h2 id="brand-asset-register-title" tabindex="-1">Brand asset register</h2>
       <p>Review declared profile roles, explicitly associated cases and directly linked retained observations.</p>
     </div>
-    <strong class:numeric={projection.state === 'ready' || projection.state === 'partial'}>{projection.state === 'unavailable' ? 'Unavailable' : projection.state === 'loading' && !projection.rows.length ? 'Loading' : projection.rows.length}</strong>
+    <strong class={{ numeric: projection.state === 'ready' || projection.state === 'partial' }}>{projection.state === 'unavailable' ? 'Unavailable' : projection.state === 'loading' && !projection.rows.length ? 'Loading' : projection.rows.length}</strong>
   </header>
 
   {#if projection.state === 'unavailable'}

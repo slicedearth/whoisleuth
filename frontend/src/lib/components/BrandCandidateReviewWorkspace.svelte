@@ -369,7 +369,7 @@
       <p>{visible.length} matching filters · {rows.length} retained · {chosen.length} selected across all filters.</p>
       <div class="candidate-queue">
         {#each pageRows as row (row.candidate.domain)}
-          <article class:inspected={inspected === row.candidate.domain}>
+          <article class={{ inspected: inspected === row.candidate.domain }}>
             <label><input type="checkbox" checked={selected.has(row.candidate.domain)} onchange={(event) => toggle(row.candidate.domain, event.currentTarget.checked)} disabled={busy || disabled || !ready} /> <strong>{row.candidate.domain}</strong></label>
             <span>{row.status.replaceAll('_', ' ')}</span>
             <button class="btn small" type="button" aria-label={`Inspect ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => inspected = row.candidate.domain)} onkeydown={event => openRetainedPeek(event, () => inspected = row.candidate.domain)}>Inspect</button>

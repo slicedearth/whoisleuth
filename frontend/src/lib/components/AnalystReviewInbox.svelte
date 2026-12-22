@@ -253,7 +253,7 @@
     </details>
   {/if}
   {#if inbox.items.length || inbox.truncated}
-  <div class="inbox-heading" class:has-context={Boolean(focusedCaseId || selectedSubjectKey)}>
+  <div class={['inbox-heading', { 'has-context': Boolean(focusedCaseId || selectedSubjectKey) }]}>
     <div>
       <h2 id="review-inbox-title" tabindex="-1">Retained review items</h2>
       {#if focusedCaseId}<p>Associated with the selected Case.</p>{/if}
@@ -285,7 +285,7 @@
       {/each}
     </select>
     {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
-      <button type="button" class:active={!attentionOnly && queue === option.value} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
+      <button type="button" class={{ active: !attentionOnly && queue === option.value }} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
         {option.label} <span>{queues[option.value].length}</span>
       </button>
     {/each}
@@ -351,7 +351,7 @@
       {#snippet queue()}
         <ol class="review-queue">
           {#each visible as item (item.id)}
-            <li class:inspected={expanded === item.id}>
+            <li class={{ inspected: expanded === item.id }}>
               <strong>{item.title}</strong>
               <span>{item.nextAction.replaceAll('_', ' ')} · {item.lifecycle.state.replaceAll('_', ' ')}</span>
               <span>{item.evidenceFamily.replaceAll('_', ' ')} · {item.completeness}</span>

@@ -16,7 +16,7 @@
 </script>
 
 <section class={`result-section family-${family}`} {id} aria-labelledby={`${id}-title`}>
-  <div class="section-heading" class:sr-only={family === 'overview'}>
+  <div class={['section-heading', { 'sr-only': family === 'overview' }]}>
     <h3 id={`${id}-title`}>{title}</h3>
     {#if display && family !== 'overview'}
       <button type="button" class="text-link" aria-label={`${display.reading ? 'Restore layout' : 'Read wide'}: ${title}`}

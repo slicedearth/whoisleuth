@@ -39,12 +39,12 @@
       <p class="loading-detail">{detail}</p>
 
       <ol class="loading-stages" aria-label="Console opening stages">
-        <li class:active={stage === 'session'} class:complete={stage === 'workspace'}>
+        <li class={{ active: stage === 'session', complete: stage === 'workspace' }}>
           <span>01</span>
           <strong>Confirm session</strong>
           <small>{stage === 'workspace' ? 'Confirmed' : 'In progress'}</small>
         </li>
-        <li class:active={stage === 'workspace'}>
+        <li class={{ active: stage === 'workspace' }}>
           <span>02</span>
           <strong>Prepare workspace</strong>
           <small>{stage === 'workspace' ? 'In progress' : 'Waiting'}</small>

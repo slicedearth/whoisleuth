@@ -92,7 +92,7 @@
   {#if chart.factors.length}
     <div class="factor-chart" aria-hidden="true">
       {#each chart.factors as factor}
-        <div class:negative={factor.delta < 0} class:zero={factor.delta === 0} class="factor-row">
+        <div class={['factor-row', { negative: factor.delta < 0, zero: factor.delta === 0 }]}>
           <span class="factor-label">{factor.label}</span>
           <span class="factor-track">
             <i class="zero-line"></i>

@@ -101,7 +101,7 @@
           aria-selected={view === option.id}
           aria-controls="lookup-visual-panel"
           tabindex={view === option.id ? 0 : -1}
-          class:active={view === option.id}
+          class={{ active: view === option.id }}
           onclick={() => setview(option.id)}
           onkeydown={tabKeydown}
         >{option.label}<span>{option.count}</span></button>
@@ -161,7 +161,7 @@
           <ol>
             {#each traces as trace, index (trace.source.id)}
               {const active = $derived(trace === highlighted)}
-              <li class:undated={!trace.observedAt}>
+              <li class={{ undated: !trace.observedAt }}>
                 <button type="button" aria-pressed={active} onclick={() => highlight(active ? '' : trace.source.id)}>
                   {#if trace.observedAt}<time datetime={trace.observedAt}>{formatEvidenceDate(trace.observedAt)}</time>
                   {:else}<span>No single observation time</span>{/if}

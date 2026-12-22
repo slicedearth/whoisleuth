@@ -85,7 +85,7 @@
         <thead><tr><th>Evidence</th><th>{comparison.leftDomain}</th><th>{comparison.rightDomain}</th><th>Delta</th></tr></thead>
         <tbody>
           {#each shownRows as row (row.id)}
-            <tr data-state={row.state} class:different={row.state === 'different'}>
+            <tr data-state={row.state} class={{ different: row.state === 'different' }}>
               <th scope="row" data-label="Evidence"><span>{bulkComparisonCategoryLabel(row.category)}</span><strong>{row.label}</strong><small>{row.method}</small></th>
               <td data-label={comparison.leftDomain}>
                 <span class="exact-value"><ComparedValue value={row.left} other={row.right} comparable={row.state === 'different'} /></span>

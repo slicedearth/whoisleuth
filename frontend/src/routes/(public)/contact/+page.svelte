@@ -279,7 +279,7 @@
       <small>{message.length} / 3000 characters · retained only in this page</small>
     </label>
 
-    <div class="challenge-shell" class:loading aria-busy={loading}>
+    <div class={['challenge-shell', { loading }]} aria-busy={loading}>
       {#if loading}<p>Loading verification…</p>{/if}
       <div bind:this={widgetElement}></div>
     </div>

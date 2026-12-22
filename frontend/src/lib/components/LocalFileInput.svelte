@@ -21,7 +21,7 @@
   function clear() { if (disabled) return; file = null; error = ''; input.value = ''; void onselect(null); input.focus(); }
 </script>
 
-<div class="local-file" class:dragging role="group" aria-describedby={`${id}-help`}
+<div class={['local-file', { dragging }]} role="group" aria-describedby={`${id}-help`}
   ondragover={event => { if ([...event.dataTransfer?.types ?? []].includes('Files')) { event.preventDefault(); dragging = !disabled; } }}
   ondragleave={() => dragging = false}
   ondrop={event => { event.preventDefault(); dragging = false; select(event.dataTransfer?.files ?? null); }}>

@@ -205,8 +205,7 @@
       {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
         <button
           type="button"
-          class={`metric-trigger tone-${metric.presentation.tone}`}
-          class:selected={selectedMetricId === metric.id}
+          class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
           data-metric-id={metric.id}
           data-tone={metric.presentation.tone}
           data-count={metric.count}

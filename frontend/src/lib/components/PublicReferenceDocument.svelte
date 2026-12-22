@@ -87,17 +87,17 @@
 {#snippet breadcrumbs()}
   <nav class="breadcrumbs" aria-label="Breadcrumb">
     {#each breadcrumbTrail as item, index (item.href)}
-      {#if index > 0}<span class:breadcrumb-current-separator={index >= 2} aria-hidden="true">/</span>{/if}
+      {#if index > 0}<span class={{ 'breadcrumb-current-separator': index >= 2 }} aria-hidden="true">/</span>{/if}
       {#if item.href === currentHref}
-        <span class:breadcrumb-current={index >= 2} aria-current="page">{item.label}</span>
+        <span class={{ 'breadcrumb-current': index >= 2 }} aria-current="page">{item.label}</span>
       {:else}
-        <a class:breadcrumb-parent={index >= 2} href={item.href}>{item.label}</a>
+        <a class={{ 'breadcrumb-parent': index >= 2 }} href={item.href}>{item.label}</a>
       {/if}
     {/each}
   </nav>
 {/snippet}
 
-<div class="reference-shell" class:tool class:with-outline={!tool && sections.length > 0}>
+<div class={['reference-shell', { tool, 'with-outline': !tool && sections.length > 0 }]}>
   <PublicReferenceSidebar currentPath={currentHref} currentTitle={title} currentSections={sections} trail={breadcrumbs} {tool} />
   <article class="reference-document" bind:this={article}>
     {#if !tool}{@render breadcrumbs()}{/if}

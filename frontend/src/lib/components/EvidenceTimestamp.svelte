@@ -33,7 +33,7 @@
       <button type="button" class="timestamp" title={time.exact} onclick={copy}>
         <time datetime={time.datetime}>{time.readable}</time>{' '}<span class="copy-hint">Copy<span class="sr-only"> exact {label}: {time.exact}</span></span>
       </button>
-      <span class:sr-only={status !== 'failed'} aria-live="polite" aria-atomic="true">{status === 'copied' ? `Exact ${label} copied.` : status === 'failed' ? 'Clipboard unavailable. Select the exact timestamp below.' : ''}</span>
+      <span class={{ 'sr-only': status !== 'failed' }} aria-live="polite" aria-atomic="true">{status === 'copied' ? `Exact ${label} copied.` : status === 'failed' ? 'Clipboard unavailable. Select the exact timestamp below.' : ''}</span>
       {#if status === 'failed'}<code>{time.exact}</code>{/if}
     {:else}<time datetime={time.datetime} title={time.exact}>{time.readable}</time>{/if}
   {:else}<span>{unavailable}</span>{/if}

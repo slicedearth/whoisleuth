@@ -276,7 +276,7 @@
     </div>
     <div class="top-actions toolbar">
       {#if !importOnly}<button class="primary" type="button" onclick={()=>{if(showEncryptionForm)closeEncryptionForm();else showEncryptionForm=true;}} aria-expanded={showEncryptionForm} aria-controls={showEncryptionForm?'workspace-encryption-form':undefined} disabled={busy}>Download encrypted backup</button>{/if}
-      <label class="btn file-btn" class:disabled={busy}>Review backup file<input type="file" accept="application/json,.json" onchange={chooseFile} disabled={busy}></label>
+      <label class={['btn file-btn', { disabled: busy }]}>Review backup file<input type="file" accept="application/json,.json" onchange={chooseFile} disabled={busy}></label>
     </div>
   </header>
   <BrowserWorkspaceIndicator destination />
@@ -346,7 +346,7 @@
       <p>Existing matches use each data type's established merge rules. Records absent from the backup are retained, and nothing is written until you choose Add selected data.</p>
       <ul aria-label="Backup sections to import">
         {#each preview.sections as section}
-          <li class:unsupported={section.status==='unsupported'} class:blocked={section.status==='blocked'}>
+          <li class={{ unsupported: section.status==='unsupported', blocked: section.status==='blocked' }}>
             <label>
               <input type="checkbox" checked={selected(section.id)} disabled={section.status!=='ready'||busy} onchange={(event)=>void toggle(section.id,(event.currentTarget as HTMLInputElement).checked)}>
               <span><strong>{section.label}</strong><small>{section.recordCount} in archive · {section.added} new · {section.updated} existing match{section.updated===1?'':'es'} · {section.skipped} skipped{section.brandProfileReferencesOmitted?` · ${section.brandProfileReferencesOmitted} Brand Profile reference${section.brandProfileReferencesOmitted===1?'':'s'} will be omitted`:''}{section.authoredHistoryOmitted?` · ${section.authoredHistoryOmitted} malformed, duplicate or over-limit authored-history record${section.authoredHistoryOmitted===1?'':'s'} will be omitted`:''}{section.evidenceHistoryOmitted?` · ${section.evidenceHistoryOmitted} imported evidence snapshot${section.evidenceHistoryOmitted===1?'':'s'} will be omitted to preserve local history`:''}{section.pruned?` · ${section.pruned} ${section.id==='relationshipObservations'?'relationship group':'evidence snapshot'}${section.pruned===1?'':'s'} will be pruned`:''}</small>

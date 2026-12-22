@@ -460,7 +460,7 @@
                     {const selected = $derived(draft.conclusionEvidence.some(
                       (item) => item.field === fact.field,
                     ))}
-                    <div class:selected>
+                    <div class={{ selected }}>
                       <label>
                         <input
                           type="checkbox"

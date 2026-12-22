@@ -298,7 +298,7 @@
     {:else if filteredCommands.length}
       <ul id="command-results" role="listbox" tabindex="-1" aria-label="Console destinations" bind:this={resultsList}>
         {#each filteredCommands as command,index (command.href)}
-          <li role="presentation" class:selected={index === selectedIndex}>
+          <li role="presentation" class={{ selected: index === selectedIndex }}>
             <button
               id={`command-option-${index}`}
               type="button"

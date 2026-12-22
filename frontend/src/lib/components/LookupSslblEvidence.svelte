@@ -53,7 +53,7 @@
   <div class="evidence-body">
     <div class="stat-grid">
       <article><small>Comparison state</small><strong>{tokenLabel(status)}</strong></article>
-      <article><small>Exact result</small><strong class:listed>{tokenLabel(verdict)}</strong></article>
+      <article><small>Exact result</small><strong class={{ listed }}>{tokenLabel(verdict)}</strong></article>
       <article><small>Snapshot updated</small><strong>{sourceUpdatedAt || 'Unavailable'}</strong></article>
       <article><small>Snapshot entries</small><strong>{entryCount === null ? 'Unavailable' : entryCount.toLocaleString()}</strong></article>
     </div>

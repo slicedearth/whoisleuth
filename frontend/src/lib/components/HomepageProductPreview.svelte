@@ -134,8 +134,7 @@
       {#each previewCandidates as candidate}
         <button
           type="button"
-          class:selected={candidate.id === selected.id}
-          class="candidate-row"
+          class={['candidate-row', { selected: candidate.id === selected.id }]}
           aria-pressed={candidate.id === selected.id}
           aria-controls="homepage-preview-panel"
           onclick={() => selectedCandidateId = candidate.id}
@@ -167,7 +166,7 @@
           aria-selected={previewView === tab.id}
           aria-controls="homepage-preview-panel"
           tabindex={previewView === tab.id ? 0 : -1}
-          class:active={previewView === tab.id}
+          class={{ active: previewView === tab.id }}
           onclick={() => previewView = tab.id}
           onkeydown={previewTabKeydown}
         >{tab.label}</button>
@@ -223,7 +222,7 @@
       {:else}
         <ol class="lookup-timeline" aria-label="Synthetic lookup timeline">
           {#each timeline as entry,index}
-            <li class:changed={entry.changes.length > 0}>
+            <li class={{ changed: entry.changes.length > 0 }}>
               <span aria-hidden="true"></span>
               <div>
                 <strong>{entry.label}</strong>

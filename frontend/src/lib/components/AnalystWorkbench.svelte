@@ -60,7 +60,7 @@
 
 <svelte:window onkeydown={keydown} />
 <section class="workbench" aria-label={label} bind:this={root}>
-  <div class="workbench-layout" class:inspecting={selected !== null}>
+  <div class={['workbench-layout', { inspecting: selected !== null }]}>
     <div class="workbench-queue" bind:this={queuePane} tabindex="-1" aria-label={`${label} queue`}>
       {@render queue()}
     </div>

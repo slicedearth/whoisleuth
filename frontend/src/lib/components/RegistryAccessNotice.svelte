@@ -47,7 +47,7 @@
 </script>
 
 {#if accessMatchesTarget}
-<section class="registry-access card" class:expected={expectedConstraint} aria-labelledby="registry-access-title">
+<section class={['registry-access card', { expected: expectedConstraint }]} aria-labelledby="registry-access-title">
   <header>
     <div>
       <p class="eyebrow">Retained registry profile</p>

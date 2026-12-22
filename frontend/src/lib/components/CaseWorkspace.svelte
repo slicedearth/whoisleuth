@@ -734,7 +734,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       <p class="refresh-status" role="status" aria-live="polite">Refreshing cases while the last readable snapshot remains available.</p>
     {/if}
     {#if selectedCase}
-      <div class="case-reading" class:with-list={cases.length > 1 && showList && !bench}>
+      <div class={['case-reading', { 'with-list': cases.length > 1 && showList && !bench }]}>
         {#if cases.length > 1 && showList && !bench}
           <nav class="case-rail" aria-label="Switch Case">
             <div class="rail-title">Cases <span>{filteredCases.length} of {cases.length}</span></div>
@@ -813,7 +813,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           currentPage={currentCasePage} pageCount={casePageCount} setPage={setCasePage} />
       {/if}
 
-      <div class="manage-cases card" class:populated={cases.length > 0} role="group" aria-label="Case tools">
+      <div class={['manage-cases card', { populated: cases.length > 0 }]} role="group" aria-label="Case tools">
         {#if !cases.length}
           <div class="case-welcome empty-state">
             <InvestigationSketch scene="records" />

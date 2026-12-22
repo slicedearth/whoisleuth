@@ -85,7 +85,7 @@
       {#each rows as row (row.key)}
         <li>
           {#if row.destination}
-            <a class="favourite-link" href={row.destination.href} class:active={isNavigationItemActive(row.destination, page.url)} aria-current={isNavigationItemActive(row.destination, page.url) ? 'page' : undefined}
+            <a class={['favourite-link', { active: isNavigationItemActive(row.destination, page.url) }]} href={row.destination.href} aria-current={isNavigationItemActive(row.destination, page.url) ? 'page' : undefined}
               target={row.destination.opensInNewTab ? '_blank' : undefined} rel={row.destination.opensInNewTab ? 'noopener noreferrer' : undefined} onclick={onnavigate}
               aria-label={row.destination.opensInNewTab ? `${row.destination.label}. Opens in a new tab.` : undefined}>{row.destination.label}</a>
           {:else if row.reference.kind === 'case'}

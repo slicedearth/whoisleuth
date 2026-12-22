@@ -220,7 +220,7 @@
 
 <section class="results card" aria-labelledby="discover-candidates-title"
   use:keepFocusBelow={() => selectionHeader && getComputedStyle(selectionHeader).position === 'sticky' ? selectionHeader : null}>
-  <header class="section-head" class:has-selection={selectedCount > 0} bind:this={selectionHeader}>
+  <header class={['section-head', { 'has-selection': selectedCount > 0 }]} bind:this={selectionHeader}>
     <div><p class="eyebrow">Candidates</p><h2 id="discover-candidates-title" tabindex="-1">{selectedCount} selected of {candidateCount}</h2></div>
     {#if selectedCount}
     <div class="selection-actions">
@@ -239,7 +239,7 @@
   {#if selectedCount}{@render brandRetention?.()}{/if}
   <div class="toolbar results-toolbar">
     <input value={filter} oninput={(event) => setFilter(event.currentTarget.value)} aria-label="Filter candidates" placeholder={structured ? 'Filter by domain or observed hostname' : 'Filter candidates'}>
-    {#if structured && previousCheckedAt}<button class="btn span-all" class:active={newOnly} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
+    {#if structured && previousCheckedAt}<button class={['btn span-all', { active: newOnly }]} aria-pressed={newOnly} onclick={toggleNewOnly}>Not in prior complete · {newCount}</button>{/if}
     <button class="btn" onclick={() => selectMatching(true)} disabled={!visibleCount}>Select filtered ({visibleCount})</button>
     <button class="btn" onclick={() => selectMatching(false)} disabled={!selectedVisibleCount}>Clear filtered ({selectedVisibleCount})</button>
     {#if reviewControlsActive}<button class="btn span-all" onclick={resetReviewControls}>Reset view</button>{/if}
@@ -296,7 +296,7 @@
     <button type="button" aria-pressed={!listView} onclick={() => listView = false}>Cards</button>
     <button type="button" aria-pressed={listView} onclick={() => listView = true}>List</button>
   </div>
-  <div class="candidate-list" class:dense={listView}>
+  <div class={['candidate-list', { dense: listView }]}>
     {#each rows as candidate, index (candidate.domain)}
       <div class="candidate">
         <input type="checkbox" id={`candidate-${index}`} checked={candidate.selected} onchange={() => toggleCandidate(candidate.domain)}>

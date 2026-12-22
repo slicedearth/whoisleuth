@@ -83,7 +83,7 @@
   }
 </script>
 
-<section class="timeline-workspace" class:journal={journalLayout} aria-labelledby="retained-evidence-timeline-title">
+<section class={['timeline-workspace', { journal: journalLayout }]} aria-labelledby="retained-evidence-timeline-title">
   <header>
     <div>
       <p class="eyebrow">Retained evidence</p>
@@ -145,7 +145,7 @@
   {#if visible.length}
     <ol class="timeline-list">
       {#each visible as item (item.id)}
-        <li class:change={item.eventType === 'change'} class:derived={item.derived}>
+        <li class={{ change: item.eventType === 'change', derived: item.derived }}>
           <div class="rail" aria-hidden="true"><span></span></div>
           <article>
             <header>

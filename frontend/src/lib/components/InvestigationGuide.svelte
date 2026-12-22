@@ -602,14 +602,14 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
         </select>
       </label>
       <div class="context-actions">
-        <span class:paused={guide.status === 'paused'} class="recipe-status">{guide.status === 'paused' ? 'Paused' : 'Active'}</span>
+        <span class={['recipe-status', { paused: guide.status === 'paused' }]}>{guide.status === 'paused' ? 'Paused' : 'Active'}</span>
         <button class="btn compact danger" type="button" onclick={endGuide}>Clear context</button>
       </div>
     </div>
     <dl class="context-tray" aria-label="Active investigation context">
       <div><dt>Target</dt><dd>{guide.focusDomain || guide.domain}</dd></div>
       <div><dt>Brand Profile</dt><dd>{profileContextPending ? 'Loading…' : profileContextAvailable ? contextProfile?.name || 'None active' : 'Unavailable'}</dd></div>
-      <div class:case-choice={contextCaseChoices.length > 0}><dt>Case</dt><dd>
+      <div class={{ 'case-choice': contextCaseChoices.length > 0 }}><dt>Case</dt><dd>
         {#if contextCaseChoices.length}
           <select aria-label="Case for this guide" aria-busy={caseContextPending} bind:this={caseSelector} value={contextCase?.id || ''} onchange={(event) => selectConsoleCase(event.currentTarget.value)}>
             <option value="" disabled>Choose Case</option>
@@ -644,7 +644,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
             <p class="mobile-action-label"><span>Next action</span><strong>{actionStage.label}</strong></p>
             {#if actionStage.workspace === 'monitor'}
               {#if handoffContextAvailable}
-                <section class:ready={handoffReadiness.status === 'ready'} class="handoff-readiness" aria-label="Case handoff readiness">
+                <section class={['handoff-readiness', { ready: handoffReadiness.status === 'ready' }]} aria-label="Case handoff readiness">
                   <div>
                     <span>Case handoff</span>
                     <strong>{caseSelectionRequired ? contextCaseLabel : handoffReadiness.label}</strong>
@@ -654,7 +654,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
                   {:else}
                     <ul>
                       {#each handoffReadiness.checks as check}
-                        <li class:caution={check.state === 'caution'} class:block={check.state === 'block'}>
+                        <li class={{ caution: check.state === 'caution', block: check.state === 'block' }}>
                           <StatusMark name={check.state === 'pass' ? 'check' : check.state === 'caution' ? 'warning' : 'cross'} />
                           <span><strong>{check.label}</strong><small>{check.detail}</small></span>
                         </li>
@@ -745,7 +745,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
         <h2>All {stages.length} steps have an outcome</h2>
         <p>Review the full plan or export the compact progress summary. Guide outcomes record progress; they are not target findings.</p>
         {#if handoffContextAvailable}
-          <section class:ready={handoffReadiness.status === 'ready'} class="handoff-readiness complete-handoff" aria-label="Completed guide handoff readiness">
+          <section class={['handoff-readiness complete-handoff', { ready: handoffReadiness.status === 'ready' }]} aria-label="Completed guide handoff readiness">
             <div>
               <span>Decision handoff</span>
               <strong>{caseSelectionRequired ? contextCaseLabel : handoffReadiness.label}</strong>
@@ -776,7 +776,12 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
         {#each stages as stage,index}
           {const progress = $derived(guide.stages.find((candidate) => candidate.id === stage.id))}
           {const isCurrent = $derived(currentStage?.id === stage.id)}
-          <li data-stage-id={stage.id} class:current={isCurrent} class:partial={progress?.outcome === 'partial'} class:complete={progress?.outcome === 'complete'} class:skipped={progress?.outcome === 'skipped'}>
+          <li data-stage-id={stage.id} class={{
+            current: isCurrent,
+            partial: progress?.outcome === 'partial',
+            complete: progress?.outcome === 'complete',
+            skipped: progress?.outcome === 'skipped',
+          }}>
             <details open={actionStage?.id === stage.id}>
               <summary>
                 <span class="plan-stage-label">
@@ -838,7 +843,7 @@ import { isExpectedBrowserLocalDataFailure } from '#lib/browser-local-data-conte
 {/if}
 
 {#if guide && recipe && actionStage}
-  <button class="guide-return" class:available={!actionVisible} type="button" tabindex={actionVisible ? -1 : 0} onclick={revealAction}>
+  <button class={['guide-return', { available: !actionVisible }]} type="button" tabindex={actionVisible ? -1 : 0} onclick={revealAction}>
     <span>Guided investigation</span>
     <strong>{actionStage.label}</strong>
     <small>Review step <IntelligenceIcon name="arrow-up" size={16} /></small>

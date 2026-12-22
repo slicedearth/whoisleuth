@@ -94,7 +94,7 @@
   </dl>
 {/if}
 
-<section class="timeline" class:journal={presentation?.current === 'journal'} aria-labelledby={`timeline-heading-${record.id}`}>
+<section class={['timeline', { journal: presentation?.current === 'journal' }]} aria-labelledby={`timeline-heading-${record.id}`}>
   <div class="timeline-header">
     <h3 id={`timeline-heading-${record.id}`}>Evidence timeline <small>{timeline.length} snapshot{timeline.length===1?'':'s'}</small></h3>
     {#if timeline.length}
@@ -150,7 +150,11 @@
             <ul class="timeline-changes" aria-label="Material changes from previous snapshot">
               {#each entry.changes as change}
                 {const formatted = $derived(formatChangeEntry(change))}
-                <li class="timeline-change" class:tone-danger={formatted.tone==='danger'} class:tone-warn={formatted.tone==='warn'} class:tone-good={formatted.tone==='good'}>
+                <li class={['timeline-change', {
+                  'tone-danger': formatted.tone==='danger',
+                  'tone-warn': formatted.tone==='warn',
+                  'tone-good': formatted.tone==='good',
+                }]}>
                   <strong>{formatted.label}</strong><span class="change-kind">{formatted.kind}</span>
                   <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><span>{formatted.afterText}</span></span>
                 </li>

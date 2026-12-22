@@ -286,7 +286,7 @@
           {const canReviewPacket = $derived(review.identityVerified && item.entry.schema === CASE_RESPONSE_PACKET_SCHEMA && !!file)}
           {const packetOpen = $derived(activeArtifact?.id === item.entry.id && activeArtifact.kind === 'packet')}
           {const fileOpen = $derived(activeArtifact?.id === item.entry.id && activeArtifact.kind === 'file')}
-          <li class:rejected={item.state === 'rejected'}>
+          <li class={{ rejected: item.state === 'rejected' }}>
             <div class="entry-head"><h4>{item.entry.id}</h4><strong>{item.state === 'rejected' ? 'Rejected' : 'Bytes verified'}</strong></div>
             <p>{item.entry.byteLength.toLocaleString()} bytes · {item.entry.schema ?? 'Opaque or unversioned file'}{item.entry.version ? ` v${item.entry.version}` : ''}</p>
             {#if 'source' in item.entry}<dl class="source-facts"><div><dt>Declared source</dt><dd>{item.entry.source.identity ?? 'Unknown'}</dd></div><div><dt>Source observation</dt><dd>{item.entry.source.observedAt ?? 'Unknown'}</dd></div></dl>{:else}<p>This historical manifest has no source declaration or custody event.</p>{/if}

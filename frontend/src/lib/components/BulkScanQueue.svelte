@@ -150,7 +150,7 @@
   }));
 </script>
 
-<section class="queue card" class:collapsed bind:this={queue} tabindex="-1" aria-label={collapsed ? `${summaryKind === 'saved' ? 'Saved session' : 'Completed scan'}: ${summary}` : undefined}>
+<section class={['queue card', { collapsed }]} bind:this={queue} tabindex="-1" aria-label={collapsed ? `${summaryKind === 'saved' ? 'Saved session' : 'Completed scan'}: ${summary}` : undefined}>
   {#if lookupDisabledReason}<p class="feature-disabled" role="note">{lookupDisabledReason}</p>{/if}
   {#if !lookupDisabledReason && scanLimitations.length}<p class="feature-disabled" role="note">Some {mode} scan sources are disabled by deployment policy: {scanLimitations.join(', ')}. {mode === 'deep' ? 'Saved evidence will not claim a complete deep scan.' : 'Results will identify unevaluated evidence.'}</p>{/if}
   {#if profileContextState === 'loading'}<p class="profile-context" role="status" aria-live="polite">Loading saved Brand Profile context. Scanning and retries remain unavailable until this read settles.</p>
@@ -174,7 +174,7 @@
   {#if inputTooLarge}<p class="input-limit" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before scanning.</p>{/if}
   {#if inputError}<p class="input-limit" role="alert">{inputError}</p>{/if}
   {#if rejectedCount}<p class="input-limit" role="alert">Check {rejectedCount} invalid entr{rejectedCount === 1 ? 'y' : 'ies'} before scanning. Use bare targets or HTTP(S) URLs with a registrable domain and without credentials.</p>{/if}
-  <div class="queue-actions" class:ready={canStart}>
+  <div class={['queue-actions', { ready: canStart }]}>
     <label class="field">Scan mode<select value={mode} onchange={(event) => setMode(event.currentTarget.value as ScanMode)} disabled={running}><option value="fast">Fast · registration</option><option value="deep">Deep · compact web and mail triage</option></select></label>
     <label class="field">Request pacing<select value={pacing} onchange={(event) => setPacing(event.currentTarget.value as BulkPacing)} disabled={running}>{#each pacingOptions as option}<option value={option.id}>{option.label}</option>{/each}</select></label>
     <button class="primary" onclick={start} disabled={!canStart}>{scanLabel}</button>
@@ -188,8 +188,8 @@
   {#if running || total}
     <dl class="outcomes" aria-label="Settled scan outcomes">
       <div><dt>Complete</dt><dd>{outcomes.complete}</dd></div>
-      <div class:attention={outcomes.limited > 0}><dt>Limited</dt><dd>{outcomes.limited}</dd></div>
-      <div class:error={outcomes.failed > 0}><dt>Failed</dt><dd>{outcomes.failed}</dd></div>
+      <div class={{ attention: outcomes.limited > 0 }}><dt>Limited</dt><dd>{outcomes.limited}</dd></div>
+      <div class={{ error: outcomes.failed > 0 }}><dt>Failed</dt><dd>{outcomes.failed}</dd></div>
       <div><dt>Pending</dt><dd>{outcomes.pending}</dd></div>
     </dl>
   {/if}

@@ -50,7 +50,7 @@
   <label>Auto-lock<select value={minutes} onchange={select} aria-describedby={`lock-policy-${id}`}>
     {#each WORKSPACE_IDLE_MINUTES as value}<option value={value}>{value ? `${value} minutes idle` : 'Off'}</option>{/each}
   </select></label>
-  <span id={`lock-policy-${id}`} class:inactive={minutes === 0} class="lock-policy">Locking reloads this tab. Saved encrypted drafts remain; other unsaved page state is lost. This setting applies only to this tab and workspace.</span>
+  <span id={`lock-policy-${id}`} class={['lock-policy', { inactive: minutes === 0 }]}>Locking reloads this tab. Saved encrypted drafts remain; other unsaved page state is lost. This setting applies only to this tab and workspace.</span>
   {#if error}<span role="alert">{error}</span>{/if}
   {#if message}<span role="status">{message}</span>{/if}
 </span>

@@ -58,8 +58,7 @@
 </script>
 
 <svg
-  class={className}
-  class:link-arrow={name === 'arrow-right' || name === 'arrow-up-right'}
+  class={[className, { 'link-arrow': name === 'arrow-right' || name === 'arrow-up-right' }]}
   viewBox="0 0 24 24"
   width={size}
   height={size}
@@ -148,7 +147,7 @@
   {:else if name === 'close'}
     <path d="m6 6 12 12M18 6 6 18"/>
   {:else if name === 'star' || name === 'star-filled'}
-    <path class:icon-solid={name === 'star-filled'} d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>
+    <path class={{ 'icon-solid': name === 'star-filled' }} d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>
   {:else if name === 'ellipsis'}
     <circle class="icon-solid" cx="5" cy="12" r="1"/><circle class="icon-solid" cx="12" cy="12" r="1"/><circle class="icon-solid" cx="19" cy="12" r="1"/>
   {:else if name === 'timeline'}

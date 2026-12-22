@@ -52,11 +52,15 @@
 </script>
 
 {#snippet identityView()}
-<div class="workspace-scope" class:compact role={compact ? 'note' : undefined} aria-label={compact ? 'Active workspace' : undefined}>
+<div class={['workspace-scope', { compact }]} role={compact ? 'note' : undefined} aria-label={compact ? 'Active workspace' : undefined}>
     {#if destination}
       Backup and import workspace: <strong>{name}</strong>
     {:else}
-      {#if marker !== 'none'}<span class="workspace-marker" class:blue={marker === 'blue'} class:violet={marker === 'violet'} class:amber={marker === 'amber'} aria-hidden="true"></span>{/if}
+      {#if marker !== 'none'}<span class={['workspace-marker', {
+        blue: marker === 'blue',
+        violet: marker === 'violet',
+        amber: marker === 'amber',
+      }]} aria-hidden="true"></span>{/if}
       {#if compact}
         <a class="workspace-link" href="/dashboard#workspaces"><span class="workspace-label">Workspace<span aria-hidden="true" class="separator">·</span></span><strong>{name}</strong><span class="sr-only"> · {localApplication ? 'Workspace details' : 'Manage workspaces'}</span></a>
       {:else}

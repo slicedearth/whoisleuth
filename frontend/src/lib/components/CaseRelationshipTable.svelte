@@ -82,7 +82,7 @@
         <thead><tr><th scope="col">Relationship</th><th scope="col">Observed value</th><th scope="col">Cases</th><th scope="col">Interpretation</th></tr></thead>
         <tbody>
           {#each table.rows as row (row.id)}
-            <tr class:selected-row={selectedRelationshipId===row.id} aria-selected={selectedRelationshipId===row.id}>
+            <tr class={{ 'selected-row': selectedRelationshipId===row.id }} aria-selected={selectedRelationshipId===row.id}>
               <td data-label="Relationship"><strong>{row.label}</strong><small>{row.method}</small>{#if selectedRelationshipId===row.id}<span class="selected-indicator">Selected in relationship workspace</span>{/if}<button type="button" class="btn small inspect-relationship" aria-pressed={selectedRelationshipId===row.id} aria-label={`Inspect relationship ${row.label}: ${row.value}`} onclick={()=>inspectRelationship(row.id)}>Inspect relationship</button></td>
               <td data-label="Observed value"><code>{row.value}</code></td>
               <td data-label="Cases"><span class="case-count">{row.caseCount} case{row.caseCount===1?'':'s'}</span><div class="case-pivots">{#each row.cases as item}<button type="button" class="btn small" onclick={()=>openCase(item.id)}>Open {item.domain}</button>{/each}</div>{#if row.omittedCases}<small>{row.omittedCases} additional case{row.omittedCases===1?'':'s'} omitted from this table row.</small>{/if}</td>

@@ -11,7 +11,7 @@
   const until = $derived(evidenceTime(validity.validUntil));
 </script>
 
-<span class="publisher-validity" class:ended={state === 'validity_ended'}
+<span class={['publisher-validity', { ended: state === 'validity_ended' }]}
   >{#if state === 'not_yet_valid' && from}Publisher validity starts <time datetime={from.datetime}>{from.readable}</time>{#if until}{' · ends '}<time datetime={until.datetime}>{until.readable}</time>{/if}{:else if state === 'validity_ended' && until}Publisher validity ended <time datetime={until.datetime}>{until.readable}</time>{:else if until}Publisher validity ends <time datetime={until.datetime}>{until.readable}</time>{:else if from}Publisher validity from <time datetime={from.datetime}>{from.readable}</time>{/if}</span
 >
 

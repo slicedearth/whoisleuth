@@ -171,8 +171,8 @@
 </script>
 
 <div class="triage-head">
-  <div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class="btn" class:active={filter === key} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key.replace('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>
-  <div id="bulk-output-tools" class:mobile-collapsed={!outputPanelOpen} class="triage-actions">
+  <div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class={['btn', { active: filter === key }]} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key.replace('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>
+  <div id="bulk-output-tools" class={['triage-actions', { 'mobile-collapsed': !outputPanelOpen }]}>
     {#if counts.errors}<button class="btn" onclick={retryErrors} disabled={running || profileContextState === 'loading'}>Retry errors</button>{/if}
     <button class="btn" onclick={exportCsv}>Export CSV</button>
     <label class="indicator-format">Defensive format<select value={indicatorFormat} onchange={(event) => setIndicatorFormat(event.currentTarget.value as IndicatorFormat)}><option value="domains">Domains</option><option value="hosts">Hosts file</option><option value="dnsmasq">dnsmasq</option><option value="rpz">RPZ</option><option value="stix">STIX 2.1</option><option value="misp">MISP event JSON</option></select></label>
@@ -187,9 +187,9 @@
     <button class="btn mobile-panel-toggle" type="button" aria-controls="bulk-output-tools" aria-expanded={outputPanelOpen} onclick={() => outputPanelOpen = !outputPanelOpen}>Actions</button>
   </div>
 </div>
-<p class:mobile-collapsed={!outputPanelOpen} class="review-note">Defensive exports use only shortlisted domains with a Suspicious or Confirmed abuse case disposition. {#if !caseAvailable}Case dispositions could not be read, so indicator eligibility is unavailable.{:else if shortlistAvailable}{selectedIndicatorCount} shortlisted domain{selectedIndicatorCount === 1 ? ' is' : 's are'} in the current result set.{indicatorProfileContextUnavailableCount?` ${indicatorProfileContextUnavailableCount} selected row${indicatorProfileContextUnavailableCount===1?' is':'s are'} excluded because Brand Profile context is unavailable.`:''}{:else} Shortlist membership could not be read, so its count and selection state are unavailable.{/if} A review manifest and rollback set are downloaded with the indicator file.</p>
+<p class={['review-note', { 'mobile-collapsed': !outputPanelOpen }]}>Defensive exports use only shortlisted domains with a Suspicious or Confirmed abuse case disposition. {#if !caseAvailable}Case dispositions could not be read, so indicator eligibility is unavailable.{:else if shortlistAvailable}{selectedIndicatorCount} shortlisted domain{selectedIndicatorCount === 1 ? ' is' : 's are'} in the current result set.{indicatorProfileContextUnavailableCount?` ${indicatorProfileContextUnavailableCount} selected row${indicatorProfileContextUnavailableCount===1?' is':'s are'} excluded because Brand Profile context is unavailable.`:''}{:else} Shortlist membership could not be read, so its count and selection state are unavailable.{/if} A review manifest and rollback set are downloaded with the indicator file.</p>
 {#if indicatorEligibilityAvailable && indicatorScopeOverlaps.length}
-  <div class:mobile-collapsed={!outputPanelOpen} class="rule-scope">
+  <div class={['rule-scope', { 'mobile-collapsed': !outputPanelOpen }]}>
     <p role="status">{indicatorScopeOverlaps.length} {indicatorScopeOverlaps.length === 1 ? 'rule is' : 'rules are'} excluded because the selected format can affect a known hostname. Choose an exact-host format to review them again.</p>
     <ul aria-label="Defensive rules excluded for overlapping scope">
       {#each indicatorScopeOverlaps.slice(0, 8) as overlap (overlap.domain)}
@@ -199,7 +199,7 @@
     {#if indicatorScopeOverlaps.length > 8}<p>{indicatorScopeOverlaps.length - 8} more rules omitted.</p>{/if}
   </div>
 {/if}
-<div id="bulk-advanced-filter-panel" class:mobile-collapsed={!filterPanelOpen} class="advanced-filter-panel">
+<div id="bulk-advanced-filter-panel" class={['advanced-filter-panel', { 'mobile-collapsed': !filterPanelOpen }]}>
   <div class="advanced-filters">
   <label class="field">Mutation<select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)}><option value="">All mutations</option>{#each mutationOptions as mutation}<option value={mutation.value}>{mutation.label}</option>{/each}</select></label>
   <label class="field">Source coverage<select value={sourceFilter} onchange={(event) => setSourceFilter(event.currentTarget.value as BulkSourceFilter)}>{#each Object.entries(sourceLabels) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
@@ -211,7 +211,7 @@
   <label class="field">Group summary<select value={groupBy} onchange={(event) => setGroupBy(event.currentTarget.value as BulkGroupBy)}><option value="">No grouping</option><option value="mutation">Mutation family</option><option value="tld">TLD</option><option value="registrar">Registrar</option><option value="nameserver">Nameserver set</option></select></label>
   <label class="field desktop-sort-control">Sort<select aria-label="Desktop result sort" value={sortKey} onchange={(event) => setSortKey(event.currentTarget.value as BulkSortKey)}><option value="risk">Risk</option><option value="domain">Domain</option><option value="availability">Registration</option><option value="confidence">Confidence</option><option value="activity">Website</option><option value="registrar">Registrar</option><option value="mutation">Mutation</option></select></label>
   <label class="field">Order<select value={String(sortDirection)} onchange={(event) => setSortDirection(Number(event.currentTarget.value) === 1 ? 1 : -1)}><option value="-1">Descending</option><option value="1">Ascending</option></select></label>
-  <div class="signal-filters" role="group" aria-label="Evidence filters">{#each signalOptions as option}<button class="btn small" class:active={signalFilters.has(option[0])} aria-pressed={signalFilters.has(option[0])} onclick={() => toggleSignal(option[0])}>{option[1]}</button>{/each}</div>
+  <div class="signal-filters" role="group" aria-label="Evidence filters">{#each signalOptions as option}<button class={['btn small', { active: signalFilters.has(option[0]) }]} aria-pressed={signalFilters.has(option[0])} onclick={() => toggleSignal(option[0])}>{option[1]}</button>{/each}</div>
   <button class="btn" onclick={clearFilters} disabled={filter === 'all' && !mutationFilter && !signalFilters.size && !sourceFilter && !lifecycleFilter && !ageFilter && !mailFilter && !registrarFilter && !caseDispositionFilter && !reviewFilter}>Clear filters</button>
   </div>
 </div>
@@ -224,7 +224,7 @@
 {#if shortlistAvailable&&selectedCount}
 <section class="selection-actions" aria-labelledby="selection-actions-title">
   <div class="selection-summary"><div><strong id="selection-actions-title">{selectedCount} selected in the filtered set</strong><span>Only selected rows are included in these actions.</span></div><button class="btn mobile-selection-toggle" type="button" aria-controls="bulk-selection-actions" aria-expanded={selectionPanelOpen} onclick={() => selectionPanelOpen = !selectionPanelOpen}>Actions</button></div>
-  <div id="bulk-selection-actions" class:mobile-collapsed={!selectionPanelOpen} class="action-row">
+  <div id="bulk-selection-actions" class={['action-row', { 'mobile-collapsed': !selectionPanelOpen }]}>
     <button class="btn" onclick={clearFilteredSelection} disabled={!selectedCount || !shortlistAvailable}>Clear filtered selection</button>
     <button class="btn" onclick={exportSelectedCsv} disabled={!selectedCount}>Export selected CSV</button>
     <button class="btn" onclick={deepRescanSelected} disabled={!selectedCount || running || profileContextState === 'loading'}>Deep rescan selected</button>
@@ -233,7 +233,7 @@
   </div>
 </section>
 {/if}
-<div class:mobile-collapsed={!outputPanelOpen} class="save-watchlist"><input aria-label="Watchlist name" value={watchlistName} oninput={(event) => setWatchlistName(event.currentTarget.value)} placeholder="Watchlist name"><button class="btn" onclick={saveSelectedResults} disabled={profileContextState !== 'ready' || !selectedCount || monitorSelectedBlockedCount>0}>Save selected</button><button class="btn" onclick={saveResults} disabled={profileContextState !== 'ready' || monitorAllBlockedCount>0}>Save to Monitor</button><span role="status" aria-live="polite">{saveStatus}{#if selectedCount && monitorSelectedBlockedCount} {monitorSelectedBlockedCount} selected row{monitorSelectedBlockedCount===1?' requires':'s require'} a local rescan before a selected Monitor save.{/if}{#if monitorAllBlockedCount} {monitorAllBlockedCount} result row{monitorAllBlockedCount===1?' requires':'s require'} a local rescan before an aggregate Monitor save.{/if}</span></div>
+<div class={['save-watchlist', { 'mobile-collapsed': !outputPanelOpen }]}><input aria-label="Watchlist name" value={watchlistName} oninput={(event) => setWatchlistName(event.currentTarget.value)} placeholder="Watchlist name"><button class="btn" onclick={saveSelectedResults} disabled={profileContextState !== 'ready' || !selectedCount || monitorSelectedBlockedCount>0}>Save selected</button><button class="btn" onclick={saveResults} disabled={profileContextState !== 'ready' || monitorAllBlockedCount>0}>Save to Monitor</button><span role="status" aria-live="polite">{saveStatus}{#if selectedCount && monitorSelectedBlockedCount} {monitorSelectedBlockedCount} selected row{monitorSelectedBlockedCount===1?' requires':'s require'} a local rescan before a selected Monitor save.{/if}{#if monitorAllBlockedCount} {monitorAllBlockedCount} result row{monitorAllBlockedCount===1?' requires':'s require'} a local rescan before an aggregate Monitor save.{/if}</span></div>
 
 <style>
   .rule-scope{font-size:var(--text-xs);overflow-wrap:anywhere;min-width:0;margin-block:.5rem}

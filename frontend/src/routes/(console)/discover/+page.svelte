@@ -858,7 +858,7 @@
   <div class="modes" role="tablist" aria-label="Discovery method">
     {#each ['typosquat', 'keyword', 'certificate-transparency', 'nameserver'] as method}
       {const id = $derived(method as Mode)}
-      <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class:active={mode===id} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
+      <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class={{ active: mode===id }} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
     {/each}
   </div>
   <div id="discovery-method-panel" role="tabpanel" aria-labelledby={`discovery-tab-${mode}`}>

@@ -39,7 +39,7 @@
 </script>
 
 <section class="case-filters layout-container" aria-label="Filter Cases">
-  <div class="filter-grid" class:expanded>
+  <div class={['filter-grid', { expanded }]}>
     <label class="field search">Search<input id="case-search" value={search} oninput={(event) => setSearch(event.currentTarget.value)} maxlength={MAX_CASE_VIEW_SEARCH_LENGTH} placeholder="Title, domain, Case ID, type or tag" autocomplete="off"></label>
     <button class="btn filter-toggle" aria-expanded={expanded} aria-controls="case-filter-options" type="button"
       onclick={() => expanded = !expanded}>Filters and sort{active ? ' · ' + active + ' active' : ''}</button>

@@ -15,7 +15,7 @@
   } = $props();
 </script>
 
-<div class="copyable-command" class:compact class:without-copy={!showCopy}>
+<div class={['copyable-command', { compact, 'without-copy': !showCopy }]}>
   <code><CommandTokens value={command} /></code>
   {#if showCopy}<CopyButton manualText={CommandTokens} value={command} description={`Copy ${label}`} />{/if}
 </div>

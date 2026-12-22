@@ -35,7 +35,7 @@
   <div class="contributors">
     {#if preview.length}
       {#if commonReason}<p class="shared-reason">{commonReason.source} · {commonReason.detail}</p>{/if}
-      <ol class:compact={Boolean(commonReason)} aria-label="Items needing attention">
+      <ol class={{ compact: Boolean(commonReason) }} aria-label="Items needing attention">
         {#each preview as item}
           {const record = $derived(item.caseLink)}
           {const reference = $derived(record && preview.some(other => other.caseLink?.domain === record.domain && other.caseLink.id !== record.id) ? caseNumber(record.id) : '')}

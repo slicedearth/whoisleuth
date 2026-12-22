@@ -297,7 +297,7 @@
   <p class="privacy-note">Campaign exports include their labels and descriptions. Review the file before sharing it.</p>
   <section class="campaign-list">
     {#each pagedCampaigns as campaign (campaign.id)}
-      <article class="campaign card" class:open={expandedId===campaign.id}>
+      <article class={['campaign card', { open: expandedId===campaign.id }]}>
         <button id={`campaign-head-${campaign.id}`} class="campaign-head" type="button" aria-expanded={expandedId===campaign.id} aria-controls={`campaign-${campaign.id}`} onclick={()=>open(campaign)}>
           <span><strong>{campaign.name}</strong>{#if campaign.description}<small>{campaign.description}</small>{/if}</span>
           <span>{campaign.domains.length} domain{campaign.domains.length===1?'':'s'}</span>

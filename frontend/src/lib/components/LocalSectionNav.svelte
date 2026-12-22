@@ -128,9 +128,14 @@
   });
 </script>
 
-<div class="local-nav-shell" bind:this={shell} bind:offsetHeight={height} class:track-current={trackCurrent} class:with-action={Boolean(action)} class:show-start-fade={showStartFade} class:show-end-fade={showEndFade && !action}>
+<div class={['local-nav-shell', {
+  'track-current': trackCurrent,
+  'with-action': Boolean(action),
+  'show-start-fade': showStartFade,
+  'show-end-fade': showEndFade && !action,
+}]} bind:this={shell} bind:offsetHeight={height}>
   {#if subject}
-    <a class="reading-subject" class:condensed href="#overview" onclick={event => activateLink(event, '#overview')}>
+    <a class={['reading-subject', { condensed }]} href="#overview" onclick={event => activateLink(event, '#overview')}>
       <bdi dir="ltr">{subject}</bdi>
       {#if coverage && coverage.complete + coverage.limited > 0}
         <span class="coverage" aria-label="Check coverage">
@@ -154,7 +159,7 @@
       <a
         href={link.href}
         use:registerLink={link.href}
-        class:active={trackCurrent && activeHref === link.href}
+        class={{ active: trackCurrent && activeHref === link.href }}
         aria-current={trackCurrent && activeHref === link.href ? 'location' : undefined}
         onclick={(event) => activateLink(event, link.href)}
       >{link.label}</a>

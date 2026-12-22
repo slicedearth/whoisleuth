@@ -58,7 +58,7 @@
   }
 </script>
 
-<details class="review-item" class:urgent={item.priority === 'urgent'} class:high={item.priority === 'high'} open={expanded}
+<details class={['review-item', { urgent: item.priority === 'urgent', high: item.priority === 'high' }]} open={expanded}
   ontoggle={(event) => {
     // Native toggle events can arrive after a page change removed this item.
     if (!event.currentTarget.isConnected) return;
@@ -82,7 +82,7 @@
       <div><dt>{timeLabel}</dt><dd><EvidenceTimestamp value={item.observedAt} label={`${timeLabel} for ${item.title}`} unavailable="at an unknown time" /></dd></div>
       <div><dt>Evidence</dt><dd>{item.evidenceFamily.replaceAll('_', ' ')} · {item.completeness} · {item.age}</dd></div>
       <div><dt>Item type</dt><dd>{item.kind.replaceAll('_', ' ')}</dd></div>
-      {#if item.dueAt}<div class:overdue={Date.parse(item.dueAt) <= Date.parse(now)}><dt>Due</dt><dd><EvidenceTimestamp value={item.dueAt} label={`due time for ${item.title}`} /></dd></div>{/if}
+      {#if item.dueAt}<div class={{ overdue: Date.parse(item.dueAt) <= Date.parse(now) }}><dt>Due</dt><dd><EvidenceTimestamp value={item.dueAt} label={`due time for ${item.title}`} /></dd></div>{/if}
     </dl>
     <details class="queue-reason"><summary>Why this is in the queue</summary>
       <p>{ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === membership.queue)?.label}: {membership.reason}</p>

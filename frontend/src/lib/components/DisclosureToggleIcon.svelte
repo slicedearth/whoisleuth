@@ -3,7 +3,7 @@
   let { expanded }: { expanded?: boolean } = $props();
 </script>
 
-<span class="toggle-icon" class:expanded class:native={expanded === undefined} aria-hidden="true">
+<span class={['toggle-icon', { expanded, native: expanded === undefined }]} aria-hidden="true">
   <StatusMark name="disclosure" size={17} />
 </span>
 

@@ -55,11 +55,11 @@
     {#if exclusions.length}<p>Excluded pixels are covered in this preview. Original files are unchanged.</p>{/if}
   {/if}
   <div class="crops" hidden={previewState !== 'ready'}>
-    <figure class:not-selected={side !== 'before'}>
+    <figure class={{ 'not-selected': side !== 'before' }}>
       <figcaption>Before · first selected image</figcaption>
       <div role="img" aria-label={`Before image, region ${ordinal}`}><canvas bind:this={before} width={tile.width} height={tile.height} aria-hidden="true"></canvas></div>
     </figure>
-    <figure class:not-selected={side !== 'after'}>
+    <figure class={{ 'not-selected': side !== 'after' }}>
       <figcaption>After · second selected image</figcaption>
       <div role="img" aria-label={`After image, region ${ordinal}`}><canvas bind:this={after} width={tile.width} height={tile.height} aria-hidden="true"></canvas></div>
     </figure>

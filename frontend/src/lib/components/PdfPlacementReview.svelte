@@ -13,7 +13,7 @@
     <p>Page {row.page} · {row.basis}. Solid outline: QR area. Dashed outline: overlapping link.</p>
     <svg role="img" aria-label={'Page ' + row.page + ' · ' + row.basis} viewBox="0 0 100 100" preserveAspectRatio="none" style:aspect-ratio={row.aspect}>
       {#each [row.area,row.overlay] as box, i}
-        {#if box}<rect x={100*box[0]} y={100*box[1]} width={100*(box[2]-box[0])} height={100*(box[3]-box[1])} class:link={i===1} vector-effect="non-scaling-stroke" />{/if}
+        {#if box}<rect x={100*box[0]} y={100*box[1]} width={100*(box[2]-box[0])} height={100*(box[3]-box[1])} class={{ link: i===1 }} vector-effect="non-scaling-stroke" />{/if}
       {/each}
     </svg>
     <table>

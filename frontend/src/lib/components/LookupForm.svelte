@@ -176,7 +176,7 @@
         </button>
       {/snippet}
     </LookupEntry>
-      {#if runScope}<span class="run-scope" class:extended={runScope !== 'Fast' && runScope !== 'Deep'} id="lookup-run-scope">Depth: {runScope}</span>{/if}
+      {#if runScope}<span class={['run-scope', { extended: runScope !== 'Fast' && runScope !== 'Deep' }]} id="lookup-run-scope">Depth: {runScope}</span>{/if}
     <p id="lookup-depth-detail" hidden={setupHidden}>{lookupMode === 'deep'
       ? domainEligible ? 'Deep adds WHOIS, web, DNS, TLS, registrar RDAP, and selected intelligence requests, so it may take longer.'
         : targetType === 'asn' ? 'Deep adds separately attributed WHOIS evidence to ASN registration. Domain, website and DNS enrichment do not apply.'

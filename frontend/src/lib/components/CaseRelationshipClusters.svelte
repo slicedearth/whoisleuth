@@ -126,7 +126,7 @@
   {#if visible.length}
     <div class="cluster-grid independent-grid">
       {#each visible as cluster (cluster.id)}
-        <article class:common={cluster.confidence === 'shared_infrastructure'}>
+        <article class={{ common: cluster.confidence === 'shared_infrastructure' }}>
           <header>
             <label class="select">
               <input type="checkbox" checked={selected.includes(cluster.id)} onchange={(event) => toggleSelected(cluster.id, event.currentTarget.checked)}>

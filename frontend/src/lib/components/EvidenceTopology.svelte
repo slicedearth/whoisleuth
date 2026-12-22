@@ -132,9 +132,10 @@
 {/snippet}
 
 <section
-  class:embedded
-  class:compact
-  class="evidence-topology card"
+  class={['evidence-topology card', {
+    embedded,
+    compact,
+  }]}
   aria-labelledby={`${id}-title`}
 >
   {#if !embedded}
@@ -180,14 +181,16 @@
         {#each graph.edges as edge (edge.id)}
           <path
             d={edge.path}
-            class:active={activeNodeId === edge.nodeId}
-            class:highlighted={highlightedSection === edge.nodeId}
-            class:dimmed={Boolean(activeNodeId) && activeNodeId !== edge.nodeId && highlightedSection !== edge.nodeId}
-            class:derived={edge.provenance === 'derived'}
-            class:success={edge.status === 'success'}
-            class:partial={edge.status === 'partial' || edge.status === 'warning' || edge.status === 'inconclusive' || edge.status === 'rate_limited'}
-            class:failed={edge.status === 'error' || edge.status === 'unavailable'}
-            class:limited={edge.status === 'unsupported' || edge.status === 'skipped' || edge.status === 'disabled' || edge.status === 'not_found'}
+            class={{
+              active: activeNodeId === edge.nodeId,
+              highlighted: highlightedSection === edge.nodeId,
+              dimmed: Boolean(activeNodeId) && activeNodeId !== edge.nodeId && highlightedSection !== edge.nodeId,
+              derived: edge.provenance === 'derived',
+              success: edge.status === 'success',
+              partial: edge.status === 'partial' || edge.status === 'warning' || edge.status === 'inconclusive' || edge.status === 'rate_limited',
+              failed: edge.status === 'error' || edge.status === 'unavailable',
+              limited: edge.status === 'unsupported' || edge.status === 'skipped' || edge.status === 'disabled' || edge.status === 'not_found',
+            }}
           />
         {/each}
       </g>
@@ -220,7 +223,7 @@
         {#each graph.nodes as node (node.id)}
           <g
             role="presentation"
-            class:linked={Boolean(node.href)}
+            class={{ linked: Boolean(node.href) }}
             onmouseenter={() => setHoveredNode(node.id)}
             onmouseleave={() => clearHoveredNode(node.id)}
             onpointerdown={(event) => startNodePointer(event, node.id, node.href)}
@@ -229,10 +232,11 @@
             onpointercancel={cancelNodePointer}
           >
             <g
-              class={`source-node family-${node.family} state-${node.status}`}
-              class:active={activeNodeId === node.id}
-              class:highlighted={highlightedSection === node.id}
-              class:dimmed={Boolean(activeNodeId) && activeNodeId !== node.id && highlightedSection !== node.id}
+              class={[`source-node family-${node.family} state-${node.status}`, {
+                active: activeNodeId === node.id,
+                highlighted: highlightedSection === node.id,
+                dimmed: Boolean(activeNodeId) && activeNodeId !== node.id && highlightedSection !== node.id,
+              }]}
               data-source-id={node.id}
               style={`--source-color:${sourceColour(node.family)}`}
             >
@@ -258,8 +262,7 @@
                 y={node.y + (wrapsSourceLabel(node.label) ? 6 : 10)}
                 width={node.width - 70}
                 height={wrapsSourceLabel(node.label) ? 36 : 18}
-                class:wrapped={wrapsSourceLabel(node.label)}
-                class="node-copy source-title-copy"
+                class={['node-copy source-title-copy', { wrapped: wrapsSourceLabel(node.label) }]}
               >
                 <div xmlns="http://www.w3.org/1999/xhtml" class="node-title">{node.label}</div>
               </foreignObject>
@@ -289,9 +292,10 @@
   <ol class="source-rail" aria-label="Evidence item status">
     {#each graph.nodes as node (node.id)}
       <li
-        class={`family-${node.family} state-${node.status}`}
-        class:active={activeNodeId === node.id}
-        class:highlighted={highlightedSection === node.id}
+        class={[`family-${node.family} state-${node.status}`, {
+          active: activeNodeId === node.id,
+          highlighted: highlightedSection === node.id,
+        }]}
         data-source-id={node.id}
         style={`--source-color:${sourceColour(node.family)}`}
         onmouseenter={() => setHoveredNode(node.id)}

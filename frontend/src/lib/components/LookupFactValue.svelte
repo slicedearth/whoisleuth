@@ -5,7 +5,7 @@
   const fact = $derived(displayKeyFact(item));
 </script>
 
-<bdi class="value" class:missing={item.value === null}>
+<bdi class={['value', { missing: item.value === null }]}>
   {#if fact.datetime}<time datetime={fact.datetime}>{fact.value}</time>{:else}{fact.value}{/if}
 </bdi>
 <small>{lookupKeyFactProvenance(item)} · {#if fact.checked}Checked <time datetime={fact.checked.datetime}>{fact.checked.readable}</time>{:else}Check time not recorded{/if}</small>

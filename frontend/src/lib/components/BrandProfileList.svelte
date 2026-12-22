@@ -52,9 +52,12 @@
 
 {#if profiles.length}
   <section>
-    <div class="profiles" class:single={profiles.length === 1 && !readOnly}>
+    <div class={['profiles', { single: profiles.length === 1 && !readOnly }]}>
       {#each pagedProfiles as profile}
-        <article id={`profile-${profile.id}`} class="profile card" class:active={profile.id === activeId} class:focused={Boolean(focusId) && profile.id === focusId}>
+        <article id={`profile-${profile.id}`} class={['profile card', {
+          active: profile.id === activeId,
+          focused: Boolean(focusId) && profile.id === focusId,
+        }]}>
           <header class="section-head">
             <div><p class="eyebrow">{readOnly ? 'Synthetic profile' : profile.id === focusId ? 'Search result' : profile.id === activeId ? 'Active profile' : 'Saved profile'}</p><h2>{profile.name}</h2></div>
             {#if !readOnly && activate}<input type="radio" name="active-profile" aria-label={`Set ${profile.name} active`} checked={profile.id === activeId} disabled={activationDisabled??busy} onchange={async (event) => { const input=event.currentTarget; if (await activate?.(profile.id) === false && input.isConnected) input.checked = false; }}>{/if}

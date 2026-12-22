@@ -67,7 +67,7 @@
   }
 </script>
 
-<section class="profile-clusters" class:card={!embedded} class:embedded aria-labelledby="profile-clusters-title">
+<section class={['profile-clusters', { card: !embedded, embedded }]} aria-labelledby="profile-clusters-title">
   <header class="section-head">
     <div>
       <p class="eyebrow">Saved website profiles</p>
@@ -76,7 +76,7 @@
     </div>
     <span>{summary.clusters.length} cluster{summary.clusters.length === 1 ? '' : 's'}</span>
   </header>
-  <div class="filters" class:single={!showSearch}>
+  <div class={['filters', { single: !showSearch }]}>
     {#if showSearch}<label class="field">Search saved profiles<input type="search" bind:value={query} oninput={() => resultPage = 1} maxlength="200" placeholder="Domain, technology, or evidence type"></label>{/if}
     <label class="field">Relationship type<select bind:value={kind} onchange={() => resultPage = 1}><option value="all">All</option><option value="similarity">Weighted relationships</option><option value="technology">Technology</option><option value="identity">Page identity</option><option value="tracker">Tracking identifier</option><option value="form_action">Form action</option><option value="resource_host">Resource host</option></select></label>
   </div>

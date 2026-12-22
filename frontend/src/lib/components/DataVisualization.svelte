@@ -24,7 +24,7 @@
   } = $props();
 </script>
 
-<section {id} class:compact class="data-visualization card" aria-labelledby={`${id}-title`}>
+<section {id} class={['data-visualization card', { compact }]} aria-labelledby={`${id}-title`}>
   <header>
     <div>
       <p class="eyebrow">{eyebrow}</p>

@@ -241,7 +241,7 @@
         <h2>{group.label}</h2>
         <ul>
         {#each group.items as item}
-          <li class:current-page={item.href === currentPath}>
+          <li class={{ 'current-page': item.href === currentPath }}>
             <a class="page-link" aria-current={item.href === currentPath ? 'page' : undefined} href={item.href} onclick={mobile ? (event) => followLink(event, item.href) : undefined}>{item.label}</a>
           </li>
         {/each}
@@ -254,7 +254,7 @@
   </nav>
 {/snippet}
 
-<aside class="reference-sidebar" class:tool bind:this={sidebar}>
+<aside class={['reference-sidebar', { tool }]} bind:this={sidebar}>
   <div class="toolbar-trail">{@render trail()}</div>
   <div class="reference-browser">
     <button type="button" disabled={!ready} aria-label="Browse documentation" aria-haspopup="dialog" aria-expanded={navigatorOpen} onclick={(event) => openNavigator(event.currentTarget)}>Browse<span class="long-label">{' '}documentation</span></button>

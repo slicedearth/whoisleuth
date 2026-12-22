@@ -171,7 +171,7 @@
   {#if visible.length}
     <ol class="queue">
       {#each visible as item (item.id)}
-        <li class:high={item.priority === 'high'}>
+        <li class={{ high: item.priority === 'high' }}>
           <div class="queue-main">
             <div class="badges">
               <span>{item.owner === 'bulk' ? 'Bulk' : 'Case pin'}</span>

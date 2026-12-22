@@ -84,7 +84,7 @@
       {#each lensOptions as [id, label]}
         <button
           type="button"
-          class:active={lens === id}
+          class={{ active: lens === id }}
           aria-pressed={lens === id}
           onclick={() => { lens = id; page = 1; }}
         >{label}<span class="sr-only">{': '}</span><span class="count">{lensCounts[id]}</span><span class="sr-only">{` exact relationship${lensCounts[id] === 1 ? '' : 's'}`}</span></button>
@@ -125,7 +125,7 @@
         <ul class="edge-list">
           {#each matchingEdges.slice(offset, offset + pageSize) as edge, index (edge.id)}
             {const active = $derived(highlighted?.edgeIds.has(edge.id) ?? false)}
-            <li class:partial-edge={edge.completeness !== 'complete'} class:highlighted={active}>
+            <li class={{ 'partial-edge': edge.completeness !== 'complete', highlighted: active }}>
               <div>
                 <strong>{nodesById.get(edge.source)?.label ?? edge.source}</strong>
                 <span>{edge.label}</span>
@@ -156,8 +156,8 @@
         <ul>
           {#each graph.sources as source, index (source.id)}
             {const active = $derived(source.id === highlighted?.source.id)}
-            <li class:highlighted={active}>
-              <div><strong>{source.label}</strong><span class:partial-source={source.completeness !== 'complete'}>{source.completeness}</span></div>
+            <li class={{ highlighted: active }}>
+              <div><strong>{source.label}</strong><span class={{ 'partial-source': source.completeness !== 'complete' }}>{source.completeness}</span></div>
               <p>{source.observedAt ? formatEvidenceDate(source.observedAt) : 'Observation time unavailable'}</p>
               {#if source.limitations.length}<small>{source.limitations.join(' ')}</small>{/if}
               {#if highlight && traces?.has(source.id)}

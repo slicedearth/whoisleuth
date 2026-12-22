@@ -135,7 +135,7 @@
       <fieldset>
         <legend>{labels[control]}</legend>
         <p>{retained ? `Last reviewed ${formatEvidenceDate(retained.assertedAt)}` : 'No recorded review'}</p>
-        <p class:expired={drafts[control].expiresAt !== '' && Date.parse(`${drafts[control].expiresAt}T23:59:59.999Z`) < Date.now()}>{expiryLabel(drafts[control].expiresAt)}</p>
+        <p class={{ expired: drafts[control].expiresAt !== '' && Date.parse(`${drafts[control].expiresAt}T23:59:59.999Z`) < Date.now() }}>{expiryLabel(drafts[control].expiresAt)}</p>
         <label>
           Review state
           <select value={drafts[control].state} onchange={(event) => update(control, 'state', event.currentTarget.value)}>

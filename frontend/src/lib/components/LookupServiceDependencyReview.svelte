@@ -135,7 +135,7 @@
   <summary>
     <span class="disclosure-heading">
       <span class="evidence-summary-title" role="heading" aria-level="4">Service dependency review</span>
-      <span class="review-status" class:attention={review.state === 'review'}>{review.label}</span>
+      <span class={['review-status', { attention: review.state === 'review' }]}>{review.label}</span>
     </span>
   </summary>
   <div class="body">
@@ -178,7 +178,7 @@
     {#if review.dependencies.length}
       <div class="dependency-grid independent-grid">
         {#each review.dependencies as dependency}
-          <article class:attention={dependency.state === 'candidate' || dependency.state === 'unresolved'}>
+          <article class={{ attention: dependency.state === 'candidate' || dependency.state === 'unresolved' }}>
             <header><span>{dependency.recordType}</span><strong>{dependencyStateLabel(dependency)}</strong></header>
             <code>{dependency.target}</code>
             {#if dependency.serviceFamily}<p class="classification">{dependency.serviceFamily}{dependency.catalogueFreshness === 'current' ? '' : ' · catalogue review overdue'}</p>{/if}
@@ -206,7 +206,7 @@
               <p class="qualification">{qualificationLabel(dependency)}</p>
             {/if}
             {#if dependency.scope !== 'unspecified'}
-              <p class:scope-match={dependency.scope === 'authorized'} class="scope-state">
+              <p class={['scope-state', { 'scope-match': dependency.scope === 'authorized' }]}>
                 {dependency.scope === 'authorized' ? 'Within reviewed scope' : 'Outside reviewed scope'}
               </p>
             {/if}

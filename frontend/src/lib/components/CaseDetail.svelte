@@ -307,7 +307,7 @@
   </form>
 {/snippet}
 
-<article class="case-detail" class:bench class:workpadCollapsed data-case-detail={record.id} data-pane={pane}>
+<article class={['case-detail', { bench, workpadCollapsed }]} data-case-detail={record.id} data-pane={pane}>
   <div class="case-return">
     <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
     <span title={record.domain}>{record.domain}</span>

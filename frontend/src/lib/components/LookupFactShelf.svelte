@@ -162,7 +162,7 @@
   </dl>
 {/snippet}
 
-<section class="shelf" class:compact class:short aria-label="Comparison shelf">
+<section class={['shelf', { compact, short }]} aria-label="Comparison shelf">
   <div class="tools">
     <button type="button" class="text-link" bind:this={trigger} aria-haspopup={compact ? 'dialog' : undefined}
       aria-expanded={compact ? undefined : expanded} aria-controls={compact ? 'review-facts' : listId}
@@ -221,7 +221,7 @@
           <button type="button" class="btn" aria-disabled={index === items.length - 1} onclick={() => step(1)}>Next</button>
         </div>
       {/if}
-      <dl class:single class:spacious={shown.length <= 2}>
+      <dl class={{ single, spacious: shown.length <= 2 }}>
         {#each shown as item (item.id)}
           {const visible = $derived(revealed.includes(item.id))}
           <div>

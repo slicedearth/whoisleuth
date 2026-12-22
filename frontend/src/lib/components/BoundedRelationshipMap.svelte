@@ -185,12 +185,14 @@
             {const path = $derived(forceGraphCurve(nodesById.get(link.sourceId)!, nodesById.get(link.targetId)!, link.id, directed))}
             <path
               d={path}
-              class:partial={link.kind === 'partial'}
-              class:unknown={link.kind === 'unknown'}
-              class:derived={link.kind === 'derived'}
-              class:summary={link.kind === 'summary'}
-              class:muted={linkIsMuted(link)}
-              class:highlighted={sourceSelected(link) && !linkIsMuted(link)}
+              class={{
+                partial: link.kind === 'partial',
+                unknown: link.kind === 'unknown',
+                derived: link.kind === 'derived',
+                summary: link.kind === 'summary',
+                muted: linkIsMuted(link),
+                highlighted: sourceSelected(link) && !linkIsMuted(link),
+              }}
               marker-end={directed ? `url(#${markerId})` : undefined}
             ><title>{link.detail || link.kind}</title></path>
             {#if directed && filtersActive && link.kind === 'observed' && !linkIsMuted(link)}
@@ -203,8 +205,7 @@
           {#each graph.nodes as node (node.id)}
             <g
               transform={`translate(${node.x} ${node.y})`}
-              class={`node kind-${node.kind} cluster-${node.clusterIndex}`}
-              class:muted={nodeIsMuted(node)}
+              class={[`node kind-${node.kind} cluster-${node.clusterIndex}`, { muted: nodeIsMuted(node) }]}
             >
               {#if (tracedNode ? node.id === tracedNode.id : selectedGroup) && node.kind !== 'target' && !nodeIsMuted(node)}<circle class="node-halo" r="30"></circle>{/if}
               {#if node.kind === 'target'}
@@ -235,7 +236,7 @@
                 ></rect>
               {/if}
               <text
-                class:target-label={node.kind === 'target'}
+                class={{ 'target-label': node.kind === 'target' }}
                 style:font-size={`${FORCE_GRAPH_LABEL_FONT_SIZE}px`}
                 y={node.kind === 'target' ? -(node.labelLines.length - 1) * FORCE_GRAPH_LABEL_LINE_HEIGHT / 2 + 4 : 39}
                 text-anchor="middle"
@@ -253,7 +254,13 @@
     >
       <ul aria-hidden="true">
         {#each mobileLinks.slice(0, 12) as link (link.id)}
-          <li class:highlighted={sourceSelected(link)} class:partial={link.kind === 'partial'} class:unknown={link.kind === 'unknown'} class:derived={link.kind === 'derived'} class:summary={link.kind === 'summary'}>
+          <li class={{
+            highlighted: sourceSelected(link),
+            partial: link.kind === 'partial',
+            unknown: link.kind === 'unknown',
+            derived: link.kind === 'derived',
+            summary: link.kind === 'summary',
+          }}>
             <span>{nodeLabel(link.sourceId)}</span>
             <b aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></b>
             <span>{nodeLabel(link.targetId)}</span>

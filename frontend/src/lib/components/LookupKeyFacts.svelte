@@ -97,7 +97,7 @@
           <div class="group-heading"><h5>{group.label}</h5><a href={`#${group.section}`}>{group.link}</a></div>
           <dl>
             {#each group.facts as item (item.id)}
-              <div data-fact-id={item.id} class:origin={origin === item}>
+              <div data-fact-id={item.id} class={{ origin: origin === item }}>
                 <dt>
                   <label>
                     <input type="checkbox" checked={selected.includes(item.id)} onchange={() => toggle(item.id)}>

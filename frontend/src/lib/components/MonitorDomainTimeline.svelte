@@ -51,7 +51,7 @@
               width={event.width}
               height={cell.height}
               rx="4"
-              class:changed={cell.count > 0}
+              class={{ changed: cell.count > 0 }}
               fill-opacity={cell.count > 0 ? Math.max(.22, cell.count / timeline.maxChanges) : 1}
             ><title>{formatDate(event.checkedAt)}: {cell.label}, {cell.count} change{cell.count === 1 ? '' : 's'}</title></rect>
           {/each}
@@ -69,7 +69,7 @@
             <strong>{formatDate(event.checkedAt)}</strong>
             <div>
               {#each event.cells as cell}
-                <span class:changed={cell.count > 0}>
+                <span class={{ changed: cell.count > 0 }}>
                   {cell.label}
                   <b>{cell.count}</b>
                 </span>

@@ -4,10 +4,10 @@
 </script>
 
 {#if Number.isSafeInteger(total) && Number.isSafeInteger(complete) && total > 0 && complete >= 0 && complete <= total}
-  <span class="coverage-track" class:continuous={total > 12} aria-hidden="true">
+  <span class={['coverage-track', { continuous: total > 12 }]} aria-hidden="true">
     {#if total <= 12}
       {#each Array(total) as _, index}
-        <span class:filled={index < complete}></span>
+        <span class={{ filled: index < complete }}></span>
       {/each}
     {:else}
       <span class="filled" style:width={`${100 * complete / total}%`}></span>

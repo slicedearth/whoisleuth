@@ -280,7 +280,7 @@
       onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
   </div>
 </PageHeading>
-<div class="dashboard-start" class:prioritised={workAhead && attentionSummary}>
+<div class={['dashboard-start', { prioritised: workAhead && attentionSummary }]}>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <div class="investigation-column">
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
@@ -325,7 +325,7 @@
 </section>
 {:else}
 {const attentionBeside = $derived((attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable))}
-<div class="dashboard-work-grid" class:single={!attentionBeside} aria-busy={summaryPending}>
+<div class={['dashboard-work-grid', { single: !attentionBeside }]} aria-busy={summaryPending}>
 {#if attentionBeside}<div>
 {#if attentionSummary}
   <DashboardAttentionSummary summary={attentionSummary} />

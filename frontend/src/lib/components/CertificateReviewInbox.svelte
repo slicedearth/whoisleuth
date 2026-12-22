@@ -116,7 +116,7 @@
   {#if visible.length}
     <ol class="findings">
       {#each visible as finding (finding.id)}
-        <li class:review={finding.state === 'review' || finding.state === 'expired'}>
+        <li class={{ review: finding.state === 'review' || finding.state === 'expired' }}>
           <div class="meta">
             <span>{finding.profileName}</span>
             <span>{finding.evidenceClass.replaceAll('_', ' ')}</span>

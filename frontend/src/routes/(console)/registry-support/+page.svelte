@@ -140,7 +140,7 @@
         <article class="inspection-card card">
           <header>
             <div><p class="eyebrow">{profile.explicitSuffixProfile ? 'Explicit suffix profile' : 'Generic fallback'}</p><h3>.{profile.suffixes[0]}</h3></div>
-            <span class="coverage-badge" class:documented={profile.coverageState === 'access_documented'}>{registryCoverageLabel(profile.coverageState)}</span>
+            <span class={['coverage-badge', { documented: profile.coverageState === 'access_documented' }]}>{registryCoverageLabel(profile.coverageState)}</span>
           </header>
           <dl>
             <div><dt>Catalogue</dt><dd>Version {catalogue.version}</dd></div>
@@ -249,7 +249,7 @@
             {const documentationLinks = $derived(registryDocumentationLinks(row.documentationUrls))}
             <tr>
               <td data-label="Suffix"><code>.{row.suffixes[0]}</code><small>{registrySupportLabel(row.registryClass)}</small></td>
-              <td data-label="Coverage"><span class:documented={row.coverageState === 'access_documented'} class="coverage-badge">{registryCoverageLabel(row.coverageState)}</span></td>
+              <td data-label="Coverage"><span class={['coverage-badge', { documented: row.coverageState === 'access_documented' }]}>{registryCoverageLabel(row.coverageState)}</span></td>
               <td data-label="Registry access"><strong>RDAP</strong><span>{registryAccessLabel(row.rdapAccessProfile)}</span><strong>WHOIS</strong><span>{registryAccessLabel(row.whoisAccessProfile)}</span></td>
               <td data-label="WHOIS behaviour"><strong>{registrySupportLabel(row.whoisQueryProfile)}</strong><span>{registrySupportLabel(row.whoisParserProfile)}</span></td>
               <td data-label="Profile details">

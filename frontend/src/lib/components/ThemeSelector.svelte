@@ -152,8 +152,7 @@
       <div class="theme-options" role="listbox" aria-label="Colour theme options">
         {#each options as option, index}
           <button
-            class="theme-option"
-            class:selected={preference === option.value}
+            class={['theme-option', { selected: preference === option.value }]}
             type="button"
             role="option"
             aria-label={`${option.label} theme`}

@@ -101,7 +101,7 @@
 <svelte:document onclickcapture={dismissOutside} onfocusin={dismissOutside} onkeydown={escapeMenu} />
 <svelte:window onresize={closeResources} />
 
-<div class="public-shell" class:documentation-shell={referenceSectionActive}>
+<div class={['public-shell', { 'documentation-shell': referenceSectionActive }]}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="site-header">
   <header class="public-header">
@@ -109,7 +109,7 @@
     <nav class="public-navigation-desktop" aria-label="Public navigation">
       {#each publicHeaderNavigation as item}
         {const current = $derived(publicItemCurrent(item.href))}
-        <a data-public-route={item.href} class:active={Boolean(current)} aria-current={current} href={item.href}>{item.label}</a>
+        <a data-public-route={item.href} class={{ active: Boolean(current) }} aria-current={current} href={item.href}>{item.label}</a>
         {#if item.href === '/resources'}
           <details class="resource-menu" bind:this={resourcesMenu}>
             <summary aria-label="Browse resources"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
@@ -133,19 +133,19 @@
           </details>
         {/if}
       {/each}
-      <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}><span class="console-label-full" aria-hidden="true">Open console</span><span class="console-label-short" aria-hidden="true">Console</span></a>
+      <a class={['console-link', { active: page.url.pathname==='/login' }]} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}><span class="console-label-full" aria-hidden="true">Open console</span><span class="console-label-short" aria-hidden="true">Console</span></a>
       <ThemeSelector />
       {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
     </nav>
     <div class="public-navigation-mobile">
-      <a class="console-link" class:active={page.url.pathname==='/login'} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}>Console</a>
+      <a class={['console-link', { active: page.url.pathname==='/login' }]} aria-current={page.url.pathname==='/login'?'page':undefined} aria-label="Open console" href={session==='anonymous'?'/login':'/dashboard'}>Console</a>
       <ThemeSelector />
       <details class="site-menu" bind:this={siteMenu}>
         <summary><span class="sr-only">Menu</span><span class="menu-icon"><IntelligenceIcon name="menu" size={18} /></span><span class="close-icon"><IntelligenceIcon name="close" size={18} /></span></summary>
         <nav aria-label="Public navigation">
           {#each publicHeaderNavigation as item}
             {const current = $derived(publicItemCurrent(item.href))}
-            <a class:active={Boolean(current)} aria-current={current} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
+            <a class={{ active: Boolean(current) }} aria-current={current} href={item.href} onclick={closeSiteMenu}>{item.label}</a>
           {/each}
           {#if session==='authenticated'}<button class="sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking session…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>{/if}
         </nav>
@@ -156,7 +156,10 @@
   </div>
 
   <div class="public-body">
-  <main class="public-content" class:reference-page={referenceSectionActive} class:login-page={page.url.pathname === '/login'} id="main-content" tabindex="-1">
+  <main class={['public-content', {
+    'reference-page': referenceSectionActive,
+    'login-page': page.url.pathname === '/login',
+  }]} id="main-content" tabindex="-1">
     {@render children()}
   </main>
 

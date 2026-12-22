@@ -90,7 +90,7 @@
       <li>Checksums detect changes but do not identify or authenticate the person who created the capsule.</li>
       <li>Case notes, contacts, response actions, and raw source payloads are excluded.</li>
     </ul>
-    <label class:disabled={!analystRecordCount}>
+    <label class={{ disabled: !analystRecordCount }}>
       <input type="checkbox" bind:checked={includeAnalystRecords} disabled={!analystRecordCount || busy}>
       Include {analystRecordCount} analyst decision and assertion record{analystRecordCount === 1 ? '' : 's'} from the linked case
     </label>

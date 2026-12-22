@@ -27,7 +27,7 @@
     <strong>{risk.label}</strong>
     <span class="sr-only">Risk triage. {risk.summary}</span>
   </span>
-  <small class:sr-only={sharedModel}>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
+  <small class={{ 'sr-only': sharedModel }}>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
   {#if panelId}
     <button class="risk-toggle" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
       aria-label={`Risk factors for ${domain}`} onclick={() => onopenchange?.(!open)}>

@@ -307,7 +307,7 @@
 {#if rules.length}
   <section class="rule-list" aria-label="Custom detection rules">
     {#each rules as rule (rule.id)}
-      <article class="rule card" class:disabled={!rule.enabled}>
+      <article class={['rule card', { disabled: !rule.enabled }]}>
         <header><div><strong>{rule.name}</strong><small>{rule.match==='all'?'All':'Any'} of {rule.conditions.length} condition{rule.conditions.length===1?'':'s'} · {caseSourceState === 'ready' ? `${countMatches(rule.id)} current match${countMatches(rule.id)===1?'':'es'}` : 'current matches unavailable'}</small></div><div><button id={`rule-toggle-${rule.id}`} type="button" class="btn small" aria-pressed={rule.enabled} onclick={()=>toggle(rule)} disabled={mutating || refreshRequired}>{rule.enabled?'Enabled':'Disabled'}</button><button type="button" class="btn small danger" onclick={()=>remove(rule)} disabled={mutating || refreshRequired}>Delete</button></div></header>
         <ul>{#each rule.conditions as condition}<li>{conditionLabel(condition)}</li>{/each}</ul>
         <footer><span>Custom contribution <strong>+{rule.riskDelta}</strong></span>{#if rule.tag}<span>Suggested tag <strong>{rule.tag}</strong></span>{/if}</footer>

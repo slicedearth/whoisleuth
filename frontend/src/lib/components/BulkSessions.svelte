@@ -158,7 +158,7 @@
     <div class="session-list">
       {#each sessions as session (session.id)}
         {const resume = $derived(planBulkSessionResume(session))}
-        <article class:current={session.id === currentSessionId}>
+        <article class={{ current: session.id === currentSessionId }}>
           <div>
             <h3>{session.name}</h3>
             <p>{session.mode === 'deep' ? 'Deep' : 'Fast'} · {session.results.length}/{session.domains.length} processed · {sourceSummary(session)}</p>

@@ -47,7 +47,7 @@
         <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
       {/if}
       <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.displayedHostname ? null : link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
-      <div class:embedded={embedded.length > 0}><dt>Addresses written inside it</dt><dd>
+      <div class={{ embedded: embedded.length > 0 }}><dt>Addresses written inside it</dt><dd>
         {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}</li>{/each}</ul><p>{EMBEDDED_CAVEAT}</p>
         {:else}None found{/if}
       </dd></div>
@@ -67,7 +67,7 @@
   {const parts = $derived(publicLinkParts(link, target))}
   {const children = $derived(inside(link.id))}
   {const parent = $derived(link.parentId ? position.get(link.parentId) : undefined)}
-  <article class:embedded={Boolean(link.parentId)} aria-labelledby={`${idPrefix}-${link.id}`}>
+  <article class={{ embedded: Boolean(link.parentId) }} aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
     <div class="parts" role="group" aria-label={`Address parts for ${named(index + 1)}`}>
       <details>

@@ -50,18 +50,18 @@
 
 <DataVisualization {id} {eyebrow} {title} {description} {metric} {metricLabel} compact>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the bounded chart is keyboard reachable -->
-  <div class:replace-on-mobile={fallbackMode === 'mobile'} class="visual-frame" role="img" tabindex="0" aria-label={visualLabel} use:horizontalKeyboardScroll>
+  <div class={['visual-frame', { 'replace-on-mobile': fallbackMode === 'mobile' }]} role="img" tabindex="0" aria-label={visualLabel} use:horizontalKeyboardScroll>
     {@render visual()}
   </div>
   <ul class="visual-legend" aria-label={legendLabel}>
     {#each boundedLegend as item (`${item.colour}-${item.label}`)}
       <li>
-        <span class={`legend-mark token-${item.colour} shape-${item.shape ?? 'circle'}`} class:dashed={item.dashed} aria-hidden="true"></span>
+        <span class={[`legend-mark token-${item.colour} shape-${item.shape ?? 'circle'}`, { dashed: item.dashed }]} aria-hidden="true"></span>
         <span>{item.label}</span>
       </li>
     {/each}
   </ul>
-  <div class:mobile-only={fallbackMode === 'mobile'} class="visual-fallback">
+  <div class={['visual-fallback', { 'mobile-only': fallbackMode === 'mobile' }]}>
     {@render fallback()}
   </div>
   {#if note}<p class="visual-note">{note}</p>{/if}

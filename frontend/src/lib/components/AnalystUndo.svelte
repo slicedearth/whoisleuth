@@ -63,7 +63,7 @@
 </script>
 
 {#if action}
-  <section class="undo-toast" class:inline-mobile={inlineMobile} aria-live="polite" aria-label="Undo analyst change">
+  <section class={['undo-toast', { 'inline-mobile': inlineMobile }]} aria-live="polite" aria-label="Undo analyst change">
     <div>
       <strong>{action.action}</strong>
       <span>{action.affectedRecord}</span>
@@ -73,7 +73,7 @@
     <button type="button" class="dismiss" aria-label="Dismiss undo" onclick={dismiss}><IntelligenceIcon name="close" size={18} /></button>
   </section>
 {:else if outcome}
-  <p class="undo-outcome" class:inline-mobile={inlineMobile} role="status">{outcome}</p>
+  <p class={['undo-outcome', { 'inline-mobile': inlineMobile }]} role="status">{outcome}</p>
 {/if}
 
 <style>

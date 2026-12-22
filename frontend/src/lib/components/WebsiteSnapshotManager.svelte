@@ -197,7 +197,7 @@
     <div class="toolbar">
       <button class="btn" type="button" onclick={save} disabled={!canSave || operation !== 'ready'}>Save current snapshot</button>
       <button class="btn" type="button" onclick={download} disabled={!snapshots.length || operation !== 'ready'}>Export</button>
-      <label class="btn file-btn" class:disabled={operation !== 'ready'}>Import<input type="file" accept="application/json,.json" onchange={importFile} disabled={operation !== 'ready'}></label>
+      <label class={['btn file-btn', { disabled: operation !== 'ready' }]}>Import<input type="file" accept="application/json,.json" onchange={importFile} disabled={operation !== 'ready'}></label>
     </div>
   </header>
   <p>Save after reviewing a completed Deep Lookup. Snapshots retain curated technology identifiers, posture states, identity digests, source health, completeness and timestamps. Differences are review cues.</p>
@@ -242,7 +242,7 @@
           </dl>
         </section>
       {/snippet}
-      <div class="comparison" class:incomparable={!comparison.compatible}>
+      <div class={['comparison', { incomparable: !comparison.compatible }]}>
         <strong>{comparison.compatible ? `${comparison.changes.length} field difference${comparison.changes.length === 1 ? '' : 's'} to review` : 'Snapshots are not comparable'}</strong>
         {#if before?.webObservationMode || after?.webObservationMode}<p>Selected URL snapshots omit paths and queries. Web differences cannot establish a change at the same page; certificate and DNS evidence retain their separate scope.</p>
         {:else if comparison.compatible && !comparison.complete}<p>Some fields cannot be compared. A missing value does not prove it was added or removed.</p>{/if}
@@ -267,7 +267,7 @@
           <h4 id="dependency-transition-title">Dependency transitions to review</h4>
           <ul>
             {#each comparison.dependencyTransitions as transition}
-              <li class:attention={transition.state === 'active_to_unresolved' || transition.state === 'active_to_deprovision_cue'}>
+              <li class={{ attention: transition.state === 'active_to_unresolved' || transition.state === 'active_to_deprovision_cue' }}>
                 <strong>{transition.recordType} · {transition.state.replaceAll('_', ' ')}</strong>
                 <code>{transition.target}</code>
                 <p>{transition.detail}</p>

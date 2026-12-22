@@ -11,17 +11,17 @@
     <p>Compare current web and mail evidence without treating point-in-time records as activation dates.</p>
   </header>
   <div class="context-grid">
-    <article class:attention={context.web.state === 'inconclusive'}>
+    <article class={{ attention: context.web.state === 'inconclusive' }}>
       <span>Web</span>
       <strong>{context.web.label}</strong>
       <p>{context.web.detail}</p>
     </article>
-    <article class:attention={context.mail.state === 'inconclusive' || context.mail.state === 'mail_auth_gap'}>
+    <article class={{ attention: context.mail.state === 'inconclusive' || context.mail.state === 'mail_auth_gap' }}>
       <span>Mail</span>
       <strong>{context.mail.label}</strong>
       <p>{context.mail.detail}</p>
     </article>
-    <article class:attention={context.relationship.state === 'inconclusive'}>
+    <article class={{ attention: context.relationship.state === 'inconclusive' }}>
       <span>Comparison</span>
       <strong>{context.relationship.label}</strong>
       <p>{context.relationship.detail}</p>

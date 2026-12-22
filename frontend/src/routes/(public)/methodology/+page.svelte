@@ -22,7 +22,7 @@
   summary={['Follow a finding back to its source, see what the check returned and decide what you can conclude.']}
   sections={pageSections}
 >
-  <div class:print-cards-only={printFieldCardsOnly}>
+  <div class={{ 'print-cards-only': printFieldCardsOnly }}>
     <section class="worked-examples" id="worked-claims" aria-labelledby="worked-claims-title">
       <h2 id="worked-claims-title">Inspect a claim</h2>
       <p>Compare two reports or see what a failed recheck tells you. Both exercises use the same fictional records as the <a href="/examples">input examples</a>.</p>

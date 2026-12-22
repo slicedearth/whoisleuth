@@ -200,14 +200,20 @@
       <input bind:value={expectedSha256} maxlength="64" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Paste a trusted 64-character checksum before choosing the file" />
     </label>
     <p class="note">The file stays in this browser tab. Replay validates schema, nesting and entry bounds, calculates the file digest, optionally verifies a trusted checksum, and renders bounded normalised facts only.</p>
-    <p class="replay-status" class:status-success={statusState === 'success'} class:status-error={statusState === 'error'} role={statusState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{status}</p>
+    <p class={['replay-status', {
+      'status-success': statusState === 'success',
+      'status-error': statusState === 'error',
+    }]} role={statusState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{status}</p>
 
     {#if replay}
       <section class="comparison" aria-labelledby="replay-comparison-title">
         <h2 id="replay-comparison-title">Compare another capture</h2>
         <p class="note">Choose a second export for the same target. The comparison separates observed value changes from source-quality and application-interpretation differences.</p>
         <label class="picker"><span>{comparisonLoading ? 'Reading second evidence…' : 'Choose second evidence JSON'}</span><input type="file" accept="application/json,.json" disabled={loading || comparisonLoading} onchange={loadComparison} /></label>
-        <p class="comparison-status" class:status-success={comparisonState === 'success'} class:status-error={comparisonState === 'error'} role={comparisonState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{comparisonStatus}</p>
+        <p class={['comparison-status', {
+          'status-success': comparisonState === 'success',
+          'status-error': comparisonState === 'error',
+        }]} role={comparisonState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{comparisonStatus}</p>
         {#if comparison}
           <dl class="comparison-sides" aria-label="Compared exports">
             {#each [{ label: 'Left', name: replayFileName, side: comparison.left }, { label: 'Right', name: comparisonFileName, side: comparison.right }] as item (item.label)}

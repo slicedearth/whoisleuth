@@ -46,7 +46,7 @@
             <text x="12" y={weekday.y} class="day-label">{weekday.label}</text>
           {/each}
           {#each activity.days as day, dayIndex (day.date)}
-            <g class="chart-fade" style={`--chart-index:${Math.floor(dayIndex / 7)}`} class:checked={day.checks > 0} class:changed={day.changes > 0} data-state={day.changes > 0 ? 'changed' : day.checks > 0 ? 'checked' : 'empty'}>
+            <g class={['chart-fade', { checked: day.checks > 0, changed: day.changes > 0 }]} style={`--chart-index:${Math.floor(dayIndex / 7)}`} data-state={day.changes > 0 ? 'changed' : day.checks > 0 ? 'checked' : 'empty'}>
               <rect
                 x={day.x}
                 y={day.y}
