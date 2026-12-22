@@ -160,14 +160,18 @@ describe('Lookup route analysis', () => {
     const plan = analyse(current, '2026-07-01T01:00:00.000Z').lookupSourceRefreshPlan;
     assert.equal(plan.ageDays, 0);
     assert.equal(plan.items.some(row => row.id === 'rdap'), false);
+    assert.equal(analyse(current, '2026-07-02T01:05:00.000Z').lookupSourceRefreshPlan.ageDays, 1);
     for (const offset of [-300_000, 300_000]) {
       const receivedAtMs = Date.parse(generatedAt) + offset;
       const review = (elapsed: number) => buildLookupRouteAnalysis({
         now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs,
         result: current, lookupView: createLookupViewModel(current), profile: null, task: 'general', completedLookupDepth: 'deep',
-      }).lookupSourceRefreshPlan;
-      assert.equal(review(0).ageDays, 0);
-      assert.equal(review(86_400_000).ageDays, 1);
+      });
+      const fresh = review(0), older = review(86_400_000);
+      assert.equal(fresh.lookupSourceRefreshPlan.ageDays, 0);
+      assert.equal(fresh.lookupInvestigationBrief.generatedAt, generatedAt);
+      assert.equal(older.lookupSourceRefreshPlan.ageDays, 1);
+      assert.equal(older.lookupInvestigationBrief.generatedAt, '2026-07-02T01:05:00.000Z');
     }
     const invalid = response({ generatedAt, rdap: { ...current.rdap, fetchedAt: '2026-07-01T01:06:00.000Z' } });
     const later = analyse(invalid, '2026-07-01T02:00:00.000Z');

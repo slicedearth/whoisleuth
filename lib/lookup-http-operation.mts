@@ -72,6 +72,7 @@ export function prepareLookupHttpOperation(request: Readonly<{
       signal.throwIfAborted();
       const result = await dependencies.runUnifiedLookup(classified, {
         ...options, signal, waitForStartedCollectors: true,
+        ...(compact && !fast ? { includeCompactWhoisDates: true } : {}),
         ...(sourceEditions ? { sourceEditions } : {}),
         ...(!options.compact ? { onCollectionReceipt: (value: LookupCollectionReceipt) => { collectionReceipt = value; } } : {}),
         ...(onSourceSettled ? { onSourceSettled } : {}),

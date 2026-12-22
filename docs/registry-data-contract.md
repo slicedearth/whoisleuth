@@ -499,16 +499,27 @@ registry query time no later than that collector's completion. A missing,
 invalid or later time makes an otherwise complete result partial. It does
 not change the authority of the reply or the domain's registration state.
 Truncation also keeps RDAP partial in progress, receipts and diagnostics.
-When RDAP establishes registration but is partial, a Deep compact response
-can carry `whoisDates`: the matched domain and usable creation or expiry
-dates from a complete WHOIS publication. Bulk uses these dates without
-changing registration authority or retaining the raw reply. Fast omits them.
+A shortened notice or omitted link does not hide an intact creation or
+expiry date that agrees with the registration decision. The CLI brief,
+Lookup and Bulk can show that date. Strict checks still report the partial
+source, and it cannot establish a prior-registration comparison.
+
+When RDAP establishes registration but is partial, the Deep compact HTTP
+response can carry `whoisDates`: the matched domain and usable creation or
+expiry dates from a complete WHOIS publication. Browser Bulk uses them for
+missing dates without changing registration authority or retaining the raw
+reply. Fast responses, CLI Bulk output and CLI checkpoints omit this field.
 
 Non-compact Lookup responses and successful source refreshes from
 `/api/rdap`, `/api/whois` and domain `/api/availability` include `generatedAt`
 as the server's upper bound. This never replaces a source observation time,
 including for cached replies. The browser measures elapsed review time from
 receipt of a live Lookup and records refresh request times separately.
+The receipt time stays in memory when switching console pages in the same
+tab. The investigation brief, evidence JSON and readable report use the
+same server-based clock so a slow device cannot predate the response.
+Older results without a receipt use device time, no earlier than the
+server time when available.
 
 A partial chain can still contain useful published values. Field
 comparison uses those values but does not treat a missing field in a

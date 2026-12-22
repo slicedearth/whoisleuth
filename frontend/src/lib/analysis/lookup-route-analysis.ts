@@ -42,6 +42,7 @@ import {
   buildLookupTaskEvidence,
   hasLookupWebEvidence,
   lookupPageComparisonState,
+  lookupReviewTime,
 } from './lookup-route-projections.ts';
 import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
 import { buildLookupSourceRefreshPlan, type LookupFreshnessPolicyInput } from './lookup-source-refresh.ts';
@@ -57,7 +58,6 @@ import {
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
-import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
 import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
@@ -533,15 +533,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     dnsRecords,
     tlsEvidence,
   }) : null;
-  // The browser contributes elapsed review time, never the source clock.
-  // Restored results have no live receipt and must continue to age.
-  const generatedAt = normalizeExplicitIsoTimestamp(result?.generatedAt);
-  let reviewTime = input.now;
-  if (generatedAt) {
-    const serverMs = Date.parse(generatedAt);
-    const elapsed = Date.parse(input.now) - (input.receivedAtMs ?? serverMs);
-    if (Number.isFinite(elapsed)) reviewTime = new Date(serverMs + Math.max(0, elapsed)).toISOString();
-  }
+  const reviewTime = lookupReviewTime(result?.generatedAt, input.receivedAtMs, input.now);
   const lookupSourceRefreshPlan = buildLookupSourceRefreshPlan(
     evidenceCoverage,
     lookupObservedAt,
@@ -613,7 +605,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     evidenceImpact: lookupEvidenceImpactPlan,
   });
   const lookupInvestigationBrief = buildLookupInvestigationBrief({
-    generatedAt: input.now,
+    generatedAt: reviewTime,
     target: result?.registrableDomain || result?.query,
     targetType: result?.type,
     task,

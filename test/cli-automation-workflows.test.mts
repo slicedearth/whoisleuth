@@ -28,6 +28,8 @@ import { writePrivateFile } from '../cli/output-file.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { BulkLookupResult } from '../cli/bulk.mts';
 import { classifyQuery, type ClassifiedQuery } from '../lib/classify.mts';
+import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { runUnifiedLookup, type LookupOptions } from '../lib/lookup.mts';
 import { deferred } from './deferred.mts';
 
 const NOW = '2026-08-01T00:00:00.000Z';
@@ -1613,6 +1615,57 @@ describe('direct reports and saved Lookup diff', () => {
 });
 
 describe('resumable Bulk checkpoints', () => {
+  test('Deep Bulk checkpoints and resumes after a partial RDAP record with usable WHOIS dates', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
+    const root = await mkdtemp(join(tmpdir(), 'cli-deep-checkpoint-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const path = join(root, 'state.json');
+    const queries = ['one.example', 'two.example'];
+    const argv = ['bulk', '--deep', '--concurrency', '1', '--checkpoint', path, '--json'];
+    const stdout = capture(), stderr = capture();
+    const deps = {
+      now: () => NOW, readBulkInput: async () => queries.join('\n'),
+      stdout: stdout.stream, stderr: stderr.stream, classifyQuery: classifiedDomain,
+    };
+    const code = await runCli(argv, {
+      ...deps,
+      runUnifiedLookup: (query, options) => runUnifiedLookup(query, {
+        ...options,
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt: '2099-01-01T00:00:00Z', data: {}, parsed: { domain: query.value },
+        }),
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', queriedAt: NOW, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt: NOW, response: 'Domain Name: ' + query.value + '\nCreation Date: 2020-01-01T00:00:00Z' },
+        ],
+      } as unknown as LookupOptions),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    assert.doesNotMatch(stdout.value(), /whoisDates/u);
+    const options = { queries, deep: true, classifyQuery: classifiedDomain };
+    const bytes = await readFile(path, 'utf8');
+    const checkpoint = parseBulkCheckpoint(bytes, options);
+    assert.deepEqual(checkpoint.results.map(row => row.query), queries);
+    for (const row of checkpoint.results) {
+      assert.ok(row.ok);
+      const result = row.result as Record<string, unknown>;
+      assert.deepEqual(Object.keys(result).sort(), ['availability', 'diagnostics']);
+      const { rdap, whois } = result.diagnostics as Record<string, { status: string }>;
+      assert.equal(rdap?.status, 'partial');
+      assert.equal(whois?.status, 'complete');
+    }
+    const altered = JSON.parse(bytes);
+    altered.results[0].result.whoisDates = { domainName: queries[0] };
+    assert.throws(() => parseBulkCheckpoint(JSON.stringify(altered), options), /invalid or duplicate result/u);
+    const resumed = capture();
+    assert.equal(await runCli([...argv, '--resume'], {
+      ...deps, stdout: resumed.stream, runUnifiedLookup: async () => assert.fail('Completed rows must not be recollected'),
+    }), EXIT_CODES.SUCCESS);
+    assert.deepEqual(JSON.parse(resumed.value()).results.map((row: { collectionOrigin: string }) => row.collectionOrigin),
+      ['resumed_checkpoint', 'resumed_checkpoint']);
+  });
+
   test('an overlapping resume cannot start collection and an external edit is preserved after settlement', async t => {
     const root = await mkdtemp(join(tmpdir(), 'cli-checkpoint-ownership-'));
     t.after(() => rm(root, { recursive: true, force: true }));

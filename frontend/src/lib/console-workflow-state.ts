@@ -22,6 +22,8 @@ export type LookupWorkflowState = LookupRequestDraft & {
   completedIncidentUrl?: string;
   /** Optional only for compatibility with workflow state created before exact completed depth was retained. */
   completedLookupDepth?: LookupMode | null;
+  /** Device time at receipt of this live result. Only used for elapsed time within the tab. */
+  receivedAtMs?: number;
   error: string;
   result: LookupHttpResponse | null;
 };

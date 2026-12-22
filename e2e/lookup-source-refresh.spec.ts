@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
+import { buildFixtureRegistrarStanding } from '../test/registrar-standing-fixture.mts';
 import { holdFixtureResponse } from './held-response';
 import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
 import { formatEvidenceDate } from '../frontend/src/lib/analysis/evidence-time';
@@ -144,6 +145,62 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
     if (captureVisualEvidenceEnabled()) await source.screenshot({ path: testInfo.outputPath(`whois-inconclusive-${width}-${theme}.png`) });
   }
   expect(requests).toBe(1);
+});
+
+test('a fast device clock cannot age a fresh registry reply on arrival or on return to Lookup', async ({ page }) => {
+  await page.clock.setFixedTime('2026-09-14T00:00:00.000Z');
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    const fixture = sectionedLookupFixture(DOMAIN);
+    const fetchedAt = ++requests === 1 ? EARLIER : '2026-05-01T00:00:00.000Z';
+    Object.assign(fixture.rdap, { fetchedAt });
+    Object.assign(fixture.diagnostics.rdap, { fetchedAt });
+    return route.fulfill({ json: { ...fixture, generatedAt: EARLIER } });
+  });
+  await openSourceReview(page);
+  const panel = page.locator('.source-refresh');
+  const registry = panel.getByRole('button', { name: 'Refresh Registry RDAP', exact: true });
+  const directory = panel.getByRole('button', { name: 'Refresh WHOIS', exact: true });
+  await expect(directory).toBeVisible();
+  await expect(registry).toHaveCount(0);
+  const navigation = page.getByRole('navigation', { name: 'Console', exact: true });
+  await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL('/dashboard');
+  await navigation.getByRole('link', { name: 'Lookup', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
+  await page.locator('#source-quality .records-disclosure > summary').click();
+  await expect(directory).toBeVisible();
+  await expect(registry).toHaveCount(0);
+  expect(requests).toBe(1);
+
+  // The same server clock must still expose a genuinely stale cached reply.
+  await openSourceReview(page);
+  await expect(registry).toBeVisible();
+  expect(requests).toBe(2);
+});
+
+test('a slow browser exports the brief, report and evidence no earlier than the server response', async ({ page }) => {
+  const generatedAt = '2026-09-03T08:20:00.000Z';
+  await page.clock.setFixedTime('2026-09-03T08:15:00.000Z');
+  const fixture = sectionedLookupFixture(DOMAIN);
+  Object.assign(fixture.rdap, { fetchedAt: generatedAt });
+  Object.assign(fixture.rdap.parsed, { registrarIanaId: '2' });
+  const registrarStanding = buildFixtureRegistrarStanding({ registrarIanaId: '2', now: new Date(generatedAt) });
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...fixture, generatedAt, registrarStanding } }));
+  await openSourceReview(page);
+  async function download(name: string) {
+    await page.locator('.export-menu > summary').click();
+    const ready = page.waitForEvent('download');
+    await page.getByRole('button', { name }).click();
+    return fs.readFile(await (await ready).path(), 'utf8');
+  }
+  const evidence = JSON.parse(await download('Export evidence JSON'));
+  expect(evidence.generatedAt).toBe(generatedAt);
+  expect(evidence.analysis.registrarStanding.ianaId).toBe('2');
+  const brief = (await download('Download brief')).replaceAll('\\', '');
+  const report = (await download('Download report')).replaceAll('\\', '');
+  expect(brief).toContain('Generated ' + generatedAt + ' from a domain Lookup.');
+  expect(report).toContain('**Generated:** ' + generatedAt);
 });
 
 test('an impossible original date stays unknown beside a dated refresh', async ({ page }) => {

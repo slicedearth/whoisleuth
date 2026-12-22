@@ -211,7 +211,7 @@ export function normalizeBulkScanResult(
     availability: body.availability.state,
     registrarName: entityDisplayName(availability.registrar) || '—',
     nameservers,
-    createdDate: registrationCreation?.createdAt ?? registryDateIso(eligibleLookupDate(registration, 'createdDate')?.value),
+    createdDate: registryDateIso(eligibleLookupDate(registration, 'createdDate')?.value),
     expiryDate: registryDateIso(eligibleLookupDate(registration, 'expiryDate')?.value),
     privacyProtected,
     hasMx,

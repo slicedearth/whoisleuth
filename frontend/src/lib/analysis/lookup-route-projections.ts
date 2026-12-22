@@ -22,6 +22,17 @@ export function latestLookupTimestamp(...values: unknown[]): string | null {
   return timestamps.length ? new Date(Math.max(...timestamps)).toISOString() : null;
 }
 
+/** A live response supplies the clock origin; the device measures only elapsed time.
+ * Without a receipt, let older results age but never predate the server response. */
+export function lookupReviewTime(generatedAt: unknown, receivedAtMs: number | null | undefined, now: string): string {
+  const serverTime = normalizeExplicitIsoTimestamp(generatedAt);
+  if (!serverTime) return now;
+  const serverMs = Date.parse(serverTime);
+  const elapsed = Date.parse(now) - (receivedAtMs ?? serverMs);
+  if (!Number.isFinite(elapsed)) return now;
+  return new Date(serverMs + Math.max(0, elapsed)).toISOString();
+}
+
 export function buildLookupObservationProjection(
   result: LookupHttpResponse | null,
   lookupView: LookupViewModel,

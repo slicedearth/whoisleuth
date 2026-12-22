@@ -139,6 +139,44 @@ test('a saved registry hop can supersede the discovery time, never the capture b
   assert.equal(from({ ...discovery, queriedAt: generatedAt }, registry), undefined);
 });
 
+test('partial RDAP dates need a matching registration decision and intact field, never just a timestamp', () => {
+  const domain = 'example.test';
+  const fetchedAt = '2026-08-02T00:00:00.000Z';
+  const createdDateIso = '2026-07-20T04:00:00.000Z', expiryDateIso = '2027-07-20T04:00:00.000Z';
+  const availability = { domain, source: 'rdap', state: 'registered', createdDateIso, expiryDateIso };
+  const diagnostics = { rdap: { status: 'partial', httpStatus: 200, fetchedAt }, availability: { status: 'complete' } };
+  const compact = { type: 'domain', registrableDomain: domain, observedAt: fetchedAt, diagnostics, availability };
+  const parsed = { domain, noticesTruncated: true, createdDateIso, expiryDateIso, updatedDateIso: createdDateIso };
+  const rdap = { upstreamStatus: 200, fetchedAt, parsed };
+  const full = { ...compact, rdap };
+  for (const sample of [full, compact]) {
+    assert.equal(eligibleLookupDate(sample, 'createdDate')?.sourceState, 'partial');
+    assert.equal(eligibleLookupDate(sample, 'expiryDate')?.value, expiryDateIso);
+    assert.equal(eligibleLookupDate(sample, 'updatedDate'), undefined);
+    assert.equal(selectRegistrationCreation(lookupRegistrationCreatedObservations(sample)), null);
+    for (const changes of [
+      { complete: false }, { truncated: true }, { httpStatus: 404 }, { fetchedAt: null }, { fetchedAt: 'invalid' },
+      { fetchedAt: '2026-08-03T00:00:00Z' }, { httpStatus: null },
+    ]) {
+      const altered = { ...diagnostics, rdap: { ...diagnostics.rdap, ...changes } };
+      assert.equal(eligibleLookupDate({ ...sample, diagnostics: altered }, 'createdDate'), undefined);
+    }
+    for (const changes of [{ domain: 'other.test' }, { source: 'whois' }, { state: 'unknown' }, { createdDateIso: null }]) {
+      assert.equal(eligibleLookupDate({ ...sample, availability: { ...availability, ...changes } }, 'createdDate'), undefined);
+    }
+  }
+  for (const changes of [
+    { noticesTruncated: false }, { domain: 'other.test' }, { createdDateIso: '2020-01-01T00:00:00Z' }, { createdDateIso: null },
+    { eventsTruncated: true }, { serverTruncated: true }, { createdDateTruncated: true }, { fieldsTruncated: ['createdDate'] },
+  ]) {
+    const changed = { ...rdap, parsed: { ...parsed, ...changes } };
+    assert.equal(eligibleLookupDate({ ...full, rdap: changed }, 'createdDate'), undefined);
+  }
+  for (const changes of [{ fetchedAt: '2026-08-01T00:00:00Z' }, { complete: false }, { truncated: true }]) {
+    assert.equal(eligibleLookupDate({ ...full, rdap: { ...rdap, ...changes } }, 'createdDate'), undefined);
+  }
+});
+
 test('registry dates after a failed WHOIS referral require a consistent decision for each field', () => {
   const domain = 'example.test';
   const observedAt = '2026-08-02T00:00:00.000Z';

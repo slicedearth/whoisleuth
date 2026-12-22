@@ -122,6 +122,7 @@ export class LookupSession {
       completedTarget: observation.target,
       completedIncidentUrl: observation.incidentUrl,
       completedLookupDepth: observation.depth,
+      ...(observation.receivedAtMs === null ? {} : { receivedAtMs: observation.receivedAtMs }),
       error,
       result: observation.response,
     };

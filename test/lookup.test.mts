@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { networkFeaturePolicy } from '../lib/feature-policy.mts';
 import { runUnifiedLookup } from '../lib/lookup.mts';
+import { prepareLookupHttpOperation } from '../lib/lookup-http-operation.mts';
 import { collectSecurityTxt } from '../lib/security-txt.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
@@ -68,6 +69,18 @@ async function runCompactLookup(query: ClassifiedQuery, options: unknown): Promi
   );
   assert.equal('rdap' in result, false, 'expected the compact lookup contract');
   return result;
+}
+
+async function compactHttpLookup(target: string, collectors: { featurePolicy: ReturnType<typeof networkFeaturePolicy> }, fast = false) {
+  const operation = prepareLookupHttpOperation({
+    params: new URLSearchParams({ q: target, compact: '1', fast: fast ? '1' : '0' }),
+    method: 'GET', featurePolicy: collectors.featurePolicy,
+  });
+  assert.ok(operation.ok);
+  return operation.run({
+    createLookupHttpResponse,
+    runUnifiedLookup: (query, options) => runCompactLookup(query, { ...options, ...collectors }),
+  }, new AbortController().signal);
 }
 
 function successfulRdap(result: FullLookupResult) {
@@ -879,6 +892,47 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  test('unrelated RDAP omissions keep the source partial without hiding verified lifecycle fields', async t => {
+    const now = '2026-08-02T00:00:06.000Z';
+    const created = '2020-01-01T00:00:00.000Z', expires = '2027-01-01T00:00:00.000Z';
+    const target = classifiedDomain.inputHostname!;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    for (const [fast, withWhois, extra] of [
+      [true, false, { notices: [{ description: ['x'.repeat(801)] }] }],
+      [false, false, { notices: [{ description: Array(7).fill('line') }] }],
+      [false, true, { links: [{ href: '/relative', rel: 'self' }] }],
+    ] as const) {
+      const data = { ldhName: 'EXAMPLE.COM', ...extra, events: [
+        { eventAction: 'registration', eventDate: created }, { eventAction: 'expiration', eventDate: expires },
+      ] };
+      const parsed = requiredValue(parseRdap('domain', data));
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({ upstreamStatus: 200, fetchedAt: now, data, parsed }),
+        buildWhoisChain: async () => withWhois ? [
+          { server: 'whois.iana.org', queriedAt: now, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt: now, response: 'Domain Name: EXAMPLE.COM\nCreation Date: 2019-01-01T00:00:00Z' },
+        ] : [],
+      };
+      const result = await runFullLookup(classifiedDomain, { ...collectors, fast });
+      assert.equal(result.diagnostics.rdap.status, 'partial');
+      assert.ok(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.rdap.status'));
+      assert.equal(result.availability.createdDateIso, created);
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      const dates = buildLookupLifecycleDates(full.value);
+      assert.deepEqual([dates.created, dates.expires], [created, expires]);
+      const mode = fast ? 'fast' : 'deep';
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, mode)), now);
+      assert.equal(brief.facts.find(row => row.id === 'created')?.source.id, 'rdap');
+      const compact = parseCompactLookupHttpResponse(await compactHttpLookup(target, collectors, fast), target);
+      assert.ok(compact.ok);
+      const row = normalizeBulkScanResult(compact.value, { mode, targetDomain: target, profile: null, candidate: null });
+      assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [created, expires]);
+      assert.equal(row.registrationCreation?.source ?? null, withWhois ? 'WHOIS' : null);
+    }
+  });
+
   test('Deep Bulk uses only qualified WHOIS dates when the RDAP clock fails, without changing authority', async t => {
     const now = '2026-08-02T00:00:06.000Z';
     const created = '2026-08-02T00:00:02.000Z';
@@ -908,7 +962,7 @@ describe('runUnifiedLookup', () => {
       assert.equal(dates.created, usable ? created : null);
       const brief = buildCliLookupBrief(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, 'deep')), now);
       assert.equal(brief.facts.find(row => row.id === 'created')?.source.id ?? null, usable ? 'whois' : null);
-      const compact = createLookupHttpResponse(target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }));
+      const compact = await compactHttpLookup(target, collectors);
       assert.doesNotMatch(JSON.stringify(compact), /Private registry text|Domain Name:/u);
       const parsed = parseCompactLookupHttpResponse(compact, target);
       assert.ok(parsed.ok);

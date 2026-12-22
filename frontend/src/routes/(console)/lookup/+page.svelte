@@ -56,6 +56,7 @@
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
   import { reviewClock } from '#lib/review-clock.ts';
   import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
+  import { lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import type {
@@ -315,8 +316,13 @@
   const lookupReviewActionModel = $derived(lookupAnalysis.lookupReviewActionModel);
   const lookupSummary = $derived(lookupAnalysis.lookupSummary);
   const lookupInvestigationBrief = $derived(lookupAnalysis.lookupInvestigationBrief);
+  function lookupExportTime() {
+    const { response, receivedAtMs } = session.observation;
+    return lookupReviewTime(response?.generatedAt, receivedAtMs, new Date().toISOString());
+  }
   const lookupEvidenceProjection = $derived(
     prepareLookupEvidenceExport(session.observation.response, {
+      generatedAt: lookupExportTime(),
       idnAnalysis,
       applicationVersion: __WHOISLEUTH_VERSION__,
     }),
@@ -572,6 +578,7 @@
       session.observation.response,
       lookupEvidenceProjection,
       {
+        generatedAt: lookupExportTime(),
         risk,
         decisionFacts: lookupDecisionFacts,
         applicationVersion: __WHOISLEUTH_VERSION__,

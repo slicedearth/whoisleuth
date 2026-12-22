@@ -78,6 +78,7 @@ function compactWhoisDates(whois: WhoisEnvelope, domain: string, queriedAt: stri
 }
 
 type LookupResponseOptions = {
+  includeCompactWhoisDates?: boolean;
   signal?: AbortSignal;
   sslblSnapshot?: unknown;
   sslblNow?: string | number | Date;
@@ -420,7 +421,8 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       ...compactAvailability
     } = availability;
     for (const key of FULL_ONLY_AVAILABILITY_FIELDS) delete compactAvailability[key];
-    const whoisDates = !fast && classified.type === 'domain' && availability.source === 'rdap'
+    const whoisDates = options.includeCompactWhoisDates === true && !fast
+      && classified.type === 'domain' && availability.source === 'rdap'
       && rdapStatus === 'partial' && whoisStatus === 'complete'
       && ['registered', 'expiring', 'for_sale'].includes(availability.state ?? '')
       ? compactWhoisDates(whois, classified.value, whoisQueriedAt) : null;

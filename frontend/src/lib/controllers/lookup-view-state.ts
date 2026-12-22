@@ -30,6 +30,7 @@ export function restoreLookupResultState(saved: LookupWorkflowState) {
   return {
     ...state,
     response: saved.result,
+    receivedAtMs: saved.receivedAtMs ?? null,
     target: saved.completedTarget,
     incidentUrl: typeof saved.completedIncidentUrl === 'string' && parseIncidentUrlContext(saved.completedIncidentUrl)
       ? saved.completedIncidentUrl : '',

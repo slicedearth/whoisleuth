@@ -55,6 +55,8 @@ type LookupOptions = {
   sourceEditions?: LookupSourceEditions;
   fast?: boolean;
   compact?: boolean;
+  /** Only the compact HTTP response carries the fallback date projection. */
+  includeCompactWhoisDates?: boolean;
   selectedUrl?: string;
   externalIntelligence?: boolean;
   malwareHostIntelligence?: boolean;
