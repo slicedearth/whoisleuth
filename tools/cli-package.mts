@@ -14,7 +14,7 @@ import {
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,6 +26,7 @@ import {
   WHOISLEUTH_SOURCE_REPOSITORY_GIT_URL,
 } from '../packages/analysis/project-metadata.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
+import { MAX_SNAPSHOT_ENTRIES } from '../packages/contracts/common-infrastructure.mts';
 import {
   readBoundedRegularFile,
   readBoundedRegularFileWithin,
@@ -44,6 +45,9 @@ import { checkInstalledCliIncidents } from './cli-incident-package-check.mts';
 import { installedDependencyEvidence } from './installed-dependency-evidence.mts';
 import { assertInstalledPackageDependencies, optionalPackageLock } from './optional-package.mts';
 import { cliArchiveDifference } from './cli-archive-difference.mts';
+import {
+  compareCliFootprints, measureDependencies, readCliFootprint, MAX_FOOTPRINT_BYTES, type CliFootprint,
+} from './cli-footprint.mts';
 import { readReviewedCandidate, validateCandidateReport } from './published-cli-check.mts';
 import {
   CLI_PACKAGE_REPORT_SCHEMA,
@@ -112,9 +116,12 @@ type CliPackageOptions = Readonly<{
   artifactDirectory?: string;
   expectedTag?: string;
   observeInventory?: (inventory: CliPackageInventory) => void;
+  observeFootprint?: (footprint: CliFootprint) => void;
 }>;
 
 type ParsedArguments = Readonly<{
+  footprint?: true;
+  compareFootprint?: string;
   compareReport?: string;
   json: boolean;
   publicationEnabled: boolean;
@@ -224,6 +231,7 @@ export const CLI_RUNTIME_DEPENDENCIES = Object.freeze([
 const CLI_PACKAGE_COMPILER_CONTEXT_FILES = Object.freeze([
   'frontend/package.json',
 ]);
+const INFRASTRUCTURE_DATA = 'packages/relationships/common-infrastructure-snapshot.json';
 
 function dependencies(value: unknown): readonly DependencyEntry[] {
   if (value === undefined) return [];
@@ -353,7 +361,7 @@ export function buildCliPackageManifest(
       'lib/**/*.mjs',
       'frontend/src/lib/**/*.js',
       'packages/**/*.mjs',
-      'packages/relationships/common-infrastructure-snapshot.json',
+      INFRASTRUCTURE_DATA,
       ...CLI_PACKAGE_SUPPORT_FILES.map(([, destination]) => destination),
       'third-party-notices.txt',
     ],
@@ -366,7 +374,7 @@ export function buildCliPackageManifest(
   };
 }
 
-function parseBoundedJsonBytes(bytes: Buffer, label: string): unknown {
+function parseBoundedJsonBytes(bytes: Buffer, label: string, limits: Parameters<typeof scanBoundedJson>[1] = {}): unknown {
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -374,7 +382,7 @@ function parseBoundedJsonBytes(bytes: Buffer, label: string): unknown {
     throw new TypeError(`${label} is not valid UTF-8 JSON.`);
   }
   try {
-    scanBoundedJson(text);
+    scanBoundedJson(text, limits);
     return JSON.parse(text);
   } catch {
     throw new TypeError(`${label} is not valid bounded JSON.`);
@@ -388,6 +396,23 @@ async function readBoundedJson(filename: string, maxBytes = MAX_PACKAGE_GRAPH_BY
     label: path.basename(filename),
   });
   return parseBoundedJsonBytes(bytes, path.basename(filename));
+}
+
+/** The compiler reformats JSON. Ship the admitted bytes only if the values still agree. */
+export async function retainInfrastructureData(staging: string, snapshot: PackageSourceSnapshot): Promise<void> {
+  const original = snapshotBytes(snapshot, INFRASTRUCTURE_DATA);
+  const emitted = await readBoundedRegularFileWithin(staging, INFRASTRUCTURE_DATA, {
+    maximumBytes: MAX_PACKAGE_FILE_BYTES, label: 'Compiled infrastructure data',
+  });
+  if (original.equals(emitted)) return;
+  const limits = { maximumContainerItems: MAX_SNAPSHOT_ENTRIES };
+  if (!isDeepStrictEqual(parseBoundedJsonBytes(original, 'Infrastructure data', limits),
+    parseBoundedJsonBytes(emitted, 'Compiled infrastructure data', limits))) {
+    throw new TypeError('Compiled infrastructure data differs from the admitted snapshot.');
+  }
+  const temporary = INFRASTRUCTURE_DATA + '.compact';
+  await copyPackageFile(staging, temporary, original);
+  await rename(path.join(staging, temporary), path.join(staging, INFRASTRUCTURE_DATA));
 }
 
 async function dependencyGraph(repositoryRoot: string, entrySources: readonly string[]): Promise<unknown> {
@@ -497,7 +522,7 @@ function parsePackResult(value: unknown): JsonRecord {
 // lock; the independent installation must resolve exactly those identities.
 type CliInstalledInput = Readonly<{ repositoryRoot: string; manifest: JsonRecord; publicationEnabled: boolean; reviewedLock: JsonRecord }>;
 
-async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
+async function verifyInstalledCli(tarball: string, input: CliInstalledInput, measure = false) {
   const { repositoryRoot, manifest, publicationEnabled } = input;
   const reviewedLock = record(input.reviewedLock, 'Reviewed CLI runtime lock');
   return withPackageInstallation(async ({ temporary: temporaryRoot, installed: installRoot, environment: commonEnvironment }) => {
@@ -620,7 +645,8 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
 
     const digest = createHash('sha256').update(await readFile(tarball)).digest('hex');
     const dependencies = await installedDependencyEvidence(installRoot, packageName, digest);
-    return { installedChecks, runtimeDependencies, dependencies };
+    const sizes = measure ? measureDependencies(installRoot, dependencies) : undefined;
+    return { installedChecks, runtimeDependencies, dependencies, sizes };
   });
 }
 
@@ -801,6 +827,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       // third-party notices are separate, required package entries.
       { compilerRoot: sourceRoot, dependencyRoot: sourceRoot, removeComments: true },
     );
+    await retainInfrastructureData(stagingRoot, sourceSnapshot);
     await chmod(path.join(stagingRoot, 'bin', 'whoisleuth.mjs'), 0o755);
     await Promise.all([
       assertPackageSourceSnapshot(repositoryRoot, sourceSnapshot),
@@ -882,9 +909,10 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     if (publicationEnabled && options.expectedTag !== `v${packageVersion}`) throw new TypeError(`Release-candidate tag must equal v${packageVersion}.`);
     const checkArchive = (archive: string) => verifyPackageRuntimes(
       fileURLToPath(import.meta.url), archive, MAX_CLI_PACKAGE_PACKED_BYTES,
-      { repositoryRoot, manifest, publicationEnabled, reviewedLock: optionalPackageLock(manifest, lockfile) }, verifyInstalledCli,
+      { repositoryRoot, manifest, publicationEnabled, reviewedLock: optionalPackageLock(manifest, lockfile) },
+      (file, input) => verifyInstalledCli(file, input, !!options.observeFootprint),
     );
-    const { installedChecks, runtimeDependencies, dependencies } = await checkArchive(tarball);
+    const { installedChecks, runtimeDependencies, dependencies, sizes } = await checkArchive(tarball);
 
     let archiveFilename: string | null = null;
     let archiveSha256: string | null = null;
@@ -921,6 +949,19 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       sourceBreakdown: sourceBreakdown(sourceSnapshot, supportSnapshot, manifestSnapshot),
     });
     options.observeInventory?.(inventory);
+    if (options.observeFootprint) {
+      const { os, cpu, libc } = dependencies.installationPlatform;
+      const files = (packResult.files as JsonRecord[]).map((file, index) => [entries[index], file.size]);
+      const footprint = readCliFootprint({
+        format: 1, version: packageVersion, platform: [os, cpu, libc].filter(Boolean).join('-'),
+        sourceBytes: inventory.sourceAdmissionBytes, packedBytes,
+        files: Object.fromEntries(files), dependencies: sizes,
+      });
+      if (Object.values(footprint.files).reduce((a, b) => a + b, 0) !== unpackedBytes) {
+        throw new TypeError('Package footprint does not match the unpacked byte count.');
+      }
+      options.observeFootprint(footprint);
+    }
     const report = Object.freeze({
       schema: CLI_PACKAGE_REPORT_SCHEMA,
       version: CLI_PACKAGE_REPORT_VERSION,
@@ -990,10 +1031,13 @@ export function formatCliPackageReport(
 }
 
 export function parseArguments(args: readonly string[]): ParsedArguments {
+  const usage = 'Usage: node tools/cli-package.mts [--json] | --compare-report <file> | --footprint | --compare-footprint <file> | --release-candidate <directory> --tag <vX.Y.Z> [--json]';
   if (args.length === 0) return { json: false, publicationEnabled: false };
   if (args.length === 1 && args[0] === '--json') return { json: true, publicationEnabled: false };
-  if (args.length === 2 && args[0] === '--compare-report' && args[1] && args[1].length <= 1_024 && !args[1].startsWith('-')) {
-    return { json: false, publicationEnabled: false, compareReport: args[1] };
+  if (args.length === 1 && args[0] === '--footprint') return { json: false, publicationEnabled: false, footprint: true };
+  if (args.length === 2 && args[1] && args[1].length <= 1_024 && !args[1].startsWith('-')) {
+    if (args[0] === '--compare-report') return { json: false, publicationEnabled: false, compareReport: args[1] };
+    if (args[0] === '--compare-footprint') return { json: false, publicationEnabled: false, compareFootprint: args[1] };
   }
 
   let json = false;
@@ -1015,10 +1059,10 @@ export function parseArguments(args: readonly string[]): ParsedArguments {
       index += 1;
       continue;
     }
-    throw new TypeError('Usage: node tools/cli-package.mts [--json] | --release-candidate <directory> --tag <vX.Y.Z> [--json]');
+    throw new TypeError(usage);
   }
   if (!artifactDirectory || artifactDirectory.length > 1_024 || !expectedTag || expectedTag.length > 129) {
-    throw new TypeError('Usage: node tools/cli-package.mts [--json] | --release-candidate <directory> --tag <vX.Y.Z> [--json]');
+    throw new TypeError(usage);
   }
   return { json, publicationEnabled: true, artifactDirectory, expectedTag };
 }
@@ -1043,14 +1087,26 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
       ? record(await readBoundedJson(parsed.compareReport, 64 * 1024), 'Earlier candidate report')
       : undefined;
     const baseline = prior ? validateCandidateReport(prior, prior.packageVersion) : undefined;
+    const previous = parsed.compareFootprint
+      ? readCliFootprint(await readBoundedJson(parsed.compareFootprint, MAX_FOOTPRINT_BYTES))
+      : undefined;
+    let footprint: CliFootprint | undefined;
     let inventory: CliPackageInventory | undefined;
     const report = await checkCliPackage(repositoryRoot, {
       publicationEnabled: parsed.publicationEnabled,
       ...(parsed.artifactDirectory ? { artifactDirectory: parsed.artifactDirectory } : {}),
       ...(parsed.expectedTag ? { expectedTag: parsed.expectedTag } : {}),
       observeInventory: (measured) => { inventory = measured; },
+      ...(parsed.footprint || previous ? { observeFootprint: (value: CliFootprint) => { footprint = value; } } : {}),
     });
-    stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory, baseline)}\n`);
+    if (parsed.footprint || previous) {
+      if (!footprint) throw new TypeError('Missing package footprint.');
+      const text = previous ? compareCliFootprints(previous, footprint) : JSON.stringify(footprint);
+      if (Buffer.byteLength(text) + 1 > MAX_FOOTPRINT_BYTES) throw new TypeError('Package footprint is too large.');
+      stdout.write(text + '\n');
+    } else {
+      stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory, baseline)}\n`);
+    }
     return 0;
   } catch (error) {
     stderr.write(`${error instanceof Error ? error.message : 'CLI package check failed.'}\n`);

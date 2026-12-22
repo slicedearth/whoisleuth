@@ -4,6 +4,8 @@ import {
   CAPABILITY_BY_SUFFIX,
   DEFAULT_CAPABILITY,
   EXPLICIT_CAPABILITIES,
+  IANA_TLD_RECORD_PREFIX,
+  rootRecord,
   MAX_CAPABILITY_INPUT_LENGTH,
   REGISTRY_CAPABILITIES_VERSION,
   REGISTRY_STANDARDS_COVERAGE_SNAPSHOT,
@@ -16,8 +18,6 @@ import type {
   RegistryStandardsCoverageSnapshot,
 } from './registry-capability-catalogue.mts';
 
-const IANA_TLD_RECORD_PREFIX = 'https://www.iana.org/domains/root/db/';
-
 function documentationUrlsForSuffix(
   capability: Readonly<RegistryCapability>,
   suffixes: readonly string[],
@@ -26,7 +26,7 @@ function documentationUrlsForSuffix(
     return [...capability.documentationUrls];
   }
   const suffix = suffixes[0];
-  const matchingIanaRecord = suffix ? `${IANA_TLD_RECORD_PREFIX}${suffix}.html` : '';
+  const matchingIanaRecord = suffix ? rootRecord(suffix) : '';
   return capability.documentationUrls.filter((url) => (
     !url.startsWith(IANA_TLD_RECORD_PREFIX) || url === matchingIanaRecord
   ));

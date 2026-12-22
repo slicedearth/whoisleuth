@@ -20,6 +20,7 @@ import {
   checkCliArchiveHandoff,
   checkReviewedCliInstallation,
   formatCliPackageReport,
+  retainInfrastructureData,
   sourceBreakdown,
   parseArguments,
   selectPackageSources,
@@ -330,6 +331,26 @@ describe('scoped CLI package contract', () => {
     assert.throws(() => selectPackageSources({ modules: [{ source: 'bin/whoisleuth.mts' }] }), /cli\/runner\.mts/u);
   });
 
+  test('preserves compact data exactly and refuses changes to compiled values', async () => {
+    const staging = await mkdtemp(path.join(tmpdir(), 'cli-snapshot-'));
+    try {
+      const key = 'packages/relationships/common-infrastructure-snapshot.json';
+      const file = path.join(staging, key);
+      await mkdir(path.dirname(file), { recursive: true });
+      const compact = '{"values":[1,2]}\n';
+      await writeFile(file, compact);
+      const snapshot = await capturePackageSourceSnapshot(staging, [key]);
+      await writeFile(file, '{ "values": [1, 2] }');
+      await retainInfrastructureData(staging, snapshot);
+      assert.equal(await readFile(file, 'utf8'), compact);
+      await writeFile(file, '{"values":[2,1]}');
+      await assert.rejects(retainInfrastructureData(staging, snapshot), /differs from the admitted snapshot/u);
+      assert.equal(await readFile(file, 'utf8'), '{"values":[2,1]}');
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  });
+
   test('rejects linked package inputs and source changes after snapshot admission', async () => {
     const repository = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-package-source-'));
     const outside = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-package-outside-'));
@@ -366,7 +387,7 @@ describe('scoped CLI package contract', () => {
         { removeComments: true },
       );
       const compiled = await readFile(path.join(stagingRoot, 'lib', 'stable.mjs'), 'utf8');
-      assert.ok(compiled.startsWith('#!/usr/bin/env node\n'));
+      assert.match(compiled, /^#!\/usr\/bin\/env node\r?\n/u);
       assert.ok(compiled.includes('/* literal */'));
       assert.doesNotMatch(compiled, /Implementation note/u);
       assert.match(compiled, /\.\/needed\.mjs/u);

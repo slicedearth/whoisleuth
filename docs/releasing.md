@@ -97,6 +97,28 @@ to the private check. This reads a local candidate report, not a registry;
 it validates the report format but does not prove publication or recover
 the previous source sizes.
 
+For a file-by-file comparison, save a private measurement outside the checkout
+and run the comparison on the same platform after a change:
+
+```bash
+npm run --silent cli:package:check -- --footprint > ../cli-before.json
+npm run cli:package:check -- --compare-footprint ../cli-before.json
+```
+
+Both modes run the ordinary private install checks. The comparison shows
+the aggregate source and compressed changes, then the ten largest changes
+by absolute byte count in each of two separate lists: unpacked package
+files and installed dependencies. Dependency sizes count regular file
+contents per installation path, not filesystem allocation or download
+bytes. Nested installs count separately. The baseline is a local diagnostic,
+not proof of publication or a substitute for the release report.
+
+For dependency experiments, compare a normal installation with a separate
+disposable install using `--omit=optional`. Check the resolved packages on
+each platform and compare the same documents, embedded QR codes and offline
+commands. A smaller install can mean that a native renderer is missing.
+Keep the normal installation for package verification and release evidence.
+
 An explicitly approved release candidate can be assembled outside the working
 tree without performing a registry action:
 
