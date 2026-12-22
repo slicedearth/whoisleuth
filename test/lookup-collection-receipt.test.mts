@@ -62,7 +62,9 @@ test('receipt review distinguishes impossible attempts from filtered selections 
   assert.match(reviewed.sources.find(row => row.id === 'reverse_dns')!.summary, /Inconsistent/u);
   const tracker = createLookupCollectionReceiptTracker(classifyQuery('example.test'), { fast: true, securityTxt: true });
   tracker.started('rdap');
-  tracker.settled('rdap', 'fulfilled', { upstreamStatus: 200, parsed: { domain: 'example.test' } });
+  tracker.settled('rdap', 'fulfilled', {
+    upstreamStatus: 200, fetchedAt: '2026-01-01T00:00:00.000Z', parsed: { domain: 'example.test' },
+  });
   const retained = tracker.finish();
   for (const context of [
     { diagnostics: { rdap: { status: 'skipped' } } },
@@ -96,9 +98,10 @@ test('the final receipt accounts for field limits discovered after WHOIS transpo
   const tracker = createLookupCollectionReceiptTracker(classifyQuery('example.test'), {});
   tracker.started('whois');
   tracker.settled('whois', 'fulfilled', [
-    { server: 'whois.iana.org', response: 'refer: whois.nic.test' },
-    { server: 'whois.nic.test', response: 'Domain Name: EXAMPLE.TEST' },
+    { server: 'whois.iana.org', queriedAt: '2026-01-01T00:00:00Z', response: 'refer: whois.nic.test' },
+    { server: 'whois.nic.test', queriedAt: '2026-01-01T00:00:01Z', response: 'Domain Name: EXAMPLE.TEST' },
   ]);
+  assert.equal(tracker.finish().sources.find(source => source.source === 'whois')?.complete, true);
   const result = tracker.finish({ fieldsTruncated: ['nameservers'] });
   const row = result.sources.find(source => source.source === 'whois')!;
   assert.equal(row.settlement, 'partial');

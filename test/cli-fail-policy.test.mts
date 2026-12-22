@@ -51,7 +51,7 @@ async function collectedAvailability(
   const empty = async () => [];
   const availability = await checkDomainAvailability(domain, {
     ...options,
-    rdapRecordPromise: Promise.resolve({ upstreamStatus: 200, parsed: {
+    rdapRecordPromise: Promise.resolve({ upstreamStatus: 200, fetchedAt: observedAt, parsed: {
       domain, statuses: ['active'], nameservers: [],
       events: [{ action: 'registration', date: '2026-10-01T00:00:00.000Z' }],
     } }),

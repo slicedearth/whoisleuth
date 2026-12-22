@@ -34,6 +34,8 @@ function registryStatusToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/gu, '');
 }
 
+export type RegistrationCutoffs = Partial<Record<'rdap' | 'whois', string>>;
+
 export type RegistrationOptions = {
   signal?: AbortSignal;
   fast?: boolean;
@@ -42,6 +44,7 @@ export type RegistrationOptions = {
   whoisChain?: Awaited<ReturnType<typeof buildWhoisChain>> | null;
   rdapRecordPromise?: Promise<unknown>;
   whoisChainPromise?: Promise<Awaited<ReturnType<typeof buildWhoisChain>> | null>;
+  registrationCutoffs?: Readonly<RegistrationCutoffs>;
   dnsDelegation?: DnsDelegation | null;
   resolveNs?: (domain: string) => Promise<string[]>;
 };
@@ -326,7 +329,7 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
         }
         publication = parsed;
         const registry = whoisChain[1];
-        publicationTime = whoisPublicationTime(whoisChain, parsed.authoritativeHop);
+        publicationTime = whoisPublicationTime(whoisChain, parsed.authoritativeHop, 'live');
         // A failed onward referral limits the chain, not the registry's own
         // publication. Never take dates from the failing hop or a conflict.
         if (parsed.chainStatus === 'partial' && hasFailedWhoisReferral(parsed)
@@ -385,7 +388,11 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
     });
   }
 
-  const boundary = new Date().toISOString();
+  const boundary = (registrationSource === 'rdap' || registrationSource === 'whois'
+    ? options.registrationCutoffs?.[registrationSource] : undefined) ?? new Date().toISOString();
+  // The date reader permits missing clocks on legacy records. A live
+  // publication without a clock must fail the same check as an invalid one.
+  publicationTime ??= '';
   const creation = registrationDate(publication, 'createdDate', publicationTime, boundary);
   const expiry = registrationDate(publication, 'expiryDate', publicationTime, boundary);
   const createdDateIso = creation.complete ? creation.iso : null;

@@ -651,7 +651,9 @@ describe('fixture-injected Express network routes', () => {
     }
   });
 
-  test('both registration transports preserve submitted and collected identities without mixing RDAP and WHOIS', async () => {
+  test('both registration transports preserve submitted and collected identities without mixing RDAP and WHOIS', async t => {
+    const generatedAt = new Date().toISOString();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(generatedAt) });
     const cases = [
       {
         q: '  Portal.Example.TEST  ', collected: 'example.test',
@@ -666,8 +668,8 @@ describe('fixture-injected Express network routes', () => {
         const domain = identity.registrableDomain;
         assert.equal(result.status, 200);
         assert.deepEqual(result.calls, [[route, collected], [route, collected]]);
-        assert.deepEqual(result.body, route === 'rdap' ? { ...identity, fixtureRdap: true } : {
-          ...identity, chain: [], parsed: { fixtureParsed: true, ...(domain ? { domain } : {}) },
+        assert.deepEqual(result.body, route === 'rdap' ? { ...identity, generatedAt, fixtureRdap: true } : {
+          ...identity, generatedAt, chain: [], parsed: { fixtureParsed: true, ...(domain ? { domain } : {}) },
         });
       }
       const rejected: Record<string, string>[] = [{}, { q: 'not a domain' }];

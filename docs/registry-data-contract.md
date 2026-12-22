@@ -459,7 +459,7 @@ the represented diagnostics version must fail conservatively rather than
 reinterpret a disabled, skipped, unsupported, or failed source as upstream
 absence. The source objects use explicit status values:
 
-- RDAP: `success`, `not_found`, `unsupported`, `disabled`, or `error`.
+- RDAP: `success`, `partial`, `not_found`, `unsupported`, `disabled`, or `error`.
 - WHOIS: `complete`, `partial`, `unsupported`, `skipped`, `disabled`, or `error`.
 - Availability: `complete`, `not_applicable`, `disabled`, or `error`.
 
@@ -490,9 +490,18 @@ attempts. IP RDAP `not_found`, missing bootstrap coverage, and transient errors
 are source states only. They never change the domain's availability result.
 
 WHOIS diagnostics may include query time, authoritative hop, failed hop, and
-conflicting hop. For a domain, the query time is the authoritative registry
-hop's time when available, otherwise the initial query time. A later registrar
-query cannot extend the registry's observation window.
+conflicting hop. For a live domain publication the registry hop supplies the
+query time. Neither the discovery query nor a later registrar query can date
+that publication. Older saved records may have only the discovery time.
+
+Live registration dates require a valid registry RDAP fetch time or WHOIS
+registry query time no later than that collector's completion. A missing,
+invalid or later time makes an otherwise complete result partial. It does
+not change the authority of the reply or the domain's registration state.
+Successful source refreshes from `/api/rdap` and `/api/whois` include
+`generatedAt` as the server's upper bound. It does not replace the original
+observation time, including for cached replies. The browser records its own
+request time separately.
 
 A partial chain can still contain useful published values. Field
 comparison uses those values but does not treat a missing field in a

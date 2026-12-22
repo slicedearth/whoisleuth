@@ -5,6 +5,7 @@
 
 import type { ClassifiedQuery } from './classify.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
+import { rdapCollectionStatus } from './lookup-diagnostics.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_RESULT_STATES,
@@ -82,18 +83,18 @@ function normalizedState(
   truncated: boolean,
   requestedDomain?: string,
   requested = true,
+  collectedAt?: string,
 ): LookupProgressState {
   if (outcome === 'rejected') return 'error';
   if (value === null || value === undefined) return source === 'rdap' && requested ? 'unsupported' : 'skipped';
 
   if (source === 'rdap') {
     const rdap = record(value);
-    if (rdap.upstreamStatus === 404) return 'not_found';
-    if (rdap.upstreamStatus !== 200 || !Object.keys(record(rdap.parsed)).length) return 'error';
-    return truncated ? 'partial' : 'success';
+    if (rdap.upstreamStatus !== 404 && (rdap.upstreamStatus !== 200 || !Object.keys(record(rdap.parsed)).length)) return 'error';
+    return truncated ? 'partial' : rdapCollectionStatus(rdap, collectedAt);
   }
   if (source === 'whois') {
-    const status = whoisCollectionStatus(value, requestedDomain);
+    const status = whoisCollectionStatus(value, requestedDomain, collectedAt);
     return status === 'complete' ? 'success' : status;
   }
   if (source === 'domain_evidence') {
@@ -124,13 +125,14 @@ function normalizeLookupSourceSettlement(
   value: unknown,
   requestedDomain?: string,
   requested = true,
+  collectedAt?: string,
 ): LookupSourceSettlement {
   const sourceRecord = record(value);
   const threatObservation = THREAT_INTELLIGENCE_SOURCES.has(source)
     ? record(sourceRecord.observation)
     : null;
   const truncated = threatObservation ? threatObservation.truncated === true : lookupSourceTruncated(value, source === 'domain_evidence');
-  const state = normalizedState(source, outcome, value, truncated, requestedDomain, requested);
+  const state = normalizedState(source, outcome, value, truncated, requestedDomain, requested, collectedAt);
   const resultState = source === 'domain_evidence'
     && typeof sourceRecord.state === 'string'
     && RESULT_STATES.has(sourceRecord.state)

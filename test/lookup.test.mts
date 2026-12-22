@@ -315,6 +315,7 @@ describe('runUnifiedLookup', () => {
     );
     context.mock.timers.enable({ apis: ['Date'], now: catalogueTime });
     const rdapRecord = {
+      fetchedAt: new Date(catalogueTime).toISOString(),
       rdapServer: 'https://rdap.example/domain/example.com',
       transportSecurity: 'https',
       upstreamStatus: 200,
@@ -326,9 +327,10 @@ describe('runUnifiedLookup', () => {
       ],
     };
     const whoisChain = [
-      { server: 'whois.iana.org', response: 'refer: whois.example\n' },
+      { server: 'whois.iana.org', queriedAt: '2026-01-01T00:00:00Z', response: 'refer: whois.example\n' },
       {
         server: 'whois.example',
+        queriedAt: '2026-01-01T00:00:01Z',
         response: 'Domain Name: EXAMPLE.COM\nRegistrar: Example Registrar\n',
       },
     ];
@@ -458,8 +460,8 @@ describe('runUnifiedLookup', () => {
     const result = await runFullLookup(classifiedDomain, {
       fetchRdapRecord: async () => { throw new Error('RDAP timed out'); },
       buildWhoisChain: async () => [
-        { server: 'whois.iana.org', response: 'refer: whois.example\n' },
-        { server: 'whois.example', response: 'No match for EXAMPLE.COM' },
+        { server: 'whois.iana.org', queriedAt: '2026-01-01T00:00:00Z', response: 'refer: whois.example\n' },
+        { server: 'whois.example', queriedAt: '2026-01-01T00:00:01Z', response: 'No match for EXAMPLE.COM' },
       ],
       checkDomainAvailability: async (_domain: string, options: AvailabilityFixtureOptions) => {
         await assert.rejects(options.rdapRecordPromise, /timed out/);
@@ -602,12 +604,13 @@ describe('runUnifiedLookup', () => {
       const query = { type: 'domain' as const, value: domain, registrableDomain: domain, inputHostname: domain, isSubdomain: false };
       const result = await runFullLookup(query, {
         fetchRdapRecord: async () => rdapAvailable ? {
+          fetchedAt: '2026-01-01T00:00:00.000Z',
           rdapServer: `https://registry.example/rdap/domain/${domain}`, upstreamStatus: 200,
           transportSecurity: 'https', data, parsed: parseRdap('domain', data),
         } : null,
         buildWhoisChain: async () => whoisAvailable ? [
-          { server: 'whois.iana.org', response: 'refer: whois.registry.example' },
-          { server: 'whois.registry.example', response: `Domain Name: ${domain}\nRegistrar: Example Registrar` },
+          { server: 'whois.iana.org', queriedAt: '2026-01-01T00:00:00Z', response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt: '2026-01-01T00:00:01Z', response: `Domain Name: ${domain}\nRegistrar: Example Registrar` },
         ] : buildWhoisChainUncached(domain, { whoisQuery: async () => assert.fail('Policy must not issue a WHOIS query') }),
         checkDomainAvailability: async () => ({ applicable: true, domain, state: rdapAvailable || whoisAvailable ? 'registered' : 'unknown', confidence: 'low' }),
         onSourceSettled: (value: { source: string; state: string }) => settlements.push(value),
@@ -819,6 +822,119 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  test('registry RDAP clocks are checked at collection in progress, receipts, Lookup and Bulk', async t => {
+    const collectedAt = '2026-08-02T00:00:06.000Z';
+    const createdDateIso = '2026-08-02T00:00:02.000Z';
+    const expiryDateIso = '2027-08-13T04:00:00.000Z';
+    const target = classifiedDomain.inputHostname!;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(collectedAt) });
+    for (const [fetchedAt, valid] of [
+      [collectedAt, true],
+      ['2026-08-02T10:00:06+10:00', true],
+      ['2026-08-02T00:00:06.001Z', false],
+      ['2026-02-30T00:00:00Z', false],
+      [null, false],
+    ] as const) {
+      t.mock.timers.setTime(Date.parse(collectedAt));
+      const settlements: { source: string; state: string }[] = [];
+      const receipts: LookupCollectionReceipt[] = [];
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt, data: { ldhName: 'EXAMPLE.COM' },
+          parsed: { domain: 'example.com', createdDateIso, expiryDateIso },
+        }),
+        buildWhoisChain: async () => [],
+        onSourceSettled(value: typeof settlements[number]) {
+          settlements.push(value);
+          // The final response is assembled after the apparent fetch time.
+          if (value.source === 'rdap') t.mock.timers.tick(1_000);
+        },
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
+      };
+      const result = await runFullLookup(classifiedDomain, collectors);
+      const state = valid ? 'success' : 'partial';
+      assert.equal(result.availability.state, 'registered');
+      assert.equal(result.availability.domainAgeDays, valid ? 0 : null);
+      assert.equal(settlements.find(row => row.source === 'rdap')?.state, state);
+      assert.equal(result.diagnostics.rdap.status, state);
+      const receipt = receipts[0]?.sources.find(row => row.source === 'rdap');
+      assert.equal(receipt?.settlement, state);
+      assert.equal(receipt?.complete, valid);
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      const created = valid ? createdDateIso : null;
+      const expires = valid ? expiryDateIso : null;
+      assert.deepEqual(buildLookupLifecycleDates(full.value), { created, expires, updated: null });
+      const savedAt = new Date().toISOString();
+      const document = buildCliLookupDocument(target, classifiedDomain, result, savedAt, 'deep');
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
+      assert.equal(brief.facts.find(fact => fact.id === 'created')?.value ?? null, created);
+      assert.equal(brief.facts.find(fact => fact.id === 'expires')?.value ?? null, expires);
+      assert.equal(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.rdap.status'), !valid);
+      const facts = buildLookupCheckpointFacts(full.value);
+      for (const field of ['registration.created', 'registration.expires']) {
+        const fact = facts.find(item => item.field === field);
+        assert.equal(fact?.source, 'Registry RDAP');
+        assert.equal(fact?.completeness === 'complete', valid);
+      }
+      t.mock.timers.setTime(Date.parse(collectedAt));
+      const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
+        target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, fast: true, compact: true }),
+      ), target);
+      assert.ok(compact.ok);
+      const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'fast', profile: null, candidate: null });
+      assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [created, expires]);
+    }
+  });
+
+  test('undated WHOIS replies cannot supply lifecycle dates or complete a collection', async t => {
+    const now = '2026-08-02T00:00:06.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    const target = classifiedDomain.inputHostname!;
+    const positive = 'Domain Name: EXAMPLE.COM\nCreation Date: 2026-07-20T00:00:00Z\nRegistry Expiry Date: 2027-08-13T04:00:00Z';
+    const discovery = { server: 'whois.iana.org', response: 'refer: whois.registry.example' };
+    const registry = { server: 'whois.registry.example', response: positive };
+    for (const [chain, state] of [
+      [[discovery, registry], 'registered'],
+      [[{ ...discovery, queriedAt: now }, registry], 'registered'],
+      [[discovery, registry, { server: 'whois.registrar.example', error: 'timeout' }], 'registered'],
+      [[discovery, { ...registry, response: 'No match for EXAMPLE.COM.' }], 'available'],
+    ] as const) {
+      const settlements: { source: string; state: string }[] = [];
+      const receipts: LookupCollectionReceipt[] = [];
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => null,
+        buildWhoisChain: async () => chain,
+        onSourceSettled: (value: typeof settlements[number]) => settlements.push(value),
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
+      };
+      const result = await runFullLookup(classifiedDomain, collectors);
+      assert.equal(result.availability.state, state);
+      assert.equal(result.diagnostics.whois.status, 'partial');
+      assert.equal(settlements.find(item => item.source === 'whois')?.state, 'partial');
+      assert.equal(receipts[0]?.sources.find(item => item.source === 'whois')?.complete, false);
+      assert.equal(result.diagnostics.whois.queriedAt, null);
+      assert.equal(result.availability.domainAgeDays ?? null, null);
+      const document = buildCliLookupDocument(target, classifiedDomain, result, now, 'deep');
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(document), now);
+      assert.ok(!brief.facts.some(fact => fact.id === 'created' || fact.id === 'expires'));
+      assert.ok(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.whois.status'));
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      assert.deepEqual(buildLookupLifecycleDates(full.value), { created: null, expires: null, updated: null });
+      const evidence = buildLookupEvidence(full.value, { generatedAt: now });
+      assert.equal(evidence.sources.whois.queriedAt, null);
+      const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
+        target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }),
+      ), target);
+      assert.ok(compact.ok);
+      const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'deep', profile: null, candidate: null });
+      assert.deepEqual([row.saved.availability, row.saved.createdDate, row.saved.expiryDate], [state, null, null]);
+    }
+  });
+
   test('a registry query after collection remains partial even when the browser is ahead', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-08-02T00:00:06Z') });
     const target = classifiedDomain.inputHostname!;
@@ -858,6 +974,7 @@ describe('runUnifiedLookup', () => {
     const result = await runCompactLookup(classifiedDomain, {
       compact: true,
       fetchRdapRecord: async () => ({
+        fetchedAt: '2026-01-01T00:00:00.000Z',
         rdapServer: 'https://rdap.example/domain/example.com',
         upstreamStatus: 200,
         data: { large: 'raw RDAP body' },
@@ -1438,6 +1555,7 @@ describe('runUnifiedLookup', () => {
   test('registrar not_found remains diagnostic and cannot alter availability', async () => {
     const availability = { state: 'registered', confidence: 'high', registrar: 'Registry value' };
     const rdapRecord = {
+      fetchedAt: '2026-07-14T00:00:00.000Z',
       rdapServer: 'https://registry.example/domain/example.com',
       upstreamStatus: 200,
       parsed: { domain: 'EXAMPLE.COM', links: [] },

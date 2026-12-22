@@ -4,6 +4,7 @@ import { OPERATION_BUDGET_ERROR_CODE } from './operation-budget.mts';
 import { FEATURE_DISABLED_ERROR_CODE } from './feature-policy.mts';
 import { LOOKUP_SOURCE_STATES, lookupDiagnosticStates } from './lookup-progress.mts';
 import { LOOKUP_SOURCE_IDS } from '../packages/evidence/lookup-collection-receipt.mts';
+import { readObservationTime } from '../packages/evidence/observation.mts';
 
 const LOOKUP_DIAGNOSTICS_VERSION = 8;
 const LOOKUP_LEGACY_DIAGNOSTICS_VERSION = 7;
@@ -47,6 +48,11 @@ function boundedSourceDetail(err: unknown, fallback: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240) || fallback;
+}
+
+function rdapCollectionStatus(rdap: Record<string, unknown>, collectedAt = new Date().toISOString()) {
+  if (readObservationTime(rdap.fetchedAt, collectedAt).ageDays === null) return 'partial';
+  return rdap.upstreamStatus === 404 ? 'not_found' : 'success';
 }
 
 function boundedTimingMs(value: number): number {
@@ -118,5 +124,6 @@ export {
   createLookupTimingTracker,
   errorMessage,
   lookupDiagnosticStates,
+  rdapCollectionStatus,
 };
 export type { LookupSourceState, LookupTimingSource };

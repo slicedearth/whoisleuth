@@ -3,7 +3,7 @@
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
-import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, readObservationTime } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
 import { buildLookupCheckpointFacts, MAX_CHECKPOINT_LIMITATIONS, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION } from './evidence-export.ts';
@@ -46,12 +46,13 @@ function scopedResponse(id: LookupSourceRefreshId, original: LookupHttpResponse,
   };
 }
 
-function sourceClock(value: unknown, now: string): string | null {
-  const observed = normalizeExplicitIsoTimestamp(value);
-  return observed && Date.parse(observed) <= Date.parse(now) ? observed : null;
+export function sourceClock(value: unknown, boundary?: string): string | null {
+  if (boundary === undefined) return normalizeExplicitIsoTimestamp(value);
+  const clock = readObservationTime(value, boundary);
+  return clock.ageDays === null ? null : clock.observedAt;
 }
 
-function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, depth: 'deep' | 'fast', now: string): CheckpointFact[] {
+function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, depth: 'deep' | 'fast', boundary?: string): CheckpointFact[] {
   const facts = buildLookupCheckpointFacts(response, { collectionDepth: depth })
     .filter(fact => id === 'availability'
       ? ['dns', 'http', 'page_identity', 'tls'].includes(fact.category)
@@ -63,7 +64,7 @@ function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, d
     const parsed = record(publication.parsed);
     const diagnostic = record(response.diagnostics[id]);
     const source = id === 'rdap' ? 'Registry RDAP' : 'WHOIS';
-    const observedAt = sourceClock(publication.fetchedAt ?? diagnostic.queriedAt, now);
+    const observedAt = sourceClock(publication.fetchedAt ?? diagnostic.queriedAt, boundary);
     for (const [field, label] of [
       ['handle', 'Registration handle'], ['name', 'Network name'], ['country', 'Published country'],
       ['startAddress', 'Range start'], ['endAddress', 'Range end'],
@@ -83,7 +84,7 @@ function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, d
     }
   }
   return facts.map<CheckpointFact>(fact => {
-    const observedAt = sourceClock(fact.observedAt, now);
+    const observedAt = sourceClock(fact.observedAt, boundary);
     return { ...fact, observedAt,
       completeness: observedAt ? fact.completeness : 'unknown',
       limitations: observedAt ? fact.limitations : [...new Set([
@@ -94,23 +95,32 @@ function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, d
   });
 }
 
-export function originalSourceRefreshFacts(id: LookupSourceRefreshId, original: LookupHttpResponse, depth: 'deep' | 'fast', now = new Date().toISOString()): CheckpointFact[] {
+export function originalSourceRefreshFacts(id: LookupSourceRefreshId, original: LookupHttpResponse, depth: 'deep' | 'fast', now?: string): CheckpointFact[] {
   const diagnostic = record(original.diagnostics[id]);
   // Older Lookups recorded discovery in diagnostics even when the full chain is present.
   const registryTime = id === 'whois' && original.type === 'domain'
-    ? whoisPublicationTime(original.whois.chain, record(original.whois.parsed).authoritativeHop)
+    ? whoisPublicationTime(original.whois.chain, record(original.whois.parsed).authoritativeHop, 'live')
     : null;
   const scoped = scopedResponse(id, original, original[id], registryTime == null
     ? diagnostic : { ...diagnostic, queriedAt: registryTime });
-  return projectFacts(id, scoped, depth, now);
+  // A live registration has already been qualified by its collector. Only a
+  // recorded capture can bound it further, not the reviewing device's clock.
+  const captured = original.generatedAt ?? original.observedAt;
+  const boundary = id === 'availability' ? now ?? new Date().toISOString()
+    : captured == null ? now : normalizeExplicitIsoTimestamp(captured) ?? '';
+  return projectFacts(id, scoped, depth, boundary);
 }
 
 export function readSourceRefreshObservation(
-  id: LookupSourceRefreshId, body: unknown, original: LookupHttpResponse, depth: 'deep' | 'fast', now: string,
+  id: LookupSourceRefreshId, body: unknown, original: LookupHttpResponse, depth: 'deep' | 'fast', receivedAt: string,
 ): Readonly<{ facts: readonly CheckpointFact[]; state: 'complete' | 'limited'; observedAt: string | null; detail: string }> {
   if (!isJsonObject(body)) throw new TypeError('Invalid source response.');
   if (['complete', 'truncated'].some(key => body[key] !== undefined && typeof body[key] !== 'boolean')) throw new TypeError('Invalid source completeness.');
   const target = sourceRefreshTarget(id, original);
+  // Older endpoints supplied no response boundary. Never fall back to the
+  // browser clock when the server supplied an invalid one.
+  const boundary = id !== 'availability' && Object.hasOwn(body, 'generatedAt')
+    ? normalizeExplicitIsoTimestamp(body.generatedAt) ?? '' : receivedAt;
   const parsed = record(body.parsed);
   let diagnostic: JsonObject;
   let detail: string;
@@ -143,7 +153,7 @@ export function readSourceRefreshObservation(
           || address.value < start.value || address.value > end.value) throw new TypeError('Registry address range mismatch.');
       }
       const truncated = body.truncated === true || parsed.serverTruncated === true;
-      const observedAt = sourceClock(body.fetchedAt, now);
+      const observedAt = sourceClock(body.fetchedAt, boundary);
       diagnostic = { status: truncated ? 'partial' : body.upstreamStatus === 404 ? 'not_found' : 'success',
         complete: !truncated && body.complete !== false && observedAt !== null, truncated, fetchedAt: observedAt };
       detail = body.upstreamStatus === 404 ? 'Registry RDAP returned no matching object; other sources are unchanged.'
@@ -152,12 +162,13 @@ export function readSourceRefreshObservation(
       if (!Array.isArray(body.chain) || !body.chain.length || body.chain.length > MAX_WHOIS_QUERY_HOPS + 1
         || !body.chain.every(isJsonObject) || !['complete', 'partial'].includes(String(parsed.chainStatus))) throw new TypeError('Invalid WHOIS chain.');
       const hops = body.chain.map(record);
-      const clocks = hops.filter(hop => typeof hop.response === 'string' && hop.response.length).map(hop => sourceClock(hop.queriedAt, now));
+      const clocks = hops.filter(hop => typeof hop.response === 'string' && hop.response.length)
+        .map(hop => sourceClock(hop.queriedAt, boundary));
       // All replies still need usable clocks. Only the registry can date a domain publication.
       let observedAt: string | null = null;
       if (clocks.length && clocks.every((clock): clock is string => clock !== null)) {
         observedAt = original.type === 'domain'
-          ? sourceClock(whoisPublicationTime(hops, parsed.authoritativeHop), now)
+          ? sourceClock(whoisPublicationTime(hops, parsed.authoritativeHop, 'live'), boundary)
           : clocks.sort()[0]!;
       }
       const truncated = body.truncated === true || Array.isArray(parsed.fieldsTruncated) && parsed.fieldsTruncated.length > 0;
@@ -171,7 +182,7 @@ export function readSourceRefreshObservation(
   }
   const admitted = parseLookupHttpResponse(scopedResponse(id, original, body, diagnostic));
   if (!admitted.ok) throw new TypeError('Source response failed its evidence contract.');
-  const facts = projectFacts(id, admitted.value, depth, now).map(fact => ({ ...fact,
+  const facts = projectFacts(id, admitted.value, depth, boundary).map(fact => ({ ...fact,
     limitations: ['Collected in a separate source refresh; not part of the original Lookup.', ...fact.limitations].slice(0, MAX_CHECKPOINT_LIMITATIONS),
   }));
   const sourceRecords = id === 'availability'
@@ -180,9 +191,9 @@ export function readSourceRefreshObservation(
     && sourceRecords.length > 0 && sourceRecords.every(source => COMPLETE.has(String(source.status))
     && source.complete !== false && source.truncated !== true
     && record(source.response).bodyTruncated !== true
-    && sourceClock(source.observedAt ?? source.fetchedAt ?? source.queriedAt, now) !== null);
+    && sourceClock(source.observedAt ?? source.fetchedAt ?? source.queriedAt, boundary) !== null);
   const clocks = new Set(facts.filter(fact => fact.value !== null).map(fact => fact.observedAt));
   const observedAt = id === 'availability' ? clocks.size === 1 ? [...clocks][0] ?? null : null
-    : sourceClock(diagnostic.fetchedAt ?? diagnostic.queriedAt, now);
+    : sourceClock(diagnostic.fetchedAt ?? diagnostic.queriedAt, boundary);
   return { facts, state: complete ? 'complete' : 'limited', observedAt, detail };
 }

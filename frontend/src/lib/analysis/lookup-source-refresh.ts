@@ -7,7 +7,7 @@ import type { LookupHttpResponse } from './lookup-response.ts';
 import type { CheckpointFact } from './case-evidence-checkpoint.ts';
 import type { CaseRecord } from '../cases.ts';
 import type { LocalMutationOutcome } from '../local-mutation-outcome.ts';
-import { sourceRefreshTarget, readSourceRefreshObservation } from './lookup-source-observation.ts';
+import { sourceClock, sourceRefreshTarget, readSourceRefreshObservation } from './lookup-source-observation.ts';
 import { scanBoundedJson } from '../../../../packages/analysis/bounded-json.mts';
 import { readObservationTime } from '../../../../packages/evidence/observation.mts';
 import {
@@ -76,12 +76,9 @@ export type LookupSourceRefreshLedger = Readonly<{
 }>;
 
 /** Observation clocks belong to the retained facts, never to a later request. */
-export function sourceRefreshObservationTimes(facts: readonly CheckpointFact[], now = new Date().toISOString()) {
+export function sourceRefreshObservationTimes(facts: readonly CheckpointFact[], boundary?: string) {
   const observed = facts.filter(fact => fact.value !== null);
-  const clocks = observed.map(fact => {
-    const time = readObservationTime(fact.observedAt, now);
-    return time.ageDays === null ? null : time.observedAt;
-  });
+  const clocks = observed.map(fact => sourceClock(fact.observedAt, boundary));
   const times = [...new Set(clocks.filter((time): time is string => time !== null))].sort();
   return { factCount: observed.length, unknownCount: clocks.filter(time => time === null).length,
     distinctTimes: times.length, earliest: times[0] ?? null, latest: times.at(-1) ?? null };

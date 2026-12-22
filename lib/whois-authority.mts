@@ -260,7 +260,9 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
 }
 
 /** Collection status shared by final and incremental Lookup presentation. */
-export function whoisCollectionStatus(chain: unknown, requestedDomain?: string): 'error' | 'unsupported' | 'skipped' | 'complete' | 'partial' {
+export function whoisCollectionStatus(
+  chain: unknown, requestedDomain?: string, collectedAt = new Date().toISOString(),
+): 'error' | 'unsupported' | 'skipped' | 'complete' | 'partial' {
   const source = normalizeWhoisChain(chain);
   if (!source.length || source[0]?.error) return 'error';
   const first = source[0]!;
@@ -272,11 +274,11 @@ export function whoisCollectionStatus(chain: unknown, requestedDomain?: string):
   }
   if (source.length === 1) return ianaDiscoveryHasNoWhoisService(chain, first, requestedDomain) ? 'unsupported' : 'partial';
   const authority = analyzeWhoisChainAuthority(source, requestedDomain);
-  if (requestedDomain && authority.chainStatus === 'complete') {
+  if (authority.chainStatus === 'complete') {
     // Only the collector shares a clock with the registry query. The
     // browser's local time is not a capture boundary for a live response.
-    const queriedAt = whoisPublicationTime(chain, authority.authoritativeHop);
-    if (queriedAt !== null && (!queriedAt || queriedAt > new Date().toISOString())) return 'partial';
+    const queriedAt = whoisPublicationTime(chain, authority.authoritativeHop, 'live');
+    if (!queriedAt || queriedAt > collectedAt) return 'partial';
   }
   return authority.chainStatus;
 }

@@ -9,6 +9,7 @@
 import { fetchRdapRecord, fetchRegistrarRdapRecord } from './rdap.mts';
 import { buildWhoisChain } from './whois.mts';
 import { checkDomainAvailability } from './domain-availability.mts';
+import type { RegistrationCutoffs } from './domain-registration.mts';
 import { abortable } from './abort.mts';
 import {
   collectDnsIntelligence,
@@ -96,6 +97,9 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
   const receipt = !compact && options.onCollectionReceipt
     ? createLookupCollectionReceiptTracker(classified, options) : null;
   const startedCollectors: Promise<unknown>[] = [];
+  // Use each source's own settlement, even when a slower collector delays
+  // the final response. These cutoffs never replace source observations.
+  const registrationCutoffs: RegistrationCutoffs = {};
   const measure = <T,>(source: LookupTimingSource, operation: () => Promise<T> | T) => (
     timing.measure(source, () => abortable(() => {
       receipt?.started(source);
@@ -103,7 +107,12 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
       if (options.waitForStartedCollectors) startedCollectors.push(running.catch(() => {}));
       return running;
     }, options.signal)).then(value => {
-      receipt?.settled(source, 'fulfilled', value);
+      let collectedAt: string | undefined;
+      if (source === 'rdap' || source === 'whois') {
+        collectedAt = new Date().toISOString();
+        registrationCutoffs[source] = collectedAt;
+      }
+      receipt?.settled(source, 'fulfilled', value, collectedAt);
       return value;
     }, error => {
       receipt?.settled(source, 'rejected', error);
@@ -161,6 +170,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
         ...(options.signal ? { signal: options.signal } : {}),
         rdapRecordPromise: rdapPromise,
         whoisChainPromise: whoisPromise,
+        registrationCutoffs,
         ...(selectedDnsResolvers ? {
           dnsResolvers: selectedDnsResolvers,
           resolveNs: selectedDnsResolvers.resolveNs as (domain: string) => Promise<string[]>,
@@ -267,7 +277,8 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
         options.onSourceSettled?.(
           normalizeLookupSourceSettlement(source, outcome, value,
             classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
-            source !== 'rdap' || rdapEnabled),
+            source !== 'rdap' || rdapEnabled,
+            source === 'rdap' || source === 'whois' ? registrationCutoffs[source] : undefined),
         );
       } catch {
         // Presentation callbacks must never change evidence collection.
@@ -299,6 +310,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
     options: { ...options, sourceEditions },
     rdapEnabled,
     rdapPromise,
+    registrationCutoffs,
     registrarRdapPromise,
     reverseDnsEligible,
     reverseDnsPromise,

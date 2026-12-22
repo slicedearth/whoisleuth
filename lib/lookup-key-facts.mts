@@ -93,12 +93,15 @@ export function registrationObservationClocks(document: unknown) {
   // Older diagnostics record discovery, not the registry query. Prefer the
   // retained chain when available; compact results have only diagnostics.
   const authority = lookup.type === 'domain' ? record(whois.parsed).authoritativeHop : null;
+  // A partial collection with an explicitly missing registry clock must
+  // not acquire the discovery time when it is displayed or exported.
+  const clockMode = directory.status === 'partial' && directory.queriedAt === null ? 'live' : 'retained';
   const fetched = (data: JsonRecord, status: JsonRecord) =>
     data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
   return {
     rdapFetchedAt: fetched(rdap, registry),
     registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
-    whoisQueriedAt: whois.queriedAt ?? whoisPublicationTime(whois.chain, authority)
+    whoisQueriedAt: whois.queriedAt ?? whoisPublicationTime(whois.chain, authority, clockMode)
       ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
     generatedAt: lookup.generatedAt ?? lookup.observedAt,
   };

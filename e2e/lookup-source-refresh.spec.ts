@@ -142,11 +142,12 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
   expect(requests).toBe(1);
 });
 
-test('a refreshed WHOIS observation shows the registry time in the overview and creation fact', async ({ page }) => {
+test('a slow browser shows the refreshed WHOIS registry time in the overview and creation fact', async ({ page }) => {
   const authoritativeHop = 'whois.registry.example';
   const registryAt = '2026-07-13T00:00:03.000Z';
+  await page.clock.setFixedTime('2026-07-13T00:00:02.000Z');
   await page.route('**/api/whois?*', route => route.fulfill({ json: {
-    query: DOMAIN, type: 'domain',
+    query: DOMAIN, type: 'domain', generatedAt: LATER,
     chain: [
       { server: 'whois.iana.org', queriedAt: EARLIER, response: 'refer: whois.registry.example' },
       { server: authoritativeHop, queriedAt: registryAt, response: 'Domain Name: ' + DOMAIN },

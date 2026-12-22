@@ -13,6 +13,7 @@ import {
   LOOKUP_ERROR_CODES,
   LOOKUP_LEGACY_DIAGNOSTICS_VERSION,
   boundedSourceDetail,
+  rdapCollectionStatus,
 } from './lookup-diagnostics.mts';
 import { createThreatIntelligenceResult } from './threat-intelligence-contract.mts';
 import {
@@ -29,6 +30,7 @@ import { securityTxtUnavailable } from './security-txt.mts';
 import { parseWhoisChain } from './whois.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
 import { whoisPublicationTime } from './whois-contracts.mts';
+import type { RegistrationCutoffs } from './domain-registration.mts';
 import type { checkDomainAvailability } from './availability.mts';
 import type { ClassifiedQuery } from './classify.mts';
 import type { collectReverseDnsIntelligence } from './dns-intelligence.mts';
@@ -71,6 +73,7 @@ type LookupResponseContext = {
   fast: boolean;
   compact: boolean;
   rdapEnabled: boolean;
+  registrationCutoffs: Readonly<RegistrationCutoffs>;
   whoisEnabled: boolean;
   availabilityEnabled: boolean;
   dnsIntelligenceEnabled: boolean;
@@ -109,6 +112,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     networkContextPromise,
     options,
     rdapEnabled,
+    registrationCutoffs,
     rdapPromise,
     registrarRdapPromise,
     reverseDnsEligible,
@@ -186,7 +190,9 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     ? 'skipped'
     : whoisResult.status === 'rejected'
       ? 'error'
-      : whoisCollectionStatus(whoisChain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined);
+      : whoisCollectionStatus(whoisChain,
+          classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
+          registrationCutoffs.whois);
 
   let whois: WhoisEnvelope;
   if (!whoisEnabled) {
@@ -244,7 +250,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     ? 'error'
     : !rdapRecord
       ? 'unsupported'
-      : rdapRecord.upstreamStatus === 404 ? 'not_found' : 'success';
+      : rdapCollectionStatus(rdapRecord, registrationCutoffs.rdap);
   const availabilityStatus = classified.type !== 'domain'
     ? 'not_applicable'
     : !availabilityEnabled ? 'disabled'
@@ -295,7 +301,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     : null;
 
   const lookupTiming = timing.snapshot();
-  const whoisQueriedAt = whoisPublicationTime(whoisChain, classified.type === 'domain' ? whois.parsed?.authoritativeHop : null);
+  const whoisQueriedAt = whoisPublicationTime(whoisChain, classified.type === 'domain' ? whois.parsed?.authoritativeHop : null, 'live');
   const diagnostics = {
     version: lookupTiming ? LOOKUP_DIAGNOSTICS_VERSION : LOOKUP_LEGACY_DIAGNOSTICS_VERSION,
     ...(lookupTiming ? { timing: lookupTiming } : {}),

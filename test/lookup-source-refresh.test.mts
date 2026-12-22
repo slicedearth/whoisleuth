@@ -174,6 +174,12 @@ test('a WHOIS refresh dates creation at the registry, not discovery or a later r
   const comparison = compareCheckpointFacts(previous, refreshed.value.facts);
   assert.equal(comparison.find(row => row.field === 'registration.created')?.state, 'equal');
 
+  const undated = { ...whois, chain: [discovery, { ...registry, queriedAt: null }, registrar] };
+  const missingTime = originalSourceRefreshFacts('whois', {
+    ...input, whois: undated, diagnostics: { whois: { status: 'partial', queriedAt: null } },
+  }, 'deep');
+  assert.equal(missingTime.find(fact => fact.field === 'registration.created')?.observedAt, null);
+
   const late = await refresh('whois', {
     ...whois, parsed: { ...whois.parsed, createdDateIso: '2026-07-29T00:00:03.001Z' },
   });
@@ -181,6 +187,7 @@ test('a WHOIS refresh dates creation at the registry, not discovery or a later r
   assert.equal(late.value.facts.find(fact => fact.field === 'registration.created')?.completeness, 'partial');
 
   for (const chain of [
+    undated.chain,
     [{ ...discovery, queriedAt: NOW }, registry, registrar],
     [discovery, { ...registry, queriedAt: 'invalid' }, registrar],
     [discovery, registry, { ...registrar, queriedAt: '2026-07-31T00:00:00Z' }],
@@ -190,6 +197,49 @@ test('a WHOIS refresh dates creation at the registry, not discovery or a later r
     assert.equal(result.value.state, 'limited');
     assert.equal(result.value.observedAt, null);
     assert.ok(result.value.facts.every(fact => fact.completeness !== 'complete'));
+  }
+});
+
+test('source refresh qualifies registration dates at the server, independently of the browser clock', async t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const authoritativeHop = 'whois.registry.example';
+  const whois = {
+    query: 'example.test', type: 'domain',
+    chain: [
+      { server: 'whois.iana.org', queriedAt: EARLIER, response: 'refer: whois.registry.example' },
+      { server: authoritativeHop, queriedAt: NOW, response: 'Domain Name: EXAMPLE.TEST' },
+    ],
+    parsed: { domainName: 'example.test', registrar: 'New registrar', authoritativeHop, chainStatus: 'complete', registrationStatus: 'registered' },
+  };
+  for (const [id, response] of [['whois', whois], ['rdap', rdap()]] as const) {
+    const input = { ...original(), [id]: response };
+    for (const skew of [-300_000, -1_000, 0, 300_000]) {
+      t.mock.timers.setTime(Date.parse(NOW) + skew);
+      const request = (generatedAt: unknown) => requestLookupSourceRefresh(plan(id), input, 'deep', {
+        fetchImpl: async () => Response.json({ ...response, generatedAt }),
+      });
+      const result = await request(NOW);
+      assert.ok(result.ok);
+      assert.equal(result.value.attemptedAt, new Date().toISOString());
+      assert.equal(result.value.state, 'complete');
+      assert.equal(result.value.observedAt, NOW);
+      const cached = await request('2026-07-30T01:00:00.000Z');
+      assert.ok(cached.ok);
+      assert.equal(cached.value.observedAt, NOW);
+      for (const facts of [result.value.facts, originalSourceRefreshFacts(id, input, 'deep')]) {
+        assert.equal(facts.find(fact => fact.field === 'registration.registrar')?.observedAt, NOW);
+        assert.equal(sourceRefreshObservationTimes(facts).latest, NOW);
+      }
+      for (const cutoff of ['2026-07-29T23:59:59.999Z', 'invalid', null]) {
+        const limited = await request(cutoff);
+        assert.ok(limited.ok);
+        assert.equal(limited.value.state, 'limited');
+        assert.equal(limited.value.observedAt, null);
+        assert.ok(limited.value.facts.every(fact => !fact.observedAt && fact.completeness !== 'complete'));
+      }
+      const saved = originalSourceRefreshFacts(id, { ...input, observedAt: EARLIER }, 'deep');
+      assert.ok(saved.every(fact => !fact.observedAt && fact.completeness !== 'complete'));
+    }
   }
 });
 

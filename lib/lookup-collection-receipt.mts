@@ -41,11 +41,11 @@ export function createLookupCollectionReceiptTracker(
   function started(source: LookupSourceId) {
     sources.set(source, { ...sources.get(source)!, admission: 'admitted', attempt: 'started' });
   }
-  function settled(source: LookupSourceId, outcome: 'fulfilled' | 'rejected', value: unknown) {
+  function settled(source: LookupSourceId, outcome: 'fulfilled' | 'rejected', value: unknown, collectedAt?: string) {
     const current = sources.get(source)!;
     if (current.attempt !== 'started') return;
     const summary = normalizeLookupSourceSettlement(source, outcome, value,
-      classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined);
+      classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined, true, collectedAt);
     const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
     // Preserve final distinctions that the provisional progress vocabulary folds
     // into skipped. The current source's explicit quality still takes precedence.

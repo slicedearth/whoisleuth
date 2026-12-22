@@ -55,7 +55,9 @@ function whoisServerName(value: unknown): string | null {
 
 /** Only the registry identified by the discovery referral can date its
  * publication. Never use the time of a subsequent registrar query. */
-export function whoisPublicationTime(chain: unknown, authoritativeHop: unknown): string | null {
+export function whoisPublicationTime(
+  chain: unknown, authoritativeHop: unknown, mode: 'retained' | 'live',
+): string | null {
   if (!Array.isArray(chain)) return null;
   const first = chain[0]?.queriedAt;
   const discovery = normalizeExplicitIsoTimestamp(first);
@@ -64,7 +66,11 @@ export function whoisPublicationTime(chain: unknown, authoritativeHop: unknown):
   if (first != null && !discovery) return '';
   const registry = chain[1];
   if (!whoisServerName(authoritativeHop) || registry?.server !== authoritativeHop
-    || registry.error != null || registry.queriedAt == null) return discovery;
+    || registry.error != null || registry.queriedAt == null) {
+    // A discovery timestamp can constrain older retained records, but cannot
+    // stand in for a missing registry timestamp during collection.
+    return mode === 'live' && authoritativeHop != null ? null : discovery;
+  }
   const publication = normalizeExplicitIsoTimestamp(registry.queriedAt);
   if (!publication || (discovery && publication < discovery)) return '';
   return publication;

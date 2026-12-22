@@ -71,11 +71,14 @@ describe('Lookup source progress settlements', () => {
   });
 
   test('never turns malformed, incomplete or unsupported source responses into successful progress', () => {
+    const fetchedAt = '2026-01-01T00:00:00.000Z';
     const rows = [
       ['rdap', { upstreamStatus: 200 }, 'error', false],
-      ['rdap', { upstreamStatus: 200, parsed: { domain: 'example.test', serverTruncated: true } }, 'partial', true],
-      ['rdap', { upstreamStatus: 200, parsed: { domain: 'example.test', entitiesTruncated: true } }, 'partial', true],
-      ['rdap', { upstreamStatus: 404 }, 'not_found', false],
+      ['rdap', { upstreamStatus: 200, fetchedAt, parsed: { domain: 'example.test', serverTruncated: true } }, 'partial', true],
+      ['rdap', { upstreamStatus: 200, fetchedAt, parsed: { domain: 'example.test', entitiesTruncated: true } }, 'partial', true],
+      ['rdap', { upstreamStatus: 404, fetchedAt }, 'not_found', false],
+      ['rdap', { upstreamStatus: 404 }, 'partial', false],
+      ['rdap', { upstreamStatus: 200, parsed: { domain: 'example.test' } }, 'partial', false],
       ['whois', [], 'error', false],
       ['whois', [{ server: 'whois.iana.org', error: 'Fixture failure' }], 'error', false],
       ['whois', [{ server: 'whois.iana.org', response: 'refer: whois.nic.test' }, { server: 'whois.nic.test', error: 'Fixture failure' }], 'partial', false],
