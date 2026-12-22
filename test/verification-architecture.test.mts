@@ -852,6 +852,21 @@ describe('verification architecture contracts', () => {
     assert.ok(assignment.mandatorySpecialisedChecks.includes('cli-package'));
   });
 
+  test('checks the installed packages affected by changes to their builders', () => {
+    const commands = (file: string, iteration = false) => buildFocusedVerificationExecution(
+      buildVerificationOwnershipPlan([file]), iteration ? { iteration: true } : {},
+    ).commands.map(command => command.id).filter(id => id.endsWith(':package:check')).sort();
+    for (const file of [
+      'tools/cli-package.mts', 'tools/cli-footprint.mts', 'tools/cli-package-contract.mts',
+      'tools/installed-dependency-evidence.mts', 'tools/cli-incident-package-check.mts',
+    ]) assert.deepEqual(commands(file), ['cli:package:check'], file);
+    for (const file of ['tools/package-source.mts', 'tools/package-resource-bounds.mts', 'tools/installed-cli-check.mts']) {
+      assert.deepEqual(commands(file), ['capture:package:check', 'cli:package:check', 'local:package:check'], file);
+    }
+    assert.deepEqual(commands('tools/cli-footprint.mts', true), []);
+    assert.deepEqual(commands('tools/verification-timing-profile.mts'), []);
+  });
+
   test('selects one owner while aggregating every matching verification impact', () => {
     const plan = buildVerificationOwnershipPlan([
       'packages/contracts/privacy-data-flow-catalogue.mts',
