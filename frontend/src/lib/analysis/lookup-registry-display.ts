@@ -185,6 +185,8 @@ export function buildLookupRegistryDisplay(input: {
     rdapDiagnostic,
     whoisDiagnostic,
   } = input;
+  const hasRegistrarPublication = (registrarRdap.status === 'success' || registrarRdap.status === 'partial')
+    && Object.keys(registrarRdapParsed).length > 0;
   const matrixTone = (sourceState: string | undefined, comparisonStatus: string): string => {
     if (sourceState === 'value') {
       if (comparisonStatus === 'equivalent') return 'equal';
@@ -364,7 +366,7 @@ export function buildLookupRegistryDisplay(input: {
     registrarRdap: {
       visible: Boolean(registrarRdap.status),
       traceState: registrationTraceState(registrarRdap.status, {
-        hasPublication: Object.keys(registrarRdapParsed).length > 0,
+        hasPublication: hasRegistrarPublication,
         partial: registrarRdapParsed.serverTruncated === true || registrarRdapParsed.eventsTruncated === true,
       }),
       label: diagnosticLabel(registrarRdap),
@@ -377,7 +379,7 @@ export function buildLookupRegistryDisplay(input: {
         .join(' · '),
       stateDetail: show(registrarRdap.detail),
       error: registrarRdap.status === 'error',
-      success: registrarRdap.status === 'success',
+      hasPublication: hasRegistrarPublication,
       parsed: registrarRdapParsed,
       comparisonSummary: `Registry / registrar publication comparison · ${registrarPublicationComparison.counts.conflict} conflicts · ${
         registrarPublicationComparison.counts.registry_only +

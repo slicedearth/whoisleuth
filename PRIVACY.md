@@ -1337,10 +1337,10 @@ Different exports have different sensitivity:
 - current Lookup evidence schema 33 excludes raw registration payloads,
   expanded contacts, credentials and complete query-bearing URLs. It records
   how each registration time was checked, without using a rejected time to
-  date a publication. If an older response has no capture time and its
-  reported time is later than the export, that time is retained only to
-  explain the clock difference. Supported v2 schemas 27–32 and exact v1
-  schema 26 remain readable; schema 26 may contain public contact fields.
+  date a publication. If an otherwise valid source time falls after the
+  export, that time is retained only to explain the clock difference.
+  Supported v2 schemas 27–32 and exact v1 schema 26 remain readable;
+  schema 26 may contain public contact fields.
   Schema 31 retains the bounded WHOIS registration classification,
   not the underlying raw response or contacts;
 - Case, workspace, Case-pack, graph, campaign and response files can identify

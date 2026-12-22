@@ -354,6 +354,43 @@ describe('lookup evidence export conversion', () => {
     assert.throws(() => validateLookupEvidenceArtifactStructure(malformed), /web collection quality|availability analysis/u);
   });
 
+  test('a slow export clock does not turn accepted saved observations into collector rejections', async () => {
+    const source = savedLookup();
+    const registryAt = source.rdap.fetchedAt;
+    const registrarAt = '2026-07-14T07:59:52.000Z';
+    const authorityAt = source.whois.chain[0]!.queriedAt;
+    source.whois.chain.unshift({ server: 'directory.example.test', queriedAt: '2026-07-14T07:59:48.000Z', response: '' });
+    Object.assign(source.rdap.registrarRdap, { fetchedAt: registrarAt });
+    Object.assign(source.diagnostics.rdap, { fetchedAt: registryAt, timeStatus: 'accepted' });
+    Object.assign(source.diagnostics.rdap.registrar, { fetchedAt: registrarAt, timeStatus: 'accepted' });
+    Object.assign(source.diagnostics.whois, { queriedAt: authorityAt, timeStatus: 'accepted' });
+    const exportedAt = '2026-07-14T07:59:49.999Z';
+    const file = buildCliEvidenceExport(JSON.stringify(source), await evidenceModule(), exportedAt);
+    assert.equal(file.generatedAt, exportedAt);
+    const markdown = formatLookupEvidenceMarkdown(file, { includeAttribution: false });
+    const html = formatLookupEvidenceHtml(file);
+    assert.ok(!markdown.includes('### Registrar RDAP\n'), 'a diagnostic does not supply a registrar publication');
+    const diagnostics = recordValue(file.diagnostics);
+    const registry = recordValue(diagnostics.rdap);
+    for (const [row, key, reportedAt] of [
+      [registry, 'fetchedAt', registryAt],
+      [recordValue(registry.registrar), 'fetchedAt', registrarAt],
+      [recordValue(diagnostics.whois), 'queriedAt', authorityAt],
+    ] as const) {
+      assert.equal(row.timeStatus, 'after_export');
+      assert.equal(row.reportedAt, reportedAt);
+      assert.equal(row[key], null);
+      assert.equal(row.status, 'partial');
+      const context = reportedAt + ' (later than the export clock; not used for chronology)';
+      assert.ok(markdown.includes(escapeMarkdownValue(context)), reportedAt);
+      assert.ok(html.includes(context), reportedAt);
+    }
+    const comparison = recordValue(recordValue(file.analysis).registrarPublicationComparison);
+    const created = arrayValue(comparison.fields).map(recordValue).find(row => row.label === 'Created');
+    assert.equal(created?.registryState, 'incomplete');
+    assert.equal(created?.registrarState, 'incomplete');
+  });
+
   test('converts current saved Lookup metadata while keeping version 1 readable', async () => {
     const shared = await evidenceModule();
     const legacy = savedLookup();

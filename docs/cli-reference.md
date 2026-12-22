@@ -204,9 +204,10 @@ Schema 33 records a separate time check for registry RDAP, registrar RDAP
 and WHOIS. A later export cannot restore a time rejected at collection,
 even for a reply with no body. An older file can still be read when a
 partial source and its diagnostic disagree about the observation time;
-that time cannot establish when a change happened. If an older response
-has no capture time and its clock is ahead of the export, the report
-shows the discrepancy without using that time to order observations.
+that time cannot establish when a change happened. If a valid source
+time is ahead of the exporting device's clock, the report explains the
+discrepancy without using that time to order observations. This applies
+to saved Lookups as well as older responses without a capture time.
 Schema 32 identifies the lifecycle source. When pending deletion accompanies
 redemption or pending restoration, follow the registrar recovery guidance.
 These statuses cannot establish an exact drop time.

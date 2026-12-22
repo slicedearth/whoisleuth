@@ -111,9 +111,9 @@
       detail: string;
       stateDetail: string;
       error: boolean;
-      success: boolean;
+      hasPublication: boolean;
       parsed: JsonRecord;
-      traceState?: RegistrationTraceState;
+      traceState: RegistrationTraceState;
       comparisonSummary?: string;
       comparisonRows?: PublicationComparisonRow[];
       lagHint?: string | null;
@@ -150,13 +150,7 @@
   let showRegistrarReversePreview = $state(false);
   const abuseRouting = $derived(asRecords(insights.abuseRouting, 8));
   const registryTraceState = $derived<TraceState>(registrationTrace.registry ?? (rdapError ? 'error' : rdapPartialDetail ? 'partial' : 'unavailable'));
-  const registrarTraceState = $derived<TraceState>(registrar.traceState ?? (!registrar.visible
-    ? 'not_collected'
-    : registrar.success
-      ? 'complete'
-      : registrar.error
-        ? 'unavailable'
-        : 'partial'));
+  const registrarTraceState = $derived<TraceState>(registrar.visible ? registrar.traceState : 'not_collected');
   const whoisTraceState = $derived<TraceState>(registrationTrace.whois ?? (whoisError ? 'error' : 'unavailable'));
   const rdapNotice = $derived(registrationSourceNotice('RDAP', registryTraceState, rdapDetail));
   const whoisNotice = $derived(registrationSourceNotice('WHOIS', whoisTraceState, whoisDetail));
@@ -550,7 +544,7 @@
 {#if resultType === 'domain'}
   <RegistryDateExplanation registry={{ parsed: rdapParsed, state: registryTraceState }}
     whois={{ parsed: whoisParsed, state: whoisTraceState }}
-    registrar={{ parsed: registrar.parsed, state: registrar.visible ? registrarTraceState : 'not_collected' }} />
+    registrar={{ parsed: registrar.parsed, state: registrarTraceState }} />
 {/if}
 
 <div class="sources">
@@ -600,7 +594,7 @@
       {#if registrar.detail}<span>{registrar.detail}</span>{/if}
       <p>Published by the sponsoring registrar's RDAP service, not the registry. Registrar-published contacts are relationship evidence, not proof of ownership.</p>
     </div>
-    {#if registrar.success}
+    {#if registrar.hasPublication}
       {#if registrar.comparisonRows?.length}
         <section class="publication-comparison" aria-labelledby="registrar-publication-comparison-title">
           <h4 id="registrar-publication-comparison-title">{registrar.comparisonSummary}</h4>

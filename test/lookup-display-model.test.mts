@@ -716,6 +716,7 @@ test('keeps registry comparison and source diagnostics separately attributed', (
   assert.equal(registry.registrarRdap.comparisonRows[0]?.tone, 'danger');
   assert.equal(registry.whoisContactRoles[0]?.contacts[0]?.identity, 'Abuse desk');
   assert.equal(registry.registrarRdap.label, 'partial');
+  assert.equal(registry.registrarRdap.hasPublication, false);
   assert.deepEqual(registry.registrationTrace, { registry: 'partial', whois: 'complete' });
   assert.match(registry.diagnosticDetail({
     status: 'partial',

@@ -918,6 +918,52 @@ test('field checkpoints retain the supplying publication and reject an unknown o
   }
 });
 
+for (const { reason, width, theme, fetchedAt } of [
+  { reason: 'rejected timestamp', width: 320, theme: 'dark', fetchedAt: null },
+  { reason: 'truncated notices', width: 1280, theme: 'light', fetchedAt: '2026-07-14T01:02:03.000Z' },
+] as const) {
+  test(`partial registrar RDAP keeps its comparison and published contacts: ${reason}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await useTheme(page, theme);
+    const domain = 'partial-registrar.example';
+    const registrar = { status: 'partial', fetchedAt, timeStatus: fetchedAt ? 'accepted' : 'rejected' };
+    await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+      query: domain, type: 'domain', registrableDomain: domain, generatedAt: '2026-07-14T01:02:04.000Z',
+      availability: { state: 'registered', confidence: 'high', domain },
+      rdap: {
+        upstreamStatus: 200, parsed: { domain, entitiesByRole: {} },
+        registrarRdap: {
+          status: registrar.status, fetchedAt, upstreamStatus: 200, endpoint: 'https://registrar.example/',
+          parsed: {
+            domain, objectClassName: 'domain', noticesTruncated: fetchedAt !== null,
+            entitiesByRole: { abuse: [{ name: 'Registrar abuse desk', emails: ['abuse@registrar.example'] }] },
+          },
+        },
+      },
+      whois: { parsed: {}, chain: [] },
+      diagnostics: {
+        version: 7, rdap: { status: 'success', registrar },
+        whois: { status: 'partial' }, availability: { status: 'complete' },
+      },
+    } }));
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup' }).click();
+    await expandLookupFamilies(page);
+    const section = page.locator('details.registrar-rdap');
+    const summary = section.locator(':scope > summary');
+    await expect(summary.locator('.evidence-status')).toHaveText('partial');
+    await summary.press('Enter');
+    await expect(section.locator('.publication-comparison table')).toBeVisible();
+    const provenance = section.locator('.registrar-provenance');
+    await expect(provenance).toContainText('HTTP 200');
+    if (fetchedAt) await expect(provenance).toContainText('Fetched');
+    else await expect(provenance).not.toContainText('Fetched');
+    await section.getByText('Published contacts · 1 role').click();
+    await expect(section.getByText('Email: abuse@registrar.example')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+}
+
 test('registrar RDAP unsupported and error states remain neutral source rows', async ({ page }) => {
   for (const state of [
     { status: 'unsupported', detail: 'The registry did not publish a registrar RDAP link for this domain.' },

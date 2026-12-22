@@ -858,8 +858,9 @@ Version 33 adds `timeStatus` to each RDAP and WHOIS diagnostic, including
 the optional registrar diagnostic. `accepted` means the time passed its
 own collector's cutoff. `legacy` identifies a retained timestamp for
 which the original collector did not record that check. `missing` and
-`rejected` carry no publication time. If an older response has no capture
-boundary and its source clock is later than the export, `after_export`
+`rejected` carry no publication time. Check the source against its
+original capture boundary when present, before checking the export clock.
+If an otherwise valid source time falls after the export, `after_export`
 retains that discrepancy in `reportedAt` for display only. The source
 remains partial, its observation time stays empty and the export time
 does not move. Individual WHOIS hop times remain

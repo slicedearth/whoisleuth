@@ -410,20 +410,20 @@ function registryAccessDiagnostics(value: unknown) {
 }
 
 type RegistrationClocks = ReturnType<typeof registrationObservationClocks>;
-type PublicationBoundary = { cutoff: string; hasCapture: boolean };
+type PublicationBoundary = { capturedAt: unknown; exportedAt: string };
 
 // An export may be generated long after collection. Neither a later save
 // nor a later export can rehabilitate a clock the collector withheld.
 function portableTime(diagnostic: UnknownRecord, clock: unknown, boundary: PublicationBoundary) {
-  const { observedAt, timeStatus } = registrationTime(diagnostic.timeStatus === 'missing' ? null : clock, boundary.cutoff);
-  // A legacy response without a server clock can arrive on a slow device.
-  // Keep the discrepancy as context, never as an observation or a new cutoff.
-  if (!boundary.hasCapture && diagnostic.timeStatus === undefined && timeStatus === 'rejected'
-    && ['success', 'complete', 'partial', 'not_found'].includes(String(diagnostic.status))) {
-    const reportedAt = normalizeExplicitIsoTimestamp(clock);
-    if (reportedAt && reportedAt > boundary.cutoff) {
-      return { observedAt: null, qualification: { timeStatus: 'after_export', reportedAt } } as const;
+  const value = diagnostic.timeStatus === 'missing' ? null : clock;
+  const { observedAt, timeStatus } = registrationTime(value, boundary.capturedAt ?? value);
+  // A valid source time can still be ahead of the exporting device's clock.
+  // Only a publication can carry that discrepancy as context.
+  if (observedAt && observedAt > boundary.exportedAt) {
+    if (['success', 'complete', 'partial', 'not_found'].includes(String(diagnostic.status))) {
+      return { observedAt: null, qualification: { timeStatus: 'after_export', reportedAt: observedAt } } as const;
     }
+    return { observedAt: null, qualification: { timeStatus: 'rejected' } } as const;
   }
   const legacy = timeStatus === 'accepted' && diagnostic.timeStatus !== 'accepted';
   return { observedAt, qualification: { timeStatus: legacy ? 'legacy' : timeStatus } } as const;
@@ -469,11 +469,7 @@ function lookupDiagnostics(value: unknown, rdapRecord: UnknownRecord | null, who
   const version = boundedInteger(source.version, 10);
   const timing = lookupTimingDiagnostics(source.timing);
   const registryAccess = registryAccessDiagnostics(source.registryAccess);
-  const capturedAt = normalizeExplicitIsoTimestamp(clocks.generatedAt ?? generatedAt);
-  const boundary = {
-    cutoff: capturedAt && capturedAt > generatedAt ? generatedAt : capturedAt ?? '',
-    hasCapture: clocks.generatedAt != null,
-  };
+  const boundary = { capturedAt: clocks.generatedAt, exportedAt: generatedAt };
   const registryTime = portableTime(rdap, clocks.rdapFetchedAt, boundary);
   const directoryTime = portableTime(whois, clocks.whoisQueriedAt, boundary);
   const publication = recordOrNull(rdapRecord?.registrarRdap);

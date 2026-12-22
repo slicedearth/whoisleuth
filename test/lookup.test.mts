@@ -1142,6 +1142,8 @@ describe('runUnifiedLookup', () => {
       });
       assert.equal(view.evidenceObservedAtById['registrar-rdap'], expected);
       assert.equal(view.evidenceObservedAtById.rdap, registryAt);
+      assert.equal(view.registryDisplay.registrarRdap.hasPublication, true);
+      assert.equal(view.registryDisplay.registrarRdap.traceState, accepted ? 'complete' : 'partial');
       assert.equal(view.registrarPublicationComparison.fields.find(row => row.label === 'Created')?.status,
         accepted ? 'equivalent' : 'registrar_incomplete');
       assert.equal(buildLookupEvidenceScope(full).sources.find(row => row.id === 'registrar')?.observedAt, expected);

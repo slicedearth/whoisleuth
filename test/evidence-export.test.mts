@@ -461,6 +461,11 @@ describe('lookup evidence export', () => {
     assert.equal(captured.diagnostics.rdap.timeStatus, 'rejected');
     assert.equal(captured.diagnostics.whois.timeStatus, 'rejected');
     assert.equal(Object.hasOwn(captured.diagnostics.whois, 'reportedAt'), false);
+    const beforeBoth = evidence.buildLookupEvidence({ ...response, generatedAt }, { generatedAt: '2026-09-03T11:59:59.999Z' });
+    for (const row of [beforeBoth.diagnostics.rdap, beforeBoth.diagnostics.rdap.registrar, beforeBoth.diagnostics.whois]) {
+      assert.equal(row?.timeStatus, 'rejected', 'a source later than capture was never eligible for clock context');
+      assert.equal(Object.hasOwn(recordValue(row), 'reportedAt'), false);
+    }
     for (const patch of [{ reportedAt: generatedAt }, { reportedAt: null }, { timeStatus: 'rejected' }, { queriedAt: later }]) {
       const invalid = structuredClone(file);
       Object.assign(invalid.diagnostics.whois, patch);

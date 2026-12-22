@@ -637,7 +637,10 @@ export function syntheticDemoLookupView(id: string) {
         },
         abuseRouting: [],
       },
-      registrar: { visible: false, label: '', endpoint: '', detail: '', stateDetail: '', error: false, success: false, parsed: {} },
+      registrar: {
+        visible: false, label: '', endpoint: '', detail: '', stateDetail: '', error: false,
+        hasPublication: false, traceState: 'unavailable' as const, parsed: {},
+      },
     },
     dns: {
       status: conclusive ? 'Success' : 'Partial',

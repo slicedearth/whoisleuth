@@ -211,6 +211,8 @@ function buildLookupEvidenceReport(
   const registryPublicationHealth = objectOrEmpty(registrarComparisonHealth.registry);
   const registrarPublicationHealth = objectOrEmpty(registrarComparisonHealth.registrar);
   const registrarRdap = objectOrEmpty(options.registrarRdap);
+  const includeRegistrarPublication = Object.keys(registrarRdap).length > 0;
+  const registrarTime = displayTime(replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt));
   const registrarRdapParsed = objectOrEmpty(registrarRdap.parsed);
   const dns = objectOrEmpty(availability.dns);
   const dnsRecords = objectOrEmpty(dns.records);
@@ -265,7 +267,7 @@ function buildLookupEvidenceReport(
         reportField('Endpoint', registrarRdap.endpoint),
         reportField('Transport', displayLabel(registrarRdap.transportSecurity)),
         reportField('HTTP status', registrarRdap.upstreamStatus),
-        reportField('Fetched', displayTime(replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt))),
+        reportField('Fetched', registrarTime),
         reportField('Domain', registrarRdapParsed.domain),
         reportField('Registrar', entityName(registrarRdapParsed.registrar)),
         reportField('Registrar IANA ID', registrarRdapParsed.registrarIanaId),
@@ -428,7 +430,7 @@ function buildLookupEvidenceReport(
     ],
     registryGroups: [
       groups.registryRdap,
-      ...(Object.keys(registrarRdap).length ? [groups.registrarRdap] : []),
+      ...(includeRegistrarPublication ? [groups.registrarRdap] : []),
       groups.whois,
     ],
     registrarStanding: registrarStanding.version === 1 ? [
@@ -495,6 +497,7 @@ function buildLookupEvidenceReport(
       reportField('Diagnostics version', diagnostics.version),
       reportField('RDAP', displayLabel(rdapDiagnostics.status)),
       reportField('Registrar RDAP', displayLabel(registrarRdapDiagnostics.status)),
+      ...(!includeRegistrarPublication && registrarTime ? [reportField('Registrar RDAP fetched', registrarTime)] : []),
       reportField('WHOIS', displayLabel(whoisDiagnostics.status)),
       reportField('Availability', displayLabel(availabilityDiagnostics.status)),
       ...(networkContext.contextVersion === 1 ? [reportField('Observed network context', displayLabel(networkContext.status))] : []),
