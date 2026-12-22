@@ -9,6 +9,7 @@ import { registrationDate, type RegistrationDateField } from '../packages/eviden
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
+import { hasFailedWhoisReferral } from './whois-contracts.mts';
 
 export type LookupKeyFactSection = 'registry' | 'web-evidence';
 
@@ -154,9 +155,45 @@ export function lookupRegistrationCreatedObservations(document: unknown): readon
   return lookupRegistrationDateFacts(document, 'createdDate');
 }
 
+// Only the registration decision carries dates checked against the registry
+// reply alone. A later failure still limits the chain for other inferences.
+function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, value: string): boolean {
+  const availability = record(lookup.availability);
+  const diagnostics = record(lookup.diagnostics);
+  const whois = record(diagnostics.whois);
+  const decisionSource = record(diagnostics.availability);
+  if (field === 'updatedDate' || availability.source !== 'whois'
+    || !registrationPublicationMatchesDomain(availability.domain, lookup.registrableDomain)
+    || (availability.state !== 'registered' && availability.state !== 'expiring' && availability.state !== 'for_sale')
+    || decisionSource.status !== 'complete' || decisionSource.truncated === true || decisionSource.complete === false
+    || whois.status !== 'partial' || whois.truncated === true) return false;
+
+  const { whoisQueriedAt, generatedAt } = registrationObservationClocks(lookup);
+  const decision = registrationDate(availability, field, whoisQueriedAt, generatedAt);
+  if (!decision.complete || !decision.iso || decision.iso !== availability[field + 'Iso']) return false;
+
+  // Compact responses omit the publication. When present it must agree with
+  // the decision, including the field's own clock and truncation markers.
+  if (lookup.whois === undefined) return hasFailedWhoisReferral(whois) && value === decision.iso;
+  const data = record(lookup.whois);
+  const { chainStatus, ...publication } = record(data.parsed);
+  if (data.truncated === true || data.complete === false || chainStatus !== 'partial'
+    || publication.registrationStatus !== 'registered' || !hasFailedWhoisReferral(publication)
+    || publication.domainName != null && !registrationPublicationMatchesDomain(publication.domainName, lookup.registrableDomain)) return false;
+  for (const key of ['authoritativeHop', 'failedHop', 'conflictingHop']) {
+    if (Object.hasOwn(whois, key) && whois[key] !== publication[key]) return false;
+  }
+  const registry = Array.isArray(data.chain) ? record(data.chain[1]) : {};
+  if (registry.error != null || (registry.server != null && registry.server !== publication.authoritativeHop)) return false;
+  const date = registrationDate(publication, field, registry.queriedAt ?? whoisQueriedAt, generatedAt);
+  return date.complete && date.iso === decision.iso;
+}
+
 export function eligibleLookupDate(document: unknown, field: RegistrationDateField) {
-  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null
-    && sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible);
+  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null && (
+    sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible
+    || item.source === 'WHOIS' && item.sourceState === 'partial' && matchesRegistryDate(record(document), field, item.value)
+  ));
 }
 
 /** Key facts for a domain Lookup document. Other target types return none. */

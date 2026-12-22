@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  buildLookupKeyFacts, lookupKeyFactProvenance, lookupKeyFactValueText, lookupRegistrationCreatedObservations,
+  buildLookupKeyFacts, eligibleLookupDate, lookupKeyFactProvenance, lookupKeyFactValueText, lookupRegistrationCreatedObservations,
 } from '../lib/lookup-key-facts.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal.mts';
@@ -107,6 +107,60 @@ test('registration creation for inference skips values retained from failed or i
     { createdAt: '2024-03-01T00:00:00.000Z', source: 'Registry RDAP' });
   assert.equal(selectRegistrationCreation(lookupRegistrationCreatedObservations(lookup('error', 'error'))), null);
   assert.deepEqual(lookupRegistrationCreatedObservations({ type: 'ipv4' }), []);
+});
+
+test('registry dates after a failed WHOIS referral require a consistent decision for each field', () => {
+  const domain = 'example.test';
+  const observedAt = '2026-08-02T00:00:00.000Z';
+  const createdDateIso = '2026-07-20T04:00:00.000Z';
+  const expiryDateIso = '2027-08-13T04:00:00.000Z';
+  const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+  const diagnostics = { whois: { status: 'partial', queriedAt: observedAt, ...hops }, availability: { status: 'complete' } };
+  const availability = { domain, source: 'whois', state: 'registered', createdDateIso, expiryDateIso };
+  const compact = { type: 'domain', registrableDomain: domain, observedAt, diagnostics, availability };
+  const parsed = { ...hops, domainName: domain, registrationStatus: 'registered', chainStatus: 'partial',
+    createdDateIso, expiryDateIso, updatedDate: '2026-07-22' };
+  const full = { ...compact, whois: { parsed } };
+  const statusOnly = { ...diagnostics, whois: { status: 'partial', queriedAt: observedAt } };
+  assert.equal(eligibleLookupDate({ ...full, diagnostics: statusOnly }, 'createdDate')?.value, createdDateIso);
+  assert.equal(eligibleLookupDate({ ...compact, diagnostics: statusOnly }, 'createdDate'), undefined);
+  for (const sample of [full, compact]) {
+    const creation = eligibleLookupDate(sample, 'createdDate');
+    assert.equal(creation?.value, createdDateIso);
+    assert.equal(creation?.sourceState, 'partial');
+    assert.equal(eligibleLookupDate(sample, 'expiryDate')?.value, expiryDateIso);
+    assert.equal(eligibleLookupDate(sample, 'updatedDate'), undefined);
+    assert.equal(selectRegistrationCreation(lookupRegistrationCreatedObservations(sample)), null);
+    for (const patch of [
+      { failedHop: null }, { failedHop: hops.authoritativeHop }, { authoritativeHop: null },
+      { conflictingHop: hops.failedHop }, { truncated: true }, { queriedAt: 'invalid' },
+      { queriedAt: '2026-08-03T00:00:00Z' }, { status: 'error' },
+    ]) {
+      const whois = { ...diagnostics.whois, ...patch };
+      assert.equal(eligibleLookupDate({ ...sample, diagnostics: { ...diagnostics, whois } }, 'createdDate'), undefined);
+    }
+    for (const patch of [
+      { source: 'dns' }, { domain: 'other.test' }, { state: 'unknown' }, { createdDateIso: null },
+      { createdDate: '2026-07-19' }, { fieldsTruncated: ['createdDate'] },
+    ]) {
+      assert.equal(eligibleLookupDate({ ...sample, availability: { ...availability, ...patch } }, 'createdDate'), undefined);
+    }
+  }
+  for (const patch of [
+    { createdDateIso: '2026-07-21T00:00:00Z' }, { createdDateTruncated: true }, { domainName: 'other.test' },
+    { authoritativeHop: 'whois.other.example' }, { registrationStatus: 'inconclusive' }, { conflictingHop: hops.failedHop },
+  ]) {
+    assert.equal(eligibleLookupDate({ ...full, whois: { parsed: { ...parsed, ...patch } } }, 'createdDate'), undefined);
+  }
+  const clipped = { ...full, whois: { parsed: { ...parsed, fieldsTruncated: ['createdDate'] } } };
+  assert.equal(eligibleLookupDate(clipped, 'createdDate'), undefined);
+  assert.equal(eligibleLookupDate(clipped, 'expiryDate')?.value, expiryDateIso);
+  for (const registry of [
+    { error: 'timeout' }, { server: hops.failedHop }, { queriedAt: '2026-08-03T00:00:00Z' },
+  ]) {
+    const whois = { parsed, chain: [{ queriedAt: observedAt }, registry] };
+    assert.equal(eligibleLookupDate({ ...full, whois }, 'createdDate'), undefined);
+  }
 });
 
 test('only domain Lookups produce key facts, and the CLI terminal view lists them outside summaries', () => {

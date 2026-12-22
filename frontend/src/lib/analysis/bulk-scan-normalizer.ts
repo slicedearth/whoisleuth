@@ -197,7 +197,11 @@ export function normalizeBulkScanResult(
   const dns = normalizeBulkDnsEvidence(availability.dns, retention => {
     dnsQueryStates = projectBulkDnsQueryStates(availability, domain, retention.incompleteRecords);
   });
-  const registration = { type: 'domain', observedAt: body.observedAt, availability: body.availability, diagnostics: body.diagnostics };
+  const registration = {
+    type: 'domain', registrableDomain: domain, observedAt: body.observedAt,
+    availability: body.availability, diagnostics: body.diagnostics,
+  };
+  // The earlier-registration comparison still requires a complete source.
   const registrationCreation = selectRegistrationCreation(lookupRegistrationCreatedObservations(registration));
   const saved: SavedScanRecord = {
     domain,
@@ -206,7 +210,7 @@ export function normalizeBulkScanResult(
     availability: body.availability.state,
     registrarName: entityDisplayName(availability.registrar) || '—',
     nameservers,
-    createdDate: registrationCreation?.createdAt ?? null,
+    createdDate: registrationCreation?.createdAt ?? registryDateIso(eligibleLookupDate(registration, 'createdDate')?.value),
     expiryDate: registryDateIso(eligibleLookupDate(registration, 'expiryDate')?.value),
     privacyProtected,
     hasMx,

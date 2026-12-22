@@ -1629,6 +1629,41 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
   await expect(guidance).not.toContainText(/recorded/iu);
 });
 
+test('the timeline keeps registry dates when the later WHOIS referral fails', async ({ page }) => {
+  const domain = 'example.test';
+  const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
+  const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    query: domain, type: 'domain', registrableDomain: domain,
+    availability: { domain, state: 'registered', confidence: 'high', source: 'whois', ...dates },
+    rdap: { status: 'unsupported' },
+    whois: { parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'partial', ...hops, ...dates } },
+    diagnostics: {
+      rdap: { status: 'unsupported' }, availability: { status: 'complete' },
+      whois: { status: 'partial', queriedAt: '2026-08-02T00:00:00.000Z', ...hops },
+    },
+  } }));
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await expect(page.locator('[data-fact-id="registration.created"] dd')).toContainText('WHOIS · partial');
+  await expandLookupFamilies(page);
+  await page.getByRole('tab', { name: /^Timeline/ }).click();
+  const lifecycle = page.getByRole('region', { name: 'Observed lifecycle' });
+  const list = lifecycle.locator('ol[aria-label="Lookup lifecycle events"]');
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      const events = width === 320 ? list : lifecycle.locator('svg.data-chart');
+      await expect(events).toBeVisible();
+      await expect(events).toContainText('Domain created');
+      await expect(events).toContainText('Domain expires');
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await expect(list.locator('li.event-registry time')).toHaveText(['2 Jan 2020', '2 Jan 2030']);
+});
+
 test('bounded WHOIS lifecycle and role-based contacts render in Lookup', async ({ page }) => {
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200,

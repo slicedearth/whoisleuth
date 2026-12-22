@@ -147,6 +147,11 @@ publication if the registrar provides one. Key facts uses registry RDAP before
 WHOIS and labels values that were not collected or not reported. The CLI shows
 the same list under **Key facts** in terminal Lookup and `view` output.
 
+If the registry answers but the registrar times out or limits requests, WHOIS
+still shows **partial**. Lookup, the CLI brief and saved Bulk results can use
+the registry's creation and expiry dates when the registration decision
+confirms them. A conflicting reply does not qualify.
+
 **Check first** in Checks and disagreements shows one unresolved item: the
 highest-priority disagreement between sources, or else the first question still
 needing evidence. It links straight to that source or comparison and says

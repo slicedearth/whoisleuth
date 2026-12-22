@@ -1,6 +1,8 @@
 // Stable normalized WHOIS contracts. Parsing and transport remain separate so
 // consumers can depend on the record shape without importing network code.
 
+import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+
 export const MAX_WHOIS_STATUSES = 100;
 export const MAX_WHOIS_QUERY_HOPS = 6;
 // A stopped referral remains evidence even when no further request is issued.
@@ -43,6 +45,14 @@ export type WhoisAuthority = {
   conflictingHop: string | null;
   chainStatus: 'complete' | 'partial';
 };
+
+/** The registration decision and its compact diagnostics must agree about
+ * which server answered and which distinct referral failed. */
+export function hasFailedWhoisReferral(source: Readonly<Record<string, unknown>>): boolean {
+  const { authoritativeHop, failedHop, conflictingHop } = source;
+  return conflictingHop === null && isValidAsciiHostname(authoritativeHop)
+    && isValidAsciiHostname(failedHop) && authoritativeHop.toLowerCase() !== failedHop.toLowerCase();
+}
 
 export type ParsedWhoisRecord = Record<string, unknown> & Partial<{
   domainName: string;

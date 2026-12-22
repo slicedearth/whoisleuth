@@ -7,6 +7,8 @@ import { collectSecurityTxt } from '../lib/security-txt.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
+import { buildCliLookupBrief } from '../cli/lookup-brief.mts';
+import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { REGISTRAR_STANDING_CATALOGUE } from '../lib/generated/registrar-standing-catalogue.mts';
 import { REGISTRAR_STANDING_MAX_AGE_DAYS } from '../lib/registrar-standing-catalogue-contract.mts';
 import { createLookupHttpResponse, createLookupViewModel, parseCompactLookupHttpResponse, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
@@ -22,6 +24,7 @@ import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
+import { buildLookupLifecycleDates } from '../frontend/src/lib/analysis/lookup-lifecycle-display.ts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
 import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -742,6 +745,57 @@ describe('runUnifiedLookup', () => {
     const snapshot = createCase(bulkCaseInput(row), savedAt).evidenceHistory[0];
     assert.equal(snapshot?.capturedAt, observedAt);
     assert.equal(snapshot?.registrar, 'Fixture registrar');
+  });
+
+  test('a failed onward referral keeps the registry dates in Lookup, saved CLI briefs and compact Bulk', async t => {
+    const queriedAt = '2026-08-02T00:00:00.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(queriedAt) });
+    const target = classifiedDomain.inputHostname!;
+    const created = '2026-07-20T04:00:00.000Z';
+    const expires = '2027-08-13T04:00:00.000Z';
+    const registry = [
+      'Domain Name: EXAMPLE.COM', 'Registrar WHOIS Server: whois.registrar.example',
+      'Creation Date: 2026-07-20T04:00:00Z', 'Registry Expiry Date: 2027-08-13T04:00:00Z',
+    ].join('\n');
+    for (const [last, qualified] of [
+      [{ error: 'connect ETIMEDOUT' }, true],
+      [{ response: 'WHOIS LIMIT EXCEEDED - please try again later.' }, true],
+      [{ response: 'No match for EXAMPLE.COM.' }, false],
+    ] as const) {
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => null,
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', queriedAt, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt, response: registry },
+          { server: 'whois.registrar.example', queriedAt, ...last },
+        ],
+      };
+      const result = await runFullLookup(classifiedDomain, collectors);
+      assert.equal(result.availability.domainAgeDays, qualified ? 12 : null);
+      assert.equal(result.diagnostics.whois.status, 'partial');
+      assert.ok(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.whois.status' && row.state === 'partial'));
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      assert.deepEqual(buildLookupLifecycleDates(full.value), {
+        created: qualified ? created : null, expires: qualified ? expires : null, updated: null,
+      });
+
+      const document = buildCliLookupDocument(target, classifiedDomain, result, queriedAt, 'deep');
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(document), queriedAt);
+      assert.deepEqual(brief.facts.filter(row => row.id === 'created' || row.id === 'expires')
+        .map(row => [row.value, row.source.id, row.source.state]), qualified
+        ? [[created, 'whois', 'partial'], [expires, 'whois', 'partial']] : []);
+
+      const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
+        target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }),
+      ), target);
+      assert.ok(compact.ok);
+      assert.equal(compact.value.whois, undefined);
+      const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'deep', profile: null, candidate: null });
+      assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], qualified ? [created, expires] : [null, null]);
+      assert.ok(row.sourceCoverage.some(item => item.source === 'whois' && item.state === 'partial'));
+    }
   });
 
   test('returns an availability-only payload for compact bulk lookups', async () => {
