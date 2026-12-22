@@ -211,6 +211,31 @@ describe('registrar RDAP fetching', () => {
     assert.equal(calls, 1);
   });
 
+  test('caches a bounded registrar 404 without requiring explanatory JSON, but not a malformed 200', async () => {
+    for (const [index, text] of ['', '<html>Missing</html>', '{'].entries()) {
+      const domain = `missing-body-${index}.example`;
+      const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);
+      let calls = 0;
+      const fetchUpstream = async () => {
+        calls++;
+        return { status: 404, ok: false, text };
+      };
+      for (let read = 0; read < 2; read++) {
+        const value = await fetchRegistrarRdapRecord(domain, record, { fetchUpstream });
+        assert.ok(value.status === 'not_found' && 'data' in value);
+        assert.equal(value.data, null);
+        assert.equal(value.parsed, null);
+        assert.match(value.attempt.detail ?? '', /no usable JSON/iu);
+      }
+      assert.equal(calls, 1);
+    }
+    const domain = 'broken-registrar.example';
+    const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);
+    await assert.rejects(fetchRegistrarRdapRecord(domain, record, {
+      fetchUpstream: async () => ({ status: 200, ok: true, text: '<html>Invalid</html>' }),
+    }), error => registrarAttemptOutcome(error) === 'invalid_json');
+  });
+
   test('rejects wrong-domain registrar objects with bounded attempt provenance', async () => {
     const domain = 'validation-registrar.example';
     const record = registryRecord(domain, [link(`https://registrar.test/domain/${domain}`)]);
