@@ -183,12 +183,14 @@ an invalid import is not treated as an empty document.
 
 `inspect-archive` reads current workspace archive v10 and exact versions 5–9. It
 reports section metadata and digest-only search results unless `--reveal` is
-explicitly selected. Search compares standalone target identities, not URLs,
-and skips known notes, contact and raw-data fields. Revealed values use the
-same canonical identity as the match. With `--require-match`, a search that
-stopped at a limit is inconclusive, not a confirmed non-match. A mismatch
-against `--expect-content-digest` means the archive content differs from
-the expected copy.
+explicitly selected. Supply a hostname or IP address, not a URL, to
+`--search`. An invalid target fails even without `--require-match`. A valid
+search with no matches succeeds by default. Search skips known notes,
+contact and raw-data fields.
+Revealed values use the same canonical identity as the match. With
+`--require-match`, a search stopped at a limit is inconclusive, not a
+confirmed non-match. A mismatch against `--expect-content-digest` means the
+archive content differs from the expected copy.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
 evidence schema 32. Supported schemas 27–31 and exact v1 schema 26 remain

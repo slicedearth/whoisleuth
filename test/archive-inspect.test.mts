@@ -38,7 +38,7 @@ async function archive(domain = DOMAIN) {
       status: 'new',
       disposition: 'unreviewed',
       tags: [],
-      notes: ['This private note must never be searched or printed.'],
+      notes: [{ id: 'note-one', body: 'This private note mentions notes-only.invalid.', createdAt: NOW }],
       source: 'lookup',
       evidenceHistory: [],
       createdAt: NOW,
@@ -169,8 +169,12 @@ describe('offline workspace archive inspection', () => {
     const revealed = await inspectWorkspaceArchive(raw, { search: DOMAIN, reveal: true });
     assert.equal(revealed.search.revealValues, true);
     assert.ok(revealed.search.results.some((result) => result.value === DOMAIN));
-    const privateNoteSearch = await inspectWorkspaceArchive(raw, { search: 'private note' });
+    assert.ok(raw.includes('notes-only.invalid'));
+    const privateNoteSearch = await inspectWorkspaceArchive(raw, { search: 'notes-only.invalid', reveal: true });
+    assert.equal(privateNoteSearch.search.requested, true);
     assert.equal(privateNoteSearch.search.matchCount, 0);
+    assert.equal(privateNoteSearch.search.truncated, false);
+    assert.doesNotMatch(JSON.stringify(privateNoteSearch), /notes-only\.invalid/u);
   });
 
   test('requires explicit authenticated decryption for encrypted archives', async () => {
@@ -250,6 +254,8 @@ describe('offline workspace archive inspection', () => {
       [input, ['--search', 'absent.invalid', '--require-match'], /no exact canonical match/iu],
       [oversized, ['--search', 'absent.invalid', '--require-match'], /configured bound.*could be established/iu],
       [input, ['--search', '...'], /enter a hostname or IP address/iu],
+      [input, ['--search', 'absent.invalid/private'], /enter a hostname or IP address/iu],
+      [input, ['--search', 'private note', '--reveal'], /enter a hostname or IP address/iu],
       [input, ['--search', 'absent.invalid/private', '--require-match'], /enter a hostname or IP address/iu],
     ] as const;
     for (const [raw, args, reason] of cases) {

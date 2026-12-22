@@ -84,16 +84,16 @@ function record(value: unknown): UnknownRecord | null {
     : null;
 }
 
-function normalizeSearch(value: unknown): string | null | undefined {
-  if (value === null || value === undefined || value === '') return undefined;
+function normalizeSearch(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
   if (typeof value !== 'string'
     || value.length > MAX_ARCHIVE_SEARCH_LENGTH
     || CONTROL_RE.test(value)) {
     throw new OfflineCheckFailure('invalid_search');
   }
-  const trimmed = value.trim();
-  if (!trimmed || /^\.+$/u.test(trimmed)) throw new OfflineCheckFailure('invalid_search');
-  return canonicalSearchValue(trimmed);
+  const target = canonicalSearchValue(value.trim());
+  if (target === null) throw new OfflineCheckFailure('invalid_search');
+  return target;
 }
 
 function canonicalSearchValue(value: string): string | null {
