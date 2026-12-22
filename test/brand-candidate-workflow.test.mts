@@ -45,7 +45,8 @@ import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monit
 import { reviewCandidateWatchInput, parseCandidateWatchInput } from '../cli/watchlist-review.mts';
 import { runCli } from '../cli/runner.mts';
 import { mergeHostedWatchlist } from '../frontend/src/lib/watchlists.ts';
-import { BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { BRAND_PROFILE_SCHEMA_VERSION, MAX_CANDIDATE_OBSERVATIONS, MAX_CANDIDATE_EXCEPTIONS } from '../packages/contracts/workspace-portability.mts';
+import { buildWorkspaceArchive, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 
 const fixtureText = readFileSync(
   new URL('./fixtures/brand-candidate-workflow/candidate-watch-input-v1.json', import.meta.url),
@@ -158,6 +159,43 @@ function exception(ruleKey = candidate.matches[0]!.ruleKey) {
     null,
   );
 }
+test('a full Brand still merges evidence for a retained domain, but never silently drops a new one', async () => {
+  const observations = Array.from({ length: MAX_CANDIDATE_OBSERVATIONS }, (_, index) => ({
+    ...candidate, domain: `retained-${index}.example`,
+  }));
+  const local = { ...brand, candidateObservations: observations };
+  const revised = {
+    ...observations.at(-1)!,
+    sources: candidate.sources.map(source => ({ ...source, revision: 'fixture-2' })),
+  };
+  const incoming = { ...brand, updatedAt: LATER, candidateObservations: [revised] };
+  const result = mergeBrandProfiles([local], buildBrandProfileExport([incoming], LATER));
+  const retained = result.profiles[0]!.candidateObservations;
+  assert.equal(retained.length, MAX_CANDIDATE_OBSERVATIONS);
+  assert.deepEqual(retained.at(-1)!.sources.map(source => source.revision), ['fixture-1', 'fixture-2']);
+
+  const overflow = { ...incoming, candidateObservations: [candidate] };
+  assert.throws(() => mergeBrandProfiles([local], buildBrandProfileExport([overflow], LATER)), /candidate domain limit/i);
+  const archive = await buildWorkspaceArchive({ brandProfiles: [overflow] }, { generatedAt: LATER });
+  const preview = await previewWorkspaceArchive(archive, { brandProfiles: [local] });
+  const section = preview.sections.find(item => item.id === 'brandProfiles')!;
+  assert.equal(section.status, 'blocked');
+  assert.equal(section.selected, false);
+  assert.match(section.reason, /candidate domain limit/i);
+  assert.equal(local.candidateObservations.at(-1)!.sources.length, 1);
+});
+
+test('merging Brand exceptions checks distinct identifiers before combining two valid collections', () => {
+  const saved = exception();
+  const entries = Array.from({ length: MAX_CANDIDATE_EXCEPTIONS }, (_, index) => ({ ...saved, id: `local-${index}` }));
+  const local = { ...brand, candidateExceptions: entries };
+  const incoming = { ...brand, updatedAt: LATER, candidateExceptions: [saved] };
+  const file = buildBrandProfileExport([incoming], LATER);
+  const room = { ...local, candidateExceptions: entries.slice(1) };
+  assert.equal(mergeBrandProfiles([room], file).profiles[0]!.candidateExceptions.at(-1)?.id, saved.id);
+  assert.throws(() => mergeBrandProfiles([local], file), /candidate exception limit/i);
+});
+
 function watched() {
   return applyCandidateWatchHandoff({}, input, NOW).watchlists;
 }

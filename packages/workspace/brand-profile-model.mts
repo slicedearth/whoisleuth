@@ -12,7 +12,7 @@ import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHEC
 import { normalizeOpaqueReferenceId } from '../cases/opaque-reference-id.mts';
 import { normalizePageBaseline } from './page-baseline.mts';
 import { readCustomerActionReferences, type CustomerActionReference } from './brand-customer-actions.mts';
-import { normalizeCandidateObservations, normalizeCandidateExceptions, type BrandCandidateObservation, type BrandCandidateException } from './brand-candidate-workflow.mts';
+import { mergeCandidateObservations, normalizeCandidateObservations, normalizeCandidateExceptions, type BrandCandidateObservation, type BrandCandidateException } from './brand-candidate-workflow.mts';
 import { normalizeBrandKeywordCampaigns, mergeBrandKeywordCampaigns, type BrandKeywordCampaign } from './brand-keyword-campaign.mts';
 import type { PageBaseline } from './page-baseline.mts';
 import { isInformativePerceptualHash as isInformativeFaviconHash } from '../analysis/perceptual-hash-comparison.mts';
@@ -20,6 +20,8 @@ import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorksp
 import {
   BRAND_PROFILE_SCHEMA,
   BRAND_PROFILE_SCHEMA_VERSION,
+  MAX_CANDIDATE_OBSERVATIONS,
+  MAX_CANDIDATE_EXCEPTIONS,
   MAX_DESIRED_POSTURE_BASELINES,
   MAX_DESIRED_POSTURE_CHANGE_WINDOWS,
   MAX_DESIRED_POSTURE_OBSERVATIONS,
@@ -979,14 +981,28 @@ export function mergeBrandProfiles(
     if (!profile) { skipped++; continue; }
     if (existing) {
       profile.keywordCampaigns = keywordCampaigns;
-      profile.candidateObservations = normalizeCandidateObservations([...existing.candidateObservations, ...profile.candidateObservations]);
+      // Each collection has already been normalised. Combine by identity
+      // before enforcing capacity so a full list still accepts new evidence
+      // for a retained domain, without dropping another domain to make room.
+      const observations = new Map(existing.candidateObservations.map(candidate => [candidate.domain, candidate]));
+      for (const incoming of profile.candidateObservations) {
+        const previous = observations.get(incoming.domain);
+        if (!previous && observations.size >= MAX_CANDIDATE_OBSERVATIONS) {
+          throw new RangeError(`Combining these Brand Profiles exceeds the candidate domain limit of ${MAX_CANDIDATE_OBSERVATIONS}. No profiles were imported.`);
+        }
+        observations.set(incoming.domain, previous ? mergeCandidateObservations(previous, incoming)! : incoming);
+      }
+      profile.candidateObservations = [...observations.values()];
       const exceptions = new Map(existing.candidateExceptions.map(exception => [exception.id, exception]));
       for (const incoming of profile.candidateExceptions) {
         const old = exceptions.get(incoming.id);
+        if (!old && exceptions.size >= MAX_CANDIDATE_EXCEPTIONS) {
+          throw new RangeError(`Combining these Brand Profiles exceeds the candidate exception limit of ${MAX_CANDIDATE_EXCEPTIONS}. No profiles were imported.`);
+        }
         if (old && (old.domain !== incoming.domain || old.ruleKey !== incoming.ruleKey || old.purpose !== incoming.purpose)) throw new Error('An imported exception identifier changes its exact scope or purpose; no profiles were imported.');
         if (!old || incoming.revision > old.revision) exceptions.set(incoming.id, incoming);
       }
-      profile.candidateExceptions = normalizeCandidateExceptions([...exceptions.values()]);
+      profile.candidateExceptions = [...exceptions.values()];
     }
     retainIdName(profile.id, profile.name);
     if (existing) { byName.set(profile.name.toLowerCase(), profile); updated++; }
