@@ -149,6 +149,47 @@ test('an apex address change needs its own answers and planned hosts cannot be s
   }
 });
 
+test('rollback keeps the two delegation sources separate and labels an empty address baseline', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile()]),
+    'whois-rdap-active-brand-profile-v1': PROFILE_ID,
+  }, { destination: '/brands?workbench=migration' });
+  const review = page.getByRole('region', { name: 'Plan a multi-domain DNS migration' });
+  await review.getByRole('checkbox', { name: /^alpha\.example/u }).check();
+  const later = dnsChangeRecheck(ALPHA);
+  later.dns.records.ns = [NEW_NS];
+  const noData = { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 };
+  Object.assign(later.dns.records, { a: [], aaaa: [] });
+  Object.assign(later.dns.diagnostics, { a: noData, aaaa: noData });
+  await review.getByLabel(/Saved Lookups measured after the change/u).setInputFiles({
+    name: 'later.json', mimeType: 'application/json', buffer: Buffer.from(savedLookup(ALPHA, later)),
+  });
+  await expect(review.getByRole('status')).toContainText('1 domain');
+  const result = review.getByRole('region', { name: 'Migration review' });
+  const rollback = result.getByRole('region', { name: `Rollback checks for ${ALPHA}` });
+  for (const complete of [true, false]) {
+    const file = dnsChangePlan(ALPHA, {
+      currentNameservers: [NEW_NS, 'ns-other.example'], registryNameservers: [NEW_NS],
+      proposedCriticalAddresses: `${ALPHA} 93.184.216.34`,
+    });
+    const observed = { ...file.observed, criticalAddresses: [
+      { hostname: ALPHA, addresses: [], aComplete: complete, aaaaComplete: complete },
+    ] };
+    await review.getByLabel(`DNS change rehearsal for ${ALPHA}`).setInputFiles({
+      name: 'before.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...file, observed })),
+    });
+    await expect(review.getByText(/Rehearsal generated/u)).toBeVisible();
+    await review.getByLabel(/Claimed rollback time/u).fill('2026-08-20T12:00:00Z');
+    await review.getByRole('button', { name: 'Review migration readiness' }).click();
+    await expect(result).toContainText(complete ? 'A and AAAA returned no data' : 'previous answers unverified');
+    await expect(rollback).toContainText(complete ? 'A and AAAA: Matches previous state' : 'A and AAAA: Not verified');
+    await expect(rollback).toContainText('Registry RDAP publication · NS: Matches previous state');
+    await expect(rollback).toContainText('Recursive resolver · NS: Differs from previous state');
+    await expect(rollback).toContainText('did not establish a common previous nameserver set');
+  }
+});
+
 test('a service keeps its selected parent when two official domains overlap', async ({ page }) => {
   const parent = 'sub.alpha.example', host = 'www.sub.alpha.example';
   const selected = { ...profile(), officialDomains: [ALPHA, parent] };

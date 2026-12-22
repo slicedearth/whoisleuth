@@ -128,6 +128,7 @@ function address(value: string): string {
 function addressRows(
   value: string | readonly unknown[] | undefined,
   maximumRows: number,
+  allowEmptyObservation = false,
 ): IntendedValues<{ hostname: string; addresses: string[] }> {
   const source = typeof value === 'string' ? value.split(/\r?\n/u).filter(line => line.trim())
     : Array.isArray(value) ? value : [];
@@ -149,7 +150,9 @@ function addressRows(
       continue;
     }
     const current = byHost.get(host) ?? new Set<string>();
-    if (rawAddresses.length === 0) invalid += 1;
+    // A retained resolver row can have no addresses. Only the separate
+    // family evidence can establish no data; intent and glue need values.
+    if (!rawAddresses.length && !(allowEmptyObservation && Array.isArray(row.addresses))) invalid += 1;
     // One host can retain the complete bounded A and AAAA set, not merely
     // one address from each family. Every rejected or omitted value qualifies it.
     for (const rawAddress of rawAddresses.slice(0, MAX_REHEARSAL_RECORDS * 2)) {
@@ -287,7 +290,7 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
   const proposedMx = proposedMxInput.values;
   const currentCaa = currentCaaInput.values;
   const proposedCaa = proposedCaaInput.values;
-  const currentCriticalAddressInput = addressRows(input.currentCriticalAddresses, MAX_REHEARSAL_RECORDS);
+  const currentCriticalAddressInput = addressRows(input.currentCriticalAddresses, MAX_REHEARSAL_RECORDS, true);
   const currentComplete = input.currentEvidenceComplete && !invalidNs && !omittedNs
     && [currentDsInput, currentMxInput, currentCaaInput, currentGlueInput, currentCriticalAddressInput]
     .every((item) => !item.invalid && !item.omitted);

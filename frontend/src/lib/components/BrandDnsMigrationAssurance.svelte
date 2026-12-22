@@ -204,7 +204,7 @@
           {#if subject.prerequisite}<p class="blocker">Prevents progress: {MIGRATION_PREREQUISITES[subject.prerequisite]}</p>{:else}<p>No prerequisite blocks this subject for the supplied observations.</p>{/if}
           <div class="columns">
             <section aria-label={`Known before the change for ${subject.hostname}`}><h5>Known before the change</h5>
-              {#each subject.knownBefore.values as fact}<small>{fact.field}: {fact.values.join(', ') || 'none retained'} · {fact.source} · rehearsal {fact.retainedInRehearsalAt}</small>{:else}<small>No rehearsal baseline selected.</small>{/each}
+              {#each subject.knownBefore.values as fact}<small>{fact.field}: {fact.values.join(', ') || fact.emptyLabel} · {fact.source} · rehearsal {fact.retainedInRehearsalAt}</small>{:else}<small>No rehearsal baseline selected.</small>{/each}
               {#each subject.knownBefore.desired as row}<small>Expected {row.field}: {row.state.replaceAll('_', ' ')}{row.observedAt ? ` · ${row.source} · ${row.observedAt}` : ' · no retained observation'}</small>{/each}
               {#if 'planConsistency' in subject.knownBefore && subject.knownBefore.planConsistency}<small>Rehearsal nameservers versus expected settings: {subject.knownBefore.planConsistency.replaceAll('_', ' ')}</small>{/if}
             </section>

@@ -121,6 +121,11 @@ matches the hostname.
    an address rollback. New exports record completeness separately for
    nameservers, DS, MX and each address family. A partial answer for one
    record type cannot disqualify a complete answer for another.
+   If the registry and resolver previously listed different nameservers,
+   each is checked against its own list. Direct samples have no common
+   previous set to compare in that case. For addresses, two explicit
+   no-data answers establish an empty previous set. A timeout or an
+   unqualified empty list does not.
 
 Nothing is queried, changed or saved. For one domain at the command line,
 use `review-evidence --against-lookup`.

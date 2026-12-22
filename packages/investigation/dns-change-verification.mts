@@ -171,7 +171,8 @@ export type DnsChangeRecheck = Readonly<{
 }>;
 
 /** Describe the blockers from the same rows that decide the strict result. */
-export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeRecheckObservation) {
+export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeRecheckObservation,
+  nsTarget: 'planned' | 'previous' = 'planned') {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');
   const planTime = Date.parse(plan.generatedAt), exportedAt = later.exportedAt ? Date.parse(later.exportedAt) : null;
   const rechecks: DnsChangeRecheck[] = [];
@@ -184,7 +185,9 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     let state: DnsChangeRowState = 'not_verified';
     let detail = note;
     if (!planned && !required && !note) state = 'not_planned';
-    else if (!detail && !planned) detail = 'The rehearsal does not specify an intended DS set.';
+    else if (!detail && !planned) detail = record === 'NS'
+      ? 'The rehearsal did not retain this source’s previous nameservers.'
+      : 'The rehearsal does not specify an intended DS set.';
     else if (!detail && !observed.complete) detail = observed.unreachable
       ? 'The sampled address was unreachable. No comparable answer was obtained, even if another address matched.'
       : 'Complete comparable records were not retained.';
@@ -203,10 +206,17 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
     return { source, record, before, planned, observed: observed.values, observedAt: observed.observedAt, state, required, detail };
   }
   const baseline = (values: readonly string[]) => values.length ? values : null;
+  const registry = baseline(plan.registryNs);
+  const recursive = baseline(plan.recursiveNs);
+  const rollback = nsTarget === 'previous';
+  // The rehearsal records no per-server answer. There is a common rollback
+  // target for direct samples only if both retained sets agree.
+  const previousDirect = registry && recursive && registry.join(' ') === recursive.join(' ') ? registry : null;
+  const direct = rollback ? previousDirect : plan.plannedNs;
   const rows = [
-    row('Registry RDAP publication', 'NS', baseline(plan.registryNs), plan.plannedNs, later.registryNs),
+    row('Registry RDAP publication', 'NS', registry, rollback ? registry : plan.plannedNs, later.registryNs),
     row('Registry RDAP publication', 'DS', baseline(plan.registryDs), plan.plannedDs, later.registryDs, plan.dsRequested),
-    row('Recursive resolver', 'NS', baseline(plan.recursiveNs), plan.plannedNs, later.recursiveNs),
+    row('Recursive resolver', 'NS', recursive, rollback ? recursive : plan.plannedNs, later.recursiveNs),
   ];
   const authorities = new Map(later.authorities);
   const { nameservers: authorityLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
@@ -217,11 +227,12 @@ export function reviewDnsChange(plan: ReturnType<typeof readDnsChangePlan>, late
       ? `No direct sample was retained for this nameserver. One Deep Lookup can sample at most ${authorityLimit} nameservers.`
       : 'No direct sample was retained for this nameserver.';
     for (const [index, attempt] of (attempts.length ? attempts : [unobserved]).entries()) {
-      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, plan.plannedNs, attempt, required, missingSample,
+      rows.push(row(`Direct nameserver · ${server}${attempts.length > 1 ? ` · sample ${index + 1}` : ''}`, 'NS', null, direct, attempt, required,
+        direct ? missingSample : 'The registry and resolver did not establish a common previous nameserver set.',
         { address: attempts[index]?.address ?? null, hasSample: attempts.length > 0 }));
     }
   }
-  rows.push(row('Direct parent referral', 'NS', null, plan.plannedNs, unobserved, false, 'Ordinary Lookup does not query parent servers directly.'));
+  rows.push(row('Direct parent referral', 'NS', null, direct, unobserved, false, 'Ordinary Lookup does not query parent servers directly.'));
   if (plan.dsRequested) rows.push(
     row('Direct parent publication', 'DS', null, plan.plannedDs, unobserved, false, 'Ordinary Lookup does not query parent servers directly.'),
     row('Recursive resolver', 'DS', null, plan.plannedDs, unobserved, false, 'Ordinary Lookup does not retain a recursive DS answer.'),
