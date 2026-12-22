@@ -97,11 +97,15 @@ matches the hostname.
    review uses the latest eligible measurement for each source and record,
    including each nameserver address. For example, a newer registry response
    cannot override a different answer from the recursive resolver.
-3. Review delegation, DNSSEC, mail, replacement TLS public keys and service
-   addresses. Measurements must follow the rehearsal and be no later than
+3. Review delegation, DNSSEC, mail, replacement TLS public keys and planned
+   addresses. The domain itself (the apex) is checked automatically when
+   its addresses are in the plan. Select each other planned hostname under
+   the same parent. The review lists any you missed and blocks an overall
+   match. Measurements must follow the rehearsal and be no later than
    their own file and the review. Conflicting answers at the same time,
    missing samples and incomplete answers cannot establish a match. For a
-   service hostname, check both A and AAAA. If you intend to serve only one
+   domain or service hostname, supply a private saved Lookup with both A
+   and AAAA answers. If you intend to serve only one
    family, the other needs an explicit no-data response from the resolver.
 4. To check a claimed rollback, enter its time with a timezone, after the
    rehearsal and no later than the review. Rollback checks compare only
@@ -110,6 +114,13 @@ matches the hostname.
    if the previous set was empty. Rehearsals can record when the registry
    explicitly reported an unsigned delegation or the resolver returned no
    MX data. An empty list without that evidence remains unverified.
+   A shortened nameserver list cannot establish rollback. Rehearsals keep
+   up to eight names per source. A service hostname can have a complete
+   address baseline even when its parent delegation is incomplete. Older
+   incomplete rehearsals without that evidence cannot confirm or rule out
+   an address rollback. New exports record completeness separately for
+   nameservers, DS, MX and each address family. A partial answer for one
+   record type cannot disqualify a complete answer for another.
 
 Nothing is queried, changed or saved. For one domain at the command line,
 use `review-evidence --against-lookup`.

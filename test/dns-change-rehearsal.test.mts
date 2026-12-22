@@ -201,6 +201,20 @@ describe('DNS change rehearsal', () => {
     }
   });
 
+  test('counts omissions and invalid names in both retained nameserver sources', () => {
+    const eight = Array.from({ length: 8 }, (_, index) => `ns${index}.example.net`);
+    for (const field of ['currentNameservers', 'registryNameservers'] as const) {
+      for (const extra of [[], ['ns8.example.net'], ['ns8.example.net', 'ns9.example.net'], ['invalid_name']]) {
+        const result = buildDnsChangeRehearsal({ ...BASE, [field]: [...eight, ...extra] });
+        assert.equal(result.observed.complete, !extra.length);
+        if (!extra.length) continue;
+        const finding = result.findings.find(item => item.id === 'current_evidence')!;
+        assert.equal(finding.state, 'unknown');
+        assert.match(finding.detail, extra[0] === 'invalid_name' ? /1 invalid/u : new RegExp(extra.length + ' omitted', 'u'));
+      }
+    }
+  });
+
   test('blocks rather than approving a silently shortened nameserver set', () => {
     const retained = Array.from({ length: MAX_REHEARSAL_NAMESERVERS }, (_, index) => `ns${index}.example.net`);
     const result = buildDnsChangeRehearsal({

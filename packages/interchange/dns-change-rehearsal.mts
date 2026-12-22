@@ -4,7 +4,7 @@ import {
 } from '../contracts/analyst-interchange.mts';
 import { canonicalPublicIpAddress } from '../evidence/public-address-policy.mts';
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
-import { validNullMxSet } from '../evidence/dns-query-outcome.mts';
+import { validNullMxSet, type lookupServiceAddresses } from '../evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 
 export {
@@ -94,30 +94,19 @@ function hostname(value: string): string {
   return normalized && !CONTROL.test(normalized) && HOSTNAME.test(normalized) ? normalized : '';
 }
 
-function nameservers(value: string | readonly string[]): string[] {
-  const source: readonly string[] = typeof value === 'string'
-    ? value.split(/[\s,]+/u)
-    : value;
-  return [...new Set(source.slice(0, MAX_REHEARSAL_NAMESERVERS * 3)
-    .map((item) => hostname(String(item)))
-    .filter(Boolean))]
-    .sort()
-    .slice(0, MAX_REHEARSAL_NAMESERVERS);
-}
-
 type IntendedValues<T> = Readonly<{
   values: T[];
   invalid: number;
   omitted: number;
 }>;
 
-function intendedNameservers(value: string): IntendedValues<string> {
-  const source = value.split(/[\s,]+/u).filter(Boolean);
+function nameservers(value: string | readonly string[]): IntendedValues<string> {
+  const source = typeof value === 'string' ? value.split(/[\s,]+/u).filter(Boolean) : value;
   const candidates = source.slice(0, MAX_REHEARSAL_NAMESERVERS * 3);
   const valid = new Set<string>();
   let invalid = 0;
   for (const item of candidates) {
-    const normalized = hostname(item);
+    const normalized = typeof item === 'string' ? hostname(item) : '';
     if (normalized) valid.add(normalized);
     else invalid += 1;
   }
@@ -274,9 +263,13 @@ function recordSetFinding(
 
 export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChangeRehearsal {
   const domain = hostname(input.domain);
-  const current = nameservers(input.currentNameservers);
-  const registry = nameservers(input.registryNameservers);
-  const proposedNameserverInput = intendedNameservers(input.proposedNameservers);
+  const recursiveInput = nameservers(input.currentNameservers);
+  const registryInput = nameservers(input.registryNameservers);
+  const current = recursiveInput.values;
+  const registry = registryInput.values;
+  const invalidNs = recursiveInput.invalid + registryInput.invalid;
+  const omittedNs = recursiveInput.omitted + registryInput.omitted;
+  const proposedNameserverInput = nameservers(input.proposedNameservers);
   const proposed = proposedNameserverInput.values;
   const currentGlueInput = addressRows(input.currentGlue, MAX_REHEARSAL_GLUE);
   const currentGlue = currentGlueInput.values.map(row => ({ nameserver: row.hostname, addresses: row.addresses }));
@@ -295,7 +288,8 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
   const currentCaa = currentCaaInput.values;
   const proposedCaa = proposedCaaInput.values;
   const currentCriticalAddressInput = addressRows(input.currentCriticalAddresses, MAX_REHEARSAL_RECORDS);
-  const currentComplete = input.currentEvidenceComplete && [currentDsInput, currentMxInput, currentCaaInput, currentGlueInput, currentCriticalAddressInput]
+  const currentComplete = input.currentEvidenceComplete && !invalidNs && !omittedNs
+    && [currentDsInput, currentMxInput, currentCaaInput, currentGlueInput, currentCriticalAddressInput]
     .every((item) => !item.invalid && !item.omitted);
   const currentCriticalAddresses = currentCriticalAddressInput.values;
   const proposedCriticalAddressInput = addressRows(input.proposedCriticalAddresses, MAX_REHEARSAL_RECORDS);
@@ -327,14 +321,31 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
       )
     : finding('intended_input', 'ready', 'Intended values fit the rehearsal contract', 'Every entered DNS record and public address was admitted to the bounded intended configuration.'));
 
-  findings.push(!currentComplete
-    ? finding('current_evidence', 'unknown', 'Current evidence is incomplete', 'Refresh and review the registry, recursive resolver, and direct nameserver observations before using this rehearsal.')
-    : current.length && registry.length && sameSet(current, registry)
-      ? finding('current_evidence', 'ready', 'Current nameserver observations agree', 'The retained recursive resolver observation and registry nameserver publication are equivalent; no direct parent-server observation is inferred.')
-      : finding('current_evidence', 'review', 'Resolve the current delegation first', 'The retained recursive and registry nameserver sets are unavailable or differ.'));
-  findings.push(proposed.length
-    ? finding('proposed_nameservers', changingNameservers ? 'review' : 'ready', changingNameservers ? 'Nameserver change proposed' : 'Nameserver set is unchanged', changingNameservers ? `${proposed.length} proposed nameserver${proposed.length === 1 ? '' : 's'} differ from the retained recursive observation.` : 'No nameserver change is represented by this input.')
-    : finding('proposed_nameservers', 'blocked', 'Enter the intended nameservers', 'A rehearsal cannot be evaluated until the complete intended nameserver set is entered.'));
+  if (!currentComplete) {
+    const detail = invalidNs || omittedNs
+      ? `Nameserver entries: ${invalidNs} invalid, ${omittedNs} omitted. Each source can retain up to ${MAX_REHEARSAL_NAMESERVERS} names.`
+      : 'Refresh and review the registry, recursive resolver, and direct nameserver observations before using this rehearsal.';
+    findings.push(finding('current_evidence', 'unknown', 'Current evidence is incomplete', detail));
+  } else if (current.length && registry.length && sameSet(current, registry)) {
+    findings.push(finding('current_evidence', 'ready', 'Current nameserver observations agree',
+      'The retained recursive resolver observation and registry nameserver publication are equivalent; no direct parent-server observation is inferred.'));
+  } else {
+    findings.push(finding('current_evidence', 'review', 'Resolve the current delegation first',
+      'The retained recursive and registry nameserver sets are unavailable or differ.'));
+  }
+  if (!proposed.length) {
+    findings.push(finding('proposed_nameservers', 'blocked', 'Enter the intended nameservers',
+      'A rehearsal cannot be evaluated until the complete intended nameserver set is entered.'));
+  } else if (invalidNs || omittedNs) {
+    findings.push(finding('proposed_nameservers', 'unknown', 'Current nameserver set is incomplete',
+      'The retained nameservers cannot establish whether the set changed.'));
+  } else if (changingNameservers) {
+    findings.push(finding('proposed_nameservers', 'review', 'Nameserver change proposed',
+      `${proposed.length} proposed nameserver${proposed.length === 1 ? '' : 's'} differ from the retained recursive observation.`));
+  } else {
+    findings.push(finding('proposed_nameservers', 'ready', 'Nameserver set is unchanged',
+      'No nameserver change is represented by this input.'));
+  }
   findings.push(!inBailiwick.length
     ? finding('glue', 'ready', 'No proposed in-bailiwick glue dependency', 'None of the proposed nameservers is inside the domain being changed.')
     : missingGlue.length
@@ -481,6 +492,9 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
 type BaselineAnswer = Readonly<{ values: readonly string[] | null; complete: boolean; observedAt: string | null }>;
 type BaselineObservation = Readonly<{
   domain: string;
+  addressSets?: ReturnType<typeof lookupServiceAddresses>;
+  registryNs?: BaselineAnswer;
+  recursiveNs?: BaselineAnswer;
   registryDs: BaselineAnswer;
   mx: BaselineAnswer & { hostname: string | null; outcome: string | null; source: string | null };
 }>;
@@ -494,17 +508,38 @@ export function buildDnsChangeRehearsalExport(
   const generatedAtValue = typeof input.generatedAt === 'string' && Number.isFinite(Date.parse(input.generatedAt))
     ? new Date(Date.parse(input.generatedAt)).toISOString()
     : new Date().toISOString();
-  // Empty arrays also occur in older exports with no query. Qualify only
-  // explicit negatives measured for this rehearsal's domain by export time.
+  const before = rehearsal.observed;
   const evidence = input.observation;
-  function emptyAt(answer: BaselineAnswer, values: readonly string[]) {
+  const scoped = evidence?.domain === domain ? evidence : null;
+  function confirmedAt(answer: BaselineAnswer | undefined, values: readonly string[]) {
+    if (!answer?.complete || !answer.values) return null;
     const at = normalizeExplicitIsoTimestamp(answer.observedAt);
-    return at && at <= generatedAtValue && answer.complete && answer.values?.length === 0 && !values.length ? at : null;
+    return at && at <= generatedAtValue && sameSet([...answer.values].sort(), [...values].sort()) ? at : null;
   }
-  const baseline = rehearsal.observed.complete && evidence?.domain === domain ? evidence : null;
-  const dsEmptyAt = baseline && emptyAt(baseline.registryDs, rehearsal.observed.ds);
-  const mxNoDataAt = baseline && baseline.mx.hostname === domain && baseline.mx.source === 'dns'
-    && baseline.mx.outcome === 'no_data' && emptyAt(baseline.mx, rehearsal.observed.mx);
+  const dsAt = confirmedAt(scoped?.registryDs, before.ds);
+  const mxAt = scoped?.mx.hostname === domain && scoped.mx.source === 'dns'
+    ? confirmedAt(scoped.mx, before.mx) : null;
+  const nsComplete = Boolean(before.registryNameservers.length && before.nameservers.length
+    && confirmedAt(scoped?.registryNs, before.registryNameservers)
+    && confirmedAt(scoped?.recursiveNs, before.nameservers));
+  const complete = before.complete && (!evidence || Boolean(scoped
+    && (!before.ds.length || dsAt) && (!before.mx.length || mxAt)));
+  // An exact service observation may be complete even when the parent is not.
+  const addresses = scoped?.addressSets;
+  const addressAt = normalizeExplicitIsoTimestamp(addresses?.observedAt);
+  const criticalAddresses = before.criticalAddresses.map(row => {
+    if (!addresses) return evidence ? { ...row, aComplete: false, aaaaComplete: false } : row;
+    const eligible = Boolean(addressAt && addressAt <= generatedAtValue && row.hostname === addresses.hostname);
+    const family = (ipv6: boolean) => row.addresses.filter(value => value.includes(':') === ipv6);
+    return {
+      ...row,
+      aComplete: eligible && addresses.a !== null && sameSet(addresses.a, family(false)),
+      aaaaComplete: eligible && addresses.aaaa !== null && sameSet(addresses.aaaa, family(true)),
+    };
+  });
+  // Empty arrays in older exports may also mean no query was made.
+  const dsEmptyAt = !before.ds.length && dsAt;
+  const mxNoDataAt = !before.mx.length && scoped?.mx.outcome === 'no_data' && mxAt;
   return {
     schema: DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
     schemaVersion: DNS_CHANGE_REHEARSAL_VERSION,
@@ -512,7 +547,10 @@ export function buildDnsChangeRehearsalExport(
     domain,
     reviewState: rehearsal.ready ? 'ready_for_procedural_review' : 'unresolved',
     observed: {
-      ...rehearsal.observed,
+      ...before,
+      complete,
+      criticalAddresses,
+      ...(evidence ? { nsComplete, dsComplete: Boolean(dsAt), mxComplete: Boolean(mxAt) } : {}),
       ...(dsEmptyAt ? { dsEmptyAt } : {}),
       ...(mxNoDataAt ? { mxNoDataAt } : {}),
     },

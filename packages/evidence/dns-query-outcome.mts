@@ -194,3 +194,13 @@ export function lookupAddressObservation(availabilityValue: unknown, domain: str
 }
 
 export type LookupAddressObservation = ReturnType<typeof lookupAddressObservation>;
+
+/** Only a record answer or explicit family NODATA can describe a service's address set. */
+export function lookupServiceAddresses(availability: unknown, domain: string) {
+  const a = lookupAddressObservation(availability, domain, 'a');
+  const aaaa = lookupAddressObservation(availability, domain, 'aaaa');
+  if (!a.hostname || a.hostname !== aaaa.hostname || a.observedAt !== aaaa.observedAt) return null;
+  const values = (answer: LookupAddressObservation) => answer.complete
+    && (answer.outcome === 'records' || answer.outcome === 'no_data') ? answer.values : null;
+  return { hostname: a.hostname, observedAt: a.observedAt, a: values(a), aaaa: values(aaaa) };
+}

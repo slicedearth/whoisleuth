@@ -3,7 +3,6 @@
   import { onDestroy, tick } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import type { BrandAssetRegisterProjection } from '#lib/analysis/brand-asset-register.ts';
-  import { reviewClock } from '#lib/review-clock.ts';
   import { runLookupEvidenceReplayWorker } from '#lib/lookup-evidence-replay-worker.ts';
   import { migrationDesiredEvidence, migrationDomainChoices, migrationSubject } from '#lib/analysis/dns-migration-workbench.ts';
   import { MAX_DNS_CHANGE_PLAN_BYTES, DNS_CHANGE_ROW_LABELS, type DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
@@ -107,8 +106,7 @@
           const read = await runLookupEvidenceReplayWorker({ kind: 'dns_change', file: file.slice(), includeMx: true, includeMigrationContext: true }, request.signal);
           const label = `Selected Lookup ${index + 1}`;
           if (read.observation && 'mx' in read.observation) nextObservations.push({ ...read.observation, sourceLabel: label });
-          if (read.serviceAddresses && read.serviceAddresses.hostname !== read.observation?.domain)
-            nextServices.push({ ...read.serviceAddresses, sourceLabel: label });
+          if (read.serviceAddresses) nextServices.push({ ...read.serviceAddresses, sourceLabel: label });
           if (read.tlsPublicKey) nextTls.push({ hostname: read.tlsPublicKey.hostname, observedAt: read.tlsPublicKey.observedAt, exportedAt: read.tlsPublicKey.exportedAt,
             spkiSha256: read.tlsPublicKey.spkiSha256, sourceLabel: label });
           if (!read.observation && !read.serviceAddresses && !read.tlsPublicKey) outside++;
@@ -117,13 +115,13 @@
       if (pending !== request || active.id !== profile) return;
       invalidate();
       observations = nextObservations; serviceObservations = nextServices; tlsObservations = nextTls;
-      lookupSummary = `${nextObservations.length} domain, ${nextServices.length} service-hostname and ${nextTls.length} TLS observations read${unreadable ? ` · ${unreadable} unreadable` : ''}${outside ? ` · ${outside} without a usable projection` : ''}. File contents were not retained.`;
+      lookupSummary = `${nextObservations.length} domain, ${nextServices.length} address and ${nextTls.length} TLS observations read${unreadable ? ` · ${unreadable} unreadable` : ''}${outside ? ` · ${outside} without a usable projection` : ''}. File contents were not retained.`;
     } finally { if (pending === request) { pending = null; reading = false; } }
   }
   async function review() {
     error = '';
     try {
-      const now = new Date($reviewClock).toISOString();
+      const now = new Date().toISOString();
       const subjects: MigrationSubject[] = [
         ...domains.map(domain => migrationSubject(choices.find(item => item.domain === domain)!)),
         ...services,
@@ -199,6 +197,9 @@
       {#each result.subjects as subject (subject.hostname)}
         <article aria-label={`Migration subject ${subject.hostname}`}>
           <h4>{subject.hostname} <small>{subject.role === 'domain' ? 'Domain' : `Service hostname under ${subject.parent}`} · {subject.register.classification?.replaceAll('_', ' ') ?? 'no register classification'}</small></h4>
+          {#if subject.unselectedHosts.length}
+            <p class="blocker">Planned addresses not checked: {subject.unselectedHosts.join(', ')}</p>
+          {/if}
           <p>{subject.observationsSupplied} DNS observation{subject.observationsSupplied === 1 ? '' : 's'} supplied for this subject{subject.ineligibleObservations ? ` · ${subject.ineligibleObservations} without an eligible measurement` : ''}</p>
           {#if subject.prerequisite}<p class="blocker">Prevents progress: {MIGRATION_PREREQUISITES[subject.prerequisite]}</p>{:else}<p>No prerequisite blocks this subject for the supplied observations.</p>{/if}
           <div class="columns">

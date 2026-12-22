@@ -99,6 +99,56 @@ test('a two-domain cutover review names the unverified dependency that prevents 
   expect(collections).toBe(0);
 });
 
+test('an apex address change needs its own answers and planned hosts cannot be skipped', async ({ page }) => {
+  await page.clock.setFixedTime(NOW);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile()]),
+    'whois-rdap-active-brand-profile-v1': PROFILE_ID,
+  }, { destination: '/brands?workbench=migration' });
+  const review = page.getByRole('region', { name: 'Plan a multi-domain DNS migration' });
+  await review.getByRole('checkbox', { name: /^alpha\.example/u }).check();
+  const plan = review.getByLabel(`DNS change rehearsal for ${ALPHA}`);
+  const picker = review.getByLabel(/Saved Lookups measured after the change/u);
+  const run = review.getByRole('button', { name: 'Review migration readiness' });
+  const result = review.getByRole('region', { name: 'Migration review' });
+  const intended = result.getByRole('region', { name: `Intended state checks for ${ALPHA}` });
+  const target = '93.184.216.35';
+  const selectPlan = async (extra = '') => {
+    const payload = dnsChangePlan(ALPHA, { proposedCriticalAddresses: `${ALPHA} ${target}${extra}` });
+    await plan.setInputFiles({ name: 'apex.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) });
+    await expect(review.getByText(/Rehearsal generated/u)).toBeVisible();
+  };
+  await selectPlan();
+  for (const [address, label] of [['93.184.216.34', 'Differs from plan'], [null, 'Not verified'], [target, 'Matches plan']] as const) {
+    const later = dnsChangeRecheck(ALPHA);
+    later.dns.records.ns = [NEW_NS];
+    if (address) {
+      Object.assign(later.dns.records, { a: [address], aaaa: [] });
+      Object.assign(later.dns.diagnostics, {
+        a: { status: 'success', detail: 'records', truncated: false, discarded: 0 },
+        aaaa: { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 },
+      });
+    }
+    await picker.setInputFiles({ name: 'apex-lookup.json', mimeType: 'application/json', buffer: Buffer.from(savedLookup(ALPHA, later)) });
+    await expect(review.getByRole('status')).toContainText('1 domain');
+    await run.click();
+    await expect(intended).toContainText(`A and AAAA: ${label}`);
+    await expect(result).toContainText(address === target ? '0 blocked' : '1 blocked');
+  }
+  await selectPlan(`\nwww.${ALPHA} ${target}`);
+  await page.clock.setFixedTime('2026-08-22T00:00:30.000Z');
+  await review.getByLabel(/Claimed rollback time/u).fill('2026-08-22T00:00:25Z');
+  await run.click();
+  await expect(result).toContainText('1 blocked');
+  await expect(result).toContainText(`Planned addresses not checked: www.${ALPHA}`);
+  for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    await expect(result).toBeVisible();
+  }
+});
+
 test('a service keeps its selected parent when two official domains overlap', async ({ page }) => {
   const parent = 'sub.alpha.example', host = 'www.sub.alpha.example';
   const selected = { ...profile(), officialDomains: [ALPHA, parent] };

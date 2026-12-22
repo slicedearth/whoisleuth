@@ -7,7 +7,7 @@ import { lookupEvidenceRenewalSelectionFits } from './lookup-evidence-renewal-se
 import { MAX_ZEEK_DNS_BYTES, previewZeekDns, replayZeekDnsCohort, type DnsExposureReplay, type ZeekDnsCohortSelection, type ZeekDnsPreview, type ZeekDnsSelection } from '../../../packages/interchange/zeek-dns-preview.mts';
 import { projectSavedLookupDnsChangeObservation, type DnsChangeObservation, type DnsChangeRecheckObservation } from '../../../packages/investigation/dns-change-verification.mts';
 import { earlierRecheckObservation } from '../../../packages/investigation/dns-change-recheck-comparison.mts';
-import { lookupAddressObservation } from '../../../packages/evidence/dns-query-outcome.mts';
+import { lookupServiceAddresses } from '../../../packages/evidence/dns-query-outcome.mts';
 import { lookupTlsPublicKeyObservation, type LookupTlsPublicKeyObservation } from '../../../packages/evidence/lookup-tls-observation.mts';
 import { decodeBoundedUtf8 } from '../../../packages/analysis/bounded-text.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../../../packages/contracts/cli-lookup.mts';
@@ -64,13 +64,6 @@ const DNS_CHANGE_FILE_LABEL = 'Selected Lookup file';
  * its own byte and structure limits, and a saved Lookup that fails admission
  * is rejected rather than read another way.
  */
-function serviceAddressesForFamily(observation: ReturnType<typeof lookupAddressObservation>) {
-  if (!observation.complete) return null;
-  // NODATA concerns this family. A missing name is not evidence that one
-  // family was removed while the other is serving the same host.
-  return observation.outcome === 'records' || observation.outcome === 'no_data' ? observation.values : null;
-}
-
 async function readDnsChangeFile(file: Blob, includeMx = false, includeMigrationContext = false): Promise<LookupEvidenceDnsChangeRead> {
   if (!file.size) throw new TypeError('The selected Lookup file is empty.');
   if (file.size > MAX_CLI_LOOKUP_BYTES) throw new TypeError(`${DNS_CHANGE_FILE_LABEL} is limited to ${MAX_CLI_LOOKUP_BYTES} bytes.`);
@@ -84,10 +77,8 @@ async function readDnsChangeFile(file: Blob, includeMx = false, includeMigration
     if (!includeMigrationContext) return result;
     let serviceAddresses: LookupServiceAddresses | null = null, tlsPublicKey: LookupEvidenceDnsChangeRead['tlsPublicKey'] = null;
     if (selection.kind === 'saved_lookup' && selection.document.type === 'domain' && typeof selection.document.registrableDomain === 'string') {
-      const a = lookupAddressObservation(selection.document.availability, selection.document.registrableDomain, 'a');
-      const aaaa = lookupAddressObservation(selection.document.availability, selection.document.registrableDomain, 'aaaa');
-      if (a.hostname && a.hostname === aaaa.hostname && a.observedAt === aaaa.observedAt) serviceAddresses = { hostname: a.hostname, observedAt: a.observedAt,
-        exportedAt: selection.document.generatedAt, a: serviceAddressesForFamily(a), aaaa: serviceAddressesForFamily(aaaa) };
+      const addresses = lookupServiceAddresses(selection.document.availability, selection.document.registrableDomain);
+      if (addresses) serviceAddresses = { ...addresses, exportedAt: selection.document.generatedAt };
       const tls = lookupTlsPublicKeyObservation(selection.document.availability, selection.document.registrableDomain);
       if (tls.hostname) tlsPublicKey = { ...tls, exportedAt: selection.document.generatedAt };
     }

@@ -23,11 +23,13 @@ const object = (value: unknown): Fields => value && typeof value === 'object' &&
 const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 const later = (left: string | null, right: string | null) => left !== null && right !== null && Date.parse(left) > Date.parse(right);
 
-function addressRows(value: unknown) {
+type AddressRow = { hostname: string; addresses: string[]; complete?: boolean };
+
+function addressRows(value: unknown, observed = false): AddressRow[] {
   if (value === undefined) return [];
   const invalid = 'The rehearsal contains incomplete or invalid service addresses.';
   if (!Array.isArray(value) || value.length > MAX_REHEARSAL_RECORDS) throw new TypeError(invalid);
-  const byHost = new Map<string, string[]>();
+  const byHost = new Map<string, AddressRow>();
   for (const item of value) {
     const row = object(item);
     const host = dnsChangeHostname(row.hostname);
@@ -36,12 +38,15 @@ function addressRows(value: unknown) {
     if (!values.every((address): address is string => Boolean(address))) throw new TypeError(invalid);
     const addresses = [...new Set(values)].sort(compare);
     const prior = byHost.get(host);
-    if (prior && prior.join(' ') !== addresses.join(' ')) {
+    const qualified = observed && (row.aComplete !== undefined || row.aaaaComplete !== undefined);
+    if (qualified && (typeof row.aComplete !== 'boolean' || typeof row.aaaaComplete !== 'boolean')) throw new TypeError(invalid);
+    const complete = qualified ? row.aComplete === true && row.aaaaComplete === true : undefined;
+    if (prior && (prior.addresses.join(' ') !== addresses.join(' ') || prior.complete !== complete)) {
       throw new TypeError(`The rehearsal contains conflicting service addresses for ${host}. Supply one address set per hostname.`);
     }
-    byHost.set(host, addresses);
+    byHost.set(host, { hostname: host, addresses, ...(complete === undefined ? {} : { complete }) });
   }
-  return [...byHost].map(([hostname, addresses]) => ({ hostname, addresses }));
+  return [...byHost.values()];
 }
 
 function mxSet(value: unknown): string[] | null {
@@ -58,10 +63,18 @@ function mxSet(value: unknown): string[] | null {
 export function readDnsMigrationPlan(raw: string) {
   const { plan, before, proposed, blocked } = readDnsChangePlanInputs(raw);
   const beforeMx = mxSet(before.mx);
-  function emptyAt(value: unknown, records: readonly string[] | null) {
+  const qualification = (value: unknown) => {
+    if (value === undefined) return plan.baselineComplete;
+    if (typeof value !== 'boolean') throw new TypeError('The rehearsal has an invalid baseline qualification.');
+    return value;
+  };
+  const dsComplete = qualification(before.dsComplete);
+  const mxComplete = qualification(before.mxComplete);
+  const nsComplete = qualification(before.nsComplete);
+  function emptyAt(value: unknown, records: readonly string[] | null, complete: boolean) {
     if (value === undefined) return null;
     const at = normalizeExplicitIsoTimestamp(value);
-    if (!at || later(at, plan.generatedAt) || !plan.baselineComplete || records?.length !== 0) {
+    if (!at || later(at, plan.generatedAt) || !complete || records?.length !== 0) {
       throw new TypeError('The rehearsal has inconsistent evidence for an empty DNS answer.');
     }
     return at;
@@ -84,10 +97,13 @@ export function readDnsMigrationPlan(raw: string) {
     ...plan,
     blocker,
     beforeMx,
-    dsEmptyAt: emptyAt(before.dsEmptyAt, plan.registryDs),
-    mxNoDataAt: emptyAt(before.mxNoDataAt, beforeMx),
+    nsComplete,
+    dsComplete,
+    mxComplete,
+    dsEmptyAt: emptyAt(before.dsEmptyAt, plan.registryDs, dsComplete),
+    mxNoDataAt: emptyAt(before.mxNoDataAt, beforeMx, mxComplete),
     mxRequested: Boolean(plan.intendedMx?.length),
-    beforeCriticalAddresses: addressRows(before.criticalAddresses),
+    beforeCriticalAddresses: addressRows(before.criticalAddresses, true),
     plannedCriticalAddresses: addressRows(proposed.criticalAddresses),
     certificate,
   };
@@ -123,6 +139,7 @@ export const MIGRATION_PREREQUISITES = Object.freeze({
   dependency_differs: 'A required dependency differs from the intended state.',
   parent_rehearsal_needed: 'The parent domain needs its own selected rehearsal before this service hostname can be checked.',
   intended_addresses_not_planned: 'The parent rehearsal does not name intended addresses for this service hostname.',
+  planned_host_not_selected: 'Select each planned hostname under this domain or correct the rehearsal if it belongs elsewhere.',
 });
 export type MigrationPrerequisite = keyof typeof MIGRATION_PREREQUISITES;
 export type MigrationCheckState = DnsChangeRowState | 'observation_needed';
@@ -231,6 +248,12 @@ function domainChecks(plan: DnsMigrationPlan, observation: DnsChangeObservation,
     detail: rollback && row.required && row.record === 'DS' && !row.planned
       ? 'The previous DS set was not established by the rehearsal.' : row.detail,
   }));
+  if (rollback && !plan.nsComplete) {
+    for (const [index, check] of checks.entries()) {
+      if (check.record !== 'NS') continue;
+      checks[index] = { ...check, state: 'not_verified', intended: null, detail: 'The previous nameserver set was incomplete.' };
+    }
+  }
   if (plan.mxRequested) {
     const mx = reviewDnsChangeMx({ ...plan, generatedAt: floor }, observation, { rollbackToNoData: rollback && Boolean(plan.mxNoDataAt) });
     checks.push(qualify({ dependency: 'mail', source: mx.source, record: 'MX', intended: mx.intended, observed: mx.observed, observedAt: mx.observedAt,
@@ -278,12 +301,13 @@ function blocking(checks: readonly MigrationCheck[]): MigrationPrerequisite | nu
   return null;
 }
 
-function serviceCheck(intended: readonly string[], selected: Selection<MigrationServiceObservation>): MigrationCheck {
+function serviceCheck(intended: readonly string[] | null, selected: Selection<MigrationServiceObservation>): MigrationCheck {
   const observation = selected.chosen;
   const base = {
     dependency: 'service' as const, source: observation ? `Recursive resolver · ${observation.sourceLabel}` : 'Recursive resolver',
     record: 'A and AAAA', intended, observed: null, observedAt: observation?.observedAt ?? null, required: true,
   };
+  if (!intended) return { ...base, state: 'not_verified', detail: 'The previous A and AAAA answers were not both established.' };
   if (!intended.length) return { ...base, state: 'not_verified', detail: 'The rehearsal names no addresses for this hostname.' };
   if (selected.conflict) return { ...base, state: 'not_verified', detail: 'Saved Lookups measured at the same time report different addresses.' };
   if (!observation) return { ...base, state: 'observation_needed', detail: 'Select a later measurement of this exact hostname.' };
@@ -350,34 +374,43 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
     const domain = evidence.get(subject.parent) ?? null;
     const plan = domain?.plan ?? null;
     const rollbackAt = domain?.rollbackClaimedAt ?? null;
+    const addressPlan = plan?.plannedCriticalAddresses.find(row => row.hostname === subject.hostname);
+    const previous = plan?.beforeCriticalAddresses.find(row => row.hostname === subject.hostname);
+    const addressSamples = input.services.filter(item => item.hostname === subject.hostname);
+    const selectAddresses = (floor: string) => selectMeasured(addressSamples, item => item.observedAt,
+      item => JSON.stringify([item.a, item.aaaa]), floor, generatedAt);
+    const addressSelection = plan ? selectAddresses(plan.generatedAt) : { chosen: null, conflict: false, ineligible: addressSamples.length };
+    const check = addressPlan ? serviceCheck(addressPlan.addresses, addressSelection) : null;
+    const rollbackAddress = rollbackAt && previous
+      ? serviceCheck((previous.complete ?? plan?.baselineComplete) ? previous.addresses : null, selectAddresses(rollbackAt))
+      : null;
     if (subject.role === 'service_hostname') {
-      const intended = plan ? plan.plannedCriticalAddresses.find(row => row.hostname === subject.hostname)?.addresses ?? null : null;
-      const before = plan ? plan.beforeCriticalAddresses.find(row => row.hostname === subject.hostname)?.addresses ?? null : null;
-      const observations = input.services.filter(item => item.hostname === subject.hostname);
-      const content = (item: MigrationServiceObservation) => JSON.stringify([item.a, item.aaaa]);
-      const selected = plan ? selectMeasured(observations, item => item.observedAt, content, plan.generatedAt, generatedAt) : { chosen: null, conflict: false, ineligible: observations.length };
-      const check = intended ? serviceCheck(intended, selected) : null;
       let prerequisite: MigrationPrerequisite | null;
       if (!plan) prerequisite = 'parent_rehearsal_needed';
       else if (plan.blocker) prerequisite = plan.blocker;
       else if (!check) prerequisite = 'intended_addresses_not_planned';
-      else if (selected.conflict) prerequisite = 'conflicting_observations';
-      else if (!selected.chosen) prerequisite = 'later_observation_needed';
+      else if (addressSelection.conflict) prerequisite = 'conflicting_observations';
+      else if (!addressSelection.chosen) prerequisite = 'later_observation_needed';
       else prerequisite = blocking([check]);
-      return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register,
+      return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register, unselectedHosts: [],
         knownBefore: { rehearsalRetainedAt: plan?.generatedAt ?? null, baselineComplete: plan?.baselineComplete ?? null,
-          values: before && plan ? [retainedBefore(plan, 'addresses', before, 'critical addresses')] : [], desired: [] as MigrationDesiredRow[], desiredConfigured: false, planConsistency: null },
+          values: previous && plan ? [retainedBefore(plan, 'addresses', previous.addresses, 'critical addresses')] : [], desired: [] as MigrationDesiredRow[], desiredConfigured: false, planConsistency: null },
         intended: check ? [check] : [],
         rollback: rollbackAt ? { claimedAt: rollbackAt,
-          checks: before ? [serviceCheck(before, selectMeasured(observations, item => item.observedAt, content, rollbackAt, generatedAt))] : [],
-          detail: before ? '' : 'No before-change addresses were retained for this hostname; a rollback cannot be compared.' } : null,
-        observationsSupplied: observations.length, ineligibleObservations: selected.ineligible, prerequisite,
+          checks: rollbackAddress ? [rollbackAddress] : [],
+          detail: previous ? '' : 'No before-change addresses were retained for this hostname; a rollback cannot be compared.' } : null,
+        observationsSupplied: addressSamples.length, ineligibleObservations: addressSelection.ineligible, prerequisite,
         state: prerequisite ? 'blocked' as const : 'supplied_observations_match' as const };
     }
+    const unselectedHosts = (plan?.plannedCriticalAddresses ?? [])
+      .map(row => row.hostname)
+      .filter(host => host !== subject.hostname && !input.subjects.some(other =>
+        other.role === 'service_hostname' && other.parent === subject.hostname && other.hostname === host));
     const observations = (domain?.later ?? []).filter(item => item.domain === subject.hostname);
     const tls = domain?.tls ?? [];
     const selected = plan ? selectDomainEvidence(plan, observations, plan.generatedAt, generatedAt) : { chosen: null, conflict: false, ineligible: observations.length };
     const intended = plan && selected.chosen ? domainChecks(plan, selected.chosen, plan.generatedAt, generatedAt) : [];
+    if (check) intended.push(check);
     if (plan && plan.certificate.change === 'rotate') intended.push(certificateCheck(plan.certificate.plannedSpkiSha256, subject.hostname, tls, plan.generatedAt, generatedAt, 'a replacement key fingerprint'));
     let rollback = null;
     if (rollbackAt && plan) {
@@ -386,13 +419,14 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
         ...plan,
         plannedNs: beforeNs,
         dsRequested: plan.dsRequested || plan.registryDs.length > 0,
-        plannedDs: plan.baselineComplete && (plan.registryDs.length || plan.dsEmptyAt) ? plan.registryDs : null,
+        plannedDs: plan.dsComplete && (plan.registryDs.length || plan.dsEmptyAt) ? plan.registryDs : null,
         mxRequested: plan.mxRequested || Boolean(plan.beforeMx?.length),
-        intendedMx: plan.baselineComplete && (plan.beforeMx?.length || plan.mxNoDataAt) ? plan.beforeMx : null,
+        intendedMx: plan.mxComplete && (plan.beforeMx?.length || plan.mxNoDataAt) ? plan.beforeMx : null,
       };
       const rollbackSelected = beforeNs.length ? selectDomainEvidence(rollbackPlan, observations, rollbackAt, generatedAt)
         : { chosen: null, conflict: false, ineligible: observations.length };
       const checks = beforeNs.length && rollbackSelected.chosen ? domainChecks(rollbackPlan, rollbackSelected.chosen, rollbackAt, generatedAt, true) : [];
+      if (check) checks.push(rollbackAddress ?? serviceCheck(null, selectAddresses(rollbackAt)));
       if (plan.certificate.change === 'rotate') checks.push(certificateCheck(plan.certificate.beforeSpkiSha256, subject.hostname, tls, rollbackAt, generatedAt, 'a retained previous key fingerprint'));
       let detail = '';
       if (!beforeNs.length) detail = 'The rehearsal retained no before-change nameservers; a rollback cannot be compared.';
@@ -407,16 +441,18 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
     if (!plan) prerequisite = 'rehearsal_plan_missing';
     else if (plan.blocker) prerequisite = plan.blocker;
     else if (!plan.baselineComplete) prerequisite = 'rehearsal_baseline_incomplete';
-    else if (selected.conflict) prerequisite = 'conflicting_observations';
+    else if (unselectedHosts.length) prerequisite = 'planned_host_not_selected';
+    else if (selected.conflict || (check && addressSelection.conflict)) prerequisite = 'conflicting_observations';
     else if (!selected.chosen) prerequisite = 'later_observation_needed';
     else prerequisite = blocking(intended);
-    return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register,
+    return { hostname: subject.hostname, role: subject.role, parent: subject.parent, register: subject.register, unselectedHosts,
       knownBefore: {
         rehearsalRetainedAt: plan?.generatedAt ?? null, baselineComplete: plan?.baselineComplete ?? null,
         values: plan ? [
           retainedBefore(plan, 'registry nameservers', plan.registryNs, 'registry RDAP'),
           retainedBefore(plan, 'recursive nameservers', plan.recursiveNs, 'recursive resolver'),
           retainedBefore(plan, 'DS', plan.registryDs, 'registry RDAP'),
+          ...(previous ? [retainedBefore(plan, 'addresses', previous.addresses, 'critical addresses')] : []),
           ...(plan.beforeMx ? [retainedBefore(plan, 'MX', plan.beforeMx, 'resolver')] : []),
           ...(plan.certificate.beforeSpkiSha256 ? [retainedBefore(plan, 'TLS public key', [plan.certificate.beforeSpkiSha256], 'TLS')] : []),
         ] : [],

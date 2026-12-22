@@ -9,6 +9,7 @@ import type { LookupTaskEvidenceKind } from './lookup-decision-support.ts';
 import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { projectDnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
 
 export function latestLookupTimestamp(...values: unknown[]): string | null {
@@ -106,11 +107,15 @@ export function buildLookupDnsRehearsalEvidence(
 ) {
   const { availability, rdapParsed, whoisParsed, dnsEvidence, dnsRecords, tlsPublicKey } = lookupView;
   const sameRegistrationScope = lookupObservationHostname(availability) === (availability.domain ?? result?.registrableDomain);
+  const verification = result?.type === 'domain' ? projectDnsChangeObservation({
+    domain: result.registrableDomain ?? availability.domain, availability, rdap: lookupView.rdap, rdapDiagnostic: lookupView.diagnostics.rdap,
+  }) : null;
+  const addressSets = verification && lookupServiceAddresses(availability, verification.domain);
   return {
-    evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true,
-    verification: result?.type === 'domain' ? projectDnsChangeObservation({
-      domain: result.registrableDomain ?? availability.domain, availability, rdap: lookupView.rdap, rdapDiagnostic: lookupView.diagnostics.rdap,
-    }) : null,
+    evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true
+      && (!records(rdapParsed.dsData).length || verification?.registryDs.complete === true)
+      && (!records(dnsRecords.mx).length || verification?.mx.complete === true),
+    verification: verification && { ...verification, addressSets },
     currentGlue: records(rec(rec(dnsEvidence.delegation).registry).nameserverDetails),
     currentDs: records(rdapParsed.dsData),
     currentMx: sameRegistrationScope ? records(dnsRecords.mx) : [],
