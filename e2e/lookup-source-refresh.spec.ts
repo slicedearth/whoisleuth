@@ -142,6 +142,30 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
   expect(requests).toBe(1);
 });
 
+test('a refreshed WHOIS observation shows the registry time in the overview and creation fact', async ({ page }) => {
+  const authoritativeHop = 'whois.registry.example';
+  const registryAt = '2026-07-13T00:00:03.000Z';
+  await page.route('**/api/whois?*', route => route.fulfill({ json: {
+    query: DOMAIN, type: 'domain',
+    chain: [
+      { server: 'whois.iana.org', queriedAt: EARLIER, response: 'refer: whois.registry.example' },
+      { server: authoritativeHop, queriedAt: registryAt, response: 'Domain Name: ' + DOMAIN },
+      { server: 'whois.registrar.example', queriedAt: LATER, response: 'Registrar: Example' },
+    ],
+    parsed: {
+      domainName: DOMAIN, authoritativeHop, chainStatus: 'complete', registrationStatus: 'registered',
+      createdDateIso: '2026-07-13T00:00:02.000Z',
+    },
+  } }));
+  await start(page);
+  const review = page.locator('.source-refresh');
+  await review.getByRole('button', { name: 'Refresh WHOIS', exact: true }).click();
+  const overview = review.getByRole('region', { name: 'Original and refreshed observations' });
+  await expect(overview.getByRole('listitem', { name: 'WHOIS' }).locator('dd time')).toHaveAttribute('datetime', registryAt);
+  const creation = review.locator('article', { has: page.locator('strong', { hasText: /^Creation date$/u }) });
+  await expect(creation.locator('small')).toContainText('WHOIS · ' + registryAt);
+});
+
 test('refreshed facts survive section navigation and save through the existing Case checkpoint without replacing its observation', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route('**/api/rdap?*', async route => {

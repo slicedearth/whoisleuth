@@ -228,6 +228,55 @@ describe('browser-local readable Lookup report', () => {
     assert.deepEqual(source, before);
   });
 
+  test('dates the readable WHOIS publication at the registry without copying the referral chain', () => {
+    const discoveryAt = '2026-07-26T01:02:01.000Z';
+    const registryAt = '2026-07-26T01:02:03.000Z';
+    const authoritativeHop = 'whois.registry.example';
+    const source = lookupResponse({
+      rdap: {
+        fetchedAt: '2026-07-26T01:02:04.000Z',
+        parsed: { domain: 'example.test', lifecycle: { createdDate: '2020-01-01' } },
+      },
+      whois: {
+        parsed: {
+          domainName: 'example.test', authoritativeHop, chainStatus: 'complete',
+          createdDateIso: '2026-07-26T01:02:02.000Z',
+        },
+        chain: [
+          { server: 'whois.iana.org', queriedAt: discoveryAt },
+          { server: authoritativeHop, queriedAt: registryAt, response: 'private registry response' },
+          { server: 'whois.registrar.example', queriedAt: '2026-07-26T01:02:05.000Z' },
+        ],
+      },
+      diagnostics: {
+        rdap: { status: 'success' }, availability: { status: 'complete' },
+        whois: { status: 'complete', queriedAt: discoveryAt, authoritativeHop },
+      },
+    });
+    const report = buildLookupReadableReport(source, {
+      generatedAt: '2026-07-26T02:00:00.000Z',
+      decisionFacts: reportFacts,
+    }).replaceAll('\\', '');
+    assert.ok(report.includes('**Queried:** ' + registryAt));
+    assert.ok(report.includes('**Created:** Conflict'));
+    const projected = object(projectLookupForReadableReport(source).whois);
+    assert.equal(projected.queriedAt, registryAt);
+    assert.equal(projected.chain, undefined);
+    assert.doesNotMatch(JSON.stringify(projected), /private registry response/);
+  });
+
+  test('does not turn a malformed WHOIS clock into a missing one or repeat its text', () => {
+    const source = lookupResponse();
+    const badTime = 'private malformed clock';
+    const projected = projectLookupForReadableReport({
+      ...source, whois: { ...source.whois, queriedAt: badTime },
+    });
+    assert.equal(object(projected.whois).queriedAt, '');
+    assert.doesNotMatch(JSON.stringify(projected), /private malformed clock/);
+    const missing = projectLookupForReadableReport({ ...source, whois: { parsed: {} } });
+    assert.equal(object(missing.whois).queriedAt, null);
+  });
+
   test('renders bounded source health, Risk explanation, truncation, and limitations without private fields', () => {
     const source = lookupResponse();
     const report = buildLookupReadableReport(source, {

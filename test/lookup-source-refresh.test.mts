@@ -153,6 +153,46 @@ test('WHOIS refresh uses source-hop clocks and compares only WHOIS fields', asyn
   assert.equal(compareCheckpointFacts(previous, facts).find(row => row.field === 'registration.registrar')?.state, 'incomparable');
 });
 
+test('a WHOIS refresh dates creation at the registry, not discovery or a later registrar', async () => {
+  const registryAt = '2026-07-29T00:00:03.000Z';
+  const createdDateIso = '2026-07-29T00:00:02.000Z';
+  const authoritativeHop = 'whois.registry.example';
+  const discovery = { server: 'whois.iana.org', queriedAt: EARLIER, response: 'refer: whois.registry.example' };
+  const registry = { server: authoritativeHop, queriedAt: registryAt, response: 'Domain Name: EXAMPLE.TEST' };
+  const registrar = { server: 'whois.registrar.example', queriedAt: NOW, response: 'Registrar: Example' };
+  const whois = {
+    query: 'example.test', type: 'domain', chain: [discovery, registry, registrar],
+    parsed: { domainName: 'example.test', chainStatus: 'complete', registrationStatus: 'registered', authoritativeHop, createdDateIso },
+  };
+  const input = { ...original(), whois };
+  const refreshed = await refresh('whois', whois, input);
+  assert.ok(refreshed.ok);
+  assert.equal(refreshed.value.state, 'complete');
+  assert.equal(refreshed.value.observedAt, registryAt);
+  const previous = originalSourceRefreshFacts('whois', input, 'deep', NOW);
+  assert.equal(previous.find(fact => fact.field === 'registration.created')?.observedAt, registryAt);
+  const comparison = compareCheckpointFacts(previous, refreshed.value.facts);
+  assert.equal(comparison.find(row => row.field === 'registration.created')?.state, 'equal');
+
+  const late = await refresh('whois', {
+    ...whois, parsed: { ...whois.parsed, createdDateIso: '2026-07-29T00:00:03.001Z' },
+  });
+  assert.ok(late.ok);
+  assert.equal(late.value.facts.find(fact => fact.field === 'registration.created')?.completeness, 'partial');
+
+  for (const chain of [
+    [{ ...discovery, queriedAt: NOW }, registry, registrar],
+    [discovery, { ...registry, queriedAt: 'invalid' }, registrar],
+    [discovery, registry, { ...registrar, queriedAt: '2026-07-31T00:00:00Z' }],
+  ]) {
+    const result = await refresh('whois', { ...whois, chain });
+    assert.ok(result.ok);
+    assert.equal(result.value.state, 'limited');
+    assert.equal(result.value.observedAt, null);
+    assert.ok(result.value.facts.every(fact => fact.completeness !== 'complete'));
+  }
+});
+
 test('source incompleteness, truncation and unknown clocks cannot become complete because HTTP succeeded', async () => {
   for (const body of [
     { ...rdap(), fetchedAt: null },

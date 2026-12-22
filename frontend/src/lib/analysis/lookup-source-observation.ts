@@ -1,7 +1,7 @@
 // Source-only admission and minimised projection. The temporary validation
 // envelope is never displayed, exported or merged into a collected Lookup.
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
-import { MAX_WHOIS_QUERY_HOPS } from '../../../../lib/whois-contracts.mts';
+import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
@@ -95,7 +95,14 @@ function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, d
 }
 
 export function originalSourceRefreshFacts(id: LookupSourceRefreshId, original: LookupHttpResponse, depth: 'deep' | 'fast', now = new Date().toISOString()): CheckpointFact[] {
-  return projectFacts(id, scopedResponse(id, original, original[id], record(original.diagnostics[id])), depth, now);
+  const diagnostic = record(original.diagnostics[id]);
+  // Older Lookups recorded discovery in diagnostics even when the full chain is present.
+  const registryTime = id === 'whois' && original.type === 'domain'
+    ? whoisPublicationTime(original.whois.chain, record(original.whois.parsed).authoritativeHop)
+    : null;
+  const scoped = scopedResponse(id, original, original[id], registryTime == null
+    ? diagnostic : { ...diagnostic, queriedAt: registryTime });
+  return projectFacts(id, scoped, depth, now);
 }
 
 export function readSourceRefreshObservation(
@@ -146,7 +153,13 @@ export function readSourceRefreshObservation(
         || !body.chain.every(isJsonObject) || !['complete', 'partial'].includes(String(parsed.chainStatus))) throw new TypeError('Invalid WHOIS chain.');
       const hops = body.chain.map(record);
       const clocks = hops.filter(hop => typeof hop.response === 'string' && hop.response.length).map(hop => sourceClock(hop.queriedAt, now));
-      const observedAt = clocks.length && clocks.every(Boolean) ? clocks.filter((time): time is string => time !== null).sort()[0]! : null;
+      // All replies still need usable clocks. Only the registry can date a domain publication.
+      let observedAt: string | null = null;
+      if (clocks.length && clocks.every((clock): clock is string => clock !== null)) {
+        observedAt = original.type === 'domain'
+          ? sourceClock(whoisPublicationTime(hops, parsed.authoritativeHop), now)
+          : clocks.sort()[0]!;
+      }
       const truncated = body.truncated === true || Array.isArray(parsed.fieldsTruncated) && parsed.fieldsTruncated.length > 0;
       const complete = body.complete !== false && parsed.chainStatus === 'complete' && hops.every(hop => !hop.error)
         && clocks.length > 0 && observedAt !== null && !truncated

@@ -118,15 +118,18 @@ test('a saved registry hop can supersede the discovery time, never the capture b
   const discovery = { server: 'whois.iana.org', queriedAt: discoveryAt };
   const registry = { server: authoritativeHop, queriedAt: registryAt };
   const registrar = { server: 'whois.registrar.example', queriedAt: generatedAt };
-  const from = (first: object, second: object) => eligibleLookupDate({
+  const from = (first: object, second: object, authority = authoritativeHop) => eligibleLookupDate({
     type: 'domain', registrableDomain: 'example.test', generatedAt,
-    diagnostics: { whois: { status: 'complete', queriedAt: discoveryAt, authoritativeHop } },
+    diagnostics: { whois: { status: 'complete', queriedAt: discoveryAt, authoritativeHop: authority } },
     whois: {
-      parsed: { domainName: 'example.test', createdDateIso, authoritativeHop },
+      parsed: { domainName: 'example.test', createdDateIso, authoritativeHop: authority },
       chain: [first, second, registrar],
     },
   }, 'createdDate');
   assert.equal(from(discovery, registry)?.observedAt, registryAt);
+  const rooted = authoritativeHop + '.';
+  assert.equal(from(discovery, { ...registry, server: rooted }, rooted)?.observedAt, registryAt);
+  assert.equal(from(discovery, { ...registry, server: rooted + '.' }, rooted + '.'), undefined);
   assert.equal(from(discovery, registrar), undefined);
   assert.equal(from(discovery, { server: authoritativeHop }), undefined);
   assert.equal(from(discovery, { ...registry, error: 'timeout' }), undefined);
@@ -149,6 +152,10 @@ test('registry dates after a failed WHOIS referral require a consistent decision
     createdDateIso, expiryDateIso, updatedDate: '2026-07-22' };
   const full = { ...compact, whois: { parsed } };
   const statusOnly = { ...diagnostics, whois: { status: 'partial', queriedAt: observedAt } };
+  const rooted = { ...diagnostics.whois, authoritativeHop: hops.authoritativeHop + '.' };
+  assert.equal(eligibleLookupDate({ ...compact, diagnostics: { ...diagnostics, whois: rooted } }, 'createdDate')?.value, createdDateIso);
+  const repeated = { ...rooted, failedHop: hops.authoritativeHop.toUpperCase() };
+  assert.equal(eligibleLookupDate({ ...compact, diagnostics: { ...diagnostics, whois: repeated } }, 'createdDate'), undefined);
   assert.equal(eligibleLookupDate({ ...full, diagnostics: statusOnly }, 'createdDate')?.value, createdDateIso);
   assert.equal(eligibleLookupDate({ ...compact, diagnostics: statusOnly }, 'createdDate'), undefined);
   for (const sample of [full, compact]) {

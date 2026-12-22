@@ -2,6 +2,7 @@ import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
@@ -356,9 +357,6 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
   const registrarRdap = view.registrarRdap;
   const rdap = view.rdap;
   const whois = view.whois;
-  const firstWhoisHop = Array.isArray(whois.chain) && isJsonObject(whois.chain[0])
-    ? selectedObjectValues(whois.chain[0], ['queriedAt'])
-    : null;
   const projectedRegistrarRdap = Object.keys(registrarRdap).length
     ? {
         ...selectedObjectValues(registrarRdap, [
@@ -374,6 +372,10 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
       }
     : null;
   const clocks = registrationObservationClocks(response);
+  // Keep invalid times distinct from missing ones without retaining the raw input.
+  const whoisQueriedAt = clocks.whoisQueriedAt == null
+    ? null
+    : normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt) ?? '';
   const rdapDiagnostics = isJsonObject(view.diagnostics.rdap) ? view.diagnostics.rdap : {};
   const whoisDiagnostics = isJsonObject(view.diagnostics.whois) ? view.diagnostics.whois : {};
   const registrarDiagnostics = isJsonObject(rdapDiagnostics.registrar) ? rdapDiagnostics.registrar : {};
@@ -387,7 +389,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     rdapFetchedAt: clocks.rdapFetchedAt,
     whoisParsed: view.whoisParsed,
     whoisStatus: whoisDiagnostics.status,
-    whoisQueriedAt: clocks.whoisQueriedAt,
+    whoisQueriedAt,
     registrarRdapParsed: view.registrarRdapParsed,
     registrarRdapStatus: registrarRdap.status ?? registrarDiagnostics.status,
     registrarRdapFetchedAt: clocks.registrarFetchedAt,
@@ -431,7 +433,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     whois: {
       ...selectedObjectValues(whois, ['error']),
       parsed: projectedRegistryPublication(view.whoisParsed),
-      chain: firstWhoisHop ? [firstWhoisHop] : [],
+      queriedAt: whoisQueriedAt,
     },
     ...(Object.keys(view.observedNetworkContext).length
       ? { networkContext: projectedNetworkContext(view.observedNetworkContext) }

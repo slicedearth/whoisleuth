@@ -1634,9 +1634,10 @@ test('the timeline keeps registry dates when the later WHOIS referral fails', as
   const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
   const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
   const discoveryAt = '2020-01-01T23:59:59.000Z';
+  const registryAt = '2020-01-02T00:00:01.000Z';
   const chain = [
     { server: 'whois.iana.org', queriedAt: discoveryAt },
-    { server: hops.authoritativeHop, queriedAt: '2020-01-02T00:00:01.000Z' },
+    { server: hops.authoritativeHop, queriedAt: registryAt },
     { server: hops.failedHop, queriedAt: '2020-01-02T00:00:02.000Z', error: 'timeout' },
   ];
   await page.route('**/api/lookup?*', route => route.fulfill({ json: {
@@ -1652,6 +1653,12 @@ test('the timeline keeps registry dates when the later WHOIS referral fails', as
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expect(page.locator('[data-fact-id="registration.created"] dd')).toContainText('WHOIS · partial');
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const file = await download;
+  const report = await readFile(await file.path(), 'utf8');
+  expect(report.replaceAll('\\', '')).toContain('**Queried:** ' + registryAt);
   await expandLookupFamilies(page);
   await page.getByRole('tab', { name: /^Timeline/ }).click();
   const lifecycle = page.getByRole('region', { name: 'Observed lifecycle' });

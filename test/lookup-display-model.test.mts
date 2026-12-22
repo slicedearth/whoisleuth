@@ -124,6 +124,27 @@ test('qualifies incomplete homepage counts and malformed cache values without in
   assert.equal(deliveryDisplay?.rows.find((row) => row.id === 'delivery.cache.age')?.value, 'Not established');
 });
 
+test('an undated live timeline cannot use a registry query in the future', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-08-02T00:00:06Z') });
+  const createdDateIso = '2026-08-02T00:00:02.000Z';
+  const authoritativeHop = 'whois.registry.example';
+  const lookup = {
+    type: 'domain' as const, query: 'example.test', registrableDomain: 'example.test',
+    diagnostics: { whois: { status: 'complete' } }, rdap: {}, availability: {},
+    whois: {
+      parsed: { domainName: 'example.test', authoritativeHop, createdDateIso },
+      chain: [
+        { server: 'whois.iana.org', queriedAt: '2026-08-02T00:00:01Z' },
+        { server: authoritativeHop, queriedAt: '2026-08-02T00:00:07Z' },
+      ],
+    },
+  };
+  assert.equal(buildLookupLifecycleDates(lookup).created, null);
+  t.mock.timers.tick(2_000);
+  assert.equal(buildLookupLifecycleDates({ ...lookup, observedAt: '2026-08-02T00:00:06Z' }).created, null);
+  assert.equal(buildLookupLifecycleDates({ ...lookup, observedAt: '2026-08-02T00:00:08Z' }).created, createdDateIso);
+});
+
 test('selects separately sourced lifecycle dates without treating missing values as dates', () => {
   const lookup = {
     type: 'domain' as const, query: 'example.test', observedAt: '2026-06-01T00:00:00.000Z',
