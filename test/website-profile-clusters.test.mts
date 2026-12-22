@@ -298,6 +298,10 @@ describe('website-profile clusters', () => {
     const pairs = summary.clusters.filter((item) => item.kind === 'similarity');
     const exact = summary.clusters.filter((item) => item.kind !== 'similarity');
     assert.equal(pairs.length, 60 * 59 / 2);
+    const domainPairs = pairs.map(pair => pair.domains.join(','));
+    assert.deepEqual(domainPairs, [...domainPairs].sort());
+    const reversed = buildWebsiteProfileClusters([...snapshots].reverse());
+    assert.deepEqual(reversed.clusters.filter(item => item.kind === 'similarity').map(pair => pair.domains.join(',')), domainPairs);
     assert.equal(exact.length, 3);
     assert.ok(exact.every((item) => item.domains.length === 60 && item.observations.length === 60 && !item.truncated));
     assert.ok(pairs.some((item) => item.domains.join(',') === 'target-58.example,target-59.example'));

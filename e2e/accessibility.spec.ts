@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, lookupDomainIdentity, migrateLegacyBrowserData, runBulkScan, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, runBulkScan, useTheme } from './helpers';
 import { caseRecord, snapshot } from './case-test-fixtures';
 import { openCaseSection } from './console-navigation';
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation.ts';
@@ -94,6 +94,16 @@ async function expectNoAccessibilityViolations(
   await expectResolvedDocumentReferences(page, state);
   if (headingOrder) expectCheckedHeadingOrder(results, state);
 }
+
+test('reference actions keep their contrast from the first frame', async ({ page }, testInfo) => {
+  await useTheme(page, 'dark');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/resources/ip-asn-investigation');
+  await expect(page.locator('.reference-actions a.primary')).toBeVisible();
+  // Hold any entrance animation at its initial keyframe for the entire scan.
+  await page.addStyleTag({ content: '.reference-intro { animation-delay: 60s !important; animation-fill-mode: backwards !important }' });
+  await expectNoAccessibilityViolations(page, testInfo, 'reference-initial-frame');
+});
 
 for (const destination of PUBLIC_REFERENCE_DESTINATIONS) {
   for (const theme of ['light', 'dark'] as const) {
@@ -284,27 +294,32 @@ test('scans public policy and protected-contact routes', async ({ page }, testIn
   }
 });
 
-test('scans authenticated desktop and expanded mobile drawer states', async ({ page }, testInfo) => {
-  test.slow();
-  await useTheme(page, 'light');
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-  await expectNoAccessibilityViolations(page, testInfo, 'console-initial-light-desktop');
+for (const theme of ['light', 'dark'] as const) {
+  test(`scans empty console workspaces on narrow and desktop screens in ${theme}`, async ({ page }, testInfo) => {
+    test.slow();
+    await useTheme(page, theme);
+    for (const [route, heading] of [
+      ['/dashboard', 'Dashboard'], ['/lookup', 'Lookup'], ['/bulk', 'Bulk'], ['/brands', 'Brands'],
+      ['/discover', 'Discover'], ['/monitor', 'Review inbox'], ['/monitor?view=watchlists', 'Monitoring'], ['/cases', 'Cases'],
+    ] as const) {
+      for (const width of [320, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(route);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.getByRole('heading', { name: heading, exact: true, level: 1 })).toBeVisible();
+        await expect(page.locator('main')).toBeVisible();
+        await expect(page).toHaveTitle(/WHOISleuth/u);
+        const state = `console-${heading.replaceAll(' ', '-').toLowerCase()}-empty-${theme}-${width}`;
+        await expectNoHorizontalOverflow(page);
+        await expectNoAccessibilityViolations(page, testInfo, state);
+        if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(state + '.png') });
+      }
+    }
+  });
+}
 
-  for (const [route, state, heading] of [
-    ['/brands', 'console-brands-initial-light-desktop', 'Brands'],
-    ['/discover', 'console-discover-initial-light-desktop', 'Discover'],
-    ['/monitor', 'console-inbox-initial-light-desktop', 'Review inbox'],
-    ['/monitor?view=watchlists', 'console-monitoring-initial-light-desktop', 'Monitoring'],
-    ['/cases', 'console-cases-initial-light-desktop', 'Cases'],
-  ] as const) {
-    await page.goto(route);
-    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
-    await expect(page.locator('main')).toBeVisible();
-    await expect(page).toHaveTitle(/WHOISleuth/u);
-    await expectNoAccessibilityViolations(page, testInfo, state);
-  }
+test('scans authenticated mobile assets, drawer and registry details', async ({ page }, testInfo) => {
+  test.slow();
 
   await useTheme(page, 'dark');
   await page.setViewportSize({ width: 390, height: 844 });

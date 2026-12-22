@@ -410,12 +410,17 @@ export function buildWebsiteProfileClusters(
       if (candidate) similarityClusters.push(candidate);
     }
   }
+  // Similarity rows already carry a canonical pair. Page through tied
+  // scores by that pair rather than the opaque relationship identifier.
   const allClusters = [...exactClusters, ...similarityClusters]
     .sort((left, right) => (
       (right.score ?? -1) - (left.score ?? -1)
       || right.domains.length - left.domains.length
       || left.kind.localeCompare(right.kind)
       || left.label.localeCompare(right.label)
+      || (left.kind === 'similarity' && right.kind === 'similarity'
+        ? left.domains[0]!.localeCompare(right.domains[0]!) || left.domains[1]!.localeCompare(right.domains[1]!)
+        : 0)
       || left.id.localeCompare(right.id)
     ));
   return {

@@ -358,7 +358,7 @@
   {#if !rows.length}<p
       >No candidate provenance retained. In Discover, explicitly select domains and choose “Retain
       selected for Brand review”, or import a supported Brand Profile export.</p
-    ><a href="/discover">Open Discover</a>{/if}
+    ><a class="text-link" href="/discover">Open Discover</a>{/if}
   <AnalystWorkbench label="Brand candidate review" selected={inspected} detailTitle={inspectedRow?.candidate.domain ?? ''} onclose={() => inspected = null}>
     {#snippet queue()}
       <div class="queue-controls">

@@ -133,8 +133,7 @@
     .with-outline :global(.reference-sidebar .current-sections){position:absolute;inset-block-start:0;inset-inline-start:calc(100cqi - var(--outline-width));width:var(--outline-width);max-height:calc(100dvh - 36px);padding-inline-start:.5rem;margin:0;border-bottom:0;border-inline-start:1px solid var(--border)}
   }
   @media (prefers-reduced-motion:no-preference){
-    :global(:root:not([data-effects='minimal'])) .reference-intro{animation:read-in .18s ease-out}
-    :global(:root:not([data-effects='minimal'])) .reference-content :global(details[open]>:not(summary)){animation:read-in .16s ease-out}
+    :global(:root:not([data-effects='minimal'])) .reference-motif{animation:read-in .18s ease-out}
   }
   @keyframes read-in{from{opacity:.65}to{opacity:1}}
   .breadcrumbs{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin:0 0 16px;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);line-height:1.4}

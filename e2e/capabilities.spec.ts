@@ -69,8 +69,10 @@ test('preflight distinguishes missing configuration from disabled dependent sour
   const sources = page.getByRole('list', { name: 'Planned source families', exact: true });
   for (const id of ['rdap', 'dns_intelligence', 'website_probe', 'tls_intelligence', 'registrar_rdap', 'network_context', 'malware_host_intelligence']) {
     await expect(sources.locator(`[data-source="${id}"]`)).toHaveAttribute('data-state', 'disabled');
+    await expect(sources.locator(`[data-source="${id}"]`)).toHaveCSS('opacity', '1');
   }
   await expect(sources.locator('[data-source="external_intelligence"]')).toHaveAttribute('data-state', 'unavailable');
+  await expect(sources.locator('[data-source="external_intelligence"]')).toHaveCSS('opacity', '1');
   await expect(sources.locator('[data-source="malware_ioc_intelligence"]')).toHaveAttribute('data-state', 'optional');
   expect(lookups).toEqual([]);
 });
