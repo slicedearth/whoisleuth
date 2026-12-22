@@ -12,7 +12,11 @@ import { buildLookupEvidenceScope } from '../frontend/src/lib/analysis/lookup-ev
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
 import { buildCliLookupBrief } from '../cli/lookup-brief.mts';
-import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
+import { savedLookupStamps } from '../cli/formatters/lookup-reading.mts';
+import { domainControlObservationFromSavedLookup } from '../cli/domain-control-observations.mts';
+import { projectSavedLookupDnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 import { REGISTRAR_STANDING_CATALOGUE } from '../lib/generated/registrar-standing-catalogue.mts';
 import { REGISTRAR_STANDING_MAX_AGE_DAYS } from '../lib/registrar-standing-catalogue-contract.mts';
 import { createLookupHttpResponse, createLookupViewModel, parseCompactLookupHttpResponse, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
@@ -897,6 +901,7 @@ describe('runUnifiedLookup', () => {
       const document = buildCliLookupDocument(classifiedDomain.inputHostname!, classifiedDomain, result, savedAt, 'deep');
       const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
       await checkPublicationTime('whois', full.value, brief, valid ? queriedAt : null);
+      assert.equal(savedLookupStamps(document).find(item => item.source === 'whois')?.observedAt, valid ? queriedAt : null);
       const original = originalSourceRefreshFacts('whois', { ...full.value, generatedAt: new Date().toISOString() }, 'deep');
       assert.equal(original.find(row => row.field === 'registration.created')?.observedAt, valid ? queriedAt : null);
     }
@@ -1029,6 +1034,70 @@ describe('runUnifiedLookup', () => {
       }
       const fast = normalizeBulkScanResult(parsed.value, { mode: 'fast', targetDomain: target, profile: null, candidate: null });
       assert.deepEqual([fast.saved.createdDate, fast.saved.expiryDate], [null, null]);
+    }
+  });
+
+  test('registry routes, graph, CLI readings and DNS rechecks agree on the collection cutoff', async t => {
+    const cutoff = '2026-08-02T00:00:06.000Z';
+    const target = classifiedDomain.inputHostname!;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(cutoff) });
+    for (const [fetchedAt, expected] of [
+      ['2026-08-02T10:00:06+10:00', cutoff],
+      ['2026-08-02T00:00:06.001Z', null],
+    ] as const) {
+      t.mock.timers.setTime(Date.parse(cutoff));
+      const result = await runFullLookup(classifiedDomain, {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt, data: { ldhName: 'EXAMPLE.COM' },
+          parsed: {
+            domain: 'example.com', registrar: { name: 'Example Registrar' }, abuse: { email: 'abuse@example.com' },
+            nameservers: ['ns1.example.com'], nameserversTruncated: false,
+          },
+        }),
+        buildWhoisChain: async () => [],
+        onSourceSettled({ source }: { source: string }) {
+          if (source === 'rdap') t.mock.timers.tick(1_000);
+        },
+      });
+      const now = new Date().toISOString();
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      const view = buildLookupRouteAnalysis({
+        result: full.value, lookupView: createLookupViewModel(full.value), now, profile: null,
+        task: 'general', completedLookupDepth: 'deep',
+      });
+      const saved = parseSavedLookupDocument(serializeCliLookupDocument(
+        buildCliLookupDocument(target, classifiedDomain, result, now, 'deep'),
+      ));
+      const control = domainControlObservationFromSavedLookup(saved);
+      const recheck = projectSavedLookupDnsChangeObservation(saved);
+      assert.equal(full.value.rdap.fetchedAt, fetchedAt, 'the original still records the supplied time');
+      assert.equal(result.diagnostics.rdap.fetchedAt, expected);
+      assert.equal(result.registryInsights?.publications.find(item => item.source === 'registry_rdap')?.observedAt, expected);
+      assert.equal(view.abuseRecipientResolution.recipients.find(item => item.kind === 'registry')?.observedAt, expected);
+      assert.equal(view.lookupAssetGraph.edges.find(edge => edge.kind === 'registered-via')?.observedAt, expected);
+      assert.equal(savedLookupStamps(saved).find(item => item.source === 'rdap')?.observedAt, expected);
+      assert.equal(control.fields.find(item => item.id === 'registry_nameservers')?.observedAt, expected);
+      assert.equal(recheck?.registryNs.observedAt, expected);
+      assert.equal(recheck?.registryDs.observedAt, expected);
+      assert.equal(recheck?.registryNs.complete, expected !== null);
+      if (expected) {
+        const legacy = { ...saved, diagnostics: { ...saved.diagnostics, rdap: { status: 'partial' } } };
+        assert.equal(savedLookupStamps(legacy).find(item => item.source === 'rdap')?.observedAt, expected);
+        assert.equal(recoveryPublication('example.com', legacy.rdap, legacy.diagnostics.rdap, now)?.observedAt, expected);
+      }
+      const portable = buildLookupEvidence(full.value, { generatedAt: now });
+      for (const document of [saved, portable]) {
+        const recovery = await runLookupEvidenceReplayOperation({ kind: 'recovery', file: new Blob([JSON.stringify(document)]) });
+        if (expected) {
+          assert.equal(recovery.kind, 'recovery');
+          assert.equal(recovery.result.observedAt, expected);
+        } else {
+          assert.equal(recovery.kind, 'error');
+          assert.match(recovery.detail, /dated registry publication/u);
+        }
+      }
     }
   });
 

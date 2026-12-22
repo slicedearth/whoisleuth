@@ -798,8 +798,14 @@ export async function parseLookupEvidenceReplay(
     'Missing or unsupported evidence remains unavailable and is not evidence of absence, safety, or equivalence.',
   ], MAX_LIMITATIONS);
 
+  // Portable sources contain the qualified time, not the raw private fetch.
+  // Their writer serialises an omitted diagnostic time as null.
+  const registryDiagnostic = {
+    status: rdapDiagnosticState,
+    fetchedAt: record(diagnostics.rdap).fetchedAt ?? rdap.fetchedAt,
+  };
   const recovery = options.includeRecovery && query.type === 'domain' && typeof query.registrableDomain === 'string'
-    ? recoveryPublication(query.registrableDomain, replayRdap, diagnostics.rdap, exportedAt) : null;
+    ? recoveryPublication(query.registrableDomain, replayRdap, registryDiagnostic, exportedAt) : null;
   const expiryDomain = options.includeRegistrationExpiry && query.type === 'domain' ? normalizeDomain(query.registrableDomain) : null;
   const matchingExpiryPublication = expiryDomain && registrationPublicationMatchesDomain(rdapParsed.domain, expiryDomain);
   const registrationExpiry = expiryDomain ? {
@@ -810,7 +816,7 @@ export async function parseLookupEvidenceReplay(
   } : null;
   const dnsChangeObservation = options.includeDnsChangeObservation && query.type === 'domain'
     ? (await import('../packages/investigation/dns-change-verification.mts')).projectDnsChangeObservation({
-        domain: query.registrableDomain, availability, rdap: replayRdap, rdapDiagnostic: diagnostics.rdap, exportedAt,
+        domain: query.registrableDomain, availability, rdap: replayRdap, rdapDiagnostic: registryDiagnostic, exportedAt,
       })
     : null;
 

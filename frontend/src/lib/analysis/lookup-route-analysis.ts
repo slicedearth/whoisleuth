@@ -3,6 +3,7 @@ import { outreachAction, type Contact } from '../drafts.ts';
 import { buildActivationContext } from './activation-context.ts';
 import { buildAcquisitionDueDiligence } from './acquisition-due-diligence.ts';
 import { resolveAbuseRecipients } from './abuse-recipient-resolver.ts';
+import { scopedRegistrarIanaId } from '../../../../lib/registrar-standing-contract.mts';
 import { registrationResellers } from '../../../../packages/investigation/registration-resellers.mts';
 import { buildAnalystEvidencePivots } from './analyst-evidence-pivots.ts';
 import { buildBrandMimicryReview } from './brand-mimicry-review.ts';
@@ -43,6 +44,7 @@ import {
   hasLookupWebEvidence,
   lookupPageComparisonState,
   lookupReviewTime,
+  latestLookupTimestamp,
 } from './lookup-route-projections.ts';
 import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
 import { buildLookupSourceRefreshPlan, type LookupFreshnessPolicyInput } from './lookup-source-refresh.ts';
@@ -60,7 +62,7 @@ import { lookupObservationHostname } from '../../../../packages/evidence/lookup-
 import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
 import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
-export { latestLookupTimestamp } from './lookup-route-projections.ts';
+export { latestLookupTimestamp };
 
 export interface LookupRouteAnalysisInput {
   now: string;
@@ -314,8 +316,15 @@ export function projectLookupSources(input: ObservationInput) {
   const checkpointFacts = result?.type === 'domain'
     ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
     : [];
+  // The route catalogue identifies the registrar by number. Only a matching
+  // publication can date that match, not a later DNS, TLS or website reply.
+  const registrarId = registrarStanding.ianaId;
+  const registrarIdObservedAt = registrarId ? latestLookupTimestamp(
+    scopedRegistrarIanaId(caseDomain, rdapParsed, null) === registrarId ? evidenceObservedAtById.rdap : null,
+    scopedRegistrarIanaId(caseDomain, null, whoisParsed) === registrarId ? evidenceObservedAtById.whois : null,
+  ) : null;
   const sources = {
-    libraryObservedAt, serviceObservedAt, websiteObservedAt,
+    libraryObservedAt, serviceObservedAt, websiteObservedAt, registrarIdObservedAt,
     lookupEvidenceDepth, lookupObservedAt, evidenceObservedAtById, populatedWhoisRoles, comparison,
     registrarPublicationComparison, lifecycleDates, networkDisplay, dnsRehearsalEvidence, registryDisplay,
     externalRiskContext, outreach, resellers, sourceOnlyCount, redactedComparisonCount, limitedComparisonCount,
@@ -385,7 +394,13 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     target: lookupObservationHostname(availability) ?? caseDomain,
     registrationDomain: caseDomain,
     observedAt: lookupObservedAt,
-    rdapEvidence: rdap,
+    rdapEvidence: {
+      observedAt: evidenceObservedAtById.rdap,
+      status: rdap.status,
+      complete: rdapDiagnostic.status === 'partial' ? false : rdap.complete,
+      truncated: rdap.truncated,
+      limitations: rdap.limitations,
+    },
     rdapParsed,
     dnsEvidence,
     dnsRecords,
@@ -519,7 +534,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
   const abuseRecipientResolution = resolveAbuseRecipients({
     registryInsights,
     registrarIanaId: rec(registrarStanding).ianaId,
-    registrationObservedAt: lookupObservedAt,
+    registrationObservedAt: analysis.registrarIdObservedAt,
     availabilityAbuse: availability.abuse,
     securityTxt,
     networkContext: observedNetworkContext,

@@ -5,6 +5,7 @@ import { lookupSourceTruncated } from '../../../../lib/lookup-progress.mts';
 import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { registrationClockRejected } from '../../../../packages/evidence/registry-dates.mts';
 import { sourceClock } from './lookup-source-clock.ts';
 import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
 import { buildLookupCheckpointFacts, MAX_CHECKPOINT_LIMITATIONS, type CheckpointFact } from './case-evidence-checkpoint.ts';
@@ -100,10 +101,7 @@ export function originalSourceRefreshFacts(id: LookupSourceRefreshId, original: 
   const scoped = scopedResponse(id, original, original[id], registryTime == null
     ? diagnostic : { ...diagnostic, queriedAt: registryTime });
   // A later response must not rehabilitate a time the collector rejected.
-  const rejected = diagnostic.status === 'partial' && (
-    id === 'rdap' && diagnostic.fetchedAt === null || id === 'whois' && diagnostic.queriedAt === null
-  );
-  if (rejected) return projectFacts(id, scoped, depth, '');
+  if (id !== 'availability' && registrationClockRejected(id, diagnostic)) return projectFacts(id, scoped, depth, '');
   let boundary = now;
   if (Object.hasOwn(original, 'generatedAt')) boundary = normalizeExplicitIsoTimestamp(original.generatedAt) ?? '';
   else if (original.observedAt != null) boundary = normalizeExplicitIsoTimestamp(original.observedAt) ?? '';

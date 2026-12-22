@@ -500,7 +500,12 @@ invalid or later time makes an otherwise complete result partial. It does
 not change the authority of the reply or the domain's registration state.
 The brief, readable report and replay retain that qualification. A timestamp
 rejected at collection cannot become valid just because a later export
-contains it in the list of WHOIS hops.
+contains it in the list of WHOIS hops. The raw fetch time can remain
+in a private Lookup, but it cannot date a graph edge, reporting route,
+DNS recheck, registration recovery or domain-control observation after
+the collector rejects it. A registrar catalogue match uses the time of
+a publication identifying that registrar for the domain, not that of
+a later website response.
 Truncation also keeps RDAP partial in progress, receipts and diagnostics.
 A shortened notice or omitted link does not hide an intact creation or
 expiry date that agrees with the registration decision. The CLI brief,

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { latestObservationCohort } from '../packages/evidence/latest-observations.mts';
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord, canonicalDomainControlRecords, canonicalPostureRecords } from '../packages/evidence/domain-control-runtime.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import { postureTransferRestriction } from '../packages/evidence/domain-posture-context.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { MAX_DOMAIN_CONTROL_INPUT_RECORDS, PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION } from '../packages/contracts/domain-control-manifest.mts';
@@ -151,6 +152,7 @@ function diagnostic(document: SavedLookupDocument, key: string): DomainControlOb
 
 function registryClock(document: SavedLookupDocument, key: 'rdap' | 'whois'): string | null {
   const detail = record(record(document.diagnostics)[key]);
+  if (registrationClockRejected(key, detail)) return null;
   const publication = record(document[key]);
   const named = key === 'rdap' ? 'fetchedAt' : 'queriedAt';
   return sourceClock(detail.observedAt, detail[named], publication.observedAt, publication[named]);

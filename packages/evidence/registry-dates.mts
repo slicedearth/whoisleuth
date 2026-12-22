@@ -260,6 +260,12 @@ function registryDateIso(value: unknown): string | null {
 type Publication = Readonly<Record<string, unknown>>;
 export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
 
+/** A partial collector explicitly clearing its timestamp is not the same as
+ * an older record omitting the field. Never recover that time from raw data. */
+export function registrationClockRejected(source: 'rdap' | 'whois', diagnostic: Publication): boolean {
+  return diagnostic.status === 'partial' && diagnostic[source === 'rdap' ? 'fetchedAt' : 'queriedAt'] === null;
+}
+
 // Display can retain an incomplete publication's date. Compact projections,
 // comparisons and chronology must additionally require complete === true.
 // A repeated availability value belongs to the same source, not a new one.

@@ -481,7 +481,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         generatedAt: new Date().toISOString(),
         rdapParsed: rdapRecord?.parsed,
         rdapStatus,
-        rdapFetchedAt: rdapRecord?.fetchedAt,
+        rdapFetchedAt: diagnostics.rdap.fetchedAt,
         whoisParsed: whois.parsed,
         whoisStatus,
         whoisQueriedAt,

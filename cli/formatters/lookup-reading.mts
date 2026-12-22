@@ -1,4 +1,5 @@
 import type { LookupEvidenceReplay } from '../../lib/lookup-evidence-replay.mts';
+import { registrationObservationClocks } from '../../lib/lookup-key-facts.mts';
 import { normalizeExplicitIsoTimestamp } from '../../packages/evidence/observation.mts';
 import type { CliLookupPlan } from '../lookup-plan.mts';
 import { safeTerminalValue, terminalRecord, type TerminalRecord } from './terminal-shared.mts';
@@ -26,6 +27,7 @@ function stamp(source: Source, state: string, value: unknown, madeAt: unknown): 
 }
 
 export function savedLookupStamps(document: TerminalRecord): readonly Stamp[] {
+  const clocks = registrationObservationClocks(document);
   const diagnostics = terminalRecord(document.diagnostics);
   const availability = terminalRecord(document.availability);
   return SOURCES.flatMap(source => {
@@ -36,8 +38,8 @@ export function savedLookupStamps(document: TerminalRecord): readonly Stamp[] {
     if (!registry && !Object.keys(origin).length) return [];
     const state = status(detail.status ?? origin.status,
       detail.complete === false || origin.complete === false || detail.truncated === true || origin.truncated === true);
-    const time = origin.observedAt ?? detail.observedAt ?? (registry ? source === 'rdap' ? origin.fetchedAt ?? detail.fetchedAt
-      : origin.queriedAt ?? detail.queriedAt : undefined);
+    const time = source === 'rdap' ? clocks.rdapFetchedAt
+      : source === 'whois' ? clocks.whoisQueriedAt : origin.observedAt;
     return [stamp(source, state, time, document.generatedAt)];
   });
 }

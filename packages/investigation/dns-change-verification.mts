@@ -7,6 +7,7 @@ import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control
 import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { registrationClockRejected } from '../evidence/registry-dates.mts';
 import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
 
 export const MAX_DNS_CHANGE_PLAN_BYTES = 128 * 1024;
@@ -106,7 +107,8 @@ export function projectDnsChangeObservation(input: Readonly<{
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
   const rdapInScope = dnsChangeHostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
   const rdapAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt), diagnosticAt = normalizeExplicitIsoTimestamp(diagnostic.fetchedAt);
-  const registryAt = rdapAt && diagnosticAt && rdapAt !== diagnosticAt ? null : rdapAt ?? diagnosticAt;
+  const registryAt = registrationClockRejected('rdap', diagnostic) || (rdapAt && diagnosticAt && rdapAt !== diagnosticAt)
+    ? null : rdapAt ?? diagnosticAt;
   const registryNs = rdapInScope ? records(registry.nameservers, dnsChangeHostname, 200) : null;
   const registryDs = rdapInScope ? records(registry.dsData, canonicalDsRecord, 50) : null;
   const recursiveInScope = (availability.domain === undefined || availability.domain === domain)

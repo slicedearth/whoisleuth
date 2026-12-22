@@ -262,6 +262,25 @@ describe('Lookup route analysis', () => {
     assert.equal(summary().facts.find(fact => fact.label === 'Website')!.provenance.observedAt, '—');
   });
 
+  test('a reporting route is dated by the publication identifying the registrar, not later website evidence', () => {
+    const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE[0]!;
+    const ianaId = String(entry.ianaIds[0]);
+    const result = response({ registrarStanding: { ianaId } });
+    const review = () => buildLookupRouteAnalysis({
+      now: new Date(Date.parse(entry.reviewAfter + 'T00:00:00Z') - 1).toISOString(),
+      result, lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',
+    }).abuseRecipientResolution.recipients.find(item => item.kind === 'registrar')?.observedAt;
+    assert.equal(review(), null);
+    Object.assign(result.whois.parsed!, { registrarIanaId: ianaId });
+    assert.equal(review(), '2026-07-01T01:01:00.000Z');
+    Object.assign(result.rdap.parsed!, { registrarIanaId: ianaId });
+    assert.equal(review(), '2026-07-01T01:02:00.000Z');
+    Object.assign(result.diagnostics.rdap!, { status: 'partial', fetchedAt: null });
+    assert.equal(review(), '2026-07-01T01:01:00.000Z');
+    Object.assign(result.whois.parsed!, { domainName: 'another.test' });
+    assert.equal(review(), null);
+  });
+
   test('a registration reporting route expires on the Lookup review clock, even with device skew', () => {
     const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE[0]!;
     const deadline = Date.parse(entry.reviewAfter + 'T00:00:00Z');

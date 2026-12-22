@@ -5,7 +5,7 @@
 // missing value keeps its source state instead of becoming an absence.
 
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { registrationClockRejected, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
@@ -100,9 +100,9 @@ export function registrationObservationClocks(document: unknown) {
   const fetched = (data: JsonRecord, status: JsonRecord) =>
     data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
   return {
-    rdapFetchedAt: registry.status === 'partial' && registry.fetchedAt === null ? '' : fetched(rdap, registry),
+    rdapFetchedAt: registrationClockRejected('rdap', registry) ? '' : fetched(rdap, registry),
     registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
-    whoisQueriedAt: directory.status === 'partial' && directory.queriedAt === null ? ''
+    whoisQueriedAt: registrationClockRejected('whois', directory) ? ''
       : whois.queriedAt ?? whoisPublicationTime(whois.chain, authority, 'retained')
         ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
     generatedAt: lookup.generatedAt ?? lookup.observedAt,
