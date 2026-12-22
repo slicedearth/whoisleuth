@@ -9,6 +9,7 @@ import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.
 import { decodeBoundedUtf8 } from '../../../../packages/analysis/bounded-text.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../../lib/saved-lookup-document.mts';
 import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, type CheckpointFact } from './case-evidence-checkpoint.ts';
+import { sourceClock } from './lookup-source-clock.ts';
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './lookup-evidence-replay.ts';
 import type { LookupHttpResponse } from './lookup-response.ts';
 
@@ -81,13 +82,19 @@ export async function readRetainedRecheckFacts(file: Blob | null, reference: Pic
     try {
       const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, 'Retained original'), DOMAIN_SAVED_LOOKUP_ADMISSION, 'Retained original');
       if (selection.kind === 'saved_lookup') {
-        // The saved Lookup reader has already applied its own format limit and admission. A source time later than
-        // the file's own save time is incoherent, as an export's envelope time bounds its sources; the save time is
-        // never used in place of a source time.
-        const savedAt = Date.parse(selection.document.generatedAt);
-        const facts = scopedFacts(buildLookupCheckpointFacts(selection.document as unknown as LookupHttpResponse, { collectionDepth: selection.document.mode }));
-        const coherent = facts.filter((fact) => Number.isFinite(savedAt) && Date.parse(fact.observedAt!) <= savedAt);
-        return { state: 'facts', facts: coherent, laterThanFile: [...new Set(facts.filter((fact) => !coherent.includes(fact)).map((fact) => fact.field))] };
+        // Here generatedAt is the file's save time, not a live response clock.
+        // Apply it once, keeping only the field names of postdated observations
+        // so the analyst can distinguish them from missing evidence.
+        const { generatedAt, ...observation } = selection.document;
+        const savedAt = normalizeExplicitIsoTimestamp(generatedAt) ?? '';
+        const projected = buildLookupCheckpointFacts(observation as unknown as LookupHttpResponse, { collectionDepth: observation.mode });
+        const laterThanFile = new Set<string>();
+        const facts = scopedFacts(projected).filter(fact => {
+          if (sourceClock(fact.observedAt, savedAt)) return true;
+          laterThanFile.add(fact.field);
+          return false;
+        });
+        return { state: 'facts', facts, laterThanFile: [...laterThanFile] };
       }
       if (bytes.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return { state: 'oversize' };
       const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includePublishedNameservers: true });

@@ -6,6 +6,7 @@ import { MAX_OBSERVATION_DIAGNOSTICS, normalizeExplicitIsoTimestamp } from '../.
 import { formatEvidenceDate } from './evidence-time.ts';
 import { rec, records, show, statusLabel, stringList, type JsonRecord } from './lookup-display-shared.ts';
 import { lookupHttpScopeRows } from './lookup-http-display.ts';
+import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { createLookupViewModel, type LookupHttpResponse } from './lookup-response.ts';
 
 type ScopeRow = Readonly<{ label: string; value: string }>;
@@ -49,18 +50,19 @@ function dnsOutcome(dns: JsonRecord, family: string): string {
 export function buildLookupEvidenceScope(original: LookupHttpResponse) {
   if (original.type !== 'domain') return { context: [] as ScopeRow[], sources: [] as ScopeSource[] };
   const view = createLookupViewModel(original);
+  const clocks = lookupSourceClocks(original);
   const hostname = lookupObservationHostname(view.availability);
   const rdapDiagnostic = rec(view.diagnostics.rdap);
   const whoisDiagnostic = rec(view.diagnostics.whois);
   const sources: ScopeSource[] = [source('registry', 'Registry RDAP', {
     ...rdapDiagnostic,
-    observedAt: view.rdap.fetchedAt ?? rdapDiagnostic.fetchedAt ?? null,
+    observedAt: sourceClock(clocks.rdapFetchedAt, clocks.boundary),
   }, [{ label: 'Returned domain', value: retained(view.rdapParsed.domain) }],
   'The returned identity belongs to this publication; request context is not a substitute for it.')];
 
   if (Object.keys(view.registrarRdap).length) {
     sources.push(source('registrar', 'Registrar RDAP', {
-      ...view.registrarRdap, observedAt: view.registrarRdap.fetchedAt ?? null,
+      ...view.registrarRdap, observedAt: sourceClock(clocks.registrarFetchedAt, clocks.boundary),
     }, [{ label: 'Returned domain', value: retained(view.registrarRdapParsed.domain) }],
     'This is a separate registrar publication, not the registry response.'));
   }

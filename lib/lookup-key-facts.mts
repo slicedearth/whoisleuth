@@ -94,16 +94,17 @@ export function registrationObservationClocks(document: unknown) {
   // Older diagnostics record discovery, not the registry query. Prefer the
   // retained chain when available; compact results have only diagnostics.
   const authority = lookup.type === 'domain' ? record(whois.parsed).authoritativeHop : null;
-  // A partial collection with an explicitly missing registry clock must
-  // not acquire the discovery time when it is displayed or exported.
-  const clockMode = directory.status === 'partial' && directory.queriedAt === null ? 'live' : 'retained';
+  // A collector can reject the clock before the final response is assembled.
+  // Do not resurrect it from a raw record or discovery hop. Older documents
+  // without this diagnostic can still use the original publication time.
   const fetched = (data: JsonRecord, status: JsonRecord) =>
     data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
   return {
-    rdapFetchedAt: fetched(rdap, registry),
+    rdapFetchedAt: registry.status === 'partial' && registry.fetchedAt === null ? '' : fetched(rdap, registry),
     registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
-    whoisQueriedAt: whois.queriedAt ?? whoisPublicationTime(whois.chain, authority, clockMode)
-      ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
+    whoisQueriedAt: directory.status === 'partial' && directory.queriedAt === null ? ''
+      : whois.queriedAt ?? whoisPublicationTime(whois.chain, authority, 'retained')
+        ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
     generatedAt: lookup.generatedAt ?? lookup.observedAt,
   };
 }
@@ -162,14 +163,32 @@ export function lookupRegistrationCreatedObservations(document: unknown): readon
   return lookupRegistrationDateFacts(document, 'createdDate');
 }
 
-// A complete registration decision can corroborate a single date without
-// qualifying the whole publication for prior-registration comparisons.
+// A partial response can still contain an intact event. Require an actual
+// omission elsewhere, not merely a partial status or a plausible timestamp.
+function partialRdapDate(lookup: JsonRecord, field: RegistrationDateField, item: LookupKeyFact): string | null {
+  const rdap = record(record(lookup.diagnostics).rdap);
+  const fetchedAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt);
+  if (item.source !== 'Registry RDAP' || !fetchedAt || rdap.status !== 'partial' || rdap.httpStatus !== 200
+    || rdap.truncated === true || rdap.complete === false || item.complete === false) return null;
+  // Compact responses repeat only the creation and expiry decision fields.
+  if (lookup.rdap === undefined) return field === 'updatedDate' ? null : item.value;
+  const data = record(lookup.rdap), publication = record(data.parsed);
+  if (data.upstreamStatus !== 200 || normalizeExplicitIsoTimestamp(data.fetchedAt) !== fetchedAt
+    || !lookupSourceTruncated(data) || !registrationPublicationMatchesDomain(publication.domain, lookup.registrableDomain)) return null;
+  const date = registrationDate(publication, field, fetchedAt, lookup.generatedAt ?? lookup.observedAt);
+  return date.complete ? date.iso : null;
+}
+
+// Last changed is context from the publication, not a registration decision.
+// Creation and expiry must additionally agree with that decision. No field
+// here qualifies the whole source for prior-registration comparisons.
 function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, item: LookupKeyFact): boolean {
+  if (field === 'updatedDate') return partialRdapDate(lookup, field, item) !== null;
   const availability = record(lookup.availability);
   const diagnostics = record(lookup.diagnostics);
   const decisionSource = record(diagnostics.availability);
   const source = availability.source;
-  if (field === 'updatedDate' || (source !== 'rdap' && source !== 'whois')
+  if ((source !== 'rdap' && source !== 'whois')
     || item.source !== (source === 'rdap' ? 'Registry RDAP' : 'WHOIS')
     || !registrationPublicationMatchesDomain(availability.domain, lookup.registrableDomain)
     || (availability.state !== 'registered' && availability.state !== 'expiring' && availability.state !== 'for_sale')
@@ -179,20 +198,7 @@ function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, i
   const decision = registrationDate(availability, field, source === 'rdap' ? rdapFetchedAt : whoisQueriedAt, generatedAt);
   if (!decision.complete || !decision.iso || decision.iso !== availability[field + 'Iso']) return false;
 
-  // Compact responses omit the publication. When present it must agree with
-  // the decision, including the field's own clock and truncation markers.
-  if (source === 'rdap') {
-    const rdap = record(diagnostics.rdap);
-    const fetchedAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt);
-    if (!fetchedAt || rdap.status !== 'partial' || rdap.httpStatus !== 200 || rdap.truncated === true
-      || rdap.complete === false || item.complete === false) return false;
-    if (lookup.rdap === undefined) return item.value === decision.iso;
-    const data = record(lookup.rdap), publication = record(data.parsed);
-    if (data.upstreamStatus !== 200 || normalizeExplicitIsoTimestamp(data.fetchedAt) !== fetchedAt
-      || !lookupSourceTruncated(data) || !registrationPublicationMatchesDomain(publication.domain, lookup.registrableDomain)) return false;
-    const date = registrationDate(publication, field, fetchedAt, generatedAt);
-    return date.complete && date.iso === decision.iso;
-  }
+  if (source === 'rdap') return partialRdapDate(lookup, field, item) === decision.iso;
   const whois = record(diagnostics.whois);
   if (whois.status !== 'partial' || whois.truncated === true) return false;
   if (lookup.whois === undefined) return hasFailedWhoisReferral(whois) && item.value === decision.iso;

@@ -6,6 +6,7 @@ import {
   LOOKUP_EVIDENCE_SCHEMA,
   LOOKUP_EVIDENCE_SCHEMA_VERSION,
 } from './evidence-export.ts';
+import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import {
   createLookupViewModel,
   isJsonObject,
@@ -194,18 +195,17 @@ export function buildLookupCheckpointFacts(
   if (response.type !== 'domain') return [];
   const view = createLookupViewModel(response);
   const depth = options.collectionDepth ?? 'unknown';
+  const clocks = lookupSourceClocks(response);
   const rdapDiagnostic = record(view.diagnostics.rdap);
   const whoisDiagnostic = record(view.diagnostics.whois);
   const registrationSources = [
-    { source: 'Registry RDAP', publication: view.rdap, parsed: view.rdapParsed, diagnostic: rdapDiagnostic },
-    { source: 'WHOIS', publication: view.whois, parsed: view.whoisParsed, diagnostic: whoisDiagnostic },
+    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, diagnostic: rdapDiagnostic },
+    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, diagnostic: whoisDiagnostic },
   ];
   function registrationFact(field: string, label: string, value: RegistrationDateField | ((parsed: JsonObject) => unknown), notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
     const candidates = registrationSources.map((source) => {
-      const { diagnostic } = source;
-      const clock = diagnostic.status === 'partial' && diagnostic.fetchedAt === null
-        ? null : source.publication.fetchedAt ?? diagnostic.observedAt ?? diagnostic.fetchedAt ?? diagnostic.queriedAt;
-      const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, response.observedAt) : null;
+      const { clock } = source;
+      const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, clocks.generatedAt) : null;
       return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
         value: factValue(typeof value === 'string' ? date?.value : value(source.parsed)) };
     });
@@ -336,6 +336,7 @@ export function buildLookupCheckpointFacts(
   ];
 
   return specifications.map<CheckpointFact>((fact) => {
+    const observedAt = sourceClock(fact.observedAt, clocks.boundary);
     const observation = fact.field === 'dns.a' || fact.field === 'dns.aaaa' ? null
       : fact.category === 'dns' ? dns : fact.category === 'tls' ? tls
       : ['http', 'page_identity'].includes(fact.category) ? http
@@ -349,13 +350,14 @@ export function buildLookupCheckpointFacts(
     return {
       version: 1,
       ...fact,
+      observedAt,
       ...(observationHostname ? { observationHostname } : {}),
       ...(availability.webObservationMode === 'selected_url' && ['http', 'page_identity'].includes(fact.category)
         ? { webObservationMode: 'selected_url' as const } : {}),
-      completeness: !fact.observedAt ? 'unknown' : incomplete || truncated ? 'partial' : fact.completeness,
+      completeness: !observedAt ? 'unknown' : incomplete || truncated ? 'partial' : fact.completeness,
       truncated: truncated ? true : fact.truncated,
       limitations: sourceLimitations([
-        ...(!fact.observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
+        ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
         ...(fact.category === 'page_identity' && pageOrigin && pageOrigin.hostname !== requestedHost
           ? [`Page bytes were supplied by ${pageOrigin.origin} after the request for ${requestedHost ?? 'a host not retained in this capture'}.`] : []),
         ...fact.limitations,

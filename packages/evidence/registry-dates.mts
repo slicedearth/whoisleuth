@@ -281,7 +281,8 @@ export function registrationDate(
     return source.eventsTruncated === true || source.serverTruncated === true
       || source.truncated === true || source.complete === false || source.chainStatus === 'partial'
       || source[field + 'Truncated'] === true
-      || Array.isArray(omitted) && (omitted.length > 64 || omitted.includes(field) || omitted.includes(field + 'Iso'));
+      || Array.isArray(omitted) && (omitted.length > 64 || omitted.includes('events') || omitted.includes('lifecycle')
+        || omitted.includes(field) || omitted.includes(field + 'Iso'));
   }
   let sourceComplete = !limited(publication);
   let complete = sourceComplete && !(observedAt != null && !observed

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { REGISTRAR_REPORTING_ROUTE_CATALOGUE } from '../packages/investigation/registrar-reporting-routes.mts';
 import { describe, test } from 'node:test';
 
 import {
@@ -177,6 +178,104 @@ describe('Lookup route analysis', () => {
     const later = analyse(invalid, '2026-07-01T02:00:00.000Z');
     assert.equal(later.lookupObservedAt, generatedAt);
     assert.equal(later.lookupSourceRefreshPlan.items.find(row => row.id === 'rdap')?.reason, 'limited');
+  });
+
+  test('registry comparisons and checkpoints use the response cutoff, not the first observation or review date', () => {
+    const cutoff = '2026-07-01T01:05:00.000Z';
+    for (const [fetchedAt, eligible] of [[cutoff, true], ['2026-07-01T01:05:00.001Z', false]] as const) {
+      const result = response({ generatedAt: cutoff });
+      const createdDate = '2024-01-01T00:00:00.000Z';
+      Object.assign(result.whois.parsed!, { createdDate });
+      Object.assign(result.rdap, {
+        fetchedAt, registrarRdap: { status: 'success', fetchedAt: cutoff, parsed: { createdDate } },
+      });
+      Object.assign(result.diagnostics.rdap!, { fetchedAt });
+      const analysis = buildLookupRouteAnalysis({
+        result, lookupView: createLookupViewModel(result), now: '2026-07-03T00:00:00.000Z',
+        profile: null, task: 'general', completedLookupDepth: 'deep',
+      });
+      assert.equal(analysis.comparison.fields.find(row => row.label === 'Created')?.status,
+        eligible ? 'equivalent' : 'rdap_incomplete');
+      assert.equal(analysis.registrarPublicationComparison.fields.find(row => row.label === 'Created')?.status,
+        eligible ? 'equivalent' : 'registry_incomplete');
+      const pin = analysis.checkpointFacts.find(row => row.field === 'registration.created');
+      assert.equal(pin?.observedAt, eligible ? fetchedAt : null);
+    }
+  });
+
+  test('equal lifecycle dates do not transfer the chosen source or its time to an ineligible publication', () => {
+    const generatedAt = '2026-07-04T00:00:00.000Z';
+    const fetchedAt = '2026-07-02T00:30:00.000Z', queriedAt = '2026-07-03T01:00:00.000Z';
+    const dates = {
+      createdDateIso: '2024-01-01T00:00:00.000Z', updatedDateIso: '2025-01-01T00:00:00.000Z',
+      expiryDateIso: '2027-01-01T00:00:00.000Z',
+    };
+    for (const clipped of [true, false]) {
+      const result = response({
+        generatedAt,
+        rdap: { fetchedAt, parsed: { domain: 'example.test', lifecycle: dates, eventsTruncated: clipped } },
+        whois: { parsed: { domainName: 'example.test', ...dates }, chain: [] },
+        diagnostics: { rdap: { status: clipped ? 'partial' : 'success', fetchedAt }, whois: { status: 'complete', queriedAt } },
+      });
+      const { lookupSummary } = buildLookupRouteAnalysis({
+        result, lookupView: createLookupViewModel(result), now: generatedAt, profile: null,
+        task: 'general', completedLookupDepth: 'deep',
+      });
+      for (const label of ['Created', 'Expires', 'Updated']) {
+        const fact = lookupSummary.facts.find(row => row.label === label)!;
+        assert.match(fact.value, /202[457]/u);
+        assert.deepEqual(fact.provenance.sources, [clipped ? 'WHOIS' : 'Registry RDAP']);
+        assert.equal(fact.provenance.observedAt, clipped ? '03 July 2026, 01:00:00 UTC' : '02 July 2026, 00:30:00 UTC');
+        assert.equal(fact.provenance.completeness, clipped ? 'complete' : 'success');
+      }
+    }
+  });
+
+  test('the inspector dates each publication, not its discovery hop, the last reply or an unrelated source', () => {
+    const generatedAt = '2026-07-01T01:05:00.000Z';
+    const authority = 'whois.registry.example';
+    const discovery = '2026-07-01T01:01:00.000Z';
+    const queriedAt = '2026-07-01T01:01:02.000Z';
+    const result = response({
+      generatedAt,
+      whois: {
+        parsed: { domainName: 'example.test', authoritativeHop: authority, registrar: 'Example Registrar' },
+        chain: [{ server: 'whois.directory.example', queriedAt: discovery }, { server: authority, queriedAt }],
+      },
+    });
+    Object.assign(result.availability, { source: 'whois', registrar: 'Example Registrar' });
+    const summary = () => buildLookupRouteAnalysis({
+      result, lookupView: createLookupViewModel(result), now: generatedAt, profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    }).lookupSummary;
+    const reviewed = summary();
+    for (const label of ['Registration', 'Registrar']) {
+      const provenance = reviewed.facts.find(fact => fact.label === label)!.provenance;
+      assert.deepEqual(provenance.sources, ['WHOIS']);
+      assert.equal(provenance.observedAt, '01 July 2026, 01:01:02 UTC');
+    }
+    const whois = reviewed.diagnostics.find(item => item.source === 'whois')!;
+    assert.equal(whois.observedAt, '01 July 2026, 01:01:02 UTC');
+    assert.doesNotMatch(whois.detail, /01:01:00/u);
+    assert.equal(reviewed.facts.find(fact => fact.label === 'Website')!.provenance.observedAt, '01 July 2026, 01:04:00 UTC');
+    Object.assign(result.availability.http!, { observedAt: '2026-07-01T01:05:00.001Z' });
+    assert.equal(summary().facts.find(fact => fact.label === 'Website')!.provenance.observedAt, '—');
+  });
+
+  test('a registration reporting route expires on the Lookup review clock, even with device skew', () => {
+    const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE[0]!;
+    const deadline = Date.parse(entry.reviewAfter + 'T00:00:00Z');
+    for (const offset of [-60_000, 60_000]) {
+      const receivedAtMs = deadline + offset;
+      const result = response({ generatedAt: new Date(deadline - 1).toISOString(),
+        registrarStanding: { ianaId: String(entry.ianaIds[0]) } });
+      const review = (elapsed: number) => buildLookupRouteAnalysis({
+        now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs, result,
+        lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',
+      }).abuseRecipientResolution.recipients;
+      assert.ok(review(0).some(item => item.kind === 'registrar'));
+      assert.ok(!review(1).some(item => item.kind === 'registrar'));
+    }
   });
 
   test('freshness is evaluated against the supplied review clock', () => {

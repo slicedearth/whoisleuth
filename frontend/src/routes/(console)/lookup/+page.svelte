@@ -56,7 +56,7 @@
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
   import { reviewClock } from '#lib/review-clock.ts';
   import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
-  import { lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
+  import { latestLookupTimestamp, lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import type {
@@ -302,7 +302,8 @@
       falsePositiveTargets: session.observation.serviceFalsePositives,
       // The retained homepage title; the page-identity profile carries no title field.
       pageTitle: availability.pageTitle,
-      observedAt: lookupObservedAt,
+      observedAt: lookupAnalysis.serviceObservedAt,
+      now: lookupAnalysis.reviewTime,
     }),
   );
   const evidenceObservedAtById = $derived(lookupAnalysis.evidenceObservedAtById);
@@ -316,18 +317,24 @@
   const lookupReviewActionModel = $derived(lookupAnalysis.lookupReviewActionModel);
   const lookupSummary = $derived(lookupAnalysis.lookupSummary);
   const lookupInvestigationBrief = $derived(lookupAnalysis.lookupInvestigationBrief);
-  function lookupExportTime() {
+  function lookupClockNow() {
     const { response, receivedAtMs } = session.observation;
     return lookupReviewTime(response?.generatedAt, receivedAtMs, new Date().toISOString());
   }
   const lookupEvidenceProjection = $derived(
     prepareLookupEvidenceExport(session.observation.response, {
-      generatedAt: lookupExportTime(),
+      generatedAt: lookupClockNow(),
       idnAnalysis,
       applicationVersion: __WHOISLEUTH_VERSION__,
     }),
   );
   const lookupEvidenceDocument = $derived(lookupEvidenceProjection.document);
+  function lookupExportTime() {
+    // A clock adjustment between preparation and download must not put
+    // a hand-off before the documents it contains.
+    const now = lookupClockNow();
+    return latestLookupTimestamp(now, lookupInvestigationBrief.generatedAt, lookupEvidenceDocument?.generatedAt) ?? now;
+  }
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
@@ -542,13 +549,15 @@
   onMount(() => pageLifecycle.mount(new URL(page.url.href), window));
 
   function websiteSnapshotInput() {
+    const observedAt = lookupAnalysis.websiteObservedAt;
+    if (!observedAt) throw new Error('A website observation time is required to save a snapshot.');
     const now = new Date().toISOString();
     return buildLookupWebsiteSnapshot({
       id: crypto.randomUUID
         ? crypto.randomUUID()
         : `website-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       domain: observationHostname ?? caseDomain,
-      observedAt: lookupObservedAt || now,
+      observedAt,
       ...(availability.webObservationMode === 'selected_url'
         ? { webObservationMode: 'selected_url' as const }
         : {}),
@@ -594,6 +603,7 @@
     if (!session.observation.response)
       throw new Error('Run a Lookup before exporting a claim passport.');
     return exportLookupClaimPassport({
+      generatedAt: lookupExportTime(),
       readiness: lookupClaimReadiness,
       claimId,
       targetType: session.observation.response.type,
@@ -886,6 +896,7 @@
                 placeholder="panel"
                 props={{
                   applicationVersion: __WHOISLEUTH_VERSION__,
+                  getExportTime: lookupExportTime,
                   lookupEvidence: lookupEvidenceDocument,
                   brief: lookupInvestigationBrief,
                   graph: lookupAssetGraph,
@@ -902,6 +913,7 @@
                 placeholder="workspace"
                 props={{
                   review: acquisitionDueDiligence,
+                  getExportTime: lookupExportTime,
                   target: caseDomain,
                   observedAt: lookupObservedAt,
                 }}
@@ -916,6 +928,7 @@
       {#if hasWebEvidence}
         <LookupWebEvidenceSection
           result={session.observation.response}
+          getExportTime={lookupExportTime}
           view={lookupView}
           surfaces={webSurfaces}
           {missingSource}
@@ -960,6 +973,7 @@
       <LookupRegistrySection
         view={lookupView}
         analysis={lookupAnalysis}
+        getExportTime={lookupExportTime}
         surfaces={sectionSurfaces.registry}
         controls={sectionNavigation.controls('registry')}
         target={session.observation.target}

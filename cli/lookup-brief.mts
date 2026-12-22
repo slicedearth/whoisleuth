@@ -4,6 +4,7 @@ import { compareRdapPublications, compareRegistrySources } from '../lib/registry
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
@@ -117,9 +118,9 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
   const clocks = registrationObservationClocks(document);
   const preferred = Object.keys(rdap).length ? rdap : whois;
-  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, rdapDiagnostics.observedAt, rdapDiagnostics.fetchedAt, record(document.rdap).observedAt, record(document.rdap).fetchedAt);
-  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, registrarRdapDiagnostics.observedAt, registrarRdapDiagnostics.fetchedAt);
-  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, clocks.whoisQueriedAt);
+  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
+  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
+  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
   const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
   const dns = record(availability.dns);
   const http = record(availability.http);

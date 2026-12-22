@@ -11,6 +11,7 @@
 
   let {
     domain,
+    getExportTime,
     currentNameservers,
     registryNameservers,
     currentGlue = [],
@@ -24,6 +25,7 @@
     evidenceComplete,
   }: {
     domain: string;
+    getExportTime: () => string;
     currentNameservers: readonly string[];
     registryNameservers: readonly string[];
     currentGlue?: readonly unknown[];
@@ -82,8 +84,9 @@
   const { nameservers: nameserverLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
 
   function downloadReview() {
-    const payload = buildDnsChangeRehearsalExport(result, { domain, observation });
-    downloadLocalFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `whoisleuth-dns-change-rehearsal-${domain}-${new Date().toISOString().slice(0, 10)}.json`);
+    const payload = buildDnsChangeRehearsalExport(result, { domain, observation, generatedAt: getExportTime() });
+    const filename = `whoisleuth-dns-change-rehearsal-${domain}-${payload.generatedAt.slice(0, 10)}.json`;
+    downloadLocalFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), filename);
   }
 </script>
 

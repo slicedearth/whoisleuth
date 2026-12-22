@@ -373,9 +373,8 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     : null;
   const clocks = registrationObservationClocks(response);
   // Keep invalid times distinct from missing ones without retaining the raw input.
-  const whoisQueriedAt = clocks.whoisQueriedAt == null
-    ? null
-    : normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt) ?? '';
+  const publicationTime = (clock: unknown) => clock == null ? null : normalizeExplicitIsoTimestamp(clock) ?? '';
+  const whoisQueriedAt = publicationTime(clocks.whoisQueriedAt);
   const rdapDiagnostics = isJsonObject(view.diagnostics.rdap) ? view.diagnostics.rdap : {};
   const whoisDiagnostics = isJsonObject(view.diagnostics.whois) ? view.diagnostics.whois : {};
   const registrarDiagnostics = isJsonObject(rdapDiagnostics.registrar) ? rdapDiagnostics.registrar : {};
@@ -421,8 +420,8 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
         'rdapServer',
         'transportSecurity',
         'upstreamStatus',
-        'fetchedAt',
       ]),
+      fetchedAt: publicationTime(clocks.rdapFetchedAt),
       rdapServer: projectedEndpoint(rdap.rdapServer),
       parsed: projectedParsed,
       ...(projectedRegistrarRdap ? { registrarRdap: projectedRegistrarRdap } : {}),

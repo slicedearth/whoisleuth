@@ -4,7 +4,8 @@ import { canonicalRegistrableDomain } from '../../../../packages/analysis/regist
 import { lookupSourceTruncated } from '../../../../lib/lookup-progress.mts';
 import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
-import { normalizeExplicitIsoTimestamp, readObservationTime } from '../../../../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { sourceClock } from './lookup-source-clock.ts';
 import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
 import { buildLookupCheckpointFacts, MAX_CHECKPOINT_LIMITATIONS, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION } from './evidence-export.ts';
@@ -45,12 +46,6 @@ function scopedResponse(id: LookupSourceRefreshId, original: LookupHttpResponse,
     availability: id === 'availability' ? source : {},
     diagnostics: { [id]: diagnostic },
   };
-}
-
-export function sourceClock(value: unknown, boundary?: string): string | null {
-  if (boundary === undefined) return normalizeExplicitIsoTimestamp(value);
-  const clock = readObservationTime(value, boundary);
-  return clock.ageDays === null ? null : clock.observedAt;
 }
 
 function projectFacts(id: LookupSourceRefreshId, response: LookupHttpResponse, depth: 'deep' | 'fast', boundary?: string): CheckpointFact[] {

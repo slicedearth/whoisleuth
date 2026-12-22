@@ -7,6 +7,7 @@ import {
 } from './lookup-display-shared.ts';
 import type { LookupTaskEvidenceKind } from './lookup-decision-support.ts';
 import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
+import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
@@ -38,8 +39,6 @@ export function buildLookupObservationProjection(
   lookupView: LookupViewModel,
 ) {
   const {
-    rdap,
-    diagnostics,
     registrarRdap,
     registrarStanding,
     reverseDns,
@@ -57,13 +56,11 @@ export function buildLookupObservationProjection(
     sslbl,
     threatIntelligenceProviders,
   } = lookupView;
-  const rdapDiagnostic = rec(diagnostics.rdap);
-  const whoisDiagnostic = rec(diagnostics.whois);
-  const rdapObservedAt = rdapDiagnostic.status === 'partial' && rdapDiagnostic.fetchedAt === null
-    ? null : rdap.fetchedAt ?? rdapDiagnostic.fetchedAt;
+  const clocks = lookupSourceClocks(result);
+  const bounded = (value: unknown) => sourceClock(value, clocks.boundary);
   const evidenceObservedAtById: Record<string, unknown> = {
-    rdap: rdapObservedAt,
-    whois: whoisDiagnostic.queriedAt,
+    rdap: clocks.rdapFetchedAt,
+    whois: clocks.whoisQueriedAt,
     availability: lookupView.availability.observedAt,
     'registrar-rdap': registrarRdap.fetchedAt,
     'registrar-standing': registrarStanding.observedAt,
@@ -87,41 +84,25 @@ export function buildLookupObservationProjection(
     if (id) evidenceObservedAtById[`external-${id}`] = rec(provider.observation).observedAt;
   }
   if (lookupView.threatIntelligenceWithheld.length) evidenceObservedAtById['external-withheld'] = null;
-  const boundary = result && Object.hasOwn(result, 'generatedAt')
-    ? normalizeExplicitIsoTimestamp(result.generatedAt) ?? '' : undefined;
-  function bounded(value: unknown) {
-    if (boundary === undefined) return value;
-    const time = normalizeExplicitIsoTimestamp(value);
-    return time && time <= boundary ? time : null;
+  if (clocks.boundary !== undefined) {
+    for (const id of Object.keys(evidenceObservedAtById)) {
+      evidenceObservedAtById[id] = bounded(evidenceObservedAtById[id]);
+    }
   }
-  for (const id of Object.keys(evidenceObservedAtById)) {
-    evidenceObservedAtById[id] = bounded(evidenceObservedAtById[id]);
-  }
-  const sourceTimes = [
-    result?.observedAt,
-    result?.fetchedAt,
-    rdapObservedAt,
-    whoisDiagnostic.queriedAt,
-    registrarRdap.fetchedAt,
-    reverseDns.observedAt,
-    observedNetworkContext.observedAt,
-    observedNetworkRdap.fetchedAt,
-    dnsEvidence.observedAt,
-    httpEvidence.observedAt,
-    tlsEvidence.observedAt,
-    pageIdentity.observedAt,
-    technologyProfile.observedAt,
-    pageRoleProfile.observedAt,
-    clientBehaviorProfile.observedAt,
-    securityPosture.observedAt,
-    securityTxt.observedAt,
-    sslbl.observedAt,
-    ...threatIntelligenceProviders
-      .slice(0, 10)
-      .map((provider) => rec(rec(provider).observation).observedAt),
-  ];
-  const lookupObservedAt = latestLookupTimestamp(...sourceTimes.map(bounded));
-  return { lookupObservedAt, evidenceObservedAtById };
+  const times = evidenceObservedAtById;
+  const capturedAt = bounded(result?.observedAt);
+  const libraryObservedAt = bounded(rec(technologyProfile.browserLibraryProfile).observedAt);
+  // A later registry or external response cannot date a website snapshot.
+  const serviceObservedAt = latestLookupTimestamp(times.dns, times.http);
+  const websiteObservedAt = latestLookupTimestamp(serviceObservedAt, times.tls, times['page-identity'],
+    times.technology, times['security-posture']);
+  const lookupObservedAt = latestLookupTimestamp(
+    capturedAt, bounded(result?.fetchedAt), times.rdap, times.whois, times['registrar-rdap'],
+    times['reverse-dns'], times['network-context'], bounded(observedNetworkRdap.fetchedAt),
+    websiteObservedAt, times['page-role'], times['client-behavior'], times['security-txt'], times['sslbl-certificate'],
+    ...threatIntelligenceProviders.slice(0, 10).map(provider => bounded(rec(rec(provider).observation).observedAt)),
+  );
+  return { clocks, capturedAt, lookupObservedAt, evidenceObservedAtById, libraryObservedAt, serviceObservedAt, websiteObservedAt };
 }
 
 export function buildLookupDnsRehearsalEvidence(

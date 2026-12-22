@@ -245,6 +245,22 @@ describe('case evidence checkpoints', () => {
     assert.ok(facts.length <= MAX_CHECKPOINT_FACTS);
   });
 
+  test('a checkpoint cannot use a future source just because it is selected after collection', () => {
+    const control = buildLookupCheckpointFacts(response({ generatedAt: OBSERVED_AT }));
+    const selected = control.filter(fact => fact.value && fact.observedAt === OBSERVED_AT);
+    assert.ok(selected.some(fact => fact.category === 'registration'));
+    assert.ok(selected.some(fact => fact.category === 'dns'));
+    for (const generatedAt of ['2026-07-29T00:59:59.999Z', 'invalid', null]) {
+      const facts = buildLookupCheckpointFacts(response({ generatedAt }));
+      for (const { field } of selected) {
+        const fact = facts.find(item => item.field === field)!;
+        assert.equal(fact.observedAt, null, field);
+        assert.equal(fact.completeness, 'unknown', field);
+        assert.deepEqual(checkpointPinInputs(facts, [field]), []);
+      }
+    }
+  });
+
   test('requires the actual clock of every non-registration source before creating dated pins', () => {
     const input = response();
     const availability = input.availability as Record<string, unknown>;

@@ -542,10 +542,13 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
 });
 
 test('DNS rehearsal retains null MX and exposes incomplete intent in the view and download', async ({ page }, testInfo) => {
+  const generatedAt = '2026-09-01T00:02:00.000Z';
+  await page.clock.setFixedTime('2026-08-31T23:57:00.000Z');
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({
       query: 'rehearsal.example.test', type: 'domain', registrableDomain: 'example.test',
+      generatedAt,
       rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
       availability: { state: 'registered', domain: 'example.test', dns: {
@@ -588,6 +591,8 @@ test('DNS rehearsal retains null MX and exposes incomplete intent in the view an
   const downloadPath = await download.path();
   expect(downloadPath).not.toBeNull();
   const exported = JSON.parse(await readFile(downloadPath!, 'utf8'));
+  expect(download.suggestedFilename()).toContain('2026-09-01');
+  expect(exported.generatedAt).toBe(generatedAt);
   expect(exported.reviewState).toBe('unresolved');
   expect(exported.observed.mx).toEqual(['0 .']);
   expect(exported.analystProposed.caa).toEqual(['0 iodef https://reports.example/Case?Ticket=One']);
@@ -746,9 +751,10 @@ test('the service catalogue shows a generic title cue with its age and provider 
     },
   });
   for (const [now, stale] of [['2027-06-09T12:00:00.000Z', false], ['2027-06-10T12:00:00.000Z', true]] as const) {
-    const body = fixture(new Date(Date.parse(now) - 60_000).toISOString());
+    const body = { ...fixture(new Date(Date.parse(now) - 60_000).toISOString()), generatedAt: now };
     expect(parseLookupHttpResponse(body).ok).toBe(true);
-    await page.clock.setFixedTime(now);
+    // The device is on the opposite side of the catalogue review deadline.
+    await page.clock.setFixedTime(stale ? '2027-06-08T12:00:00.000Z' : '2027-06-11T12:00:00.000Z');
     await page.unroute('**/api/lookup?*');
     await page.route('**/api/lookup?*', route => { requests += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); });
     await page.goto('/lookup');
@@ -805,6 +811,7 @@ test('the service catalogue shows a generic title cue with its age and provider 
 
 test('HTTP evidence presents bounded redirect provenance and response metadata', async ({ page }) => {
   test.slow();
+  await page.clock.setFixedTime('2026-07-12T23:55:00.000Z');
   await page.evaluate((profileVersion) => {
     const observedAt = '2026-07-12T00:00:00.000Z';
     const profile = {
@@ -833,6 +840,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
     contentType: 'application/json',
     body: JSON.stringify({
       query: 'http-evidence.test', type: 'domain', registrableDomain: 'http-evidence.test',
+      generatedAt: '2026-07-13T00:05:00.000Z',
       availability: {
         state: 'registered', confidence: 'high', domain: 'http-evidence.test',
         nameservers: ['ns1.example.test'],
@@ -1269,7 +1277,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(technologyCard.getByText(/without additional requests or changes to availability or Risk scoring/i)).toBeVisible();
   await expect(technologyCard.locator(':scope > .evidence-body > .observation-time time')).toHaveAttribute('datetime', '2026-07-13T00:00:00.000Z');
   await expect(technologyCard.locator('.library-profile > .observation-time time')).toHaveAttribute('datetime', '2026-07-12T00:00:00.000Z');
-  await expect(technologyCard.locator('.observation-time')).toContainText(['old at review', 'old at review']);
+  await expect(technologyCard.locator('.observation-time')).toContainText(['Less than a day old at review', '1 day old at review']);
   await page.setViewportSize({ width: 320, height: 700 });
   await expectNoHorizontalOverflow(page);
   await expect(technologyCard.getByText('Application-platform indicator', { exact: true }).locator('..'))

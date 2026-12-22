@@ -4,6 +4,12 @@ import { buildLookupSummaryModel } from '../frontend/src/lib/analysis/lookup-sum
 import { buildFixtureRegistrarStanding as buildRegistrarStanding } from './registrar-standing-fixture.mts';
 import { compareRegistrySources } from '../lib/registry-comparison.mts';
 
+function lifecycle(created: string, expires: string, updated: string,
+  source = 'Registry RDAP', sourceState = 'success', observedAt: string | null = null) {
+  const fact = (value: string) => ({ value, source, sourceState, observedAt });
+  return { created: fact(created), expires: fact(expires), updated: fact(updated) };
+}
+
 test('each registration inspector includes conflicts from the real comparison producer', () => {
   const rdap = { registrar: 'Registry Registrar', statuses: ['ok'],
     lifecycle: { createdDate: '2020-01-01', expiryDate: '2027-01-01', updatedDate: '2026-01-01' } };
@@ -12,7 +18,7 @@ test('each registration inspector includes conflicts from the real comparison pr
   const comparison = compareRegistrySources(rdap, whois, { rdapStatus: 'success', whoisStatus: 'success' });
   const summary = buildLookupSummaryModel({ rdapParsed: rdap, whoisParsed: whois,
     registryComparison: comparison, availability: { state: 'registered', source: 'rdap' },
-    createdDate: rdap.lifecycle.createdDate, expiresDate: rdap.lifecycle.expiryDate, updatedDate: rdap.lifecycle.updatedDate });
+    lifecycle: lifecycle(rdap.lifecycle.createdDate, rdap.lifecycle.expiryDate, rdap.lifecycle.updatedDate) });
   for (const [inspector, field] of [['Registration', 'Statuses'], ['Registrar', 'Registrar'],
     ['Created', 'Created'], ['Expires', 'Expires'], ['Updated', 'Last updated']]) {
     const conflict = comparison.fields.find(item => item.label === field);
@@ -96,9 +102,7 @@ test('builds bounded assessment signals and separately attributed diagnostics', 
       availability: { status: 'success' },
       reverseDns: { status: 'not_found' },
     },
-    createdDate: '2026-01-02T03:04:05.000Z',
-    expiresDate: '2027-01-02T03:04:05.000Z',
-    updatedDate: '2026-02-02T03:04:05.000Z',
+    lifecycle: lifecycle('2026-01-02T03:04:05.000Z', '2027-01-02T03:04:05.000Z', '2026-02-02T03:04:05.000Z'),
   });
 
   assert.equal(summary.facts.find((fact) => fact.label === 'Registration')?.value, 'registered');
@@ -126,6 +130,21 @@ test('builds bounded assessment signals and separately attributed diagnostics', 
   assert.equal(summary.diagnostics[0]?.attempts[0]?.outcome, 'success');
   assert.ok(summary.diagnostics.some((item) => item.source === 'registrar RDAP'));
   assert.equal(summary.diagnostics.at(-1)?.source, 'reverse DNS');
+});
+
+test('age and remaining days describe only the selected lifecycle dates', () => {
+  const createdDateIso = '2025-01-01T00:00:00.000Z';
+  const expiryDateIso = '2026-01-01T00:00:00.000Z';
+  for (const same of [false, true]) {
+    const summary = buildLookupSummaryModel({
+      availability: { createdDateIso, expiryDateIso, domainAgeDays: 4, expiresInDays: 361 },
+      lifecycle: lifecycle(same ? createdDateIso : '2021-01-01', same ? expiryDateIso : '2029-01-01', '2025-01-03'),
+    });
+    for (const label of ['Created', 'Expires']) {
+      const detail = summary.facts.find(fact => fact.label === label)!.detail;
+      assert.equal(detail === 'Registry lifecycle date', !same);
+    }
+  }
 });
 
 test('bounds hostile strings and preserves unknown source states', () => {
@@ -187,10 +206,8 @@ test('attributes each fallback registration fact to the publication that supplie
       whois: { status: 'partial', queriedAt: whoisTime },
       availability: { status: 'complete' },
     },
-    createdDate: '2020-01-01T00:00:00.000Z',
-    expiresDate: '2027-01-01T00:00:00.000Z',
-    updatedDate: '2026-02-01T00:00:00.000Z',
-    resultObservedAt: '2026-03-03T01:02:03.000Z',
+    lifecycle: lifecycle('2020-01-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z',
+      'WHOIS', 'partial', whoisTime),
   });
 
   for (const label of ['Registrar', 'Created', 'Expires', 'Updated']) {

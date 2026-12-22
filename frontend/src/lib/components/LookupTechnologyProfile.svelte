@@ -9,6 +9,7 @@
     status,
     complete,
     observedAt,
+    reviewTime,
     findings,
     authoritativeNameservers,
     limitations,
@@ -24,6 +25,7 @@
     status: string;
     complete: boolean;
     observedAt: unknown;
+    reviewTime: string;
     findings: LookupTechnologyFinding[];
     authoritativeNameservers: string[];
     limitations: string[];
@@ -50,12 +52,9 @@
     role,
     findings.filter((finding) => finding.roles.includes(role)).map((finding) => finding.name),
   ])) as Record<TechnologyEvidenceRole, string[]>);
-  const observationTimes = $derived.by(() => {
-    const now = new Date().toISOString();
-    return {
-      technology: readObservationTime(observedAt, now),
-      library: readObservationTime(libraryObservedAt, now),
-    };
+  const observationTimes = $derived({
+    technology: readObservationTime(observedAt, reviewTime),
+    library: readObservationTime(libraryObservedAt, reviewTime),
   });
 </script>
 

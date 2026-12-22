@@ -6,6 +6,9 @@ import { runUnifiedLookup } from '../lib/lookup.mts';
 import { prepareLookupHttpOperation } from '../lib/lookup-http-operation.mts';
 import { collectSecurityTxt } from '../lib/security-txt.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { buildLookupReadableReport } from '../lib/lookup-readable-report.mts';
+import { buildLookupKeyFacts } from '../lib/lookup-key-facts.mts';
+import { buildLookupEvidenceScope } from '../frontend/src/lib/analysis/lookup-evidence-scope.ts';
 import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
 import { buildCliLookupBrief } from '../cli/lookup-brief.mts';
@@ -836,6 +839,30 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  async function checkPublicationTime(
+    source: 'rdap' | 'whois',
+    response: Parameters<typeof buildLookupReadableReport>[0],
+    brief: ReturnType<typeof buildCliLookupBrief>,
+    expected: string | null,
+  ) {
+    const generatedAt = new Date().toISOString();
+    const evidence = buildLookupEvidence(response, { generatedAt });
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(evidence));
+    const report = buildLookupReadableReport(response, { generatedAt, decisionFacts: [] }).replaceAll('\\', '');
+    const label = source === 'rdap' ? 'Fetched' : 'Queried';
+    const firstPublication = report.split('\n').find(line => line.startsWith('- **' + label + ':** '));
+    assert.equal(firstPublication, '- **' + label + ':** ' + (expected ?? 'Not reported'));
+    assert.equal(source === 'rdap' ? evidence.sources.rdap.fetchedAt : evidence.sources.whois.queriedAt, expected);
+    assert.equal(replay.sources.find(row => row.id === source)?.observedAt, expected);
+    assert.equal(brief.sourceHealth.find(row => row.id === source)?.observedAt, expected);
+    const created = buildLookupKeyFacts(response).find(row => row.id === 'registration.created');
+    assert.equal(created?.observedAt, expected);
+    if (source === 'rdap') {
+      const scope = buildLookupEvidenceScope(response);
+      assert.equal(scope.sources.find(row => row.id === 'registry')?.observedAt, expected);
+    }
+  }
+
   test('WHOIS uses the registry clock at settlement even if assembly finishes later', async t => {
     const collectedAt = '2026-08-02T00:00:06.000Z';
     const created = '2026-08-02T00:00:02.000Z';
@@ -866,6 +893,10 @@ describe('runUnifiedLookup', () => {
       const full = parseLookupHttpResponse(createLookupHttpResponse(classifiedDomain.inputHostname!, classifiedDomain, result));
       assert.ok(full.ok);
       assert.equal(buildLookupLifecycleDates(full.value).created, valid ? created : null);
+      const savedAt = new Date().toISOString();
+      const document = buildCliLookupDocument(classifiedDomain.inputHostname!, classifiedDomain, result, savedAt, 'deep');
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
+      await checkPublicationTime('whois', full.value, brief, valid ? queriedAt : null);
       const original = originalSourceRefreshFacts('whois', { ...full.value, generatedAt: new Date().toISOString() }, 'deep');
       assert.equal(original.find(row => row.field === 'registration.created')?.observedAt, valid ? queriedAt : null);
     }
@@ -894,6 +925,7 @@ describe('runUnifiedLookup', () => {
 
   test('unrelated RDAP omissions keep the source partial without hiding verified lifecycle fields', async t => {
     const now = '2026-08-02T00:00:06.000Z';
+    const updated = '2025-01-01T00:00:00.000Z';
     const created = '2020-01-01T00:00:00.000Z', expires = '2027-01-01T00:00:00.000Z';
     const target = classifiedDomain.inputHostname!;
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
@@ -904,6 +936,7 @@ describe('runUnifiedLookup', () => {
     ] as const) {
       const data = { ldhName: 'EXAMPLE.COM', ...extra, events: [
         { eventAction: 'registration', eventDate: created }, { eventAction: 'expiration', eventDate: expires },
+        { eventAction: 'last changed', eventDate: updated },
       ] };
       const parsed = requiredValue(parseRdap('domain', data));
       const collectors = {
@@ -921,8 +954,16 @@ describe('runUnifiedLookup', () => {
       const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
       assert.ok(full.ok);
       const dates = buildLookupLifecycleDates(full.value);
-      assert.deepEqual([dates.created, dates.expires], [created, expires]);
+      assert.deepEqual(dates, { created, expires, updated });
       const mode = fast ? 'fast' : 'deep';
+      const analysis = buildLookupRouteAnalysis({
+        result: full.value, lookupView: createLookupViewModel(full.value), now,
+        profile: null, task: 'general', completedLookupDepth: mode,
+      });
+      const summary = analysis.lookupSummary.facts.find(fact => fact.label === 'Updated');
+      assert.match(summary!.value, /2025/u);
+      assert.deepEqual(summary!.provenance.sources, ['Registry RDAP']);
+      assert.equal(analysis.activationContext.events.find(event => event.id === 'domain-updated')?.date, updated);
       const brief = buildCliLookupBrief(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, mode)), now);
       assert.equal(brief.facts.find(row => row.id === 'created')?.source.id, 'rdap');
       const compact = parseCompactLookupHttpResponse(await compactHttpLookup(target, collectors, fast), target);
@@ -1042,6 +1083,7 @@ describe('runUnifiedLookup', () => {
       const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
       assert.equal(brief.facts.find(fact => fact.id === 'created')?.value ?? null, created);
       assert.equal(brief.facts.find(fact => fact.id === 'expires')?.value ?? null, expires);
+      await checkPublicationTime('rdap', full.value, brief, valid ? collectedAt : null);
       assert.equal(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.rdap.status'), !valid);
       const facts = buildLookupCheckpointFacts(full.value);
       for (const field of ['registration.created', 'registration.expires']) {

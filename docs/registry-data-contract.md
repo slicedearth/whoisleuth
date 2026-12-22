@@ -498,11 +498,20 @@ Live registration dates require a valid registry RDAP fetch time or WHOIS
 registry query time no later than that collector's completion. A missing,
 invalid or later time makes an otherwise complete result partial. It does
 not change the authority of the reply or the domain's registration state.
+The brief, readable report and replay retain that qualification. A timestamp
+rejected at collection cannot become valid just because a later export
+contains it in the list of WHOIS hops.
 Truncation also keeps RDAP partial in progress, receipts and diagnostics.
 A shortened notice or omitted link does not hide an intact creation or
 expiry date that agrees with the registration decision. The CLI brief,
-Lookup and Bulk can show that date. Strict checks still report the partial
-source, and it cannot establish a prior-registration comparison.
+Lookup and Bulk can show that date. Full Lookup can also show the registry's
+last change in the summary and activation timeline when the event, domain
+and source clock are intact. The inspector keeps the selected publication
+and its observation time with each date, even when two sources publish
+the same value. The last change provides context only. A shortened
+event list, conflicting dates or an invalid time still withhold it. Strict
+checks still report the partial source, and it cannot establish a
+prior-registration comparison.
 
 When RDAP establishes registration but is partial, the Deep compact HTTP
 response can carry `whoisDates`: the matched domain and usable creation or
@@ -516,10 +525,20 @@ as the server's upper bound. This never replaces a source observation time,
 including for cached replies. The browser measures elapsed review time from
 receipt of a live Lookup and records refresh request times separately.
 The receipt time stays in memory when switching console pages in the same
-tab. The investigation brief, evidence JSON and readable report use the
-same server-based clock so a slow device cannot predate the response.
+tab. Evidence ages, reporting guidance and catalogue review deadlines use
+that review clock. The investigation brief, evidence JSON, readable report,
+claim passport, acquisition decision packet, registration disclosure plan,
+DNS rehearsal, capsule and its plain or encrypted package use the same
+clock, including timestamps in filenames. This is not an independently
+verified timestamp.
 Older results without a receipt use device time, no earlier than the
 server time when available.
+
+A Case checkpoint cannot use a source dated after the Lookup response.
+Website snapshots use the latest usable observation among the included
+website, DNS and TLS sources. A registry reply or the local save time cannot
+substitute for a missing website observation. The local save time is kept
+separately.
 
 A partial chain can still contain useful published values. Field
 comparison uses those values but does not treat a missing field in a

@@ -13,6 +13,7 @@
     truncated,
     delegation = null,
     rehearsalEvidence = {},
+    getExportTime,
     domain = '',
     observationHostname = '',
     allowRehearsal = false,
@@ -89,6 +90,7 @@
     domain?: string;
     observationHostname?: string;
     allowRehearsal?: boolean;
+    getExportTime?: () => string;
     initiallyExpanded?: boolean;
     headingId?: string;
     title?: string;
@@ -225,8 +227,9 @@
             </div>
           </details>
         {/if}
-        {#if allowRehearsal && domain}
+        {#if allowRehearsal && domain && getExportTime}
           <DnsChangeRehearsal
+            {getExportTime}
             {domain}
             currentNameservers={delegation.parentNameservers}
             registryNameservers={delegation.registryNameservers}

@@ -179,7 +179,7 @@ test('a fast device clock cannot age a fresh registry reply on arrival or on ret
   expect(requests).toBe(2);
 });
 
-test('a slow browser exports the brief, report and evidence no earlier than the server response', async ({ page }) => {
+test('the export menu and assessment downloads share the Lookup clock on a slow device', async ({ page }) => {
   const generatedAt = '2026-09-03T08:20:00.000Z';
   await page.clock.setFixedTime('2026-09-03T08:15:00.000Z');
   const fixture = sectionedLookupFixture(DOMAIN);
@@ -188,19 +188,31 @@ test('a slow browser exports the brief, report and evidence no earlier than the 
   const registrarStanding = buildFixtureRegistrarStanding({ registrarIanaId: '2', now: new Date(generatedAt) });
   await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...fixture, generatedAt, registrarStanding } }));
   await openSourceReview(page);
-  async function download(name: string) {
-    await page.locator('.export-menu > summary').click();
+  async function download(name: string, fromMenu = false) {
+    if (fromMenu) await page.locator('.export-menu > summary').click();
     const ready = page.waitForEvent('download');
     await page.getByRole('button', { name }).click();
-    return fs.readFile(await (await ready).path(), 'utf8');
+    const file = await ready;
+    if (name === 'Export evidence JSON' || name === 'Download report') {
+      expect.soft(file.suggestedFilename()).toContain(generatedAt.replace(/[:.]/gu, '-'));
+    }
+    return fs.readFile(await file.path(), 'utf8');
   }
-  const evidence = JSON.parse(await download('Export evidence JSON'));
+  const evidence = JSON.parse(await download('Export evidence JSON', true));
   expect(evidence.generatedAt).toBe(generatedAt);
   expect(evidence.analysis.registrarStanding.ianaId).toBe('2');
-  const brief = (await download('Download brief')).replaceAll('\\', '');
-  const report = (await download('Download report')).replaceAll('\\', '');
+  const brief = (await download('Download brief', true)).replaceAll('\\', '');
+  const report = (await download('Download report', true)).replaceAll('\\', '');
   expect(brief).toContain('Generated ' + generatedAt + ' from a domain Lookup.');
   expect(report).toContain('**Generated:** ' + generatedAt);
+  await page.getByLabel('Analyst question').selectOption('acquisition');
+  await page.getByText('Open assessment', { exact: true }).click();
+  const passport = JSON.parse(await download('Download passport for Registration-state statement'));
+  expect.soft(passport.generatedAt).toBe(generatedAt);
+  await page.locator('details.acquisition > summary').click();
+  const acquisition = JSON.parse(await download('Download acquisition review'));
+  expect(acquisition.evidenceObservedAt).toBe(generatedAt);
+  expect.soft(acquisition.generatedAt).toBe(generatedAt);
 });
 
 test('an impossible original date stays unknown beside a dated refresh', async ({ page }) => {

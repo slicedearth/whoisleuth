@@ -25,7 +25,7 @@ import {
   buildLookupEvidenceQualityMatrix,
 } from './lookup-decision-support.ts';
 import {
-  buildLookupLifecycleDates,
+  projectLookupLifecycle,
   buildLookupNetworkDisplay,
   buildLookupPageDisplay,
   buildLookupRegistryDisplay,
@@ -50,7 +50,6 @@ import { buildLookupSummaryModel } from './lookup-summary-model.ts';
 import { createPageBaseline } from './page-baseline.ts';
 import { comparePageBaselines, hasStrongPageIdentityReviewMatch } from './page-similarity.ts';
 import { compareRdapPublications, compareRegistrySources } from './registry-comparison.ts';
-import { registrationObservationClocks } from '../../../../lib/lookup-key-facts.mts';
 import {
   explainOpportunityScore,
   explainRiskWithSensitivity,
@@ -142,12 +141,12 @@ export function projectLookupSources(input: ObservationInput) {
   // Null is possible only before a result exists or for an old ambiguous
   // in-memory workflow, where the conservative Fast contract is used.
   const lookupEvidenceDepth: LookupDepth = input.completedLookupDepth ?? 'fast';
-  const { lookupObservedAt, evidenceObservedAtById } = buildLookupObservationProjection(result, lookupView);
+  const { clocks, capturedAt, lookupObservedAt, evidenceObservedAtById, libraryObservedAt, serviceObservedAt,
+    websiteObservedAt } = buildLookupObservationProjection(result, lookupView);
   const populatedWhoisRoles = whoisRoleOrder.filter((role) => records(whoisContactsByRole[role]).length > 0);
-  const clocks = registrationObservationClocks(result);
   const comparison = result?.type === 'domain'
     ? compareRegistrySources(rdapParsed, whoisParsed, {
-        rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: result.observedAt,
+        rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: clocks.generatedAt,
         rdapStatus: typeof rdapDiagnostic.status === 'string' ? rdapDiagnostic.status : undefined,
         whoisStatus: typeof whoisDiagnostic.status === 'string' ? whoisDiagnostic.status : undefined,
       })
@@ -168,7 +167,7 @@ export function projectLookupSources(input: ObservationInput) {
       };
   const registrarPublicationComparison = result?.type === 'domain'
     ? compareRdapPublications(rdapParsed, registrarRdapParsed, {
-        registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: result.observedAt,
+        registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: clocks.generatedAt,
         registryStatus: typeof rdapDiagnostic.status === 'string' ? rdapDiagnostic.status : undefined,
         registrarStatus: typeof registrarRdap.status === 'string' ? registrarRdap.status : undefined,
       })
@@ -187,7 +186,7 @@ export function projectLookupSources(input: ObservationInput) {
           registrar_incomplete: 0,
         },
       };
-  const lifecycleDates = buildLookupLifecycleDates(result);
+  const { dates: lifecycleDates, facts: lifecycleFacts } = projectLookupLifecycle(result);
   const networkDisplay = buildLookupNetworkDisplay(lookupView);
   const dnsRehearsalEvidence = buildLookupDnsRehearsalEvidence(result, lookupView);
   const registryDisplay = buildLookupRegistryDisplay({
@@ -316,13 +315,14 @@ export function projectLookupSources(input: ObservationInput) {
     ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
     : [];
   const sources = {
+    libraryObservedAt, serviceObservedAt, websiteObservedAt,
     lookupEvidenceDepth, lookupObservedAt, evidenceObservedAtById, populatedWhoisRoles, comparison,
     registrarPublicationComparison, lifecycleDates, networkDisplay, dnsRehearsalEvidence, registryDisplay,
     externalRiskContext, outreach, resellers, sourceOnlyCount, redactedComparisonCount, limitedComparisonCount,
     caseDomain, observedPageBaseline, evidenceTopologyNodes, analystEvidencePivots, activationContext,
     evidenceCoverage, evidenceTopologyTarget, checkpointFacts,
   };
-  return { sources, result, lookupView, browserLibraryProfile, compactHttpSummary, rdapDiagnostic,
+  return { sources, result, capturedAt, lifecycleFacts, lookupView, browserLibraryProfile, compactHttpSummary, rdapDiagnostic,
     whoisDiagnostic, lookupTaskEvidence, collectionReceipt, caseNameservers, scoreCoverage };
 }
 
@@ -444,18 +444,19 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     diagnostics,
     profileSignals,
     idnAnalysis,
-    resultObservedAt: lookupObservedAt,
-    createdDate: lifecycleDates.created,
-    expiresDate: lifecycleDates.expires,
-    updatedDate: lifecycleDates.updated,
+    observationTimes: evidenceObservedAtById,
+    lifecycle: observation.lifecycleFacts,
   });
   const caseEvidence = {
     ...(collectionReceipt ? { collectionReceipt } : {}),
-    capturedAt: caseCaptureTime(result?.observedAt, [
+    capturedAt: caseCaptureTime(observation.capturedAt, [
       { state: rdapDiagnostic.status, observedAt: evidenceObservedAtById.rdap },
       { state: whoisDiagnostic.status, observedAt: evidenceObservedAtById.whois },
-      { state: rec(diagnostics.availability).status, observedAt: availability.observedAt },
-      ...[dnsEvidence, httpEvidence, tlsEvidence, pageIdentity].map(({ status, observedAt }) => ({ state: status, observedAt })),
+      { state: rec(diagnostics.availability).status, observedAt: evidenceObservedAtById.availability },
+      { state: dnsEvidence.status, observedAt: evidenceObservedAtById.dns },
+      { state: httpEvidence.status, observedAt: evidenceObservedAtById.http },
+      { state: tlsEvidence.status, observedAt: evidenceObservedAtById.tls },
+      { state: pageIdentity.status, observedAt: evidenceObservedAtById['page-identity'] },
     ]),
     inputHostname: typeof result?.inputHostname === 'string' ? result.inputHostname : null,
     ...(typeof availability.observationHostname === 'string' ? { observationHostname: availability.observationHostname } : {}),
@@ -508,12 +509,13 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
 export function projectLookupDecision(context: ReturnType<typeof projectLookupProfile>, input: DecisionInput) {
   const { task } = input;
   const { observation, analysis, hasActiveBrandProfile } = context;
-  const { result, lookupView, lookupTaskEvidence, rdapDiagnostic, whoisDiagnostic } = observation;
-  const { availability, registrarStanding, registrarRdap, registryInsights, dnsEvidence, dnsRecords, tlsEvidence,
+  const { result, lookupView, lookupTaskEvidence } = observation;
+  const { availability, registrarStanding, registryInsights, dnsEvidence, dnsRecords, tlsEvidence,
     httpEvidence, pageCanonical, pageOpenGraphUrl, tlsAuthorization, securityTxt, observedNetworkContext,
     technologyProfile, timing: lookupTiming } = lookupView;
   const { caseDomain, outreach, lookupObservedAt, evidenceCoverage, evidenceObservedAtById, comparison,
     registrarPublicationComparison, certificatePolicyReview, activationContext, profileSourceState, lookupAssetGraph } = analysis;
+  const reviewTime = lookupReviewTime(result?.generatedAt, input.receivedAtMs, input.now);
   const abuseRecipientResolution = resolveAbuseRecipients({
     registryInsights,
     registrarIanaId: rec(registrarStanding).ianaId,
@@ -522,7 +524,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     securityTxt,
     networkContext: observedNetworkContext,
     technologyProfile,
-    ...(Number.isFinite(Date.parse(input.now)) ? { now: new Date(input.now) } : {}),
+    ...(Number.isFinite(Date.parse(reviewTime)) ? { now: new Date(reviewTime) } : {}),
   });
   const hasCaseSection = Boolean(caseDomain) || Boolean(outreach) || abuseRecipientResolution.recipients.length > 0;
   const acquisitionDueDiligence = task === 'acquisition' && result?.type === 'domain' ? buildAcquisitionDueDiligence({
@@ -533,7 +535,6 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     dnsRecords,
     tlsEvidence,
   }) : null;
-  const reviewTime = lookupReviewTime(result?.generatedAt, input.receivedAtMs, input.now);
   const lookupSourceRefreshPlan = buildLookupSourceRefreshPlan(
     evidenceCoverage,
     lookupObservedAt,
@@ -576,9 +577,9 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     registryComparison: comparison,
     registrarPublicationComparison,
     observedAt: {
-      registry: rdapDiagnostic.fetchedAt,
-      whois: whoisDiagnostic.queriedAt,
-      registrar: registrarRdap.fetchedAt,
+      registry: evidenceObservedAtById.rdap,
+      whois: evidenceObservedAtById.whois,
+      registrar: evidenceObservedAtById['registrar-rdap'],
     },
   });
   const evidenceQualityMatrix = buildLookupEvidenceQualityMatrix({
@@ -614,7 +615,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     quality: evidenceQualityMatrix,
     graph: lookupAssetGraph,
   });
-  return { ...analysis, hasCaseSection, abuseRecipientResolution, acquisitionDueDiligence, lookupSourceRefreshPlan,
+  return { ...analysis, reviewTime, hasCaseSection, abuseRecipientResolution, acquisitionDueDiligence, lookupSourceRefreshPlan,
     lookupDecisionSupport, lookupDecisionFacts, lookupClaimReadiness, lookupEvidenceImpactPlan, lookupReviewActionModel,
     evidenceQualityMatrix, lookupInvestigationBrief };
 }

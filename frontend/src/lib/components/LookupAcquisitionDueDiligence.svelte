@@ -15,10 +15,11 @@
     type AcquisitionManualCheck,
   } from '#lib/analysis/acquisition-decision-packet.ts';
 
-  let { review, target, observedAt, synthetic = false }: {
+  let { review, target, observedAt, getExportTime, synthetic = false }: {
     review: AcquisitionDueDiligence;
     target: string;
     observedAt: string | null;
+    getExportTime?: () => string;
     synthetic?: boolean;
   } = $props();
   const id = $props.id();
@@ -75,7 +76,7 @@
     if (busy) return;
     busy = true;
     try {
-      const exported = await workspace.prepareDownload();
+      const exported = await workspace.prepareDownload(getExportTime?.());
       if (disposed) return;
       downloadLocalFile(new Blob([exported.content], { type: 'application/json' }), exported.filename);
       exportStatus = `Prepared a ${exported.document.analystReview.state}${exported.document.synthetic ? ' synthetic' : ''} acquisition review for download. This does not confirm durable saving. No request or submission was made.`;

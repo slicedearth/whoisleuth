@@ -1,4 +1,6 @@
 import { formatDate } from './lookup-display-shared.ts';
+import type { LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
+import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { registrationSourceNotice } from './lookup-registry-display.ts';
 import {
   fmtAge,
@@ -56,11 +58,12 @@ export type LookupSummaryModel = Readonly<{
   diagnostics: readonly LookupSourceDiagnostic[];
 }>;
 
+type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'observedAt'>;
+
 export type LookupSummaryInput = Readonly<{
   availability?: unknown;
-  createdDate?: unknown;
   diagnostics?: unknown;
-  expiresDate?: unknown;
+  lifecycle?: Readonly<Record<'created' | 'expires' | 'updated', LifecycleFact | undefined>>;
   idnAnalysis?: unknown;
   profileSignals?: unknown;
   rdapParsed?: unknown;
@@ -68,8 +71,7 @@ export type LookupSummaryInput = Readonly<{
   registrarStanding?: unknown;
   registryComparison?: unknown;
   registrarPublicationComparison?: unknown;
-  resultObservedAt?: unknown;
-  updatedDate?: unknown;
+  observationTimes?: Readonly<Record<string, unknown>>;
   whoisParsed?: unknown;
 }>;
 
@@ -111,16 +113,20 @@ function textOrNull(value: unknown): string | null {
   return valueText || null;
 }
 
-function selectedFieldSource(
-  selected: unknown,
-  rdapCandidates: readonly unknown[],
-  whoisCandidates: readonly unknown[],
-  fallback: unknown,
-): unknown {
-  const selectedKey = display(selected).toLowerCase();
-  if (selectedKey !== '—' && rdapCandidates.some((candidate) => display(candidate).toLowerCase() === selectedKey)) return 'rdap';
-  if (selectedKey !== '—' && whoisCandidates.some((candidate) => display(candidate).toLowerCase() === selectedKey)) return 'whois';
-  return fallback;
+function registrarPublication(availability: JsonRecord, rdap: JsonRecord, whois: JsonRecord) {
+  const value = availability.registrar || rdap.registrar || whois.registrar;
+  const key = display(value).toLowerCase();
+  const registryMatch = key !== '—' && display(rdap.registrar).toLowerCase() === key;
+  const whoisMatch = key !== '—' && display(whois.registrar).toLowerCase() === key;
+  // Equal names do not override the source named in the registration decision.
+  if (registryMatch !== whoisMatch) return { value, source: registryMatch ? 'rdap' : 'whois' };
+  if (availability.registrar) return { value, source: availability.source };
+  return { value, source: registryMatch ? 'rdap' : undefined };
+}
+
+function matchingDays(fact: LifecycleFact | undefined, decisionIso: unknown, days: unknown): number | null {
+  if (!fact?.value || typeof decisionIso !== 'string' || typeof days !== 'number') return null;
+  return registryDateIso(fact.value) === decisionIso ? days : null;
 }
 
 function records(value: unknown): JsonRecord[] {
@@ -147,7 +153,7 @@ function statusLabel(value: unknown): string {
   return boundedText(value, 64).replaceAll('_', ' ') || 'unknown';
 }
 
-function diagnosticDetail(value: unknown): string {
+function diagnosticDetail(value: unknown, observedAt: unknown): string {
   const source = record(value);
   const attempts = Array.isArray(source.attempts)
     ? source.attempts.slice(0, 8).map((attempt) => (
@@ -163,8 +169,8 @@ function diagnosticDetail(value: unknown): string {
     boundedText(source.errorCode, 120),
     source.authoritativeHop ? `authoritative: ${display(source.authoritativeHop)}` : '',
     source.failedHop ? `failed: ${display(source.failedHop)}` : '',
-    source.fetchedAt ? `fetched ${formatDate(source.fetchedAt)}` : '',
-    source.queriedAt ? `queried ${formatDate(source.queriedAt)}` : '',
+    observedAt && source.fetchedAt ? `fetched ${formatDate(observedAt)}` : '',
+    observedAt && source.queriedAt ? `queried ${formatDate(observedAt)}` : '',
   ].filter(Boolean);
   return boundedText(parts.join(' · '), 2_400) || 'No additional source detail';
 }
@@ -175,31 +181,6 @@ function sourceLabel(value: unknown): string {
     rdap: 'Registry RDAP',
     whois: 'WHOIS',
   }[boundedText(value, 32)] || 'No conclusive registration source';
-}
-
-function sourceObservation(
-  source: unknown,
-  diagnostics: JsonRecord,
-  fallback: unknown,
-): string {
-  const sourceId = boundedText(source, 32);
-  const diagnostic = sourceId === 'dns'
-    ? record(diagnostics.availability)
-    : record(diagnostics[sourceId]);
-  return formatDate(
-    diagnostic.fetchedAt
-      || diagnostic.queriedAt
-      || diagnostic.observedAt
-      || fallback,
-  );
-}
-
-function sourceCompleteness(source: unknown, diagnostics: JsonRecord): string {
-  const sourceId = boundedText(source, 32);
-  const diagnostic = sourceId === 'dns'
-    ? record(diagnostics.availability)
-    : record(diagnostics[sourceId]);
-  return statusLabel(diagnostic.status);
 }
 
 function registryLimitations(
@@ -232,10 +213,26 @@ function comparisonConflicts(value: unknown, labels: readonly string[]): string[
     .slice(0, MAX_PROVENANCE_ITEMS);
 }
 
-function factProvenance(input: Readonly<{
-  source: unknown;
-  diagnostics: JsonRecord;
-  observedAt: unknown;
+type PublicationOrigin =
+  | { date: LifecycleFact | undefined }
+  | { source: unknown; diagnostics: readonly LookupSourceDiagnostic[] };
+
+function publicationOrigin(input: PublicationOrigin) {
+  if ('date' in input) return {
+    sources: [input.date?.source ?? 'Date source unavailable'],
+    observedAt: formatDate(input.date?.observedAt),
+    completeness: statusLabel(input.date?.sourceState),
+  };
+  const id = input.source === 'dns' ? 'availability' : input.source;
+  const diagnostic = input.diagnostics.find(item => item.source === id);
+  return {
+    sources: [sourceLabel(input.source)],
+    observedAt: diagnostic?.observedAt ?? '—',
+    completeness: diagnostic?.label ?? 'unknown',
+  };
+}
+
+function factProvenance(input: Readonly<PublicationOrigin & {
   fields: readonly string[];
   normalization: string;
   limitations: readonly string[];
@@ -243,11 +240,9 @@ function factProvenance(input: Readonly<{
   decisionImpact: string;
 }>): LookupFactProvenance {
   return {
-    sources: [sourceLabel(input.source)],
-    observedAt: sourceObservation(input.source, input.diagnostics, input.observedAt),
+    ...publicationOrigin(input),
     fieldFamilies: input.fields.map((item) => boundedText(item, 160)).filter(Boolean),
     normalization: boundedText(input.normalization, MAX_PROVENANCE_TEXT),
-    completeness: sourceCompleteness(input.source, input.diagnostics),
     limitations: textList(input.limitations),
     conflicts: textList(input.conflicts),
     decisionImpact: boundedText(input.decisionImpact, MAX_PROVENANCE_TEXT),
@@ -375,9 +370,13 @@ function buildDiagnostics(
   rdapParsed: JsonRecord,
   whoisParsed: JsonRecord,
   registrarRdap: JsonRecord,
+  times: LookupSummaryInput['observationTimes'],
 ): LookupSourceDiagnostic[] {
+  // An explicitly withheld time must not fall back to the unqualified reply.
+  const clock = (id: string, fallback: unknown) => times ? times[id] : fallback;
   const sources: LookupSourceDiagnostic[] = ['rdap', 'whois', 'availability'].map((source) => {
     const item = record(diagnostics[source]);
+    const observedAt = clock(source, item.fetchedAt ?? item.queriedAt ?? item.observedAt);
     const status = boundedText(item.status, 64);
     const isRdap = source === 'rdap';
     const isWhois = source === 'whois';
@@ -385,14 +384,14 @@ function buildDiagnostics(
       source,
       status,
       label: statusLabel(status),
-      detail: (isRdap || isWhois ? registrationSourceNotice(isRdap ? 'RDAP' : 'WHOIS', status, item.detail) : '') || diagnosticDetail(item),
+      detail: (isRdap || isWhois ? registrationSourceNotice(isRdap ? 'RDAP' : 'WHOIS', status, item.detail) : '') || diagnosticDetail(item, observedAt),
       endpoint: boundedText(item.endpoint, 2_048),
       route: isRdap
         ? 'IANA RDAP bootstrap discovery and bounded endpoint failover determine the available service. Source status records whether a publication was obtained.'
         : isWhois
           ? 'WHOIS collection uses registry access policy and a bounded IANA referral chain. Source status records whether a query was issued and a publication obtained.'
           : 'This derived state applies the authority-aware availability rules to the collected registration evidence.',
-      observedAt: formatDate(item.fetchedAt || item.queriedAt || item.observedAt),
+      observedAt: formatDate(observedAt),
       conformance: isRdap ? textList(rdapParsed.conformance) : [],
       limitations: isRdap
         ? registryLimitations({}, rdapParsed, {})
@@ -404,15 +403,16 @@ function buildDiagnostics(
   });
   if (registrarRdap.status) {
     const registrarDiagnostic = record(record(diagnostics.rdap).registrar);
+    const observedAt = clock('registrar-rdap', registrarRdap.fetchedAt ?? registrarDiagnostic.fetchedAt);
     const status = boundedText(registrarRdap.status || registrarDiagnostic.status, 64);
     sources.push({
       source: 'registrar RDAP',
       status,
       label: statusLabel(status),
-      detail: diagnosticDetail(registrarDiagnostic),
+      detail: diagnosticDetail(registrarDiagnostic, observedAt),
       endpoint: boundedText(registrarRdap.endpoint || registrarDiagnostic.endpoint, 2_048),
       route: 'This is a separately attributed registrar publication discovered from the registry RDAP response.',
-      observedAt: formatDate(registrarRdap.fetchedAt || registrarDiagnostic.fetchedAt),
+      observedAt: formatDate(observedAt),
       conformance: textList(record(registrarRdap.parsed).conformance),
       limitations: textList(registrarRdap.limitations),
       attempts: diagnosticAttempts(
@@ -422,15 +422,16 @@ function buildDiagnostics(
   }
   const reverseDns = record(diagnostics.reverseDns);
   if (reverseDns.status) {
+    const observedAt = clock('reverse-dns', reverseDns.observedAt);
     const status = boundedText(reverseDns.status, 64);
     sources.push({
       source: 'reverse DNS',
       status,
       label: statusLabel(status),
-      detail: diagnosticDetail(reverseDns),
+      detail: diagnosticDetail(reverseDns, observedAt),
       endpoint: '',
       route: 'PTR evidence is non-authoritative context published by the address operator.',
-      observedAt: formatDate(reverseDns.observedAt),
+      observedAt: formatDate(observedAt),
       conformance: [],
       limitations: [],
       attempts: [],
@@ -443,29 +444,12 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
   const availability = record(input.availability);
   const rdapParsed = record(input.rdapParsed);
   const whoisParsed = record(input.whoisParsed);
-  const diagnostics = record(input.diagnostics);
+  const diagnostics = buildDiagnostics(
+    record(input.diagnostics), rdapParsed, whoisParsed, record(input.registrarRdap), input.observationTimes,
+  );
   const source = availability.source;
-  const rdapLifecycle = record(rdapParsed.lifecycle);
-  const whoisLifecycle = record(whoisParsed.lifecycle);
-  const rdapEvents = records(rdapParsed.events);
-  const rdapEventDate = (action: string) => rdapEvents.find((event) => boundedText(event.action, 80) === action)?.date;
-  const registrarValue = availability.registrar || rdapParsed.registrar || whoisParsed.registrar;
-  const registrarSource = selectedFieldSource(registrarValue, [rdapParsed.registrar], [whoisParsed.registrar], source);
-  const createdSource = selectedFieldSource(input.createdDate, [
-    rdapLifecycle.createdDateIso,
-    rdapLifecycle.createdDate,
-    rdapEventDate('registration'),
-  ], [whoisParsed.createdDateIso, whoisLifecycle.createdDateIso, whoisParsed.createdDate], source);
-  const expiresSource = selectedFieldSource(input.expiresDate, [
-    rdapLifecycle.expiryDateIso,
-    rdapLifecycle.expiryDate,
-    rdapEventDate('expiration'),
-  ], [whoisParsed.expiryDateIso, whoisLifecycle.expiryDateIso, whoisParsed.expiryDate], source);
-  const updatedSource = selectedFieldSource(input.updatedDate, [
-    rdapLifecycle.updatedDateIso,
-    rdapLifecycle.updatedDate,
-    rdapEventDate('last changed'),
-  ], [whoisParsed.updatedDateIso, whoisLifecycle.updatedDateIso, whoisParsed.updatedDate], source);
+  const { created, expires, updated } = input.lifecycle ?? {};
+  const registrar = registrarPublication(availability, rdapParsed, whoisParsed);
   const limitations = registryLimitations(availability, rdapParsed, whoisParsed);
   const registryComparison = input.registryComparison;
   const registrarPublicationComparison = input.registrarPublicationComparison;
@@ -484,7 +468,6 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         provenance: factProvenance({
           source,
           diagnostics,
-          observedAt: input.resultObservedAt,
           fields: ['RDAP object state', 'WHOIS registration status', 'authoritative DNS delegation'],
           normalization: 'Authority-aware registration evidence is normalised into a stable availability state while inconclusive sources remain unknown.',
           limitations,
@@ -494,12 +477,11 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       },
       {
         label: 'Registrar',
-        value: display(registrarValue),
+        value: display(registrar.value),
         detail: display(whoisParsed.registrarUrl),
         provenance: factProvenance({
-          source: registrarSource,
+          source: registrar.source,
           diagnostics,
-          observedAt: input.resultObservedAt,
           fields: ['RDAP registrar entity', 'WHOIS Registrar', 'registrar RDAP registrar entity'],
           normalization: 'Structured registrar identities are reduced to a bounded display name while each registry, registrar, and WHOIS publication remains separate.',
           limitations,
@@ -512,14 +494,11 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       },
       {
         label: 'Created',
-        value: formatDate(input.createdDate),
-        detail: fmtAge(
-          typeof availability.domainAgeDays === 'number' ? availability.domainAgeDays : null,
-        ) || 'Registry lifecycle date',
+        value: formatDate(created?.value),
+        detail: fmtAge(matchingDays(created, availability.createdDateIso, availability.domainAgeDays))
+          || 'Registry lifecycle date',
         provenance: factProvenance({
-          source: createdSource,
-          diagnostics,
-          observedAt: input.resultObservedAt,
+          date: created,
           fields: ['RDAP registration event or lifecycle', 'WHOIS creation-date family'],
           normalization: 'Recognised lifecycle dates are parsed into an ISO-compatible instant when possible; the original source publication remains authoritative.',
           limitations,
@@ -529,14 +508,11 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       },
       {
         label: 'Expires',
-        value: formatDate(input.expiresDate),
-        detail: fmtExpiresIn(
-          typeof availability.expiresInDays === 'number' ? availability.expiresInDays : null,
-        ) || 'Registry lifecycle date',
+        value: formatDate(expires?.value),
+        detail: fmtExpiresIn(matchingDays(expires, availability.expiryDateIso, availability.expiresInDays))
+          || 'Registry lifecycle date',
         provenance: factProvenance({
-          source: expiresSource,
-          diagnostics,
-          observedAt: input.resultObservedAt,
+          date: expires,
           fields: ['RDAP expiration event or lifecycle', 'WHOIS expiry-date family'],
           normalization: 'Recognised expiry dates are parsed into an ISO-compatible instant when possible without predicting deletion or release.',
           limitations,
@@ -546,12 +522,10 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       },
       {
         label: 'Updated',
-        value: formatDate(input.updatedDate),
+        value: formatDate(updated?.value),
         detail: 'Most recent registry change',
         provenance: factProvenance({
-          source: updatedSource,
-          diagnostics,
-          observedAt: input.resultObservedAt,
+          date: updated,
           fields: ['RDAP last-changed event or lifecycle', 'WHOIS updated-date family'],
           normalization: 'Recognised update dates are parsed into an ISO-compatible instant when possible and remain a source-reported lifecycle observation.',
           limitations,
@@ -565,7 +539,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         detail: display(availability.websiteProbeDetail),
         provenance: {
           sources: ['Bounded page and favicon observation'],
-          observedAt: formatDate(input.resultObservedAt),
+          observedAt: formatDate(input.observationTimes ? input.observationTimes.http : record(availability.http).observedAt),
           fieldFamilies: ['HTTP response', 'redirect chain', 'bounded page body', 'favicon response'],
           normalization: 'Observed responses are classified into active, parked, inactive, or unknown context without executing page scripts.',
           completeness: record(availability.http).status === 'success' && record(availability.http).complete === true
@@ -577,11 +551,6 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         },
       },
     ],
-    diagnostics: buildDiagnostics(
-      diagnostics,
-      rdapParsed,
-      whoisParsed,
-      record(input.registrarRdap),
-    ),
+    diagnostics,
   };
 }

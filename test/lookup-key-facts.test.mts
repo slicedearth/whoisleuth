@@ -139,20 +139,34 @@ test('a saved registry hop can supersede the discovery time, never the capture b
   assert.equal(from({ ...discovery, queriedAt: generatedAt }, registry), undefined);
 });
 
-test('partial RDAP dates need a matching registration decision and intact field, never just a timestamp', () => {
+test('partial RDAP needs intact dates and a matching decision for creation and expiry', () => {
   const domain = 'example.test';
   const fetchedAt = '2026-08-02T00:00:00.000Z';
   const createdDateIso = '2026-07-20T04:00:00.000Z', expiryDateIso = '2027-07-20T04:00:00.000Z';
   const availability = { domain, source: 'rdap', state: 'registered', createdDateIso, expiryDateIso };
   const diagnostics = { rdap: { status: 'partial', httpStatus: 200, fetchedAt }, availability: { status: 'complete' } };
   const compact = { type: 'domain', registrableDomain: domain, observedAt: fetchedAt, diagnostics, availability };
-  const parsed = { domain, noticesTruncated: true, createdDateIso, expiryDateIso, updatedDateIso: createdDateIso };
+  const updatedDateIso = '2026-07-25T12:00:00.000Z';
+  const parsed = { domain, noticesTruncated: true, createdDateIso, expiryDateIso, updatedDateIso };
   const rdap = { upstreamStatus: 200, fetchedAt, parsed };
   const full = { ...compact, rdap };
+  for (const fieldsTruncated of [['events'], ['lifecycle']]) {
+    const limited = { ...full, rdap: { ...rdap, parsed: { ...parsed, fieldsTruncated } } };
+    for (const field of ['createdDate', 'expiryDate', 'updatedDate'] as const) {
+      assert.equal(eligibleLookupDate(limited, field), undefined, field);
+    }
+  }
   for (const sample of [full, compact]) {
     assert.equal(eligibleLookupDate(sample, 'createdDate')?.sourceState, 'partial');
     assert.equal(eligibleLookupDate(sample, 'expiryDate')?.value, expiryDateIso);
-    assert.equal(eligibleLookupDate(sample, 'updatedDate'), undefined);
+    const updated = eligibleLookupDate(sample, 'updatedDate');
+    if (sample === full) {
+      assert.equal(updated?.value, updatedDateIso);
+      assert.equal(updated?.sourceState, 'partial');
+      assert.equal(updated?.observedAt, fetchedAt);
+    } else {
+      assert.equal(updated, undefined);
+    }
     assert.equal(selectRegistrationCreation(lookupRegistrationCreatedObservations(sample)), null);
     for (const changes of [
       { complete: false }, { truncated: true }, { httpStatus: 404 }, { fetchedAt: null }, { fetchedAt: 'invalid' },
@@ -160,6 +174,7 @@ test('partial RDAP dates need a matching registration decision and intact field,
     ]) {
       const altered = { ...diagnostics, rdap: { ...diagnostics.rdap, ...changes } };
       assert.equal(eligibleLookupDate({ ...sample, diagnostics: altered }, 'createdDate'), undefined);
+      assert.equal(eligibleLookupDate({ ...sample, diagnostics: altered }, 'updatedDate'), undefined);
     }
     for (const changes of [{ domain: 'other.test' }, { source: 'whois' }, { state: 'unknown' }, { createdDateIso: null }]) {
       assert.equal(eligibleLookupDate({ ...sample, availability: { ...availability, ...changes } }, 'createdDate'), undefined);
@@ -174,6 +189,16 @@ test('partial RDAP dates need a matching registration decision and intact field,
   }
   for (const changes of [{ fetchedAt: '2026-08-01T00:00:00Z' }, { complete: false }, { truncated: true }]) {
     assert.equal(eligibleLookupDate({ ...full, rdap: { ...rdap, ...changes } }, 'createdDate'), undefined);
+    assert.equal(eligibleLookupDate({ ...full, rdap: { ...rdap, ...changes } }, 'updatedDate'), undefined);
+  }
+  for (const changes of [
+    { noticesTruncated: false }, { domain: 'other.test' }, { serverTruncated: true }, { eventsTruncated: true },
+    { updatedDateTruncated: true }, { fieldsTruncated: ['updatedDateIso'] }, { updatedDateIso: null },
+    { updatedDateIso: '2026-02-30T12:00:00Z' }, { updatedDateIso: '2026-08-02T00:00:01Z' },
+    { events: [{ action: 'last changed', date: createdDateIso }] },
+  ]) {
+    const changed = { ...rdap, parsed: { ...parsed, ...changes } };
+    assert.equal(eligibleLookupDate({ ...full, rdap: changed }, 'updatedDate'), undefined);
   }
 });
 

@@ -239,6 +239,8 @@ test('registry interpretation retains late lifecycle evidence and role-scoped di
 });
 
 test('bounded RDAP contact roles and repeated channels render in Lookup', async ({ page }) => {
+  const generatedAt = '2026-07-13T03:05:00.000Z';
+  await page.clock.setFixedTime('2026-07-13T03:00:00.000Z');
   const rdapParsed = {
     domain: 'EXAMPLE.COM', handle: 'DOMAIN-1', statuses: ['active'], nameservers: ['NS1.EXAMPLE.COM'],
     nameserverDetails: [{ name: 'NS1.EXAMPLE.COM', addresses: ['192.0.2.10'] }],
@@ -272,9 +274,12 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
     contentType: 'application/json',
     body: JSON.stringify({
       query: 'example.com', type: 'domain', registrableDomain: 'example.com',
+      generatedAt,
+      observedAt: '2026-07-13T03:04:30.000Z',
       availability: { state: 'registered', confidence: 'high', domain: 'example.com' },
       rdap: {
         upstreamStatus: 200,
+        fetchedAt: '2026-07-13T03:04:05.000Z',
         rdapServer: 'https://rdap.example/domain/example.com',
         attempts: [
           { outcome: 'rate_limited', selected: false },
@@ -336,6 +341,8 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   expect(capsulePath).not.toBeNull();
   const capsuleArtifact = JSON.parse(await readFile(capsulePath!, 'utf8'));
   expect(capsuleArtifact.schemaVersion).toBe(INVESTIGATION_CAPSULE_VERSION);
+  expect.soft(capsuleArtifact.generatedAt).toBe(generatedAt);
+  expect.soft(capsuleArtifact.investigationBrief.generatedAt).toBe(generatedAt);
   expect(capsuleArtifact.investigationBrief.schemaVersion).toBe(LOOKUP_INVESTIGATION_BRIEF_VERSION);
   expect(capsuleArtifact.sourceContracts.find((item: { id: string }) => item.id === 'investigation-brief')?.version).toBe(LOOKUP_INVESTIGATION_BRIEF_VERSION);
   const capsuleFacts = capsuleArtifact.investigationBrief.decisionFacts;
@@ -348,10 +355,15 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   const packageDownload = await packageDownloadPromise;
   const packageBytes = Buffer.concat(await (await packageDownload.createReadStream()).toArray());
   const packageReview = await inspectInvestigationPackage(packageBytes);
+  expect.soft(packageReview.manifest.generatedAt).toBe(generatedAt);
+  expect.soft(packageReview.manifest.steps).toMatchObject([{ occurredAt: generatedAt }, { occurredAt: generatedAt }]);
+  const packagedCapsule = JSON.parse(new TextDecoder().decode(packageReview.contents.get('artifact-1')));
+  expect.soft(packagedCapsule.generatedAt).toBe(generatedAt);
   expect(packageReview.identityVerified).toBe(true);
   expect(packageReview.links).toEqual([{ capsuleEntryId: 'artifact-1', sourceEntryId: 'artifact-2', state: 'linked' }]);
   const sourceFile = JSON.parse(new TextDecoder().decode(packageReview.contents.get('artifact-2')));
   expect(sourceFile.schemaVersion).toBe(LOOKUP_EVIDENCE_SCHEMA_VERSION);
+  expect(sourceFile.generatedAt).toBe(generatedAt);
   expect(sourceFile.query.submitted).toBe(capsuleArtifact.target.value);
   expect((await verifyOfflineInvestigationPackage(packageBytes)).state).toBe('verified');
   const packagePassphrase = 'capsule package fixture passphrase';
@@ -368,6 +380,7 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   expect(encryptedDownload.suggestedFilename()).toMatch(/\.wlep$/u);
   const encryptedBytes = Buffer.concat(await (await encryptedDownload.createReadStream()).toArray());
   const encryptedReview = (await decryptInvestigationPackage(encryptedBytes, packagePassphrase)).review;
+  expect.soft(encryptedReview.manifest.generatedAt).toBe(generatedAt);
   expect(encryptedReview.links).toEqual(packageReview.links);
   expect(encryptedReview.contents.get('artifact-2')).toEqual(packageReview.contents.get('artifact-2'));
   expect((await verifyOfflineInvestigationPackage(encryptedBytes, packagePassphrase)).checks.authenticatedEncryption).toBe('verified');
@@ -396,6 +409,12 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   await disclosurePlanner.getByLabel(/Requester identity, authority/).check();
   await expect(disclosurePlanner.getByText('review cautions')).toBeVisible();
   await expect(disclosurePlanner.getByRole('button', { name: 'Export review packet' })).toBeEnabled();
+  const disclosureDownload = page.waitForEvent('download');
+  await disclosurePlanner.getByRole('button', { name: 'Export review packet' }).click();
+  const disclosureFile = await disclosureDownload;
+  const packet = JSON.parse(await readFile(await disclosureFile.path(), 'utf8'));
+  expect(packet.generatedAt).toBe(generatedAt);
+  expect(packet.observedEvidence.observedAt).toBe('2026-07-13T03:04:05.000Z');
   await expect(disclosurePlanner.getByRole('link', { name: 'Review current service information' })).toHaveAttribute('href', 'https://www.icann.org/rdrs-en/');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1661,6 +1680,11 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   const report = await readFile(await file.path(), 'utf8');
   expect(report.replaceAll('\\', '')).toContain('**Queried:** ' + registryAt);
   await expandLookupFamilies(page);
+  for (const label of ['Registration', 'Created', 'Expires']) {
+    const fact = page.locator('.summaries article').filter({ has: page.getByText(label, { exact: true }) });
+    await fact.getByText('Inspect evidence').click();
+    await expect(fact.locator('dt').filter({ hasText: /^Observed$/u }).locator('+ dd')).toHaveText('02 Jan 2020, 00:00:01 UTC');
+  }
   await page.getByRole('tab', { name: /^Timeline/ }).click();
   const lifecycle = page.getByRole('region', { name: 'Observed lifecycle' });
   const list = lifecycle.locator('ol[aria-label="Lookup lifecycle events"]');

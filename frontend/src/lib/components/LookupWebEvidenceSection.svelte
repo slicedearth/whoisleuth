@@ -36,6 +36,7 @@
     view,
     surfaces,
     analysis,
+    getExportTime,
     serviceDependencyReview,
     profile,
     loading,
@@ -56,6 +57,7 @@
     view: LookupView;
     surfaces: LookupWebSurfaces;
     analysis: LookupAnalysis;
+    getExportTime: () => string;
     serviceDependencyReview: ServiceDependencyReview | null;
     profile: BrandProfile | null;
     loading: boolean;
@@ -212,6 +214,7 @@
             truncated: Boolean(dnsEvidence.truncated),
             delegation: networkDisplay.dnsDelegation,
             rehearsalEvidence: dnsRehearsalEvidence,
+            getExportTime,
             domain: caseDomain,
             observationHostname: lookupObservationHostname(availability) ?? '',
             allowRehearsal: result?.type === 'domain',
@@ -448,7 +451,8 @@
           props={{
             status: statusLabel(show(technologyProfile.status)),
             complete: Boolean(technologyProfile.complete),
-            observedAt: technologyProfile.observedAt,
+            observedAt: analysis.evidenceObservedAtById.technology,
+            reviewTime: analysis.reviewTime,
             findings: pageDisplay.technologyFindings,
             authoritativeNameservers: Array.isArray(availability.nameservers)
               ? availability.nameservers
@@ -461,7 +465,7 @@
               browserLibraryProfile.profileVersion === 2,
             libraryStatus: statusLabel(show(browserLibraryProfile.status)),
             libraryComplete: Boolean(browserLibraryProfile.complete),
-            libraryObservedAt: browserLibraryProfile.observedAt,
+            libraryObservedAt: analysis.libraryObservedAt,
             libraryCatalog: boundedTechnologyText(
               (browserLibraryProfile.catalog as JsonRecord)?.version,
               80,
@@ -534,6 +538,7 @@
     {#if result?.type === 'domain'}
       <WebsiteSnapshotManager
         domain={observationHostname}
+        hasObservationTime={Boolean(analysis.websiteObservedAt)}
         canSave={!loading &&
           lookupEvidenceDepth === 'deep' &&
           Boolean(caseDomain) &&

@@ -15,9 +15,10 @@
     type WebsiteProfileSnapshot,
   } from '#lib/website-snapshots.ts';
 
-  let { domain, canSave, buildSnapshot }: {
+  let { domain, canSave, hasObservationTime, buildSnapshot }: {
     domain: string;
     canSave: boolean;
+    hasObservationTime: boolean;
     buildSnapshot: () => WebsiteProfileSnapshot;
   } = $props();
   let snapshots = $state<WebsiteProfileSnapshot[]>([]);
@@ -92,7 +93,7 @@
     }
   }
   async function save() {
-    if (operation !== 'ready') return;
+    if (!canSave || !hasObservationTime || operation !== 'ready') return;
     const expectedDomain = domain;
     const generation = ++operationGeneration;
     operation = 'busy';
@@ -195,12 +196,15 @@
   <header>
     <div><p class="eyebrow">Analyst-selected history</p><h3 id="website-snapshot-title">Website profile snapshots</h3></div>
     <div class="toolbar">
-      <button class="btn" type="button" onclick={save} disabled={!canSave || operation !== 'ready'}>Save current snapshot</button>
+      <button class="btn" type="button" onclick={save} disabled={!canSave || !hasObservationTime || operation !== 'ready'}>Save current snapshot</button>
       <button class="btn" type="button" onclick={download} disabled={!snapshots.length || operation !== 'ready'}>Export</button>
       <label class={['btn file-btn', { disabled: operation !== 'ready' }]}>Import<input type="file" accept="application/json,.json" onchange={importFile} disabled={operation !== 'ready'}></label>
     </div>
   </header>
   <p>Save after reviewing a completed Deep Lookup. Snapshots retain curated technology identifiers, posture states, identity digests, source health, completeness and timestamps. Differences are review cues.</p>
+  {#if canSave && !hasObservationTime}
+    <p>This Lookup has no usable website observation time. Run a new Deep Lookup before saving a snapshot.</p>
+  {/if}
   {#if operation === 'loading'}
     <p role="status">Loading retained website snapshots…</p>
   {:else if operation === 'unavailable'}
