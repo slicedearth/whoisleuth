@@ -3,7 +3,7 @@
 
 import { registryDateIso } from './registry-dates.mts';
 import { normalizedRegistrarIanaId } from './registrar-standing-contract.mts';
-import { analyzeWhoisChainAuthority, whoisResponseMatchesDomain } from './whois-authority.mts';
+import { analyzeWhoisChainAuthority, whoisHopFailure, whoisResponseMatchesDomain } from './whois-authority.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
 import { applyWhoisCommonFormats } from './whois-common-formats.mts';
 import { applyWhoisDialects } from './whois-dialects.mts';
@@ -24,6 +24,9 @@ import type {
 
 function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisRecord {
   const source = normalizeWhoisChain(chain);
+  // Assess every hop, but never treat text in a failed response as
+  // registration data, even if it contains recognisable record labels.
+  const authority = analyzeWhoisChainAuthority(source, requestedDomain);
   const fields: WhoisScalarFields = {};
   const truncatedFields = new Set<string>();
   const expandedStreetFields = new Set<string>();
@@ -33,7 +36,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
 
   source.forEach((hop, hopIndex) => {
     const text = hop.response;
-    if (!text) return;
+    if (!text || (authority.failedHop !== null && whoisHopFailure(hop))) return;
     if (hopIndex > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return;
 
     // hopIndex 0 is always whois.iana.org, whose "domain:"/"created:"/
@@ -145,10 +148,6 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
       address: null, addresses: [], publicIds: [], links: [],
     }];
   }
-  // Existence is decided authority-aware, not by a global "any hop said no
-  // match" flag: positive registry evidence is never overridden by a later
-  // registrar hop that failed, rate-limited, or returned "no match".
-  const authority = analyzeWhoisChainAuthority(source, requestedDomain);
   return {
     ...fields,
     nameservers: [...nameservers],

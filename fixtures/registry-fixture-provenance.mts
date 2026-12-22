@@ -19,7 +19,7 @@ export const REGISTRY_FIXTURE_PROVENANCE: readonly RegistryFixtureProvenance[] =
     path: 'fixtures/whois-registry-fixtures.mts',
     sourceDate: '2026-07-28',
     verifiedAt: '2026-07-28',
-    sha256: '35c4b46bd6cc7ee2d1944433f3116a29c7b867902a6ba4afa507a9770e79831d',
+    sha256: 'a71c6baaecb294c2df0ec5573ab207e60f440847519b046224ceb9463dbf8320',
     sourceUrls: Object.freeze([
       'https://www.iana.org/domains/root/db',
     ]),

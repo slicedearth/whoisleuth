@@ -375,7 +375,7 @@ const fixtures: WhoisRegistryFixture[] = [
       notFound: false,
       failedHop: 'whois.nz.invalid',
       chainStatus: 'partial',
-      statuses: ['440 Request denied or blocked'],
+      statuses: [],
     },
   },
   {

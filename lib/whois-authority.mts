@@ -118,12 +118,18 @@ export function whoisResponseMatchesDomain(text: string, requestedDomain: string
   return true;
 }
 
-function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: string): string {
+export function whoisHopFailure(hop: WhoisHop): 'error' | 'rate_limited' | null {
   if (hop.error) return 'error';
   const text = hop.response || '';
+  return RATE_LIMIT_LINE_RE.test(text) || RETRY_LINE_RE.test(text) || NZ_TEMPORARY_FAILURE_RE.test(text)
+    ? 'rate_limited' : null;
+}
+
+function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: string): string {
+  const failure = whoisHopFailure(hop);
+  if (failure) return failure;
+  const text = hop.response || '';
   if (!text.trim()) return 'inconclusive';
-  if (RATE_LIMIT_LINE_RE.test(text) || RETRY_LINE_RE.test(text)) return 'rate_limited';
-  if (NZ_TEMPORARY_FAILURE_RE.test(text)) return 'rate_limited';
   if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'inconclusive';
   if (NZ_NOT_FOUND_RE.test(text) || LINE_NOT_FOUND_PATTERNS.some(pattern => pattern.test(text))) {
     if (index > 0 && (REGISTRATION_DETAIL_RE.test(text) || REGISTERED_STATUS_RE.test(text)

@@ -53,6 +53,32 @@ const registrarError = { server: REGISTRAR, error: 'connect ETIMEDOUT' };
 const registrarRateLimited = { server: REGISTRAR, response: 'WHOIS LIMIT EXCEEDED - please try again later.\n' };
 
 describe('analyzeWhoisChainAuthority', () => {
+  test('failed replies qualify the chain but never contribute registration fields', async () => {
+    const body = [
+      'Domain Name: EXAMPLE.COM',
+      'Domain Status: pendingDelete',
+      'Name Server: ns.unconfirmed.example',
+      'Registrant Email: unconfirmed@example.test',
+      'Registrar IANA ID: 1234',
+    ].join('\n');
+    const registry = parseWhoisChain([ianaHop, registryPositive], 'example.com');
+    for (const hop of [
+      { ...registrarError, response: body },
+      { ...registrarRateLimited, response: registrarRateLimited.response + body },
+      { ...registrarRateLimited, response: body + '\n' + registrarRateLimited.response },
+    ]) {
+      const whoisChain = [ianaHop, registryPositive, hop];
+      const parsed = parseWhoisChain(whoisChain, 'example.com');
+      assert.deepEqual(parsed, { ...registry, chainStatus: 'partial', failedHop: REGISTRAR });
+      const { registration } = await resolveDomainRegistration('example.com', {
+        rdapRecord: null, dnsDelegation: null, whoisChain,
+      }, networkFeaturePolicy());
+      assert.ok('nameservers' in registration);
+      assert.deepEqual(registration.nameservers, registry.nameservers);
+      assert.deepEqual(registration.statuses, registry.statuses);
+    }
+  });
+
   test('a failed referral cannot erase registry dates or manufacture a risk change', async t => {
     const queriedAt = '2026-08-02T00:00:00.000Z';
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(queriedAt) });
