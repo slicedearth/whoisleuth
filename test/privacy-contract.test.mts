@@ -641,7 +641,7 @@ const SHARED_PRIVACY_FACTS: readonly PrivacyFact[] = Object.freeze([
     clauses: [
       new RegExp(`Lookup evidence schema ${LOOKUP_EVIDENCE_SCHEMA_VERSION}`, 'iu'),
       new RegExp(
-        `published v2 schemas ${PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION}–${Math.max(...SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS.filter(version => version !== LOOKUP_EVIDENCE_SCHEMA_VERSION))}`,
+        `supported v2 schemas ${PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION}–${Math.max(...SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS.filter(version => version !== LOOKUP_EVIDENCE_SCHEMA_VERSION))}`,
         'iu',
       ),
       new RegExp(`v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable`, 'iu'),

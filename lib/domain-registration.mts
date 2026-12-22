@@ -34,7 +34,7 @@ function registryStatusToken(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/gu, '');
 }
 
-export type RegistrationCutoffs = Partial<Record<'rdap' | 'whois', string>>;
+export type RegistrationCutoffs = Partial<Record<'rdap' | 'registrar_rdap' | 'whois', string>>;
 
 export type RegistrationOptions = {
   signal?: AbortSignal;

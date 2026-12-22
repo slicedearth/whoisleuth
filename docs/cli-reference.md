@@ -193,13 +193,20 @@ confirmed non-match. A mismatch against `--expect-content-digest` means the
 archive content differs from the expected copy.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
-evidence schema 32. Supported schemas 27–31 and exact v1 schema 26 remain
-readable. Versions 27–32 exclude raw registration payloads, expanded
+evidence schema 33. Supported schemas 27–32 and exact v1 schema 26 remain
+readable. Versions 27–33 exclude raw registration payloads, expanded
 contacts, credentials, complete query-bearing URLs and provider payloads;
 Schemas 28 and later also retain the bounded registrar-standing projection.
 Schema 29 identifies the hostname used for DNS, TLS and web observations,
 separately from the registrable domain used by registration sources. Older
 evidence retains its original collection scope.
+Schema 33 records a separate time check for registry RDAP, registrar RDAP
+and WHOIS. A later export cannot restore a time rejected at collection,
+even for a reply with no body. An older file can still be read when a
+partial source and its diagnostic disagree about the observation time;
+that time cannot establish when a change happened. If an older response
+has no capture time and its clock is ahead of the export, the report
+shows the discrepancy without using that time to order observations.
 Schema 32 identifies the lifecycle source. When pending deletion accompanies
 redemption or pending restoration, follow the registrar recovery guidance.
 These statuses cannot establish an exact drop time.

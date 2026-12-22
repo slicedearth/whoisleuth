@@ -102,6 +102,8 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
   // Use each source's own settlement, even when a slower collector delays
   // the final response. These cutoffs never replace source observations.
   const registrationCutoffs: RegistrationCutoffs = {};
+  const isRegistrationSource = (source: LookupTimingSource): source is keyof RegistrationCutoffs =>
+    source === 'rdap' || source === 'registrar_rdap' || source === 'whois';
   const measure = <T,>(source: LookupTimingSource, operation: () => Promise<T> | T) => (
     timing.measure(source, () => abortable(() => {
       receipt?.started(source);
@@ -110,7 +112,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
       return running;
     }, options.signal)).then(value => {
       let collectedAt: string | undefined;
-      if (source === 'rdap' || source === 'whois') {
+      if (isRegistrationSource(source)) {
         collectedAt = new Date().toISOString();
         registrationCutoffs[source] = collectedAt;
       }
@@ -280,7 +282,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
           normalizeLookupSourceSettlement(source, outcome, value,
             classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
             source !== 'rdap' || rdapEnabled,
-            source === 'rdap' || source === 'whois' ? registrationCutoffs[source] : undefined),
+            isRegistrationSource(source) ? registrationCutoffs[source] : undefined),
         );
       } catch {
         // Presentation callbacks must never change evidence collection.

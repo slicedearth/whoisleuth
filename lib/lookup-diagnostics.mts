@@ -4,7 +4,7 @@ import { OPERATION_BUDGET_ERROR_CODE } from './operation-budget.mts';
 import { FEATURE_DISABLED_ERROR_CODE } from './feature-policy.mts';
 import { LOOKUP_SOURCE_STATES, lookupDiagnosticStates, lookupSourceTruncated } from './lookup-progress.mts';
 import { LOOKUP_SOURCE_IDS } from '../packages/evidence/lookup-collection-receipt.mts';
-import { readObservationTime } from '../packages/evidence/observation.mts';
+import { registrationTime } from '../packages/evidence/registry-dates.mts';
 
 const LOOKUP_DIAGNOSTICS_VERSION = 8;
 const LOOKUP_LEGACY_DIAGNOSTICS_VERSION = 7;
@@ -53,11 +53,10 @@ function boundedSourceDetail(err: unknown, fallback: string): string {
 function rdapCollectionDiagnostic(
   rdap: Record<string, unknown>, collectedAt = new Date().toISOString(), truncated = lookupSourceTruncated(rdap),
 ) {
-  const clock = readObservationTime(rdap.fetchedAt, collectedAt);
-  const fetchedAt = clock.ageDays === null ? null : clock.observedAt;
-  const status = truncated || rdap.complete === false || !fetchedAt
-    ? 'partial' : rdap.upstreamStatus === 404 ? 'not_found' : 'success';
-  return { status, fetchedAt } as const;
+  const { timeStatus, observedAt: fetchedAt } = registrationTime(rdap.fetchedAt, collectedAt);
+  const status = truncated || rdap.complete === false || rdap.status === 'partial' || !fetchedAt
+    ? 'partial' : rdap.upstreamStatus === 404 || rdap.status === 'not_found' ? 'not_found' : 'success';
+  return { status, fetchedAt, timeStatus } as const;
 }
 
 function boundedTimingMs(value: number): number {

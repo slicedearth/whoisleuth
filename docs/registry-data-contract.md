@@ -495,7 +495,8 @@ query time. Neither the discovery query nor a later registrar query can date
 that publication. Older saved records may have only the discovery time.
 
 Live registration dates require a valid registry RDAP fetch time or WHOIS
-registry query time no later than that collector's completion. A missing,
+registry query time no later than that collector's completion. Registrar
+RDAP has a separate cutoff, even when the registry responded first. A missing,
 invalid or later time makes an otherwise complete result partial. It does
 not change the authority of the reply or the domain's registration state.
 The brief, readable report and replay retain that qualification. A timestamp
@@ -841,7 +842,7 @@ performance, identity, ownership, safety, or maliciousness conclusions.
 ## Evidence export and privacy boundary
 
 Lookup evidence uses schema `whoisleuth.lookup-evidence`. Exact v1 version 26,
-supported v2 versions 27–31, and current version 32 form its complete durable reader
+supported v2 versions 27–32, and current version 33 form its complete durable reader
 boundary. Version 27 added bounded homepage publication and delivery/cache
 metadata and the privacy-minimised registration projection. Version 28 adds a
 bounded registrar-standing projection from the checked-in IANA registrar-ID and
@@ -853,6 +854,17 @@ registration classification separately from collection completion. Version 32 at
 interprets pending deletion alongside redemption and pending restoration.
 Its comparison and insights must both follow the current derivation.
 Versions 26–31 keep their original registry-insight derivation when replayed.
+Version 33 adds `timeStatus` to each RDAP and WHOIS diagnostic, including
+the optional registrar diagnostic. `accepted` means the time passed its
+own collector's cutoff. `legacy` identifies a retained timestamp for
+which the original collector did not record that check. `missing` and
+`rejected` carry no publication time. If an older response has no capture
+boundary and its source clock is later than the export, `after_export`
+retains that discrepancy in `reportedAt` for display only. The source
+remains partial, its observation time stays empty and the export time
+does not move. Individual WHOIS hop times remain
+separate context. In older exports, a partial source with a timestamp
+but a cleared diagnostic cannot date a recovery, expiry or DNS change.
 Other historical reader shapes
 and unreleased checkpoints are unsupported.
 
@@ -865,7 +877,7 @@ HTTPS service-binding, page, HTTP, DNS, and TLS evidence when the selected
 Lookup represented them. Missing, partial, unavailable, direct no-data, and
 failed observations remain distinct and do not change availability or Risk.
 
-Versions 27–32 exclude raw RDAP payloads, expanded RDAP and WHOIS
+Versions 27–33 exclude raw RDAP payloads, expanded RDAP and WHOIS
 contacts, vCards, entity inventories, attributed contact routes, request and
 response headers, cookies, session and credential fields, URL credentials,
 queries, and fragments. Positive source allowlists retain only reviewed

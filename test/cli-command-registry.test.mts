@@ -93,7 +93,7 @@ test('large option vocabularies remain complete without overwhelming focused usa
 });
 
 test('export guidance preserves the independently published evidence versions', () => {
-  assert.match(COMMAND_DETAILS.export.boundary, /published v2 schemas 27, 28/u);
+  assert.match(COMMAND_DETAILS.export.boundary, /supported v2 schemas 27, 28/u);
   assert.match(COMMAND_DETAILS.export.boundary, /exact v1 schema 26/u);
 });
 

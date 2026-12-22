@@ -1,4 +1,5 @@
 import { registryAccessProfileLabel } from './registry-access.mts';
+import { replayRegistrationTime } from './lookup-registration-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -161,6 +162,11 @@ function buildLookupEvidenceReport(
   const sources = objectOrEmpty(report.sources);
   const rdap = objectOrEmpty(sources.rdap);
   const whois = objectOrEmpty(sources.whois);
+  const exportedAt = typeof report.generatedAt === 'string' ? report.generatedAt : '';
+  const registryTime = replayRegistrationTime('rdap', rdap, rdapDiagnostics, exportedAt);
+  const directoryTime = replayRegistrationTime('whois', whois, whoisDiagnostics, exportedAt);
+  const displayTime = (clock: ReturnType<typeof replayRegistrationTime>) => clock.afterExport
+    ? clock.afterExport + ' (later than the export clock; not used for chronology)' : clock.observedAt;
   const networkContext = objectOrEmpty(sources.network);
   const networkEndpoint = objectOrEmpty(networkContext.endpoint);
   const networkRdap = objectOrEmpty(networkContext.rdap);
@@ -238,7 +244,7 @@ function buildLookupEvidenceReport(
         reportField('Source status', displayLabel(rdapDiagnostics.status || rdap.status)),
         reportField('Endpoint', rdap.endpoint),
         reportField('HTTP status', rdap.httpStatus),
-        reportField('Fetched', rdap.fetchedAt),
+        reportField('Fetched', displayTime(registryTime)),
         reportField('Domain', rdapParsed.domain),
         reportField('Registry object ID', rdapParsed.handle),
         reportField('Registrar', entityName(rdapParsed.registrar)),
@@ -259,7 +265,7 @@ function buildLookupEvidenceReport(
         reportField('Endpoint', registrarRdap.endpoint),
         reportField('Transport', displayLabel(registrarRdap.transportSecurity)),
         reportField('HTTP status', registrarRdap.upstreamStatus),
-        reportField('Fetched', registrarRdap.fetchedAt),
+        reportField('Fetched', displayTime(replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt))),
         reportField('Domain', registrarRdapParsed.domain),
         reportField('Registrar', entityName(registrarRdapParsed.registrar)),
         reportField('Registrar IANA ID', registrarRdapParsed.registrarIanaId),
@@ -276,7 +282,7 @@ function buildLookupEvidenceReport(
       title: 'WHOIS',
       fields: [
         reportField('Source status', displayLabel(whoisDiagnostics.status || whois.status)),
-        reportField('Queried', whois.queriedAt),
+        reportField('Queried', displayTime(directoryTime)),
         reportField('Authoritative hop', whois.authoritativeHop),
         reportField('Failed hop', whois.failedHop),
         reportField('Domain', whoisParsed.domainName),

@@ -7,6 +7,8 @@
 // stay separately attributed and additive; their own normalizers remain the
 // authority for source-specific fields.
 
+import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
+import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_CATEGORIES,
@@ -826,6 +828,7 @@ function validRegistrationEvidence(value: LookupHttpResponse): boolean {
     || whoisDiagnostics?.status === 'complete' && !isJsonObject(whois.parsed)) return false;
   if (rdap.parsed !== undefined && rdap.parsed !== null && !validRdapParsed(rdap.parsed)) return false;
   if (whois.parsed !== undefined && whois.parsed !== null && !validWhoisParsed(whois.parsed)) return false;
+  if (!validLookupRegistrationTimes(value)) return false;
   const registrar = rdap.registrarRdap;
   return registrar === undefined || registrar === null || validSourceStatus(registrar)
     && (registrar.parsed === undefined || registrar.parsed === null || validRdapParsed(registrar.parsed));
@@ -1252,9 +1255,11 @@ function createLookupHttpResponse(
 function createLookupViewModel(response: LookupHttpResponse | null): LookupViewModel {
   const availability = record(response?.availability);
   const rdap = record(response?.rdap);
-  const registrarRdap = record(rdap.registrarRdap);
   const whois = record(response?.whois);
   const diagnostics = record(response?.diagnostics);
+  const publication = record(rdap.registrarRdap);
+  const registrarRdap = registrationClockRejected('rdap', record(record(diagnostics.rdap).registrar))
+    ? { ...publication, fetchedAt: null } : publication;
   const reverseDns = record(response?.reverseDns);
   const observedNetworkContext = record(response?.networkContext);
   const registryInsights = record(response?.registryInsights);

@@ -39,7 +39,6 @@ export function buildLookupObservationProjection(
   lookupView: LookupViewModel,
 ) {
   const {
-    registrarRdap,
     registrarStanding,
     reverseDns,
     observedNetworkContext,
@@ -59,10 +58,10 @@ export function buildLookupObservationProjection(
   const clocks = lookupSourceClocks(result);
   const bounded = (value: unknown) => sourceClock(value, clocks.boundary);
   const evidenceObservedAtById: Record<string, unknown> = {
-    rdap: clocks.rdapFetchedAt,
-    whois: clocks.whoisQueriedAt,
+    rdap: bounded(clocks.rdapFetchedAt),
+    whois: bounded(clocks.whoisQueriedAt),
     availability: lookupView.availability.observedAt,
-    'registrar-rdap': registrarRdap.fetchedAt,
+    'registrar-rdap': bounded(clocks.registrarFetchedAt),
     'registrar-standing': registrarStanding.observedAt,
     'reverse-dns': reverseDns.observedAt,
     'network-context': observedNetworkContext.observedAt,

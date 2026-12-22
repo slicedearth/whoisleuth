@@ -59,7 +59,7 @@ Exports are always deliberate. Review them before sharing:
 - a full saved Lookup can include the target, endpoints, raw RDAP publications,
   WHOIS bodies and publicly published contact data;
 - Lookup evidence exports leave out raw registration payloads and expanded
-  contacts (current schema 32 and supported schemas 27–31; the older schema 26
+  contacts (current schema 33 and supported schemas 27–32; the older schema 26
   can contain public contact fields);
 - Case, workspace and every Case-pack audience can identify investigated
   hostnames and contain your analyst records; even public packs keep Case, pin and

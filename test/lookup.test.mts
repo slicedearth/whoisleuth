@@ -24,7 +24,8 @@ import type { ClassifiedQuery, IpQuery } from '../lib/classify.mts';
 import { recordValue, requiredValue } from './value-assertions.mts';
 import { deferred } from './deferred.mts';
 import { buildWhoisChainUncached } from '../lib/whois.mts';
-import { parseRdap } from '../lib/rdap.mts';
+import { fetchRdapFromBases, parseRdap } from '../lib/rdap.mts';
+import { validateLookupEvidenceArtifactStructure } from '../cli/artifact-validation/lookup-evidence.mts';
 import { compareRecoveryPublications, recoveryPublication } from '../lib/registration-recovery.mts';
 import { resolveRegistrarIanaId } from '../lib/registrar-standing-contract.mts';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
@@ -823,6 +824,7 @@ describe('runUnifiedLookup', () => {
       const olderDiagnostics = {
         ...result.diagnostics, whois: { ...result.diagnostics.whois, queriedAt: discoveryAt },
       };
+      delete recordValue(olderDiagnostics.whois).timeStatus;
       for (const saved of [document, { ...document, diagnostics: olderDiagnostics }]) {
         const brief = buildCliLookupBrief(serializeCliLookupDocument(saved), savedAt);
         const dates = brief.facts.filter(row => row.id === 'created' || row.id === 'expires');
@@ -900,6 +902,13 @@ describe('runUnifiedLookup', () => {
       const savedAt = new Date().toISOString();
       const document = buildCliLookupDocument(classifiedDomain.inputHostname!, classifiedDomain, result, savedAt, 'deep');
       const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
+      if (valid) {
+        const altered = JSON.parse(serializeCliLookupDocument(document));
+        altered.whois.queriedAt = savedAt;
+        assert.throws(() => parseSavedLookupDocument(JSON.stringify(altered)), /registration observation times/);
+        assert.equal(parseLookupHttpResponse({ ...full.value, whois: altered.whois }).ok, false);
+        assert.equal(buildLookupEvidence(altered, { generatedAt: savedAt }).sources.whois.queriedAt, queriedAt);
+      }
       await checkPublicationTime('whois', full.value, brief, valid ? queriedAt : null);
       assert.equal(savedLookupStamps(document).find(item => item.source === 'whois')?.observedAt, valid ? queriedAt : null);
       const original = originalSourceRefreshFacts('whois', { ...full.value, generatedAt: new Date().toISOString() }, 'deep');
@@ -967,6 +976,13 @@ describe('runUnifiedLookup', () => {
       });
       const summary = analysis.lookupSummary.facts.find(fact => fact.label === 'Updated');
       assert.match(summary!.value, /2025/u);
+      const portable = buildLookupEvidence(full.value, { generatedAt: now });
+      validateLookupEvidenceArtifactStructure(portable);
+      assert.equal(portable.diagnostics.rdap.timeStatus, 'accepted');
+      assert.equal(portable.sources.rdap.fetchedAt, now);
+      const replay = await parseLookupEvidenceReplay(JSON.stringify(portable), { includeRecovery: true });
+      assert.equal(replay.recoveryPublication?.observedAt, now);
+      assert.equal(replay.recoveryPublication?.complete, false);
       assert.deepEqual(summary!.provenance.sources, ['Registry RDAP']);
       assert.equal(analysis.activationContext.events.find(event => event.id === 'domain-updated')?.date, updated);
       const brief = buildCliLookupBrief(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, mode)), now);
@@ -1037,6 +1053,116 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  test('a bodyless registry 404 cannot restore a rejected clock in the export or replay', async t => {
+    const cutoff = Date.parse('2026-08-02T00:00:06.000Z');
+    t.mock.timers.enable({ apis: ['Date'], now: cutoff });
+    for (const offset of [1, 0, 1_001]) {
+      const result = await runFullLookup(classifiedDomain, {
+        fetchRdapRecord: async () => {
+          t.mock.timers.setTime(cutoff + offset);
+          const reply = await fetchRdapFromBases('domain', 'example.com', ['https://registry.example/'],
+            async () => ({ status: 404, ok: false, text: '' }));
+          t.mock.timers.setTime(cutoff);
+          return reply;
+        },
+        buildWhoisChain: async () => [],
+        checkDomainAvailability: async () => ({ state: 'unknown', confidence: 'low' }),
+        onSourceSettled({ source }: { source: string }) {
+          if (source === 'rdap') t.mock.timers.tick(1_000);
+        },
+      });
+      const generatedAt = new Date().toISOString();
+      const full = createLookupHttpResponse(classifiedDomain.inputHostname!, classifiedDomain, { ...result, generatedAt });
+      const file = buildLookupEvidence(full, { generatedAt });
+      validateLookupEvidenceArtifactStructure(file);
+      const replay = await parseLookupEvidenceReplay(JSON.stringify(file));
+      const expected = offset === 0 ? new Date(cutoff).toISOString() : null;
+      assert.equal(file.sources.rdap.httpStatus, 404);
+      assert.equal(file.sources.rdap.parsed, null);
+      assert.equal(file.sources.rdap.status, offset === 0 ? 'not_found' : 'partial');
+      assert.equal(file.diagnostics.rdap.fetchedAt, expected);
+      assert.equal(file.sources.rdap.fetchedAt, expected);
+      assert.equal(replay.sources.find(row => row.id === 'rdap')?.observedAt, expected);
+      assert.equal(file.diagnostics.rdap.timeStatus, offset === 0 ? 'accepted' : 'rejected');
+    }
+  });
+
+  test('registrar RDAP uses its own settlement across receipts, comparisons, saved readings and exports', async t => {
+    const cutoff = '2026-08-02T00:00:06.000Z';
+    const target = classifiedDomain.inputHostname!;
+    const created = '2026-07-01T00:00:00.000Z';
+    const registryAt = '2026-08-02T00:00:05.000Z';
+    const parsed = parseRdap('domain', {
+      ldhName: 'example.com', events: [{ eventAction: 'registration', eventDate: created }],
+    });
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(cutoff) });
+    for (const [fetchedAt, qualification] of [
+      ['2026-08-02T00:00:06.001Z', 'rejected'],
+      ['2026-08-02T10:00:06+10:00', 'accepted'],
+      ['2026-02-30T00:00:00Z', 'rejected'],
+      [null, 'missing'],
+    ] as const) {
+      t.mock.timers.setTime(Date.parse(cutoff));
+      const settlements: string[] = [];
+      const receipts: LookupCollectionReceipt[] = [];
+      const result = await runFullLookup(classifiedDomain, {
+        fetchRdapRecord: async () => ({ upstreamStatus: 200, fetchedAt: registryAt, parsed }),
+        fetchRegistrarRdapRecord: async () => ({
+          status: 'success', endpoint: 'https://registrar.example/domain/example.com',
+          transportSecurity: 'https', upstreamStatus: 200, fetchedAt, parsed,
+        }),
+        buildWhoisChain: async () => [],
+        checkDomainAvailability: async () => ({ state: 'registered', source: 'rdap', confidence: 'high' }),
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
+        onSourceSettled({ source, state }: { source: string; state: string }) {
+          if (source === 'registrar_rdap') {
+            settlements.push(state);
+            t.mock.timers.tick(1_000);
+          }
+        },
+      });
+      const accepted = qualification === 'accepted';
+      const expected = accepted ? cutoff : null;
+      const state = accepted ? 'success' : 'partial';
+      assert.deepEqual(settlements, [state]);
+      const receipt = receipts[0]?.sources.find(row => row.source === 'registrar_rdap');
+      assert.equal(receipt?.settlement, state);
+      assert.equal(receipt?.complete, accepted);
+      assert.equal(result.diagnostics.rdap.status, 'success');
+      assert.equal(result.availability.state, 'registered');
+      assert.equal(result.diagnostics.rdap.registrar?.status, state);
+      assert.equal(result.diagnostics.rdap.registrar?.fetchedAt, expected);
+      assert.equal(result.diagnostics.rdap.registrar?.timeStatus, qualification);
+      const now = new Date().toISOString();
+      const response = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt: now }));
+      assert.ok(response.ok);
+      const full = response.value;
+      const view = buildLookupRouteAnalysis({
+        result: full, lookupView: createLookupViewModel(full), now, profile: null, task: 'general', completedLookupDepth: 'deep',
+      });
+      assert.equal(view.evidenceObservedAtById['registrar-rdap'], expected);
+      assert.equal(view.evidenceObservedAtById.rdap, registryAt);
+      assert.equal(view.registrarPublicationComparison.fields.find(row => row.label === 'Created')?.status,
+        accepted ? 'equivalent' : 'registrar_incomplete');
+      assert.equal(buildLookupEvidenceScope(full).sources.find(row => row.id === 'registrar')?.observedAt, expected);
+      const saved = serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, 'deep'));
+      const brief = buildCliLookupBrief(saved, now);
+      assert.equal(brief.sourceHealth.find(row => row.id === 'registrar_rdap')?.observedAt, expected);
+      const altered = JSON.parse(saved);
+      altered.diagnostics.rdap.registrar.fetchedAt = registryAt;
+      assert.throws(() => parseSavedLookupDocument(JSON.stringify(altered)), /registration observation times/);
+      assert.equal(parseLookupHttpResponse({ ...full, diagnostics: altered.diagnostics }).ok, false);
+      const file = buildLookupEvidence(full, { generatedAt: now });
+      validateLookupEvidenceArtifactStructure(file);
+      assert.equal(file.diagnostics.rdap.registrar?.fetchedAt, expected);
+      assert.equal(file.diagnostics.rdap.registrar?.timeStatus, qualification);
+      if (!accepted && fetchedAt) {
+        assert.ok(!JSON.stringify(file).includes(fetchedAt));
+        assert.ok(!buildLookupReadableReport(full, { generatedAt: now, decisionFacts: [] }).includes(fetchedAt));
+      }
+    }
+  });
+
   test('registry routes, graph, CLI readings and DNS rechecks agree on the collection cutoff', async t => {
     const cutoff = '2026-08-02T00:00:06.000Z';
     const target = classifiedDomain.inputHostname!;
@@ -1086,6 +1212,21 @@ describe('runUnifiedLookup', () => {
         const legacy = { ...saved, diagnostics: { ...saved.diagnostics, rdap: { status: 'partial' } } };
         assert.equal(savedLookupStamps(legacy).find(item => item.source === 'rdap')?.observedAt, expected);
         assert.equal(recoveryPublication('example.com', legacy.rdap, legacy.diagnostics.rdap, now)?.observedAt, expected);
+        const conflicting = {
+          ...saved,
+          diagnostics: { ...saved.diagnostics, rdap: { status: 'success', fetchedAt: '2026-08-02T00:00:05.999Z' } },
+        };
+        assert.equal(savedLookupStamps(conflicting).find(item => item.source === 'rdap')?.observedAt, null);
+        assert.equal(recoveryPublication('example.com', conflicting.rdap, conflicting.diagnostics.rdap, now), null);
+        const conflictingDns = projectSavedLookupDnsChangeObservation(conflicting);
+        assert.equal(conflictingDns?.registryNs.observedAt, null);
+        assert.equal(conflictingDns?.registryDs.complete, false);
+        assert.equal(buildCliLookupBrief(JSON.stringify(conflicting), now).sourceHealth.find(s => s.id === 'rdap')?.observedAt, null);
+        const copy = buildLookupEvidence(conflicting, { generatedAt: now });
+        validateLookupEvidenceArtifactStructure(copy);
+        assert.equal(copy.sources.rdap.fetchedAt, null);
+        assert.equal(copy.diagnostics.rdap.timeStatus, 'rejected');
+        assert.equal(copy.diagnostics.rdap.status, 'partial');
       }
       const portable = buildLookupEvidence(full.value, { generatedAt: now });
       for (const document of [saved, portable]) {
@@ -1638,6 +1779,7 @@ describe('runUnifiedLookup', () => {
       transportSecurity: 'https',
       httpStatus: 200,
       fetchedAt: '2026-07-14T00:00:00.000Z',
+      timeStatus: 'accepted',
       attempt: { outcome: 'success', selected: true },
     });
   });

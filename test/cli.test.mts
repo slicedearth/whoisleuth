@@ -327,7 +327,7 @@ describe('CLI argument parsing', () => {
     assert.ok(exportStdout.value().includes(`Current schema-${LOOKUP_EVIDENCE_SCHEMA_VERSION} exports`));
     const historicalV2Versions = SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS
       .filter(version => version > V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION && version !== LOOKUP_EVIDENCE_SCHEMA_VERSION);
-    assert.ok(exportStdout.value().includes(`published v2 schemas ${historicalV2Versions.join(', ')} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable`));
+    assert.ok(exportStdout.value().includes(`supported v2 schemas ${historicalV2Versions.join(', ')} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable`));
     assert.match(exportStdout.value(), /other historical and unreleased shapes are unsupported/u);
     assert.equal(stderr.value(), '');
   });

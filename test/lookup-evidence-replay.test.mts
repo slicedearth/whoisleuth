@@ -54,8 +54,8 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
     },
     query: { submitted: 'example.test', registrableDomain: 'example.test', type: 'domain' },
     diagnostics: {
-      rdap: { status: 'success', fetchedAt: '2026-07-31T00:00:00.000Z' },
-      whois: { status: 'partial', queriedAt: '2026-07-31T00:00:00.000Z' },
+      rdap: { status: 'success', fetchedAt: '2026-07-31T00:00:00.000Z', timeStatus: 'accepted' },
+      whois: { status: 'partial', queriedAt: '2026-07-31T00:00:00.000Z', timeStatus: 'accepted' },
     },
     sources: {
       rdap: {

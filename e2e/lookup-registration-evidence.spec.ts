@@ -1679,6 +1679,17 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   const file = await download;
   const report = await readFile(await file.path(), 'utf8');
   expect(report.replaceAll('\\', '')).toContain('**Queried:** ' + registryAt);
+  expect(report).toContain('later than the export clock; not used for chronology');
+  await page.locator('.export-menu > summary').click();
+  const jsonDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const jsonFile = await jsonDownload;
+  const evidence = JSON.parse(await readFile(await jsonFile.path(), 'utf8'));
+  expect(evidence.generatedAt).toBe('2020-01-02T00:00:00.000Z');
+  expect(evidence.sources.whois.queriedAt).toBeNull();
+  expect(evidence.diagnostics.whois).toMatchObject({
+    status: 'partial', queriedAt: null, timeStatus: 'after_export', reportedAt: registryAt,
+  });
   await expandLookupFamilies(page);
   for (const label of ['Registration', 'Created', 'Expires']) {
     const fact = page.locator('.summaries article').filter({ has: page.getByText(label, { exact: true }) });

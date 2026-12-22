@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../../packages/contracts/lookup-evidence.mts';
+import { QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../../packages/contracts/lookup-evidence.mts';
+import { validPortableRegistrationTimes } from '../../lib/lookup-registration-times.mts';
 
 import {
   assertLookupEvidencePrivacySafeTree,
@@ -206,9 +207,10 @@ function validateLookupEvidenceRegistryAccess(value: unknown): void {
   if (access.authority !== null) enumeration(access.authority, ['context_only'], 'Lookup evidence registry authority');
 }
 
-function validateLookupEvidenceRegistrarDiagnostic(value: unknown): void {
+function validateLookupEvidenceRegistrarDiagnostic(value: unknown, timeFields: string[]): void {
   if (value === null) return;
-  const registrar = exact(value, ['status', 'endpoint', 'transportSecurity', 'httpStatus', 'fetchedAt', 'attempt'], 'Lookup evidence registrar diagnostic');
+  const registrar = exactOptional(value, ['status', 'endpoint', 'transportSecurity', 'httpStatus', 'fetchedAt', ...timeFields, 'attempt'],
+    ['reportedAt'], 'Lookup evidence registrar diagnostic');
   enumeration(registrar.status, ['success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled'], 'Lookup evidence registrar diagnostic status');
   let endpoint: URL | null = null;
   if (registrar.endpoint !== null) endpoint = absoluteUrl(registrar.endpoint, 'Lookup evidence registrar diagnostic endpoint', ['http:', 'https:']);
@@ -220,7 +222,8 @@ function validateLookupEvidenceRegistrarDiagnostic(value: unknown): void {
   if (registrar.attempt !== null) validateLookupEvidenceRdapAttempt(registrar.attempt, 'Lookup evidence registrar diagnostic attempt');
 }
 
-function validateLookupEvidenceCurrentDiagnostics(value: unknown): LookupEvidenceDiagnosticStates {
+function validateLookupEvidenceCurrentDiagnostics(value: unknown, version: number): LookupEvidenceDiagnosticStates {
+  const timeFields = version >= QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION ? ['timeStatus'] : [];
   const diagnostics = exactOptional(value, ['rdap', 'whois'], [
     'version', 'timing', 'registryAccess', 'availability', 'reverseDns',
     'network', 'securityTxt', 'sslbl',
@@ -229,7 +232,8 @@ function validateLookupEvidenceCurrentDiagnostics(value: unknown): LookupEvidenc
   if (diagnostics.timing !== undefined) validateLookupEvidenceTiming(diagnostics.timing);
   if (diagnostics.registryAccess !== undefined) validateLookupEvidenceRegistryAccess(diagnostics.registryAccess);
 
-  const rdap = exactOptional(diagnostics.rdap, ['status', 'errorCode', 'endpoint', 'transportSecurity', 'httpStatus', 'fetchedAt', 'attempts'], ['registrar'], 'Lookup evidence RDAP diagnostics');
+  const rdap = exactOptional(diagnostics.rdap, ['status', 'errorCode', 'endpoint', 'transportSecurity', 'httpStatus', 'fetchedAt', ...timeFields, 'attempts'],
+    ['registrar', 'reportedAt'], 'Lookup evidence RDAP diagnostics');
   const rdapStatus = enumeration(rdap.status, ['success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled'], 'Lookup evidence RDAP diagnostic status');
   optionalText(rdap.errorCode, 'Lookup evidence RDAP diagnostic error', 80);
   let rdapEndpoint: URL | null = null;
@@ -241,9 +245,10 @@ function validateLookupEvidenceCurrentDiagnostics(value: unknown): LookupEvidenc
   iso(rdap.fetchedAt, 'Lookup evidence RDAP diagnostic fetchedAt', true);
   array(rdap.attempts, 'Lookup evidence RDAP diagnostic attempts', 16)
     .forEach((item, index) => validateLookupEvidenceRdapAttempt(item, `Lookup evidence RDAP diagnostic attempt ${index + 1}`));
-  if (rdap.registrar !== undefined) validateLookupEvidenceRegistrarDiagnostic(rdap.registrar);
+  if (rdap.registrar !== undefined) validateLookupEvidenceRegistrarDiagnostic(rdap.registrar, timeFields);
 
-  const whois = exact(diagnostics.whois, ['status', 'errorCode', 'queriedAt', 'authoritativeHop', 'failedHop', 'conflictingHop'], 'Lookup evidence WHOIS diagnostics');
+  const whois = exactOptional(diagnostics.whois, ['status', 'errorCode', 'queriedAt', ...timeFields, 'authoritativeHop', 'failedHop', 'conflictingHop'],
+    ['reportedAt'], 'Lookup evidence WHOIS diagnostics');
   const whoisStatus = enumeration(whois.status, ['complete', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled'], 'Lookup evidence WHOIS diagnostic status');
   optionalText(whois.errorCode, 'Lookup evidence WHOIS diagnostic error', 80);
   iso(whois.queriedAt, 'Lookup evidence WHOIS diagnostic queriedAt', true);
@@ -611,7 +616,7 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
   let rdapDiagnosticStatus: string;
   let whoisDiagnosticStatus: string;
   diagnostics = record(root.diagnostics, 'Lookup evidence diagnostics');
-  const currentDiagnosticStates: LookupEvidenceDiagnosticStates = validateLookupEvidenceCurrentDiagnostics(diagnostics);
+  const currentDiagnosticStates: LookupEvidenceDiagnosticStates = validateLookupEvidenceCurrentDiagnostics(diagnostics, version);
   rdapDiagnosticStatus = currentDiagnosticStates.rdap;
   whoisDiagnosticStatus = currentDiagnosticStates.whois;
 
@@ -620,6 +625,9 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
   const whoisSourceStatus = validateLookupEvidenceWhois(sources.whois, version);
   if (rdapSourceStatus !== rdapDiagnosticStatus) fail('Lookup evidence RDAP source state');
   if (whoisSourceStatus !== whoisDiagnosticStatus) fail('Lookup evidence WHOIS source state');
+  if (!validPortableRegistrationTimes(version, diagnostics, sources, root.generatedAt)) {
+    fail('Lookup evidence registration observation times');
+  }
   const reverseDnsState = validateLookupEvidenceReverseDns(sources.reverseDns);
   const networkState = validateLookupEvidenceNetwork(sources.network);
   if (currentDiagnosticStates.reverseDns

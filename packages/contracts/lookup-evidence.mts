@@ -11,7 +11,8 @@ export const PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION = PUBLISHED_V2_LOO
 export const FORM_ATTRIBUTED_LOOKUP_EVIDENCE_SCHEMA_VERSION = 30;
 export const AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION = 31;
 export const RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION = 32;
-export const LOOKUP_EVIDENCE_SCHEMA_VERSION = RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION;
+export const QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION = 33;
+export const LOOKUP_EVIDENCE_SCHEMA_VERSION = QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION;
 export const SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS = Object.freeze([
   V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   PUBLISHED_V2_LOOKUP_EVIDENCE_SCHEMA_VERSION,
@@ -19,6 +20,7 @@ export const SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS = Object.freeze([
   HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   FORM_ATTRIBUTED_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
+  RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
   LOOKUP_EVIDENCE_SCHEMA_VERSION,
 ]);
 
@@ -55,5 +57,5 @@ export const LOOKUP_EVIDENCE_COMPATIBILITY = defineSchemaCompatibility({
   writeSemantics: 'read_only',
   byteBudget: LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES,
   owner: 'packages/contracts/lookup-evidence.mts',
-  note: 'Versions 26–30 retain their registry insight derivation. Version 30 adds attributed form destinations. Version 31 retains WHOIS registration classification; collection completion is not positive registration evidence. Version 32 interprets restoration qualifiers together with pending deletion.',
+  note: 'Versions 26–30 retain their original registry derivation. Version 30 attributes forms. Version 31 separates WHOIS classification from completion. Version 32 interprets restoration with pending deletion. Version 33 qualifies registration times by source.',
 });

@@ -50,6 +50,7 @@ import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSIO
 import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -496,6 +497,16 @@ export async function parseLookupEvidenceReplay(
     || (!whoisPublicationAvailable && Object.keys(retainedWhoisParsed).length > 0)) {
     throw new Error('Lookup evidence WHOIS publication state is inconsistent with its retained data.');
   }
+  for (const clock of [rdap.fetchedAt, whois.queriedAt]) {
+    if (clock != null && !timestamp(clock)) throw new Error('Registration timestamp is invalid or lacks an explicit timezone.');
+  }
+  if (!validPortableRegistrationTimes(schemaVersion, diagnostics, sources, exportedAt)) {
+    throw new Error('Lookup evidence registration observation times contradict their diagnostics.');
+  }
+  const times = {
+    rdap: replayRegistrationTime('rdap', rdap, record(diagnostics.rdap), exportedAt),
+    whois: replayRegistrationTime('whois', whois, record(diagnostics.whois), exportedAt),
+  };
   const replayRdap = schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION
     ? rdapSourceState === 'error'
       ? { status: rdapDiagnosticState, error: rdap.error, attempts: rdap.attempts }
@@ -504,12 +515,13 @@ export async function parseLookupEvidenceReplay(
           endpoint: rdap.endpoint,
           transportSecurity: rdap.transportSecurity,
           httpStatus: rdap.httpStatus,
-          fetchedAt: rdap.fetchedAt,
+          fetchedAt: times.rdap.observedAt,
           attempts: rdap.attempts,
           parsed: rdapPublicationAvailable ? rdap.parsed ?? null : null,
         }
     : {
         ...rdap,
+        fetchedAt: times.rdap.observedAt,
         status: rdapDiagnosticState,
         parsed: rdapPublicationAvailable ? rdap.parsed ?? null : null,
         raw: rdapPublicationAvailable ? rdap.raw ?? null : null,
@@ -519,7 +531,7 @@ export async function parseLookupEvidenceReplay(
       ? { status: whoisDiagnosticState, error: whois.error }
       : {
           status: whoisDiagnosticState,
-          queriedAt: whois.queriedAt,
+          queriedAt: times.whois.observedAt,
           authoritativeHop: whois.authoritativeHop,
           failedHop: whois.failedHop,
           conflictingHop: whois.conflictingHop,
@@ -528,6 +540,7 @@ export async function parseLookupEvidenceReplay(
         }
     : {
         ...whois,
+        queriedAt: times.whois.observedAt,
         status: whoisDiagnosticState,
         parsed: whoisPublicationAvailable ? whois.parsed ?? null : null,
         chain: whoisPublicationAvailable && Array.isArray(whois.chain) ? whois.chain : [],
@@ -583,8 +596,8 @@ export async function parseLookupEvidenceReplay(
   const registrarCompliance = registrarStanding ? registrarStanding.compliance : null;
   const sourceDescriptors: SourceDescriptor[] = [
     { id: 'submitted-query', label: 'Submitted query', value: { state: 'provided', complete: true, observedAt: exportedAt } },
-    { id: 'rdap', label: 'Registry RDAP', value: replayRdap, fallbackObservedAt: record(diagnostics.rdap).fetchedAt },
-    { id: 'whois', label: 'WHOIS', value: replayWhois, fallbackObservedAt: record(diagnostics.whois).queriedAt },
+    { id: 'rdap', label: 'Registry RDAP', value: replayRdap, fallbackObservedAt: times.rdap.observedAt },
+    { id: 'whois', label: 'WHOIS', value: replayWhois, fallbackObservedAt: times.whois.observedAt },
     { id: 'reverse-dns', label: 'Reverse DNS', value: sources.reverseDns },
     { id: 'network-context', label: 'Observed network context', value: sources.network },
     { id: 'dns', label: 'DNS', value: dns },
@@ -624,6 +637,15 @@ export async function parseLookupEvidenceReplay(
   const replaySources = sourceDescriptors
     .map(source)
     .map((item) => {
+      const clock = item.id === 'rdap' || item.id === 'whois' ? times[item.id] : null;
+      if (clock?.ambiguous || clock?.afterExport) {
+        return { ...item, complete: false, observedAt: null, limitations: [
+          clock.afterExport
+            ? 'The reported time is later than the export. It cannot date the publication.'
+            : 'This earlier export does not establish a consistent observation time. It cannot date the publication.',
+          ...item.limitations,
+        ].slice(0, 8) };
+      }
       if (query.type !== 'domain' || (item.id !== 'rdap' && item.id !== 'whois')
         || !['success', 'complete', 'partial'].includes(item.state)
         || registrationPublicationMatchesDomain(registryNames[item.id], query.registrableDomain)) return item;
@@ -740,7 +762,7 @@ export async function parseLookupEvidenceReplay(
   // Earlier exports retain their original interpretation except for unsupported date conflicts.
   const current = compareRegistrySources(rdapPublicationAvailable ? rdapParsed : null, whoisPublicationAvailable ? whoisParsed : null, {
     rdapStatus: rdapDiagnosticState, whoisStatus: whoisDiagnosticState,
-    rdapFetchedAt: rdap.fetchedAt, whoisQueriedAt: whois.queriedAt, generatedAt: document.generatedAt,
+    rdapFetchedAt: times.rdap.observedAt, whoisQueriedAt: times.whois.observedAt, generatedAt: document.generatedAt,
   });
   const comparison = schemaVersion >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION ? current : analysis.registryComparison;
   const contradictions = unique([
@@ -798,11 +820,9 @@ export async function parseLookupEvidenceReplay(
     'Missing or unsupported evidence remains unavailable and is not evidence of absence, safety, or equivalence.',
   ], MAX_LIMITATIONS);
 
-  // Portable sources contain the qualified time, not the raw private fetch.
-  // Their writer serialises an omitted diagnostic time as null.
   const registryDiagnostic = {
-    status: rdapDiagnosticState,
-    fetchedAt: record(diagnostics.rdap).fetchedAt ?? rdap.fetchedAt,
+    ...record(diagnostics.rdap),
+    fetchedAt: times.rdap.observedAt,
   };
   const recovery = options.includeRecovery && query.type === 'domain' && typeof query.registrableDomain === 'string'
     ? recoveryPublication(query.registrableDomain, replayRdap, registryDiagnostic, exportedAt) : null;
@@ -810,7 +830,7 @@ export async function parseLookupEvidenceReplay(
   const matchingExpiryPublication = expiryDomain && registrationPublicationMatchesDomain(rdapParsed.domain, expiryDomain);
   const registrationExpiry = expiryDomain ? {
     domain: expiryDomain, sourceState: rdapSourceState,
-    observedAt: matchingExpiryPublication ? timestamp(rdap.fetchedAt) ?? timestamp(record(diagnostics.rdap).fetchedAt) : null,
+    observedAt: matchingExpiryPublication ? times.rdap.observedAt : null,
     events: describeRegistryExpiryEvents(matchingExpiryPublication ? rdapParsed : null,
       rdapSourceState === 'success' && Boolean(matchingExpiryPublication)),
   } : null;

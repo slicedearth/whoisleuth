@@ -299,11 +299,11 @@ function projectedDiagnostics(value: JsonObject): Record<string, unknown> {
   return {
     ...selectedObjectValues(value, ['version']),
     rdap: {
-      ...selectedObjectValues(rdap, ['status']),
-      registrar: selectedObjectValues(registrar, ['status']),
+      ...selectedObjectValues(rdap, ['status', 'timeStatus', 'fetchedAt']),
+      registrar: selectedObjectValues(registrar, ['status', 'timeStatus', 'fetchedAt']),
     },
     whois: isJsonObject(value.whois)
-      ? selectedObjectValues(value.whois, ['status'])
+      ? selectedObjectValues(value.whois, ['status', 'timeStatus', 'queriedAt'])
       : {},
     availability: isJsonObject(value.availability)
       ? selectedObjectValues(value.availability, ['status'])
@@ -357,6 +357,9 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
   const registrarRdap = view.registrarRdap;
   const rdap = view.rdap;
   const whois = view.whois;
+  const clocks = registrationObservationClocks(response);
+  // Keep invalid times distinct from missing ones without retaining the raw input.
+  const publicationTime = (clock: unknown) => clock == null ? null : normalizeExplicitIsoTimestamp(clock) ?? '';
   const projectedRegistrarRdap = Object.keys(registrarRdap).length
     ? {
         ...selectedObjectValues(registrarRdap, [
@@ -364,16 +367,13 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
           'endpoint',
           'transportSecurity',
           'upstreamStatus',
-          'fetchedAt',
         ]),
+        fetchedAt: publicationTime(clocks.registrarFetchedAt),
         parsed: projectedRegistryPublication(view.registrarRdapParsed, {
           includeSourceHandle: false,
         }),
       }
     : null;
-  const clocks = registrationObservationClocks(response);
-  // Keep invalid times distinct from missing ones without retaining the raw input.
-  const publicationTime = (clock: unknown) => clock == null ? null : normalizeExplicitIsoTimestamp(clock) ?? '';
   const whoisQueriedAt = publicationTime(clocks.whoisQueriedAt);
   const rdapDiagnostics = isJsonObject(view.diagnostics.rdap) ? view.diagnostics.rdap : {};
   const whoisDiagnostics = isJsonObject(view.diagnostics.whois) ? view.diagnostics.whois : {};
@@ -407,6 +407,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
       'inputHostname',
       'registrableDomain',
     ]),
+    ...(clocks.generatedAt != null ? { generatedAt: publicationTime(clocks.generatedAt) } : {}),
     isSubdomain: response.isSubdomain === true,
     availability: projectedAvailability(view.availability),
     registryInsights,

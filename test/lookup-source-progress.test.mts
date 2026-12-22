@@ -87,6 +87,8 @@ describe('Lookup source progress settlements', () => {
       ['whois', [{ server: 'registry capability policy', queryProfile: 'not-issued', status: 'skipped' }], 'skipped', false],
       ['domain_evidence', { state: 'unknown' }, 'partial', false],
       ['registrar_rdap', {}, 'error', false],
+      ['registrar_rdap', { status: 'not_found', upstreamStatus: 404 }, 'partial', false],
+      ['registrar_rdap', { status: 'success', fetchedAt, parsed: { eventsTruncated: true } }, 'partial', true],
       ['network_context', { status: 'success', complete: false }, 'partial', false],
       ['security_txt', { status: 'unsupported' }, 'unsupported', false],
       ['reverse_dns', { status: 'skipped' }, 'skipped', false],

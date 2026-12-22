@@ -111,6 +111,9 @@ function normalizedState(
   }
 
   const status = record(value).status;
+  if (source === 'registrar_rdap' && (status === 'success' || status === 'not_found')) {
+    return rdapCollectionDiagnostic(record(value), collectedAt, truncated).status;
+  }
   if (typeof status === 'string' && DIRECT_STATES.has(status as LookupProgressState)) {
     if (status === 'success' && (truncated || record(value).complete === false)) return 'partial';
     return status as LookupProgressState;

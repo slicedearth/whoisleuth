@@ -32,6 +32,7 @@ import { securityTxtUnavailable } from './security-txt.mts';
 import { parseWhoisChain } from './whois.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
 import { whoisPublicationTime } from './whois-contracts.mts';
+import { registrationTime } from '../packages/evidence/registry-dates.mts';
 import type { RegistrationCutoffs } from './domain-registration.mts';
 import type { checkDomainAvailability } from './availability.mts';
 import type { ClassifiedQuery } from './classify.mts';
@@ -193,10 +194,16 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     }
   }
 
+  const registrarDiagnostic = registrarRdap && ['success', 'partial', 'not_found'].includes(registrarRdap.status)
+    ? rdapCollectionDiagnostic(registrarRdap, registrationCutoffs.registrar_rdap) : null;
+  // The cached reply is shared. Only qualify this lookup's copy.
+  const registrarPublication = registrarRdap && registrarDiagnostic
+    ? { ...registrarRdap, status: registrarDiagnostic.status, fetchedAt: registrarDiagnostic.fetchedAt }
+    : registrarRdap;
   const rdap = !rdapEnabled
     ? { skipped: true, detail: 'RDAP is disabled by deployment policy.' }
     : rdapRecord
-    ? { ...rdapRecord, ...(registrarRdap ? { registrarRdap } : {}) }
+    ? { ...rdapRecord, ...(registrarPublication ? { registrarRdap: registrarPublication } : {}) }
     : rdapResult.status === 'rejected'
       ? { error: boundedSourceDetail(rdapResult.reason, 'RDAP lookup failed'), attempts: rdapAttempts }
       : { status: 'unsupported', detail: 'No RDAP service is listed for this target in the IANA bootstrap.', attempts: rdapAttempts };
@@ -318,8 +325,8 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
 
   const lookupTiming = timing.snapshot();
   const publication = whoisPublicationTime(whoisChain, classified.type === 'domain' ? whois.parsed?.authoritativeHop : null, 'live');
-  const whoisQueriedAt = publication && (!registrationCutoffs.whois || publication <= registrationCutoffs.whois)
-    ? publication : null;
+  const whoisTime = registrationTime(publication, registrationCutoffs.whois ?? new Date().toISOString());
+  const whoisQueriedAt = whoisTime.observedAt;
   const diagnostics = {
     version: lookupTiming ? LOOKUP_DIAGNOSTICS_VERSION : LOOKUP_LEGACY_DIAGNOSTICS_VERSION,
     ...(lookupTiming ? { timing: lookupTiming } : {}),
@@ -335,14 +342,16 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       transportSecurity: rdapRecord ? rdapRecord.transportSecurity || null : null,
       httpStatus: rdapRecord ? rdapRecord.upstreamStatus ?? null : null,
       fetchedAt: rdapDiagnostic?.fetchedAt ?? null,
+      ...(!compact ? { timeStatus: rdapDiagnostic?.timeStatus ?? 'missing' } : {}),
       attempts: rdapAttempts,
       ...(registrarRdap ? {
         registrar: {
-          status: registrarRdap.status,
+          status: registrarDiagnostic?.status ?? registrarRdap.status,
           endpoint: registrarRdap.endpoint || null,
           transportSecurity: registrarRdap.transportSecurity || null,
           httpStatus: registrarRdap.upstreamStatus ?? null,
-          fetchedAt: registrarRdap.fetchedAt || null,
+          fetchedAt: registrarDiagnostic?.fetchedAt ?? null,
+          timeStatus: registrarDiagnostic?.timeStatus ?? 'missing',
           attempt: registrarRdap.attempt || null,
         },
       } : {}),
@@ -353,6 +362,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         ? LOOKUP_ERROR_CODES.FEATURE_DISABLED
         : whoisStatus === 'error' ? LOOKUP_ERROR_CODES.WHOIS_UPSTREAM_FAILED : null,
       queriedAt: whoisQueriedAt,
+      ...(!compact ? { timeStatus: whoisTime.timeStatus } : {}),
       authoritativeHop: whois.parsed ? whois.parsed.authoritativeHop || null : null,
       failedHop: whois.parsed ? whois.parsed.failedHop || null : null,
       conflictingHop: whois.parsed ? whois.parsed.conflictingHop || null : null,
@@ -486,8 +496,8 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         whoisStatus,
         whoisQueriedAt,
         registrarRdapParsed,
-        registrarRdapStatus: registrarRdap?.status,
-        registrarRdapFetchedAt: registrarRdap?.fetchedAt,
+        registrarRdapStatus: diagnostics.rdap.registrar?.status,
+        registrarRdapFetchedAt: diagnostics.rdap.registrar?.fetchedAt,
       })
     : null;
   const registrarStanding = classified.type === 'domain' && !compact

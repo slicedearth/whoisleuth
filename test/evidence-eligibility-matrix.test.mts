@@ -58,8 +58,11 @@ test('portable evidence cannot upgrade discarded date qualifiers or replace the 
   lookup.whois.chain = [{ queriedAt: EARLIER }];
   lookup.whois.parsed.createdDate = newer;
   assert.deepEqual(registrationObservationClocks(lookup), {
-    rdapFetchedAt: older, registrarFetchedAt: 'invalid', whoisQueriedAt: EARLIER, generatedAt: EARLIER,
+    rdapFetchedAt: older, registrarFetchedAt: '', whoisQueriedAt: EARLIER, generatedAt: EARLIER,
   });
+  const rejected = buildLookupEvidence(lookup, { generatedAt: LATER }).diagnostics.rdap.registrar;
+  assert.equal(rejected?.timeStatus, 'rejected');
+  assert.equal(rejected?.fetchedAt, null);
   assert.equal(eligibleLookupDate(lookup, 'createdDate')?.source, 'WHOIS');
   for (const patch of [{ domainName: 'other.example' }, { createdDateTruncated: true }, { createdDate: between }]) {
     const sample = structuredClone(lookup);

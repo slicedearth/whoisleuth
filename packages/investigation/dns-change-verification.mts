@@ -7,7 +7,7 @@ import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control
 import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { registrationClockRejected } from '../evidence/registry-dates.mts';
+import { rdapPublicationTime } from '../evidence/registry-dates.mts';
 import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
 
 export const MAX_DNS_CHANGE_PLAN_BYTES = 128 * 1024;
@@ -106,9 +106,7 @@ export function projectDnsChangeObservation(input: Readonly<{
   const delegation = record(dns.delegation);
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
   const rdapInScope = dnsChangeHostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
-  const rdapAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt), diagnosticAt = normalizeExplicitIsoTimestamp(diagnostic.fetchedAt);
-  const registryAt = registrationClockRejected('rdap', diagnostic) || (rdapAt && diagnosticAt && rdapAt !== diagnosticAt)
-    ? null : rdapAt ?? diagnosticAt;
+  const registryAt = rdapPublicationTime(rdap, diagnostic, input.exportedAt);
   const registryNs = rdapInScope ? records(registry.nameservers, dnsChangeHostname, 200) : null;
   const registryDs = rdapInScope ? records(registry.dsData, canonicalDsRecord, 50) : null;
   const recursiveInScope = (availability.domain === undefined || availability.domain === domain)
@@ -138,8 +136,8 @@ export function projectDnsChangeObservation(input: Readonly<{
   return {
     domain, exportedAt: input.exportedAt ?? null,
     mx: lookupMxObservation(availability, domain),
-    registryNs: observation(registryNs, registryAt, registry.nameserversTruncated === false && Boolean(registryNs?.length)),
-    registryDs: observation(registryDs, registryAt, registry.dsDataTruncated === false && registryDs !== null
+    registryNs: observation(registryNs, registryAt, registryAt !== '' && registry.nameserversTruncated === false && Boolean(registryNs?.length)),
+    registryDs: observation(registryDs, registryAt, registryAt !== '' && registry.dsDataTruncated === false && registryDs !== null
       && (registryDs.length > 0 ? registry.delegationSigned !== false : registry.delegationSigned === false)),
     recursiveNs: observation(recursiveNs, dns.observedAt, (dns.status === 'success' || dns.status === 'partial')
       && nsQuery.status === 'success' && nsQuery.truncated === false && nsQuery.discarded === 0 && Boolean(recursiveNs?.length)),

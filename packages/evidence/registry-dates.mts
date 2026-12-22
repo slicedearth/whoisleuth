@@ -3,7 +3,7 @@
 // helpers only produce additive Date/ISO companions for comparison, storage,
 // and presentation.
 
-import { normalizeExplicitIsoTimestamp } from './observation.mts';
+import { normalizeExplicitIsoTimestamp, readObservationTime } from './observation.mts';
 
 const REGISTRY_MONTHS: Readonly<Record<string, number>> = Object.freeze({
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
@@ -260,10 +260,32 @@ function registryDateIso(value: unknown): string | null {
 type Publication = Readonly<Record<string, unknown>>;
 export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
 
+/** Check against the end of this collection, not the later response or export. */
+export function registrationTime(value: unknown, collectedAt: unknown) {
+  if (value == null) return { timeStatus: 'missing', observedAt: null } as const;
+  const clock = readObservationTime(value, collectedAt);
+  if (clock.ageDays === null || !clock.observedAt) return { timeStatus: 'rejected', observedAt: null } as const;
+  return { timeStatus: 'accepted', observedAt: clock.observedAt } as const;
+}
+
 /** A partial collector explicitly clearing its timestamp is not the same as
  * an older record omitting the field. Never recover that time from raw data. */
 export function registrationClockRejected(source: 'rdap' | 'whois', diagnostic: Publication): boolean {
+  if (diagnostic.timeStatus !== undefined) {
+    return diagnostic.timeStatus !== 'accepted' && diagnostic.timeStatus !== 'legacy';
+  }
   return diagnostic.status === 'partial' && diagnostic[source === 'rdap' ? 'fetchedAt' : 'queriedAt'] === null;
+}
+
+/** A cleared or contradictory clock must not be treated like a field omitted
+ * by an older writer. The empty string keeps registrationDate constrained. */
+export function rdapPublicationTime(source: Publication, diagnostic: Publication, boundary?: unknown) {
+  if (registrationClockRejected('rdap', diagnostic)) return '';
+  const value = source.fetchedAt ?? diagnostic.fetchedAt;
+  if (value == null) return null;
+  const time = registrationTime(value, boundary ?? value).observedAt;
+  if (!time || (diagnostic.fetchedAt != null && normalizeExplicitIsoTimestamp(diagnostic.fetchedAt) !== time)) return '';
+  return time;
 }
 
 // Display can retain an incomplete publication's date. Compact projections,

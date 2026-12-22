@@ -5,7 +5,7 @@
 // missing value keeps its source state instead of becoming an absence.
 
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { registrationClockRejected, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
@@ -97,15 +97,29 @@ export function registrationObservationClocks(document: unknown) {
   // A collector can reject the clock before the final response is assembled.
   // Do not resurrect it from a raw record or discovery hop. Older documents
   // without this diagnostic can still use the original publication time.
+  // A lookup-wide observation can precede individual answers. Use the
+  // completed document to bound their display, but retain the older
+  // observation limit for lifecycle decisions in compact records.
+  const generatedAt = lookup.generatedAt;
+  const withinCapture = (clock: unknown) => {
+    if (clock == null || generatedAt == null) return clock;
+    return registrationTime(clock, generatedAt).observedAt ?? '';
+  };
   const fetched = (data: JsonRecord, status: JsonRecord) =>
-    data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
+    rdapPublicationTime(data, status, generatedAt) ?? withinCapture(status.observedAt ?? data.observedAt);
+  function queried() {
+    if (registrationClockRejected('whois', directory)) return '';
+    if (directory.timeStatus === 'accepted') return withinCapture(directory.queriedAt);
+    const chainTime = whoisPublicationTime(whois.chain, authority, 'retained');
+    if (whois.queriedAt != null && chainTime != null
+      && normalizeExplicitIsoTimestamp(whois.queriedAt) !== chainTime) return '';
+    return withinCapture(chainTime ?? whois.queriedAt ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt);
+  }
   return {
-    rdapFetchedAt: registrationClockRejected('rdap', registry) ? '' : fetched(rdap, registry),
+    rdapFetchedAt: fetched(rdap, registry),
     registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
-    whoisQueriedAt: registrationClockRejected('whois', directory) ? ''
-      : whois.queriedAt ?? whoisPublicationTime(whois.chain, authority, 'retained')
-        ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
-    generatedAt: lookup.generatedAt ?? lookup.observedAt,
+    whoisQueriedAt: queried(),
+    generatedAt: generatedAt ?? lookup.observedAt,
   };
 }
 

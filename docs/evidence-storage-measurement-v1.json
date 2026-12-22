@@ -397,7 +397,7 @@
           },
           {
             "kind": "evidence_pin",
-            "payloadDigest": "sha256:80b30124ea268241af2f0078053b490471e1213e0027e2379f637b690063c099",
+            "payloadDigest": "sha256:3a42d8a06fa6dfb0c49368a54b94672145931491450f9ee2395306eebabd72b1",
             "occurrences": 500,
             "payloadBytes": 601,
             "grossDuplicateBytes": 299899
@@ -430,7 +430,7 @@
           },
           {
             "kind": "evidence_pin",
-            "payloadDigest": "sha256:927231d1f5b72ae878d8439f41babc3cb5bffbdfe868cdc2b902bfe474d2bbc4",
+            "payloadDigest": "sha256:5f05fc7d6e01047f9eec211325ce69664ce2e649e928ef8f9d1d68ca5cd4bee6",
             "occurrences": 500,
             "exactForms": 1,
             "payloadBytes": 601,

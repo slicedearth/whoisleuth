@@ -11,6 +11,7 @@ import {
   scanBoundedJson,
 } from '../packages/analysis/bounded-json.mts';
 import { utf8ByteLength } from '../packages/analysis/bounded-text.mts';
+import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
 import { classifyDomainQuery } from '../packages/analysis/domain-query.mts';
 import {
   CLI_LOOKUP_SCHEMA as SAVED_LOOKUP_SCHEMA,
@@ -372,6 +373,9 @@ function assertLookupEnvelope(document: UnknownRecord, label: string, admission:
   const whoisDiagnostics = objectOrNull(diagnostics?.whois);
   const rdapStatus = requiredStatus(rdapDiagnostics?.status, RDAP_STATUSES, 'diagnostics.rdap.status');
   const whoisStatus = requiredStatus(whoisDiagnostics?.status, WHOIS_STATUSES, 'diagnostics.whois.status');
+  if (!validLookupRegistrationTimes(document)) {
+    throw new TypeError(`${label} registration observation times contradict their diagnostics.`);
+  }
   const rdap = objectOrNull(document.rdap);
   const whois = objectOrNull(document.whois);
   const availability = objectOrNull(document.availability);

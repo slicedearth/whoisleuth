@@ -1,7 +1,7 @@
 import { buildRegistryInsights } from './registry-insights.mts';
 import { resolveRegistrarIanaId } from './registrar-standing-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
+import { rdapPublicationTime } from '../packages/evidence/registry-dates.mts';
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -11,10 +11,9 @@ const object = (value: unknown): Record<string, unknown> =>
 export function recoveryPublication(domain: string, rdap: unknown, diagnostic: unknown, exportedAt: string) {
   const source = object(rdap), status = object(diagnostic), parsed = object(source.parsed);
   if (!registrationPublicationMatchesDomain(parsed.domain, domain) || !['success', 'partial'].includes(String(status.status))) return null;
-  if (registrationClockRejected('rdap', status)) return null;
-  const observedAt = normalizeExplicitIsoTimestamp(source.fetchedAt ?? status.fetchedAt);
   const savedAt = normalizeExplicitIsoTimestamp(exportedAt);
-  if (!observedAt || !savedAt || observedAt > savedAt) return null;
+  const observedAt = rdapPublicationTime(source, status, savedAt);
+  if (!observedAt || !savedAt) return null;
   const facts = buildRegistryInsights({ rdapParsed: parsed, rdapStatus: status.status, rdapFetchedAt: observedAt, generatedAt: savedAt });
   const name = object(parsed.registrar).name;
   return {
