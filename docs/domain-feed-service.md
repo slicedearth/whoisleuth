@@ -48,6 +48,8 @@ An optional access gateway can use `WHOISLEUTH_DOMAIN_FEED_ACCESS_CLIENT_ID` and
 
 The browser sends an explicit query to its own authenticated `POST /api/domain-feed` endpoint. Existing login, same-origin admission, rate and bounded-search concurrency checks apply in both server adapters. The endpoint accepts `{ "operation": "status" }` or `{ "operation": "query", "feedIds": ["tif-mini"], "selection": { "hosts": ["exact.example"], "terms": ["brand"] } }`. Only selected literal terms, canonical exact hosts and feed IDs reach the service. Brand profile identifiers, login cookies and target scan options do not. Local Brand context is applied after reply validation. A status request checks configuration/cache health; it does not download source data.
 
+Status and query requests share the `certificate_search` concurrency limit with Certificate Transparency and web archive history: two per session and four per runtime instance. The [request limits](operations.md#request-limits-and-operation-admission) also apply.
+
 When disabled or incompletely configured, status returns `enabled: false` without a request and queries report disconnected. The ordinary Lookup, Bulk and monitoring paths do not contact this service. Never enable it merely to remove a disconnected message.
 
 ## Bounds, cache and freshness

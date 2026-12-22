@@ -197,7 +197,9 @@ Express and functions share fixed-window request controls:
 | Route family | Default ceiling |
 | --- | ---: |
 | Login | 10 attempts per 5 minutes per IPv4 address or IPv6 /64 |
-| Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, Certificate Transparency, and posture | 1,000 requests per minute per client IP |
+| General API, including Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, certificate search, domain feed and posture | 1,000 requests per minute per client IP |
+| Public contact route | 60 requests per 10 minutes per client IP |
+| Prerendered HTML served through the Express limiter | 600 requests per minute per client IP |
 | Scheduled-monitor management | 60 authenticated requests per minute per warm runtime and signed session, plus the general API limit |
 | Hosted infrastructure edition | 10 authenticated reads per minute per warm runtime and signed session, plus the general API limit and function edge limit |
 
@@ -208,10 +210,22 @@ IPv4-mapped addresses share the ordinary IPv4 bucket. IPv6 /64 aggregation
 limits interface-address rotation but can also group users on one network;
 rotation across prefixes or runtime instances needs deployment-wide controls.
 
-Netlify adds code-based per-IP rules for login and the main Lookup route. Check
-the deploy log to confirm that both rules were applied. Direct function paths
-still enforce function-level authentication, policy, rate, and concurrency
-checks.
+Netlify also has these code-based rules, grouped by client IP and site domain.
+These are the configured values, not confirmation that the edge applied them.
+Check the post-processing log for each deployment, including warnings about
+unsupported rules. A successful build alone does not verify enforcement.
+
+| Route | Requests | Window (seconds) |
+| --- | ---: | ---: |
+| `/api/login` | 10 | 180 |
+| `/api/lookup` | 1000 | 60 |
+| `/api/contact-route` | 60 | 600 |
+| `/api/domain-feed` | 60 | 600 |
+| `/api/infrastructure-edition` | 30 | 600 |
+
+The Lookup rule belongs to the redirect. The remaining rules are declared on
+the functions. Direct function paths still enforce the applicable in-process
+authentication, policy, rate and concurrency checks.
 
 Network-heavy authenticated operations also acquire an immediate lease:
 
@@ -219,7 +233,7 @@ Network-heavy authenticated operations also acquire an immediate lease:
 | --- | --- | ---: | ---: |
 | `registry_light` | Fast Lookup, RDAP, registry-scoped nameserver search, Fast availability | 12 | 36 |
 | `registry_deep` | Deep Lookup, WHOIS, Deep availability | 4 | 12 |
-| `certificate_search` | Certificate Transparency or web archive history | 2 | 4 |
+| `certificate_search` | Certificate Transparency, web archive history and domain-feed search (shared) | 2 | 4 |
 | `posture_audit` | Official-domain settings review or explicitly selected resolver comparison | 3 | 8 |
 
 Closing an Express collection request cancels its active transports and stops
