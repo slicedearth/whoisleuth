@@ -475,6 +475,11 @@ export function selectMaterializedPackageSources(
   materializedSources: readonly string[],
 ): readonly string[] {
   const selected = new Set(materializedSources);
+  // A type-only edge also makes the compiler copy the entire imported module.
+  // Fail on a misplaced dependency; never silently filter a required file.
+  if (selected.has('packages/contracts/schema-lifecycle.mts')) {
+    throw new TypeError('CLI sources must use runtime contracts, not the repository schema inventory.');
+  }
   for (const source of runtimeSources) {
     if (!selected.has(source)) {
       throw new TypeError(`CLI dependency graph source ${source} is not reachable from the materialised entrypoint closure.`);
@@ -792,7 +797,9 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       stagingRoot,
       sourceRoot,
       CLI_PACKAGE_ENTRY_MODULES,
-      { compilerRoot: sourceRoot, dependencyRoot: sourceRoot },
+      // Only first-party modules are compiled. Licences, attribution and
+      // third-party notices are separate, required package entries.
+      { compilerRoot: sourceRoot, dependencyRoot: sourceRoot, removeComments: true },
     );
     await chmod(path.join(stagingRoot, 'bin', 'whoisleuth.mjs'), 0o755);
     await Promise.all([

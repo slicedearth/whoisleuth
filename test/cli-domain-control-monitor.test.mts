@@ -10,8 +10,8 @@ import type { ClassifiedQuery } from '../lib/classify.mts';
 import { buildDomainControlManifest, DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA } from '../lib/domain-control-manifest.mts';
 import {
   DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA,
-  DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE,
 } from '../packages/contracts/domain-control-flight-recorder.mts';
+import { DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-flight-recorder-lifecycle.mts';
 import { MAX_DOMAIN_CONTROL_MONITOR_INPUT_BYTES } from '../packages/contracts/domain-control-monitor.mts';
 
 const NOW = '2026-08-05T04:00:00.000Z';

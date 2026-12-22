@@ -22,7 +22,7 @@ export type ExtractedLifecycleFixture = Readonly<{
 
 export type ExtractedLifecycleFormat = Readonly<{
   descriptor: SchemaCompatibilityDescriptor;
-  lifecycleSchema: string;
+  schema: string;
   requiredKeys: readonly string[];
   optionalKeys: readonly string[];
   hook: ExtractedLifecycleHook;
@@ -62,7 +62,7 @@ function contractState(format: ExtractedLifecycleFormat, version: number) {
       ? 'not_applicable' as const
       : format.descriptor.futureVersionBehavior,
     migrationTarget: !current && format.descriptor.migration === 'normalize_to_current'
-      ? { schema: format.lifecycleSchema, version: format.descriptor.currentVersion }
+      ? { schema: format.schema, version: format.descriptor.currentVersion }
       : null,
   };
 }
@@ -73,7 +73,7 @@ function fixtureRecord(format: ExtractedLifecycleFormat, fixture: ExtractedLifec
   return {
     ...fixture,
     contentDigestSha256: null,
-    schema: format.lifecycleSchema,
+    schema: format.schema,
     role: state.lifecycle === 'current' ? 'current' as const : 'historical' as const,
     expectation: state.lifecycle === 'retired'
       ? 'historical_output_exact' as const
@@ -96,7 +96,7 @@ export function buildExtractedLifecycleFamily(
   )));
   const contracts = options.formats.flatMap((format) => format.descriptor.supportedVersions.map((version) => ({
     compatibilityId: format.descriptor.id,
-    schema: format.lifecycleSchema,
+    schema: format.schema,
     version,
     role: 'document' as const,
     ...contractState(format, version),
@@ -105,12 +105,12 @@ export function buildExtractedLifecycleFamily(
     canonicalisation: null,
     byteBudget: format.descriptor.byteBudget,
     fixtureIds: fixtures
-      .filter((fixture) => fixture.schema === format.lifecycleSchema && fixture.version === version)
+      .filter((fixture) => fixture.schema === format.schema && fixture.version === version)
       .map((fixture) => fixture.id),
   })));
   const shapes = options.formats.flatMap((format) => format.descriptor.supportedVersions.map((version) => ({
     id: lifecycleShapeId(format, version),
-    schema: format.lifecycleSchema,
+    schema: format.schema,
     versions: [version],
     objects: [{
       path: '$',
@@ -181,13 +181,13 @@ export function buildExtractedLifecycleFamily(
       operation: outputOnly ? 'produce-reviewed-output' : 'validate-and-produce',
       acceptedContracts: acceptedVersions.length
         ? [{
-          schema: format.lifecycleSchema,
+          schema: format.schema,
           versions: acceptedVersions,
           mode: 'direct' as const,
         }]
         : [],
       emittedContract: {
-        schema: format.lifecycleSchema,
+        schema: format.schema,
         version: format.descriptor.currentVersion,
       },
       shapeIds,
@@ -209,7 +209,7 @@ export function buildExtractedLifecycleFamily(
     hooks,
     serialisationProfiles: [{
       id: serialisationProfileId,
-      schema: serialisedFormat.lifecycleSchema,
+      schema: serialisedFormat.schema,
       versions: [serialisedFormat.descriptor.currentVersion],
       mediaType: 'application/json' as const,
       encoding: 'utf-8' as const,

@@ -1,4 +1,4 @@
-import type { AcquisitionDueDiligence } from './acquisition-due-diligence.mts';
+import type { AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import {
   ACQUISITION_DECISION_PACKET_SCHEMA,

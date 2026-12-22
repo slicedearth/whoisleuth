@@ -6,8 +6,7 @@ import { KEV_SOURCE_URL, MAX_KEV_SOURCE_BYTES, parseKevSource, assessKevPublishe
 import { SSLBL_SOURCE_URL, MAX_SSLBL_SOURCE_BYTES, parseSslblCertificateCsv, assessSslblSnapshotUpdate, buildSslblSnapshotData } from './sslbl-source.mts';
 import { admitRetainedSourceData, prepareRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import { sslblSnapshotHealth } from './sslbl-intelligence.mts';
-import type { EditionReview } from './retained-source-channel.mts';
-import type { AutomaticSourceId } from '../packages/contracts/retained-source-edition.mts';
+import type { AutomaticSourceId, EditionReview } from '../packages/contracts/retained-source-edition.mts';
 
 const AUTOMATIC_PUBLISHERS = {
   sslbl: { url: SSLBL_SOURCE_URL, bytes: MAX_SSLBL_SOURCE_BYTES },

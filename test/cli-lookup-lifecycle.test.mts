@@ -6,12 +6,12 @@ import { describe, test } from 'node:test';
 import {
   CLI_LOOKUP_QUERY_TYPES,
   CLI_LOOKUP_SCHEMA,
-  CLI_LOOKUP_SCHEMA_LIFECYCLE,
   CLI_LOOKUP_VERSION,
   PUBLIC_CLI_LOOKUP_VERSION,
   HOMEPAGE_CLI_LOOKUP_VERSION,
   MAX_CLI_LOOKUP_BYTES,
 } from '../packages/contracts/cli-lookup.mts';
+import { CLI_LOOKUP_SCHEMA_LIFECYCLE } from '../packages/contracts/cli-lookup-lifecycle.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
 import {

@@ -13,9 +13,9 @@ import {
   DOMAIN_CONTROL_MANIFEST_READABLE_VERSIONS,
   DOMAIN_CONTROL_MANIFEST_SCHEMA,
   DOMAIN_CONTROL_MANIFEST_VERSION,
-  DOMAIN_CONTROL_SCHEMA_LIFECYCLE,
   PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION,
 } from '../packages/contracts/domain-control-manifest.mts';
+import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-manifest-lifecycle.mts';
 import {
   defineSchemaLifecycleFamily,
   type SchemaLifecycleFamily,
@@ -70,7 +70,7 @@ describe('domain-control schema lifecycle', () => {
   it('owns current writers and the exact supported public readers', () => {
     assertRecursivelyFrozen(DOMAIN_CONTROL_SCHEMA_LIFECYCLE);
     assert.equal(DOMAIN_CONTROL_SCHEMA_LIFECYCLE.id, 'domain-control-manifest');
-    assert.equal(DOMAIN_CONTROL_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-manifest.mts');
+    assert.equal(DOMAIN_CONTROL_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-manifest-lifecycle.mts');
     assert.equal(DOMAIN_CONTROL_SCHEMA_LIFECYCLE.privacy, 'analyst_authored_sensitive');
     assert.deepEqual(DOMAIN_CONTROL_MANIFEST_READABLE_VERSIONS, [2, 3]);
     assert.deepEqual(DOMAIN_CONTROL_MANIFEST_CANONICALIZATION_ROUTES, DOMAIN_CONTROL_MANIFEST_READABLE_VERSIONS.map((version) => ({

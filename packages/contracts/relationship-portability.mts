@@ -41,7 +41,7 @@ export const RELATIONSHIP_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFa
   formats: [
     {
       descriptor: RELATIONSHIP_GRAPH_COMPATIBILITY,
-      lifecycleSchema: RELATIONSHIP_GRAPH_EXPORT_SCHEMA,
+      schema: RELATIONSHIP_GRAPH_EXPORT_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'source', 'graph', 'limitations'], optionalKeys: [],
       hook: { module: 'packages/relationships/case-relationship-graph-export.mts', exportName: 'buildRelationshipGraphDocument', role: 'builder', runtime: 'shared' },
       fixtures: [
@@ -50,7 +50,7 @@ export const RELATIONSHIP_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFa
     },
     {
       descriptor: RELATIONSHIP_CLUSTERS_COMPATIBILITY,
-      lifecycleSchema: REVIEWED_RELATIONSHIP_CLUSTERS_SCHEMA,
+      schema: REVIEWED_RELATIONSHIP_CLUSTERS_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'sourceRelationshipCount', 'review', 'limitations'], optionalKeys: [],
       hook: { module: 'packages/relationships/case-relationship-clusters.mts', exportName: 'buildCaseRelationshipClusterExport', role: 'builder', runtime: 'shared' },
       fixtures: [{ id: 'reviewed-relationship-clusters-v2', path: 'test/fixtures/extracted-domain-lifecycle/reviewed-relationship-clusters-v2.json', bytes: 200, sha256: '6a33b0f06f7b927659b4c32182a609d70b8ec2b14ccc9bf34778b75354f448ce', version: CASE_RELATIONSHIP_CLUSTER_VERSION }],

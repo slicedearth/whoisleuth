@@ -1,42 +1,6 @@
 // Pure evidence-coverage projection shared by Lookup artefact builders.
-export type EvidenceCoverageCategory = 'analysis' | 'external' | 'network' | 'registry' | 'web';
-export type EvidenceCoverageState =
-  | 'complete'
-  | 'not_found'
-  | 'partial'
-  | 'skipped'
-  | 'unavailable'
-  | 'unknown'
-  | 'unsupported';
-
-export type EvidenceCoverageInput = Readonly<{
-  id: string;
-  label: string;
-  category: EvidenceCoverageCategory;
-  status?: unknown;
-  complete?: unknown;
-  truncated?: unknown;
-  limitations?: unknown;
-}>;
-
-export type EvidenceCoverageEntry = Readonly<{
-  id: string;
-  label: string;
-  category: EvidenceCoverageCategory;
-  state: EvidenceCoverageState;
-  statusLabel: string;
-  truncated: boolean;
-  limitations: readonly string[];
-  manualReviewSuggested: boolean;
-}>;
-
-export type EvidenceCoverageLedger = Readonly<{
-  version: 1;
-  entries: readonly EvidenceCoverageEntry[];
-  counts: Readonly<Record<EvidenceCoverageState, number>>;
-  completeCount: number;
-  limitedCount: number;
-}>;
+import type { EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
+export type { EvidenceCoverageCategory, EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
 
 export type LookupEvidenceCoverageInput = Readonly<{
   targetType?: unknown;

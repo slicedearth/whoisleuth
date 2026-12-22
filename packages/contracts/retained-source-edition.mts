@@ -17,6 +17,14 @@ export const HOSTED_SOURCE_IDS = [...AUTOMATIC_SOURCE_IDS, ...REVIEW_SOURCE_IDS]
 export type HostedSourceId = typeof HOSTED_SOURCE_IDS[number];
 export const RETAINED_SOURCE_IDS = HOSTED_SOURCE_IDS;
 export type RetainedSourceId = typeof RETAINED_SOURCE_IDS[number];
+
+export type EditionReview = Readonly<{
+  reason: 'publisher_removals' | 'publisher_revision' | 'publisher_data_rejected'
+    | 'stored_edition_unverified' | 'candidate_not_current' | 'unsupported_source_action';
+  added?: number;
+  removed?: number;
+}>;
+
 export const HOSTED_INFRASTRUCTURE_EDITION_PATH = '/api/infrastructure-edition';
 export const SOURCE_EDITION_DIGEST_HEADER = 'X-WHOISleuth-Edition-Digest';
 

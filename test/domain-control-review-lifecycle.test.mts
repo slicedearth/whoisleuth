@@ -35,7 +35,6 @@ import {
   DOMAIN_CONTROL_REVIEW_OBSERVATION_KEYS,
   DOMAIN_CONTROL_REVIEW_ROOT_KEYS,
   DOMAIN_CONTROL_REVIEW_SCHEMA,
-  DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE,
   DOMAIN_CONTROL_REVIEW_VERSION,
   MAX_DOMAIN_CONTROL_REVIEW_COMMAND_BYTES,
   MAX_DOMAIN_CONTROL_REVIEW_DOMAIN_INPUT_LENGTH,
@@ -51,10 +50,10 @@ import {
   MAX_DOMAIN_CONTROL_REVIEW_TEXT_LENGTH,
   MIN_DOMAIN_CONTROL_REVIEW_LOOKUPS,
 } from '../packages/contracts/domain-control-review.mts';
+import { DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-review-lifecycle.mts';
 import {
   DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA,
   DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
-  DOMAIN_CONTROL_SCHEMA_LIFECYCLE,
   DOMAIN_CONTROL_SPKI_SHA256_HEX_LENGTH,
   MAX_CANONICAL_DOMAIN_CONTROL_RECORDS,
   MAX_DOMAIN_CONTROL_CAA_PRESENTATION_LENGTH,
@@ -64,6 +63,7 @@ import {
   MAX_DOMAIN_CONTROL_MANIFEST_ENTRIES,
   MAX_DOMAIN_CONTROL_TIMESTAMP_LENGTH,
 } from '../packages/contracts/domain-control-manifest.mts';
+import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-manifest-lifecycle.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { defineSchemaLifecycleFamily } from '../packages/contracts/schema-lifecycle.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
@@ -90,7 +90,7 @@ describe('domain-control review schema lifecycle', () => {
       SCHEMA_LIFECYCLE_REGISTRY.find((family) => family.id === DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.id),
       DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE,
     );
-    assert.equal(DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-review.mts');
+    assert.equal(DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-review-lifecycle.mts');
     assert.deepEqual(
       DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.contracts.map((contract) => [
         contract.schema,
@@ -322,7 +322,7 @@ describe('domain-control review schema lifecycle', () => {
       const actual = inventory.entries.find((entry) => entry.id === id);
       assert.ok(actual, id);
       assert.deepEqual(actual, descriptor);
-      assert.equal(actual.owner, 'packages/contracts/domain-control-review.mts');
+      assert.equal(actual.owner, 'packages/contracts/domain-control-review-lifecycle.mts');
     }
     assert.equal(inventory.entries.filter((entry) => (
       entry.schema === DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA

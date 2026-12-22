@@ -336,7 +336,13 @@ describe('scoped CLI package contract', () => {
     try {
       await mkdir(path.join(repository, 'lib'));
       await writeFile(path.join(repository, 'lib', 'needed.mts'), 'export const needed = 1;\n', 'utf8');
-      await writeFile(path.join(repository, 'lib', 'stable.mts'), "import { needed } from './needed.mts';\nexport const value = needed;\n", 'utf8');
+      await writeFile(path.join(repository, 'lib', 'stable.mts'), [
+        '#!/usr/bin/env node',
+        '// Implementation note',
+        "import { needed } from './needed.mts';",
+        'export const value = needed;',
+        "export const label = '/* literal */';",
+      ].join('\n'), 'utf8');
       await writeFile(path.join(repository, 'lib', 'unreferenced.mts'), 'export const unreviewed = 2;\n', 'utf8');
       const snapshot = await capturePackageSourceSnapshot(repository, [
         'lib/needed.mts',
@@ -357,8 +363,12 @@ describe('scoped CLI package contract', () => {
         stagingRoot,
         sourceRoot,
         ['lib/stable.mts'],
+        { removeComments: true },
       );
       const compiled = await readFile(path.join(stagingRoot, 'lib', 'stable.mjs'), 'utf8');
+      assert.ok(compiled.startsWith('#!/usr/bin/env node\n'));
+      assert.ok(compiled.includes('/* literal */'));
+      assert.doesNotMatch(compiled, /Implementation note/u);
       assert.match(compiled, /\.\/needed\.mjs/u);
       assert.doesNotMatch(compiled, /value = 2/u);
       await assert.rejects(
@@ -398,6 +408,14 @@ describe('scoped CLI package contract', () => {
       ['bin/whoisleuth.mts', 'cli/runner.mts', 'lib/unreferenced.mts'],
       ['bin/whoisleuth.mts', 'cli/runner.mts', 'lib/needed.mts'],
     ), /not reachable from the materialised entrypoint closure/iu);
+  });
+
+  test('rejects the schema inventory even through a compiler-only edge', () => {
+    const runtime = ['cli/runner.mts', 'packages/contracts/domain-control-manifest.mts'];
+    assert.deepEqual(selectMaterializedPackageSources(runtime, runtime), runtime);
+    assert.throws(() => selectMaterializedPackageSources(runtime, [
+      ...runtime, 'packages/contracts/schema-lifecycle.mts',
+    ]), /repository schema inventory/u);
   });
 
   test('generates a private version-aligned manifest with exact locked runtime dependencies', () => {

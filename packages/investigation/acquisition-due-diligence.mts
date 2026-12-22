@@ -1,24 +1,6 @@
 // Pure acquisition-review projection shared by browser and CLI artefact consumers.
-export type AcquisitionReviewState = 'authoritative' | 'observed' | 'review' | 'unavailable';
-
-export type AcquisitionReviewItem = Readonly<{
-  id: 'availability' | 'contacts' | 'lifecycle' | 'mail' | 'nameservers' | 'operations' | 'policy_eligibility' | 'policy_lifecycle' | 'policy_transfer' | 'tls' | 'transfer' | 'web';
-  label: string;
-  state: AcquisitionReviewState;
-  detail: string;
-  provenance: string;
-}>;
-
-export type AcquisitionDueDiligence = Readonly<{
-  version: 2;
-  label: string;
-  state: 'incomplete' | 'registered' | 'review_transition' | 'sale_signal' | 'unregistered_observation';
-  items: readonly AcquisitionReviewItem[];
-  transitionDependencies: readonly AcquisitionReviewItem[];
-  policyChecks: readonly AcquisitionReviewItem[];
-  nextSteps: readonly string[];
-  limitations: readonly string[];
-}>;
+import type { AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
+export type { AcquisitionReviewState, AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 
 type UnknownRecord = Record<string, unknown>;
 

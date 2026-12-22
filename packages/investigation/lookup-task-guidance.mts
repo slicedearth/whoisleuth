@@ -1,11 +1,6 @@
-export const LOOKUP_GUIDANCE_TASKS = Object.freeze([
-  'general',
-  'acquisition',
-  'brand',
-  'incident',
-  'owned',
-] as const);
-export type LookupGuidanceTask = typeof LOOKUP_GUIDANCE_TASKS[number];
+import { LOOKUP_GUIDANCE_TASKS, type LookupTaskView as LookupGuidanceTask } from './lookup-artefact-inputs.mts';
+
+export { LOOKUP_GUIDANCE_TASKS, type LookupGuidanceTask };
 export type LookupGuidanceMode = 'fast' | 'deep' | 'review_retained';
 
 export type LookupTaskGuidance = Readonly<{

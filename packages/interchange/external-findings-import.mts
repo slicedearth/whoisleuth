@@ -90,6 +90,24 @@ export type ExternalFindingsDocument = Readonly<{
   findings: readonly ExternalFinding[];
 }>;
 
+export type ExternalFindingConversionFormat =
+  | 'dnsx-jsonl'
+  | 'httpx-jsonl'
+  | 'certificate-observations-v1'
+  | 'dns-observations-v1'
+  | 'domain-observations-v1';
+
+export type ExternalFindingConversionReport = Readonly<{
+  format: ExternalFindingConversionFormat;
+  document: ExternalFindingsDocument;
+  inputRows: number;
+  accepted: number;
+  rejected: number;
+  duplicates: number;
+  truncated: boolean;
+  exclusions: readonly Readonly<{ row: number; reason: string }>[];
+}>;
+
 export type ExternalFindingsMergeResult = Readonly<{
   cases: CaseRecord[];
   casesCreated: number;

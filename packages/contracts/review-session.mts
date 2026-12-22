@@ -17,7 +17,7 @@ export const REVIEW_SESSION_LIFECYCLE_FAMILY = /* @__PURE__ */ defineSchemaLifec
   plane: 'browser', projection: 'browser_import', retention: 'browser_indexeddb', notePolicy: 'allowed_bounded',
   includedCategories: ['review-filters', 'selected-review-reference', 'evidence-fingerprint', 'unfinished-review-forms', 'local-revision', 'save-time', 'private-review-question', 'admitted-view-baseline'],
   excludedCategories: ['collected-source-payloads', 'session-credentials', 'public-export'],
-  formats: [{ descriptor: REVIEW_SESSION_COMPATIBILITY, lifecycleSchema: REVIEW_SESSION_SCHEMA,
+  formats: [{ descriptor: REVIEW_SESSION_COMPATIBILITY, schema: REVIEW_SESSION_SCHEMA,
     requiredKeys: ['schema', 'version', 'records'], optionalKeys: [],
     hook: { module: 'packages/workspace/review-session.mts', exportName: 'normalizeReviewSessionStore', role: 'normaliser', runtime: 'shared' },
     fixtures: [

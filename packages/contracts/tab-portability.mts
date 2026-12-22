@@ -78,7 +78,7 @@ export const TAB_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFamily(buil
   formats: [
     {
       descriptor: CANDIDATE_HANDOFF_COMPATIBILITY,
-      lifecycleSchema: CANDIDATE_HANDOFF_LIFECYCLE_SCHEMA,
+      schema: CANDIDATE_HANDOFF_LIFECYCLE_SCHEMA,
       requiredKeys: ['version', 'token', 'createdAt', 'source', 'candidates'],
       optionalKeys: ['generatedCandidates', 'generatedCandidateTotal', 'generatedCandidatesTruncated'],
       hook: { module: 'packages/investigation/candidate-handoff.mts', exportName: 'parseSerializedHandoff', role: 'normaliser', runtime: 'shared' },
@@ -86,7 +86,7 @@ export const TAB_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFamily(buil
     },
     {
       descriptor: SYNTHETIC_DEMO_TAB_COMPATIBILITY,
-      lifecycleSchema: SYNTHETIC_DEMO_TAB_LIFECYCLE_SCHEMA,
+      schema: SYNTHETIC_DEMO_TAB_LIFECYCLE_SCHEMA,
       requiredKeys: ['version', 'started', 'profileReady', 'candidatesReady', 'selectedCandidateId', 'caseReady', 'caseStatus', 'note', 'followUpReady'],
       optionalKeys: [],
       hook: { module: TAB_PORTABILITY_CONTRACT_OWNER, exportName: 'validateSyntheticDemoTabContract', role: 'structure_validator', runtime: 'shared' },
@@ -94,7 +94,7 @@ export const TAB_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFamily(buil
     },
     {
       descriptor: SYNTHETIC_DEMO_EXPORT_COMPATIBILITY,
-      lifecycleSchema: SYNTHETIC_DEMO_EXPORT_SCHEMA,
+      schema: SYNTHETIC_DEMO_EXPORT_SCHEMA,
       requiredKeys: ['schema', 'version', 'synthetic'],
       optionalKeys: ['generatedAt', 'exportedAt', 'warning', 'profile', 'case', 'assessment', 'provenance', 'relationship', 'evidence', 'timeline', 'limitations', 'state'],
       hook: { module: TAB_PORTABILITY_CONTRACT_OWNER, exportName: 'validateSyntheticDemoExportContract', role: 'structure_validator', runtime: 'shared' },

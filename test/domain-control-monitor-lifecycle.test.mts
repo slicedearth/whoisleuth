@@ -27,7 +27,6 @@ import {
   DOMAIN_CONTROL_MONITOR_LIMITATIONS,
   DOMAIN_CONTROL_MONITOR_MANIFEST_KEYS,
   DOMAIN_CONTROL_MONITOR_ROOT_KEYS,
-  DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE,
   MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MAX_DOMAIN_CONTROL_MONITOR_DOMAINS,
   MAX_DOMAIN_CONTROL_MONITOR_ERROR_LENGTH,
@@ -40,6 +39,7 @@ import {
   MIN_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MIN_DOMAIN_CONTROL_MONITOR_DOMAINS,
 } from '../packages/contracts/domain-control-monitor.mts';
+import { DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-monitor-lifecycle.mts';
 import {
   MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY as MANIFEST_MONITOR_CONCURRENCY,
   MAX_DOMAIN_CONTROL_MONITOR_DOMAINS as MANIFEST_MONITOR_DOMAINS,
@@ -122,7 +122,7 @@ describe('domain-control monitor schema lifecycle', () => {
       SCHEMA_LIFECYCLE_REGISTRY.find((family) => family.id === DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.id),
       DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE,
     );
-    assert.equal(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-monitor.mts');
+    assert.equal(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-monitor-lifecycle.mts');
     assert.deepEqual(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.contracts.map((contract) => [
       contract.schema,
       contract.version,
@@ -233,7 +233,7 @@ describe('domain-control monitor schema lifecycle', () => {
       inventory.entries.find((entry) => entry.id === DOMAIN_CONTROL_MONITOR_COMPATIBILITY.id),
       DOMAIN_CONTROL_MONITOR_COMPATIBILITY,
     );
-    assert.equal(DOMAIN_CONTROL_MONITOR_COMPATIBILITY.owner, 'packages/contracts/domain-control-monitor.mts');
+    assert.equal(DOMAIN_CONTROL_MONITOR_COMPATIBILITY.owner, 'packages/contracts/domain-control-monitor-lifecycle.mts');
     assert.equal(MANIFEST_MONITOR_DOMAINS, MAX_DOMAIN_CONTROL_MONITOR_DOMAINS);
     assert.equal(MANIFEST_MONITOR_CONCURRENCY, MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY);
     assert.equal(MANIFEST_MONITOR_MINIMUM_DOMAINS, MIN_DOMAIN_CONTROL_MONITOR_DOMAINS);

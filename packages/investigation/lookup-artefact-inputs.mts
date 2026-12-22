@@ -1,7 +1,72 @@
-import type { EvidenceCoverageState } from './evidence-coverage-ledger.mts';
-import type { LookupGuidanceTask as LookupTaskView } from './lookup-task-guidance.mts';
+export const LOOKUP_GUIDANCE_TASKS = Object.freeze([
+  'general',
+  'acquisition',
+  'brand',
+  'incident',
+  'owned',
+] as const);
+export type LookupTaskView = typeof LOOKUP_GUIDANCE_TASKS[number];
 
-export type { LookupGuidanceTask as LookupTaskView } from './lookup-task-guidance.mts';
+export type AcquisitionReviewState = 'authoritative' | 'observed' | 'review' | 'unavailable';
+
+export type AcquisitionReviewItem = Readonly<{
+  id: 'availability' | 'contacts' | 'lifecycle' | 'mail' | 'nameservers' | 'operations' | 'policy_eligibility' | 'policy_lifecycle' | 'policy_transfer' | 'tls' | 'transfer' | 'web';
+  label: string;
+  state: AcquisitionReviewState;
+  detail: string;
+  provenance: string;
+}>;
+
+export type AcquisitionDueDiligence = Readonly<{
+  version: 2;
+  label: string;
+  state: 'incomplete' | 'registered' | 'review_transition' | 'sale_signal' | 'unregistered_observation';
+  items: readonly AcquisitionReviewItem[];
+  transitionDependencies: readonly AcquisitionReviewItem[];
+  policyChecks: readonly AcquisitionReviewItem[];
+  nextSteps: readonly string[];
+  limitations: readonly string[];
+}>;
+
+export type EvidenceCoverageCategory = 'analysis' | 'external' | 'network' | 'registry' | 'web';
+export type EvidenceCoverageState =
+  | 'complete'
+  | 'not_found'
+  | 'partial'
+  | 'skipped'
+  | 'unavailable'
+  | 'unknown'
+  | 'unsupported';
+
+export type EvidenceCoverageInput = Readonly<{
+  id: string;
+  label: string;
+  category: EvidenceCoverageCategory;
+  status?: unknown;
+  complete?: unknown;
+  truncated?: unknown;
+  limitations?: unknown;
+}>;
+
+export type EvidenceCoverageEntry = Readonly<{
+  id: string;
+  label: string;
+  category: EvidenceCoverageCategory;
+  state: EvidenceCoverageState;
+  statusLabel: string;
+  truncated: boolean;
+  limitations: readonly string[];
+  manualReviewSuggested: boolean;
+}>;
+
+export type EvidenceCoverageLedger = Readonly<{
+  version: 1;
+  entries: readonly EvidenceCoverageEntry[];
+  counts: Readonly<Record<EvidenceCoverageState, number>>;
+  completeCount: number;
+  limitedCount: number;
+}>;
+
 export type LookupDecisionState = 'conflict' | 'uncertain';
 export type LookupDecisionImportance = 'high' | 'medium' | 'low';
 

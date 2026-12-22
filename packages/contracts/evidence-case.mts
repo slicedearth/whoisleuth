@@ -20,7 +20,7 @@ export const EVIDENCE_CASE_LIFECYCLE_FAMILY = /* @__PURE__ */ defineSchemaLifecy
   plane: 'browser', projection: 'browser_import', retention: 'browser_indexeddb', notePolicy: 'allowed_bounded',
   includedCategories: ['case-title-and-id', 'selected-screenshot-reference', 'selected-email-reference-and-hostname-claims'],
   excludedCategories: ['original-file-bytes', 'email-addresses', 'complete-urls', 'source-filenames', 'inferred-domain'],
-  formats: [{ descriptor: EVIDENCE_CASE_COMPATIBILITY, lifecycleSchema: EVIDENCE_CASE_SCHEMA, requiredKeys: ['schema','version','records'], optionalKeys: [],
+  formats: [{ descriptor: EVIDENCE_CASE_COMPATIBILITY, schema: EVIDENCE_CASE_SCHEMA, requiredKeys: ['schema','version','records'], optionalKeys: [],
     hook: { module: 'packages/cases/evidence-case.mts', exportName: 'normalizeEvidenceCases', role: 'normaliser', runtime: 'shared' },
     fixtures: [{ id: 'evidence-case-v1', path: 'test/fixtures/extracted-domain-lifecycle/evidence-case-v1.json', version: 1, bytes: 361,
       sha256: '8fc4ae56a45682572baa5c35d934012b875e3ad558524c53fb85188c175d1a3b' }] }],
