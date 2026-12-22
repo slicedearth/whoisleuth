@@ -17,7 +17,7 @@ type AuthorityObservation = Observation & Readonly<{ address: string | null }>;
 const record = (value: unknown): Fields => value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {};
 const unobserved: Observation = Object.freeze({ values: null, observedAt: null, complete: false });
 
-function hostname(value: unknown): string {
+export function dnsChangeHostname(value: unknown): string {
   if (typeof value !== 'string' || value.length > 254) return '';
   const name = value.toLowerCase().replace(/\.$/u, '');
   return isValidAsciiHostname(name) ? name : '';
@@ -39,6 +39,11 @@ function intendedMxValue(value: unknown): string {
 }
 
 export function readDnsChangePlan(raw: string) {
+  return readDnsChangePlanInputs(raw).plan;
+}
+
+/** Migration checks also validate extra fields on the original before/after sections. */
+export function readDnsChangePlanInputs(raw: string) {
   const plan = parseBoundedJsonObject(raw, {
     label: 'DNS change rehearsal', maximumBytes: MAX_DNS_CHANGE_PLAN_BYTES,
     limits: { maximumDepth: 10, maximumContainerItems: 256 },
@@ -46,14 +51,15 @@ export function readDnsChangePlan(raw: string) {
   if (plan.schema !== DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA || plan.schemaVersion !== DNS_CHANGE_REHEARSAL_VERSION) {
     throw new TypeError('Select a supported DNS change rehearsal export.');
   }
-  const domain = hostname(plan.domain), generatedAt = normalizeExplicitIsoTimestamp(plan.generatedAt);
+  const domain = dnsChangeHostname(plan.domain), generatedAt = normalizeExplicitIsoTimestamp(plan.generatedAt);
   const before = record(plan.observed), proposed = record(plan.analystProposed);
-  const recursiveNs = records(before.nameservers, hostname, MAX_REHEARSAL_NAMESERVERS);
-  const registryNs = records(before.registryNameservers, hostname, MAX_REHEARSAL_NAMESERVERS);
+  const recursiveNs = records(before.nameservers, dnsChangeHostname, MAX_REHEARSAL_NAMESERVERS);
+  const registryNs = records(before.registryNameservers, dnsChangeHostname, MAX_REHEARSAL_NAMESERVERS);
   const registryDs = records(before.ds, canonicalDsRecord, MAX_REHEARSAL_RECORDS);
-  const plannedNs = records(proposed.nameservers, hostname, MAX_REHEARSAL_NAMESERVERS);
+  const plannedNs = records(proposed.nameservers, dnsChangeHostname, MAX_REHEARSAL_NAMESERVERS);
   const plannedDs = records(proposed.ds, canonicalDsRecord, MAX_REHEARSAL_RECORDS);
-  const intended = Array.isArray(plan.findings) ? plan.findings.map(record).filter(item => item.id === 'intended_input') : [];
+  const findings = Array.isArray(plan.findings) ? plan.findings.map(record) : [];
+  const intended = findings.filter(item => item.id === 'intended_input');
   if (!domain.includes('.') || domain !== plan.domain || !generatedAt || typeof before.complete !== 'boolean'
     || !recursiveNs || !registryNs || !registryDs || !plannedNs?.length || !plannedDs
     || intended.length !== 1 || intended[0]!.state !== 'ready') {
@@ -66,10 +72,23 @@ export function readDnsChangePlan(raw: string) {
   }
   // MX intent is optional for NS/DS verification; an unreadable set only withholds the MX check.
   const intendedMx = proposed.mx === undefined ? [] : records(proposed.mx, intendedMxValue, MAX_REHEARSAL_RECORDS);
-  return { domain, generatedAt, baselineComplete: before.complete, recursiveNs, registryNs, registryDs, plannedNs,
-    plannedDs: plannedDs.length || dnssec === 'disable' ? plannedDs : null,
-    dsRequested: plannedDs.length > 0 || dnssec !== 'unchanged',
-    intendedMx: intendedMx && validNullMxSet(intendedMx) ? intendedMx.sort(compareMxValues) : null };
+  return {
+    plan: {
+      domain,
+      generatedAt,
+      baselineComplete: before.complete,
+      recursiveNs,
+      registryNs,
+      registryDs,
+      plannedNs,
+      plannedDs: plannedDs.length || dnssec === 'disable' ? plannedDs : null,
+      dsRequested: plannedDs.length > 0 || dnssec !== 'unchanged',
+      intendedMx: intendedMx && validNullMxSet(intendedMx) ? intendedMx.sort(compareMxValues) : null,
+    },
+    before,
+    proposed,
+    blocked: findings.some(item => item.state === 'blocked'),
+  };
 }
 
 function observation(values: string[] | null, time: unknown, complete: boolean): Observation {
@@ -80,32 +99,32 @@ function observation(values: string[] | null, time: unknown, complete: boolean):
 export function projectDnsChangeObservation(input: Readonly<{
   domain: unknown; availability: unknown; rdap: unknown; rdapDiagnostic: unknown; exportedAt?: string;
 }>) {
-  const domain = hostname(input.domain);
+  const domain = dnsChangeHostname(input.domain);
   if (!domain.includes('.') || domain !== input.domain) return null;
   const availability = record(input.availability), dns = record(availability.dns);
   const delegation = record(dns.delegation);
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
-  const rdapInScope = hostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
+  const rdapInScope = dnsChangeHostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
   const rdapAt = normalizeExplicitIsoTimestamp(rdap.fetchedAt), diagnosticAt = normalizeExplicitIsoTimestamp(diagnostic.fetchedAt);
   const registryAt = rdapAt && diagnosticAt && rdapAt !== diagnosticAt ? null : rdapAt ?? diagnosticAt;
-  const registryNs = rdapInScope ? records(registry.nameservers, hostname, 200) : null;
+  const registryNs = rdapInScope ? records(registry.nameservers, dnsChangeHostname, 200) : null;
   const registryDs = rdapInScope ? records(registry.dsData, canonicalDsRecord, 50) : null;
   const recursiveInScope = (availability.domain === undefined || availability.domain === domain)
     && lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) === domain;
   const nsQuery = record(record(dns.diagnostics).ns);
-  const recursiveNs = recursiveInScope && dns.source === 'dns' ? records(record(dns.records).ns, hostname, 32) : null;
+  const recursiveNs = recursiveInScope && dns.source === 'dns' ? records(record(dns.records).ns, dnsChangeHostname, 32) : null;
   const authorityRows = delegation.delegationHealthVersion === 1 && delegation.domain === domain && delegation.source === 'dns_delegation'
     && Array.isArray(delegation.authorities) && delegation.authorities.length <= DNS_DELEGATION_SAMPLE_LIMITS.nameservers ? delegation.authorities : [];
   const sampled = new Map<string, readonly AuthorityObservation[]>();
   for (const value of authorityRows) {
     const source = record(value);
-    const server = hostname(source.nameserver);
+    const server = dnsChangeHostname(source.nameserver);
     if (!server) continue;
     if (sampled.has(server)) { sampled.set(server, []); continue; }
     const attempts = Array.isArray(source.attempts) && source.attempts.length <= DNS_DELEGATION_SAMPLE_LIMITS.addressesPerNameserver ? source.attempts : [];
     sampled.set(server, attempts.map(value => {
       const attempt = record(value);
-      const values = records(attempt.nameservers, hostname, 16);
+      const values = records(attempt.nameservers, dnsChangeHostname, 16);
       // The collector caps this set without a per-attempt truncation marker.
       return {
         ...observation(values, delegation.observedAt, attempt.state === 'success' && Boolean(values?.length && values.length < 16)),
@@ -270,12 +289,8 @@ function pairMx(intended: readonly string[], observed: readonly string[]) {
 }
 
 /**
- * Compare an explicitly selected intended MX set with the later Lookup's resolver answer for the exact rehearsal
- * hostname. This is separate from the strict NS/DS gate and never changes it.
- */
-/**
- * `required` records that the caller made this comparison an exit-status gate. It never changes the state or reason;
- * without it the result is exactly the separately reported check.
+ * Compare the resolver answer for the rehearsal hostname, independently of NS/DS.
+ * `required` adds an exit-status gate without changing the comparison or its reason.
  */
 export function reviewDnsChangeMx(plan: ReturnType<typeof readDnsChangePlan>, later: DnsChangeObservation, options: Readonly<{ required?: boolean; rollbackToNoData?: boolean }> = {}) {
   if (plan.domain !== later.domain) throw new TypeError('The rehearsal and later Lookup must cover the same registration domain.');

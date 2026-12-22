@@ -130,6 +130,13 @@
   }
   const layerLabel = (layer: keyof typeof CONTAINMENT_CONTROL_LAYERS | null) => layer ? CONTAINMENT_CONTROL_LAYERS[layer].label : 'Unsupported or unreadable rule';
   const categories = Object.keys(OUTCOME_REPORT_CATEGORIES) as OutcomeReportCategory[];
+
+  function reportTimes(reports: ContainmentOutcomeReview['targets'][number]['reports'], category: OutcomeReportCategory) {
+    return reports
+      .filter(item => item.category === category)
+      .map(item => `${item.occurredAt} (${item.sourceClass})`)
+      .join('; ') || 'none';
+  }
 </script>
 
 <div class="body">
@@ -161,9 +168,36 @@
         <article aria-label={`Outcome for ${target.objectKind ?? 'object'} on ${target.host ?? 'unretained object'}`}>
           <h6>{target.objectKind?.replaceAll('_', ' ') ?? 'Object'} on {target.host ?? 'an unretained object'} · {OUTCOME_TARGET_STATES[target.state]}</h6>
           <div class="columns">
-            <section aria-label="Planned"><strong>Plan</strong><small>Rehearsal outcome: {target.plannedOutcome.replaceAll('_', ' ')}</small>{#if target.otherProposals.length}<small>Other retained proposals also name this object: {target.otherProposals.length} (context only)</small>{/if}</section>
-            <section aria-label="Reported"><strong>Reported (linked to this proposal)</strong>{#each categories as category}<small>{OUTCOME_REPORT_CATEGORIES[category]}: {target.reports.filter(item => item.category === category).map(item => `${item.occurredAt} (${item.sourceClass})`).join('; ') || 'none'}</small>{/each}{#if target.contextReports.length}<small>Context, not linked: {target.contextReports.length} scoped event{target.contextReports.length === 1 ? '' : 's'}</small>{/if}{#if target.unscopedReports}<small>Not associated: {target.unscopedReports} event{target.unscopedReports === 1 ? '' : 's'} without recorded object scope</small>{/if}</section>
-            <section aria-label="Observed"><strong>Observed</strong>{#each target.observations as item (item.reviewId)}<small>{item.observedAt}: {OUTCOME_OBSERVATION_STATES[item.state]}</small>{:else}<small>No observation of this exact object by the review time.</small>{/each}{#each target.hostObservations as item (item.reviewId)}<small>Host-level context {item.observedAt}: {item.recordedState.replaceAll('_', ' ')}, not assessed for this object</small>{/each}</section>
+            <section aria-label="Planned">
+              <strong>Plan</strong>
+              <small>Rehearsal outcome: {target.plannedOutcome.replaceAll('_', ' ')}</small>
+              {#if target.otherProposals.length}
+                <small>Other retained proposals also name this object: {target.otherProposals.length} (context only)</small>
+              {/if}
+            </section>
+            <section aria-label="Reported">
+              <strong>Reported (linked to this proposal)</strong>
+              {#each categories as category}
+                <small>{OUTCOME_REPORT_CATEGORIES[category]}: {reportTimes(target.reports, category)}</small>
+              {/each}
+              {#if target.contextReports.length}
+                <small>Context, not linked: {target.contextReports.length} scoped event{target.contextReports.length === 1 ? '' : 's'}</small>
+              {/if}
+              {#if target.unscopedReports}
+                <small>Not associated: {target.unscopedReports} event{target.unscopedReports === 1 ? '' : 's'} without recorded object scope</small>
+              {/if}
+            </section>
+            <section aria-label="Observed">
+              <strong>Observed</strong>
+              {#each target.observations as item (item.reviewId)}
+                <small>{item.observedAt}: {OUTCOME_OBSERVATION_STATES[item.state]}</small>
+              {:else}
+                <small>No observation of this exact object by the review time.</small>
+              {/each}
+              {#each target.hostObservations as item (item.reviewId)}
+                <small>Host-level context {item.observedAt}: {item.recordedState.replaceAll('_', ' ')}, not assessed for this object</small>
+              {/each}
+            </section>
           </div>
         </article>
       {/each}

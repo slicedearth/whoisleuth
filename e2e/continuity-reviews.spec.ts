@@ -128,7 +128,10 @@ test('an offline rule replay withholds the later registrar until the reviewer ma
   await replay.getByLabel('Independent reference label').selectOption('benign');
   await replay.getByRole('button', { name: 'Reveal rule results' }).press('Enter');
   await expect(replay.getByRole('status')).toContainText('baseline: match · draft: no match');
-  await expect(replay.getByText(/Baseline .*false positives: 1/u)).toBeVisible();
+  await expect(replay.getByText(
+    'Baseline · correct: 0 of 1 labelled · abstained on 0 labelled · false positives: 1 · unknown labels excluded: 0',
+    { exact: true },
+  )).toBeVisible();
   await replay.getByRole('button', { name: 'Open next checkpoint' }).click();
   await expect(replay.getByRole('heading', { name: /Checkpoint 2 of 2/u })).toBeFocused();
   await expect(replay).toContainText('Replacement');

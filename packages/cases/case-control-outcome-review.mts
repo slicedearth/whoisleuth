@@ -165,11 +165,16 @@ export function reviewContainmentOutcome(record: CaseRecord, proposals: readonly
       .map(review => ({ reviewId: review.id, observedAt: review.observedAt, recordedState: review.state, completeness: review.completeness })));
     const eligible = observations.filter(item => item.state === 'change_recorded' || item.state === 'still_observed');
     const latestEligible = eligible.filter(item => item.observedAt === eligible.at(-1)?.observedAt);
-    const state: OutcomeTargetState = latestEligible.length && latestEligible.every(item => item.state === 'change_recorded') ? 'later_change_recorded'
-      : latestEligible.length ? 'still_observed'
-        : reports.some(report => report.category === 'configured_action_reported') ? 'reported_not_independently_observed'
-          : reports.some(report => report.category === 'acknowledgement') ? 'acknowledged_only'
-            : observations.length || reports.length ? 'unassessed' : 'no_linked_evidence';
+    let state: OutcomeTargetState;
+    if (latestEligible.length) {
+      state = latestEligible.every(item => item.state === 'change_recorded') ? 'later_change_recorded' : 'still_observed';
+    } else if (reports.some(report => report.category === 'configured_action_reported')) {
+      state = 'reported_not_independently_observed';
+    } else if (reports.some(report => report.category === 'acknowledgement')) {
+      state = 'acknowledged_only';
+    } else {
+      state = observations.length || reports.length ? 'unassessed' : 'no_linked_evidence';
+    }
     return { inputId: input.id, objectDigest: input.objectDigest!, object, plannedOutcome: input.outcome, reports, contextReports, unscopedReports,
       reportsAfterReviewTime, observations, hostObservations, otherProposals, state };
   });

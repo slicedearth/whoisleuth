@@ -15,6 +15,7 @@
     readDnsMigrationPlan,
     type DnsMigrationAssurance,
     type DnsMigrationPlan,
+    type MigrationCheckState,
     type MigrationServiceObservation,
     type MigrationTlsObservation,
     type MigrationSubject,
@@ -139,7 +140,13 @@
       error = cause instanceof Error ? cause.message : 'The migration review could not be prepared.';
     }
   }
-  const stateLabel = (state: string) => state === 'observation_needed' ? 'Observation needed' : DNS_CHANGE_ROW_LABELS[state as keyof typeof DNS_CHANGE_ROW_LABELS] ?? state;
+
+  function stateLabel(state: MigrationCheckState, rollback = false) {
+    if (state === 'observation_needed') return 'Observation needed';
+    if (rollback && state === 'matches') return 'Matches previous state';
+    if (rollback && state === 'differs') return 'Differs from previous state';
+    return DNS_CHANGE_ROW_LABELS[state];
+  }
 </script>
 
 <section class="migration card" aria-labelledby="dns-migration-title">
@@ -201,7 +208,14 @@
               {#if 'planConsistency' in subject.knownBefore && subject.knownBefore.planConsistency}<small>Rehearsal nameservers versus expected settings: {subject.knownBefore.planConsistency.replaceAll('_', ' ')}</small>{/if}
             </section>
             <section aria-label={`Intended state checks for ${subject.hostname}`}><h5>Intended state</h5>
-              {#each subject.intended as check, index (`${index}-${check.source}`)}<small>{#if check.required && check.state !== 'matches'}<StatusMark name="warning" circled size={16} />{/if}{check.dependency} · {check.source} · {check.record}: {stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}</small>{:else}<small>No intended-state check could run.</small>{/each}
+              {#each subject.intended as check, index (`${index}-${check.source}`)}
+                <small>
+                  {#if check.required && check.state !== 'matches'}<StatusMark name="warning" circled size={16} />{/if}
+                  {check.dependency} · {check.source} · {check.record}: {stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}
+                </small>
+              {:else}
+                <small>No intended-state check could run.</small>
+              {/each}
             </section>
             <section aria-label={`Rollback checks for ${subject.hostname}`}><h5>Supposed rollback</h5>
               {#if subject.rollback}
@@ -209,7 +223,7 @@
                 {#each subject.rollback.checks as check, index (`${index}-${check.source}`)}
                   <small>
                     {check.dependency} · {check.source} · {check.record}:
-                    {check.state === 'matches' ? 'Matches previous state' : check.state === 'differs' ? 'Differs from previous state' : stateLabel(check.state)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}
+                    {stateLabel(check.state, true)}{check.required ? '' : ' (not required)'}{check.observedAt ? ` · ${check.observedAt}` : ''}{check.detail ? ` — ${check.detail}` : ''}
                   </small>
                 {/each}
               {:else}<small>No rollback claimed.</small>{/if}
