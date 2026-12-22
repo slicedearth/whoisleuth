@@ -1633,14 +1633,20 @@ test('the timeline keeps registry dates when the later WHOIS referral fails', as
   const domain = 'example.test';
   const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
   const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+  const discoveryAt = '2020-01-01T23:59:59.000Z';
+  const chain = [
+    { server: 'whois.iana.org', queriedAt: discoveryAt },
+    { server: hops.authoritativeHop, queriedAt: '2020-01-02T00:00:01.000Z' },
+    { server: hops.failedHop, queriedAt: '2020-01-02T00:00:02.000Z', error: 'timeout' },
+  ];
   await page.route('**/api/lookup?*', route => route.fulfill({ json: {
     query: domain, type: 'domain', registrableDomain: domain,
     availability: { domain, state: 'registered', confidence: 'high', source: 'whois', ...dates },
     rdap: { status: 'unsupported' },
-    whois: { parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'partial', ...hops, ...dates } },
+    whois: { chain, parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'partial', ...hops, ...dates } },
     diagnostics: {
       rdap: { status: 'unsupported' }, availability: { status: 'complete' },
-      whois: { status: 'partial', queriedAt: '2026-08-02T00:00:00.000Z', ...hops },
+      whois: { status: 'partial', queriedAt: discoveryAt, ...hops },
     },
   } }));
   await page.locator('#query').fill(domain);

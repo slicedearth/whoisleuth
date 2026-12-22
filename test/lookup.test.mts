@@ -747,45 +747,65 @@ describe('runUnifiedLookup', () => {
     assert.equal(snapshot?.registrar, 'Fixture registrar');
   });
 
-  test('a failed onward referral keeps the registry dates in Lookup, saved CLI briefs and compact Bulk', async t => {
-    const queriedAt = '2026-08-02T00:00:00.000Z';
-    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(queriedAt) });
+  test('Lookup, saved CLI briefs and compact Bulk use the registry query time even after a failed referral', async t => {
+    const discoveryAt = '2026-08-02T00:00:01.000Z';
+    const between = '2026-08-02T00:00:02.000Z';
+    const registryAt = '2026-08-02T00:00:03.000Z';
+    const tooLate = '2026-08-02T00:00:03.001Z';
+    const registrarAt = '2026-08-02T00:00:05.000Z';
+    const savedAt = '2026-08-02T00:00:06.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(savedAt) });
     const target = classifiedDomain.inputHostname!;
-    const created = '2026-07-20T04:00:00.000Z';
     const expires = '2027-08-13T04:00:00.000Z';
-    const registry = [
-      'Domain Name: EXAMPLE.COM', 'Registrar WHOIS Server: whois.registrar.example',
-      'Creation Date: 2026-07-20T04:00:00Z', 'Registry Expiry Date: 2027-08-13T04:00:00Z',
-    ].join('\n');
-    for (const [last, qualified] of [
-      [{ error: 'connect ETIMEDOUT' }, true],
-      [{ response: 'WHOIS LIMIT EXCEEDED - please try again later.' }, true],
-      [{ response: 'No match for EXAMPLE.COM.' }, false],
+    const success = { response: 'Domain Name: EXAMPLE.COM\nRegistrar: Example' };
+    const timeout = { error: 'connect ETIMEDOUT' };
+    for (const [created, last, state, age, expiry] of [
+      ['2026-07-20T04:00:00.000Z', timeout, 'partial', 12, expires],
+      [between, success, 'complete', 0, expires],
+      [between, timeout, 'partial', 0, expires],
+      [registryAt, { response: 'WHOIS LIMIT EXCEEDED - please try again later.' }, 'partial', 0, expires],
+      [tooLate, success, 'complete', null, expires],
+      [tooLate, timeout, 'partial', null, expires],
+      [between, { response: 'No match for EXAMPLE.COM.' }, 'partial', null, null],
     ] as const) {
+      const registry = [
+        'Domain Name: EXAMPLE.COM', 'Registrar WHOIS Server: whois.registrar.example',
+        'Creation Date: ' + created, 'Registry Expiry Date: 2027-08-13T04:00:00Z',
+      ].join('\n');
       const collectors = {
         featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
         fetchRdapRecord: async () => null,
         buildWhoisChain: async () => [
-          { server: 'whois.iana.org', queriedAt, response: 'refer: whois.registry.example' },
-          { server: 'whois.registry.example', queriedAt, response: registry },
-          { server: 'whois.registrar.example', queriedAt, ...last },
+          { server: 'whois.iana.org', queriedAt: discoveryAt, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt: registryAt, response: registry },
+          { server: 'whois.registrar.example', queriedAt: registrarAt, ...last },
         ],
       };
       const result = await runFullLookup(classifiedDomain, collectors);
-      assert.equal(result.availability.domainAgeDays, qualified ? 12 : null);
-      assert.equal(result.diagnostics.whois.status, 'partial');
-      assert.ok(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.whois.status' && row.state === 'partial'));
+      const creation = age === null ? null : created;
+      assert.equal(result.availability.domainAgeDays, age);
+      assert.equal(result.diagnostics.whois.status, state);
+      assert.equal(result.diagnostics.whois.queriedAt, registryAt);
+      assert.equal(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.whois.status' && row.state === 'partial'),
+        state === 'partial');
       const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
       assert.ok(full.ok);
       assert.deepEqual(buildLookupLifecycleDates(full.value), {
-        created: qualified ? created : null, expires: qualified ? expires : null, updated: null,
+        created: creation, expires: expiry, updated: null,
       });
 
-      const document = buildCliLookupDocument(target, classifiedDomain, result, queriedAt, 'deep');
-      const brief = buildCliLookupBrief(serializeCliLookupDocument(document), queriedAt);
-      assert.deepEqual(brief.facts.filter(row => row.id === 'created' || row.id === 'expires')
-        .map(row => [row.value, row.source.id, row.source.state]), qualified
-        ? [[created, 'whois', 'partial'], [expires, 'whois', 'partial']] : []);
+      const document = buildCliLookupDocument(target, classifiedDomain, result, savedAt, 'deep');
+      const olderDiagnostics = {
+        ...result.diagnostics, whois: { ...result.diagnostics.whois, queriedAt: discoveryAt },
+      };
+      for (const saved of [document, { ...document, diagnostics: olderDiagnostics }]) {
+        const brief = buildCliLookupBrief(serializeCliLookupDocument(saved), savedAt);
+        const dates = brief.facts.filter(row => row.id === 'created' || row.id === 'expires');
+        assert.deepEqual(dates.map(row => [row.id, row.value, row.source.id, row.source.state, row.source.observedAt]), [
+          ...(creation ? [['created', creation, 'whois', state, registryAt]] : []),
+          ...(expiry ? [['expires', expiry, 'whois', state, registryAt]] : []),
+        ]);
+      }
 
       const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
         target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }),
@@ -793,8 +813,8 @@ describe('runUnifiedLookup', () => {
       assert.ok(compact.ok);
       assert.equal(compact.value.whois, undefined);
       const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'deep', profile: null, candidate: null });
-      assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], qualified ? [created, expires] : [null, null]);
-      assert.ok(row.sourceCoverage.some(item => item.source === 'whois' && item.state === 'partial'));
+      assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [creation, expiry]);
+      assert.ok(row.sourceCoverage.some(item => item.source === 'whois' && item.state === state));
     }
   });
 

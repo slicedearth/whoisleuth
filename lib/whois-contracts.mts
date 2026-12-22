@@ -2,6 +2,7 @@
 // consumers can depend on the record shape without importing network code.
 
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 export const MAX_WHOIS_STATUSES = 100;
 export const MAX_WHOIS_QUERY_HOPS = 6;
@@ -45,6 +46,23 @@ export type WhoisAuthority = {
   conflictingHop: string | null;
   chainStatus: 'complete' | 'partial';
 };
+
+/** Only the registry identified by the discovery referral can date its
+ * publication. Never use the time of a subsequent registrar query. */
+export function whoisPublicationTime(chain: unknown, authoritativeHop: unknown): string | null {
+  if (!Array.isArray(chain)) return null;
+  const first = chain[0]?.queriedAt;
+  const discovery = normalizeExplicitIsoTimestamp(first);
+  // A non-null invalid clock keeps registrationDate from treating a broken
+  // sequence as a missing (and therefore unrestricted) observation time.
+  if (first != null && !discovery) return '';
+  const registry = chain[1];
+  if (!isValidAsciiHostname(authoritativeHop) || registry?.server !== authoritativeHop
+    || registry.error != null || registry.queriedAt == null) return discovery;
+  const publication = normalizeExplicitIsoTimestamp(registry.queriedAt);
+  if (!publication || (discovery && publication < discovery)) return '';
+  return publication;
+}
 
 /** The registration decision and its compact diagnostics must agree about
  * which server answered and which distinct referral failed. */

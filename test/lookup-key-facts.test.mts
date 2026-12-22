@@ -109,6 +109,33 @@ test('registration creation for inference skips values retained from failed or i
   assert.deepEqual(lookupRegistrationCreatedObservations({ type: 'ipv4' }), []);
 });
 
+test('a saved registry hop can supersede the discovery time, never the capture boundary', () => {
+  const discoveryAt = '2026-08-02T00:00:01.000Z';
+  const createdDateIso = '2026-08-02T00:00:02.000Z';
+  const registryAt = '2026-08-02T00:00:03.000Z';
+  const generatedAt = '2026-08-02T00:00:04.000Z';
+  const authoritativeHop = 'whois.registry.example';
+  const discovery = { server: 'whois.iana.org', queriedAt: discoveryAt };
+  const registry = { server: authoritativeHop, queriedAt: registryAt };
+  const registrar = { server: 'whois.registrar.example', queriedAt: generatedAt };
+  const from = (first: object, second: object) => eligibleLookupDate({
+    type: 'domain', registrableDomain: 'example.test', generatedAt,
+    diagnostics: { whois: { status: 'complete', queriedAt: discoveryAt, authoritativeHop } },
+    whois: {
+      parsed: { domainName: 'example.test', createdDateIso, authoritativeHop },
+      chain: [first, second, registrar],
+    },
+  }, 'createdDate');
+  assert.equal(from(discovery, registry)?.observedAt, registryAt);
+  assert.equal(from(discovery, registrar), undefined);
+  assert.equal(from(discovery, { server: authoritativeHop }), undefined);
+  assert.equal(from(discovery, { ...registry, error: 'timeout' }), undefined);
+  assert.equal(from(discovery, { ...registry, queriedAt: 'invalid' }), undefined);
+  assert.equal(from(discovery, { ...registry, queriedAt: '2026-08-02T00:00:05Z' }), undefined);
+  assert.equal(from({ ...discovery, queriedAt: 'invalid' }, registry), undefined);
+  assert.equal(from({ ...discovery, queriedAt: generatedAt }, registry), undefined);
+});
+
 test('registry dates after a failed WHOIS referral require a consistent decision for each field', () => {
   const domain = 'example.test';
   const observedAt = '2026-08-02T00:00:00.000Z';

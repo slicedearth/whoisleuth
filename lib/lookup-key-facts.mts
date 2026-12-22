@@ -9,7 +9,7 @@ import { registrationDate, type RegistrationDateField } from '../packages/eviden
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
-import { hasFailedWhoisReferral } from './whois-contracts.mts';
+import { hasFailedWhoisReferral, whoisPublicationTime } from './whois-contracts.mts';
 
 export type LookupKeyFactSection = 'registry' | 'web-evidence';
 
@@ -90,12 +90,15 @@ export function registrationObservationClocks(document: unknown) {
   const lookup = record(document), diagnostics = record(lookup.diagnostics);
   const rdap = record(lookup.rdap), whois = record(lookup.whois);
   const registry = record(diagnostics.rdap), directory = record(diagnostics.whois);
+  // Older diagnostics record discovery, not the registry query. Prefer the
+  // retained chain when available; compact results have only diagnostics.
+  const authority = lookup.type === 'domain' ? record(whois.parsed).authoritativeHop : null;
   const fetched = (data: JsonRecord, status: JsonRecord) =>
     data.fetchedAt ?? status.fetchedAt ?? status.observedAt ?? data.observedAt;
   return {
     rdapFetchedAt: fetched(rdap, registry),
     registrarFetchedAt: fetched(record(rdap.registrarRdap), record(registry.registrar)),
-    whoisQueriedAt: whois.queriedAt ?? (Array.isArray(whois.chain) ? record(whois.chain[0]).queriedAt : null)
+    whoisQueriedAt: whois.queriedAt ?? whoisPublicationTime(whois.chain, authority)
       ?? directory.queriedAt ?? directory.observedAt ?? whois.observedAt,
     generatedAt: lookup.generatedAt ?? lookup.observedAt,
   };

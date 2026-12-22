@@ -115,10 +115,11 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const rdap = record(record(document.rdap).parsed);
   const whois = record(record(document.whois).parsed);
   const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
+  const clocks = registrationObservationClocks(document);
   const preferred = Object.keys(rdap).length ? rdap : whois;
   const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, rdapDiagnostics.observedAt, rdapDiagnostics.fetchedAt, record(document.rdap).observedAt, record(document.rdap).fetchedAt);
   const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, registrarRdapDiagnostics.observedAt, registrarRdapDiagnostics.fetchedAt);
-  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, whoisDiagnostics.observedAt, whoisDiagnostics.queriedAt, record(document.whois).observedAt, record(document.whois).queriedAt);
+  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, clocks.whoisQueriedAt);
   const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
   const dns = record(availability.dns);
   const http = record(availability.http);
@@ -202,7 +203,6 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     return normalized && source ? [Object.freeze({ id: String(id), label: String(label), value: normalized, source })] : [];
   });
   const incomplete = sources.filter((item) => !['complete', 'success'].includes(item.state));
-  const clocks = registrationObservationClocks(document);
   const registryComparison = compareRegistrySources(rdap, whois, {
     rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: document.generatedAt,
     rdapStatus: rdapDiagnostics.status,

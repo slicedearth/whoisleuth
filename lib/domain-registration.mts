@@ -3,7 +3,7 @@ import { promises as dns } from 'node:dns';
 import { abortable } from './abort.mts';
 import { fetchRdapRecord } from './rdap.mts';
 import { buildWhoisChain, parseWhoisChain } from './whois.mts';
-import { hasFailedWhoisReferral } from './whois-contracts.mts';
+import { hasFailedWhoisReferral, whoisPublicationTime } from './whois-contracts.mts';
 import { featureDecision, networkFeaturePolicy } from './feature-policy.mts';
 import { parseRegistryDate, registrationDate } from '../packages/evidence/registry-dates.mts';
 import { nonEmptyErrorMessage } from './error-detail.mts';
@@ -326,7 +326,7 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
         }
         publication = parsed;
         const registry = whoisChain[1];
-        publicationTime = registry?.queriedAt ?? whoisChain[0]?.queriedAt;
+        publicationTime = whoisPublicationTime(whoisChain, parsed.authoritativeHop);
         // A failed onward referral limits the chain, not the registry's own
         // publication. Never take dates from the failing hop or a conflict.
         if (parsed.chainStatus === 'partial' && hasFailedWhoisReferral(parsed)

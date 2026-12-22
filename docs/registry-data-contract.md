@@ -490,8 +490,12 @@ attempts. IP RDAP `not_found`, missing bootstrap coverage, and transient errors
 are source states only. They never change the domain's availability result.
 
 WHOIS diagnostics may include query time, authoritative hop, failed hop, and
-conflicting hop. A partial chain can still contain useful published values;
-field comparison uses those values but does not treat a missing field in a
+conflicting hop. For a domain, the query time is the authoritative registry
+hop's time when available, otherwise the initial query time. A later registrar
+query cannot extend the registry's observation window.
+
+A partial chain can still contain useful published values. Field
+comparison uses those values but does not treat a missing field in a
 partial chain as proof that WHOIS omitted it. If an onward referral fails,
 a complete, non-conflicting registry reply can still establish registration
 dates. The overall chain remains partial.

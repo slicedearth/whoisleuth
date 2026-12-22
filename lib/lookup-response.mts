@@ -28,6 +28,7 @@ import { resolveRegistrarIanaId } from './registrar-standing-contract.mts';
 import { securityTxtUnavailable } from './security-txt.mts';
 import { parseWhoisChain } from './whois.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
+import { whoisPublicationTime } from './whois-contracts.mts';
 import type { checkDomainAvailability } from './availability.mts';
 import type { ClassifiedQuery } from './classify.mts';
 import type { collectReverseDnsIntelligence } from './dns-intelligence.mts';
@@ -294,6 +295,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     : null;
 
   const lookupTiming = timing.snapshot();
+  const whoisQueriedAt = whoisPublicationTime(whoisChain, classified.type === 'domain' ? whois.parsed?.authoritativeHop : null);
   const diagnostics = {
     version: lookupTiming ? LOOKUP_DIAGNOSTICS_VERSION : LOOKUP_LEGACY_DIAGNOSTICS_VERSION,
     ...(lookupTiming ? { timing: lookupTiming } : {}),
@@ -326,7 +328,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
       errorCode: whoisStatus === 'disabled'
         ? LOOKUP_ERROR_CODES.FEATURE_DISABLED
         : whoisStatus === 'error' ? LOOKUP_ERROR_CODES.WHOIS_UPSTREAM_FAILED : null,
-      queriedAt: Array.isArray(whoisChain) && whoisChain[0] ? whoisChain[0].queriedAt || null : null,
+      queriedAt: whoisQueriedAt || null,
       authoritativeHop: whois.parsed ? whois.parsed.authoritativeHop || null : null,
       failedHop: whois.parsed ? whois.parsed.failedHop || null : null,
       conflictingHop: whois.parsed ? whois.parsed.conflictingHop || null : null,
@@ -452,7 +454,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         rdapFetchedAt: rdapRecord?.fetchedAt,
         whoisParsed: whois.parsed,
         whoisStatus,
-        whoisQueriedAt: Array.isArray(whoisChain) && whoisChain[0] ? whoisChain[0].queriedAt : null,
+        whoisQueriedAt,
         registrarRdapParsed,
         registrarRdapStatus: registrarRdap?.status,
         registrarRdapFetchedAt: registrarRdap?.fetchedAt,
