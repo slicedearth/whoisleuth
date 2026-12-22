@@ -202,7 +202,9 @@ export function buildLookupCheckpointFacts(
   ];
   function registrationFact(field: string, label: string, value: RegistrationDateField | ((parsed: JsonObject) => unknown), notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
     const candidates = registrationSources.map((source) => {
-      const clock = source.publication.fetchedAt ?? source.diagnostic.observedAt ?? source.diagnostic.fetchedAt ?? source.diagnostic.queriedAt;
+      const { diagnostic } = source;
+      const clock = diagnostic.status === 'partial' && diagnostic.fetchedAt === null
+        ? null : source.publication.fetchedAt ?? diagnostic.observedAt ?? diagnostic.fetchedAt ?? diagnostic.queriedAt;
       const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, response.observedAt) : null;
       return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
         value: factValue(typeof value === 'string' ? date?.value : value(source.parsed)) };

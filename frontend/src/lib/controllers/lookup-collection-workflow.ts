@@ -174,6 +174,7 @@ export class LookupCollectionWorkflow {
         publish: () => {
           phase = 'publication';
           state.observation.response = receipt ? { ...outcome.value, collectionReceipt: receipt } : outcome.value;
+          state.observation.receivedAtMs = Date.now();
           state.observation.target = target;
           state.observation.incidentUrl = incident?.exactUrl ?? '';
           state.observation.depth = mode;

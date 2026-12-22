@@ -200,6 +200,7 @@ export function normalizeBulkScanResult(
   const registration = {
     type: 'domain', registrableDomain: domain, observedAt: body.observedAt,
     availability: body.availability, diagnostics: body.diagnostics,
+    ...(context.mode === 'deep' && body.whoisDates ? { whois: { parsed: body.whoisDates } } : {}),
   };
   // The earlier-registration comparison still requires a complete source.
   const registrationCreation = selectRegistrationCreation(lookupRegistrationCreatedObservations(registration));

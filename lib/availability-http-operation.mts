@@ -47,6 +47,7 @@ export function prepareAvailabilityHttpOperation(
         registrableDomain: classified.registrableDomain,
         isSubdomain: classified.isSubdomain,
         ...result,
+        generatedAt: new Date().toISOString(),
       };
     },
   };

@@ -5,7 +5,7 @@
 
 import type { ClassifiedQuery } from './classify.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
-import { rdapCollectionStatus } from './lookup-diagnostics.mts';
+import { rdapCollectionDiagnostic } from './lookup-diagnostics.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_RESULT_STATES,
@@ -91,7 +91,7 @@ function normalizedState(
   if (source === 'rdap') {
     const rdap = record(value);
     if (rdap.upstreamStatus !== 404 && (rdap.upstreamStatus !== 200 || !Object.keys(record(rdap.parsed)).length)) return 'error';
-    return truncated ? 'partial' : rdapCollectionStatus(rdap, collectedAt);
+    return rdapCollectionDiagnostic(rdap, collectedAt, truncated).status;
   }
   if (source === 'whois') {
     const status = whoisCollectionStatus(value, requestedDomain, collectedAt);

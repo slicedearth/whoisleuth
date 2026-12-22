@@ -48,30 +48,8 @@ export function buildLookupObservationProjection(
   } = lookupView;
   const rdapDiagnostic = rec(diagnostics.rdap);
   const whoisDiagnostic = rec(diagnostics.whois);
-  const rdapObservedAt = rdap.fetchedAt ?? rdapDiagnostic.fetchedAt;
-  const lookupObservedAt = latestLookupTimestamp(
-    result?.observedAt,
-    result?.fetchedAt,
-    rdapObservedAt,
-    whoisDiagnostic.queriedAt,
-    registrarRdap.fetchedAt,
-    reverseDns.observedAt,
-    observedNetworkContext.observedAt,
-    observedNetworkRdap.fetchedAt,
-    dnsEvidence.observedAt,
-    httpEvidence.observedAt,
-    tlsEvidence.observedAt,
-    pageIdentity.observedAt,
-    technologyProfile.observedAt,
-    pageRoleProfile.observedAt,
-    clientBehaviorProfile.observedAt,
-    securityPosture.observedAt,
-    securityTxt.observedAt,
-    sslbl.observedAt,
-    ...threatIntelligenceProviders
-      .slice(0, 10)
-      .map((provider) => rec(rec(provider).observation).observedAt),
-  );
+  const rdapObservedAt = rdapDiagnostic.status === 'partial' && rdapDiagnostic.fetchedAt === null
+    ? null : rdap.fetchedAt ?? rdapDiagnostic.fetchedAt;
   const evidenceObservedAtById: Record<string, unknown> = {
     rdap: rdapObservedAt,
     whois: whoisDiagnostic.queriedAt,
@@ -98,6 +76,40 @@ export function buildLookupObservationProjection(
     if (id) evidenceObservedAtById[`external-${id}`] = rec(provider.observation).observedAt;
   }
   if (lookupView.threatIntelligenceWithheld.length) evidenceObservedAtById['external-withheld'] = null;
+  const boundary = result && Object.hasOwn(result, 'generatedAt')
+    ? normalizeExplicitIsoTimestamp(result.generatedAt) ?? '' : undefined;
+  function bounded(value: unknown) {
+    if (boundary === undefined) return value;
+    const time = normalizeExplicitIsoTimestamp(value);
+    return time && time <= boundary ? time : null;
+  }
+  for (const id of Object.keys(evidenceObservedAtById)) {
+    evidenceObservedAtById[id] = bounded(evidenceObservedAtById[id]);
+  }
+  const sourceTimes = [
+    result?.observedAt,
+    result?.fetchedAt,
+    rdapObservedAt,
+    whoisDiagnostic.queriedAt,
+    registrarRdap.fetchedAt,
+    reverseDns.observedAt,
+    observedNetworkContext.observedAt,
+    observedNetworkRdap.fetchedAt,
+    dnsEvidence.observedAt,
+    httpEvidence.observedAt,
+    tlsEvidence.observedAt,
+    pageIdentity.observedAt,
+    technologyProfile.observedAt,
+    pageRoleProfile.observedAt,
+    clientBehaviorProfile.observedAt,
+    securityPosture.observedAt,
+    securityTxt.observedAt,
+    sslbl.observedAt,
+    ...threatIntelligenceProviders
+      .slice(0, 10)
+      .map((provider) => rec(rec(provider).observation).observedAt),
+  ];
+  const lookupObservedAt = latestLookupTimestamp(...sourceTimes.map(bounded));
   return { lookupObservedAt, evidenceObservedAtById };
 }
 

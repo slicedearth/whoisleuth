@@ -175,6 +175,10 @@ test('a WHOIS refresh dates creation at the registry, not discovery or a later r
   assert.equal(comparison.find(row => row.field === 'registration.created')?.state, 'equal');
 
   const undated = { ...whois, chain: [discovery, { ...registry, queriedAt: null }, registrar] };
+  const noDiscoveryClock = await refresh('whois', { ...whois, chain: [{ ...discovery, queriedAt: null }, registry, registrar] });
+  assert.ok(noDiscoveryClock.ok);
+  assert.equal(noDiscoveryClock.value.state, 'complete');
+  assert.equal(noDiscoveryClock.value.observedAt, registryAt);
   const missingTime = originalSourceRefreshFacts('whois', {
     ...input, whois: undated, diagnostics: { whois: { status: 'partial', queriedAt: null } },
   }, 'deep');
@@ -188,6 +192,8 @@ test('a WHOIS refresh dates creation at the registry, not discovery or a later r
 
   for (const chain of [
     undated.chain,
+    [{ ...discovery, queriedAt: '' }, registry, registrar],
+    [discovery, registry, { ...registrar, queriedAt: null }],
     [{ ...discovery, queriedAt: NOW }, registry, registrar],
     [discovery, { ...registry, queriedAt: 'invalid' }, registrar],
     [discovery, registry, { ...registrar, queriedAt: '2026-07-31T00:00:00Z' }],
@@ -249,6 +255,8 @@ test('source incompleteness, truncation and unknown clocks cannot become complet
     { ...rdap(), fetchedAt: '2027-01-01T00:00:00.000Z' },
     { ...rdap(), complete: false },
     { ...rdap(), parsed: { ...rdap().parsed, serverTruncated: true } },
+    { ...rdap(), parsed: { ...rdap().parsed, entitiesTruncated: true } },
+    { ...rdap(), parsed: { ...rdap().parsed, fieldsTruncated: ['events'] } },
   ]) {
     const outcome = await refresh('rdap', body);
     assert.ok(outcome.ok);
@@ -264,6 +272,40 @@ test('source incompleteness, truncation and unknown clocks cannot become complet
     assert.ok(outcome.ok);
     assert.equal(outcome.value.state, 'limited');
     assert.ok(outcome.value.facts.every(fact => fact.completeness !== 'complete'));
+  }
+});
+
+test('original time summaries reject impossible observations even when the browser has caught up', () => {
+  const impossible = '2099-01-01T00:00:00.000Z';
+  const input = { ...original(), generatedAt: NOW, rdap: { ...rdap(), fetchedAt: impossible },
+    diagnostics: { rdap: { status: 'partial', fetchedAt: impossible } } };
+  const facts = originalSourceRefreshFacts('rdap', input, 'deep', impossible);
+  const summary = sourceRefreshObservationTimes(facts);
+  assert.ok(summary.factCount > 0);
+  assert.equal(summary.unknownCount, summary.factCount);
+  assert.equal(summary.latest, null);
+});
+
+test('domain refresh and original facts use the server cutoff, not a slow browser', async () => {
+  const body = {
+    ...original().availability,
+    dns: { status: 'success', observedAt: NOW, complete: true, records: { a: ['192.0.2.10'] } },
+    http: { status: 'success', observedAt: NOW, complete: true, response: { status: 200 } },
+    tls: { status: 'success', observedAt: NOW, complete: true, protocol: 'TLSv1.3' },
+  };
+  const slow = '2026-07-29T23:55:00.000Z';
+  for (const generatedAt of [NOW, EARLIER, null, 'invalid']) {
+    const expected = generatedAt === NOW ? NOW : null;
+    const result = await requestLookupSourceRefresh(plan('availability'), original(), 'deep', {
+      now: () => expected ? slow : NOW, fetchImpl: async () => Response.json({ ...body, generatedAt }),
+    });
+    assert.ok(result.ok);
+    assert.equal(result.value.state, expected ? 'complete' : 'limited');
+    const facts = originalSourceRefreshFacts('availability', { ...original(), availability: body, generatedAt }, 'deep', expected ? slow : NOW);
+    for (const set of [facts, result.value.facts]) {
+      assert.equal(set.find(fact => fact.field === 'dns.addresses')?.observedAt, expected);
+      assert.equal(sourceRefreshObservationTimes(set).latest, expected);
+    }
   }
 });
 

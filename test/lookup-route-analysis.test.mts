@@ -150,6 +150,31 @@ describe('Lookup route analysis', () => {
     assert.notStrictEqual(switched.analysis.lookupAssetGraph, first.lookupAssetGraph);
   });
 
+  test('a slow review clock cannot make fresh evidence future-dated or rescue impossible observations', () => {
+    const generatedAt = '2026-07-01T01:05:00.000Z';
+    const analyse = (result: LookupHttpResponse, now: string) => buildLookupRouteAnalysis({
+      now, result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    });
+    const current = response({ generatedAt });
+    const plan = analyse(current, '2026-07-01T01:00:00.000Z').lookupSourceRefreshPlan;
+    assert.equal(plan.ageDays, 0);
+    assert.equal(plan.items.some(row => row.id === 'rdap'), false);
+    for (const offset of [-300_000, 300_000]) {
+      const receivedAtMs = Date.parse(generatedAt) + offset;
+      const review = (elapsed: number) => buildLookupRouteAnalysis({
+        now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs,
+        result: current, lookupView: createLookupViewModel(current), profile: null, task: 'general', completedLookupDepth: 'deep',
+      }).lookupSourceRefreshPlan;
+      assert.equal(review(0).ageDays, 0);
+      assert.equal(review(86_400_000).ageDays, 1);
+    }
+    const invalid = response({ generatedAt, rdap: { ...current.rdap, fetchedAt: '2026-07-01T01:06:00.000Z' } });
+    const later = analyse(invalid, '2026-07-01T02:00:00.000Z');
+    assert.equal(later.lookupObservedAt, generatedAt);
+    assert.equal(later.lookupSourceRefreshPlan.items.find(row => row.id === 'rdap')?.reason, 'limited');
+  });
+
   test('freshness is evaluated against the supplied review clock', () => {
     const result = response();
     const analyse = (now: string) => buildLookupRouteAnalysis({

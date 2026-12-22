@@ -244,7 +244,9 @@ test('cancelled final delivery cannot produce a completed receipt even after an 
   assert.deepEqual(captures, []);
 });
 
-test('HTTP final response owns the receipt, validates its target and excludes it from Compact', async () => {
+test('HTTP final response owns the receipt and response boundary and excludes both from Compact', async t => {
+  const generatedAt = '2026-08-02T00:00:06.000Z';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(generatedAt) });
   for (const compact of [false, true]) {
     const prepared = prepareLookupHttpOperation({ params: new URLSearchParams({ q: '192.0.2.8', fast: '1', ...(compact ? { compact: '1' } : {}) }),
       method: 'GET', featurePolicy: networkFeaturePolicy({}) });
@@ -256,6 +258,7 @@ test('HTTP final response owns the receipt, validates its target and excludes it
       }),
     }, new AbortController().signal);
     assert.equal(calls, 1);
+    assert.equal(result.generatedAt, compact ? undefined : generatedAt);
     if (compact) assert.equal(Object.hasOwn(result, 'collectionReceipt'), false);
     else {
       const response = JSON.parse(JSON.stringify(result));

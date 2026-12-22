@@ -57,6 +57,7 @@ import {
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
 import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
@@ -64,6 +65,7 @@ export { latestLookupTimestamp } from './lookup-route-projections.ts';
 
 export interface LookupRouteAnalysisInput {
   now: string;
+  receivedAtMs?: number | null;
   result: LookupHttpResponse | null;
   lookupView: LookupViewModel;
   profile: BrandProfile | null;
@@ -531,10 +533,19 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     dnsRecords,
     tlsEvidence,
   }) : null;
+  // The browser contributes elapsed review time, never the source clock.
+  // Restored results have no live receipt and must continue to age.
+  const generatedAt = normalizeExplicitIsoTimestamp(result?.generatedAt);
+  let reviewTime = input.now;
+  if (generatedAt) {
+    const serverMs = Date.parse(generatedAt);
+    const elapsed = Date.parse(input.now) - (input.receivedAtMs ?? serverMs);
+    if (Number.isFinite(elapsed)) reviewTime = new Date(serverMs + Math.max(0, elapsed)).toISOString();
+  }
   const lookupSourceRefreshPlan = buildLookupSourceRefreshPlan(
     evidenceCoverage,
     lookupObservedAt,
-    input.now,
+    reviewTime,
     {
       task,
       observedAtByEvidence: evidenceObservedAtById,
@@ -579,6 +590,7 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     },
   });
   const evidenceQualityMatrix = buildLookupEvidenceQualityMatrix({
+    now: reviewTime,
     coverage: evidenceCoverage,
     refreshPlan: lookupSourceRefreshPlan,
     timing: lookupTiming,

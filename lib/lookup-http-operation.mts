@@ -81,7 +81,9 @@ export function prepareLookupHttpOperation(request: Readonly<{
       const evidence: Record<string, unknown> = { ...result };
       delete evidence.collectionReceipt;
       return dependencies.createLookupHttpResponse(selection.selectedUrl ? classified.inputHostname! : q, classified, {
-        ...evidence, ...(collectionReceipt ? { collectionReceipt } : {}),
+        ...evidence,
+        ...(!compact ? { generatedAt: new Date().toISOString() } : {}),
+        ...(collectionReceipt ? { collectionReceipt } : {}),
       });
     },
   };

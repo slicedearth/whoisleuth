@@ -249,6 +249,7 @@
   const lookupAnalysis = $derived(
     projectLookupDecision(profileReview, {
       now: new Date($reviewClock).toISOString(),
+      receivedAtMs: session.observation.receivedAtMs,
       task: session.task,
       hasReviewedCaseRecipient: Boolean(
         caseRecord?.actions.some(

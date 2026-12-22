@@ -498,10 +498,17 @@ Live registration dates require a valid registry RDAP fetch time or WHOIS
 registry query time no later than that collector's completion. A missing,
 invalid or later time makes an otherwise complete result partial. It does
 not change the authority of the reply or the domain's registration state.
-Successful source refreshes from `/api/rdap` and `/api/whois` include
-`generatedAt` as the server's upper bound. It does not replace the original
-observation time, including for cached replies. The browser records its own
-request time separately.
+Truncation also keeps RDAP partial in progress, receipts and diagnostics.
+When RDAP establishes registration but is partial, a Deep compact response
+can carry `whoisDates`: the matched domain and usable creation or expiry
+dates from a complete WHOIS publication. Bulk uses these dates without
+changing registration authority or retaining the raw reply. Fast omits them.
+
+Non-compact Lookup responses and successful source refreshes from
+`/api/rdap`, `/api/whois` and domain `/api/availability` include `generatedAt`
+as the server's upper bound. This never replaces a source observation time,
+including for cached replies. The browser measures elapsed review time from
+receipt of a live Lookup and records refresh request times separately.
 
 A partial chain can still contain useful published values. Field
 comparison uses those values but does not treat a missing field in a

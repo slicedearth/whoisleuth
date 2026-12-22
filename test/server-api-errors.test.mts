@@ -623,13 +623,15 @@ describe('fixture-injected Express network routes', () => {
     assert.equal(serviceCalls.length, before);
   });
 
-  test('both availability transports preserve registration identity and only collect exact-host service evidence in Deep', async () => {
+  test('both availability transports preserve registration identity and only collect exact-host service evidence in Deep', async t => {
+    const generatedAt = new Date().toISOString();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(generatedAt) });
     const q = 'portal.example.test';
     for (const fast of [undefined, '1', 'true'] as const) {
       const result = await compareHosts('availability', { q, ...(fast ? { fast } : {}) });
       assert.equal(result.status, 200);
       assert.deepEqual(result.body, {
-        applicable: true, domain: 'example.test', inputHostname: q, registrableDomain: 'example.test', isSubdomain: true, fixtureAvailability: true,
+        applicable: true, domain: 'example.test', inputHostname: q, registrableDomain: 'example.test', isSubdomain: true, fixtureAvailability: true, generatedAt,
       });
       assert.equal(result.calls.length, 2);
       for (const [owner, domain, raw] of result.calls) {

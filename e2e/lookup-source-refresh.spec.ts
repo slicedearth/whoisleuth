@@ -26,6 +26,10 @@ async function start(page: Page, selected = false, includeReceipt = false) {
     }
     await route.fulfill({ json: fixture });
   });
+  await openSourceReview(page);
+}
+
+async function openSourceReview(page: Page) {
   await page.goto('/lookup');
   await page.locator('#query').fill(DOMAIN);
   await page.getByRole('radio', { name: /Deep/u }).check();
@@ -140,6 +144,25 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
     if (captureVisualEvidenceEnabled()) await source.screenshot({ path: testInfo.outputPath(`whois-inconclusive-${width}-${theme}.png`) });
   }
   expect(requests).toBe(1);
+});
+
+test('an impossible original date stays unknown beside a dated refresh', async ({ page }) => {
+  const fixture = sectionedLookupFixture(DOMAIN);
+  const impossible = '2099-01-01T00:00:00.000Z';
+  Object.assign(fixture.rdap, { fetchedAt: impossible });
+  Object.assign(fixture.diagnostics.rdap, { fetchedAt: impossible, status: 'partial' });
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...fixture, generatedAt: EARLIER } }));
+  await page.route('**/api/rdap?*', route => route.fulfill({ json: {
+    query: DOMAIN, type: 'domain', upstreamStatus: 200, fetchedAt: LATER, generatedAt: LATER,
+    parsed: { domain: DOMAIN, registrar: { name: 'Updated registrar' } },
+  } }));
+  await openSourceReview(page);
+  const review = page.locator('.source-refresh');
+  await review.getByRole('button', { name: 'Refresh Registry RDAP', exact: true }).click();
+  const overview = review.getByRole('region', { name: 'Original and refreshed observations' });
+  const row = overview.getByRole('listitem', { name: 'Registry RDAP', exact: true });
+  await expect(row.locator('dd').first()).toHaveText('Observation time unknown');
+  await expect(row.locator('dd').last().locator('time')).toHaveAttribute('datetime', LATER);
 });
 
 test('a slow browser shows the refreshed WHOIS registry time in the overview and creation fact', async ({ page }) => {

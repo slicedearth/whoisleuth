@@ -26,6 +26,7 @@ import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collec
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import { buildLookupLifecycleDates } from '../frontend/src/lib/analysis/lookup-lifecycle-display.ts';
 import { buildLookupCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { originalSourceRefreshFacts } from '../frontend/src/lib/analysis/lookup-source-observation.ts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
 import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { createCase } from '../packages/cases/case-model.mts';
@@ -822,6 +823,120 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  test('WHOIS uses the registry clock at settlement even if assembly finishes later', async t => {
+    const collectedAt = '2026-08-02T00:00:06.000Z';
+    const created = '2026-08-02T00:00:02.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(collectedAt) });
+    for (const [queriedAt, valid] of [[collectedAt, true], ['2026-08-02T00:00:06.001Z', false]] as const) {
+      t.mock.timers.setTime(Date.parse(collectedAt));
+      const settlements: string[] = [];
+      const receipts: LookupCollectionReceipt[] = [];
+      const result = await runFullLookup(classifiedDomain, {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => null,
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', queriedAt: '2026-08-02T00:00:01Z', response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt, response: 'Domain Name: EXAMPLE.COM\nCreation Date: ' + created },
+        ],
+        onSourceSettled(value: { source: string; state: string }) {
+          if (value.source !== 'whois') return;
+          settlements.push(value.state);
+          t.mock.timers.tick(1_000);
+        },
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
+      });
+      assert.ok(Date.now() > Date.parse(queriedAt));
+      assert.deepEqual(settlements, [valid ? 'success' : 'partial']);
+      assert.equal(receipts[0]?.sources.find(row => row.source === 'whois')?.settlement, settlements[0]);
+      assert.equal(result.diagnostics.whois.status, valid ? 'complete' : 'partial');
+      assert.equal(result.availability.domainAgeDays, valid ? 0 : null);
+      const full = parseLookupHttpResponse(createLookupHttpResponse(classifiedDomain.inputHostname!, classifiedDomain, result));
+      assert.ok(full.ok);
+      assert.equal(buildLookupLifecycleDates(full.value).created, valid ? created : null);
+      const original = originalSourceRefreshFacts('whois', { ...full.value, generatedAt: new Date().toISOString() }, 'deep');
+      assert.equal(original.find(row => row.field === 'registration.created')?.observedAt, valid ? queriedAt : null);
+    }
+  });
+
+  test('a truncated RDAP response stays partial in progress, the receipt and final diagnostics', async () => {
+    for (const omissions of [{ serverTruncated: true }, { entitiesTruncated: true }, { fieldsTruncated: ['events'] }]) {
+      const settlements: string[] = [];
+      const receipts: LookupCollectionReceipt[] = [];
+      const result = await runFullLookup(classifiedDomain, {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        buildWhoisChain: async () => [],
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt: '2026-01-02T00:00:00Z', data: {},
+          parsed: { domain: 'example.com', ...omissions },
+        }),
+        onSourceSettled(value: { source: string; state: string }) { if (value.source === 'rdap') settlements.push(value.state); },
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
+      });
+      assert.deepEqual(settlements, ['partial']);
+      assert.equal(receipts[0]?.sources.find(row => row.source === 'rdap')?.settlement, 'partial');
+      assert.equal(result.diagnostics.rdap.status, 'partial');
+      assert.ok(lookupStrictExitFindings(result).some(row => row.path === 'diagnostics.rdap.status'));
+    }
+  });
+
+  test('Deep Bulk uses only qualified WHOIS dates when the RDAP clock fails, without changing authority', async t => {
+    const now = '2026-08-02T00:00:06.000Z';
+    const created = '2026-08-02T00:00:02.000Z';
+    const expires = '2027-08-02T00:00:00.000Z';
+    const target = classifiedDomain.inputHostname!;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    for (const [fetchedAt, queriedAt, usable] of [
+      [null, now, true], ['2099-01-01T00:00:00Z', now, true], [null, null, false], [null, '2026-08-02T00:00:01Z', false],
+    ] as const) {
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt, data: {},
+          parsed: { domain: 'example.com', createdDateIso: '2020-01-01T00:00:00Z' },
+        }),
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt, response: [
+            'Domain Name: EXAMPLE.COM', 'Creation Date: ' + created, 'Registry Expiry Date: ' + expires, 'Registrar: Private registry text',
+          ].join('\n') },
+        ],
+      };
+      const result = await runFullLookup(classifiedDomain, collectors);
+      const full = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, result));
+      assert.ok(full.ok);
+      const dates = buildLookupLifecycleDates(full.value);
+      assert.equal(dates.created, usable ? created : null);
+      const brief = buildCliLookupBrief(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, now, 'deep')), now);
+      assert.equal(brief.facts.find(row => row.id === 'created')?.source.id ?? null, usable ? 'whois' : null);
+      const compact = createLookupHttpResponse(target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }));
+      assert.doesNotMatch(JSON.stringify(compact), /Private registry text|Domain Name:/u);
+      const parsed = parseCompactLookupHttpResponse(compact, target);
+      assert.ok(parsed.ok);
+      assert.equal(parsed.value.availability.source, 'rdap');
+      assert.equal(parsed.value.availability.domainAgeDays, null);
+      assert.equal(parsed.value.whois, undefined);
+      const { saved } = normalizeBulkScanResult(parsed.value, { mode: 'deep', targetDomain: target, profile: null, candidate: null });
+      assert.deepEqual([saved.createdDate, saved.expiryDate], [dates.created, dates.expires]);
+      if (!usable) continue;
+      assert.equal(saved.expiryDate, expires);
+      assert.deepEqual(parsed.value.whoisDates, { domainName: 'example.com', createdDateIso: created, expiryDateIso: expires });
+      const { diagnostics, whoisDates } = parsed.value;
+      for (const changes of [
+        { domainName: 'other.example' }, { createdDateIso: '2026-08-02T00:00:06.001Z' },
+        { expiryDateIso: '2026-02-30T00:00:00.000Z' }, { registrar: 'not a date' },
+        { createdDateIso: null, expiryDateIso: null },
+      ]) {
+        assert.equal(parseCompactLookupHttpResponse({ ...compact, whoisDates: { ...whoisDates, ...changes } }, target).ok, false);
+      }
+      for (const changes of [{ status: 'partial' }, { conflictingHop: 'whois.other.example' }, { queriedAt: null }]) {
+        const altered = { ...diagnostics, whois: { ...diagnostics.whois, ...changes } };
+        assert.equal(parseCompactLookupHttpResponse({ ...compact, diagnostics: altered }, target).ok, false);
+      }
+      const fast = normalizeBulkScanResult(parsed.value, { mode: 'fast', targetDomain: target, profile: null, candidate: null });
+      assert.deepEqual([fast.saved.createdDate, fast.saved.expiryDate], [null, null]);
+    }
+  });
+
   test('registry RDAP clocks are checked at collection in progress, receipts, Lookup and Bulk', async t => {
     const collectedAt = '2026-08-02T00:00:06.000Z';
     const createdDateIso = '2026-08-02T00:00:02.000Z';
@@ -867,6 +982,8 @@ describe('runUnifiedLookup', () => {
       const expires = valid ? expiryDateIso : null;
       assert.deepEqual(buildLookupLifecycleDates(full.value), { created, expires, updated: null });
       const savedAt = new Date().toISOString();
+      const original = originalSourceRefreshFacts('rdap', { ...full.value, generatedAt: savedAt }, 'deep');
+      assert.equal(original.find(row => row.field === 'registration.created')?.observedAt, valid ? collectedAt : null);
       const document = buildCliLookupDocument(target, classifiedDomain, result, savedAt, 'deep');
       const brief = buildCliLookupBrief(serializeCliLookupDocument(document), savedAt);
       assert.equal(brief.facts.find(fact => fact.id === 'created')?.value ?? null, created);
@@ -877,6 +994,7 @@ describe('runUnifiedLookup', () => {
         const fact = facts.find(item => item.field === field);
         assert.equal(fact?.source, 'Registry RDAP');
         assert.equal(fact?.completeness === 'complete', valid);
+        assert.equal(fact?.observedAt, valid ? collectedAt : null);
       }
       t.mock.timers.setTime(Date.parse(collectedAt));
       const compact = parseCompactLookupHttpResponse(createLookupHttpResponse(
@@ -963,7 +1081,10 @@ describe('runUnifiedLookup', () => {
     assert.deepEqual(buildLookupLifecycleDates(full.value), { created: null, expires: null, updated: null });
     const checkpoint = buildLookupCheckpointFacts(full.value);
     for (const field of ['registration.created', 'registration.expires']) {
-      assert.equal(checkpoint.find(fact => fact.field === field)?.completeness, 'partial');
+      const fact = checkpoint.find(item => item.field === field);
+      assert.equal(fact?.sourceState, 'partial');
+      assert.equal(fact?.observedAt, null);
+      assert.equal(fact?.completeness, 'unknown');
     }
     const row = normalizeBulkScanResult(compact.value, { targetDomain: target, mode: 'deep', profile: null, candidate: null });
     assert.deepEqual([row.saved.createdDate, row.saved.expiryDate], [null, null]);

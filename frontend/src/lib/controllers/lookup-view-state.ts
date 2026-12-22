@@ -8,6 +8,7 @@ import type { LookupWorkflowState } from '../console-workflow-state.ts';
 export function createLookupResultState() {
   return {
     response: null as LookupHttpResponse | null,
+    receivedAtMs: null as number | null,
     target: '',
     incidentUrl: '',
     depth: null as 'fast' | 'deep' | null,

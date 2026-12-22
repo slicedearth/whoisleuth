@@ -143,6 +143,7 @@ type CompactBulkComparisonEvidence = {
   };
 };
 type CompactLookupHttpResponse = JsonObject & {
+  readonly whoisDates?: Readonly<{ domainName: string; createdDateIso: string | null; expiryDateIso: string | null }>;
   readonly query?: string;
   readonly type?: 'domain';
   readonly inputHostname?: string;
@@ -1107,6 +1108,23 @@ function validCompactLookupAvailability(availability: unknown, expectedRegistrab
     && !(isJsonObject(http) && isJsonObject(http.response) && Object.hasOwn(http.response, 'deliveryMetadata'));
 }
 
+function validCompactWhoisDates(value: unknown, domain: string, availability: unknown, diagnostics: JsonObject): boolean {
+  const whois = record(diagnostics.whois);
+  const queriedAt = normalizeExplicitIsoTimestamp(whois.queriedAt);
+  if (!isJsonObject(value) || Object.keys(value).length !== 3 || value.domainName !== domain
+    || !isJsonObject(availability) || availability.source !== 'rdap'
+    || !['registered', 'expiring', 'for_sale'].includes(String(availability.state))
+    || record(diagnostics.availability).status !== 'complete' || record(diagnostics.rdap).status !== 'partial'
+    || whois.status !== 'complete' || whois.complete === false || whois.truncated === true
+    || whois.failedHop != null || whois.conflictingHop != null || !queriedAt) return false;
+  const { createdDateIso, expiryDateIso } = value;
+  return (createdDateIso !== null || expiryDateIso !== null)
+    && (createdDateIso === null || typeof createdDateIso === 'string'
+      && normalizeExplicitIsoTimestamp(createdDateIso) === createdDateIso && createdDateIso <= queriedAt)
+    && (expiryDateIso === null || typeof expiryDateIso === 'string'
+      && normalizeExplicitIsoTimestamp(expiryDateIso) === expiryDateIso);
+}
+
 function parseCompactLookupHttpResponse(
   value: unknown,
   expectedDomain: string,
@@ -1146,6 +1164,7 @@ function parseCompactLookupHttpResponse(
     || !isJsonObject(diagnostics.availability)
     || typeof diagnostics.availability.status !== 'string'
     || !COMPACT_AVAILABILITY_DIAGNOSTIC_STATES.has(diagnostics.availability.status)
+    || (value.whoisDates !== undefined && !validCompactWhoisDates(value.whoisDates, expectedRegistrableDomain, availability, diagnostics))
   ) {
     return invalidCompactLookupResponse();
   }

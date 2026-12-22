@@ -1,6 +1,7 @@
 // Source-only admission and minimised projection. The temporary validation
 // envelope is never displayed, exported or merged into a collected Lookup.
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
+import { lookupSourceTruncated } from '../../../../lib/lookup-progress.mts';
 import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
 import { normalizeExplicitIsoTimestamp, readObservationTime } from '../../../../packages/evidence/observation.mts';
@@ -103,11 +104,15 @@ export function originalSourceRefreshFacts(id: LookupSourceRefreshId, original: 
     : null;
   const scoped = scopedResponse(id, original, original[id], registryTime == null
     ? diagnostic : { ...diagnostic, queriedAt: registryTime });
-  // A live registration has already been qualified by its collector. Only a
-  // recorded capture can bound it further, not the reviewing device's clock.
-  const captured = original.generatedAt ?? original.observedAt;
-  const boundary = id === 'availability' ? now ?? new Date().toISOString()
-    : captured == null ? now : normalizeExplicitIsoTimestamp(captured) ?? '';
+  // A later response must not rehabilitate a time the collector rejected.
+  const rejected = diagnostic.status === 'partial' && (
+    id === 'rdap' && diagnostic.fetchedAt === null || id === 'whois' && diagnostic.queriedAt === null
+  );
+  if (rejected) return projectFacts(id, scoped, depth, '');
+  let boundary = now;
+  if (Object.hasOwn(original, 'generatedAt')) boundary = normalizeExplicitIsoTimestamp(original.generatedAt) ?? '';
+  else if (original.observedAt != null) boundary = normalizeExplicitIsoTimestamp(original.observedAt) ?? '';
+  else if (id === 'availability' || diagnostic.status === 'partial') boundary ??= new Date().toISOString();
   return projectFacts(id, scoped, depth, boundary);
 }
 
@@ -119,7 +124,7 @@ export function readSourceRefreshObservation(
   const target = sourceRefreshTarget(id, original);
   // Older endpoints supplied no response boundary. Never fall back to the
   // browser clock when the server supplied an invalid one.
-  const boundary = id !== 'availability' && Object.hasOwn(body, 'generatedAt')
+  const boundary = Object.hasOwn(body, 'generatedAt')
     ? normalizeExplicitIsoTimestamp(body.generatedAt) ?? '' : receivedAt;
   const parsed = record(body.parsed);
   let diagnostic: JsonObject;
@@ -152,7 +157,7 @@ export function readSourceRefreshObservation(
         if (!address || !start || !end || address.family !== start.family || address.family !== end.family
           || address.value < start.value || address.value > end.value) throw new TypeError('Registry address range mismatch.');
       }
-      const truncated = body.truncated === true || parsed.serverTruncated === true;
+      const truncated = lookupSourceTruncated(body);
       const observedAt = sourceClock(body.fetchedAt, boundary);
       diagnostic = { status: truncated ? 'partial' : body.upstreamStatus === 404 ? 'not_found' : 'success',
         complete: !truncated && body.complete !== false && observedAt !== null, truncated, fetchedAt: observedAt };
@@ -162,14 +167,18 @@ export function readSourceRefreshObservation(
       if (!Array.isArray(body.chain) || !body.chain.length || body.chain.length > MAX_WHOIS_QUERY_HOPS + 1
         || !body.chain.every(isJsonObject) || !['complete', 'partial'].includes(String(parsed.chainStatus))) throw new TypeError('Invalid WHOIS chain.');
       const hops = body.chain.map(record);
-      const clocks = hops.filter(hop => typeof hop.response === 'string' && hop.response.length)
-        .map(hop => sourceClock(hop.queriedAt, boundary));
-      // All replies still need usable clocks. Only the registry can date a domain publication.
+      // Discovery need not be dated when a distinct registry reply dates
+      // the domain. An explicitly malformed discovery clock still fails.
+      const publication = original.type === 'domain'
+        ? sourceClock(whoisPublicationTime(hops, parsed.authoritativeHop, 'live'), boundary) : null;
+      const clocks = hops.flatMap((hop, index) => {
+        if (typeof hop.response !== 'string' || !hop.response.length) return [];
+        if (index === 0 && hop.queriedAt == null && publication) return [];
+        return [sourceClock(hop.queriedAt, boundary)];
+      });
       let observedAt: string | null = null;
       if (clocks.length && clocks.every((clock): clock is string => clock !== null)) {
-        observedAt = original.type === 'domain'
-          ? sourceClock(whoisPublicationTime(hops, parsed.authoritativeHop, 'live'), boundary)
-          : clocks.sort()[0]!;
+        observedAt = original.type === 'domain' ? publication : clocks.sort()[0]!;
       }
       const truncated = body.truncated === true || Array.isArray(parsed.fieldsTruncated) && parsed.fieldsTruncated.length > 0;
       const complete = body.complete !== false && parsed.chainStatus === 'complete' && hops.every(hop => !hop.error)
