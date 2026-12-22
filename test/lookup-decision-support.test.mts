@@ -6,7 +6,8 @@ import {
   projectLookupNextActions,
   rankLookupNextActions,
 } from '../frontend/src/lib/analysis/lookup-decision-support.ts';
-import type { EvidenceCoverageLedger } from '../frontend/src/lib/analysis/evidence-coverage-ledger.ts';
+import { buildLookupEvidenceCoverageLedger, type EvidenceCoverageLedger } from '../frontend/src/lib/analysis/evidence-coverage-ledger.ts';
+import { buildLookupDecisionFacts } from '../frontend/src/lib/analysis/lookup-decision-facts.ts';
 import type { LookupSourceRefreshPlan } from '../frontend/src/lib/analysis/lookup-source-refresh.ts';
 
 const coverage: EvidenceCoverageLedger = {
@@ -456,6 +457,45 @@ test('importance outranks task affinity and unavailable web destinations are not
   const withPageEvidence = buildLookupDecisionSupport({ ...base, availableEvidence: ['page'] });
   assert.equal(withPageEvidence.entries[0]?.importance, 'high');
   assert.equal(withPageEvidence.actions[0]?.href, '#registry');
+});
+
+test('archive misses remain limited without prompting a refresh or displacing a real review', () => {
+  const plan = { ...refreshPlan, items: [] };
+  for (const [status, verdict, review, otherFailure] of [
+    ['stale', 'inconclusive', false, false], ['stale', 'inconclusive', false, true],
+    ['stale', 'listed', true, false], ['unavailable', 'inconclusive', true, false],
+  ] as const) {
+    const complete = { status: 'success', complete: true };
+    const ledger = buildLookupEvidenceCoverageLedger({
+      targetType: 'domain',
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'success' } },
+      dnsEvidence: complete, httpEvidence: complete, tlsEvidence: complete, pageIdentity: complete,
+      technologyProfile: complete, pageRoleProfile: complete, clientBehaviorProfile: complete, securityPosture: complete,
+      sslbl: { sslblVersion: 1, status, verdict, complete: false },
+      threatIntelligenceProviders: otherFailure ? [{ provider: { id: 'sample', label: 'Sample provider' }, state: 'unavailable' }] : [],
+    });
+    const archive = ledger.entries.find(entry => entry.id === 'sslbl-certificate')!;
+    assert.equal(archive.state, status === 'unavailable' ? 'unavailable' : 'partial');
+    assert.equal(archive.manualReviewSuggested, review);
+    const quality = buildLookupEvidenceQualityMatrix({
+      coverage: ledger, refreshPlan: plan,
+      timing: { version: 1, totalMs: 850, sources: [
+        { source: 'domain_evidence', outcome: 'fulfilled', durationMs: 700, completedAfterMs: 850 },
+      ] },
+    });
+    const source = quality.entries.find(entry => entry.id === archive.id)!;
+    assert.equal(source.endpointClass, 'Historical certificate archive');
+    assert.equal(source.refreshAvailable, false);
+    assert.equal(source.durationMs, null);
+    assert.match(source.description, /A miss is inconclusive/u);
+    const decisionSupport = buildLookupDecisionSupport({ task: 'general', coverage: ledger, refreshPlan: plan });
+    const action = decisionSupport.actions.find(item => item.id === 'inspect-limited-source');
+    assert.equal(action?.label, otherFailure ? 'Inspect Sample provider' : review ? `Inspect ${archive.label}` : undefined);
+    const facts = buildLookupDecisionFacts({ decisionSupport, coverage: ledger, quality });
+    const fact = facts.find(item => item.id === 'lookup-evidence:sslbl-certificate')!;
+    assert.ok(fact.references.includes('#evidence-sslbl'));
+    if (!review) assert.match(fact.conclusion, /inconclusive/u);
+  }
 });
 
 test('quality matrix joins coverage, timing, freshness, refresh, and downstream use', () => {

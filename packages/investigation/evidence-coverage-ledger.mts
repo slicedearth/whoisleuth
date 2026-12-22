@@ -400,5 +400,13 @@ export function buildLookupEvidenceCoverageLedger(
     });
   }
 
-  return buildEvidenceCoverageLedger(items);
+  const ledger = buildEvidenceCoverageLedger(items);
+  // A miss in the retired archive is a permanent limitation, not a task.
+  // Keep the partial count, and still flag matches and failed comparisons.
+  if (sslbl.sslblVersion !== 1 || sslbl.status !== 'stale' || sslbl.verdict !== 'inconclusive' || sslbl.complete !== false) return ledger;
+  return {
+    ...ledger,
+    entries: ledger.entries.map(entry => entry.id === 'sslbl-certificate'
+      ? { ...entry, manualReviewSuggested: false } : entry),
+  };
 }

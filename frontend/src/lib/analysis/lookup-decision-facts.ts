@@ -88,7 +88,7 @@ const COVERAGE_DESTINATIONS: Readonly<Record<string, `#${string}`>> = Object.fre
   technology: '#evidence-page',
   'security-posture': '#web-evidence',
   'security-txt': '#web-evidence',
-  'sslbl-certificate': '#external-intelligence',
+  'sslbl-certificate': '#evidence-sslbl',
 });
 
 function compareCodeUnits(left: string, right: string): number {
@@ -156,7 +156,7 @@ function coverageDestination(id: string): `#${string}` {
 
 function contributorProvenance(entry: EvidenceCoverageEntry): DecisionFactProvenance {
   if (DERIVED_EVIDENCE_IDS.has(entry.id) || entry.category === 'analysis') return 'derived';
-  if (entry.category === 'registry' || entry.category === 'external' || entry.id === 'sslbl') {
+  if (entry.category === 'registry' || entry.category === 'external') {
     return 'provider_reported';
   }
   return 'direct_observation';
@@ -238,6 +238,9 @@ function decisionActions(
 }
 
 function coverageConclusion(entry: EvidenceCoverageEntry): string {
+  if (entry.id === 'sslbl-certificate' && entry.state === 'partial') {
+    return 'A historical match does not establish current activity. A miss is inconclusive.';
+  }
   const conclusions: Readonly<Record<EvidenceCoverageState, string>> = {
     complete: `${entry.label} was observed in this Lookup.`,
     not_found: `${entry.label} was not found in the sources checked.`,

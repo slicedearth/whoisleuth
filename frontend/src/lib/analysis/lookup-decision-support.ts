@@ -116,7 +116,6 @@ const TIMING_TO_EVIDENCE: Readonly<Record<LookupTimingSource, readonly string[]>
     'page-identity',
     'page-role',
     'security-posture',
-    'sslbl',
     'technology',
     'tls',
   ]),
@@ -143,7 +142,7 @@ const SUPPORTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   technology: Object.freeze(['Technology profile']),
   'security-posture': Object.freeze(['Passive security posture']),
   'security-txt': Object.freeze(['Security contact route']),
-  sslbl: Object.freeze(['Certificate warning-data comparison']),
+  'sslbl-certificate': Object.freeze(['Historical fingerprint comparison']),
   'external-intelligence': Object.freeze(['Optional external context']),
 });
 
@@ -161,7 +160,7 @@ const ENDPOINT_CLASS: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Derived analysis',
   'security-posture': 'Derived analysis',
   'security-txt': 'Selected well-known resource',
-  sslbl: 'Historical certificate archive',
+  'sslbl-certificate': 'Historical certificate archive',
   'external-intelligence': 'Optional external provider',
 });
 
@@ -179,7 +178,7 @@ const SOURCE_DESCRIPTION: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Curated technology signatures evaluated against already observed page evidence.',
   'security-posture': 'Passive security controls derived from collected DNS, HTTP, TLS, and page evidence.',
   'security-txt': 'A bounded request for the selected well-known security contact resource.',
-  sslbl: 'A local fingerprint comparison with the retired SSLBL archive. A miss is inconclusive.',
+  'sslbl-certificate': 'A local fingerprint comparison with the retired SSLBL archive. A miss is inconclusive.',
   'external-intelligence': 'Optional provider context retained with its own source state and limitations.',
 });
 

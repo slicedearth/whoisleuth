@@ -534,7 +534,7 @@ describe('Lookup Decision Fact projection', () => {
     );
     assert.ok(
       facts.find((item) => item.id === 'lookup-evidence:sslbl-certificate')
-        ?.references.includes('#external-intelligence'),
+        ?.references.includes('#evidence-sslbl'),
     );
   });
 
