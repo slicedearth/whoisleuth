@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
+import { propertyTestInvocation, unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
 
 type CiGateWorkflow = {
   jobs: {
@@ -251,9 +251,14 @@ test('stress and property scripts keep independent repetition, retry and seed ex
   assert.ok(properties.argv.includes('--lane=properties'));
   assert.ok(properties.argv.includes('--test'));
   const expanded = run('test:properties:stress');
-  assert.deepEqual(expanded.argv, ['npm', 'run', 'test:properties']);
-  assert.equal(expanded.multiplier, '10');
-  assert.equal(expanded.seed, '334462');
+  assert.deepEqual(expanded.argv, ['npm', 'run', 'test:properties', '--', '--property-stress']);
+  const args = properties.argv.slice(4);
+  const environment = { WHOISLEUTH_FAST_CHECK_SEED: '42' };
+  const stress = propertyTestInvocation([...args, ...expanded.argv.slice(4)], environment);
+  assert.deepEqual(stress.args, args);
+  assert.equal(stress.environment.WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER, '10');
+  assert.equal(stress.environment.WHOISLEUTH_FAST_CHECK_SEED, '334462');
+  assert.deepEqual(propertyTestInvocation(args, environment).environment, { WHOISLEUTH_FAST_CHECK_SEED: '42' });
   assert.deepEqual(run('test:duration-health').argv, ['node', 'tools/test-duration-health.mts']);
   assert.deepEqual(capturedCommands("playwright 'test' --repeat-each 10 --retries=0 --workers '1' --grep '@timing-sensitive'").calls[0]?.argv,
     ['playwright', 'test', '--repeat-each', '10', '--retries=0', '--workers', '1', '--grep', '@timing-sensitive']);

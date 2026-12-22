@@ -366,6 +366,15 @@ export function parseArguments(args: readonly string[]): void {
   if (args.length > 0) throw new TypeError('Usage: npm run toolchain:check');
 }
 
+/** Set the stress profile on the test process without relying on shell assignment syntax. */
+export function propertyTestInvocation(args: readonly string[], environment = process.env) {
+  if (!args.includes('--property-stress')) return { args, environment };
+  return {
+    args: args.filter(arg => arg !== '--property-stress'),
+    environment: { ...environment, WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER: '10', WHOISLEUTH_FAST_CHECK_SEED: '334462' },
+  };
+}
+
 export async function main(args = process.argv.slice(2), options: MainOptions = {}): Promise<number> {
   const stdout = options.stdout || process.stdout;
   const stderr = options.stderr || process.stderr;
@@ -373,9 +382,12 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
     if (args[0] === '--unit-tests') {
       if (args[1]?.startsWith('--lane=')) {
         const lane = args[1].slice('--lane='.length);
-        if (lane === 'properties') return runUnitTests([...args.slice(2), ...await nodePropertyTestFiles(options.repositoryRoot)], {
-          cwd: options.repositoryRoot ?? process.cwd(), probeShells: false,
-        });
+        if (lane === 'properties') {
+          const invocation = propertyTestInvocation(args.slice(2));
+          return runUnitTests([...invocation.args, ...await nodePropertyTestFiles(options.repositoryRoot)], {
+            cwd: options.repositoryRoot ?? process.cwd(), probeShells: false, environment: invocation.environment,
+          });
+        }
         if (lane !== 'unit' && lane !== 'integration' && lane !== 'all') throw new TypeError('Test lane must be unit, integration or all.');
         return runUnitTests([...args.slice(2), ...nodeTestFiles(lane, options.repositoryRoot)], {
           cwd: options.repositoryRoot ?? process.cwd(),
