@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 import {
+  ArtifactIntegrityError,
   canonicalArtifactJson,
   canonicalArtifactJsonV2,
   SORTED_JSON_V2,
@@ -536,7 +537,7 @@ export function verifyCliCasePack(input: unknown): Readonly<{ caseCount: number 
     throw new TypeError('The CLI case pack structure is not serializable.');
   }
   if (calculated !== integrity.digestSha256) {
-    throw new TypeError('The CLI case pack failed its SHA-256 integrity check.');
+    throw new ArtifactIntegrityError('The CLI case pack failed its SHA-256 integrity check.');
   }
   return Object.freeze({ caseCount: normalised.length });
 }

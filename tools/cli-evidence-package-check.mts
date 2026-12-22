@@ -245,6 +245,21 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   const indicatorVerification = record(JSON.parse(await run(['verify-artifact', indicatorSource, '--json', '--strict-exit'], 'managed indicator verification')), 'Managed indicator verification');
   if (indicatorVerification.state !== 'verified' || indicators.schema !== 'whoisleuth.managed-indicator-set'
     || !Array.isArray(indicators.entries) || indicators.entries.length !== 1) throw new TypeError('Installed indicator manifest did not verify independently.');
+  const changed = JSON.parse(indicatorBytes.toString('utf8'));
+  changed.integrity.digestSha256 = 'sha256:' + '0'.repeat(64);
+  for (const [kind, body, diagnostic, flags] of [
+    ['truncated', '{"private":', /invalid JSON/u, []],
+    ['duplicate', '{"private":1,"private":2}', /duplicate JSON key/u, ['--json']],
+    ['unsupported', '{"schema":"private","version":999}', /unsupported schema or version/u, []],
+    ['altered', JSON.stringify(changed), /integrity check failed/u, ['--json', '--strict-exit']],
+  ] as const) {
+    const file = path.join(temporaryRoot, 'private-' + kind + '.json');
+    await writeFile(file, body, { flag: 'wx', mode: 0o600 });
+    const expected = new RegExp('^Artefact verification failed: (?!.*(?:private|sha256|[\\\\/]))[^\\r\\n]*'
+      + diagnostic.source + '[^\\r\\n]*\\n$', 'u');
+    const output = await run(['verify-artifact', file, ...flags], 'offline ' + kind + ' verification refusal', 3, expected);
+    if (output !== '') throw new Error('A rejected artefact produced a verification report.');
+  }
   const retained = record(indicators.entries[0], 'Retained indicator');
   const indicatorStix = record(JSON.parse(await run(['indicator-set', 'stix', indicatorSource], 'managed indicator STIX export')), 'Managed STIX bundle');
   const indicatorMisp = record(record(JSON.parse(await run(['indicator-set', 'misp', indicatorSource], 'managed indicator MISP export')), 'Managed MISP export').Event, 'Managed MISP event');

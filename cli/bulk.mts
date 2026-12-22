@@ -122,6 +122,10 @@ function parseBulkQueries(text: unknown, { deep = false }: { deep?: boolean } = 
   return { queries, duplicates, limit };
 }
 
+export function bulkLookupIdentity(classified: ClassifiedQuery): string {
+  return `${classified.type}:${classified.value}`;
+}
+
 function boundedLookupError(error: unknown): string {
   const message = error && typeof error === 'object' && 'message' in error ? error.message : undefined;
   return String(message || 'Lookup failed')
@@ -170,7 +174,7 @@ async function runBulkLookups(queries: string[], options: BulkLookupOptions = {}
       if (query === undefined) return;
       try {
         const classified = classifyQuery(query);
-        const lookupKey = `${classified.type}:${classified.value}`;
+        const lookupKey = bulkLookupIdentity(classified);
         let lookupPromise = lookupPromises.get(lookupKey);
         if (!lookupPromise) {
           lookupPromise = Promise.resolve().then(() => runUnifiedLookup(classified, {

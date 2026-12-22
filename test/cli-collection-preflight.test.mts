@@ -82,6 +82,29 @@ describe('multi-target collection preflights', () => {
     assert.equal(document.networkRequestsMade, false);
   });
 
+  test('Bulk plans count collector identities and disclose rejected and repeated rows without their values', async () => {
+    const input = 'alpha.test\nALPHA.test\nhttps://alpha.test/path\nbad value\nAS64496\n064496\n';
+    for (const flags of [[], ['--json']]) {
+      let output = '', calls = 0;
+      const code = await runCli(['bulk', '--plan', ...flags], {
+        stdout: { write(value) { output += value; } }, stderr: { write() {} },
+        readBulkInput: () => input, runUnifiedLookup: async () => { calls++; return {}; },
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS);
+      assert.equal(calls, 0);
+      if (flags.length) assert.equal(JSON.parse(output).scope.selectedTargets, 2);
+      else assert.match(output, /Selected targets\s+2 \/ 500/u);
+      assert.match(output, /Unique input rows: 5\. Repeated lines ignored: 1\. Invalid rows: 1\. Additional rows sharing a lookup: 2/u);
+      assert.doesNotMatch(output, /alpha|bad value|64496/iu);
+    }
+    let collections = 0;
+    await runCli(['bulk', '--json'], {
+      stdout: { write() {} }, stderr: { write() {} },
+      readBulkInput: () => input, runUnifiedLookup: async () => { collections++; return {}; },
+    });
+    assert.equal(collections, 2);
+  });
+
   test('keeps request-count uncertainty and persistence boundaries explicit', () => {
     const parsed = parseCliArguments(['discover-scan', 'Example Brand', '--scan-limit', '20', '--resolver', '1.1.1.1', '--allowlist', 'allow.txt', '--plan', '--json']);
     assert.equal(parsed.action, 'discover-scan');

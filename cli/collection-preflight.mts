@@ -6,6 +6,7 @@ export const CLI_COLLECTION_PREFLIGHT_VERSION = 1;
 type CollectionPreflightOptions = Readonly<{
   command: 'bulk' | 'discover-scan';
   targetCount: number;
+  bulkRows?: Readonly<{ unique: number; invalid: number; duplicates: number }>;
   deep: boolean;
   concurrency: number;
   output: string;
@@ -49,6 +50,7 @@ export function buildCollectionPreflight(options: CollectionPreflightOptions) {
       enforcementActions: false,
     }),
     limitations: Object.freeze([
+      ...(options.bulkRows ? [`Unique input rows: ${options.bulkRows.unique}. Repeated lines ignored: ${options.bulkRows.duplicates}. Invalid rows: ${options.bulkRows.invalid}. Additional rows sharing a lookup: ${options.bulkRows.unique - options.bulkRows.invalid - options.targetCount}. Invalid rows remain failures when run.`] : []),
       'This offline preflight reports collection families and hard target/concurrency bounds, not an exact raw request count.',
       'Redirects, WHOIS referrals, cache state, feature configuration, policy decisions, source availability and prerequisite evidence can change the requests actually made.',
       'A planned source may still return unsupported, unavailable, partial, rate-limited or inconclusive evidence.',

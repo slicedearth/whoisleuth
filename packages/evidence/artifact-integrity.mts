@@ -2,6 +2,9 @@
 // artefacts. Inputs must already be normalised and bounded by their owning
 // contract before these helpers are called.
 
+/** A completed integrity comparison failed, distinct from a malformed input. */
+export class ArtifactIntegrityError extends TypeError {}
+
 function canonicalArtifactJson(value: unknown): string {
   if (value === undefined) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);

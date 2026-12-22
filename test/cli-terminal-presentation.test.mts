@@ -214,14 +214,23 @@ describe('CLI terminal presentation', () => {
   });
 
   test('problem lines distinguish a command issue from a failed operation and never repeat raw details', async () => {
-    const error = captureTerminal();
-    const code = await runCli(['lookup', 'private.example.test'], {
-      stderr: error.stream, stdout: captureTerminal().stream,
-      runUnifiedLookup: () => { throw new Error('private.example.test: /private/input.json?key=value\nmessage text'); },
-    });
-    assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(error.value(), /^Lookup failed: .* Next: Run "whoisleuth lookup --help"\.\n$/u);
-    assert.doesNotMatch(error.value(), /private|key=value|message text/u);
+    for (const [isTTY, TERM] of [[false, 'xterm'], [true, 'dumb'], [true, 'xterm-256color']] as const) {
+      const error = captureTerminal({ isTTY });
+      const code = await runCli(['lookup', 'private.example.test'], {
+        stderr: error.stream, stdout: captureTerminal({ isTTY }).stream, environment: { TERM },
+        runUnifiedLookup: () => { throw new Error('private.example.test: /private/input.json?key=value\nmessage text'); },
+      });
+      assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+      const output = error.value();
+      const clear = '\r\x1b[2K';
+      const lines = output.split(clear);
+      if (isTTY && TERM !== 'dumb') {
+        assert.ok(lines.length >= 3);
+        assert.match(lines[1]!, /Collecting registration evidence/u);
+      } else assert.equal(lines.length, 1);
+      assert.match(lines.at(-1)!, /^Lookup failed: .* Next: Run "whoisleuth lookup --help"\.\n$/u);
+      assert.doesNotMatch(output, /private|key=value|message text/u);
+    }
   });
 
   test('enables semantic colour and bounded wrapping only for an interactive terminal', () => {

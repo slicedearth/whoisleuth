@@ -54,8 +54,16 @@ export function boundedJsonLimitsForBytes(maximumBytes: number): Readonly<{ maxi
   };
 }
 
+export class InvalidJsonTextError extends TypeError {
+  readonly reason: 'syntax' | 'duplicate';
+  constructor(reason: 'syntax' | 'duplicate') {
+    super(reason === 'duplicate' ? 'Artefact JSON contains a duplicate object key.' : 'Artefact input is not valid JSON.');
+    this.reason = reason;
+  }
+}
+
 function syntaxError(): never {
-  throw new TypeError('Artefact input is not valid JSON.');
+  throw new InvalidJsonTextError('syntax');
 }
 
 export function isSafeJsonObjectKey(value: string): boolean {
@@ -271,7 +279,7 @@ export function scanBoundedJson(
         if (keys > maximumKeys) {
           throw new TypeError(`Artefact JSON exceeds the ${maximumKeys}-key limit.`);
         }
-        if (seen.has(key)) throw new TypeError('Artefact JSON contains a duplicate object key.');
+        if (seen.has(key)) throw new InvalidJsonTextError('duplicate');
         if (!isSafeJsonObjectKey(key)) throw new TypeError('Artefact JSON contains an unsafe object key.');
         seen.add(key);
         observeString?.({ ...parsedKey, kind: 'key' });

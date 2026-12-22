@@ -201,6 +201,10 @@ The text list shows when a request is possible. For example, `doctor` needs
 In the JSON catalogue and `--mode network` filter, network includes commands
 that can make requests, even if a particular invocation stays offline.
 
+`bulk --plan` counts distinct lookup targets after normalisation and reports
+invalid rows, repeated lines and alternate forms of the same target separately.
+The input limit still applies to unique lines. A plan makes no lookups.
+
 For a guided choice run `whoisleuth` in an interactive terminal:
 
 - In the interactive list, use **↑** and **↓** to move. The position in the
@@ -275,6 +279,11 @@ For scripts, use `whoisleuth verify-artifact evidence.json --json --strict-exit`
 An incomplete verification returns **4** with that option. Without it, **0**
 means a report was produced, not that the artefact passed verification; inspect
 the report's state and checks.
+If verification cannot produce a report, exit **3** leaves standard output
+empty. Check standard error for the reason, even with `--json`. For example,
+request a fresh copy for invalid JSON or a duplicate key. For a failed
+integrity check, compare with the original export before relying on the file.
+Opening a file with `view` does not verify its integrity.
 Unencrypted workspace archives retain mutable root metadata outside their
 section digests, so they return 4 under `--strict-exit` even when all supported
 section checks pass. Structure-only exports can pass their narrower contract;

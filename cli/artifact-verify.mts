@@ -50,6 +50,7 @@ import {
   readWorkspaceArchive,
 } from '../packages/workspace/workspace-archive.mts';
 import {
+  ArtifactIntegrityError,
   canonicalArtifactJsonFor,
   resolveArtifactCanonicalization,
   sha256ArtifactDigestFor,
@@ -436,7 +437,7 @@ async function verifySignedArtifact(
   );
   const { integrity: _integrity, ...unsigned } = value;
   if (await sha256ArtifactDigestFor(unsigned, canonicalization) !== integrity.digestSha256) {
-    throw new TypeError('The signed review artefact failed its SHA-256 integrity check.');
+    throw new ArtifactIntegrityError('The signed review artefact failed its SHA-256 integrity check.');
   }
   if (schema === DOMAIN_CONTROL_MANIFEST_SCHEMA) verifyDomainControlManifest(value);
   return Object.freeze({
@@ -575,7 +576,7 @@ async function verifyOfflineArtifactCore(
     validateOfflineArtifactStructure(CASE_RESPONSE_PACKET_SCHEMA, value);
     const integrity = record(value.integrity);
     if (!integrity || !await verifyCaseResponsePacketIntegrity(value as CaseResponsePacket)) {
-      throw new TypeError('The case-response packet failed its manifest integrity check.');
+      throw new ArtifactIntegrityError('The case-response packet failed its manifest integrity check.');
     }
     // Keep the parsed file private for any subsequent manifest comparison.
     options.onVerifiedPacketReferences?.(Array.isArray(value.artefactReferences)
@@ -609,7 +610,7 @@ async function verifyOfflineArtifactCore(
     }
     validateInvestigationCapsuleStructure(value);
     const verification = await verifyInvestigationCapsule(value as SupportedInvestigationCapsule);
-    if (!verification.valid) throw new TypeError('The investigation capsule failed its embedded projection integrity checks.');
+    if (!verification.valid) throw new ArtifactIntegrityError('The investigation capsule failed its embedded projection integrity checks.');
     return Object.freeze({
       schema: OFFLINE_ARTIFACT_VERIFICATION_SCHEMA,
       version: OFFLINE_ARTIFACT_VERIFICATION_VERSION,
