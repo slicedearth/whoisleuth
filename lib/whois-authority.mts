@@ -49,6 +49,15 @@ const RETRY_LINE_RE = /^[ \t]*(?:[%#*;>-]+[ \t]*)?(?:(?:error|status)[ \t:.-]+)?
 const POSITIVE_REGISTRATION_RE = /^[ \t*]*(?:Domain(?:[ \t]+Name)?|domainname|Registrar|Registrar WHOIS Server|Creation Date|Created(?: On)?|Registry Expiry Date|Registered(?: On)?|Name Server|nserver|Sponsoring Registrar)[ \t.]*:[ \t]*\S/im;
 const POSITIVE_BRACKET_RE = /\[(?:Domain Name|Registrant|Name Server)\][ \t]*\S/i;
 
+// A negative response may repeat the domain name or say "Registered: no".
+// Neither is a registration detail. Other object fields can instead mean
+// that a bare "Not found" line describes only a contact or another section.
+const REGISTRATION_DETAIL_RE = /^[ \t*]*(?:Registry Domain ID|Registrar|Registrar WHOIS Server|Creation Date|Created(?: On)?|Registry Expiry Date|Registered(?: On)?|Name ?Servers?|nserver|Sponsoring Registrar|Registrant(?: Name)?)[ \t.]*:[ \t]*(?!(?:no|false)[ \t]*$)\S/im;
+const REGISTERED_STATUS_RE = /^[ \t]*(?:domain[ \t]+|registration[ \t]+)?status[ \t]*:[ \t]*(?:active|busy|registered|ok|(?:client|server)[a-z]+|redemptionPeriod|pendingDelete)\b/im;
+const SECTIONED_NAMESERVER_RE = /^[ \t*]*(?:(?:Domain )?Name ?Servers|Domain Servers|DNS Servers|Name Server Information)[ \t.]*(?::[ \t]*)?\r?\n[ \t]*[a-z0-9.-]+\.[a-z]{2,}(?:[ \t]|$)/im;
+const CREATED_RECORD_RE = /^[ \t]*Record created(?: on)?(?:[ \t]*:[ \t]*|[ \t]+)\d/im;
+const SUBSECTION_ABSENCE_RE = /^[ \t]*(?:(?:administrative|technical|billing|registrant)[ \t]+)?(?:contact|dnssec|nameservers?)[ \t]*:[ \t]*\r?\n[ \t]*(?:not found|no data found|no object found)[.!]?[ \t]*$/im;
+
 function hasSectionedRegistrationEvidence(text: string): boolean {
   if (
     !/^[ \t]*Relevant dates[ \t]*:[ \t]*$/im.test(text)
@@ -116,10 +125,13 @@ function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: str
   if (RATE_LIMIT_LINE_RE.test(text) || RETRY_LINE_RE.test(text)) return 'rate_limited';
   if (NZ_TEMPORARY_FAILURE_RE.test(text)) return 'rate_limited';
   if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'inconclusive';
-  if (NZ_NOT_FOUND_RE.test(text)) return 'negative';
-  if (
-    LINE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(text))
-  ) {
+  if (NZ_NOT_FOUND_RE.test(text) || LINE_NOT_FOUND_PATTERNS.some(pattern => pattern.test(text))) {
+    if (index > 0 && (REGISTRATION_DETAIL_RE.test(text) || REGISTERED_STATUS_RE.test(text)
+      || SECTIONED_NAMESERVER_RE.test(text) || CREATED_RECORD_RE.test(text) || SUBSECTION_ABSENCE_RE.test(text)
+      || /\[(?:Registrant|Name Server)\][ \t]*\S/i.test(text)
+      || NZ_POSITIVE_RE.test(text) || hasSectionedRegistrationEvidence(text) || hasNicKgRegistrationEvidence(text))) {
+      return 'conflicting';
+    }
     return 'negative';
   }
   if (
@@ -233,7 +245,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
         : null,
     authoritativeHop: authoritative?.server ?? null,
     failedHop: failed[0]?.server ?? null,
-    conflictingHop: conflict?.server ?? null,
+    conflictingHop: registryEvidence?.kind === 'conflicting' ? registryEvidence.server : conflict?.server ?? null,
     chainStatus:
       authoritative && failed.length === 0 && !conflict
         ? 'complete'

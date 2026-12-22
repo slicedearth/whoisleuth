@@ -102,9 +102,9 @@ type SmtpConversationResult = Readonly<{
   greeting: SmtpReply;
   ehlo: SmtpReply | null;
   capabilities: readonly string[];
-  starttlsAdvertised: boolean;
+  starttlsAdvertised: boolean | null;
   starttlsReply: SmtpReply | null;
-  starttlsState: 'negotiated' | 'not_advertised' | 'rejected' | 'failed';
+  starttlsState: 'negotiated' | 'not_advertised' | 'rejected' | 'failed' | 'unavailable';
   tls: RawTlsEvidence | null;
   bytesRead: number;
   lineCount: number;
@@ -356,11 +356,17 @@ async function runSmtpConversation(hostname: string, connection: SmtpConversatio
     const greeting = await connection.readReply();
     if (greeting.code !== 220) {
       const diagnostics = connection.diagnostics();
-      return Object.freeze({ connectedAddress: connection.remoteAddress, greeting, ehlo: null, capabilities: Object.freeze([]), starttlsAdvertised: false, starttlsReply: null, starttlsState: 'rejected', tls: null, ...diagnostics });
+      return Object.freeze({ connectedAddress: connection.remoteAddress, greeting, ehlo: null, capabilities: Object.freeze([]), starttlsAdvertised: null, starttlsReply: null, starttlsState: 'rejected', tls: null, ...diagnostics });
     }
     connection.assertIdle();
     await connection.write(EHLO_COMMAND);
     const ehlo = await connection.readReply();
+    if (ehlo.code !== 250) {
+      return Object.freeze({
+        connectedAddress: connection.remoteAddress, greeting, ehlo, capabilities: Object.freeze([]),
+        starttlsAdvertised: null, starttlsReply: null, starttlsState: 'unavailable', tls: null, ...connection.diagnostics(),
+      });
+    }
     const { capabilities, starttlsAdvertised } = smtpCapabilityInventory(ehlo);
     if (!starttlsAdvertised) {
       const diagnostics = connection.diagnostics();

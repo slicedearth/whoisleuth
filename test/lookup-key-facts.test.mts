@@ -78,6 +78,20 @@ test('the TLS issuer comes from the collector\u2019s distinguished name', () => 
   assert.equal(facts.get('tls.issuer')?.value, 'Example Issuing CA · Example CA');
 });
 
+test('an imprecise date is not a source failure and is never selected for inference', () => {
+  for (const [status, partial, expected] of [
+    ['complete', false, 'WHOIS · complete · unusable date'],
+    ['complete', true, 'WHOIS · complete · incomplete field'],
+    ['error', false, 'WHOIS · error'],
+  ] as const) {
+    const document = { type: 'domain', diagnostics: { whois: { status } },
+      whois: { parsed: { createdDate: 'Before Aug-1996', createdDateTruncated: partial } } };
+    const dates = lookupRegistrationCreatedObservations(document);
+    assert.equal(lookupKeyFactProvenance(dates[0]!), expected);
+    assert.equal(selectRegistrationCreation(dates), null);
+  }
+});
+
 test('registration creation for inference skips values retained from failed or incomplete sources', () => {
   const lookup = (rdapStatus: string, whoisStatus: string) => ({
     type: 'domain',

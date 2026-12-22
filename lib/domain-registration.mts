@@ -282,6 +282,14 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
       if (!Array.isArray(whoisChain)) throw new Error('WHOIS chain unavailable');
       const parsed = parseWhoisChain(whoisChain, domain);
       whoisParsed = parsed;
+      if (parsed.registrationStatus === 'inconclusive' && parsed.conflictingHop) {
+        return assessment({
+          state: 'unknown',
+          confidence: 'low',
+          detail: 'The registry WHOIS response has a conflicting or section-specific not-found message. It does not establish domain availability.',
+          source: 'whois',
+        });
+      }
       if (parsed.notFound) {
         return assessment({
           state: 'available',

@@ -268,6 +268,36 @@ test('later WHOIS hops cannot decide availability after an inconclusive registry
   assert.deepEqual(delegated.statuses, []);
 });
 
+test('contradictory registry lines never release a registered name, even with delegation', async () => {
+  for (const tail of ['Contact:\n  Not found', 'DNSSEC:\n  No data found', 'Status: free', 'Registered: no']) {
+    for (const delegated of [false, true]) {
+      const result = await availability('supplier.example', {
+        rdapRecord: null,
+        whoisChain: [
+          { server: 'whois.iana.org', response: 'domain: EXAMPLE\nrefer: whois.registry.example\n' },
+          { server: 'whois.registry.example', response:
+            'Domain Name: SUPPLIER.EXAMPLE\nRegistrar: Fixture\nCreation Date: 2020-01-01\nName Server: ns.example\n' + tail },
+        ],
+        dnsDelegation: { delegated, nameservers: delegated ? ['ns.example'] : [], nameserversTruncated: false, error: null },
+      });
+      assert.equal(result.state, 'unknown', tail);
+      assert.equal(result.confidence, 'low');
+      assert.match(stringValue(result.detail), /conflict/i);
+    }
+  }
+});
+
+test('a missing contact is not a negative domain answer even if the registry only repeats the query', async () => {
+  const result = await availability('supplier.example', {
+    rdapRecord: null,
+    whoisChain: [
+      { server: 'whois.iana.org', response: 'domain: EXAMPLE\nrefer: whois.registry.example\n' },
+      { server: 'whois.registry.example', response: 'Domain: supplier.example\nTechnical contact:\n  Not found' },
+    ],
+  });
+  assert.equal(result.state, 'unknown');
+});
+
 test('RDAP registration remains authoritative and does not invoke the DNS fallback', async () => {
   let dnsCalls = 0;
   const result = await availability('example.test', {

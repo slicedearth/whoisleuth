@@ -53,6 +53,20 @@ describe('WHOIS registry compatibility fixtures', () => {
     });
   }
 
+  test('a negative subsection or contradictory status cannot release any registered fixture', () => {
+    const registered = fixtures.filter(fixture => fixture.expected.registrationStatus === 'registered');
+    assert.ok(registered.length > 100);
+    for (const fixture of registered) {
+      for (const suffix of ['Contact:\n  Not found', 'DNSSEC:\n  No data found', 'Registration status: available']) {
+        const parsed = parseWhoisChain(fixture.chain.map((hop, index) => index === 1
+          ? { ...hop, response: hop.response + '\n' + suffix } : hop));
+        assert.equal(parsed.registrationStatus, 'inconclusive', fixture.name);
+        assert.equal(parsed.notFound, false, fixture.name);
+        assert.equal(parsed.chainStatus, 'partial', fixture.name);
+      }
+    }
+  });
+
   test('keeps every registered parser family inconclusive when the authoritative response is rate-limited', () => {
     const registeredFixtures = fixtures.filter((fixture) => fixture.scenario === 'registered');
     assert.ok(registeredFixtures.length > 100);

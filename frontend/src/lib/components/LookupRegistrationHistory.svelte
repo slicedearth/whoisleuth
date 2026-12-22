@@ -34,7 +34,8 @@
     // Another eligible source reporting the same instant agrees with the
     // comparison date; it is not a conflicting, unused value.
     const agrees = eligibility.eligible && Boolean(creation) && date !== null && date === creation?.createdAt;
-    const reason = !eligibility.eligible ? EVIDENCE_INELIGIBLE_LABELS[eligibility.reason]
+    const reason = item.dateUnusable ? EVIDENCE_INELIGIBLE_LABELS.value_unusable
+      : !eligibility.eligible ? EVIDENCE_INELIGIBLE_LABELS[eligibility.reason]
       : !date ? EVIDENCE_INELIGIBLE_LABELS.value_unusable : 'another observation was selected for comparison';
     return [[`${item.source}\n${item.value}`, { key: `${item.source}\n${item.value}`, source: item.source, value: item.value,
       reason, agrees }] as const];

@@ -269,7 +269,7 @@ export function registrationDate(
   observedAt?: unknown,
   boundary?: unknown,
   fallback?: Publication,
-): { value: string | null; raw: string | null; iso: string | null; complete: boolean } {
+): { value: string | null; raw: string | null; iso: string | null; complete: boolean; sourceComplete: boolean } {
   const created = field === 'createdDate';
   const expiry = field === 'expiryDate';
   const alias = created ? 'created' : expiry ? 'expires' : 'updated';
@@ -283,8 +283,9 @@ export function registrationDate(
       || source[field + 'Truncated'] === true
       || Array.isArray(omitted) && (omitted.length > 64 || omitted.includes(field) || omitted.includes(field + 'Iso'));
   }
-  let complete = !(limited(publication)
-    || observedAt != null && !observed || boundary != null && !limit || observed && limit && observed > limit);
+  let sourceComplete = !limited(publication);
+  let complete = sourceComplete && !(observedAt != null && !observed
+    || boundary != null && !limit || observed && limit && observed > limit);
   const lifecycle = publication.lifecycle && typeof publication.lifecycle === 'object'
     ? publication.lifecycle as Publication : {};
   let raw: string | null = null, value: string | null = null, iso: string | null = null;
@@ -320,11 +321,14 @@ export function registrationDate(
     retain(selected, false);
   }
   if (!value && fallback) {
-    if (limited(fallback)) complete = false;
+    if (limited(fallback)) {
+      sourceComplete = false;
+      complete = false;
+    }
     retain(fallback[field + 'Iso'], true);
     retain(fallback[field], false);
   }
-  return { value, raw, iso, complete };
+  return { value, raw, iso, complete, sourceComplete };
 }
 
 export { parseRegistryDate, registryDateIso };

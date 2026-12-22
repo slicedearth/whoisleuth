@@ -19,6 +19,7 @@ export type LookupKeyFact = Readonly<{
   source: string;
   sourceState: string;
   complete: boolean | null;
+  dateUnusable?: true;
   observedAt: string | null;
   section: LookupKeyFactSection;
 }>;
@@ -138,8 +139,14 @@ export function lookupRegistrationDateFacts(document: unknown, field: Registrati
   const label = field === 'createdDate' ? 'Created' : field === 'expiryDate' ? 'Expires' : 'Updated';
   return Object.freeze(registrationSources(lookup).map((item) => {
     const date = registrationDate(item.parsed, field, item.clock, lookup.generatedAt ?? lookup.observedAt, item.fallback);
-    return fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
+    const result = fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
       date.complete && !item.incomplete ? item.observed : { ...item.observed, complete: false }, 'registry');
+    // Keep the inference gate closed, but do not blame a complete source
+    // for publishing an approximate date that cannot be compared.
+    if (result.value && !date.iso && date.sourceComplete && !item.incomplete && sourceEligibility(item.observed).eligible) {
+      return Object.freeze({ ...result, dateUnusable: true as const });
+    }
+    return result;
   }));
 }
 
@@ -205,6 +212,7 @@ export function lookupKeyFactValueText(item: LookupKeyFact): string {
 
 /** Source and state, for example "Registry RDAP · success"; an uncollected source is named alone. */
 export function lookupKeyFactProvenance(item: LookupKeyFact): string {
-  const qualification = item.complete === false && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete' : '';
+  const qualification = item.dateUnusable ? ' · unusable date'
+    : item.complete === false && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete field' : '';
   return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}${qualification}`;
 }
