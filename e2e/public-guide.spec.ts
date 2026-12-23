@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { expectNoHorizontalOverflow, expectFocusedResultsVisible, useTheme } from './helpers';
-import { PUBLIC_RESOURCES } from '../frontend/src/lib/public-resources';
+import { PUBLIC_RESOURCES, publicResource } from '../frontend/src/lib/public-resources';
 import { PUBLIC_EXAMPLE as preflight } from '../frontend/src/lib/generated/public-example-outputs/lookup-preflight';
 import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index';
 import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings';
@@ -735,7 +735,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
   await expect(page.getByRole('heading', { name: 'Before you decide' })).toBeVisible();
   const references = page.locator('#primary-references');
   await expect(references.getByRole('heading', { name: 'Further reading' })).toBeVisible();
-  await expect(references.getByRole('link')).toHaveCount(3);
+  await expect(references.getByRole('link')).toHaveCount(publicResource('rdap-vs-whois')!.references.length);
   await expect(references.getByRole('link', { name: /IETF RFC 3912: WHOIS protocol/u })).toHaveAttribute('href', 'https://www.rfc-editor.org/rfc/rfc3912');
   await expect(page.getByRole('link', { name: 'Inspect synthetic registration evidence', exact: true })).toHaveAttribute('href', '/demo');
   await expect(page.getByRole('link', { name: 'Read the technical guide' })).toHaveAttribute(
@@ -790,7 +790,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
   const reportingReferences = page.locator('#primary-references');
   await expect(reportingReferences.getByRole('heading', { name: 'Official reporting guidance' })).toBeVisible();
   await expect(reportingReferences).toContainText('verify the current reporting route, eligibility and disclosure terms');
-  await expect(reportingReferences.getByRole('link')).toHaveCount(11);
+  await expect(reportingReferences.getByRole('link')).toHaveCount(publicResource('reporting-and-takedown-guidance')!.references.length);
   await expect(reportingReferences.getByRole('link', { name: /Google Play: Review app or developer reporting/u })).toHaveAttribute('href', 'https://support.google.com/googleplay/answer/2853570?hl=en');
   await expect(reportingReferences.getByRole('link', { name: /Shopify: Choose a merchant abuse route/u })).toHaveAttribute('href', 'https://www.shopify.com/legal/tools/report-an-issue/report-a-merchant');
   await expect(reportingReferences.getByRole('link', { name: /TikTok report form/u })).toHaveAttribute('href', 'https://www.tiktok.com/legal/report/feedback');

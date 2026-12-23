@@ -202,7 +202,7 @@ describe('retained evidence for a Case recheck question', () => {
     assert.equal(retainedRecheckCandidate(question(), registrationPins, await readRetainedRecheckFacts(new Blob([atSave.bytes]), atSave.reference), NOW).eligible, true);
 
     // One eligible DNS fact: the same DNS source and exact hostname, complete and later.
-    const dns = (observedAt: string, status = 'success') => ({ status, observedAt, records: { ns: ['ns1.example.test'] } });
+    const dns = (observedAt?: string | null, status = 'success') => ({ status, observedAt, records: { ns: ['ns1.example.test'] } });
     const earlier = savedOriginal(BASELINE_AT, dns(BASELINE_AT));
     const earlierRead = await readRetainedRecheckFacts(new Blob([earlier.bytes]), earlier.reference);
     assert.equal(earlierRead.state, 'facts');
@@ -220,14 +220,17 @@ describe('retained evidence for a Case recheck question', () => {
     assert.deepEqual([dnsCandidate.eligible, dnsCandidate.fact?.field, dnsCandidate.fact?.source, dnsCandidate.fact?.observationHostname], [true, 'dns.nameservers', 'DNS', 'example.test']);
     assert.equal(dnsCandidate.fact?.observedAt, observedAt);
     assert.equal((await checkDns(dns(savedAt))).eligible, true);
-    for (const at of ['2026-08-10T00:00:01.000Z', 'invalid']) {
+    for (const at of ['2026-08-10T00:00:01.000Z', 'invalid', null, undefined]) {
       const rejected = await checkDns(dns(at));
       assert.equal(rejected.eligible, false);
       assert.equal(rejected.fact, null);
       assert.match(rejected.reasons.join(' '), /observation time.*could not be verified/u);
+
+      const absent = await checkDns({ ...dns(at), records: { a: ['192.0.2.1'] } });
+      assert.equal(absent.eligible, false);
+      assert.equal(absent.fact, null);
+      assert.match(absent.reasons.join(' '), /no observation of Nameservers/u);
     }
-    const absent = await checkDns({ ...dns('invalid'), records: { a: ['192.0.2.1'] } });
-    assert.match(absent.reasons.join(' '), /no observation of Nameservers/u);
     // A partial DNS answer, and an answer for another host, stay ineligible.
     assert.equal((await checkDns(dns(savedAt, 'partial'))).eligible, false);
     assert.equal((await checkDns(dns(savedAt), question({ targetHostname: 'www.example.test' }))).eligible, false);
@@ -242,6 +245,31 @@ describe('retained evidence for a Case recheck question', () => {
     const otherCandidate = retainedRecheckCandidate(question(), dnsPins, otherRead, NOW);
     assert.equal(otherCandidate.eligible, false);
     assert.match(otherCandidate.reasons.join(' '), /different or unknown hostname/u);
+  });
+
+  test('an undated address in a portable export explains only the recorded DNS family and hostname', async () => {
+    const dns = {
+      status: 'success', records: { a: ['192.0.2.1'] }, diagnostics: { a: { status: 'success', detail: 'records' } },
+    };
+    const earlier = evidence(BASELINE_AT, lookup => { lookup.availability.dns = { ...dns, observedAt: BASELINE_AT }; });
+    const facts = buildLookupReplayCheckpointFacts(await parseLookupEvidenceReplay(earlier.bytes));
+    const [pin] = checkpointPinInputs(facts, ['dns.a']);
+    const pins = [{ ...pin!, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin];
+    for (const [host, answer, reason] of [
+      ['example.test', dns, /observation time.*could not be verified/u],
+      ['www.example.test', dns, /different.*hostname/u],
+      ['example.test', { status: 'skipped' }, /no observation of A address result/u],
+    ] as const) {
+      const original = evidence(NOW, lookup => {
+        Object.assign(lookup, { inputHostname: host, query: host, isSubdomain: host !== lookup.registrableDomain });
+        Object.assign(lookup.availability, { observationHostname: host, dns: answer });
+      });
+      const read = await readRetainedRecheckFacts(new Blob([original.bytes]), original.reference);
+      const candidate = retainedRecheckCandidate(question(), pins, read, NOW);
+      assert.equal(candidate.eligible, false);
+      assert.equal(candidate.fact, null);
+      assert.match(candidate.reasons.join(' '), reason);
+    }
   });
 
   test('a retained-prefilled answer is refused when its original is removed before the Case is written', () => {
