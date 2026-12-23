@@ -6,7 +6,7 @@ import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
 import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../evidence/observation.mts';
 import { rdapPublicationTime } from '../evidence/registry-dates.mts';
 import { MAX_REHEARSAL_NAMESERVERS, MAX_REHEARSAL_RECORDS } from '../interchange/dns-change-rehearsal.mts';
 
@@ -92,16 +92,16 @@ export function readDnsChangePlanInputs(raw: string) {
   };
 }
 
-function observation(values: string[] | null, time: unknown, complete: boolean): Observation {
-  return { values, observedAt: normalizeExplicitIsoTimestamp(time), complete: values !== null && complete };
-}
-
 /** Project only the source-scoped records retained by an already validated Lookup. */
 export function projectDnsChangeObservation(input: Readonly<{
   domain: unknown; availability: unknown; rdap: unknown; rdapDiagnostic: unknown; exportedAt?: string;
 }>) {
   const domain = dnsChangeHostname(input.domain);
   if (!domain.includes('.') || domain !== input.domain) return null;
+  function observation(values: string[] | null, time: unknown, complete: boolean): Observation {
+    const clock = qualifyObservationTime(time, input.exportedAt ?? time);
+    return { values, observedAt: clock.observedAt, complete: values !== null && complete && clock.timeStatus !== 'rejected' };
+  }
   const availability = record(input.availability), dns = record(availability.dns);
   const delegation = record(dns.delegation);
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
@@ -133,9 +133,11 @@ export function projectDnsChangeObservation(input: Readonly<{
       };
     }));
   }
+  const mx = lookupMxObservation(availability, domain);
+  const mxTime = qualifyObservationTime(mx.observedAt, input.exportedAt ?? mx.observedAt);
   return {
     domain, exportedAt: input.exportedAt ?? null,
-    mx: lookupMxObservation(availability, domain),
+    mx: mxTime.timeStatus === 'rejected' ? { ...mx, observedAt: null, complete: false } : mx,
     registryNs: observation(registryNs, registryAt, registryAt !== '' && registry.nameserversTruncated === false && Boolean(registryNs?.length)),
     registryDs: observation(registryDs, registryAt, registryAt !== '' && registry.dsDataTruncated === false && registryDs !== null
       && (registryDs.length > 0 ? registry.delegationSigned !== false : registry.delegationSigned === false)),

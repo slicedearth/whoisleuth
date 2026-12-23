@@ -3,7 +3,7 @@ import { admitRetainedSourceData } from '../lib/retained-source-data.mts';
 import { inspectSslblCertificate, sslblSnapshotHealth, type SslblSnapshot } from '../lib/sslbl-intelligence.mts';
 import { MAX_CLI_SOURCE_CACHE_BYTES, MAX_RETAINED_SOURCE_EDITION_BYTES } from '../packages/contracts/retained-source-edition.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { isSavedDomainLookup, type CliLookupDocument } from './saved-lookup.mts';
 import { readSourceCache } from './source-cache.mts';
 import type { CliCommandContext } from './runner-types.mts';
@@ -30,11 +30,12 @@ function lookupTlsObservation(document: CliLookupDocument, now: Date) {
   const availability = recordOrEmpty(document.availability);
   const hostname = lookupObservationHostname(availability);
   const tls = recordOrEmpty(availability.tls);
-  const observedAt = normalizeExplicitIsoTimestamp(tls.observedAt);
+  const { observedAt, timeStatus } = qualifyObservationTime(tls.observedAt, document.generatedAt);
+  const rejected = timeStatus === 'rejected' || Boolean(recordOrEmpty(recordOrEmpty(document.diagnostics).clockIssues).tls);
   const usable = Boolean(hostname && (tls.status === 'success' || tls.status === 'partial')
     && (tls.sniHost == null || tls.sniHost === hostname) && Date.parse(document.generatedAt) <= now.getTime()
     && (tls.observedAt == null || (observedAt !== null && Date.parse(observedAt) <= now.getTime())));
-  return { hostname, tls, observedAt, usable };
+  return { hostname, tls, observedAt, usable, rejected };
 }
 
 type TlsObservation = ReturnType<typeof lookupTlsObservation>;
@@ -71,7 +72,7 @@ export async function reviewCertificateEdition(document: CliLookupDocument, sele
   const current = projectEdition(observation, await readEdition(selection, read, now), reviewedAt);
   const prior = previousPath ? await readEdition({ path: previousPath }, read, now) : null;
   const previous = prior ? projectEdition(observation, prior, prior.snapshot.generatedAt) : null;
-  const comparable = !editionComparability(current, previous).length;
+  const comparable = !observation.rejected && !editionComparability(current, previous).length;
   return { schema: CERTIFICATE_EDITION_REVIEW_SCHEMA, version: 1, observationHostname: observation.hostname, observedAt: observation.usable ? observation.observedAt : null, lookupGeneratedAt: document.generatedAt,
     reviewedAt, current, previous, change: !comparable ? 'not_comparable' : previous!.membership === current!.membership ? 'unchanged'
       : current!.membership === 'listed' ? 'newly_listed_between_editions' : 'no_longer_listed_between_editions' };
@@ -97,7 +98,8 @@ async function readBatchEdition(slot: string, file: SelectedEdition, read: CliCo
 
 /** A TLS time must be measured and no later than both the saved file and the review. */
 function batchTimeReasons(document: CliLookupDocument, observation: TlsObservation, reviewedAt: string): string[] {
-  const tlsAt = normalizeExplicitIsoTimestamp(observation.tls.observedAt);
+  if (observation.rejected) return ['tls_observation_time_incoherent'];
+  const tlsAt = observation.observedAt;
   if (!tlsAt) return ['tls_observation_time_unavailable'];
   const savedAt = Date.parse(document.generatedAt), reviewed = Date.parse(reviewedAt), observed = Date.parse(tlsAt);
   return !Number.isFinite(savedAt) || savedAt > reviewed || observed > savedAt || observed > reviewed ? ['tls_observation_time_incoherent'] : [];
@@ -158,7 +160,7 @@ const BATCH_REASON_TEXT: Readonly<Record<string, string>> = Object.freeze({
   no_exact_leaf_fingerprint: 'no exact retained leaf SHA-1',
   membership_inconclusive: 'membership is inconclusive',
   tls_observation_time_unavailable: 'the TLS observation has no measured time',
-  tls_observation_time_incoherent: 'the TLS observation time is later than the saved file or the review',
+  tls_observation_time_incoherent: 'the TLS observation time is inconsistent or later than the saved file or review',
 });
 
 export function formatCertificateEditionBatch(report: Awaited<ReturnType<typeof reviewCertificateEditionBatch>>): string {

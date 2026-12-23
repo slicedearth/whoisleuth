@@ -208,6 +208,11 @@ that time cannot establish when a change happened. If a valid source
 time is ahead of the exporting device's clock, the report explains the
 discrepancy without using that time to order observations. This applies
 to saved Lookups as well as older responses without a capture time.
+The same limits apply to DNS, network, TLS, web and local comparison
+observations. Look for clock notes in the report or `diagnostics.clockIssues`
+in JSON. A late accreditation or compliance review withholds the combined
+registrar assessment, not the other evidence. If the clock moves backwards
+during collection, affected registration sources remain partial.
 Schema 32 identifies the lifecycle source. When pending deletion accompanies
 redemption or pending restoration, follow the registrar recovery guidance.
 These statuses cannot establish an exact drop time.

@@ -8,6 +8,7 @@
 // authority for source-specific fields.
 
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
+import { boundLookupClocks } from './lookup-collection-times.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
@@ -55,6 +56,7 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import {
+  registrarStandingObservedBy,
   resolveRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
@@ -1059,6 +1061,8 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
     || !isJsonObject(value.whois)
     || !isJsonObject(value.availability)
     || !isJsonObject(value.diagnostics)
+    || (value.generatedAt !== undefined && !normalizeExplicitIsoTimestamp(value.generatedAt))
+    || (value.generatedAt === undefined && value.diagnostics.clockIssues !== undefined)
     || !optionalBoundedText(value.inputHostname, MAX_LOOKUP_RESPONSE_HOST_LENGTH)
     || !optionalBoundedText(value.registrableDomain, MAX_LOOKUP_RESPONSE_HOST_LENGTH)
     || (value.isSubdomain !== undefined && typeof value.isSubdomain !== 'boolean')
@@ -1077,6 +1081,9 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   } catch { return invalidLookupResponse(); }
   if (lookupResponse.registrarStanding !== undefined
     && (!validRegistrarStanding(lookupResponse.registrarStanding)
+      || (lookupResponse.generatedAt !== undefined && !registrarStandingObservedBy(
+        lookupResponse.registrarStanding, normalizeExplicitIsoTimestamp(lookupResponse.generatedAt),
+      ))
       || lookupResponse.registrarStanding.ianaId !== resolveRegistrarIanaId(
         lookupResponse.rdap.parsed,
         lookupResponse.whois.parsed,
@@ -1093,7 +1100,11 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   if (!validNormalizedNetworkEvidence(lookupResponse)
     || !validPageEvidence(lookupResponse)) return invalidLookupResponse();
 
-  return { ok: true, value: lookupResponse };
+  try {
+    return { ok: true, value: boundLookupClocks(lookupResponse, 'retained') as LookupHttpResponse };
+  } catch {
+    return invalidLookupResponse();
+  }
 }
 
 /** Validate the domain portion shared by the HTTP envelope and locally restored Bulk rows. */
@@ -1242,14 +1253,14 @@ function createLookupHttpResponse(
   classified: LookupClassifiedQuery,
   result: Record<string, unknown>,
 ): Record<string, unknown> {
-  return {
+  return boundLookupClocks({
     ...result,
     query,
     type: classified.type,
     inputHostname: classified.inputHostname,
     registrableDomain: classified.registrableDomain,
     isSubdomain: classified.isSubdomain,
-  };
+  }, 'collected');
 }
 
 function createLookupViewModel(response: LookupHttpResponse | null): LookupViewModel {

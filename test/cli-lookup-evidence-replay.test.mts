@@ -158,6 +158,7 @@ test('evidence diff does not report an uncollected page result as an observed ch
   // A complete page capture followed by an unavailable one whose fallback cue is false.
   const capture = (page: 'complete' | 'unavailable', hasPasswordField: boolean, observedAt: string) => {
     const lookup = structuredClone(saved);
+    lookup.generatedAt = observedAt;
     Object.assign(lookup.availability, {
       hasPasswordField,
       pageIdentity: page === 'complete' ? { status: 'success', complete: true, observedAt } : { status: 'unavailable', observedAt },
@@ -197,8 +198,9 @@ test('evidence diff does not report an uncollected page result as an observed ch
 
 test('page results are qualified on both sides before values are compared, with or without retained quality', async () => {
   // Exports without optional retained quality fall back to the page identity source's own completeness.
-  const capture = (page: Record<string, unknown>, hasPasswordField: boolean, observedAt: string, quality?: string) => {
+  const capture = (page: Record<string, unknown>, hasPasswordField: boolean, observedAt: string, quality?: string, capturedAt = observedAt) => {
     const lookup = structuredClone(saved);
+    lookup.generatedAt = capturedAt;
     Object.assign(lookup.availability, {
       hasPasswordField, pageIdentity: { ...page, observedAt },
       ...(quality ? { webCollectionQuality: { version: 1, page: quality, favicon: 'complete', combined: quality === 'complete' ? 'complete' : 'partial' } } : {}),
@@ -220,6 +222,8 @@ test('page results are qualified on both sides before values are compared, with 
   assert.deepEqual([partial?.kind, partial?.left, partial?.right], ['collection_quality_difference', 'true', 'true']);
   // Explicitly complete page sources remain comparable without retained quality.
   assert.equal((await kind(capture(complete, true, EARLIER), capture(complete, false, LATER)))?.kind, 'observed_change');
+  const late = capture(complete, false, LATER, 'complete', EARLIER);
+  assert.equal((await kind(capture(complete, true, EARLIER), late))?.kind, 'collection_quality_difference');
   assert.equal((await kind(capture(complete, true, EARLIER), capture(complete, true, LATER)))?.kind, 'unchanged');
 });
 

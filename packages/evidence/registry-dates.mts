@@ -3,7 +3,7 @@
 // helpers only produce additive Date/ISO companions for comparison, storage,
 // and presentation.
 
-import { normalizeExplicitIsoTimestamp, readObservationTime } from './observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyObservationTime as registrationTime } from './observation.mts';
 
 const REGISTRY_MONTHS: Readonly<Record<string, number>> = Object.freeze({
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
@@ -260,13 +260,7 @@ function registryDateIso(value: unknown): string | null {
 type Publication = Readonly<Record<string, unknown>>;
 export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
 
-/** Check against the end of this collection, not the later response or export. */
-export function registrationTime(value: unknown, collectedAt: unknown) {
-  if (value == null) return { timeStatus: 'missing', observedAt: null } as const;
-  const clock = readObservationTime(value, collectedAt);
-  if (clock.ageDays === null || !clock.observedAt) return { timeStatus: 'rejected', observedAt: null } as const;
-  return { timeStatus: 'accepted', observedAt: clock.observedAt } as const;
-}
+export { registrationTime };
 
 /** A partial collector explicitly clearing its timestamp is not the same as
  * an older record omitting the field. Never recover that time from raw data. */

@@ -136,6 +136,15 @@ describe('saved Lookup compatibility', () => {
     assert.deepEqual(SUPPORTED_SAVED_LOOKUP_SCHEMA_VERSIONS, [1, 2, 3]);
 
     current.generatedAt = '2026-09-03T08:00:00.000Z';
+    const query = String(current.query);
+    const fresh = buildCliLookupDocument(query, classifyQuery(query), current, String(current.generatedAt), 'deep');
+    const restored = parseSavedLookupDocument(serializeCliLookupDocument(fresh));
+    assert.equal(restored.registrarStanding, undefined);
+    const reexport = buildLookupEvidence(restored, { generatedAt: '2026-09-03T14:00:00.000Z' });
+    assert.equal(reexport.analysis.registrarStanding, null);
+    assert.equal(reexport.diagnostics.clockIssues?.['registrar-standing']?.timeStatus, 'rejected');
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(reexport));
+    assert.match(replay.limitations.join(' '), /Registrar standing: assessment withheld/u);
     assert.throws(
       () => parseSavedLookupDocument(JSON.stringify(current)),
       /observed after the saved Lookup time/iu,

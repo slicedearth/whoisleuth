@@ -17,9 +17,10 @@ import { compareRdapPublications, compareRegistrySources } from './registry-comp
 import { buildRegistryInsights } from './registry-insights.mts';
 import { buildPortableGeneratorMetadata } from '../packages/analysis/portable-generator.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
-import { registrationDate, registrationTime } from '../packages/evidence/registry-dates.mts';
+import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
+import { registrationDate } from '../packages/evidence/registry-dates.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
+import { qualifyLookupObservations, retainedClockIssues, type ClockIssues } from './lookup-observation-times.mts';
 import {
   LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION,
   AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
@@ -32,7 +33,6 @@ import {
   REGISTRAR_STANDING_SCHEMA,
   REGISTRAR_STANDING_VERSION,
   registrarIanaIds,
-  registrarStandingObservedBy,
   resolveRegistrarIanaId,
   scopedRegistrarIanaId,
   validRegistrarStanding,
@@ -416,15 +416,16 @@ type PublicationBoundary = { capturedAt: unknown; exportedAt: string };
 // nor a later export can rehabilitate a clock the collector withheld.
 function portableTime(diagnostic: UnknownRecord, clock: unknown, boundary: PublicationBoundary) {
   const value = diagnostic.timeStatus === 'missing' ? null : clock;
-  const { observedAt, timeStatus } = registrationTime(value, boundary.capturedAt ?? value);
+  const time = qualifyPublishedTime(value, boundary.capturedAt, boundary.exportedAt);
   // A valid source time can still be ahead of the exporting device's clock.
   // Only a publication can carry that discrepancy as context.
-  if (observedAt && observedAt > boundary.exportedAt) {
+  if (time.timeStatus === 'after_export') {
     if (['success', 'complete', 'partial', 'not_found'].includes(String(diagnostic.status))) {
-      return { observedAt: null, qualification: { timeStatus: 'after_export', reportedAt: observedAt } } as const;
+      return { observedAt: null, qualification: { timeStatus: 'after_export', reportedAt: time.reportedAt } } as const;
     }
     return { observedAt: null, qualification: { timeStatus: 'rejected' } } as const;
   }
+  const { timeStatus, observedAt } = time;
   const legacy = timeStatus === 'accepted' && diagnostic.timeStatus !== 'accepted';
   return { observedAt, qualification: { timeStatus: legacy ? 'legacy' : timeStatus } } as const;
 }
@@ -1097,13 +1098,10 @@ function registrarPublicationComparison(body: UnknownRecord, registryParsed: Unk
   });
 }
 
-function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, generatedAt: string,
-  originalId: string | null, domain: unknown) {
+function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, boundary: PublicationBoundary,
+  originalId: string | null, domain: unknown, issues: ClockIssues) {
   if (value === undefined || value === null) return null;
   if (!validRegistrarStanding(value)) throw new TypeError('Lookup registrar standing is malformed or unsupported.');
-  if (!registrarStandingObservedBy(value, generatedAt)) {
-    throw new TypeError('Lookup registrar standing was observed after the evidence export time.');
-  }
   const retainedIanaIds = registrarIanaIds(rdapParsed, whoisParsed);
   const retainedIanaId = resolveRegistrarIanaId(rdapParsed, whoisParsed);
   // Full role inventories are deliberately excluded. Losing the conflicting
@@ -1121,6 +1119,15 @@ function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisPars
     throw new TypeError('Lookup registrar standing does not match the retained registration sources.');
   }
   if (value.ianaId !== scopedRegistrarIanaId(domain, rdapParsed, whoisParsed)) return null;
+  // The assessment is derived from both catalogues; withholding one source
+  // while presenting the combined conclusion would misstate its basis.
+  const latest = [value.accreditation.observedAt, value.compliance.reviewedAt].filter(time => time !== null).sort().at(-1);
+  const clock = qualifyPublishedTime(latest, boundary.capturedAt, boundary.exportedAt);
+  if (clock.timeStatus === 'rejected' || clock.timeStatus === 'after_export') {
+    issues['registrar-standing'] = clock.timeStatus === 'after_export'
+      ? { timeStatus: 'after_export', reportedAt: clock.reportedAt } : { timeStatus: 'rejected' };
+    return null;
+  }
   return {
     schema: REGISTRAR_STANDING_SCHEMA,
     version: REGISTRAR_STANDING_VERSION,
@@ -1199,13 +1206,10 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
     throw new TypeError('Lookup evidence observation hostname must match its submitted registration context.');
   }
   const idn = projectedKnownRecord(idnAnalysis, LOOKUP_IDN_ANALYSIS_KEYS);
-  const evidence = {
-    schema: LOOKUP_EVIDENCE_SCHEMA,
-    schemaVersion: LOOKUP_EVIDENCE_SCHEMA_VERSION,
-    generatedAt,
-    application: buildPortableGeneratorMetadata(applicationVersion),
-    query,
+  const boundary = { capturedAt: originalClocks.generatedAt, exportedAt: generatedAt, portable: true };
+  const layers = qualifyLookupObservations({
     diagnostics: projectedDiagnostics,
+    availability: availabilityAnalysis,
     sources: {
       rdap: projectedRdap,
       whois: projectedWhois,
@@ -1214,16 +1218,30 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
       securityTxt: securityTxtSource(body.securityTxt),
       sslbl: sslblSource(body.sslbl),
     },
+  }, boundary);
+  const clockIssues = { ...retainedClockIssues(diagnostics?.clockIssues, layers), ...layers.issues };
+  const registrarStanding = projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, boundary,
+    resolveRegistrarIanaId(rdap?.parsed, whois?.parsed), query.registrableDomain, clockIssues);
+  if (body.registrarStanding == null && recordOrNull(recordOrNull(diagnostics?.clockIssues)?.['registrar-standing'])?.timeStatus === 'rejected') {
+    clockIssues['registrar-standing'] = { timeStatus: 'rejected' };
+  }
+  const evidence = {
+    schema: LOOKUP_EVIDENCE_SCHEMA,
+    schemaVersion: LOOKUP_EVIDENCE_SCHEMA_VERSION,
+    generatedAt,
+    application: buildPortableGeneratorMetadata(applicationVersion),
+    query,
+    diagnostics: { ...layers.diagnostics, ...(Object.keys(clockIssues).length ? { clockIssues } : {}) },
+    sources: layers.sources,
     analysis: {
-      availability: availabilityAnalysis,
+      availability: layers.availability,
       idn,
       registryInsights: projectLookupEvidenceRegistryInsights(registryInsights),
       registryComparison: projectLookupEvidencePrivacySafeTree(compareRegistrySources(rdapParsed, whoisParsed, clocks)),
       registrarPublicationComparison: projectLookupEvidencePrivacySafeTree(
         registrarPublicationComparison(body, rdapParsed, projectedDiagnostics.rdap, { ...originalClocks, generatedAt: capturedAt }),
       ),
-      registrarStanding: projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, generatedAt,
-        resolveRegistrarIanaId(rdap?.parsed, whois?.parsed), query.registrableDomain),
+      registrarStanding,
     },
   };
   assertLookupEvidencePortableTree(evidence);

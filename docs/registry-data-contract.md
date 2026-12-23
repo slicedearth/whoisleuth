@@ -866,6 +866,15 @@ remains partial, its observation time stays empty and the export time
 does not move. Individual WHOIS hop times remain
 separate context. In older exports, a partial source with a timestamp
 but a cleared diagnostic cannot date a recovery, expiry or DNS change.
+Other observation families use the same bounds. Schema 33 records exceptions
+under `diagnostics.clockIssues`, keyed by source. A rejected clock carries
+only `timeStatus: rejected`. A source later than the export can carry
+`timeStatus: after_export` and a canonical `reportedAt` for context only.
+Neither case supplies an observation time. Collection outcomes remain
+distinct from whether an observation can be dated. Registrar standing
+depends on both reviews and is withheld as a unit if either is too late.
+These checks do not treat certificate validity, registration events or
+publisher update dates as collection clocks.
 Other historical reader shapes
 and unreleased checkpoints are unsupported.
 

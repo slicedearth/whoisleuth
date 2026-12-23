@@ -12,6 +12,7 @@ import {
 } from '../packages/analysis/bounded-json.mts';
 import { utf8ByteLength } from '../packages/analysis/bounded-text.mts';
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
+import { boundLookupClocks } from './lookup-collection-times.mts';
 import { classifyDomainQuery } from '../packages/analysis/domain-query.mts';
 import {
   CLI_LOOKUP_SCHEMA as SAVED_LOOKUP_SCHEMA,
@@ -442,10 +443,16 @@ function normalizeSavedLookupDocument(
   value: unknown,
   label: string,
   admission: SavedLookupAdmission,
+  origin: 'collected' | 'retained' = 'retained',
 ): CliLookupDocument {
-  const snapshot = copyBoundedSavedLookupJson(value, label, admission.readContainer);
-  const document = objectOrNull(snapshot.value);
+  let snapshot = copyBoundedSavedLookupJson(value, label, admission.readContainer);
+  let document = objectOrNull(snapshot.value);
   if (!document) throw new TypeError(`${label} must be one JSON object.`);
+  const bounded = boundLookupClocks(document, origin);
+  if (bounded !== document) {
+    snapshot = copyBoundedSavedLookupJson(bounded, label, admission.readContainer);
+    document = snapshot.value as UnknownRecord;
+  }
   const generatedAt = assertLookupEnvelope(document, label, admission);
   const generatedAtByteDelta = jsonStringBytes(generatedAt)
     - jsonStringBytes(document.generatedAt as string);

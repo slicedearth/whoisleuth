@@ -125,6 +125,7 @@ export function reproduceCaseClaim(selected: ClaimPin | null | 'ambiguous', evid
     else {
       observed = { hostname: selected.hostname, observedAt: selected.observedAt, values: selected.values };
       if (selected.hostname !== claim.hostname) reason = 'different_host';
+      else if (!selected.observedAt) reason = 'incomplete_evidence';
       else if (selected.observedAt !== claim.observedAt) reason = 'different_time';
       else if (!selected.complete || !selected.values) reason = 'incomplete_evidence';
       else reason = selected.values.join(' ') === claim.values.join(' ') ? 'values_match' : 'values_differ';

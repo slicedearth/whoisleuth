@@ -301,6 +301,23 @@ function readObservationTime(value: unknown, now: unknown): Readonly<{
   };
 }
 
+/** A missing time is distinct from one that was supplied but unusable.
+ * Callers without a legacy collection boundary may check a clock against
+ * itself, but must never substitute a later export for a known boundary. */
+export function qualifyObservationTime(value: unknown, boundary: unknown) {
+  if (value == null) return { timeStatus: 'missing', observedAt: null } as const;
+  const clock = readObservationTime(value, boundary);
+  if (clock.ageDays === null || !clock.observedAt) return { timeStatus: 'rejected', observedAt: null } as const;
+  return { timeStatus: 'accepted', observedAt: clock.observedAt } as const;
+}
+
+export function qualifyPublishedTime(value: unknown, capturedAt: unknown, exportedAt: string) {
+  const clock = qualifyObservationTime(value, capturedAt === undefined ? value : capturedAt);
+  if (!clock.observedAt) return clock;
+  if (qualifyObservationTime(clock.observedAt, exportedAt).observedAt) return clock;
+  return { timeStatus: 'after_export', observedAt: null, reportedAt: clock.observedAt } as const;
+}
+
 // Frozen legacy schemas accepted zone-less ISO date-times. Preserve that
 // migration path deterministically by assigning UTC instead of consulting the
 // host timezone. Current schemas must use normalizeExplicitIsoTimestamp.

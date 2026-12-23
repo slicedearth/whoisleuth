@@ -4,7 +4,8 @@ import { compareRdapPublications, compareRegistrySources } from '../lib/registry
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
+import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
 import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
@@ -48,19 +49,7 @@ type BriefSource = Readonly<{
   observedAt: string | null;
 }>;
 
-function sourceObservation(
-  id: string,
-  label: string,
-  stateValue: unknown,
-  ...timeValues: unknown[]
-): BriefSource {
-  return Object.freeze({
-    id,
-    label,
-    state: sourceState(stateValue),
-    observedAt: timeValues.map((value) => text(value, 64)).find(Boolean) ?? null,
-  });
-}
+const LATE_LOOKUP = 'The saved Lookup time is later than this brief. Only sources observed by both times are dated.';
 
 function contradictionRows(
   value: unknown,
@@ -118,6 +107,22 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
   const clocks = registrationObservationClocks(document);
   const preferred = Object.keys(rdap).length ? rdap : whois;
+  function sourceObservation(
+    id: string,
+    label: string,
+    stateValue: unknown,
+    ...timeValues: unknown[]
+  ): BriefSource {
+    const times = timeValues.filter(value => value != null)
+      .map(value => qualifyPublishedTime(value, document.generatedAt, generatedAt).observedAt);
+    return Object.freeze({
+      id,
+      label,
+      state: sourceState(stateValue),
+      observedAt: times.length && times.every(time => time === times[0]) ? times[0] ?? null : null,
+    });
+  }
+  const savedLater = qualifyPublishedTime(document.generatedAt, undefined, generatedAt).timeStatus === 'after_export';
   const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
   const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
   const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
@@ -126,7 +131,7 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const http = record(availability.http);
   const tls = record(availability.tls);
   const dnsSource = sourceObservation('dns', 'DNS', dns.status ?? dns.state, dns.observedAt, dns.checkedAt);
-  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, http.observedAt, http.checkedAt, record(availability.pageIdentity).observedAt);
+  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, http.observedAt, http.checkedAt);
   const tlsSource = sourceObservation('tls', 'TLS', tls.status ?? tls.state, tls.observedAt, tls.checkedAt);
   const pageIdentity = record(availability.pageIdentity);
   const technology = record(availability.technologyProfile);
@@ -137,14 +142,12 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     webQuality.page,
     pageIdentity.observedAt,
     technology.observedAt,
-    http.observedAt,
   );
   const sslblSource = sourceObservation(
     'sslbl',
     'Local SSLBL certificate snapshot',
     sslbl.status,
     sslbl.observedAt,
-    record(sslbl.snapshot).sourceUpdatedAt,
   );
   const sources = [
     rdapSource,
@@ -271,6 +274,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     actionPlan: Object.freeze(actionPlan),
     recommendedActions: Object.freeze(recommendedActions.slice(0, 6)),
     limitations: Object.freeze([
+      ...(savedLater ? [LATE_LOOKUP] : []),
+      ...clockIssueSummary(diagnostics.clockIssues),
       'This brief is derived from one saved Lookup and makes no request.',
       'It organises bounded facts and uncertainty but does not create an analyst assertion, decide maliciousness, or establish current state.',
       'Raw registry, provider, HTTP and page payloads are excluded.',
@@ -291,7 +296,9 @@ export function formatCliLookupBrief(document: ReturnType<typeof buildCliLookupB
   return [
     `Lookup brief: ${safeTerminalValue(document.target)}`,
     `Service hostname: ${safeTerminalValue(document.observationHostname, 'Not recorded', 253)}`,
-    `Observed  ${safeTerminalValue(document.observedAt)}`,
+    ...(document.limitations.includes(LATE_LOOKUP)
+      ? [`Saved     ${safeTerminalValue(document.observedAt)}`, LATE_LOOKUP]
+      : [`Observed  ${safeTerminalValue(document.observedAt)}`]),
     `Mode      ${safeTerminalValue(document.mode)}`,
     '',
     'Source-attributed facts',

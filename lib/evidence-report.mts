@@ -1,5 +1,6 @@
 import { registryAccessProfileLabel } from './registry-access.mts';
 import { replayRegistrationTime } from './lookup-registration-times.mts';
+import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -159,10 +160,13 @@ function buildLookupEvidenceReport(
   const availabilityDiagnostics = objectOrEmpty(diagnostics.availability);
   const registrarRdapDiagnostics = objectOrEmpty(rdapDiagnostics.registrar);
   const registryAccess = objectOrEmpty(diagnostics.registryAccess);
-  const sources = objectOrEmpty(report.sources);
+  const exportedAt = typeof report.generatedAt === 'string' ? report.generatedAt : '';
+  const analysis = objectOrEmpty(report.analysis);
+  const { sources, availability, issues } = qualifyLookupObservations({
+    sources: objectOrEmpty(report.sources), diagnostics, availability: objectOrEmpty(analysis.availability),
+  }, { exportedAt, portable: true });
   const rdap = objectOrEmpty(sources.rdap);
   const whois = objectOrEmpty(sources.whois);
-  const exportedAt = typeof report.generatedAt === 'string' ? report.generatedAt : '';
   const registryTime = replayRegistrationTime('rdap', rdap, rdapDiagnostics, exportedAt);
   const directoryTime = replayRegistrationTime('whois', whois, whoisDiagnostics, exportedAt);
   const displayTime = (clock: ReturnType<typeof replayRegistrationTime>) => clock.afterExport
@@ -173,8 +177,6 @@ function buildLookupEvidenceReport(
   const networkRegistration = objectOrEmpty(networkContext.network);
   const rdapParsed = objectOrEmpty(rdap.parsed);
   const whoisParsed = objectOrEmpty(whois.parsed);
-  const analysis = objectOrEmpty(report.analysis);
-  const availability = objectOrEmpty(analysis.availability);
   const quality = isWebCollectionQuality(availability.webCollectionQuality) ? availability.webCollectionQuality : null;
   const comparison = objectOrEmpty(analysis.registryComparison);
   const registryInsights = objectOrEmpty(analysis.registryInsights);
@@ -504,6 +506,7 @@ function buildLookupEvidenceReport(
       ...registryAccessFields,
     ],
     limitations: [
+      ...clockIssueSummary({ ...objectOrEmpty(diagnostics.clockIssues), ...issues }),
       'This report summarises point-in-time observations and registry publications. It does not prove ownership, activity, availability, or maliciousness.',
       'Missing, skipped, partial, unsupported, or failed sources are inconclusive rather than negative evidence.',
       'The Risk score is a versioned heuristic review priority, not a probability or determination of maliciousness. Review its listed factors and the underlying source states.',

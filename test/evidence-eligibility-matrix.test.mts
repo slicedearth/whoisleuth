@@ -251,6 +251,7 @@ const PAGE_VARIANTS: readonly PageVariant[] = [
 
 async function pageCapture(variant: PageVariant, hasPasswordField: boolean, observedAt: string) {
   const lookup = structuredClone(saved);
+  lookup.generatedAt = observedAt;
   Object.assign(lookup.availability, {
     hasPasswordField,
     pageIdentity: { ...variant.page, observedAt },

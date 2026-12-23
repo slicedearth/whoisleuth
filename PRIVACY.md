@@ -1339,6 +1339,8 @@ Different exports have different sensitivity:
   how each registration time was checked, without using a rejected time to
   date a publication. If an otherwise valid source time falls after the
   export, that time is retained only to explain the clock difference.
+  Clock notes identify affected evidence, not the underlying response.
+  Registrar standing is omitted if either review is too late.
   Supported v2 schemas 27–32 and exact v1 schema 26 remain readable;
   schema 26 may contain public contact fields.
   Schema 31 retains the bounded WHOIS registration classification,

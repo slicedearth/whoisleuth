@@ -51,6 +51,7 @@ import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
+import { clockIssueSummary, portableLookupObservations } from './lookup-observation-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
 import { normalizeDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
@@ -238,7 +239,7 @@ export function lookupDeploymentSample(input: unknown, domain: string, saved: st
 
 function claimObservationAtExport<T extends Readonly<{ observedAt: string | null; complete: boolean }>>(observation: T, exportedAt: string): T {
   return observation.observedAt && Date.parse(observation.observedAt) <= Date.parse(exportedAt)
-    ? observation : { ...observation, complete: false };
+    ? observation : { ...observation, observedAt: null, complete: false };
 }
 
 function stringList(value: unknown, count = 8, maximum = 300): string[] {
@@ -461,12 +462,16 @@ export async function parseLookupEvidenceReplay(
 
   const query = record(document.query);
   const diagnostics = record(document.diagnostics);
-  const sources = record(document.sources);
   const analysis = record(document.analysis);
   if (record(analysis.registryInsights).version !== lookupEvidenceRegistryInsightsVersion(schemaVersion)) {
     throw new Error('Lookup evidence registry interpretation does not match its schema version.');
   }
-  const availability = record(analysis.availability);
+  const clocks = portableLookupObservations(schemaVersion, {
+    sources: record(document.sources), diagnostics, availability: record(analysis.availability),
+  }, analysis.registrarStanding, exportedAt);
+  if (!clocks) throw new Error('Lookup evidence observation times contradict the export or its diagnostics.');
+  const { sources, issues } = clocks;
+  const availability = record(clocks.availability);
   if (((availability.observationHostname !== undefined || availability.webObservationMode !== undefined) && schemaVersion < HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION)
     || !validLookupObservationScope(availability, query)) {
     throw new Error('Lookup evidence observation hostname does not match its collection contract.');
@@ -637,6 +642,11 @@ export async function parseLookupEvidenceReplay(
   const replaySources = sourceDescriptors
     .map(source)
     .map((item) => {
+      if (Object.hasOwn(issues, item.id)) {
+        return { ...item, complete: false, observedAt: null, limitations: [
+          ...clockIssueSummary({ [item.id]: issues[item.id as keyof typeof issues] }), ...item.limitations,
+        ].slice(0, 8) };
+      }
       const clock = item.id === 'rdap' || item.id === 'whois' ? times[item.id] : null;
       if (clock?.ambiguous || clock?.afterExport) {
         return { ...item, complete: false, observedAt: null, limitations: [
@@ -710,7 +720,7 @@ export async function parseLookupEvidenceReplay(
     const evidence = dnsAddressFamilyEvidence(dns, family);
     if (evidence.value) facts.push({
       id: `dns.${family}`, label: `${family.toUpperCase()} address result`, value: evidence.value,
-      sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: evidence.complete,
+      sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: !issues.dns && evidence.complete,
     });
   }
   addFact('registration.domain', 'Domain',
@@ -810,6 +820,7 @@ export async function parseLookupEvidenceReplay(
     structuredDataIdentity,
   });
   const limitations = unique([
+    ...clockIssueSummary(issues),
     ...replaySources.flatMap((item) => item.limitations),
     ...stringList(availability.limitations, 12),
     ...(pageComparable('page.password-field') ? [] : [webCollection

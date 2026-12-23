@@ -1053,6 +1053,49 @@ describe('runUnifiedLookup', () => {
     }
   });
 
+  test('a backwards clock between settlement and publication downgrades only late sources in both fresh writers', async t => {
+    const target = classifiedDomain.inputHostname!;
+    const settled = '2026-09-05T00:00:01.000Z';
+    const generatedAt = '2026-09-05T00:00:00.999Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(settled) });
+    for (const late of ['rdap', 'whois'] as const) {
+      const fetchedAt = late === 'rdap' ? settled : generatedAt;
+      const queriedAt = late === 'whois' ? settled : generatedAt;
+      const result = await runFullLookup(classifiedDomain, {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt, data: { ldhName: 'EXAMPLE.COM' },
+          parsed: { domain: 'example.com', createdDate: '2025-06-01', nameservers: ['ns1.example.com'] },
+        }),
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', queriedAt: generatedAt, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt, response: 'Domain Name: EXAMPLE.COM\nCreation Date: 2025-06-01' },
+        ],
+      });
+      const other = late === 'whois' ? 'rdap' : 'whois';
+      const original = buildCliLookupDocument(target, classifiedDomain, result, settled, 'deep');
+      const full = createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt });
+      const parsed = parseLookupHttpResponse(full);
+      assert.ok(parsed.ok);
+      const saved = parseSavedLookupDocument(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, generatedAt, 'deep')));
+      assert.equal(recordValue(original.diagnostics[late]).timeStatus, 'accepted');
+      for (const doc of [parsed.value, saved]) {
+        assert.equal(doc.generatedAt, generatedAt);
+        assert.equal(recordValue(doc.diagnostics[late]).timeStatus, 'rejected');
+        assert.equal(recordValue(doc.diagnostics[late]).status, 'partial');
+        assert.equal(recordValue(doc.diagnostics[other]).timeStatus, 'accepted');
+        assert.equal(savedLookupStamps(doc).find(item => item.source === other)?.observedAt, generatedAt);
+        assert.equal(savedLookupStamps(doc).find(item => item.source === late)?.observedAt, null);
+        const file = buildLookupEvidence(doc, { generatedAt: settled });
+        validateLookupEvidenceArtifactStructure(file);
+        assert.equal(file.diagnostics[late].timeStatus, 'rejected');
+        assert.equal(file.diagnostics[other].timeStatus, 'accepted');
+      }
+      assert.throws(() => parseSavedLookupDocument(JSON.stringify({ ...original, generatedAt })), /observation times/u);
+      assert.equal(parseLookupHttpResponse({ ...full, diagnostics: original.diagnostics }).ok, false);
+    }
+  });
+
   test('a bodyless registry 404 cannot restore a rejected clock in the export or replay', async t => {
     const cutoff = Date.parse('2026-08-02T00:00:06.000Z');
     t.mock.timers.enable({ apis: ['Date'], now: cutoff });
@@ -1133,6 +1176,25 @@ describe('runUnifiedLookup', () => {
       assert.equal(result.diagnostics.rdap.registrar?.status, state);
       assert.equal(result.diagnostics.rdap.registrar?.fetchedAt, expected);
       assert.equal(result.diagnostics.rdap.registrar?.timeStatus, qualification);
+      if (accepted) {
+        const rolledBack = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt: registryAt }));
+        assert.ok(rolledBack.ok);
+        const privateCopy = parseSavedLookupDocument(serializeCliLookupDocument(
+          buildCliLookupDocument(target, classifiedDomain, result, registryAt, 'deep'),
+        ));
+        for (const document of [rolledBack.value, privateCopy]) {
+          const registry = recordValue(document.diagnostics.rdap);
+          assert.equal(registry.timeStatus, 'accepted');
+          assert.equal(recordValue(registry.registrar).timeStatus, 'rejected');
+          const publication = recordValue(recordValue(document.rdap).registrarRdap);
+          assert.equal(publication.status, 'partial');
+          assert.equal(publication.fetchedAt, null);
+          const file = buildLookupEvidence(document, { generatedAt: cutoff });
+          validateLookupEvidenceArtifactStructure(file);
+          assert.equal(file.diagnostics.rdap.registrar?.timeStatus, 'rejected');
+          assert.equal(file.diagnostics.rdap.fetchedAt, registryAt);
+        }
+      }
       const now = new Date().toISOString();
       const response = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt: now }));
       assert.ok(response.ok);

@@ -391,7 +391,8 @@ test('a TLS leaf certificate SHA-256 claim is reproduced only from the same leaf
   // The handshake host is the collector's sniHost; a sibling host is a different observation, and none is not complete.
   assert.deepEqual(await against({ sniHost: 'www.example.test' }), ['cannot_reproduce', 'different_host']);
   assert.deepEqual(await against({ sniHost: undefined }), ['cannot_reproduce', 'incomplete_evidence']);
-  assert.deepEqual(await against({ observedAt: '2026-08-21T01:00:00.000Z' }), ['cannot_reproduce', 'different_time']);
+  assert.deepEqual(await against({ observedAt: '2026-08-20T23:00:00.000Z' }), ['cannot_reproduce', 'different_time']);
+  assert.deepEqual(await against({ observedAt: '2026-08-21T01:00:00.000Z' }), ['cannot_reproduce', 'incomplete_evidence']);
   const invalidSource = await tlsClaimCase(pinned, matching.evidenceFor(tlsRecheck({ source: 'unknown' })));
   assert.notEqual((await claimReport(invalidSource, true, secret))[0], 'reproduced');
   const later = await tlsClaimCase(tlsRecheck({ observedAt: '2026-08-21T01:00:00.000Z' }), null);

@@ -1694,6 +1694,44 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
   await expect(guidance).not.toContainText(/recorded/iu);
 });
 
+test('a server clock rollback keeps untimed evidence and explains it in the result and download', async ({ page }) => {
+  const domain = 'example.test';
+  const generatedAt = '2026-07-11T01:02:03.000Z';
+  const observedAt = '2026-07-11T01:02:03.001Z';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    generatedAt, query: domain, type: 'domain', registrableDomain: domain,
+    rdap: { parsed: { domain }, fetchedAt: generatedAt }, whois: { skipped: true },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    availability: {
+      domain, state: 'registered', confidence: 'high', source: 'rdap',
+      dns: { source: 'dns', status: 'success', observedAt, records: { ns: ['ns.example.test'] } },
+    },
+  } }));
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  const summary = page.locator('summary').filter({ hasText: 'Observation time limits (1)' });
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const panel = summary.locator('..');
+  await expect(panel.getByText(/DNS: observation time withheld/u)).toBeVisible();
+  for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 720 });
+    await useTheme(page, theme);
+    await summary.focus();
+    await expect(summary).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const file = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(file.diagnostics.clockIssues).toEqual({ dns: { timeStatus: 'rejected' } });
+  expect(file.analysis.availability.dns.records.ns).toEqual(['ns.example.test']);
+  expect(file.analysis.availability.dns.observedAt).toBeFalsy();
+  expect(file.sources.rdap.fetchedAt).toBe(generatedAt);
+});
+
 test('a slow browser keeps registry dates when the later WHOIS referral fails', async ({ page }) => {
   const domain = 'example.test';
   const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
@@ -1708,7 +1746,10 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   ];
   await page.route('**/api/lookup?*', route => route.fulfill({ json: {
     query: domain, type: 'domain', registrableDomain: domain,
-    availability: { domain, state: 'registered', confidence: 'high', source: 'whois', ...dates },
+    availability: {
+      domain, state: 'registered', confidence: 'high', source: 'whois', ...dates,
+      dns: { source: 'dns', status: 'partial', observedAt: registryAt, records: { ns: ['ns.example.test'] } },
+    },
     rdap: { status: 'unsupported' },
     whois: { chain, parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'partial', ...hops, ...dates } },
     diagnostics: {
@@ -1726,6 +1767,7 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   const report = await readFile(await file.path(), 'utf8');
   expect(report.replaceAll('\\', '')).toContain('**Queried:** ' + registryAt);
   expect(report).toContain('later than the export clock; not used for chronology');
+  expect(report).toContain('DNS: observation time withheld');
   await page.locator('.export-menu > summary').click();
   const jsonDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export evidence JSON' }).click();
@@ -1733,6 +1775,8 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   const evidence = JSON.parse(await readFile(await jsonFile.path(), 'utf8'));
   expect(evidence.generatedAt).toBe('2020-01-02T00:00:00.000Z');
   expect(evidence.sources.whois.queriedAt).toBeNull();
+  expect(evidence.analysis.availability.dns.observedAt).toBeNull();
+  expect(evidence.diagnostics.clockIssues.dns).toEqual({ timeStatus: 'after_export', reportedAt: registryAt });
   expect(evidence.diagnostics.whois).toMatchObject({
     status: 'partial', queriedAt: null, timeStatus: 'after_export', reportedAt: registryAt,
   });

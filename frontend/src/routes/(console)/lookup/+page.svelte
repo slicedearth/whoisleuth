@@ -55,6 +55,7 @@
   import { createLookupViewModel } from '#lib/analysis/lookup-response.ts';
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
   import { reviewClock } from '#lib/review-clock.ts';
+  import { clockIssueSummary } from '#lib/analysis/lookup-source-clock.ts';
   import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
   import { latestLookupTimestamp, lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
@@ -232,6 +233,7 @@
       : null,
   );
   const diagnostics = $derived(lookupView.diagnostics);
+  const clockNotes = $derived(clockIssueSummary(diagnostics.clockIssues));
   const threatIntelligenceProviders = $derived(lookupView.threatIntelligenceProviders);
   const threatIntelligenceWithheld = $derived(lookupView.threatIntelligenceWithheld);
   const withheldProviderCount = $derived(threatIntelligenceWithheld.some(item => item.count === null)
@@ -794,6 +796,14 @@
         aria-atomic="true">{session.observation.exportStatus || lookupEvidenceProjection.error}</p
       >{/if}
 
+    {#if clockNotes.length}
+      <details class="local-context-status">
+        <summary>Observation time limits ({clockNotes.length})</summary>
+        <ul>
+          {#each clockNotes as note (note)}<li>{note}</li>{/each}
+        </ul>
+      </details>
+    {/if}
     <LookupPresentationControls
       allSectionsExpanded={sectionNavigation.allVisible()}
       anySectionsExpanded={sectionNavigation.anyVisible()}

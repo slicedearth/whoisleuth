@@ -1,4 +1,5 @@
 import { registryAccessProfileLabel } from '../registry-access.mts';
+import { clockIssueSummary } from '../../lib/lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
@@ -272,6 +273,7 @@ function formatTerminalLookup(
   const registrationLines = [
     `RDAP           ${titleCase(rdapDiagnostics.status)}`,
     `WHOIS          ${titleCase(whoisDiagnostics.status)}`,
+    ...clockIssueSummary(diagnostics.clockIssues),
   ];
   if (detail !== 'summary') {
     for (const [source, status] of [['rdap', rdapDiagnostics.status], ['whois', whoisDiagnostics.status]] as const) {

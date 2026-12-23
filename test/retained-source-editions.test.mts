@@ -799,6 +799,12 @@ test('a certificate edition batch needs a coherent measured TLS time and keeps r
     stdout: { write: text => { stdout += text; } }, stderr: { write: () => {} } }), 0);
   assert.equal(JSON.parse(stdout).change, 'newly_listed_between_editions');
 
+  // A clock withheld at capture is not a legacy file without a measured time.
+  stdout = '';
+  assert.equal(await runCli(['view', 'after-save.json', '--json', ...editions], { readDiffInput: () => files['after-save.json']!, now: () => NOW.toISOString(),
+    stdout: { write: text => { stdout += text; } }, stderr: { write: () => {} } }), 0);
+  assert.equal(JSON.parse(stdout).change, 'not_comparable');
+
   // Real missing files at each slot: the usage-error class is kept and no path or operating-system text is shown.
   const missingLookup = join(dir, 'synthetic-missing-lookup.json'), missingEdition = join(dir, 'synthetic-missing-edition.json');
   await writeFile(join(dir, 'coherent.json'), files['coherent.json']!);

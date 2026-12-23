@@ -71,7 +71,7 @@ export function buildLookupEvidenceScope(original: LookupHttpResponse) {
     ...records(view.whois.chain, MAX_WHOIS_CHAIN_HOPS).map((hop, index) => ({
       label: `Hop ${index + 1} · ${retained(hop.server)}`,
       value: hop.queryProfile === 'not-issued' ? 'Not queried'
-        : formatEvidenceDate(normalizeExplicitIsoTimestamp(hop.queriedAt), 'Query time not retained'),
+        : formatEvidenceDate(sourceClock(hop.queriedAt, clocks.boundary), 'Query time not retained'),
     })),
   ], 'Referral hops keep their own query times. Explicitly unissued hops are not queried; a missing historical query time alone does not establish that. A hop time is not a single observation time for the merged WHOIS record.'));
 
@@ -119,6 +119,6 @@ export function buildLookupEvidenceScope(original: LookupHttpResponse) {
       { label: 'Submitted hostname', value: retained(original.inputHostname) },
       { label: 'Registration request', value: retained(original.registrableDomain ?? view.availability.domain) },
     ],
-    sources,
+    sources: sources.map(item => ({ ...item, observedAt: sourceClock(item.observedAt, clocks.boundary) })),
   };
 }

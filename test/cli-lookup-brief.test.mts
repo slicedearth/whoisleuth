@@ -208,6 +208,39 @@ describe('CLI Lookup brief', () => {
     assert.match(formatCliLookupBrief(brief), /Certificate warning data: Listed certificate review lead/u);
   });
 
+  test('a later brief cannot restore an invalid capture clock from a fallback or a different source', () => {
+    const source = lookup();
+    const later = '2026-08-05T02:00:00.001Z';
+    Object.assign(source.availability, {
+      dns: { status: 'success', observedAt: NOW, checkedAt: later },
+      http: { status: 'success', observedAt: later, checkedAt: NOW },
+      pageIdentity: { status: 'success', observedAt: NOW },
+      tls: { status: 'success', observedAt: '2026-08-05T12:00:00+10:00', checkedAt: NOW },
+    });
+    Object.assign(source, {
+      sslbl: { status: 'success', observedAt: later, snapshot: { sourceUpdatedAt: NOW } },
+    });
+    const brief = buildCliLookupBrief(JSON.stringify(source), later);
+    const bySource = (id: string) => brief.sourceHealth.find(item => item.id === id)?.observedAt;
+    for (const id of ['dns', 'http', 'sslbl']) assert.equal(bySource(id), null, id);
+    assert.equal(bySource('page_analysis'), NOW);
+    assert.equal(bySource('tls'), NOW);
+    assert.match(brief.limitations.join(' '), /HTTP: observation time withheld/u);
+  });
+
+  test('a slow brief clock withholds only later sources, including nested facts', () => {
+    const source = lookup();
+    const before = '2026-08-05T01:59:59.999Z';
+    Object.assign(source.availability.dns, { observedAt: NOW });
+    Object.assign(source.availability.http, { observedAt: before });
+    const brief = buildCliLookupBrief(JSON.stringify(source), before);
+    assert.equal(brief.observedAt, NOW);
+    assert.equal(brief.sourceHealth.find(item => item.id === 'dns')?.observedAt, null);
+    assert.equal(brief.sourceHealth.find(item => item.id === 'http')?.observedAt, before);
+    assert.equal(brief.facts.find(item => item.id === 'registrar')?.source.observedAt, null);
+    assert.match(formatCliLookupBrief(brief), /saved Lookup time is later than this brief/u);
+  });
+
   test('routes the offline command without collecting', async () => {
     const raw = JSON.stringify(lookup());
     const expected = buildCliLookupBrief(raw, NOW);

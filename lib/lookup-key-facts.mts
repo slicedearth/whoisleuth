@@ -4,7 +4,7 @@
 // either surface. Registration values follow registry RDAP before WHOIS, and a
 // missing value keeps its source state instead of becoming an absence.
 
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -69,15 +69,17 @@ function websiteOrigin(value: unknown): string | null {
   }
 }
 
-function observation(source: string, value: unknown, statusFallback?: unknown): Observation {
+function observation(source: string, value: unknown, boundary?: unknown, withheld = false): Observation {
   const item = record(value);
-  if (!Object.keys(item).length && statusFallback === undefined) return { source, state: 'not_collected', complete: null, observedAt: null };
-  const state = text(item.status ?? statusFallback, 40).toLowerCase().replace(/\s+/gu, '_') || 'unknown';
+  if (!Object.keys(item).length) return { source, state: 'not_collected', complete: null, observedAt: null };
+  const state = text(item.status, 40).toLowerCase().replace(/\s+/gu, '_') || 'unknown';
+  const supplied = item.observedAt ?? item.fetchedAt ?? item.queriedAt;
+  const clock = qualifyObservationTime(supplied, boundary === undefined ? supplied : boundary);
   return {
     source,
     state,
-    complete: typeof item.complete === 'boolean' ? item.complete : null,
-    observedAt: normalizeExplicitIsoTimestamp(item.observedAt ?? item.fetchedAt ?? item.queriedAt),
+    complete: withheld || clock.timeStatus === 'rejected' ? false : typeof item.complete === 'boolean' ? item.complete : null,
+    observedAt: withheld ? null : clock.observedAt,
   };
 }
 
@@ -256,11 +258,12 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
     return dates.find(item => item.value !== null) ?? dates[0] ?? registrationFact(id, label, () => null);
   };
 
-  const dns = observation('DNS', availability.dns);
+  const issues = record(record(lookup.diagnostics).clockIssues);
+  const dns = observation('DNS', availability.dns, lookup.generatedAt, !!issues.dns);
   const dnsRecords = record(record(availability.dns).records);
-  const http = observation('HTTP', availability.http);
+  const http = observation('HTTP', availability.http, lookup.generatedAt, !!issues.http);
   const httpEvidence = record(availability.http);
-  const tls = observation('TLS', availability.tls);
+  const tls = observation('TLS', availability.tls, lookup.generatedAt, !!issues.tls);
   const certificate = record(record(availability.tls).certificate);
   const addresses = [...(Array.isArray(dnsRecords.a) ? dnsRecords.a : []), ...(Array.isArray(dnsRecords.aaaa) ? dnsRecords.aaaa : [])];
   const status = record(httpEvidence.response).status;

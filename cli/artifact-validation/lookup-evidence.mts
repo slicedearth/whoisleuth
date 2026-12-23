@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { QUALIFIED_TIME_LOOKUP_EVIDENCE_SCHEMA_VERSION, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../../packages/contracts/lookup-evidence.mts';
 import { validPortableRegistrationTimes } from '../../lib/lookup-registration-times.mts';
+import { portableLookupObservations } from '../../lib/lookup-observation-times.mts';
 
 import {
   assertLookupEvidencePrivacySafeTree,
@@ -227,6 +228,7 @@ function validateLookupEvidenceCurrentDiagnostics(value: unknown, version: numbe
   const diagnostics = exactOptional(value, ['rdap', 'whois'], [
     'version', 'timing', 'registryAccess', 'availability', 'reverseDns',
     'network', 'securityTxt', 'sslbl',
+    ...(timeFields.length ? ['clockIssues'] : []),
   ], 'Lookup evidence diagnostics');
   if (diagnostics.version !== undefined) integer(diagnostics.version, 'Lookup evidence diagnostics version', 1, 10);
   if (diagnostics.timing !== undefined) validateLookupEvidenceTiming(diagnostics.timing);
@@ -652,6 +654,9 @@ export function validateLookupEvidenceArtifactStructure(value: UnknownRecord): v
     && !registrarStandingObservedBy(analysis.registrarStanding, root.generatedAt)) {
     fail('Lookup evidence registrar standing observation time');
   }
+  if (!portableLookupObservations(version, {
+    sources, diagnostics, availability: analysis.availability as Record<string, unknown> | null,
+  }, analysis.registrarStanding, root.generatedAt as string)) fail('Lookup evidence observation times');
   if (analysis.availability !== null) {
     const currentAvailability = version >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION;
     const availability = exactOptional(

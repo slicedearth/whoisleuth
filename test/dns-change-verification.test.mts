@@ -19,6 +19,21 @@ function recheck(scope = DOMAIN) {
 const plan = () => readDnsChangePlan(JSON.stringify(dnsChangePlan(DOMAIN)));
 const reportFor = (later: ReturnType<typeof recheck>) => verifyDnsChange(plan(), projectDnsChangeObservation(later)!);
 
+test('a late direct sample cannot borrow a valid recursive clock or vice versa', () => {
+  const future = new Date(Date.parse(RECHECK_AT) + 1).toISOString();
+  for (const late of ['recursive', 'delegation']) {
+    const input = recheck();
+    if (late === 'recursive') input.dns.observedAt = future;
+    else input.dns.delegation.observedAt = future;
+    const review = projectDnsChangeObservation({ ...input, exportedAt: RECHECK_AT })!;
+    assert.equal(review.registryNs.observedAt, RECHECK_AT);
+    assert.equal(review.recursiveNs.observedAt, late === 'recursive' ? null : RECHECK_AT);
+    assert.equal(review.mx.observedAt, review.recursiveNs.observedAt);
+    assert.equal(review.authorities[0]?.[1][0]?.observedAt, late === 'delegation' ? null : RECHECK_AT);
+    assert.equal(verifyDnsChange(plan(), review).rows.some(item => item.observedAt === future), false);
+  }
+});
+
 test('keeps later registry, sampled authorities, and recursive observations distinct', () => {
   const report = reportFor(recheck());
   assert.equal(report.gate.pass, false);

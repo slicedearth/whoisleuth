@@ -534,6 +534,11 @@ describe('browser-local readable Lookup report', () => {
     assert.match(report, /WHOIS:\*\* unsupported/u);
     assert.match(report, /Generator:\*\* WHOISleuth 1\\\.35\\\.0/u);
     assert.match(report, /One PTR answer was omitted/u);
+    const slow = buildLookupReadableReport(source, { generatedAt: '2026-07-29T01:02:03.000Z' }).replaceAll('\\', '');
+    assert.match(slow, /Reverse DNS: observation time withheld.*later than the export/u);
+    assert.ok(!slow.includes('2026-07-29T01:02:04.000Z'));
+    assert.ok(slow.includes('edge.example.test'));
+    assert.ok(slow.includes('RDAP fetched:** 2026-07-29T01:02:03.000Z'));
     assert.match(report, /Generated with WHOISleuth 1\.35\.0/u);
     assert.equal(JSON.stringify(projected).includes('private@example.test'), false);
     assert.equal(JSON.stringify(projected).includes('"raw"'), false);

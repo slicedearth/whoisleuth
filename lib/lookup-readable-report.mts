@@ -2,7 +2,8 @@ import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
+import { clockIssueSummary } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
@@ -297,7 +298,7 @@ function projectedDiagnostics(value: JsonObject): Record<string, unknown> {
   const registrar = isJsonObject(rdap.registrar) ? rdap.registrar : {};
   const registryAccess = isJsonObject(value.registryAccess) ? value.registryAccess : {};
   return {
-    ...selectedObjectValues(value, ['version']),
+    ...selectedObjectValues(value, ['version', 'clockIssues']),
     rdap: {
       ...selectedObjectValues(rdap, ['status', 'timeStatus', 'fetchedAt']),
       registrar: selectedObjectValues(registrar, ['status', 'timeStatus', 'fetchedAt']),
@@ -479,7 +480,19 @@ function buildLookupReadableReport(
   if (!Array.isArray(options.decisionFacts)) {
     throw new TypeError('Domain readable Lookup reports require canonical Decision Facts.');
   }
-  const decisionFacts = projectDecisionFacts(options.decisionFacts);
+  const facts = projectDecisionFacts(options.decisionFacts);
+  const decisionFacts = {
+    ...facts,
+    facts: facts.facts.map(fact => ({
+      ...fact,
+      sources: {
+        ...fact.sources,
+        items: fact.sources.items.map(source => ({
+          ...source, observedAt: qualifyPublishedTime(source.observedAt, projected.generatedAt, generatedAt).observedAt,
+        })),
+      },
+    })),
+  };
   const evidenceMarkdown = formatLookupEvidenceMarkdown(evidence, {
     includeAttribution: false,
     risk: options.risk,
@@ -645,7 +658,9 @@ function formatNetworkIdentifierReadableReport(
   appendReadableField(lines, 'RDAP endpoint', rdap.rdapServer);
   appendReadableField(lines, 'RDAP transport', rdap.transportSecurity);
   appendReadableField(lines, 'RDAP HTTP status', rdap.upstreamStatus);
-  appendReadableField(lines, 'RDAP fetched', rdap.fetchedAt);
+  const time = (value: unknown) => qualifyPublishedTime(value, projected.generatedAt, generatedAt);
+  appendReadableField(lines, 'RDAP fetched', time(rdap.fetchedAt).observedAt);
+  for (const note of clockIssueSummary(diagnostics.clockIssues)) appendReadableField(lines, 'Clock limit', note);
   if (type !== 'asn') appendReadableField(lines, 'Reverse DNS', reverseDns.status ?? 'not recorded');
   lines.push('', type === 'asn' ? '## Autonomous-system registration' : '## Network registration');
   appendReadableField(lines, 'Handle', parsed.handle);
@@ -673,7 +688,11 @@ function formatNetworkIdentifierReadableReport(
   appendReadableField(lines, 'Updated', lifecycleValue(parsed, 'updatedDate'));
   if (type !== 'asn') {
     lines.push('', '## Reverse DNS context');
-    appendReadableField(lines, 'Observed', reverseDns.observedAt);
+    const reverseTime = time(reverseDns.observedAt);
+    appendReadableField(lines, 'Observed', reverseTime.observedAt);
+    if (reverseTime.timeStatus === 'after_export' || reverseTime.timeStatus === 'rejected') {
+      appendReadableField(lines, 'Clock limit', clockIssueSummary({ 'reverse-dns': reverseTime })[0]);
+    }
     appendReadableField(lines, 'Collection depth', reverseDns.scanMode);
     appendReadableField(lines, 'Complete', typeof reverseDns.complete === 'boolean'
       ? reverseDns.complete ? 'Yes' : 'No'
