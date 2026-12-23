@@ -3,6 +3,7 @@
   import {
     compareAcquisitionTransitionPins,
     compareCheckpointPins,
+    registrationScopeNotices,
     type CheckpointFact,
   } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type {
@@ -92,6 +93,7 @@
     <button class="btn" type="button" disabled={actionBusy || !selectedFields.length} onclick={() => void save()}>Save {selectedFields.length || ''} checkpoint fact{selectedFields.length === 1 ? '' : 's'}</button>
   </header>
 
+  {#each registrationScopeNotices(facts) as notice (notice)}<p class="limit">{notice}</p>{/each}
   {#if selectable.length}
     {#if selectedFields.length >= MAX_CASE_CHECKPOINT_FACTS}<p role="status">{MAX_CASE_CHECKPOINT_FACTS} facts selected. Save this checkpoint before selecting more.</p>{/if}
     {#if allowTransition}<label class="transition-toggle">
@@ -156,7 +158,7 @@
             <div><strong>{item.label}</strong><span>{item.state.replaceAll('_', ' ')}</span></div>
             <dl>
               <div><dt>Checkpoint</dt><dd><ComparedValue value={item.before} other={item.after} comparable={item.state === 'changed'} /></dd></div>
-              <div><dt>Current</dt><dd><ComparedValue value={item.after ?? 'Not recorded in this observation'} other={item.before} comparable={item.state === 'changed' && item.after !== null} /></dd></div>
+              <div><dt>Current</dt><dd><ComparedValue value={item.after ?? (item.state === 'incomparable' ? 'Not established in this observation' : 'Not recorded in this observation')} other={item.before} comparable={item.state === 'changed' && item.after !== null} /></dd></div>
             </dl>
             <small>{item.source} · {item.observedAt ?? 'Observation time unavailable'}</small>
           </article>

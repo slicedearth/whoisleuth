@@ -882,7 +882,7 @@ test('field checkpoints retain the supplying publication and reject an unknown o
       ...lookupDomainIdentity('checkpoint-source.invalid'),
       availability: { state: 'registered', confidence: 'high', domain: 'checkpoint-source.invalid' },
       rdap: { upstreamStatus: 200, fetchedAt: observedAt, parsed: { domain: 'checkpoint-source.invalid', statuses: ['active'] } },
-      whois: { parsed: { registrar: 'Fallback Registrar' }, chain: [] },
+      whois: { parsed: { domainName: 'checkpoint-source.invalid', registrar: 'Fallback Registrar' }, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'partial', complete: false, queriedAt: dated ? observedAt : null }, availability: { status: 'complete' } },
     }),
   }));

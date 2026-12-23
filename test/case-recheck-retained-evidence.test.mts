@@ -100,7 +100,8 @@ describe('retained evidence for a Case recheck question', () => {
       const candidate = retainedRecheckCandidate(question(), pins, read, NOW);
       assert.equal(candidate.eligible, false);
       const fact = read.facts.find(item => item.field === 'registration.nameservers');
-      assert.equal(fact?.completeness, 'partial');
+      // Another domain's nameservers are withheld; an incomplete set for this domain stays visible as partial.
+      assert.equal(fact?.completeness, gap.domain ? undefined : 'partial');
       if (gap.nameservers === names) assert.equal(fact?.truncated, true);
     }
   });
@@ -190,15 +191,84 @@ describe('retained evidence for a Case recheck question', () => {
         }
       }
     }
-    // A publication that names another domain is not a complete nameserver observation of this one.
-    const nameservers = await baselinePin('registration.nameservers');
-    for (const file of Object.values(bothFormats((lookup) => { lookup.rdap.parsed.domain = 'other.test'; }))) {
-      assert.match((await recheck(file, nameservers)).reason, incomplete);
-    }
     // The WHOIS clock is judged for a WHOIS baseline.
     const whois = await baselinePin('registration.registrar', (pin) => ({ ...pin, source: 'WHOIS' }));
     for (const file of Object.values(bothFormats(withoutRdap))) {
       assert.match((await recheck(file, whois)).reason, /WHOIS observation time could not be verified/u);
+    }
+  });
+
+  test('neither format prefills a registration value whose publication does not identify the domain', async () => {
+    const dates = { events: [{ action: 'registration', date: '2020-01-01T00:00:00Z' }, { action: 'last changed', date: '2025-01-01T00:00:00Z' },
+      { action: 'expiration', date: '2030-01-01T00:00:00Z' }], createdDateIso: '2020-01-01T00:00:00.000Z',
+    updatedDateIso: '2025-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+    /** RDAP and WHOIS names; null means that source did not answer. */
+    const named = (rdap: string | null | undefined, whois: string | null | undefined, at = LATER_AT) => bothFormats((lookup) => {
+      Object.assign(lookup.rdap.parsed, dates, { domain: rdap });
+      Object.assign(lookup.whois.parsed, dates, { domainName: whois });
+      lookup.diagnostics.rdap.fetchedAt = lookup.diagnostics.whois.queriedAt = at;
+      if (rdap === undefined) delete lookup.rdap.parsed.domain;
+      if (whois === undefined) delete lookup.whois.parsed.domainName;
+      if (rdap === null) { lookup.diagnostics.rdap = { status: 'error' }; lookup.rdap = { parsed: null }; }
+      if (whois === null) { lookup.diagnostics.whois = { status: 'error' }; lookup.whois = { parsed: null }; }
+    });
+    const pinsFrom = async (file: ReturnType<typeof original>) => {
+      const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+      assert.ok(read.state === 'facts');
+      return checkpointPinInputs(read.facts, read.facts.map((fact) => fact.field))
+        .map((input) => ({ ...input, id: 'baseline', createdAt: BASELINE_AT }) as CaseEvidencePin);
+    };
+    const reasons = { saved: /publication.*does not identify/u, portable: /does not establish a complete observation|evidence export cannot recheck/u };
+    for (const source of ['Registry RDAP', 'WHOIS']) {
+      const only = (name: string | undefined, at?: string) => source === 'WHOIS' ? named(null, name, at) : named(name, null, at);
+      const pins = await pinsFrom(only('example.test', BASELINE_AT).saved);
+      assert.deepEqual(pins.map((pin) => [pin.field, pin.source]), ['registrar', 'statuses', 'created', 'updated', 'expires', 'nameservers']
+        .map((field) => [`registration.${field}`, source]));
+      for (const pin of pins) {
+        for (const name of ['EXAMPLE.test.', 'other.test', undefined]) {
+          for (const [format, file] of Object.entries(only(name)) as ['saved' | 'portable', ReturnType<typeof original>][]) {
+            const result = await recheck(file, pin);
+            const label = `${format} ${source} ${pin.field}: ${name}`;
+            if (name === 'EXAMPLE.test.') {
+              if (format === 'saved') assert.equal(result.eligible, true, label);
+              continue;
+            }
+            assert.deepEqual([result.eligible, result.fact], [false, null], label);
+            assert.match(result.reason, reasons[format], label);
+          }
+        }
+      }
+    }
+    // With both sources present, only the one that identifies the domain can answer, under its own name.
+    const [rdapPin] = await pinsFrom(named('example.test', null, BASELINE_AT).saved);
+    const [whoisPin] = await pinsFrom(named(null, 'example.test', BASELINE_AT).saved);
+    const mixed = named('other.test', 'example.test');
+    const answered = await recheck(mixed.saved, whoisPin!);
+    assert.deepEqual([answered.eligible, answered.fact?.source], [true, 'WHOIS']);
+    assert.equal((await recheck(mixed.saved, rdapPin!)).eligible, false);
+    for (const pin of [rdapPin!, whoisPin!]) assert.equal((await recheck(mixed.portable, pin)).eligible, false);
+    assert.equal((await recheck(named('example.test', 'other.test').saved, rdapPin!)).eligible, true);
+  });
+
+  test('a saved registration domain in another accepted spelling still answers for its canonical domain', async () => {
+    for (const query of ['example.test', 'www.example.test']) {
+      const spelled = (name?: string) => bothFormats((lookup) => {
+        Object.assign(lookup, { query, inputHostname: query, isSubdomain: query !== 'example.test', registrableDomain: 'EXAMPLE.TEST.', whois: { parsed: null } });
+        lookup.diagnostics.whois = { status: 'error' };
+        if (name === undefined) delete lookup.rdap.parsed.domain; else lookup.rdap.parsed.domain = name;
+      });
+      for (const field of ['registration.registrar', 'registration.nameservers']) {
+        const pin = await baselinePin(field);
+        for (const [format, file] of Object.entries(spelled('example.test'))) {
+          const result = await recheck(file, pin);
+          assert.deepEqual([result.eligible, result.fact?.observationHostname], [true, 'example.test'], `${format} ${query} ${field}: ${result.reason}`);
+        }
+        for (const name of ['www.example.test', 'other.test', undefined]) {
+          const result = await recheck(spelled(name).saved, pin);
+          assert.deepEqual([result.eligible, result.fact], [false, null]);
+          assert.match(result.reason, /publication.*does not identify/u);
+        }
+      }
     }
   });
 

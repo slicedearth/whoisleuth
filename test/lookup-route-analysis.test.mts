@@ -4,8 +4,11 @@ import { describe, test } from 'node:test';
 
 import {
   createLookupViewModel,
+  parseLookupHttpResponse,
+  type JsonObject,
   type LookupHttpResponse,
 } from '../lib/lookup-response-contract.mts';
+import { caseEvidenceIncomparableReasons, compareCaseEvidence, openOrCreateCase, updateCase } from '../packages/cases/case-model.mts';
 import {
   buildLookupRouteAnalysis,
   projectLookupSources, projectLookupProfile, projectLookupDecision,
@@ -96,6 +99,87 @@ describe('Lookup route analysis', () => {
     assert.equal(limited.caseEvidence.createdDate, null);
     assert.equal(limited.caseEvidence.expiryDate, null);
     assert.equal(limited.checkpointFacts.find(item => item.field === 'registration.created')?.completeness, 'partial');
+  });
+
+  describe('a Case snapshot keeps registration values only from a publication for its domain', () => {
+    const at = '2026-07-01T01:02:00.000Z';
+    const dates = { createdDate: '2020-01-01T00:00:00.000Z', expiryDate: '2030-01-01T00:00:00.000Z' };
+    type Source = 'rdap' | 'whois';
+    const published = (id: Source, name: string | undefined, registrar = 'Published Registrar', extra: JsonObject = {}): JsonObject => ({
+      ...dates, registrar: id === 'rdap' ? { name: registrar } : registrar,
+      ...(name === undefined ? {} : { [id === 'rdap' ? 'domain' : 'domainName']: name }),
+      ...(id === 'whois' ? { registrationStatus: 'registered', chainStatus: 'complete' } : {}), ...extra });
+    const repeated = (source?: Source): JsonObject => ({ registrar: { name: 'Published Registrar' }, ...dates,
+      createdDateIso: dates.createdDate, expiryDateIso: dates.expiryDate, privacyProtected: true, ...(source ? { source } : {}) });
+    const snapshot = (publications: Partial<Record<Source, JsonObject>>, availability: JsonObject = {}, whoisDiagnostic: JsonObject = {}, observedAt = at, registrableDomain = 'example.test') => {
+      const admitted = parseLookupHttpResponse({
+        query: 'portal.example.test', type: 'domain', inputHostname: 'portal.example.test', registrableDomain, generatedAt: '2026-07-03T00:00:00.000Z',
+        rdap: publications.rdap ? { upstreamStatus: 200, fetchedAt: observedAt, parsed: publications.rdap } : { parsed: null },
+        whois: { parsed: publications.whois ?? null, chain: [] },
+        availability: { applicable: true, domain: 'example.test', state: 'registered', confidence: 'high', ...availability },
+        diagnostics: { rdap: publications.rdap ? { status: 'success', fetchedAt: observedAt } : { status: 'error' },
+          whois: publications.whois ? { status: 'complete', queriedAt: observedAt, ...whoisDiagnostic } : { status: 'skipped' }, availability: { status: 'complete' } },
+      });
+      assert.ok(admitted.ok);
+      return buildLookupRouteAnalysis({ now: '2026-07-04T00:00:00.000Z', result: admitted.value, lookupView: createLookupViewModel(admitted.value),
+        profile: null, task: 'general', completedLookupDepth: 'deep' }).caseEvidence;
+    };
+    const registration = ({ registrar, createdDate, expiryDate, privacyProtected }: ReturnType<typeof snapshot>) => [registrar, createdDate, expiryDate, privacyProtected];
+
+    test('a lone publication must name the domain, including where the decision repeats it', () => {
+      for (const id of ['rdap', 'whois'] as const) {
+        for (const decision of [{}, repeated(id), repeated()]) {
+          const matching = snapshot({ [id]: published(id, 'example.test') }, decision);
+          assert.deepEqual(registration(matching), ['Published Registrar', dates.createdDate, dates.expiryDate, decision.privacyProtected ?? null]);
+          assert.deepEqual(snapshot({ [id]: published(id, 'EXAMPLE.TEST.') }, decision), matching);
+          assert.deepEqual(snapshot({ [id]: published(id, 'example.test') }, decision, {}, at, 'EXAMPLE.TEST.'), matching);
+          for (const name of ['other.test', 'portal.example.test', 'https://example.test', undefined]) {
+            const unbound = snapshot({ [id]: published(id, name) }, decision);
+            assert.deepEqual(registration(unbound), [null, null, null, null], `${id} ${name} ${decision.source}`);
+            // The registration decision and scores are not re-evaluated here.
+            assert.deepEqual([unbound.availability, unbound.riskScore, unbound.opportunityScore, unbound.capturedAt],
+              [matching.availability, matching.riskScore, matching.opportunityScore, matching.capturedAt]);
+          }
+        }
+      }
+    });
+
+    test('a matching source or an independent decision value is kept when another publication is not for the domain', () => {
+      const later = { createdDate: '2021-01-01T00:00:00.000Z', expiryDate: '2031-01-01T00:00:00.000Z' };
+      for (const name of ['other.test', undefined]) {
+        for (const [id, other] of [['rdap', 'whois'], ['whois', 'rdap']] as const) {
+          const mixed = snapshot({ [id]: published(id, name), [other]: published(other, 'example.test', 'Matching Registrar', later) }, repeated(id));
+          assert.deepEqual(registration(mixed), ['Matching Registrar', later.createdDate, later.expiryDate, null], `${id} ${name}`);
+        }
+        const independent = snapshot({ rdap: published('rdap', name) }, { registrar: { name: 'Independent Registrar' }, privacyProtected: false });
+        assert.deepEqual(registration(independent), ['Independent Registrar', null, null, false]);
+      }
+      // An older decision whose publication was not retained still describes its own domain.
+      assert.equal(snapshot({ rdap: {} }, repeated('rdap')).registrar, 'Published Registrar');
+    });
+
+    test('dates recovered after a failed WHOIS referral still need a publication for the domain', () => {
+      const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+      const recovered = (name?: string) => snapshot({ whois: published('whois', name, 'Published Registrar', { ...hops, chainStatus: 'partial' }) },
+        repeated('whois'), { status: 'partial', ...hops });
+      assert.deepEqual(registration(recovered('example.test')), ['Published Registrar', dates.createdDate, dates.expiryDate, true]);
+      for (const name of ['other.test', undefined]) assert.deepEqual(registration(recovered(name)), [null, null, null, null]);
+    });
+
+    test('refreshing a saved Case with an unidentified publication records no value and no change', () => {
+      const LATER = '2026-07-02T00:00:00.000Z';
+      const opened = openOrCreateCase([], { domain: 'example.test', source: 'lookup', evidence: snapshot({ rdap: published('rdap', 'example.test') }, repeated('rdap')) }, at);
+      for (const name of ['other.test', undefined]) {
+        const evidence = snapshot({ rdap: published('rdap', name, 'Foreign Registrar') }, { ...repeated('rdap'), registrar: { name: 'Foreign Registrar' } }, {}, LATER);
+        const { record } = updateCase(opened.cases, opened.record.id, { evidence }, LATER);
+        assert.equal(record.evidenceHistory.length, 2);
+        assert.doesNotMatch(JSON.stringify(record), /Foreign Registrar/u);
+        const [before, after] = record.evidenceHistory;
+        assert.deepEqual([before!.registrar, before!.createdDate, after!.registrar, after!.createdDate], ['Published Registrar', dates.createdDate, null, null]);
+        assert.deepEqual(compareCaseEvidence(before!, after!).filter((change) => ['registrar', 'createdDate', 'expiryDate'].includes(change.field)), []);
+        assert.ok(caseEvidenceIncomparableReasons(before!, after!).includes('collection-quality'));
+      }
+    });
   });
 
   test('an off-domain website destination leads back to HTTP without inventing a disagreement', () => {

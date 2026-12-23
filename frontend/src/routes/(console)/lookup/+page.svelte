@@ -15,7 +15,7 @@
   import LookupResultSkeleton from '#lib/components/LookupResultSkeleton.svelte';
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
-  import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
+  import { registrationScopeNotices, type CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
   import LookupMaterialIntake from '#lib/components/LookupMaterialIntake.svelte';
   import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
@@ -964,7 +964,7 @@
 
     {#snippet sourceCheckpoint(category: CheckpointFact['category'], label: string)}
       {const facts = $derived(checkpointFacts.filter((fact) => fact.category === category))}
-      {#if session.observation.response?.type === 'domain' && facts.some(fact => fact.value !== null)}
+      {#if session.observation.response?.type === 'domain' && (facts.some(fact => fact.value !== null) || registrationScopeNotices(facts).length)}
         {#key session.observation.response}
           <DeferredSurface
             load={() => import('#lib/components/LookupSourceCheckpoint.svelte')}

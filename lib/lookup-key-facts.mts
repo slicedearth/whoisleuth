@@ -232,8 +232,8 @@ function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, i
   return date.complete && date.iso === decision.iso;
 }
 
-export function eligibleLookupDate(document: unknown, field: RegistrationDateField) {
-  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null && (
+export function eligibleLookupDate(document: unknown, field: RegistrationDateField, accepts: (source: string) => boolean = () => true) {
+  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null && accepts(item.source) && (
     sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible
     || item.sourceState === 'partial' && matchesRegistryDate(record(document), field, item)
   ));

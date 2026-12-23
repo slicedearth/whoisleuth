@@ -5,6 +5,7 @@ import { lookupSourceTruncated } from '../../../../lib/lookup-progress.mts';
 import { MAX_WHOIS_QUERY_HOPS, whoisPublicationTime } from '../../../../lib/whois-contracts.mts';
 import { addressValue } from '../../../../packages/contracts/ip-address.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registrationClockRejected } from '../../../../packages/evidence/registry-dates.mts';
 import { sourceClock } from './lookup-source-clock.ts';
 import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
@@ -130,7 +131,7 @@ export function readSourceRefreshObservation(
   } else {
     if (body.query !== target || body.type !== original.type) throw new TypeError('Source target mismatch.');
     if (original.type === 'domain' && (id === 'rdap' ? body.upstreamStatus === 200 : parsed.domainName !== undefined)
-      && prepareLookupCollectionTarget(String(id === 'rdap' ? parsed.domain : parsed.domainName)) !== target) {
+      && !registrationPublicationMatchesDomain(id === 'rdap' ? parsed.domain : parsed.domainName, target)) {
       throw new TypeError('Published registration target mismatch.');
     }
     if (id === 'rdap') {

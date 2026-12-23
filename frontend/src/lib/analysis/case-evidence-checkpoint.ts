@@ -23,7 +23,8 @@ import { lookupEvidenceReplayPageFactComparable, retainedPageFieldEligibility } 
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
-import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
+import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
@@ -186,6 +187,18 @@ function entityName(value: unknown): string | null {
   return factValue(entity.name ?? entity.org ?? entity.handle);
 }
 
+const unidentifiedPublication = (source: string) => `The ${source} publication does not identify the Lookup registration domain, so it was not used.`;
+
+/** A registration fact has no hostname, and no value, when its publication does not identify the Lookup registration domain. */
+export function registrationFactUnidentified(fact: Pick<CheckpointFact, 'category' | 'observationHostname'>): boolean {
+  return fact.category === 'registration' && !fact.observationHostname;
+}
+
+/** Explain each source whose registration values were withheld. */
+export function registrationScopeNotices(facts: readonly CheckpointFact[]): string[] {
+  return [...new Set(facts.filter(registrationFactUnidentified).map((fact) => unidentifiedPublication(fact.source)))];
+}
+
 export function buildLookupCheckpointFacts(
   response: LookupHttpResponse,
   options: Readonly<{
@@ -198,25 +211,36 @@ export function buildLookupCheckpointFacts(
   const clocks = lookupSourceClocks(response);
   const rdapDiagnostic = record(view.diagnostics.rdap);
   const whoisDiagnostic = record(view.diagnostics.whois);
+  // Saved Lookups may spell the registration domain with capitals or a trailing dot. A child name is not its parent.
+  const registrationRoot = canonicalRegistrableDomain(response.registrableDomain);
+  const registrationHostname = registrationPublicationMatchesDomain(response.registrableDomain, registrationRoot) ? registrationRoot : null;
   const registrationSources = [
-    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, diagnostic: rdapDiagnostic },
-    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, diagnostic: whoisDiagnostic },
-  ];
+    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, name: view.rdapParsed.domain, diagnostic: rdapDiagnostic },
+    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, name: view.whoisParsed.domainName, diagnostic: whoisDiagnostic },
+  ].map((source) => {
+    const state = sourceState(source.diagnostic.status);
+    // A not-found, unavailable or unretained answer has no publication to identify, so it keeps its own meaning.
+    const publishes = Boolean(source.name) || Object.keys(source.parsed).length > 0 && source.parsed.registrationStatus !== 'not_found'
+      && state !== 'not_found' && !UNAVAILABLE_STATES.has(state);
+    return { ...source, state, publishes, identified: registrationPublicationMatchesDomain(source.name, registrationHostname) };
+  });
   function registrationFact(field: string, label: string, value: RegistrationDateField | ((parsed: JsonObject) => unknown), notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
     const candidates = registrationSources.map((source) => {
       const { clock } = source;
       const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, clocks.generatedAt) : null;
+      const published = factValue(typeof value === 'string' ? date?.value : value(source.parsed));
       return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
-        value: factValue(typeof value === 'string' ? date?.value : value(source.parsed)) };
+        published, value: source.identified ? published : null, unidentified: !source.identified && (source.publishes || published !== null) };
     });
     const selected = candidates.find((source) => source.value !== null)
+      ?? candidates.find((source) => source.published !== null)
       ?? candidates.find(source => Object.keys(source.parsed).length > 0) ?? candidates[0]!;
-    const observedAt = selected.observedAt;
-    const state = sourceState(selected.diagnostic.status);
+    // Name each source passed over for the selected one, as well as a selected source that cannot be used.
+    const unidentified = candidates.slice(0, candidates.indexOf(selected) + 1).filter((source) => source.unidentified);
+    const { observedAt, state } = selected;
     const publication = selected.parsed;
     const nameservers = field === 'registration.nameservers';
-    const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain,
-      selected.source === 'WHOIS' ? publication.domainName : publication.domain);
+    const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain, selected.name);
     const truncated = publication.serverTruncated === true || publication.truncated === true || selected.diagnostic.truncated === true
       || typeof value === 'string' && publication.eventsTruncated === true
       || nameservers && (publication.nameserversTruncated === true
@@ -225,10 +249,12 @@ export function buildLookupCheckpointFacts(
         || (selected.value?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH);
     return {
       field, label, category: 'registration', value: selected.value, source: selected.source,
+      ...(registrationHostname && !selected.unidentified ? { observationHostname: registrationHostname } : {}),
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : truncated || selected.incomplete || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
+        ...unidentified.map((source) => unidentifiedPublication(source.source)),
         ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
         ...(selected.incomplete ? ['The lifecycle publication is incomplete or its dates do not agree with the observation.'] : []),
         ...(nameservers && (!completeSet || truncated) ? ['A complete nameserver set for this domain could not be retained in the checkpoint.'] : []),
@@ -344,9 +370,9 @@ export function buildLookupCheckpointFacts(
     const incomplete = observation?.complete === false;
     const truncated = fact.truncated === true || observation?.truncated === true
       || fact.category === 'page_identity' && httpResponse.bodyTruncated === true;
-    const observationHostname = lookupObservationHostname({ domain: fact.category === 'registration'
-      ? response.registrableDomain
-      : fact.category === 'disclosure' ? response.inputHostname : fact.category === 'page_identity' ? pageOrigin?.hostname : requestedHost });
+    const observationHostname = fact.category === 'registration' ? fact.observationHostname
+      : lookupObservationHostname({ domain: fact.category === 'disclosure' ? response.inputHostname
+        : fact.category === 'page_identity' ? pageOrigin?.hostname : requestedHost });
     return {
       version: 1,
       ...fact,
@@ -565,7 +591,8 @@ function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFa
   let qualificationLimitation = '';
   if (current) {
     if ((pin.observationHostname ?? null) !== (current.observationHostname ?? null)
-      || pin.category === 'page_identity' && (!pin.observationHostname || !current.observationHostname)) {
+      || pin.category === 'page_identity' && (!pin.observationHostname || !current.observationHostname)
+      || registrationFactUnidentified(current)) {
       state = 'incomparable';
       qualificationLimitation = 'The observations concern different or unknown hostnames; absence or change cannot be inferred across them.';
     }
@@ -608,6 +635,7 @@ function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFa
     source: current?.source ?? pin.source,
     observedAt: current ? current.observedAt : pin.observedAt,
     limitations: [...new Set([
+      ...(current ? registrationScopeNotices([current]) : []),
       ...(current?.limitations ?? pin.limitations),
       ...(qualificationLimitation ? [qualificationLimitation] : []),
     ])].slice(0, MAX_CHECKPOINT_LIMITATIONS),
@@ -630,12 +658,15 @@ export function compareCheckpointFacts(
   const afterByField = new Map(after.map(fact => [fact.field, fact]));
   return [...new Set([...beforeByField.keys(), ...afterByField.keys()])].slice(0, MAX_CHECKPOINT_FACTS).map(field => {
     const previous = beforeByField.get(field), current = afterByField.get(field);
-    if (!previous || previous.value === null) return {
-      field, category: current?.category ?? previous?.category ?? 'other',
-      label: current?.label ?? previous?.label ?? field, before: 'Not recorded', after: current?.value ?? null,
-      state: 'not_recorded', source: current?.source ?? previous?.source ?? 'Unknown',
-      observedAt: current?.observedAt ?? null, limitations: current?.limitations ?? [],
-    };
+    if (!previous || previous.value === null) {
+      const notices = previous ? registrationScopeNotices([previous]) : [];
+      return {
+        field, category: current?.category ?? previous?.category ?? 'other',
+        label: current?.label ?? previous?.label ?? field, before: notices.length ? 'Not established for this domain' : 'Not recorded', after: current?.value ?? null,
+        state: notices.length ? 'incomparable' : 'not_recorded', source: current?.source ?? previous?.source ?? 'Unknown',
+        observedAt: current?.observedAt ?? null, limitations: [...new Set([...notices, ...(current?.limitations ?? [])])].slice(0, MAX_CHECKPOINT_LIMITATIONS),
+      };
+    }
     const comparison = compareCheckpointValue({ ...previous, value: previous.value }, current);
     if (comparison.state === 'changed' && (!previous.observedAt || !current?.observedAt
       || Date.parse(current.observedAt) <= Date.parse(previous.observedAt))) return {

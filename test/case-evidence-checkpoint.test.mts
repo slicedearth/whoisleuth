@@ -6,6 +6,7 @@ import {
   buildLookupReplayCheckpointFacts,
   compareAcquisitionTransitionPins,
   checkpointPinInputs,
+  compareCheckpointFacts,
   compareCheckpointPins,
   MAX_CHECKPOINT_FACTS,
   type AcquisitionTransitionComparison,
@@ -94,6 +95,7 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
     rdap: {
       fetchedAt: OBSERVED_AT,
       parsed: {
+        domain: 'checkpoint.example',
         registrar: { name: 'Example Registrar' },
         lifecycle: {
           createdDateIso: '2025-01-01T00:00:00.000Z',
@@ -229,7 +231,7 @@ describe('case evidence checkpoints', () => {
   });
   test('keeps resolver nameservers separate from published registration nameservers', () => {
     const input = response({
-      rdap: { fetchedAt: '2026-07-28T00:00:00.000Z', parsed: { nameservers: ['ns.registry.example'] } },
+      rdap: { fetchedAt: '2026-07-28T00:00:00.000Z', parsed: { domain: 'checkpoint.example', nameservers: ['ns.registry.example'] } },
     });
     const facts = buildLookupCheckpointFacts(input);
     const resolver = facts.find(fact => fact.field === 'dns.nameservers');
@@ -284,8 +286,8 @@ describe('case evidence checkpoints', () => {
     const later = '2026-07-30T01:00:00.000Z';
     const whoisTime = '2026-07-29T12:00:00.000Z';
     const changed = response({
-      rdap: { fetchedAt: later, parsed: { statuses: ['active'] } },
-      whois: { parsed: { registrar: 'Another registrar' }, chain: [] },
+      rdap: { fetchedAt: later, parsed: { domain: 'checkpoint.example', statuses: ['active'] } },
+      whois: { parsed: { domainName: 'checkpoint.example', registrar: 'Another registrar' }, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'partial', queriedAt: whoisTime } },
     });
     const facts = buildLookupCheckpointFacts(changed, { collectionDepth: 'deep' });
@@ -301,12 +303,127 @@ describe('case evidence checkpoints', () => {
     assert.equal(pins.length, 1);
     assert.equal(compareCheckpointPins(pins, facts)[0]?.state, 'incomparable');
     assert.equal(compareAcquisitionTransitionPins(pins, facts)[0]?.transitionState, 'indeterminate');
-    const sameSource = buildLookupCheckpointFacts(response({ rdap: { fetchedAt: later, parsed: { registrar: { name: 'Another registrar' } } } }), { collectionDepth: 'deep' });
+    const sameSource = buildLookupCheckpointFacts(response({ rdap: { fetchedAt: later, parsed: { domain: 'checkpoint.example', registrar: { name: 'Another registrar' } } } }), { collectionDepth: 'deep' });
     assert.equal(compareAcquisitionTransitionPins(pins, sameSource)[0]?.transitionState, 'verified_change');
   });
 
+  describe('registration publications must identify the Lookup registration domain', () => {
+    const LATER = '2026-07-30T01:00:00.000Z';
+    const FIELDS = ['registrar', 'statuses', 'created', 'updated', 'expires', 'nameservers'].map((field) => `registration.${field}`);
+    const unidentified = (source: string) => new RegExp(`${source} publication does not identify`, 'u');
+    const lifecycle = { createdDateIso: '2025-01-01T00:00:00.000Z', updatedDateIso: '2026-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+    const publication = { statuses: ['active'], nameservers: ['ns1.checkpoint.example'], lifecycle, ...lifecycle };
+    const rdap = (domain?: string, extra: object = {}) => ({ fetchedAt: LATER, parsed: { ...publication, registrar: { name: 'RDAP registrar' }, ...(domain === undefined ? {} : { domain }), ...extra } });
+    const whois = (domainName?: string, extra: object = {}) => ({ chain: [], parsed: { ...publication, registrar: 'WHOIS registrar', ...(domainName === undefined ? {} : { domainName }), ...extra } });
+    const diagnostics = (rdapStatus = 'success', whoisStatus = 'complete') => ({ rdap: { status: rdapStatus }, whois: { status: whoisStatus, queriedAt: LATER } });
+    const project = (overrides: Partial<LookupHttpResponse>) => buildLookupCheckpointFacts(response({ diagnostics: diagnostics(), ...overrides }), { collectionDepth: 'deep' });
+    const registration = (facts: ReturnType<typeof project>) => facts.filter((fact) => fact.category === 'registration');
+    const pinned = (facts: ReturnType<typeof project>) => normalizeCaseEvidencePins(checkpointPinInputs(facts, FIELDS, { checkpointId: 'registration',
+      transitionExpectations: Object.fromEntries(FIELDS.map((field) => [field, 'change' as const])) }), OBSERVED_AT);
+    const only = {
+      RDAP: (name?: string, extra?: object) => project({ rdap: rdap(name, extra), whois: { parsed: {}, chain: [] }, diagnostics: diagnostics('success', 'skipped') }),
+      WHOIS: (name?: string, extra?: object) => project({ rdap: { parsed: {} }, whois: whois(name, extra), diagnostics: diagnostics('error') }),
+    };
+
+    test('values for another or an unnamed domain are never pinned, compared or reported as absent', () => {
+      for (const source of ['RDAP', 'WHOIS'] as const) {
+        const matching = only[source]('checkpoint.example');
+        assert.deepEqual(checkpointPinInputs(matching, FIELDS).map((pin) => pin.field), FIELDS);
+        for (const name of ['CHECKPOINT.EXAMPLE', 'checkpoint.example.']) assert.deepEqual(only[source](name), matching, `${source} ${name}`);
+        const earlier = pinned(matching).map((pin) => ({ ...pin, observedAt: OBSERVED_AT }));
+        // Older pins may not record a hostname.
+        const unscoped = earlier.map(({ observationHostname: _hostname, ...pin }) => pin);
+        for (const name of ['other.example', 'www.checkpoint.example', 'example', '', undefined]) {
+          // The same holds for fields the publication leaves out.
+          for (const extra of [{}, { registrar: undefined, nameservers: undefined }]) {
+            const facts = only[source](name, extra);
+            const label = `${source} ${name}`;
+            assert.deepEqual(checkpointPinInputs(facts, FIELDS), [], label);
+            assert.doesNotMatch(JSON.stringify(registration(facts)), /RDAP registrar|WHOIS registrar|ns1\.|2030-01-01/u);
+            for (const fact of registration(facts)) {
+              assert.match(fact.limitations.join(' '), unidentified(source), label);
+              assert.notEqual(fact.completeness, 'complete');
+              assert.equal(fact.observedAt, LATER, 'the source keeps its own measured time');
+            }
+            for (const pins of [earlier, unscoped]) {
+              const compared = compareCheckpointPins(pins, facts);
+              assert.deepEqual([...new Set(compared.map((row) => row.state))], ['incomparable'], label);
+              assert.ok(compared.every((row) => row.after === null && unidentified(source).test(row.limitations[0]!)), label);
+              assert.ok(compareAcquisitionTransitionPins(pins, facts).every((row) => row.transitionState === 'indeterminate'), label);
+            }
+            const refreshed = compareCheckpointFacts(registration(facts), registration(matching));
+            assert.ok(refreshed.every((row) => row.state === 'incomparable' && row.before !== 'Not recorded' && unidentified(source).test(row.limitations[0]!)), label);
+            assert.deepEqual(facts.filter((fact) => fact.category !== 'registration'), matching.filter((fact) => fact.category !== 'registration'));
+          }
+        }
+      }
+    });
+
+    test('a matching source is used under its own name when the other does not identify the domain', () => {
+      const pick = (facts: ReturnType<typeof project>, field = 'registration.registrar') => facts.find((fact) => fact.field === field)!;
+      const fallback = project({ rdap: rdap('other.example'), whois: whois('checkpoint.example') });
+      assert.deepEqual([...new Set(registration(fallback).map((fact) => fact.source))], ['WHOIS']);
+      assert.equal(pick(fallback).value, 'WHOIS registrar');
+      assert.equal(pick(fallback).completeness, 'complete');
+      assert.match(pick(fallback).limitations.join(' '), unidentified('RDAP'));
+      const preferred = project({ rdap: rdap('checkpoint.example'), whois: whois('other.example') });
+      assert.deepEqual([pick(preferred).source, pick(preferred).value], ['Registry RDAP', 'RDAP registrar']);
+      assert.doesNotMatch(pick(preferred).limitations.join(' '), /does not identify/u);
+      // A field only the unidentified source publishes is withheld, not shown as missing from the matching one.
+      const mixed = project({ rdap: rdap('checkpoint.example', { registrar: undefined }), whois: whois(undefined) });
+      assert.equal(pick(mixed).value, null);
+      assert.match(pick(mixed).limitations.join(' '), unidentified('WHOIS'));
+      assert.equal(pick(mixed, 'registration.statuses').source, 'Registry RDAP');
+      assert.equal(pick(mixed, 'registration.statuses').value, 'active');
+      assert.equal(compareCheckpointPins(pinned(preferred), mixed).find((row) => row.field === 'registration.registrar')?.state, 'incomparable');
+      // Partial WHOIS can still supply a dated value, but only when it names this domain.
+      for (const [name, count] of [['checkpoint.example', 1], ['other.example', 0], [undefined, 0]] as const) {
+        const partial = project({ rdap: rdap('checkpoint.example', { registrar: undefined }), whois: whois(name), diagnostics: diagnostics('success', 'partial') });
+        assert.equal(pick(partial).completeness, 'partial');
+        assert.equal(checkpointPinInputs(partial, ['registration.registrar']).length, count, String(name));
+      }
+    });
+
+    test('an admitted registration domain is read in its canonical form, and a child name is never read as its parent', () => {
+      for (const id of ['RDAP', 'WHOIS'] as const) {
+        const rooted = (registrableDomain: string, name?: string) => project({ registrableDomain, ...(id === 'RDAP'
+          ? { rdap: rdap(name), whois: { parsed: {}, chain: [] }, diagnostics: diagnostics('success', 'skipped') }
+          : { rdap: { parsed: {} }, whois: whois(name), diagnostics: diagnostics('error') }) });
+        const canonical = registration(rooted('checkpoint.example', 'checkpoint.example'));
+        assert.ok(canonical.every((fact) => fact.value !== null && fact.observationHostname === 'checkpoint.example'));
+        for (const root of ['CHECKPOINT.EXAMPLE', 'checkpoint.example.', 'CHECKPOINT.EXAMPLE.']) {
+          assert.deepEqual(registration(rooted(root, 'checkpoint.example')), canonical, `${id} ${root}`);
+          for (const name of ['www.checkpoint.example', 'other.example', undefined]) assert.deepEqual(checkpointPinInputs(rooted(root, name), FIELDS), [], `${id} ${root} ${name}`);
+        }
+        // Internationalised names are matched in their ASCII form only.
+        const idn = registration(rooted('xn--bcher-kva.example', 'XN--BCHER-KVA.EXAMPLE.'));
+        assert.ok(idn.every((fact) => fact.value !== null && fact.observationHostname === 'xn--bcher-kva.example'), id);
+        assert.deepEqual(checkpointPinInputs(rooted('xn--bcher-kva.example', 'bücher.example'), FIELDS), [], id);
+        // Without an admitted root there is no scope to pin under, even when the names agree.
+        for (const root of ['www.checkpoint.example', 'https://checkpoint.example']) {
+          for (const name of [root, 'checkpoint.example']) assert.deepEqual(checkpointPinInputs(rooted(root, name), FIELDS), [], `${id} ${root} ${name}`);
+        }
+      }
+    });
+
+    test('service hosts keep their parent registration scope, and explicit negative or failed answers keep their meaning', () => {
+      const pins = pinned(only.RDAP('checkpoint.example'));
+      const service = project({ rdap: rdap('checkpoint.example'), inputHostname: 'portal.checkpoint.example', isSubdomain: true });
+      assert.ok(registration(service).every((fact) => fact.value !== null && fact.observationHostname === 'checkpoint.example'));
+      const answers: [Partial<LookupHttpResponse>, string][] = [
+        [{ rdap: { parsed: {} }, whois: { parsed: { registrationStatus: 'not_found', notFound: true }, chain: [] }, diagnostics: diagnostics('not_found') }, 'missing'],
+        [{ rdap: { parsed: {} }, whois: { parsed: {}, chain: [] }, diagnostics: diagnostics('not_found', 'skipped') }, 'missing'],
+        [{ rdap: { parsed: {} }, whois: { parsed: {}, chain: [] }, diagnostics: diagnostics('error', 'skipped') }, 'unavailable'],
+        [{ rdap: rdap('checkpoint.example', { registrar: undefined }), whois: { parsed: {}, chain: [] } }, 'missing'],
+      ];
+      for (const [overrides, state] of answers) {
+        assert.equal(compareCheckpointPins(pins, project(overrides)).find((row) => row.field === 'registration.registrar')?.state, state);
+      }
+    });
+  });
+
   test('an unknown registration observation time cannot be replaced with checkpoint creation time', () => {
-    const facts = buildLookupCheckpointFacts(response({ rdap: { parsed: { registrar: { name: 'Undated registrar' } } } }));
+    const facts = buildLookupCheckpointFacts(response({ rdap: { parsed: { domain: 'checkpoint.example', registrar: { name: 'Undated registrar' } } } }));
     const registrar = facts.find((fact) => fact.field === 'registration.registrar');
     assert.ok(registrar);
     assert.equal(registrar.value, 'Undated registrar');

@@ -246,8 +246,11 @@ than the normalised reports, so handle them with care.
 
 Use the pin control beneath a source to select its normalised facts. Each pin
 keeps the source's observation time and limitations; undated values cannot be
-saved as dated checkpoints. If a save fails, your selection stays for another try;
-a new Lookup clears it.
+saved as dated checkpoints. Registration values are offered only when the RDAP or
+WHOIS publication names the Lookup's registration domain; otherwise the panel says
+why they were not used, and the Case snapshot leaves them out. Internationalised
+names match only in their ASCII (`xn--`) form. If a save fails, your selection
+stays for another try; a new Lookup clears it.
 
 Only a complete page inspection can establish that a page cue was not observed.
 A partial page can retain a positive observation, but cannot confirm absence or

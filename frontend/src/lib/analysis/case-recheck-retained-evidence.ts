@@ -8,7 +8,7 @@ import { casePinHasCompleteObservation } from '../../../../packages/cases/case-e
 import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
 import { decodeBoundedUtf8 } from '../../../../packages/analysis/bounded-text.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../../lib/saved-lookup-document.mts';
-import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, REPLAY_CHECKPOINT_FIELDS, type CheckpointFact } from './case-evidence-checkpoint.ts';
+import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, registrationFactUnidentified, REPLAY_CHECKPOINT_FIELDS, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { sourceClock } from './lookup-source-clock.ts';
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './lookup-evidence-replay.ts';
 import type { LookupHttpResponse } from './lookup-response.ts';
@@ -50,7 +50,7 @@ export function retainedRecheckBaseline(context: CaseRecheckAnswerContext | unde
 }
 
 /** Why a recorded value cannot be used. It keeps the source and scope for the explanation, never the value or its time. */
-type WithheldObservation = Readonly<{ source: string; hostname: string | null; reason: 'undated' | 'after_save' | 'incomplete' }>;
+type WithheldObservation = Readonly<{ source: string; hostname: string | null; reason: 'undated' | 'after_save' | 'incomplete' | 'unidentified' }>;
 
 export type RetainedRecheckRead =
   | Readonly<{ state: 'facts'; format: 'saved_lookup' | 'portable'; facts: readonly CheckpointFact[]; withheld: ReadonlyMap<string, WithheldObservation> }>
@@ -96,9 +96,10 @@ export async function readRetainedRecheckFacts(file: Blob | null, reference: Pic
         const projected = buildLookupCheckpointFacts(observation as unknown as LookupHttpResponse, { collectionDepth: observation.mode });
         const facts = scopedFacts(projected).filter(fact => sourceClock(fact.observedAt, savedAt));
         for (const fact of projected) {
-          if (!RETAINED_RECHECK_CATEGORIES.has(fact.category) || fact.value === null || fact.sourceState === 'skipped' || facts.includes(fact)) continue;
+          const unidentified = registrationFactUnidentified(fact);
+          if (!RETAINED_RECHECK_CATEGORIES.has(fact.category) || !unidentified && fact.value === null || fact.sourceState === 'skipped' || facts.includes(fact)) continue;
           withheld.set(fact.field, { source: fact.source, hostname: fact.observationHostname ?? null,
-            reason: fact.observedAt === null ? 'undated' : 'after_save' });
+            reason: unidentified ? 'unidentified' : fact.observedAt === null ? 'undated' : 'after_save' });
         }
         return { state: 'facts', format: 'saved_lookup', facts, withheld };
       }
@@ -156,6 +157,7 @@ function unavailableReason(context: CaseRecheckAnswerContext, { field, label, so
   }
   const withheld = read.withheld.get(field);
   if (!withheld) return `This original records no value for ${label} from ${source}.`;
+  if (withheld.reason === 'unidentified') return `The ${withheld.source} publication in this original does not identify the domain it was collected for, so it cannot answer for ${label}.`;
   if (withheld.hostname !== context.targetHostname) return `This original records ${label} for a different or unknown hostname.`;
   if (withheld.source !== source) return `The ${label} value read from this original comes from a different source (${withheld.source}).`;
   if (withheld.reason === 'after_save') return `This original’s observation of ${label} is dated after the file was saved, so it cannot date a recheck.`;

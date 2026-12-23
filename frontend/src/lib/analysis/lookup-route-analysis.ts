@@ -59,7 +59,8 @@ import {
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
-import { completePublishedNameservers } from '../../../../packages/evidence/registration-nameservers.mts';
+import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
+import { eligibleLookupDate } from '../../../../lib/lookup-key-facts.mts';
 import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
 export { latestLookupTimestamp };
@@ -335,11 +336,36 @@ export function projectLookupSources(input: ObservationInput) {
     whoisDiagnostic, lookupTaskEvidence, collectionReceipt, caseNameservers, scoreCoverage };
 }
 
+/** A Case keeps registration values only from a publication that names its domain. */
+function caseRegistrationValues(result: LookupHttpResponse | null, { availability, rdapParsed, whoisParsed }: LookupViewModel, caseDomain: string) {
+  const domain = result?.registrableDomain ?? caseDomain;
+  const publications = [
+    { id: 'rdap', source: 'Registry RDAP', parsed: rdapParsed, name: rdapParsed.domain },
+    { id: 'whois', source: 'WHOIS', parsed: whoisParsed, name: whoisParsed.domainName },
+  ].map(({ parsed, name, ...item }) => ({ ...item, registrar: entityDisplayName(parsed.registrar),
+    unbound: Object.keys(parsed).length > 0 && !registrationPublicationMatchesDomain(name, domain) }));
+  const unbound = (source: string) => publications.some(item => item.source === source && item.unbound);
+  // The decision repeats values from the source it names. Older decisions may
+  // name none, so the same registrar identifies the publication it came from.
+  const repeated = entityDisplayName(availability.registrar);
+  const origins = publications.some(item => item.id === availability.source)
+    ? publications.filter(item => item.id === availability.source)
+    : publications.filter(item => repeated !== null && item.registrar === repeated);
+  const decisionUnbound = origins.length > 0 && origins.every(item => item.unbound);
+  const date = (field: 'createdDate' | 'expiryDate') => eligibleLookupDate(result, field, source => !unbound(source))?.value ?? null;
+  return {
+    registrar: (decisionUnbound ? null : repeated) || publications.find(item => !item.unbound && item.registrar)?.registrar || null,
+    createdDate: date('createdDate'),
+    expiryDate: date('expiryDate'),
+    privacyProtected: decisionUnbound ? null : availability.privacyProtected ?? null,
+  };
+}
+
 export function projectLookupProfile(observation: ReturnType<typeof projectLookupSources>, input: ProfileInput) {
   const { profile } = input;
   const { result, lookupView, sources, browserLibraryProfile, compactHttpSummary, rdapDiagnostic,
     whoisDiagnostic, collectionReceipt, caseNameservers, scoreCoverage } = observation;
-  const { caseDomain, lookupEvidenceDepth, lifecycleDates, lookupObservedAt, evidenceObservedAtById,
+  const { caseDomain, lookupEvidenceDepth, lookupObservedAt, evidenceObservedAtById,
     observedPageBaseline, comparison, registrarPublicationComparison } = sources;
   const { availability, rdap, rdapParsed, whoisParsed, registrarRdap, registrarStanding, diagnostics,
     threatIntelligence, dnsEvidence, dnsRecords, observedNetworkContext, observedNetworkEndpoint, observedNetwork,
@@ -462,6 +488,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     observationTimes: evidenceObservedAtById,
     lifecycle: observation.lifecycleFacts,
   });
+  const caseRegistration = caseRegistrationValues(result, lookupView, caseDomain);
   const caseEvidence = {
     ...(collectionReceipt ? { collectionReceipt } : {}),
     capturedAt: caseCaptureTime(observation.capturedAt, [
@@ -484,11 +511,9 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     opportunityScore: opportunity?.score ?? null,
     riskFactors: risk?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
     opportunityFactors: opportunity?.factors.map((factor) => ({ label: factor.label, points: factor.delta })) ?? [],
-    registrar: entityDisplayName(availability.registrar)
-      || entityDisplayName(rdapParsed.registrar)
-      || entityDisplayName(whoisParsed.registrar),
-    createdDate: lifecycleDates.created,
-    expiryDate: lifecycleDates.expires,
+    registrar: caseRegistration.registrar,
+    createdDate: caseRegistration.createdDate,
+    expiryDate: caseRegistration.expiryDate,
     nameservers: caseNameserverSet(caseNameservers),
     hasMx: availability.hasMx ?? null,
     hasNullMx: availability.hasNullMx ?? null,
@@ -505,7 +530,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     hasExternalFormAction: availability.hasExternalFormAction ?? null,
     hasExternalPasswordForm: availability.hasExternalPasswordForm ?? null,
     phishingLanguageMatch: availability.phishingLanguageMatch ?? null,
-    privacyProtected: availability.privacyProtected ?? null,
+    privacyProtected: caseRegistration.privacyProtected,
     idnReferenceMatch,
     pageBaselineMatch,
     hasActiveBrandProfile,
