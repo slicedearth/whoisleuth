@@ -5,7 +5,8 @@ import {
   buildBulkPeerOutlierMatrix,
   filterBulkPeerOutlierRows,
 } from '../frontend/src/lib/analysis/bulk-peer-outliers.ts';
-import type { ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { buildBulkDomainComparison } from '../packages/investigation/bulk-domain-comparison.mts';
+import { toBulkSessionResult, type ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 
 function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
@@ -106,6 +107,21 @@ function row(domain: string, overrides: Partial<ScanResult> = {}): ScanResult {
   } as ScanResult;
 }
 
+test('limited publication and TLS data remain context, not scored peer differences', () => {
+  const peers = ['a.example', 'b.example', 'c.example', 'd.example'].map(domain => row(domain));
+  const limited = row('limited.example');
+  limited.sourceCoverage = [{ source: 'rdap', state: 'partial' }, { source: 'tls', state: 'partial' }];
+  limited.saved.registrarName = limited.registrar = 'Partial registrar';
+  limited.nameservers = ['ns.partial.example'];
+  Object.assign(limited.comparisonEvidence!.tls, { state: 'partial', issuerLabel: 'Other issuer', spkiSha256: 'a'.repeat(64) });
+  const review = buildBulkPeerOutlierMatrix([...peers, limited]);
+  assert.deepEqual(review.rows.find(item => item.domain === limited.domain)?.findings.map(item => item.dimension), ['source_coverage']);
+  const comparison = buildBulkDomainComparison(toBulkSessionResult(peers[0]!), toBulkSessionResult(limited));
+  for (const id of ['registrar', 'nameservers', 'tls-issuer', 'tls-spki']) {
+    assert.equal(comparison?.rows.find(item => item.id === id)?.state, 'unavailable', id);
+  }
+});
+
 test('peer outliers require a local majority and exclude unavailable values', () => {
   const rows = [
     row('one.example'),
@@ -136,6 +152,16 @@ test('peer outliers require a local majority and exclude unavailable values', ()
   assert.equal(different?.findings[0]?.baselineShare, 0.75);
   assert.equal(matrix.rows.some((item) => item.domain === 'missing.example'), false);
   assert.equal(matrix.dimensions.find((item) => item.id === 'registrar')?.excludedCount, 1);
+});
+
+test('a nameserver set at the compact retention bound cannot establish an outlier or equality', () => {
+  const names = Array.from({ length: 20 }, (_, i) => 'ns' + i + '.example');
+  const peers = ['a', 'b', 'c', 'd'].map(name => row(name + '.example', { nameservers: [...names, 'tail.example'] }));
+  const other = row('other.example', { nameservers: [...names, 'other.example'] });
+  const pair = buildBulkDomainComparison(toBulkSessionResult(peers[0]!), toBulkSessionResult(other));
+  assert.equal(pair?.rows.find(item => item.id === 'nameservers')?.state, 'unavailable');
+  const matrix = buildBulkPeerOutlierMatrix([...peers, other]);
+  assert.ok(!matrix.rows.some(item => item.findings.some(finding => finding.dimension === 'nameserver_set')));
 });
 
 test('small or fragmented cohorts do not manufacture outliers', () => {

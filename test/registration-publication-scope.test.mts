@@ -9,8 +9,12 @@ import { domainControlObservationFromSavedLookup } from '../cli/domain-control-o
 import { buildCliLookupDiff, formatCliLookupDiff, projectLookupComparison } from '../cli/lookup-diff.mts';
 import { buildCliPriorRegistration } from '../cli/prior-registration.mts';
 import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
+import { buildLookupWatchlistRecord } from '../frontend/src/lib/analysis/lookup-watchlist-handoff.ts';
+import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
-import { buildLookupCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { buildBulkPeerOutlierMatrix } from '../frontend/src/lib/analysis/bulk-peer-outliers.ts';
+import { fromBulkSessionResult, toBulkSessionResult, type ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { buildLookupCheckpointFacts, compareCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { projectLookupLifecycle } from '../frontend/src/lib/analysis/lookup-lifecycle-display.ts';
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import { buildLookupSummaryModel } from '../frontend/src/lib/analysis/lookup-summary-model.ts';
@@ -33,6 +37,9 @@ import { compareCaseEvidence, openOrCreateCase } from '../packages/cases/case-mo
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { publishedRegistration } from '../packages/evidence/registration-nameservers.mts';
+import { buildBulkDomainComparison } from '../packages/investigation/bulk-domain-comparison.mts';
+import { normalizeBulkSessionResult } from '../packages/workspace/bulk-session-model.mts';
+import { applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
 
 const DOMAIN = 'example.com';
 const NOW = '2026-08-02T00:00:06.000Z';
@@ -450,7 +457,25 @@ test('a Case takes its registrar from the publication that checkpoints and repla
   assert.deepEqual(changes(first, switched), []);
   const transferred = await collect({ source: 'rdap', name: 'Three' }, ({ rdap }) => { (rdap.parsed as Row).registrar = { name: 'Three' }; });
   assert.deepEqual(await registrars(transferred), ['Three', 'Three', 'Three']);
-  assert.deepEqual(changes(first, transferred), [['One', 'Three']]);
+  assert.deepEqual(changes(first, transferred), []);
+  const fallback = await collect(WHOIS, lookup => {
+    lookup.rdap = {};
+    lookup.diagnostics.rdap = { status: 'error' };
+  });
+  assert.equal(stored(fallback).registrar, 'Two');
+  assert.notEqual(stored(first).createdDate, stored(fallback).createdDate);
+  assert.ok(!compareCaseEvidence(stored(first), stored(fallback)).some(change => ['registrar', 'createdDate'].includes(change.field)));
+  const later = (capture: Capture) => buildLookupCheckpointFacts(capture.http).map(fact => ({ ...fact, observedAt: '2026-08-03T00:00:00Z' }));
+  const compare = (after: Capture) => compareCheckpointFacts(buildLookupCheckpointFacts(first.http), later(after))
+    .find(item => item.field === 'registration.registrar')?.state;
+  const monitor = (input: Capture) => buildLookupWatchlistRecord(DOMAIN, analyse(input).watchlistEvidence, 'deep');
+  const initial = appendWatchlistScan(null, [monitor(first)], { checkedAt: NOW });
+  const next = appendWatchlistScan(initial.entry, [monitor(fallback)], { checkedAt: '2026-08-03T00:00:00Z' });
+  assert.equal(initial.entry.baseline[0]?.registrarName, 'One');
+  assert.equal(next.entry.baseline[0]?.registrarName, 'One');
+  assert.ok(!next.changes.some(row => ['registrarName', 'createdDate', 'nameservers'].includes(row.field)));
+  assert.equal(compare(fallback), 'incomparable');
+  assert.equal(compare(transferred), 'changed');
 
   // The decision cannot supply a registrar that its own publication, or the leading one, only partly supports.
   for (const decision of [RDAP, WHOIS]) for (const limit of [{ complete: false }, { truncated: true }]) {
@@ -461,6 +486,142 @@ test('a Case takes its registrar from the publication that checkpoints and repla
   const unstated = ({ rdap, whois }: Collected) => { delete (rdap.parsed as Row).registrar; delete (whois.parsed as Row).registrar; };
   assert.equal(analyse(await collect({ source: 'rdap', name: 'Decision Registrar' }, unstated)).caseEvidence.registrar, 'Decision Registrar');
   assert.equal(analyse(await collect(WHOIS, ({ rdap }) => { delete (rdap.parsed as Row).registrar; })).caseEvidence.registrar, 'Two');
+});
+
+test('each registration value is qualified by the source that supplied it, in live, saved and Monitor Bulk rows', async t => {
+  const collected = await capture(t, { rdap: DOMAIN, whois: DOMAIN });
+  const answer = JSON.stringify(await collected.collectCompact());
+  type States = Readonly<{ rdap: string; whois: string }>;
+  const live = (domain: string, registrar: string, source: string | undefined, states: States): ScanResult => {
+    const compact = JSON.parse(answer);
+    delete compact.whoisDates;
+    Object.assign(compact.availability, { registrar: { name: registrar }, nameservers: ['ns1.' + registrar.toLowerCase() + '.example'], source });
+    if (!source) delete compact.availability.source;
+    for (const name of ['rdap', 'whois'] as const) compact.diagnostics[name] = { status: states[name] };
+    const admitted = parseCompactLookupHttpResponse(createLookupHttpResponse(DOMAIN, query, compact), DOMAIN);
+    assert.ok(admitted.ok);
+    const row = normalizeBulkScanResult(admitted.value, { mode: 'fast', targetDomain: DOMAIN, profile: null, candidate: null });
+    return { ...row, domain, saved: { ...row.saved, domain } };
+  };
+  const reopen = (row: ScanResult) => fromBulkSessionResult(normalizeBulkSessionResult(JSON.parse(JSON.stringify(toBulkSessionResult(row))))!);
+  const complete: States = { rdap: 'complete', whois: 'complete' };
+  for (const [label, source, states, usable] of [
+    ['WHOIS supplied it and RDAP has no service', 'whois', { rdap: 'unsupported', whois: 'complete' }, true],
+    ['WHOIS supplied it after RDAP failed', 'whois', { rdap: 'error', whois: 'complete' }, true],
+    ['RDAP supplied it and WHOIS was limited', 'rdap', { rdap: 'complete', whois: 'partial' }, true],
+    ['WHOIS supplied only part of it and RDAP succeeded', 'whois', { rdap: 'complete', whois: 'partial' }, false],
+    ['RDAP supplied only part of it and WHOIS succeeded', 'rdap', { rdap: 'partial', whois: 'complete' }, false],
+    ['a live delegation decided and RDAP succeeded', 'dns', complete, false],
+    ['no supplier was recorded and both sources are complete', undefined, complete, true],
+    ['no supplier was recorded and WHOIS was limited', undefined, { rdap: 'complete', whois: 'partial' }, false],
+  ] as const) for (const form of [(row: ScanResult) => row, reopen]) {
+    const subject = form(live('subject.example', 'Second', source, states));
+    const peers = ['a', 'b', 'c', 'd'].map(name => form(live(name + '.example', 'First', 'rdap', complete)));
+
+    const comparison = buildBulkDomainComparison(toBulkSessionResult(peers[0]!), toBulkSessionResult(subject));
+    for (const id of ['registrar', 'nameservers']) {
+      assert.equal(comparison?.rows.find(row => row.id === id)?.state === 'different', usable, label + ': ' + id);
+    }
+    const outliers = buildBulkPeerOutlierMatrix([...peers, subject]).rows.find(row => row.domain === subject.domain)?.findings.map(item => item.dimension) ?? [];
+    assert.deepEqual([outliers.includes('registrar'), outliers.includes('nameserver_set')], [usable, usable], label);
+
+    const plan = planWatchlistUpdate({}, 'Review', [{ ...subject.saved, sourceCoverage: subject.sourceCoverage }], 'fast', 'replace');
+    const { watchlists } = applyReviewedWatchlistUpdate({}, plan, NOW);
+    const stored = mergeWatchlistStores({}, JSON.parse(JSON.stringify(buildWatchlistExport(watchlists, NOW)))).watchlists.Review!;
+    assert.deepEqual([stored.results[0]?.registrarName, stored.results[0]?.nameservers],
+      usable ? ['Second', ['ns1.second.example']] : [null, []], label);
+    // The label is kept only with a value, and an unrecorded supplier is never replaced by the source that succeeded.
+    assert.equal(stored.results[0]?.registrationSource, usable ? source : undefined, label);
+  }
+});
+
+test('a Lookup sent to Monitor keeps a WHOIS registration, and a different source later is not a change', async t => {
+  const whoisOnly = (registrar: string, status = 'complete') => (lookup: Collected) => {
+    lookup.rdap = {};
+    lookup.diagnostics.rdap = { status: 'unsupported' };
+    lookup.diagnostics.whois.status = status;
+    (lookup.whois.parsed as Row).registrar = registrar;
+    Object.assign(lookup.availability, { source: 'whois', registrar: { name: registrar } });
+  };
+  const record = async (alter?: (lookup: Collected) => void) =>
+    buildLookupWatchlistRecord(DOMAIN, analyse(await capture(t, { rdap: DOMAIN, whois: DOMAIN }, alter)).watchlistEvidence, 'deep');
+  const day = (date: number) => `2026-08-${String(date).padStart(2, '0')}T00:00:00.000Z`;
+  const registration = (changes: readonly { field: string }[]) =>
+    changes.map(change => change.field).filter(field => ['registrarName', 'createdDate', 'expiryDate', 'nameservers'].includes(field));
+
+  const first = appendWatchlistScan(null, [await record(whoisOnly('Directory One'))], { checkedAt: day(3) });
+  assert.equal(first.entry.baseline[0]?.registrarName, 'Directory One');
+  assert.equal(first.entry.baseline[0]?.registrationSource, 'whois');
+  const limited = appendWatchlistScan(first.entry, [await record(whoisOnly('Directory Two', 'partial'))], { checkedAt: day(4) });
+  assert.deepEqual(registration(limited.changes), []);
+  assert.equal(limited.entry.baseline[0]?.registrarName, 'Directory One');
+  const switched = appendWatchlistScan(limited.entry, [await record()], { checkedAt: day(5) });
+  assert.deepEqual(registration(switched.changes), []);
+  assert.equal(switched.entry.baseline[0]?.registrarName, 'Directory One');
+  // The first source answers again, so its new value is a change. So is a new value from the source seen last.
+  const returned = appendWatchlistScan(switched.entry, [await record(whoisOnly('Directory Two'))], { checkedAt: day(6) });
+  assert.deepEqual(registration(returned.changes), ['registrarName']);
+  const repeated = appendWatchlistScan(switched.entry, [await record(({ rdap, availability }) => {
+    (rdap.parsed as Row).registrar = availability.registrar = { name: 'Transferred' };
+  })], { checkedAt: day(6) });
+  assert.deepEqual(registration(repeated.changes), ['registrarName']);
+});
+test('a Lookup sent to Monitor withholds a limited registrar without losing the other source\'s nameservers', async t => {
+  const names = { rdap: 'ns1.registry.example', whois: 'ns1.directory.example' };
+  type Alter = (lookup: Collected) => void;
+  // One source names the registrar and is partial. The other is complete and is the only one that lists nameservers.
+  const collect = (limited: 'rdap' | 'whois', nameserver: string, alter: Alter = () => {}) => capture(t, { rdap: DOMAIN, whois: DOMAIN }, lookup => {
+    const complete = limited === 'rdap' ? 'whois' : 'rdap';
+    const registrar = { rdap: { name: 'Limited Registrar' }, whois: 'Limited Registrar' };
+    Object.assign(lookup[limited].parsed as Row, { registrar: registrar[limited], nameservers: [] });
+    delete (lookup[complete].parsed as Row).registrar;
+    (lookup[complete].parsed as Row).nameservers = [nameserver];
+    lookup.diagnostics[limited].status = 'partial';
+    Object.assign(lookup.availability, { source: limited, registrar: { name: 'Limited Registrar' }, nameservers: [], privacyProtected: true });
+    alter(lookup);
+  });
+  const handoff = (collected: Capture, observedAt: string) => {
+    const { caseEvidence, watchlistEvidence } = analyse(collected);
+    return { caseEvidence, row: { ...buildLookupWatchlistRecord(DOMAIN, watchlistEvidence, 'deep')!, observedAt } };
+  };
+  const save = (current: Parameters<typeof planWatchlistUpdate>[0], row: Parameters<typeof planWatchlistUpdate>[2][number]) => {
+    const saved = applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Review', [row], 'deep', 'merge'));
+    const { watchlists } = mergeWatchlistStores({}, JSON.parse(JSON.stringify(buildWatchlistExport(saved.watchlists, NOW))));
+    return { watchlists, entry: watchlists.Review!, changes: saved.changes.map(change => change.field) };
+  };
+  const later = '2026-08-03T00:00:00.000Z';
+  const decisions: readonly Alter[] = [() => {}, ({ availability }) => { availability.complete = false; },
+    ({ diagnostics }) => { Object.assign(diagnostics, { availability: { status: 'partial' } }); }];
+  for (const limited of ['rdap', 'whois'] as const) for (const decision of decisions) {
+    const supplier = limited === 'rdap' ? 'whois' : 'rdap', label = JSON.stringify([limited, decisions.indexOf(decision)]);
+    const { caseEvidence, row } = handoff(await collect(limited, names[supplier], decision), NOW);
+    assert.deepEqual([caseEvidence.registrar, caseEvidence.nameservers], [null, [names[supplier]]], label);
+    // The registrar and nameservers known before this Lookup came from the same two sources.
+    const known = save({}, { domain: DOMAIN, scanDepth: 'deep', observedAt: '2026-08-01T00:00:00.000Z', availability: 'registered', registrarName: 'Known Registrar',
+      nameservers: ['ns1.known.example'], registrationSource: limited, registrationFieldSources: { nameservers: supplier } });
+    const next = save(known.watchlists, row), stored = next.entry.results[0]!;
+    assert.deepEqual([stored.registrarName, stored.nameservers, stored.registrationSource], [null, [names[supplier]], supplier], label);
+    // The decision alone supplied the privacy status, so its limit still applies there.
+    assert.equal(stored.privacyProtected, null, label);
+    assert.ok(!Object.hasOwn(stored, 'qualifiedRegistrationFields'));
+    assert.ok(next.changes.includes('nameservers') && !next.changes.includes('registrarName'), label);
+    assert.deepEqual([next.entry.baseline[0]?.registrarName, next.entry.baseline[0]?.nameservers], ['Known Registrar', [names[supplier]]], label);
+    const moved = save(next.watchlists, handoff(await collect(limited, 'ns2.moved.example', decision), later).row);
+    assert.ok(moved.changes.includes('nameservers'), label);
+
+    // The nameservers are withheld once their own source, or their own list, is limited.
+    for (const limit of [lookup => { lookup.diagnostics[supplier].status = 'partial'; }, lookup => { lookup[supplier].complete = false; },
+      lookup => { (lookup[supplier].parsed as Row).fieldsTruncated = ['nameservers']; }] satisfies Alter[]) {
+      const withheld = handoff(await collect(limited, 'ns2.moved.example', lookup => { decision(lookup); limit(lookup); }), later);
+      assert.deepEqual(withheld.caseEvidence.nameservers, [], label);
+      const kept = save(next.watchlists, withheld.row);
+      assert.deepEqual([kept.entry.results[0]?.nameservers, kept.entry.baseline[0]?.nameservers], [[], [names[supplier]]], label);
+      assert.ok(!kept.changes.includes('nameservers'), label);
+    }
+  }
+  // An omission elsewhere in the same answer does not limit its nameservers.
+  const unrelated = handoff(await collect('rdap', names.whois, ({ whois }) => { (whois.parsed as Row).fieldsTruncated = ['statuses']; }), NOW);
+  assert.deepEqual(save({}, unrelated.row).entry.results[0]?.nameservers, [names.whois]);
 });
 
 test('a calendar day after the registry check stays context even when the file is saved on that day', async t => {
@@ -536,6 +697,10 @@ test('a second registrar prevents a first-match name or its decision copy from b
 
   const withDirectory = await collect(DOMAIN, true);
   const fallback = await outputs(withDirectory);
+  const exported = withDirectory.portable.analysis.registryComparison as { fields: Row[] };
+  const registrar = exported.fields.find(item => item.label === 'Registrar')!;
+  assert.equal(registrar.status, 'rdap_incomplete');
+  assert.match(String(registrar.rdapDisplay), ambiguous);
   assert.equal(fallback.caseEvidence.registrar, 'Directory Registrar');
   assert.equal(fallback.keyFacts.find(item => item.id === 'registration.registrar')?.source, 'WHOIS');
   assert.equal(fallback.checkpoint.find(item => item.field === 'registration.registrar')?.source, 'WHOIS');
@@ -550,6 +715,36 @@ test('a second registrar prevents a first-match name or its decision copy from b
   assert.deepEqual(timeline.transitions.map(item => item.comparison.rows.find(row => row.id === 'registrar')?.state),
     ['unavailable', 'unavailable', 'equal']);
   assert.match(formatCliLookupTimeline(timeline), ambiguous);
+});
+
+test('a whole-answer or registrar limit follows the comparison without suppressing independent fields', async t => {
+  for (const [id, limit, expected] of [
+    ['rdap', 'answer', 'rdap_incomplete'], ['whois', 'diagnostic', 'whois_incomplete'],
+    ['rdap', 'role', 'rdap_incomplete'], ['rdap', 'combined', 'rdap_incomplete'], ['whois', 'unrelated', 'conflict'],
+  ] as const) {
+    const collected = await capture(t, { rdap: DOMAIN, whois: DOMAIN }, lookup => {
+      const parsed = lookup[id].parsed as Row;
+      if (limit === 'answer') lookup[id].complete = false;
+      if (limit === 'diagnostic') lookup.diagnostics[id].truncated = true;
+      if (limit === 'role') parsed.truncatedEntityRoles = ['registrar'];
+      if (limit === 'combined') {
+        lookup.diagnostics[id].truncated = true;
+        parsed.registrarTruncated = true;
+      }
+      if (limit === 'unrelated') {
+        lookup.diagnostics[id].status = 'partial';
+        parsed.fieldsTruncated = ['dnssec'];
+      }
+    });
+    const result = await outputs(collected);
+    for (const comparison of [result.comparison, result.reconcile, result.exported.registryComparison, result.report.registryComparison]) {
+      const fields = (comparison as { fields: Row[] }).fields;
+      assert.equal(fields.find(field => field.label === 'Registrar')?.status, expected, limit);
+    }
+    validateLookupEvidenceArtifactStructure(collected.portable);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(collected.portable));
+    assert.equal(replay.contradictions.some(note => note.includes('Registrar differs')), expected === 'conflict');
+  }
 });
 
 test('the readable report compares the same publications as the portable export', async t => {

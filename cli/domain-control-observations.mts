@@ -4,6 +4,7 @@ import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord, canonicalDoma
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import { postureTransferRestriction } from '../packages/evidence/domain-posture-context.mts';
+import { lookupTlsScope, tlsPublicKeyDigest } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { MAX_DOMAIN_CONTROL_INPUT_RECORDS, PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION } from '../packages/contracts/domain-control-manifest.mts';
 
@@ -208,10 +209,10 @@ export function domainControlObservationFromSavedLookup(
     : lookupObservationHostname({ domain: delegation.domain });
   const delegationRecords = record(delegation.records);
   const tls = record(availability.tls);
-  const tlsState = sourceState(tls);
+  const scoped = lookupTlsScope(availability, document.registrableDomain).matches;
+  const tlsState = !scoped && sourceState(tls) === 'observed' ? 'partial' : sourceState(tls);
   const tlsAt = sourceClock(tls.observedAt, tls.checkedAt);
   const certificate = record(tls.certificate);
-  const publicKey = record(certificate.publicKey);
   const http = record(availability.http);
   const { rdap, whois, whoisLeads } = registrationPublications(document);
   // Without a complete RDAP answer, WHOIS reports its own registrar and lock. The recorder compares each source only with itself.
@@ -234,8 +235,8 @@ export function domainControlObservationFromSavedLookup(
     recordField('delegated_nameservers', 'DNS NS', dnsRecordState(dns, 'ns'), dnsRecords.ns, hostname, dnsAt),
     recordField('mail_exchangers', 'DNS MX', dnsRecordState(dns, 'mx'), dnsRecords.mx, canonicalMxRecord, dnsAt),
     recordField('caa_policy', 'DNS CAA', dnsRecordState(dns, 'caa'), dnsRecords.caa, canonicalCaaRecord, dnsAt),
-    scalar('tls_certificate', 'TLS', tlsState, certificate.fingerprintSha256 ?? tls.fingerprintSha256, tlsAt, 128),
-    scalar('tls_public_key', 'TLS', tlsState, publicKey.fingerprintSha256 ?? tls.spkiSha256, tlsAt, 128),
+    scalar('tls_certificate', 'TLS', tlsState, scoped ? certificate.fingerprintSha256 ?? tls.fingerprintSha256 : null, tlsAt, 128),
+    scalar('tls_public_key', 'TLS', tlsState, scoped ? tlsPublicKeyDigest(tls) : null, tlsAt, 128),
     scalar('http_origin', 'HTTP', sourceState(http), http.finalOrigin, sourceClock(http.observedAt, http.checkedAt)),
     field('page_identity', 'Static page identity', sourceState(identity) === 'observed' && !identityValues.length ? 'partial' : sourceState(identity), identityValues, sourceClock(identity.observedAt)),
   ];
@@ -255,7 +256,7 @@ export function domainControlObservationFromSavedLookup(
 
 function reviewFields(document: SavedLookupDocument, observation: DomainControlFlightRecorderObservation): Field[] {
   return observation.fields.map((candidate) => {
-    if (candidate.id !== 'tls_certificate') return candidate;
+    if (candidate.id !== 'tls_certificate' || !lookupTlsScope(record(document.availability), document.registrableDomain).matches) return candidate;
     const issuer = record(record(record(document.availability).tls).certificate).issuer;
     const value = record(issuer);
     const commonNames = Array.isArray(value.commonNames) ? value.commonNames : [];

@@ -80,7 +80,7 @@
   </div></li>{/each}</ol><Pagination currentPage={page} pageCount={Math.ceil(stages.length / 10)} setPage={next => page = next} ariaLabel="Incident stages" />{/if}
   <button class="btn" type="button" disabled={loading || mutationBusy} bind:this={reviewButton} onclick={review}>Review incident sequence</button>
   {#if error}<p role="alert">{error}</p>{/if}{#if report}
-    {#if stages.length}<CaseExposureReview {record} {stages} />{/if}
+    {#if stages.length}<CaseExposureReview {record} {stages} reviewedAt={report?.reviewedAt} />{/if}
     <CaseContextReport {report} {record} {mutationBusy} {persistOperation} {presentation} reusableInput={input} />
   {/if}
 </div></section>

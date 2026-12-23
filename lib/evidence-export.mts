@@ -27,7 +27,7 @@ import {
 } from '../packages/contracts/lookup-evidence.mts';
 export * from '../packages/contracts/lookup-evidence.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
-import { hasMultipleRegistrars, PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, publishedValueLimited, registrationSource, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   REGISTRAR_STANDING_SCHEMA,
@@ -838,6 +838,18 @@ function projectedKnownScalarRecord(
   return output;
 }
 
+// Carry only negative qualifications, not contact inventories or raw field lists.
+function retainPublicationLimits(input: UnknownRecord, output: UnknownRecord) {
+  if (input.complete === false || input.truncated === true || input.serverTruncated === true) {
+    if (!output.serverTruncated || input.complete === false) output.complete = false;
+  }
+  for (const field of ['registrar', 'dnssec', 'statuses', 'nameservers'] as const) {
+    if (input[`${field}Truncated`] === true || publishedValueLimited(input, field) && !publishedValueLimited(output, field)) {
+      output[`${field}Truncated`] = true;
+    }
+  }
+}
+
 /**
  * Positive portable projection for normalized RDAP. Contact entities, vCards,
  * entity inventories, arbitrary links/notices/remarks, and raw payloads never
@@ -848,11 +860,13 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
   const source = recordOrNull(value);
   if (!source) return null;
   const output = projectedKnownScalarRecord(source, LOOKUP_RDAP_PORTABLE_SCALARS) || {};
+  if (hasMultipleRegistrars(source)) output.registrarAmbiguous = true;
   const withheldRegistrar = source.entitiesByRole && output.registrarIanaId && !resolveRegistrarIanaId(source);
   if (withheldRegistrar) output.registrarIanaId = null;
   for (const [key, [count, length]] of Object.entries(LOOKUP_RDAP_PORTABLE_STRING_LISTS)) {
     projectPublicationList(output, source, key, count, length);
   }
+  retainPublicationLimits(source, output);
   if (Object.hasOwn(source, 'events')) {
     const events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
       .filter((event) => typeof event.action === 'string' || typeof event.date === 'string');
@@ -917,7 +931,7 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
         .filter((publicId) => typeof publicId.type === 'string'
           && typeof publicId.identifier === 'string');
     }
-    output.registrar = withheldRegistrar || hasMultipleRegistrars(source) ? null : registrar;
+    output.registrar = withheldRegistrar || output.registrarAmbiguous ? null : registrar;
   }
   output.contactsExcluded = true;
   return output;
@@ -942,6 +956,7 @@ export function projectLookupEvidenceWhoisPublication(value: unknown, schemaVers
   ] as const) {
     projectPublicationList(output, input, key, count, length);
   }
+  retainPublicationLimits(input, output);
   output.contactsExcluded = true;
   return output;
 }
@@ -1082,7 +1097,9 @@ function registrarPublicationComparison(body: UnknownRecord, registryParsed: Unk
   if (!diagnostics.registrar) return null;
   const reportedStatus = diagnostics.registrar.status;
   const original = recordOrNull(registrar?.parsed);
-  const parsed = ['success', 'partial'].includes(String(reportedStatus)) ? projectLookupEvidenceRdapPublication(original) : null;
+  const rawDiagnostic = recordOrNull(recordOrNull(recordOrNull(body.diagnostics)?.rdap)?.registrar);
+  const parsed = original && ['success', 'partial'].includes(String(reportedStatus))
+    ? projectLookupEvidenceRdapPublication(publishedRegistration(rawDiagnostic ?? {}, registrar ?? {})) : null;
   // The registrar publication is not exported. Carry per-date eligibility
   // into the comparison without copying any rejected source values into it.
   if (parsed && original) for (const field of REGISTRATION_DATES) {
@@ -1174,6 +1191,8 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   function qualify(id: 'rdap' | 'whois', original: UnknownRecord | null, portable: UnknownRecord) {
     const output = recordOrNull(portable.parsed);
     if (!output || !original || !recordOrNull(original.parsed)) return;
+    const diagnostic = recordOrNull(diagnostics?.[id]) ?? {};
+    if (registrationSource(diagnostic, original).complete === false) output.complete = false;
     const input = publishedRegistration(projectedDiagnostics[id], original);
     const clock = id === 'rdap' ? originalClocks.rdapFetchedAt : originalClocks.whoisQueriedAt;
     const time = portable[id === 'rdap' ? 'fetchedAt' : 'queriedAt'];

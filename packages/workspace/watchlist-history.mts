@@ -7,10 +7,15 @@ import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-sc
 import { HTTP_SECURITY_HEADER_TOKENS, normalizeHttpSummary } from '../cases/http-summary.mts';
 import { normalizeDomain, normalizeEvidenceDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import {
+  COMPACT_REGISTRATION_FIELDS, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, retainedRegistrationProvenance,
+  type CompactRegistrationField, type RegistrationProvenance, type RegistrationSupplier,
+} from '../evidence/registration-nameservers.mts';
 import { registryDateIso } from '../evidence/registry-dates.mts';
 import { normalizeWatchDomainMetadata, type WatchDomainMetadata } from './brand-candidate-workflow.mts';
 import { mergeWebCollectionQuality, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import {
+  MAX_BULK_SESSION_SOURCES,
   MAX_WATCHLIST_CHANGES_PER_EVENT,
   MAX_WATCHLIST_DOMAINS,
   MAX_WATCHLIST_HISTORY_DOMAIN_OPTIONS,
@@ -40,15 +45,19 @@ const CONTROL_RE = /[\x00-\x1f\x7f]/;
 export type WatchlistScanDepth = 'fast' | 'deep';
 export type WatchlistScanMode = WatchlistScanDepth | 'saved';
 
-export interface WatchlistComparableRecord extends Record<string, unknown> {
+export interface WatchlistComparableRecord extends Record<string, unknown>, RegistrationProvenance {
   domain: string;
   scanDepth: WatchlistScanDepth;
+  /** Values that a full Lookup already checked against the publication that states them. Read at handoff, never stored. */
+  qualifiedRegistrationFields?: readonly CompactRegistrationField[];
   webCollectionQuality?: WebCollectionQuality;
   riskModelVersion?: number | null;
   riskScore?: number | null;
 }
 
 export interface CompactWatchlistRecord extends WatchlistComparableRecord {
+  /** When this member was last observed. Absent if no such time was supplied, as in every older row. */
+  observedAt?: string | null;
   availability: string | null;
   registrarName: string | null;
   nameservers: string[];
@@ -90,6 +99,8 @@ export interface AppendWatchlistScanOptions {
   checkedAt?: unknown;
   mode?: unknown;
   ignoredDomains?: Set<string>;
+  /** What to do with a member whose stored check is not provably older. An unattended run keeps it instead of failing. */
+  unorderedMembers?: 'reject' | 'retain';
 }
 
 export interface WatchlistHistoryGroup {
@@ -312,6 +323,30 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   const scanDepth = inferredScanDepth(record);
   const webCollectionQuality = normalizeWebCollectionQuality(record.webCollectionQuality, scanDepth);
   const httpSummary = normalizeHttpSummary(record) || {};
+  // Coverage is available only at handoff. Do not store partial answers as
+  // ordinary values, or manufacture a coverage claim for an older baseline.
+  const coverage = Array.isArray(record.sourceCoverage) ? record.sourceCoverage.slice(0, MAX_BULK_SESSION_SOURCES).flatMap(item => {
+    const row = plainRecord(item);
+    return typeof row?.source === 'string' && typeof row.state === 'string' ? [{ source: row.source, state: row.state }] : [];
+  }) : null;
+  // Each registration value depends on the source that supplied it, which is
+  // not always the one that made the registration decision. Keep that source
+  // with the value, because coverage itself is not stored.
+  const provenance = readRegistrationProvenance(record);
+  // Coverage describes a whole source or decision. It cannot limit a value that was checked on its own.
+  const qualified = Array.isArray(record.qualifiedRegistrationFields) ? record.qualifiedRegistrationFields : [];
+  const suppliers: Partial<Record<CompactRegistrationField, RegistrationSupplier | null>> = {};
+  const supplied = <T,>(field: CompactRegistrationField, value: T | null): T | null => {
+    const supplier = registrationFieldSource(provenance, field);
+    const checked = supplier !== null && qualified.includes(field);
+    if (value === null || coverage && !checked && compactRegistrationState(coverage, supplier) !== 'complete') return null;
+    suppliers[field] = supplier;
+    return value;
+  };
+  const mail = !coverage || coverage.find(item => item.source === 'dns')?.state === 'complete';
+  const registrar = boundedText(record.registrarName);
+  const nameservers = normalizeNameservers(record.nameservers);
+  const observedAt = normalizeExplicitIsoTimestamp(record.observedAt);
   const providedRiskScore = typeof record.riskScore === 'number' && Number.isFinite(record.riskScore)
     ? Math.max(0, Math.min(100, Math.round(record.riskScore)))
     : null;
@@ -327,17 +362,19 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   return {
     domain,
     scanDepth,
+    ...(observedAt ? { observedAt } : {}),
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
     availability: hasString(AVAILABILITY_VALUES, record.availability) ? record.availability : null,
-    registrarName: boundedText(record.registrarName),
-    nameservers: normalizeNameservers(record.nameservers),
-    createdDate: normalizeDateValue(record.createdDate),
-    expiryDate: normalizeDateValue(record.expiryDate),
-    privacyProtected: typeof record.privacyProtected === 'boolean' ? record.privacyProtected : null,
-    hasMx: typeof record.hasMx === 'boolean' ? record.hasMx : null,
-    ...(scanDepth === 'deep' && typeof record.hasNullMx === 'boolean' ? { hasNullMx: record.hasNullMx } : {}),
-    hasSpf: typeof record.hasSpf === 'boolean' ? record.hasSpf : null,
-    hasDmarc: typeof record.hasDmarc === 'boolean' ? record.hasDmarc : null,
+    registrarName: supplied('registrarName', registrar === '—' ? null : registrar),
+    nameservers: supplied('nameservers', nameservers.length ? nameservers : null) ?? [],
+    createdDate: supplied('createdDate', normalizeDateValue(record.createdDate)),
+    expiryDate: supplied('expiryDate', normalizeDateValue(record.expiryDate)),
+    privacyProtected: supplied('privacyProtected', typeof record.privacyProtected === 'boolean' ? record.privacyProtected : null),
+    ...retainedRegistrationProvenance(suppliers),
+    hasMx: mail && typeof record.hasMx === 'boolean' ? record.hasMx : null,
+    ...(scanDepth === 'deep' && mail && typeof record.hasNullMx === 'boolean' ? { hasNullMx: record.hasNullMx } : {}),
+    hasSpf: mail && typeof record.hasSpf === 'boolean' ? record.hasSpf : null,
+    hasDmarc: mail && typeof record.hasDmarc === 'boolean' ? record.hasDmarc : null,
     activityStatus: hasString(ACTIVITY_VALUES, record.activityStatus) ? record.activityStatus : null,
     pageTitle: boundedText(record.pageTitle, MAX_TITLE_LENGTH),
     ...httpSummary,
@@ -371,11 +408,12 @@ function isComparable(field: string, value: unknown, record: WatchlistComparable
   if (DEEP_FIELDS.has(field) && record.scanDepth !== 'deep') return false;
   if (!webCollectionAllowsComparison(field, record.webCollectionQuality, record.scanDepth)) return false;
   if (field === 'availability') return hasString(CONCLUSIVE_AVAILABILITY, value);
+  if (field === 'registrarName') return typeof value === 'string' && !!value.trim() && value.trim() !== '—';
   // Older records cannot distinguish exactly 12 names from a clipped set.
   if (field === 'nameservers') return Array.isArray(value) && value.length > 0 && value.length < MAX_WATCHLIST_NAMESERVERS;
   if (field === 'httpSecurityHeaders') return Array.isArray(value);
   if (['httpSummaryVersion', 'riskModelVersion', 'httpResponseStatus', 'httpRedirectCount'].includes(field)) return Number.isInteger(value);
-  if (['registrarName', 'createdDate', 'expiryDate', 'activityStatus', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpTransportSecurity', 'httpContentType'].includes(field)) return Boolean(value);
+  if (['createdDate', 'expiryDate', 'activityStatus', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpTransportSecurity', 'httpContentType'].includes(field)) return Boolean(value);
   if (['pageTitle', 'faviconHash', 'phishingLanguageMatch'].includes(field)) return value === null || typeof value === 'string';
   if (field === 'riskScore') return typeof value === 'number';
   return typeof value === 'boolean';
@@ -387,6 +425,21 @@ function valuesEqual(field: string, before: unknown, after: unknown): boolean {
   if (field === 'httpSecurityHeaders') return JSON.stringify(before) === JSON.stringify(after);
   if (field === 'createdDate' || field === 'expiryDate') return normalizeDate(before) === normalizeDate(after);
   return before === after;
+}
+
+function isRegistrationField(field: string): field is CompactRegistrationField {
+  return (COMPACT_REGISTRATION_FIELDS as readonly string[]).includes(field);
+}
+
+function recordsValue(value: unknown): boolean {
+  return Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined;
+}
+
+/** Two publishers can state different values for an unchanged registration. An unknown source cannot show that they differ. */
+function differentPublisher(field: string, left: RegistrationProvenance, right: RegistrationProvenance): boolean {
+  if (!isRegistrationField(field)) return false;
+  const before = registrationFieldSource(left, field), after = registrationFieldSource(right, field);
+  return before !== null && after !== null && before !== after;
 }
 
 function classifyChange(
@@ -422,20 +475,25 @@ function classifyChange(
  * @param {object[]} baseline
  * @param {object[]} current
  * @param {Set<string>} [ignoredDomains]
+ * @param {object[]} [latest] The last retained results, for a value whose source is not the baseline's.
  */
 export function diffWatchlistBaseline(
   baseline: WatchlistComparableRecord[],
   current: WatchlistComparableRecord[],
   ignoredDomains: Set<string> = new Set(),
+  latest: WatchlistComparableRecord[] = [],
 ): WatchlistChange[] {
   const previousByDomain = new Map<string, WatchlistComparableRecord>(
     baseline.map((record) => [record.domain, record]),
   );
+  const latestByDomain = new Map(latest.map(record => [record.domain, record]));
   const changes: WatchlistChange[] = [];
   for (const next of current) {
-    const previous = previousByDomain.get(next.domain);
-    if (!previous || ignoredDomains.has(next.domain)) continue;
+    const recorded = previousByDomain.get(next.domain);
+    if (!recorded || ignoredDomains.has(next.domain)) continue;
     for (const field of Object.keys(FIELD_LABELS)) {
+      const previous = [recorded, latestByDomain.get(next.domain)].find(record => record && !differentPublisher(field, record, next));
+      if (!previous) continue;
       const before = previous[field];
       const after = next[field];
       if (!isComparable(field, before, previous) || !isComparable(field, after, next)) continue;
@@ -456,6 +514,8 @@ export function diffWatchlistBaseline(
 // from the new snapshot are dropped rather than accumulated - otherwise
 // reusing a watchlist name with a changing candidate set would grow the
 // baseline without bound and compare reintroduced domains against stale state.
+// A registration value from a different known publisher does not replace the
+// recorded one, so the next answer from the first publisher is still compared.
 /** @param {object[]} baseline @param {object[]} current */
 export function mergeWatchlistBaseline(
   baseline: WatchlistComparableRecord[],
@@ -466,13 +526,22 @@ export function mergeWatchlistBaseline(
   );
   return current.map((next) => {
     const previous = previousByDomain.get(next.domain);
+    // The check time belongs to a result, not to the last-known values. Their sources are rebuilt below.
+    const { observedAt: _checked, registrationSource: _source, registrationFieldSources: _fields, ...recorded } = previous || next;
     const updated: WatchlistComparableRecord = {
-      ...(previous || next),
+      ...recorded,
       domain: next.domain,
       scanDepth: previous?.scanDepth === 'deep' || next.scanDepth === 'deep' ? 'deep' : 'fast',
     };
+    const suppliers: Partial<Record<CompactRegistrationField, RegistrationSupplier | null>> = {};
+    for (const field of COMPACT_REGISTRATION_FIELDS) {
+      if (recordsValue(recorded[field])) suppliers[field] = registrationFieldSource(previous || next, field);
+    }
     for (const field of BASELINE_FIELDS) {
-      if (isComparable(field, next[field], next)) updated[field] = next[field];
+      if (!isComparable(field, next[field], next)) continue;
+      if (previous && isComparable(field, previous[field], previous) && differentPublisher(field, previous, next)) continue;
+      updated[field] = next[field];
+      if (isRegistrationField(field)) suppliers[field] = registrationFieldSource(next, field);
     }
     // Preserve an explicit null beside legacy scores. Absence and null both
     // mean "unversioned" to the comparator, but retaining the key makes the
@@ -483,7 +552,7 @@ export function mergeWatchlistBaseline(
     }
     const quality = mergeWebCollectionQuality(previous?.webCollectionQuality, next.webCollectionQuality);
     if (quality) updated.webCollectionQuality = quality;
-    return updated;
+    return Object.assign(updated, retainedRegistrationProvenance(suppliers));
   });
 }
 
@@ -629,7 +698,57 @@ function limitedWebComparisonCount(current: WatchlistComparableRecord[], baselin
   )).length;
 }
 
+/** The same evidence for one member. A source that only one row records is unknown on the other, not a difference. */
+function sameMemberEvidence(before: CompactWatchlistRecord, after: CompactWatchlistRecord): boolean {
+  const sourced = recordsSources(before) && recordsSources(after);
+  const evidence = ({ observedAt: _checked, registrationSource, registrationFieldSources, ...row }: CompactWatchlistRecord) =>
+    JSON.stringify(sourced ? [row, registrationSource, registrationFieldSources] : row);
+  return evidence(before) === evidence(after);
+}
+
+function recordsSources(row: RegistrationProvenance): boolean {
+  return Boolean(row.registrationSource || row.registrationFieldSources);
+}
+
+/** Whether taking `after` in place of `before` would leave a recorded registration value without its known source. */
+export function losesRegistrationSource(before: WatchlistComparableRecord, after: WatchlistComparableRecord | undefined): boolean {
+  return COMPACT_REGISTRATION_FIELDS.some(field => recordsValue(before[field]) && registrationFieldSource(before, field)
+    && !(after && recordsValue(after[field]) && registrationFieldSource(after, field)));
+}
+
 /**
+ * Order one member's submitted check against its own stored check. Another member's check never decides it. The time of the
+ * run or save says nothing about when an undated row was observed, so it cannot place that row after a dated one. A stored
+ * row without its own time cannot be ordered against a check at the list's latest recorded time.
+ */
+export function watchlistMemberOrder(
+  before: CompactWatchlistRecord, after: CompactWatchlistRecord, checkedAt: string | null, latestListCheck: string | null,
+): 'newer' | 'repeated' | 'older' | 'undated' | 'conflicting' | 'unrecorded' {
+  const stored = before.observedAt ?? null, supplied = after.observedAt ?? null;
+  if (stored !== null && supplied === null) return 'undated';
+  if (stored !== null && supplied !== null && supplied < stored) return 'older';
+  const time = supplied ?? checkedAt;
+  if (time === null || time !== (stored ?? latestListCheck)) return 'newer';
+  return sameMemberEvidence(before, after) ? 'repeated' : stored === null ? 'unrecorded' : 'conflicting';
+}
+
+export function latestWatchlistCheck(entry: Pick<WatchlistEntry, 'history'>): string | null {
+  return entry.history.map(event => event.checkedAt).filter(time => time !== null).sort().at(-1) ?? null;
+}
+
+const MEMBER_ORDER_ERRORS = {
+  older: 'This member already has a newer check. Run a new Lookup or save this observation to a separate watchlist.',
+  undated: 'The observation time is unavailable. Rescan or save to a separate watchlist instead of replacing dated evidence.',
+  conflicting: 'This member has different evidence at the same check time. Rescan before replacing its baseline.',
+  unrecorded: 'This member has different evidence, its earlier check time was not recorded, and the watchlist already has a check at the same check time. Rescan before replacing its baseline.',
+} as const;
+
+/**
+ * Each submitted row keeps the observation time supplied with it, and the
+ * latest of those times dates the check. A run or save can end later than its
+ * last observation, so its own time is used only for a check with an undated
+ * row, and that row stays undated.
+ *
  * @param {object | null} existingEntry
  * @param {object[]} results
  * @param {{ checkedAt?: string, mode?: string, ignoredDomains?: Set<string> }} [options]
@@ -639,15 +758,30 @@ export function appendWatchlistScan(
   results: unknown,
   options: AppendWatchlistScanOptions = {},
 ) {
-  const checkedAt = options.checkedAt === undefined ? new Date().toISOString() : normalizeExplicitIsoTimestamp(options.checkedAt);
+  const submitted = compactWatchlistResults(results);
+  const observed = submitted.map(row => row.observedAt).filter((time): time is string => Boolean(time)).sort();
+  const checkedAt = observed.length > 0 && observed.length === submitted.length ? observed.at(-1)!
+    : options.checkedAt === undefined ? new Date().toISOString() : normalizeExplicitIsoTimestamp(options.checkedAt);
   const mode: WatchlistScanMode = typeof options.mode === 'string' && ['fast', 'deep', 'saved'].includes(options.mode)
     ? options.mode as WatchlistScanMode
     : 'saved';
   const previous = existingEntry ? normalizeWatchlistEntry(existingEntry) : null;
   assertWatchlistEditable(previous);
-  const current = compactWatchlistResults(results);
+  const prior = new Map(previous?.results.map(row => [row.domain, row]));
+  const latest = previous && latestWatchlistCheck(previous);
+  const repeated = new Set<string>();
+  const current = submitted.map((row): CompactWatchlistRecord => {
+    const before = prior.get(row.domain);
+    const order = before ? watchlistMemberOrder(before, row, checkedAt, latest) : 'newer';
+    if (!before || order === 'newer') return row;
+    if (order !== 'repeated' && options.unorderedMembers !== 'retain') throw new Error(MEMBER_ORDER_ERRORS[order]);
+    repeated.add(row.domain);
+    if (order !== 'repeated') return before;
+    // Repeating an export from before sources were kept must not remove the ones already recorded.
+    return recordsSources(row) ? row : { ...row, ...readRegistrationProvenance(before) };
+  });
   const changes = previous
-    ? diffWatchlistBaseline(previous.baseline, current, options.ignoredDomains || new Set())
+    ? diffWatchlistBaseline(previous.baseline, current, new Set([...repeated, ...options.ignoredDomains ?? []]), previous.results)
     : [];
   const storedChanges = changes.slice(0, MAX_WATCHLIST_CHANGES_PER_EVENT);
   const event = {
@@ -660,10 +794,12 @@ export function appendWatchlistScan(
     webComparisonLimitedCount: limitedWebComparisonCount(current, previous?.baseline),
     changes: storedChanges,
   };
-  const history = [...(previous?.history || []), event].slice(-MAX_WATCHLIST_HISTORY_EVENTS);
+  // A check that adds nothing newer leaves the list's own check time and history as they were.
+  const unchanged = previous && current.length > 0 && repeated.size === current.length ? previous : null;
+  const history = unchanged?.history ?? [...(previous?.history || []), event].slice(-MAX_WATCHLIST_HISTORY_EVENTS);
   return {
     entry: {
-      updatedAt: checkedAt,
+      updatedAt: unchanged?.updatedAt ?? checkedAt,
       results: current,
       baseline: mergeWatchlistBaseline(previous?.baseline || [], current),
       history,

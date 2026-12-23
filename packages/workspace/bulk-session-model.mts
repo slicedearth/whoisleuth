@@ -7,6 +7,7 @@ import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domai
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { readRegistrationProvenance, type RegistrationProvenance } from '../evidence/registration-nameservers.mts';
 import { bulkTechnologyAllowsComparison, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import { RELATIONSHIP_EVIDENCE_VERSION, RELATIONSHIP_SOURCE_PROVENANCE_VERSION, SUPPORTED_RELATIONSHIP_EVIDENCE_VERSIONS } from '../contracts/offline-comparison.mts';
 import { normalizeRelationshipSourceProjection } from '../comparison/relationship-provenance.mts';
@@ -129,7 +130,7 @@ export type BulkSessionComparisonEvidence = {
   };
 };
 
-export type BulkSessionResult = {
+export type BulkSessionResult = RegistrationProvenance & {
   domain: string;
   status: 'complete' | 'error';
   availability: string;
@@ -144,6 +145,8 @@ export type BulkSessionResult = {
   scanDepth: BulkSessionMode;
   webCollectionQuality?: WebCollectionQuality;
   observedAt: string | null;
+  /** Set when the response gave no overall time and the browser's receipt of it dates the row. */
+  observedAtBasis?: 'receipt';
   createdDate: string | null;
   expiryDate: string | null;
   privacyProtected?: boolean | null;
@@ -336,6 +339,9 @@ function nullableVersion(value: unknown): number | null {
     : null;
 }
 
+// Older compact results carry no marker when the nameserver list hits this bound.
+export const MAX_BULK_NAMESERVERS = 20;
+
 function boundedStrings(value: unknown, maximum = MAX_BULK_SESSION_ARRAY_VALUES): string[] {
   if (!Array.isArray(value)) return [];
   const output = new Set<string>();
@@ -430,7 +436,7 @@ function normalizeRelationship(value: unknown): BulkSessionRelationship {
   }
   return {
     version: RELATIONSHIP_EVIDENCE_VERSION,
-    nameservers: boundedStrings(item?.nameservers, 20),
+    nameservers: boundedStrings(item?.nameservers, MAX_BULK_NAMESERVERS),
     ipAddresses: boundedStrings(item?.ipAddresses, 50),
     trackingIdentifiers: boundedTrackingIdentifiers(item?.trackingIdentifiers),
     officialAssetHosts: boundedStrings(item?.officialAssetHosts, 30),
@@ -484,6 +490,13 @@ export function normalizeBulkDnsEvidence(
   // Compacted sessions can't later reconstruct which retained family lost data.
   const status = (sourceStatus === 'success' || sourceStatus === null) && incompleteRecords.size ? 'partial' : sourceStatus;
   return { status, records: retained };
+}
+
+export function retainedBulkTlsState(result: Pick<BulkSessionResult, 'comparisonEvidence' | 'sourceCoverage'>): BulkSessionSourceState | 'not_recorded' {
+  const recorded = result.sourceCoverage.find(item => item.source === 'tls');
+  if (recorded && recorded.state !== 'complete') return recorded.state;
+  const embedded = result.comparisonEvidence?.tls.state;
+  return embedded === 'success' ? 'complete' : embedded ?? recorded?.state ?? 'not_recorded';
 }
 
 /** Compact results retain aggregate coverage, not individual DNS query outcomes. */
@@ -564,6 +577,7 @@ export function normalizeBulkSessionResult(
   if (!profileClaimsUsable || readyWithoutActiveProfile) relationship.officialAssetHosts = [];
   const webCollectionQuality = normalizeWebCollectionQuality(item.webCollectionQuality, scanDepth);
   const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage, legacy);
+  const observedAt = normalizeExplicitIsoTimestamp(item.observedAt);
   const dns = normalizeBulkDnsEvidence(item.dns, sourceCoverage.truncated ? undefined : onDnsRetention);
   const comparisonEvidence = normalizeBulkComparisonEvidence(item.comparisonEvidence);
   // An omitted source could contradict a successful embedded summary. Carry
@@ -587,11 +601,13 @@ export function normalizeBulkSessionResult(
     error: boundedText(item.error),
     scanDepth: scanDepth as BulkSessionMode,
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
-    observedAt: normalizeExplicitIsoTimestamp(item.observedAt),
+    observedAt,
+    ...(observedAt && item.observedAtBasis === 'receipt' ? { observedAtBasis: 'receipt' as const } : {}),
     createdDate: boundedText(item.createdDate, 64) || null,
     expiryDate: boundedText(item.expiryDate, 64) || null,
     privacyProtected: nullableBoolean(item.privacyProtected),
-    nameservers: boundedStrings(item.nameservers, 20),
+    nameservers: boundedStrings(item.nameservers, MAX_BULK_NAMESERVERS),
+    ...readRegistrationProvenance(item),
     hasMx: nullableBoolean(item.hasMx),
     hasNullMx: nullableBoolean(item.hasNullMx),
     hasSpf: nullableBoolean(item.hasSpf),
@@ -660,6 +676,13 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
   const results: BulkSessionResult[] = [];
   const seen = new Set<string>();
   for (const candidate of Array.isArray(item.results) ? item.results.slice(0, MAX_BULK_SESSION_ROWS * 2) : []) {
+    if (sourceStoreVersion !== undefined && sourceStoreVersion < 8
+      && ['registrationSource', 'registrationFieldSources'].some(key => Object.hasOwn(record(candidate) ?? {}, key))) {
+      throw new TypeError('Registration source provenance requires Bulk schema 8 or later; historical evidence was not reinterpreted.');
+    }
+    if (sourceStoreVersion !== undefined && sourceStoreVersion < 8 && Object.hasOwn(record(candidate) ?? {}, 'observedAtBasis')) {
+      throw new TypeError('A receipt time requires Bulk schema 8 or later; historical evidence was not reinterpreted.');
+    }
     if (sourceStoreVersion !== undefined && sourceStoreVersion < 7 && Object.hasOwn(record(candidate) ?? {}, 'hasExternalPasswordForm')) {
       throw new TypeError('Form attribution requires Bulk schema 7 or later; historical evidence was not reinterpreted.');
     }
@@ -945,7 +968,7 @@ export function compareBulkSessions(
       'This compares compact saved observations, not historical provider data or raw source payloads.',
       'A source-state change may reflect collection availability rather than a change to the domain.',
       'A missing row means it was not completed in that saved session; it does not establish domain removal.',
-      'Registrar text is not compared because the field source is not retained. Missing TLS values are not removals.',
+      'Registrar text is not compared. Earlier saved rows do not name its source, and a different publication does not establish a registrar change. Missing TLS values are not removals.',
       ...([baseline, current].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated))
         ? ['Truncated technology identifiers are not compared as complete sets.'] : []),
       ...(riskIncomparable

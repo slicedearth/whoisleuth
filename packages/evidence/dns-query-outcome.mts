@@ -27,10 +27,41 @@ function record(value: unknown): Record<string, unknown> {
 /** Legacy not_found diagnostics do not identify which negative answer occurred. */
 export function readDnsQueryOutcome(value: unknown): DnsQueryOutcome | null {
   const diagnostic = record(value);
+  if (diagnostic.error != null && (diagnostic.status === 'success' || diagnostic.status === 'not_found')) return 'invalid_response';
   const detail = diagnostic.detail;
   return typeof detail === 'string' && Object.hasOwn(DNS_QUERY_OUTCOMES, detail)
     && DNS_QUERY_OUTCOMES[detail as DnsQueryOutcome].status === diagnostic.status
     ? detail as DnsQueryOutcome : null;
+}
+
+/** Use the query's own result even when the enclosing collection reports success. */
+export function dnsQueryState(value: unknown) {
+  const query = record(value);
+  const outcome = readDnsQueryOutcome(query);
+  if (outcome) return DNS_QUERY_OUTCOMES[outcome].status;
+  return query.status === 'success' || query.status === 'not_found' || query.status === 'skipped' ? query.status : 'error';
+}
+
+/** A cut or partly discarded answer supports the values it returned, not a complete set or an absence. */
+export function dnsAnswerLimited(value: unknown): boolean {
+  const query = record(value);
+  return query.complete === false || query.truncated === true || typeof query.discarded === 'number' && query.discarded > 0;
+}
+
+/** A legacy aggregate can lack diagnostics, but must not contradict an explicit query limit. */
+export function dnsQueryLimited(dns: unknown, family: string): boolean {
+  const diagnostic = record(record(dns).diagnostics)[family];
+  if (diagnostic == null) return false;
+  const query = record(diagnostic);
+  const state = dnsQueryState(query);
+  const values = record(record(dns).records)[family];
+  return (state !== 'success' && state !== 'not_found') || dnsAnswerLimited(query)
+    || state === 'not_found' && Array.isArray(values) && values.length > 0;
+}
+
+/** Compact consumers cannot recover per-query errors after they drop the diagnostics. */
+export function compactDnsLimited(dns: unknown): boolean {
+  return ['a', 'aaaa', 'cname', 'caa', 'ns', 'mx', 'spf', 'dmarc'].some(field => dnsQueryLimited(dns, field));
 }
 
 export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {
@@ -63,8 +94,7 @@ export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa'
   const { raw, candidates, addresses } = familyAddresses(dns, family);
   const malformed = raw !== undefined && !Array.isArray(raw)
     || candidates.length !== addresses.length;
-  const truncated = diagnostic.truncated === true
-    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+  const truncated = dnsAnswerLimited(diagnostic)
     || Array.isArray(raw) && raw.length > candidates.length;
   const outcome = readDnsQueryOutcome(diagnostic);
   const inconsistent = outcome === 'records' && !addresses.length
@@ -98,8 +128,7 @@ export function dnsMxEvidence(dnsValue: unknown) {
   const parsed = candidates.map(value => normalizeResolverMxRecord(value));
   const records = parsed.flatMap(value => value ? [`${value.priority} ${value.exchange}`] : []);
   const malformed = raw !== undefined && !Array.isArray(raw) || parsed.some(value => value === null);
-  const truncated = diagnostic.truncated === true
-    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+  const truncated = dnsAnswerLimited(diagnostic)
     || Array.isArray(raw) && raw.length > candidates.length;
   const outcome = readDnsQueryOutcome(diagnostic);
   const values = [...new Set(records)].sort(compareMxValues);

@@ -9,6 +9,21 @@ import { openOrCreateCase, updateCase } from '../frontend/src/lib/analysis/case-
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
 
 describe('campaign temporal review', () => {
+  test('DNS diagnostics are not deployment events, but positive partial answers still count', () => {
+    const opened = openOrCreateCase([], { domain: 'alpha.example' }, '2026-08-01T00:00:00Z');
+    const events = (sourceState: string, value: string) => {
+      const { record } = updateCase(opened.cases, opened.record.id, { evidencePin: {
+        field: 'dns.a', category: 'dns', label: 'Address', value, sourceState, source: 'Resolver',
+        sourceSchema: { collection: 'lookup_result', schema: 'whoisleuth.lookup-evidence', version: LOOKUP_EVIDENCE_SCHEMA_VERSION },
+        observedAt: '2026-07-21T00:00:00Z', completeness: 'partial',
+      } }, '2026-08-01T01:00:00Z');
+      return buildCampaignTemporalReview([record.domain], [record]).events;
+    };
+    for (const state of ['error', 'not_found', 'skipped', 'unknown']) assert.deepEqual(events(state, 'Resolver timed out'), []);
+    assert.deepEqual(events('partial', 'DNS answer incomplete'), []);
+    assert.equal(events('partial', '192.0.2.1')[0]?.layer, 'dns');
+  });
+
   test('bounded caveat summaries disclose omissions without changing collection quality', async () => {
     const opened = openOrCreateCase([], { domain: 'alpha.example' }, '2026-08-01T00:00:00Z');
     const record = updateCase(opened.cases, opened.record.id, { evidencePin: {

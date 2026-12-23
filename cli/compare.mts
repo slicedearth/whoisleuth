@@ -1,6 +1,6 @@
 import { CliUsageError } from './errors.mts';
 import { registrationObservationClocks } from '../lib/lookup-key-facts.mts';
-import { hasMultipleRegistrars, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, publishedRegistration, publishedValueLimited, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import {
   isRdapRegistryAccessProfile,
   isWhoisRegistryAccessProfile,
@@ -167,6 +167,8 @@ function projectSets(source: UnknownRecord, prefix: string) {
   return {
     nameservers, statuses, truncated: source.truncated === true,
     ...(source.complete === false ? { complete: false } : {}),
+    ...(publishedValueLimited(source, 'registrar') ? { registrarTruncated: true } : {}),
+    ...(publishedValueLimited(source, 'dnssec') ? { dnssecTruncated: true } : {}),
     createdDateTruncated: source.createdDateTruncated === true,
     expiryDateTruncated: source.expiryDateTruncated === true,
     updatedDateTruncated: source.updatedDateTruncated === true,
@@ -238,7 +240,7 @@ function projectCliRegistrarPublicationInput(document: SavedLookupDocument): {
   if (status === 'success' && !parsed) {
     throw new CliUsageError('Successful registrar RDAP input is missing normalised parsed data.');
   }
-  const projected = projectRdapSource(parsed, 'rdap.registrarRdap.parsed');
+  const projected = projectRdapSource(publishedRegistration(registrarDiagnostics ?? {}, registrar ?? {}), 'rdap.registrarRdap.parsed');
   delete projected.handle;
   const projectedRegistrar = objectOrNull(projected.registrar);
   if (projectedRegistrar) delete projectedRegistrar.handle;

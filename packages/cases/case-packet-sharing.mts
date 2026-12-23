@@ -1,5 +1,5 @@
 import { parseBoundedJsonObject } from '../analysis/bounded-json.mts';
-import { markingFromText, scanSharingMetadata, TLP_MARKINGS, tlpLabel } from '../interchange/sharing-policy.mts';
+import { claimSharingMarkings, markingFromText, scanSharingMetadata, TLP_MARKINGS, tlpLabel } from '../interchange/sharing-policy.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 import type { buildCaseResponseReviewInputs } from './case-response-packet.mts';
 
@@ -15,13 +15,14 @@ export function reviewPacketSharingMetadata(record: Pick<CaseRecord, 'assertions
   const selectedPins = new Map(material.selectedEvidence.map(pin => [pin.id, pin.label]));
   const included = new Set(material.contradictions.map(claim => claim.id));
   const claims = record.assertions.flatMap(claim => {
-    if (!claim.provenance?.markings.length) return [];
+    const markings = claim.provenance ? claimSharingMarkings(claim.provenance) : [];
+    if (!markings.length) return [];
     const selected = claim.evidencePinIds.filter(id => selectedPins.has(id));
     const disclosed = included.has(claim.id);
     if (!selected.length && !disclosed) return [];
     return [{ id: claim.id, disclosed, pins: selected.map(id => ({ id, label: selectedPins.get(id)! })),
-      otherMarkings: claim.provenance.markings.some(marking => markingFromText(marking) === null),
-      ...sharingMetadata({ markings: claim.provenance.markings }) }];
+      otherMarkings: markings.some(marking => markingFromText(marking) === null),
+      ...sharingMetadata({ markings }) }];
   });
   return { ...sharingMetadata(material), claims };
 }

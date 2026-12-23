@@ -437,7 +437,8 @@ describe('additive import retention', () => {
       }
     }
     const after = normalizedSnapshot({ ...before, registrar: 'Different registrar', expiryDate: '2027-07-01T00:00:00.000Z', capturedAt: LATER });
-    assert.deepEqual(model.compareCaseEvidence(before, after).map(change => change.field), ['registrar', 'expiryDate']);
+    assert.deepEqual(model.compareCaseEvidence(before, after).map(change => change.field), []);
+    assert.ok(model.caseEvidenceIncomparableReasons(before, after).includes('collection-quality'));
   });
 
   test('a new landing origin remains an HTTP change without calling its different page a change to the old page', () => {
@@ -1173,15 +1174,15 @@ describe('compareCaseEvidence', () => {
   });
 
   test('withholds hostname-specific improvements while preserving registration changes', () => {
-    const before = requiredValue(model.normalizeSnapshot(deepEvidence({ inputHostname: 'login.example.test', riskScore: 80, hasPasswordField: true, hasMx: true, registrar: 'Old registrar' }), { fallback: ISO, caseDomain: 'example.test' }));
-    const after = requiredValue(model.normalizeSnapshot(deepEvidence({ inputHostname: 'www.example.test', riskScore: 10, hasPasswordField: false, hasMx: false, registrar: 'New registrar' }), { fallback: LATER, caseDomain: 'example.test' }));
+    const before = requiredValue(model.normalizeSnapshot(deepEvidence({ inputHostname: 'login.example.test', riskScore: 80, hasPasswordField: true, hasMx: true, availability: 'available' }), { fallback: ISO, caseDomain: 'example.test' }));
+    const after = requiredValue(model.normalizeSnapshot(deepEvidence({ inputHostname: 'www.example.test', riskScore: 10, hasPasswordField: false, hasMx: false, availability: 'registered' }), { fallback: LATER, caseDomain: 'example.test' }));
     assert.equal(before.inputHostname, 'login.example.test');
     assert.equal(after.inputHostname, 'www.example.test');
-    assert.deepEqual(model.compareCaseEvidence(before, after).map((change) => change.field), ['registrar']);
+    assert.deepEqual(model.compareCaseEvidence(before, after).map((change) => change.field), ['availability']);
     assert.ok(model.caseEvidenceIncomparableReasons(before, after).includes('observation-context'));
     const sameHost = { ...after, inputHostname: before.inputHostname };
-    assert.deepEqual(new Set(model.compareCaseEvidence(before, sameHost).map((change) => change.field)), new Set(['riskScore', 'registrar', 'hasMx', 'hasPasswordField']));
-    assert.deepEqual(model.compareCaseEvidence(before, { ...after, inputHostname: null }).map((change) => change.field), ['registrar']);
+    assert.deepEqual(new Set(model.compareCaseEvidence(before, sameHost).map((change) => change.field)), new Set(['riskScore', 'availability', 'hasMx', 'hasPasswordField']));
+    assert.deepEqual(model.compareCaseEvidence(before, { ...after, inputHostname: null }).map((change) => change.field), ['availability']);
   });
 
   test('keeps unversioned or differently-versioned risk scores readable but incomparable', () => {
@@ -1209,10 +1210,10 @@ describe('compareCaseEvidence', () => {
   });
 
   test('reports ordinary changes while separately disclosing a risk-model mismatch', () => {
-    const unversioned = normalizedSnapshot({ scanDepth: 'deep', availability: 'registered', registrar: 'Old Registrar', riskScore: 90 }, { fallback: ISO });
-    const current = normalizedSnapshot({ scanDepth: 'deep', availability: 'registered', registrar: 'New Registrar', riskModelVersion: 1, riskScore: 42 }, { fallback: LATER });
+    const unversioned = normalizedSnapshot({ scanDepth: 'deep', availability: 'available', riskScore: 90 }, { fallback: ISO });
+    const current = normalizedSnapshot({ scanDepth: 'deep', availability: 'registered', riskModelVersion: 1, riskScore: 42 }, { fallback: LATER });
     const changes = model.compareCaseEvidence(unversioned, current);
-    assert.ok(find(changes, 'registrar'));
+    assert.ok(find(changes, 'availability'));
     assert.equal(find(changes, 'riskScore'), undefined);
     assert.deepEqual(model.caseEvidenceIncomparableReasons(unversioned, current), ['risk-model']);
   });
@@ -1230,12 +1231,11 @@ describe('compareCaseEvidence', () => {
     assert.equal(requiredValue(find(changes, 'hasPasswordField')).tone, 'danger');
   });
 
-  test('treats nameservers as a set and reports genuine set changes', () => {
-    const changes = model.compareCaseEvidence(
-      snap({ nameservers: ['a.ns.example', 'b.ns.example'] }),
-      snap({ nameservers: ['c.ns.example', 'b.ns.example'] }),
-    );
-    assert.ok(find(changes, 'nameservers'));
+  test('different compact nameserver sets remain context without publisher attribution', () => {
+    const first = snap({ nameservers: ['a.ns.example', 'b.ns.example'] });
+    const second = snap({ nameservers: ['c.ns.example', 'b.ns.example'] });
+    assert.ok(!find(model.compareCaseEvidence(first, second), 'nameservers'));
+    assert.ok(model.caseEvidenceIncomparableReasons(first, second).includes('collection-quality'));
   });
 
   test('ignores casing-only and order-only differences', () => {

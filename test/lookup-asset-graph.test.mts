@@ -258,6 +258,27 @@ test('asset graph reads the ordered issuer names emitted by the TLS normaliser',
   assert.ok(projectLookupAssetGraph(graph, 'certificate').edges.some((edge) => edge.id === issuedBy.id));
 });
 
+test('graph keeps independent DNS answers separate and does not attach a foreign TLS certificate', () => {
+  const failed = { status: 'success', detail: 'records', error: 'SERVFAIL' };
+  const input = {
+    target: 'alpha.example',
+    dnsEvidence: { status: 'success', complete: true, diagnostics: { a: failed, aaaa: { status: 'success', detail: 'records' }, mx: failed } },
+    dnsRecords: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'], mx: [{ priority: 10, exchange: 'mail.example' }] },
+    tlsEvidence: { status: 'success', complete: true, sniHost: 'other.example' },
+    tlsCertificate: { fingerprintSha256: 'a'.repeat(64) },
+    tlsPublicKey: { fingerprintSha256: 'b'.repeat(64) }, tlsHostname: { matches: true },
+  };
+  const graph = buildLookupAssetGraph(input);
+  const edge = (label: string) => graph.edges.find(item => item.target === graph.nodes.find(node => node.label === label)?.id);
+  assert.equal(edge('192.0.2.1')?.completeness, 'partial');
+  assert.equal(edge('2001:db8::1')?.completeness, 'complete');
+  assert.equal(edge('mail.example')?.completeness, 'partial');
+  assert.ok(!graph.edges.some(item => item.kind === 'presents-certificate'));
+  const same = buildLookupAssetGraph({ ...input, tlsEvidence: { ...input.tlsEvidence, sniHost: input.target, spkiSha256: 'c'.repeat(64) } });
+  assert.ok(same.edges.some(item => item.kind === 'presents-certificate'));
+  assert.ok(!same.edges.some(item => item.kind === 'uses-key'));
+});
+
 test('a registrar limit makes a complete link partial and leaves an unknown one unknown', () => {
   const link = (rdapEvidence: object, rdapDiagnostic?: object, publication: object = {}) => buildLookupAssetGraph({
     target: 'example.test', rdapEvidence, rdapDiagnostic, rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' }, ...publication },

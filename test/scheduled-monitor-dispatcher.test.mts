@@ -21,6 +21,10 @@ import {
   normalizeScheduledMonitorState,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
+import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
+import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
+import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
+import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
 import type {
   ScheduledMonitorDelivery,
   ScheduledMonitorDispatcherOptions,
@@ -51,7 +55,7 @@ function required<T>(value: T | null | undefined): T {
 
 function fixtureEntry(domains: readonly string[] = ['alpha.example', 'beta.example']) {
   return {
-    updatedAt: new Date(START).toISOString(),
+    updatedAt: new Date(START - 60_000).toISOString(),
     results: domains.map((domain) => ({
       domain,
       scanDepth: 'fast',
@@ -228,6 +232,163 @@ test('idle ticks and busy leases are true no-op updates', async () => {
   const beforeBusy = h.rawStore.writeCalls;
   assert.equal(await h.dispatcher.continue(message), 'busy');
   assert.equal(h.rawStore.writeCalls, beforeBusy);
+});
+
+test('a limited scheduled publication cannot supply a baseline registrar or delegation', () => {
+  const availability = { state: 'registered', nameservers: ['ns.example'], registrar: { name: 'Partial registrar' } };
+  const result = scheduledLookupResult({ domain: 'alpha.example' }, { availability, diagnostics: {
+    rdap: { status: 'success', truncated: true }, availability: { status: 'complete' },
+  } });
+  assert.equal(result.registrarName, null);
+  assert.deepEqual(result.nameservers, []);
+});
+
+test('a scheduled registration is qualified by the source that supplied it, and a switch of source raises no alert', async () => {
+  const response = (source: string | undefined, registrar: string, states: Readonly<{ rdap: string; whois: string }>) => ({
+    availability: { state: 'registered', ...(source ? { source } : {}), registrar: { name: registrar }, nameservers: ['ns.' + registrar.toLowerCase() + '.example'] },
+    diagnostics: { rdap: { status: states.rdap }, whois: { status: states.whois }, availability: { status: 'complete' } },
+  });
+  const whoisOnly = { rdap: 'unsupported', whois: 'complete' }, rdapOnly = { rdap: 'complete', whois: 'skipped' };
+  for (const [source, states, usable] of [
+    ['whois', whoisOnly, true], ['rdap', rdapOnly, true],
+    ['whois', { rdap: 'complete', whois: 'partial' }, false], ['rdap', { rdap: 'partial', whois: 'complete' }, false],
+    // The bounded DNS fallback reports a live delegation, not a registration publication.
+    ['dns', rdapOnly, false], [undefined, rdapOnly, true], [undefined, { rdap: 'complete', whois: 'partial' }, false],
+  ] as const) {
+    const result = scheduledLookupResult({ domain: 'alpha.example' }, response(source, 'One', states));
+    assert.deepEqual([result.registrarName, result.nameservers, result.registrationSource],
+      usable ? ['One', ['ns.one.example'], source] : [null, [], undefined], JSON.stringify([source, states]));
+  }
+
+  const summaries: number[] = [];
+  let answer = response('whois', 'One', whoisOnly);
+  const h = await harness({ lookup: async () => answer, onRunCompleted: summary => { summaries.push(summary.changes); } });
+  await h.seed([createScheduledWatchlist({ id: 'watchlist-00000001', name: 'Priority domains', intervalHours: 24, now: new Date(START).toISOString(),
+    entry: { results: [scheduledLookupResult({ domain: 'alpha.example' }, answer)] } })]);
+  const run = async (next: typeof answer) => {
+    answer = next;
+    assert.equal(await h.dispatcher.tick(), 'queued');
+    assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+    h.advance(24 * 60 * 60 * 1000);
+    const { entry } = required((await h.repository.read()).watchlists[0]);
+    return { changes: required(entry.history.at(-1)).changes.map(change => change.field), baseline: required(entry.baseline[0]) };
+  };
+  const switched = await run(response('rdap', 'Two', rdapOnly));
+  assert.deepEqual(switched.changes, []);
+  assert.deepEqual([switched.baseline.registrarName, switched.baseline.registrationSource], ['One', 'whois']);
+  assert.deepEqual((await run(response('whois', 'Three', { rdap: 'complete', whois: 'partial' }))).changes, []);
+  assert.deepEqual(summaries, []);
+  const changed = await run(response('whois', 'Three', whoisOnly));
+  assert.deepEqual([changed.changes.sort(), changed.baseline.registrarName], [['nameservers', 'registrarName'], 'Three']);
+  assert.deepEqual(summaries, [2]);
+});
+
+test('scheduled members keep their own check times through hosted storage and a local restore', async () => {
+  const at = (hours: number) => new Date(START + hours * 60 * 60 * 1000).toISOString();
+  const row = { scanDepth: 'fast' as const, availability: 'available' };
+  const seeded = createScheduledWatchlist({ id: 'watchlist-00000001', name: 'Priority domains', intervalHours: 24, now: at(0), entry: {
+    results: [{ ...row, domain: 'alpha.example', observedAt: at(-1) }, { ...row, domain: 'beta.example', observedAt: at(48) }] } });
+  // A time after admission cannot order the checks that follow, so it is not kept.
+  assert.deepEqual(seeded.entry.results.map(item => item.observedAt), [at(-1), undefined]);
+
+  const h = await harness();
+  await h.seed([seeded]);
+  assert.equal(await h.dispatcher.tick(), 'queued');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+  h.advance(60_000);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  const hosted = required((await h.repository.read()).watchlists[0]).entry;
+  assert.deepEqual(hosted.results.map(item => item.observedAt), [at(0), at(1 / 60)]);
+
+  const restored = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', hosted));
+  const save = (domain: string, observedAt: string) => applyReviewedWatchlistUpdate(restored,
+    planWatchlistUpdate(restored, 'Review', [{ ...row, domain, availability: 'available', observedAt }], 'fast', 'merge'));
+  assert.throws(() => save('alpha.example', at(-1)), /newer check/u);
+  assert.throws(() => save('beta.example', at(1 / 60)), /same check time/u);
+  assert.deepEqual(save('alpha.example', at(1 / 60)).changes.map(change => change.field), ['availability']);
+});
+
+test('a scheduled run keeps a later stored check instead of failing or rolling it back', async () => {
+  const h = await harness();
+  const watchlist = scheduledWatchlist();
+  const later = new Date(START + 60 * 60 * 1000).toISOString();
+  watchlist.entry.results[0]!.observedAt = later;
+  await h.seed([watchlist]);
+  assert.equal(await h.dispatcher.tick(), 'queued');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  const { entry } = required((await h.repository.read()).watchlists[0]);
+  assert.deepEqual(entry.results.map(item => [item.availability, item.observedAt]), [['available', later], ['registered', new Date(START).toISOString()]]);
+  assert.deepEqual(required(entry.history.at(-1)).changes.map(change => change.domain), ['beta.example']);
+});
+test('member times and WHOIS sources survive the hosted API, store, worker, browser client, restore and backup', async () => {
+  const at = (hours: number) => new Date(START + hours * 60 * 60 * 1000).toISOString();
+  const response = (observedAt: string, rdap: string, whois: string) => ({ observedAt,
+    availability: { state: 'registered', source: 'whois', registrar: { name: 'Two' }, nameservers: ['ns.two.example'] },
+    diagnostics: { rdap: { status: rdap }, whois: { status: whois }, availability: { status: 'complete' } } });
+  // WHOIS supplies both registrations. It answers alpha completely and beta only in part, beside a complete RDAP answer.
+  const answers: Record<string, unknown> = { 'alpha.example': response(at(1), 'unsupported', 'complete'), 'beta.example': response(at(1.5), 'complete', 'partial') };
+  const h = await harness({ lookup: async domain => answers[domain] });
+  const manager = createScheduledMonitorManager({ repository: h.repository, now: () => START, randomUUID: () => 'watchlist-00000001' });
+  const api: typeof fetch = async (_input, options) => new Response(JSON.stringify(options?.body
+    ? await manager.execute(JSON.parse(String(options.body))) : await manager.read()), { headers: { 'content-type': 'application/json' } });
+  type Collection = Parameters<typeof planWatchlistUpdate>[0];
+  const row = { scanDepth: 'fast' as const, availability: 'registered', registrarName: 'One', nameservers: ['ns.one.example'], registrationSource: 'whois' as const };
+  const save = (current: Collection, rows: Parameters<typeof planWatchlistUpdate>[2]) =>
+    applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Review', rows, 'fast', 'merge'));
+  const facts = (entry: { results: readonly { domain: string; observedAt?: string | null; registrarName: string | null; registrationSource?: unknown }[] }) =>
+    entry.results.map(item => [item.domain, item.observedAt, item.registrarName, item.registrationSource]);
+
+  const local = save({}, [{ ...row, domain: 'alpha.example', observedAt: at(-3) }, { ...row, domain: 'beta.example', observedAt: at(-2) }]).watchlists;
+  const created = await mutateScheduledMonitoring({ action: 'create', name: 'Review', entry: local.Review!, intervalHours: 24 }, api);
+  assert.deepEqual(facts(required(created.state.watchlists[0]).entry), [['alpha.example', at(-3), 'One', 'whois'], ['beta.example', at(-2), 'One', 'whois']]);
+
+  h.advance(2 * 60 * 60 * 1000);
+  assert.equal(await h.dispatcher.tick(), 'queued');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  const hosted = required((await fetchScheduledMonitoring(api)).state.watchlists[0]);
+  const expected = [['alpha.example', at(1), 'Two', 'whois'], ['beta.example', at(1.5), null, undefined]];
+  assert.deepEqual(facts(hosted.entry), expected);
+  // The run ended later than its last observation.
+  assert.deepEqual([hosted.lastRunAt, required(hosted.entry.history.at(-1)).checkedAt], [at(2), at(1.5)]);
+  assert.deepEqual(new Set(required(hosted.entry.history.at(-1)).changes.map(change => change.domain)), new Set(['alpha.example']));
+  assert.deepEqual(hosted.entry.baseline.map(item => [item.registrarName, item.registrationSource]), [['Two', 'whois'], ['One', 'whois']]);
+
+  const restored = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', hosted.entry));
+  const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: restored }, { generatedAt: at(3) })));
+  const sections = (await previewWorkspaceArchive(archive, {})).sections.filter(section => section.id === 'watchlists');
+  const backup = required(mergeReadyWorkspaceArchiveData({}, sections, at(3))[0]).document as Collection;
+  assert.deepEqual(backup, restored);
+  assert.deepEqual(facts(backup.Review!), expected);
+  const later = { ...row, registrarName: 'Three', observedAt: at(1.5) };
+  assert.ok(save(backup, [{ ...later, domain: 'alpha.example' }]).changes.some(change => change.field === 'registrarName'));
+  assert.throws(() => save(backup, [{ ...later, domain: 'beta.example' }]), /same check time/u);
+});
+
+test('a worker dates a member only from its own lookup, never from the end of the run', async () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  for (const [supplied, kept] of [[at(-5), at(-5)], [at(90), at(0)], ['2026-07-15', at(0)], [undefined, at(0)]] as const) {
+    const h = await harness({ lookup: async () => ({ observedAt: supplied, availability: { state: 'registered' } }) });
+    await h.seed([scheduledWatchlist()]);
+    await h.dispatcher.tick();
+    assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+    assert.equal(required((await h.repository.read()).activeRun?.results[0]).observedAt, kept);
+  }
+  // A result kept by an earlier release has no time of its own, so finishing its run later must not supply one.
+  const h = await harness();
+  await h.seed([scheduledWatchlist()]);
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  await h.repository.update(state => {
+    delete required(state.activeRun?.results[0]).observedAt;
+    return { state, result: null };
+  });
+  h.advance(60_000);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  const { entry } = required((await h.repository.read()).watchlists[0]);
+  assert.deepEqual(entry.results.map(item => item.observedAt), [undefined, at(1)]);
+  assert.equal(required(entry.history.at(-1)).checkedAt, at(1));
 });
 
 test('sequential deliveries complete a scan through fast compact lookups', async () => {

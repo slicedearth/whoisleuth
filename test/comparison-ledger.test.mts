@@ -24,6 +24,7 @@ import type { JsonRecord } from '../frontend/src/lib/analysis/lookup-display-mod
 import type { PageBaseline } from '../frontend/src/lib/analysis/page-baseline.ts';
 import { normalizeWebsiteSnapshotStore } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
 import { MAX_BULK_SESSION_SOURCES } from '../packages/workspace/bulk-session-model.mts';
+import { applyReviewedWatchlistUpdate, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
 
 const EARLIER = '2026-06-01T00:00:00.000Z';
 const MIDDLE = '2026-06-01T12:00:00.000Z';
@@ -480,15 +481,15 @@ describe('retained comparison adapters', () => {
     const details = buildComparisonLedgerDetails(input, { itemIds: [index.items[0]?.id] });
     assert.equal(details.rows.find((row) => row.field === 'Availability')?.state, 'incomplete');
     const registrar = details.rows.find((row) => row.field === 'Registrar');
-    assert.equal(registrar?.state, 'different');
-    assert.equal(registrar?.completeness, 'not_reported');
+    assert.equal(registrar?.state, 'not_compared');
+    assert.equal(registrar?.completeness, 'partial');
     assert.equal(registrar?.earlier.sourceState, 'retained');
     assert.equal(registrar?.later.sourceState, 'retained');
     assert.equal(index.items[0]?.earlier.retainedAt, null);
     assert.equal(index.items[0]?.later.retainedAt, null);
     assert.equal(registrar?.earlier.retainedAt, null);
     assert.equal(registrar?.later.retainedAt, null);
-    assert.match(registrar!.limitations.join(' '), /registrar change is not evidence of new ownership/u);
+    assert.match(registrar!.limitations.join(' '), /publisher identity/u);
     assert.doesNotMatch(details.rows.find(row => row.field === 'Availability')!.limitations.join(' '), /carrying earlier decisions/u);
     assert.equal(details.rows.some((row) => row.state === 'removed'), false);
   });
@@ -963,6 +964,34 @@ describe('retained comparison adapters', () => {
     assert.equal(omissionOnly.omissions.sourceRows, 7);
     assert.equal(omissionOnly.truncated, true);
   });
+  test('keeps separate member updates that share a check time and mode', () => {
+    const save = (current: Parameters<typeof planWatchlistUpdate>[0], registrars: Readonly<Record<string, string>>, observedAt: string) => {
+      const rows = Object.entries(registrars).map(([member, registrarName]) => ({
+        domain: `${member}.reservation.invalid`, scanDepth: 'fast' as const, observedAt, availability: 'registered', registrarName, registrationSource: 'rdap' as const,
+      }));
+      return applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Shared', rows, 'fast', 'merge')).watchlists;
+    };
+    const initial = save({}, { a: 'First', b: 'First' }, EARLIER);
+    const entry = save(save(initial, { a: 'Second' }, LATER), { b: 'Second' }, LATER).Shared!;
+    const project = (history: typeof entry.history) => {
+      const input = JSON.parse(JSON.stringify({ watchlists: { Shared: { ...entry, history } } }));
+      const index = buildComparisonLedgerIndex(input);
+      const rows = buildComparisonLedgerDetails(input, { itemIds: index.items.map(item => item.id) }).rows.filter(row => row.field === 'Registrar');
+      return { duplicates: index.omissions.duplicateRecords, owners: new Map(rows.map(row => [row.entityId, row.ownerId])), changes: rows.map(row => [row.entityId, row.earlier.value, row.later.value]) };
+    };
+    const [first, a, b] = entry.history;
+    assert.ok(first && a && b);
+    const both = project(entry.history);
+    assert.deepEqual(both.changes, [['a.reservation.invalid', 'First', 'Second'], ['b.reservation.invalid', 'First', 'Second']]);
+    assert.equal(both.duplicates, 0);
+    assert.equal(new Set(both.owners.values()).size, 2);
+
+    // An exact copy is still a duplicate, and neither order, a copy nor a pruned neighbour changes an identity.
+    const copied = project([first, b, a, structuredClone(b)]);
+    assert.equal(copied.duplicates, 1);
+    assert.deepEqual([copied.changes, copied.owners], [both.changes, both.owners]);
+    assert.equal(project([b]).owners.get('b.reservation.invalid'), both.owners.get('b.reservation.invalid'));
+  });
 
   test('distinct undated watchlist events retain material identities without an invented latest date', () => {
     const first = watchlistEvent({ checkedAt: null });
@@ -1206,6 +1235,19 @@ describe('retained comparison adapters', () => {
     assert.equal(details.rows.some((row) => row.field === 'Registrar' && row.state === 'removed'), false);
     assert.ok(details.rows.some((row) => row.field === 'rdap source state' && row.state === 'collection_changed'));
     assert.ok(details.rows.some((row) => row.field === 'whois source state' && row.state === 'collection_changed'));
+  });
+
+  test('shows the state of the source that supplied each saved registrar without comparing the texts', () => {
+    const whoisOnly = [{ source: 'rdap', state: 'unsupported' }, { source: 'whois', state: 'complete' }, { source: 'availability', state: 'complete' }];
+    const partialWhois = [{ source: 'rdap', state: 'complete' }, { source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }];
+    const registrar = (later: Record<string, unknown>) =>
+      bulkPair({ registrationSource: 'whois', sourceCoverage: whoisOnly }, { registrar: 'Other Registrar', ...later }).rows.find(row => row.field === 'Registrar')!;
+    const sourced = registrar({ registrationSource: 'whois', sourceCoverage: partialWhois });
+    assert.deepEqual([sourced.state, sourced.earlier.sourceState, sourced.later.sourceState], ['not_compared', 'complete', 'partial']);
+    assert.doesNotMatch(sourced.limitations.join(' '), /provenance/iu);
+    const older = registrar({ sourceCoverage: partialWhois });
+    assert.deepEqual([older.state, older.earlier.sourceState, older.later.sourceState], ['not_compared', 'complete', 'not_reported']);
+    assert.match(older.limitations.join(' '), /field-level registrar provenance/iu);
   });
 
   test('uses the exact availability source instead of another registration source', () => {

@@ -432,8 +432,8 @@ describe('retained evidence for a Case recheck question', () => {
         { action: 'expiration', date: '2030-01-01T00:00:00Z' }, { action: 'last changed', date: '2025-01-01T00:00:00Z' }];
       const answer = { status: 'success', detail: 'records' };
       Object.assign(lookup.availability, { observationHostname: 'example.test', mxHosts: ['mx.example.test'], hasSpf: true, hasDmarc: true,
-        dns: { status: 'success', observedAt, diagnostics: { a: answer, aaaa: answer }, records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'],
-          ns: ['ns1.example.test'], mx: ['mx.example.test'], caa: [{ critical: 0, tag: 'issue', value: 'ca.example' }] } } });
+        dns: { source: 'dns', status: 'success', observedAt, diagnostics: { a: answer, aaaa: answer, mx: answer }, records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'],
+          ns: ['ns1.example.test'], mx: [{ priority: 10, exchange: 'mx.example.test' }], caa: [{ critical: 0, tag: 'issue', value: 'ca.example' }] } } });
     };
     const earlier = bothFormats(at(BASELINE_AT)).saved;
     const baseline = await readRetainedRecheckFacts(new Blob([earlier.bytes]), earlier.reference);

@@ -115,7 +115,7 @@ test('compact Case comparisons keep registration and DNS separate from an unknow
   assert.ok(before && after);
   assert.equal(after.webObservationMode, 'selected_url');
   const changed = compareCaseEvidence(before, after).map((item) => item.field);
-  assert.ok(changed.includes('hasMx') && changed.includes('registrar'));
+  assert.ok(changed.includes('hasMx') && !changed.includes('registrar'));
   assert.ok(!changed.includes('pageTitle'));
   assert.equal(make({ webObservationMode: 'invalid' }), null);
 });

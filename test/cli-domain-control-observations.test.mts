@@ -157,6 +157,21 @@ describe('CLI domain-control observations', () => {
     assert.equal(observation.fields.find((item) => item.id === 'caa_policy')?.state, 'observed');
   });
 
+  test('TLS history rejects a different handshake host and conflicting public keys', () => {
+    const fields = (extra: Record<string, unknown>) => {
+      const value = lookup();
+      Object.assign(value.availability.tls, extra);
+      return domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(value))).fields;
+    };
+    for (const field of fields({ sniHost: 'other.test' }).filter(field => field.source === 'TLS')) {
+      assert.equal(field.state, 'partial');
+      assert.deepEqual(field.values, []);
+    }
+    const conflict = fields({ sniHost: 'example.test', spkiSha256: 'c'.repeat(64) });
+    assert.equal(conflict.find(field => field.id === 'tls_public_key')?.state, 'partial');
+    assert.equal(conflict.find(field => field.id === 'tls_certificate')?.state, 'observed');
+  });
+
   test('maps separately attributed bounded lookup evidence without raw payloads', () => {
     const document = parseSavedLookupDocument(JSON.stringify(lookup()));
     const observation = domainControlObservationFromSavedLookup(document);

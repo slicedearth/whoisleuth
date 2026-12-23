@@ -11,6 +11,7 @@ import {
 } from '../analysis/lookup-page-actions.ts';
 import { publishLookupResult } from './lookup-publication.ts';
 import { previewBulkTargets } from '../analysis/utils.ts';
+import { matchesLookupTarget } from '../../../../lib/lookup-response-contract.mts';
 import type { LookupRequestController, LookupOperation } from './lookup-request-controller.ts';
 import type { LookupSession } from './lookup-session.ts';
 
@@ -165,6 +166,9 @@ export class LookupCollectionWorkflow {
         return;
       }
       phase = 'publication';
+      if (!matchesLookupTarget(outcome.value, target, Boolean(selectedUrl))) {
+        throw new TypeError('Response does not match this Lookup operation.');
+      }
       const receipt = bindLookupCollectionChoices(outcome.value.collectionReceipt, originalChoices);
       if (receipt && (receipt.requestedDepth !== mode || receipt.targetClass !== outcome.value.type
         || (receipt.webSelection === 'selected_url') !== Boolean(selectedUrl))) {

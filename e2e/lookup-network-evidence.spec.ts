@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
-import { expandLookupFamilies, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { expandLookupFamilies, openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { MAX_REHEARSAL_RECORDS } from '../packages/interchange/dns-change-rehearsal.mts';
 import {
@@ -178,7 +178,10 @@ test('source scope keeps completed identities separate from query drafts and rep
     requests += 1;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
   });
-  await page.locator('#query').fill('portal.example.test');
+  await page.locator('#query').fill(http.requestUrl);
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  const selectedUrl = page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u });
+  await selectedUrl.check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
   const scope = page.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'What each source describes' }) });
@@ -219,7 +222,9 @@ test('source scope keeps completed identities separate from query drafts and rep
   expect(requests).toBe(1);
   Object.assign(http, { status: 'error', complete: false, finalUrl: null, response: null });
   expect(parseLookupHttpResponse(fixture).ok).toBe(true);
-  await page.locator('#query').fill('portal.example.test');
+  await page.locator('#query').fill(http.requestUrl);
+  await openLookupOptions(page);
+  await selectedUrl.check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
   if (await scope.getAttribute('open') === null) await summary.click();

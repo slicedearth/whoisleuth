@@ -54,14 +54,14 @@ export class BulkMonitorActions {
     try {
       const excluded = rows.length - findings.length;
       if (scope !== 'row') {
-        const reviewed = await this.storage.previewSnapshot(name, findings.map(row => row.saved), mode, scope === 'selected' ? 'merge' : 'replace');
+        const reviewed = await this.storage.previewSnapshot(name, findings.map(row => ({ ...row.saved, sourceCoverage: row.sourceCoverage })), mode, scope === 'selected' ? 'merge' : 'replace');
         if (this.#disposed || generation !== this.#generation) return null;
         this.#review = reviewed;
         this.#pending = { excluded, scope };
         this.#update();
         return { status: 'Review retained, added and removed Monitor members before confirming. Nothing has been saved yet.', clearName: false };
       }
-      const saved = findings[0]!.saved;
+      const saved: ScanResult['saved'] = { ...findings[0]!.saved, sourceCoverage: findings[0]!.sourceCoverage };
       const observedAt = typeof saved.observedAt === 'string' ? saved.observedAt : undefined;
       const changes = (await this.storage.saveSingle(name, saved, mode, observedAt)).changes;
       if (this.#disposed || generation !== this.#generation) return null;

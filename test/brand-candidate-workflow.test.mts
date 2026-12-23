@@ -700,7 +700,7 @@ test('offline fixture plan and portable export never require a Lookup result', (
   const exported = reviewCandidateWatchInput(fixtureText, 'export', NOW) as ReturnType<
     typeof buildWatchlistExport
   >;
-  assert.equal(exported.version, 6);
+  assert.equal(exported.version, 7);
   assert.deepEqual(exported.watchlists['Example review']!.baseline, []);
   assert.throws(() => parseCandidateWatchInput({ ...fixture, version: 2 }), /schema 1/);
   assert.throws(

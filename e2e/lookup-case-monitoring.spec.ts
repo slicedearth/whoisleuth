@@ -55,7 +55,7 @@ async function runDeepLookup(page: Page): Promise<void> {
   await expandLookupFamilies(page);
 }
 
-test('a recheck across hostnames retains registration changes without offering an observed-effect verdict', async ({ page }) => {
+test('a recheck across hostnames retains reported registration values without offering an observed-effect verdict', async ({ page }) => {
   const record = caseRecord({ domain: CASE_DOMAIN, evidenceHistory: [snapshot({
     inputHostname: `other.${CASE_DOMAIN}`, registrar: 'Earlier Registrar', pageTitle: 'Earlier page',
   })] });
@@ -70,6 +70,7 @@ test('a recheck across hostnames retains registration changes without offering a
   const comparison = caseCard.locator('.recheck-comparison');
   await expect(comparison).toBeVisible();
   await expect(comparison).toContainText('different or unknown hostnames');
+  await expect(comparison).toContainText('Reported values only');
   await expect(comparison).toContainText('Earlier Registrar');
   await expect(comparison).toContainText('Fixture Registrar LLC');
   await expect(comparison).not.toContainText('Earlier page');

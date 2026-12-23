@@ -270,10 +270,11 @@ Other markets, missing or future-dated references remain not covered. This is
 a comparison with a declared reference, not sender verification or a phishing
 decision. These references do not affect matching, Risk or collection.
 
-Watchlist schema 6
-retains context metadata, nullable local password-form attribution and paused
+Watchlist schema 7
+retains context metadata, nullable local password-form attribution, member check
+times, registration sources and paused
 [membership recovery](browser-local-data.md) for older over-capacity records.
-Versions 2–5 remain readable; older evidence receives no invented context. New fields
+Versions 2–6 remain readable; older evidence receives no invented context. New fields
 declared under an older epoch are rejected. Future epochs fail closed.
 Historical fixture bytes remain independent of current writers.
 

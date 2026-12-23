@@ -2,6 +2,8 @@
 // adapters transport only opaque run/cursor messages; lookup work is injected
 // and always requested through the existing fast, compact contract.
 
+import { compactDnsLimited } from '../evidence/dns-query-outcome.mts';
+import { registrationProvenance } from '../evidence/registration-nameservers.mts';
 import {
   appendWatchlistScan,
   compactWatchlistResults,
@@ -159,12 +161,23 @@ export function scheduledLookupResult(
 ): CompactWatchlistRecord {
   const availability = plainRecord(plainRecord(response)?.availability);
   const availabilityState = availability?.state;
+  const diagnostics = plainRecord(plainRecord(response)?.diagnostics);
+  const sourceCoverage = ['rdap', 'whois', 'availability', 'dns'].flatMap(source => {
+    const evidence = plainRecord(source === 'dns' ? availability?.dns : diagnostics?.[source]);
+    if (!evidence) return [];
+    const limited = evidence.complete === false || evidence.truncated === true
+      || source === 'dns' && evidence.status === 'success' && compactDnsLimited(evidence);
+    const state = limited ? 'partial' : evidence.status === 'success' ? 'complete' : evidence.status;
+    return [{ source, state }];
+  });
   const result = compactWatchlistResults([{
     domain: source.domain,
     scanDepth: mode,
+    observedAt: plainRecord(response)?.observedAt,
     availability: typeof availabilityState === 'string' && AVAILABILITY_STATES.has(availabilityState)
       ? availabilityState
       : 'unknown',
+    ...(sourceCoverage.length ? { sourceCoverage } : {}),
     registrarName: entityName(availability?.registrar),
     nameservers: availability?.nameservers,
     // Keep the established hosted projection: retained baselines were built
@@ -172,6 +185,8 @@ export function scheduledLookupResult(
     createdDate: availability?.createdDate,
     expiryDate: availability?.expiryDate,
     privacyProtected: availability?.privacyProtected,
+    // Every registration value above repeats the one source that the decision names.
+    ...registrationProvenance(availability?.source),
     ...(mode === 'deep' ? {
       webCollectionQuality: webCollectionQualityForCapture(availability?.webCollectionQuality, mode),
       hasMx: availability?.hasMx, hasSpf: availability?.hasSpf, hasDmarc: availability?.hasDmarc,
@@ -473,7 +488,8 @@ export class ScheduledMonitorDispatcher {
         || run.lease?.token !== token) {
         return { state, result: { status: 'superseded' }, changed: false };
       }
-      run.results.push(result);
+      // Keep a supplied observation time. Otherwise the end of this member's own lookup dates it, never the end of the run.
+      run.results.push({ ...result, observedAt: result.observedAt && result.observedAt <= completedAt ? result.observedAt : completedAt });
       run.cursor += 1;
       run.errorCount += inconclusive ? 1 : 0;
       run.updatedAt = completedAt;
@@ -498,6 +514,8 @@ export class ScheduledMonitorDispatcher {
       const appended = appendWatchlistScan(watchlist.entry, completedResults, {
         checkedAt: completedAt,
         mode,
+        // An uploaded or clock-shifted check may not be older. Keep that member instead of failing the whole run.
+        unorderedMembers: 'retain',
       });
       const status = run.errorCount > 0 ? 'partial' : 'complete';
       watchlist.entry = appended.entry;

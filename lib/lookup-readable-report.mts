@@ -141,6 +141,10 @@ function projectedRegistryPublication(
     'conflictingHop',
     'registrationStatus',
     'serverTruncated',
+    'complete',
+    'truncated',
+    'registrarTruncated',
+    'dnssecTruncated',
     'fieldsTruncated',
     'statusesTruncated',
     'nameserversTruncated',
@@ -323,7 +327,7 @@ function projectedDiagnostics(value: JsonObject, states: RegistrationStates): Re
     ...selectedObjectValues(value, ['version', 'clockIssues']),
     rdap: {
       ...withState(selectedObjectValues(rdap, ['status', 'timeStatus', 'fetchedAt']), states.rdap),
-      registrar: withState(selectedObjectValues(registrar, ['status', 'timeStatus', 'fetchedAt']), states.registrar),
+      registrar: withState(selectedObjectValues(registrar, ['status', 'complete', 'truncated', 'timeStatus', 'fetchedAt']), states.registrar),
     },
     whois: isJsonObject(value.whois)
       ? withState(selectedObjectValues(value.whois, ['status', 'timeStatus', 'queriedAt']), states.whois)
@@ -387,6 +391,8 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     ? {
         ...selectedObjectValues(registrarRdap, [
           'status',
+          'complete',
+          'truncated',
           'endpoint',
           'transportSecurity',
           'upstreamStatus',
@@ -411,10 +417,10 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
   // the limitations and source-health states of incomplete or fast results.
   const registryInsights = buildRegistryInsights({
     generatedAt: clocks.generatedAt ?? generatedAt,
-    rdapParsed: view.rdapParsed,
+    rdapParsed: published.rdap.parsed,
     rdapStatus: states.rdap,
     rdapFetchedAt: clocks.rdapFetchedAt,
-    whoisParsed: view.whoisParsed,
+    whoisParsed: published.whois.parsed,
     whoisStatus: states.whois,
     whoisQueriedAt,
     registrarRdapParsed: view.registrarRdapParsed,

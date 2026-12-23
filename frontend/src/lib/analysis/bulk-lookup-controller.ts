@@ -103,5 +103,7 @@ export async function fetchCompactBulkLookup(
   if (!response.ok) throw new Error(lookupHttpErrorMessage(body, response.status));
   const parsed = parseCompactLookupHttpResponse(body, target);
   if (!parsed.ok) throw new Error(parsed.error);
-  return parsed.value;
+  // Receipt is the earliest point at which this client can vouch for a check. It stays apart from the response, so it
+  // cannot date or limit a source's own evidence, and it never stands in for a time that the response gives or rules out.
+  return { ...parsed.value, receivedAt: parsed.value.observedAt === undefined ? new Date(now()).toISOString() : null };
 }

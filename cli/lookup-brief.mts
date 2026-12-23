@@ -9,7 +9,7 @@ import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
 import { eligibleLookupDate, lookupRegistrationCreatedObservations, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 import { DATE_ONLY_ORDER_UNKNOWN } from '../packages/evidence/registry-dates.mts';
 import {
-  AMBIGUOUS_REGISTRAR, registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
+  AMBIGUOUS_REGISTRAR, publishedRegistration, registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
@@ -230,7 +230,7 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     rdapStatus,
     whoisStatus,
   });
-  const registrarComparison = compareRdapPublications(rdap.parsed, record(registrarAnswer.parsed), {
+  const registrarComparison = compareRdapPublications(rdap.parsed, publishedRegistration(registrarRdapDiagnostics, registrarAnswer), {
     registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: document.generatedAt,
     registryStatus: rdapStatus,
     registrarStatus,

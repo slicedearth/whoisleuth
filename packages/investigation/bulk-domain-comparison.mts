@@ -1,11 +1,14 @@
 import {
+  MAX_BULK_NAMESERVERS,
   normalizeBulkSessionResult,
   retainedBulkDnsSourceState,
+  retainedBulkTlsState,
   type BulkSessionDnsEvidence,
   type BulkSessionDnsRecordFamily,
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
+import { compactRegistrationState, registrationFieldSource } from '../evidence/registration-nameservers.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
 import { dnsAddressFamilyEvidence, lookupMxObservation, readDnsQueryOutcome } from '../evidence/dns-query-outcome.mts';
@@ -211,6 +214,10 @@ function state(left: Field, right: Field, scoped: boolean): BulkDomainComparison
     return [left, right].some(field => field.limitation && field.scope === 'hostname' && field.sourceState === 'not_recorded')
       ? 'not_recorded' : 'unavailable';
   }
+  if (['registrar', 'created', 'expires', 'nameservers', 'dnssec', 'certificate', 'tls-issuer', 'tls-spki'].includes(left.id)
+    && [left, right].some(field => hasValue(field) && !bulkComparisonFieldCanReconcile(field))) {
+    return [left, right].some(field => field.sourceState === 'not_recorded') ? 'not_recorded' : 'unavailable';
+  }
   const leftMissing = !hasValue(left);
   const rightMissing = !hasValue(right);
   if (leftMissing || rightMissing) {
@@ -284,8 +291,9 @@ function dnsValues(value: BulkSessionResult, type: keyof BulkSessionDnsEvidence[
 
 function dnsFamilyState(diagnostic: unknown): BulkDomainComparisonSourceState {
   if (!diagnostic || typeof diagnostic !== 'object') return 'unavailable';
-  const { status, truncated, discarded } = diagnostic as Record<string, unknown>;
-  if (truncated === true || (typeof discarded === 'number' && discarded > 0)) return 'partial';
+  const { status, complete, truncated, discarded } = diagnostic as Record<string, unknown>;
+  if (readDnsQueryOutcome(diagnostic) === 'invalid_response') return 'error';
+  if (complete === false || truncated === true || (typeof discarded === 'number' && discarded > 0)) return 'partial';
   if (status === 'success') return 'complete';
   if (status === 'not_found' && readDnsQueryOutcome(diagnostic)) return 'not_found';
   if (status === 'error' || status === 'skipped' || status === 'unsupported') return status;
@@ -360,14 +368,23 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     incompleteDnsRecords = retention.incompleteRecords;
   });
   if (!result) return null;
-  const { registrySource, nameserversTruncated, savedLookupDns } = details;
+  const { registrySource, savedLookupDns } = details;
+  const nameserversTruncated = details.nameserversTruncated || result.nameservers.length >= MAX_BULK_NAMESERVERS;
   const dnsDiagnostics = dnsRecord(savedLookupDns?.diagnostics);
-  const registry = registrySource === 'rdap' ? 'Registry RDAP publication'
-    : registrySource === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence';
-  const registryState = sourceState(result, registrySource ? [registrySource] : ['rdap', 'whois', 'availability']);
+  // A full Lookup names the publication for every value. A compact row names its supplier, and any value that came
+  // from another source, so each value is labelled and qualified by the source that supplied it.
+  const publisher = (supplier: ReturnType<typeof registrationFieldSource>) => {
+    const source = registrySource ?? supplier;
+    return {
+      source: source === 'rdap' ? 'Registry RDAP publication' : source === 'whois' ? 'WHOIS publication' : 'Registry and registrar evidence',
+      state: registrySource ? sourceState(result, [registrySource]) : compactRegistrationState(result.sourceCoverage, supplier),
+    };
+  };
+  const registry = publisher(result.registrationSource ?? null);
+  const nameserverPublisher = publisher(registrationFieldSource(result, 'nameservers'));
   const dns = retainedBulkDnsSourceState(result);
   const http = sourceState(result, ['http']);
-  const tls = sourceState(result, ['tls']);
+  const tls = retainedBulkTlsState(result);
   const profile = result.profileContext;
   const technology = result.comparisonEvidence?.technology;
   const compactTls = result.comparisonEvidence?.tls;
@@ -383,7 +400,8 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   });
   const registration = (id: 'registrar' | 'created' | 'expires', label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') => {
     const limitation = details.registrationLimitations?.[id];
-    const projected = field(id, category, 'registration', label, value, method, registry, registryState, [], limitation);
+    const { source, state } = publisher(registrationFieldSource(result, id === 'registrar' ? 'registrarName' : id === 'created' ? 'createdDate' : 'expiryDate'));
+    const projected = field(id, category, 'registration', label, value, method, source, state, [], limitation);
     // Explain a withheld name or a context-only date without folding the explanation into the compared value.
     if (!limitation) return projected;
     if (projected.value === null) return { ...projected, display: limitation };
@@ -418,7 +436,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     const coverage = familyState(family);
     // A positive mail signal can survive clipping. Absence and Null MX require the whole answer.
     const complete = completeDnsFamily(coverage) && (coverage !== 'not_found' || value !== true);
-    const present = value === true && coverage === 'partial' && id !== 'null-mx'
+    const present = value === true && queryStates?.[family] === 'partial' && id !== 'null-mx'
       && (!savedLookupDns || family !== 'mx' || details.savedMx?.values?.some(value => value !== '0 .'));
     return field(id, 'mail', 'hostname', label, value, 'Compact Deep DNS observation', 'DNS evidence', coverage, [],
       complete || present ? undefined : incompleteDns);
@@ -464,23 +482,25 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     registration('expires', 'Expires', result.expiryDate, 'Source-reported lifecycle date', 'lifecycle'),
     registrySource
       ? field('nameservers', 'registration', 'registration', 'Registry-published nameservers', result.nameservers,
-        'Normalised retained publication set', registry, nameserversTruncated ? 'partial' : registryState, [],
+        'Normalised retained publication set', nameserverPublisher.source, nameserversTruncated ? 'partial' : nameserverPublisher.state, [],
         nameserversTruncated ? 'A complete nameserver publication for this domain was not established.' : undefined)
-      : field('nameservers', 'infrastructure', 'hostname', 'Reported nameservers', result.nameservers, 'Normalised retained set', 'Registration or DNS evidence', sourceState(result, ['availability'])),
+      : field('nameservers', 'infrastructure', 'hostname', 'Reported nameservers', result.nameservers, 'Normalised retained set',
+        ['rdap', 'whois'].includes(registrationFieldSource(result, 'nameservers') ?? '') ? nameserverPublisher.source : 'Registration or DNS evidence',
+        nameserversTruncated ? 'partial' : nameserverPublisher.state),
     a,
     aaaa,
     dnsSetField('cname', 'CNAME records'),
     dnsSetField('caa', 'CAA records'),
     field('dnssec', 'registration', 'registration', 'DNSSEC publication', result.dnssec,
-      'Published registry DNSSEC status, not a DNSSEC proof', registry, registryState, [],
+      'Published registry DNSSEC status, not a DNSSEC proof', registry.source, registry.state, [],
       result.dnssec?.toLowerCase() === 'unknown' ? 'No DNSSEC status was published.' : details.registrationLimitations?.dnssec),
     field('ip-addresses', 'infrastructure', 'hostname', 'Observed IP addresses', result.relationship.ipAddresses, 'Normalised exact set comparison',
       'DNS evidence', addressSetComplete ? 'complete' : dns, ['Shared hosting and CDNs are common and do not prove common control.'],
       addressSetComplete ? undefined : incompleteDns),
     field('tls-source', 'certificate', 'hostname', 'TLS collection', tls, 'Retained compact source-state comparison', 'TLS evidence', tls),
     field('certificate', 'certificate', 'hostname', 'Leaf certificate fingerprint', result.relationship.certificateFingerprint, 'Exact SHA-256 comparison', 'TLS evidence', tls, ['Multi-domain certificates and managed hosting are common.']),
-    field('tls-issuer', 'certificate', 'hostname', 'TLS issuer label', compactTls?.issuerLabel ?? null, 'Normalised retained issuer-label comparison', 'TLS evidence', compactState(compactTls?.state), ['Issuer labels are certificate metadata and do not establish common ownership or control.']),
-    field('tls-spki', 'certificate', 'hostname', 'TLS public-key fingerprint', compactTls?.spkiSha256 ?? null, 'Exact SPKI SHA-256 comparison', 'TLS evidence', compactState(compactTls?.state), ['Public-key reuse can be an investigative lead but does not establish ownership, intent, safety, or maliciousness.']),
+    field('tls-issuer', 'certificate', 'hostname', 'TLS issuer label', compactTls?.issuerLabel ?? null, 'Normalised retained issuer-label comparison', 'TLS evidence', tls, ['Issuer labels are certificate metadata and do not establish common ownership or control.']),
+    field('tls-spki', 'certificate', 'hostname', 'TLS public-key fingerprint', compactTls?.spkiSha256 ?? null, 'Exact SPKI SHA-256 comparison', 'TLS evidence', tls, ['Public-key reuse can be an investigative lead but does not establish ownership, intent, safety, or maliciousness.']),
     mailField('mail', 'mx', 'MX observed', result.hasMx),
     mailField('null-mx', 'mx', 'Null MX observed', result.hasNullMx),
     ...(mx ? [mxField()] : []),

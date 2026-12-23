@@ -669,6 +669,11 @@ test('the admitted saved-Lookup file supplies the exact host’s public-key dige
   assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, complete: false } }, ALPHA).spkiSha256, null);
   assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, checkedAt: AFTER_ROLLBACK } }, ALPHA).observedAt, null);
   assert.equal(lookupTlsPublicKeyObservation({ domain: ALPHA, observationHostname: WWW, tls }, ALPHA).hostname, WWW);
+  for (const extra of [{ sniHost: WWW }, { spkiSha256: 'c'.repeat(64) }]) {
+    const key = lookupTlsPublicKeyObservation({ domain: ALPHA, tls: { ...tls, ...extra } }, ALPHA);
+    assert.equal(key.complete, false);
+    assert.equal(key.spkiSha256, null);
+  }
 });
 
 test('every contributing source is qualified against the review time; a later authority sample is not assessed', () => {

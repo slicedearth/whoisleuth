@@ -11,17 +11,20 @@ import {
   MAX_CHECKPOINT_FACTS,
   type AcquisitionTransitionComparison,
 } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { buildCampaignTemporalReview } from '../packages/investigation/campaign-temporal-review.mts';
+import { createCase } from '../packages/cases/case-model.mts';
 import { buildLookupAssetGraph } from '../packages/investigation/lookup-asset-graph.mts';
 import type { LookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { normalizeCaseEvidencePins } from '../frontend/src/lib/analysis/case-response-model.ts';
 import { buildLookupEvidence, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
+import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { buildHttpObservation } from '../lib/http-intelligence.mts';
 import { extractHtmlSignals } from '../lib/html-signals.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
 import { normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
-import type { LookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { parseLookupHttpResponse, type LookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import { MAX_CASE_CHECKPOINT_FACTS } from '../packages/contracts/case-portability.mts';
 
 const OBSERVED_AT = '2026-07-29T01:00:00.000Z';
@@ -59,6 +62,90 @@ test('redirected page pins use the inspected host in live and portable Lookups, 
   const pins = normalizeCaseEvidencePins(checkpointPinInputs(live, ['page.title'], { checkpointId: 'redirect' }), OBSERVED_AT);
   const unscoped = buildLookupCheckpointFacts(original, { collectionDepth: 'deep' });
   assert.equal(compareCheckpointPins(pins, unscoped)[0]?.state, 'incomparable');
+});
+
+test('failed queries under a successful collection do not create deployment events from retained records', () => {
+  const failed = { status: 'success', detail: 'records', error: 'SERVFAIL' };
+  const facts = buildLookupCheckpointFacts(response({ availability: { ...response().availability,
+    domain: 'checkpoint.example', hasDmarc: true, dns: { source: 'dns', status: 'success', complete: true, observedAt: OBSERVED_AT,
+      records: { a: ['192.0.2.2'], aaaa: [], ns: ['ns.example'], caa: [{ tag: 'issue', value: 'ca.example' }] },
+      diagnostics: { a: failed, aaaa: { status: 'not_found', detail: 'no_data' }, ns: failed, caa: failed, spf: failed, dmarc: failed } } } }));
+  const fields = ['dns.addresses', 'dns.a', 'dns.nameservers', 'dns.caa', 'dns.spf', 'dns.dmarc'];
+  const record = createCase({ domain: 'checkpoint.example' }, OBSERVED_AT);
+  const pins = normalizeCaseEvidencePins(checkpointPinInputs(facts, fields), OBSERVED_AT);
+  assert.deepEqual(pins.map(pin => pin.field).sort(), fields.sort());
+  assert.ok(pins.every(pin => pin.completeness !== 'complete'));
+  assert.deepEqual(buildCampaignTemporalReview([record.domain], [{ ...record, evidencePins: pins }]).events, []);
+});
+
+test('each DNS checkpoint follows its own query, from an admitted Lookup to every comparison', async () => {
+  const LATER = '2026-07-30T01:00:00.000Z';
+  const FIELDS = { ns: 'dns.nameservers', caa: 'dns.caa', spf: 'dns.spf', dmarc: 'dns.dmarc' } as const;
+  type Family = keyof typeof FIELDS;
+  const families = Object.keys(FIELDS) as Family[];
+  const complete: Record<Family, unknown[]> = { ns: ['ns1.checkpoint.example'], caa: [{ critical: 0, issue: 'ca.example' }],
+    spf: [['v=spf1 -all']], dmarc: [['v=DMARC1; p=none']] };
+  // One value of each answer cannot be retained, so the query records a discarded value beside its success.
+  const unusable: Record<Family, unknown> = { ns: 'not a hostname', caa: { critical: 999, issue: 'ca.example' }, spf: ['v=spf1 \u0001'], dmarc: ['v=DMARC1 \u0001'] };
+  const lookup = async (observedAt: string, answers: Partial<Record<Family, unknown[]>> = {}, mirrors: Record<string, unknown> = {}) => {
+    const answer = { ...complete, ...answers };
+    const dns = await collectDnsIntelligence('checkpoint.example', { observedAt: () => observedAt, resolvers: {
+      resolve4: async () => ['192.0.2.10'], resolve6: async () => ['2001:db8::10'], resolveCname: async () => [],
+      resolveMx: async () => [{ priority: 10, exchange: 'mx.checkpoint.example' }], resolveNs: async () => answer.ns, resolveCaa: async () => answer.caa,
+      resolveTxt: async name => name.startsWith('_dmarc.') ? answer.dmarc : answer.spf,
+    } });
+    // The collection reports success as a whole. Only the query's own diagnostics record its limit.
+    const { networkContext: _network, securityTxt: _disclosure, ...base } = response({ generatedAt: observedAt, availability: {
+      applicable: true, domain: 'checkpoint.example', state: 'registered', confidence: 'high',
+      dns: { ...dns, status: 'success', complete: true }, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc, ...mirrors } } as unknown as Partial<LookupHttpResponse>);
+    const admitted = parseLookupHttpResponse(JSON.parse(JSON.stringify(base)));
+    assert.ok(admitted.ok, JSON.stringify(admitted));
+    return buildLookupCheckpointFacts(admitted.value, { collectionDepth: 'deep' });
+  };
+  const states = (before: Awaited<ReturnType<typeof lookup>>, after: typeof before) => {
+    const fields = Object.values(FIELDS);
+    const pins = normalizeCaseEvidencePins(checkpointPinInputs(before, [...fields, 'dns.a'], { checkpointId: 'dns-queries' }), OBSERVED_AT);
+    const read = (rows: readonly { field: string; state: string }[]) => Object.fromEntries(rows.map(row => [row.field, row.state]));
+    const pinned = read(compareCheckpointPins(pins, after)), direct = read(compareCheckpointFacts(before, after));
+    for (const field of Object.keys(pinned)) assert.equal(pinned[field], direct[field], field);
+    const transitions = compareAcquisitionTransitionPins(pins.map(pin => ({ ...pin, transitionExpectation: 'change' as const })), after)
+      .filter(row => row.transitionState === 'verified_change').map(row => row.field);
+    return { state: (field: string) => pinned[field], transitions };
+  };
+  const first = await lookup(OBSERVED_AT);
+  const unchanged = states(first, await lookup(LATER));
+  for (const field of [...Object.values(FIELDS), 'dns.a']) assert.equal(unchanged.state(field), 'equal', field);
+
+  for (const family of families) {
+    const field = FIELDS[family];
+    const limited = await lookup(LATER, { [family]: [...complete[family], unusable[family]] });
+    const fact = limited.find(item => item.field === field)!;
+    assert.equal(fact.value, first.find(item => item.field === field)?.value, 'the returned value stays as context');
+    assert.deepEqual([fact.sourceState, fact.completeness], ['success', 'partial'], field);
+    for (const compared of [states(first, limited), states(limited.map(item => ({ ...item, observedAt: OBSERVED_AT })), await lookup(LATER))]) {
+      assert.equal(compared.state(field), 'incomparable', field);
+      assert.deepEqual(compared.transitions, []);
+      for (const other of families.filter(item => item !== family)) assert.equal(compared.state(FIELDS[other]), 'equal', field + ' beside ' + other);
+      assert.equal(compared.state('dns.a'), 'equal');
+    }
+  }
+  const changed = { ns: ['ns2.checkpoint.example'], caa: [{ critical: 0, issue: 'other-ca.example' }] };
+  const moved = states(first, await lookup(LATER, changed));
+  assert.deepEqual([moved.state('dns.nameservers'), moved.state('dns.caa'), moved.transitions.sort()], ['changed', 'changed', ['dns.caa', 'dns.nameservers']]);
+  const partlyMoved = states(first, await lookup(LATER, { ns: [...changed.ns, unusable.ns], caa: [...changed.caa, unusable.caa] }));
+  assert.deepEqual([partlyMoved.state('dns.nameservers'), partlyMoved.state('dns.caa'), partlyMoved.transitions], ['incomparable', 'incomparable', []]);
+
+  // A complete empty answer supports an absence. A limited one does not, even if a derived field claims it.
+  const absent = await lookup(LATER, { spf: [], dmarc: [] });
+  for (const field of ['dns.spf', 'dns.dmarc'] as const) {
+    assert.deepEqual([absent.find(item => item.field === field)?.value, absent.find(item => item.field === field)?.completeness], ['Not observed', 'complete']);
+    assert.equal(states(first, absent).state(field), 'changed');
+  }
+  const claimed = await lookup(LATER, { spf: [unusable.spf], dmarc: [...complete.dmarc, unusable.dmarc] }, { hasSpf: false, hasDmarc: false });
+  for (const field of ['dns.spf', 'dns.dmarc'] as const) {
+    assert.deepEqual([claimed.find(item => item.field === field)?.value, claimed.find(item => item.field === field)?.completeness], [null, 'partial']);
+    assert.ok(!['equal', 'changed'].includes(String(states(first, claimed).state(field))), field);
+  }
 });
 
 test('per-family DNS checkpoints preserve negative outcomes and IPv6 independently of unrelated failures', () => {
@@ -120,9 +207,10 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
       hasExternalFormAction: true,
       phishingLanguageMatch: 'Account access language observed',
       dns: {
-        status: 'success',
-        observedAt: OBSERVED_AT,
+        source: 'dns', status: 'success', observedAt: OBSERVED_AT,
+        diagnostics: { mx: { status: 'success', detail: 'records' } },
         records: {
+          mx: [{ priority: 10, exchange: 'mx.checkpoint.example' }],
           ns: ['ns1.checkpoint.example'],
           a: ['192.0.2.10'],
           aaaa: ['2001:db8::10'],
@@ -183,6 +271,30 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('case evidence checkpoints', () => {
+  test('compares both complete address families and qualifies clipped or contradictory observations', () => {
+    const facts = (tail: string, mirror: string, observedAt = OBSERVED_AT) => {
+      const base = response();
+      const records = { a: Array.from({ length: 16 }, (_, i) => '192.0.2.' + i),
+        aaaa: Array.from({ length: 16 }, (_, i) => '2001:db8::' + (i === 15 ? tail : i)),
+        mx: [{ priority: 15, exchange: 'mail.example.' }], caa: [{ tag: 'issue', value: 'x'.repeat(301) }] };
+      const answer = { status: 'success', detail: 'records' };
+      return buildLookupCheckpointFacts(response({ availability: { ...base.availability, domain: 'checkpoint.example',
+        mxHosts: [mirror], dns: { source: 'dns', status: 'success', observedAt, records,
+          diagnostics: { a: answer, aaaa: answer, mx: answer } } } }));
+    };
+    const before = facts('15', 'mail.example');
+    const after = facts('16', 'old.example', new Date(Date.parse(OBSERVED_AT) + 1000).toISOString());
+    const changes = compareCheckpointFacts(before, after);
+    const first = before.find(row => row.field === 'dns.addresses')!;
+    const legacy = { ...first, value: first.value!.split(' · ').slice(0, 20).join(' · '), truncated: null };
+    assert.equal(compareCheckpointFacts([legacy], after).find(row => row.field === legacy.field)?.state, 'incomparable');
+    assert.equal(changes.find(row => row.field === 'dns.addresses')?.state, 'changed');
+    assert.equal(changes.find(row => row.field === 'dns.a')?.state, 'equal');
+    assert.equal(changes.find(row => row.field === 'dns.aaaa')?.state, 'changed');
+    assert.equal(before.find(row => row.field === 'dns.mx')?.value, 'mail.example');
+    assert.equal(changes.find(row => row.field === 'dns.mx')?.state, 'incomparable');
+    assert.equal(after.find(row => row.field === 'dns.caa')?.truncated, true);
+  });
   test('compares complete page observations without pinning fallback negatives or discarding partial positives', () => {
     const later = '2026-07-30T01:00:00.000Z';
     const field = 'page.password_field';

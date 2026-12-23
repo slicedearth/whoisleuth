@@ -48,7 +48,8 @@ test('rechecks distinguish missing, non-later, wrong-host and comparable observa
   assert.match(same.detail, /does not prove/);
   const changed = compareLookupRecheck(before, changedSnapshot({ registrar: 'Later registrar' }));
   assert.equal(changed.available, true);
-  assert.ok(changed.changes.length > 0);
+  assert.deepEqual(changed.changes, []);
+  assert.equal(changed.publications?.[0]?.later, 'Later registrar');
 });
 
 test('one operation token spans transport, reconciliation, retention and reveal', async () => {

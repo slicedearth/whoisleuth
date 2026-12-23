@@ -131,7 +131,8 @@ export async function saveSingleDomainWatchlist(
     }
     // Compare within the write so a newer check saved by another tab wins.
     assertWatchlistCheckOrder(previous, checkedAt);
-    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain }], { mode, checkedAt });
+    // The caller supplies when this result was observed, not when it is saved.
+    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain, ...(checkedAt ? { observedAt: checkedAt } : {}) }], { mode, checkedAt });
     Object.defineProperty(all, effectiveName, {
       value: entry,
       writable: true,

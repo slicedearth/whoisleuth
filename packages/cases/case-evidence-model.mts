@@ -721,6 +721,15 @@ function valuesMateriallyEqual(
   return JSON.stringify(materialValue(field, previous)) === JSON.stringify(materialValue(field, current));
 }
 
+// The compact snapshot's source identifies its workflow, not the publication
+// behind each value. Only a source-specific checkpoint can establish a change.
+const PUBLICATION_FIELDS = ['registrar', 'createdDate', 'expiryDate', 'nameservers'] as const;
+
+export function casePublicationDifferences(previous: CaseEvidenceSnapshot, current: CaseEvidenceSnapshot) {
+  return COMPARE_FIELDS.filter(spec => PUBLICATION_FIELDS.some(field => field === spec.field)
+    && !valuesMateriallyEqual(spec.field, previous, current));
+}
+
 export function collectionFieldComparable(field: string, snapshot: CaseEvidenceSnapshot): boolean {
   if (field === 'registrar' || field === 'createdDate' || field === 'expiryDate') return isPresent(snapshot[field]);
   return field.startsWith('http')
@@ -752,9 +761,9 @@ function incomparableReasonsForEvidence(
   if (!previous || !current || previous.fingerprint === current.fingerprint) return [];
   const reasons: Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> = [];
   if (!sameObservationContext(previous, current)) reasons.push('observation-context');
-  const missingRegistrationValue = (['registrar', 'createdDate', 'expiryDate', 'nameservers'] as const).some(field =>
-    (field !== 'nameservers' || enforceCollectionQuality === 'current')
-    && !valuesMateriallyEqual(field, previous, current) && (!isPresent(previous[field]) || !isPresent(current[field])));
+  const registrationLimited = casePublicationDifferences(previous, current).some(({ field }) =>
+    enforceCollectionQuality === 'current'
+      || (field !== 'nameservers' && (!isPresent(previous[field]) || !isPresent(current[field]))));
   const incompleteWebFields = previous.scanDepth === 'deep' && current.scanDepth === 'deep'
     && (JSON.stringify(previous.webCollectionQuality) !== JSON.stringify(current.webCollectionQuality)
     || COMPARE_FIELDS.some(spec => (spec.modelGate !== 'risk' || riskModelComparable(previous, current))
@@ -763,7 +772,7 @@ function incomparableReasonsForEvidence(
     && (!collectionFieldComparable(spec.field, previous)
       || (spec.scope === 'page' && previous.httpFinalOrigin !== current.httpFinalOrigin)
       || !collectionFieldComparable(spec.field, current))));
-  if (enforceCollectionQuality && (missingRegistrationValue || incompleteWebFields)) reasons.push('collection-quality');
+  if (enforceCollectionQuality && (registrationLimited || incompleteWebFields)) reasons.push('collection-quality');
   const hasRiskEvidence = previous.riskScore !== null || current.riskScore !== null
     || previous.riskFactors.length > 0 || current.riskFactors.length > 0;
   if (hasRiskEvidence && !riskModelComparable(previous, current)) reasons.push('risk-model');
@@ -954,8 +963,7 @@ function compareEvidence(
     if (spec.depthGate === 'comparable' && !comparableDepth) continue;
     if (spec.modelGate === 'risk' && !comparableRiskModel) continue;
     if (spec.modelGate === 'opportunity' && !comparableOpportunityModel) continue;
-    // Compact snapshots have no affirmative negative nameserver outcome.
-    if (enforceCollectionQuality === 'current' && spec.emptyGuard && !isPresent(previous[spec.field])) continue;
+    if (enforceCollectionQuality === 'current' && PUBLICATION_FIELDS.some(field => field === spec.field)) continue;
     if (enforceCollectionQuality && (!collectionFieldComparable(spec.field, previous)
       || !collectionFieldComparable(spec.field, current))) continue;
     const result = compareField(spec, previous[spec.field], current[spec.field]);

@@ -157,8 +157,10 @@ export function buildWatchlistComparisonCandidates(
     for (let index = 0; index < entry.history.length; index += 1) {
       const event = entry.history[index];
       if (!event || (index === 0 && emptyInitialWatchlistEvent(event))) continue;
+      // Separate updates to different members can share a time and a mode. The content tells them apart without depending on
+      // their order or on which neighbours are still retained, and an exact copy still has the same identity.
       const eventIdentity = [name.toLowerCase(), event.checkedAt, event.mode,
-        ...(!event.checkedAt ? [sha256IdentityHex(new TextEncoder().encode(JSON.stringify(event)))] : [])] as const;
+        sha256IdentityHex(new TextEncoder().encode(JSON.stringify(event)))] as const;
       const ownerId = stableComparisonLedgerId('watchlist-event', eventIdentity);
       if (seenEvents.has(ownerId)) {
         counters.duplicateRecords += 1;

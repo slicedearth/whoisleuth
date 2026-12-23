@@ -1,4 +1,5 @@
 // Pure evidence-coverage projection shared by Lookup artefact builders.
+import { compactDnsLimited, dnsQueryState } from '../evidence/dns-query-outcome.mts';
 import type { EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
 export type { EvidenceCoverageCategory, EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
 
@@ -84,7 +85,7 @@ function dnsLimitations(dnsEvidence: Record<string, unknown>): string[] {
   const limitations = stringList(dnsEvidence.limitations);
   const failures = Object.entries(record(dnsEvidence.diagnostics))
     .slice(0, 16)
-    .filter(([, value]) => record(value).status === 'error')
+    .filter(([, value]) => dnsQueryState(value) === 'error')
     .map(([name, value]) => `${name.toUpperCase()}: ${record(value).error || 'query failed'}`)
     .join(' · ');
   return failures ? [...limitations, failures] : limitations;
@@ -286,7 +287,7 @@ export function buildLookupEvidenceCoverageLedger(
         label: 'DNS',
         category: 'network',
         status: dnsEvidence.status,
-        complete: dnsEvidence.complete,
+        complete: compactDnsLimited(dnsEvidence) ? false : dnsEvidence.complete,
         truncated: dnsEvidence.truncated,
         limitations: dnsLimitations(dnsEvidence),
       },

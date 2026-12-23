@@ -4,7 +4,7 @@
 // canonical form while consumers retain the original source values.
 
 import { isRedactionMarker } from '../packages/evidence/redaction-markers.mts';
-import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
+import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars, publishedValueLimited } from '../packages/evidence/registration-nameservers.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 import { registrationDate, registryDateIso, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 
@@ -67,8 +67,7 @@ function fieldState(value: unknown, condition: SourceCondition, source: UnknownR
     if (eligible !== undefined && (condition === 'incomplete' || !eligible)) return 'incomplete';
     // A partial chain may still publish a complete scalar. A retained set
     // cannot establish equality (or a difference) when members may be missing.
-    if (source.serverTruncated === true || source.truncated === true || source[`${key}Truncated`] === true
-      || Array.isArray(source.fieldsTruncated) && (source.fieldsTruncated.length > 64 || source.fieldsTruncated.includes(key))
+    if (publishedValueLimited(source, key)
       || key.endsWith('Date') && source.eventsTruncated === true
       || key === 'dnssec' && state === 'value' && !normalizeDnssec(value)) return 'incomplete';
     if (key.endsWith('Date') && state === 'value') {
@@ -310,7 +309,7 @@ export function compareRegistrySources(
     });
   };
   // The bounded CLI projection retains ambiguity without copying the contact inventory.
-  const ambiguous = (source: UnknownRecord) => !legacy && (source.registrarAmbiguous === true || hasMultipleRegistrars(source));
+  const ambiguous = (source: UnknownRecord) => !legacy && hasMultipleRegistrars(source);
   const ambiguousLeft = ambiguous(rdap), ambiguousRight = options.rdapPair && ambiguous(whois);
   const fields = [
     compareField('Domain', 'domain', rdap.domain, options.rdapPair ? whois.domain : whois.domainName, normalizeDomain, sourceHealth),

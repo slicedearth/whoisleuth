@@ -1048,10 +1048,10 @@ test('registry access constraints remain neutral, explicit, and mobile-safe', as
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        query: `example.${suffix}`, type: 'domain', registrableDomain: `example.${suffix}`,
-        availability: { state: newlyPublished ? 'registered' : 'unknown', confidence: newlyPublished ? 'high' : 'low', domain: `example.${suffix}`, detail: newlyPublished ? 'The discovered registry returned this domain.' : 'Registry sources were inconclusive.' },
+        query, type: 'domain', registrableDomain: query,
+        availability: { state: newlyPublished ? 'registered' : 'unknown', confidence: newlyPublished ? 'high' : 'low', domain: query, detail: newlyPublished ? 'The discovered registry returned this domain.' : 'Registry sources were inconclusive.' },
         rdap: failed ? { error: 'Fixture RDAP discovery failed.' } : isDev || newlyPublished
-          ? { parsed: { domain: `example.${suffix}` } }
+          ? { parsed: { domain: query } }
           : { status: 'unsupported', detail: 'No RDAP service is listed for this target in the IANA bootstrap.' },
         whois: failed ? { error: 'Fixture WHOIS transport failed.', chain: [] } : {
           status: whoisState, chain: [], detail: whoisState === 'skipped'

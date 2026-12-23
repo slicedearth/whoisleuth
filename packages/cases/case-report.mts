@@ -9,6 +9,7 @@
 // registry/web responses, contacts, cookies, screenshots, and authentication
 // data. Reports contain only the normalized case record.
 
+import { claimSharingMarkings } from '../interchange/sharing-policy.mts';
 import { caseEvidenceTimeline, caseEvidenceWithoutCollectionReceipts, compareCaseEvidence, currentCaseEvidence, publishedCaseEvidenceTimelineForVerification } from './case-evidence-model.mts';
 import type { CaseEvidenceSnapshot, CaseRecord, EvidenceFactor } from './case-model.mts';
 import { httpSecurityHeaderLabel } from './http-summary.mts';
@@ -333,7 +334,7 @@ export function buildCaseReport(
           provenance: {
             ...item.provenance,
             labels: [...item.provenance.labels],
-            markings: [...item.provenance.markings],
+            markings: claimSharingMarkings(item.provenance),
           },
         } : {}),
       })),
@@ -586,7 +587,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
         if (reasons.includes('risk-model')) lines.push('> Risk scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
         if (reasons.includes('opportunity-model')) lines.push('> Opportunity scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
         if (reasons.includes('scan-depth')) lines.push('> Capture depths differ, so unevaluated deep signals are not treated as additions or removals.');
-        if (reasons.includes('collection-quality')) lines.push('> Missing or incomplete observations prevent comparison of affected registration, page, favicon or score fields.');
+        if (reasons.includes('collection-quality')) lines.push('> Some observations are incomplete or lack comparable sources. Compact registration values do not identify their publisher; compare same-source checkpoints to verify a change.');
         if (reasons.length === 0 || reasons.includes('other')) lines.push('> The observations differ materially, but no reliable field-level comparison is available.');
         lines.push('');
       }

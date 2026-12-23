@@ -1,3 +1,4 @@
+import { DNS_QUERY_OUTCOMES } from '../evidence/dns-query-outcome.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
 import type { CaseEvidencePin, CasePinCompleteness } from '../cases/case-response-model.mts';
 import type { CaseRecord } from '../cases/case-record-model.mts';
@@ -85,11 +86,13 @@ function text(value: unknown, maximum = 120): string {
 
 function positivePin(pin: CaseEvidencePin): boolean {
   const value = pin.value.trim().toLowerCase();
-  return Boolean(value)
-    && !['false', 'not observed', 'not found', 'none', 'unavailable', 'unsupported', 'unknown'].includes(value)
-    && pin.sourceState !== 'not_found'
-    && pin.sourceState !== 'unavailable'
-    && pin.sourceState !== 'unsupported';
+  if (!value || ['false', 'not observed', 'not found', 'none', 'unavailable', 'unsupported', 'unknown'].includes(value)) return false;
+  if (pin.category === 'dns') {
+    if (pin.sourceState && !['success', 'partial', 'complete', 'observed'].includes(pin.sourceState)) return false;
+    if (Object.values(DNS_QUERY_OUTCOMES).some(outcome => outcome.label.toLowerCase() === value)
+      || value === 'dns answer incomplete' || value === 'negative dns outcome not recorded') return false;
+  }
+  return !['not_found', 'unavailable', 'unsupported', 'error', 'skipped'].includes(pin.sourceState ?? '');
 }
 
 function pinLayer(pin: CaseEvidencePin): CampaignTemporalLayer | null {

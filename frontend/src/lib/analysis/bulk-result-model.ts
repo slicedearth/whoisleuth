@@ -5,6 +5,8 @@ import type { CompactLookupHttpResponse } from './lookup-response.ts';
 import type { RelationshipObservation } from './relationship-evidence.ts';
 import type { BulkDnsQueryStates } from './bulk-domain-comparison.ts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
+import { compactDnsLimited } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { readRegistrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION } from '../../../../packages/evidence/observation.mts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
@@ -38,6 +40,7 @@ export type BulkAbuseEvidence = {
 
 export interface SavedScanRecord extends WatchlistComparableRecord {
   availability: string;
+  observedAtBasis?: BulkSessionResult['observedAtBasis'];
   registrarName: string;
   nameservers: string[];
   createdDate?: string | null;
@@ -180,7 +183,10 @@ export function compactSourceCoverage(
     }),
   ];
   return sources.flatMap(([source, value, observedAt]) => {
-    const state = sourceState(value);
+    const observation = plainRecord(diagnostics?.[source]) ?? plainRecord(availability[source]);
+    const limited = observation?.complete === false || observation?.truncated === true
+      || source === 'dns' && value === 'success' && compactDnsLimited(availability.dns);
+    const state = sourceState(limited ? 'partial' : value);
     return state ? [{ source, state, observedAt: normalizeExplicitIsoTimestamp(observedAt) }] : [];
   });
 }
@@ -201,10 +207,12 @@ export function toBulkSessionResult(row: ScanResult): BulkSessionResult {
     scanDepth: row.saved.scanDepth,
     ...(row.saved.webCollectionQuality ? { webCollectionQuality: row.saved.webCollectionQuality } : {}),
     observedAt: normalizeExplicitIsoTimestamp(row.saved.observedAt),
+    ...(row.saved.observedAtBasis ? { observedAtBasis: row.saved.observedAtBasis } : {}),
     createdDate: row.saved.createdDate ?? null,
     expiryDate: row.saved.expiryDate ?? null,
     privacyProtected: row.saved.privacyProtected ?? null,
     nameservers: row.nameservers,
+    ...readRegistrationProvenance(row.saved),
     hasMx: row.saved.hasMx ?? null,
     hasNullMx: row.saved.hasNullMx ?? null,
     hasSpf: row.saved.hasSpf ?? null,
@@ -244,12 +252,14 @@ export function fromBulkSessionResult(
     scanDepth: row.scanDepth,
     ...(row.webCollectionQuality ? { webCollectionQuality: row.webCollectionQuality } : {}),
     observedAt: row.observedAt,
+    ...(row.observedAtBasis ? { observedAtBasis: row.observedAtBasis } : {}),
     availability: row.availability,
     registrarName: row.registrar,
     nameservers: row.nameservers,
     createdDate: row.createdDate,
     expiryDate: row.expiryDate,
     privacyProtected: row.privacyProtected ?? null,
+    ...readRegistrationProvenance(row),
     hasMx: row.hasMx,
     hasNullMx: row.hasNullMx,
     hasSpf: row.hasSpf,

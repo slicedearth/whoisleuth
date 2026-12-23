@@ -315,7 +315,7 @@ describe('Lookup route analysis', () => {
       assert.equal(snapshot({ rdap: {} }, repeated('rdap'), { rdap: { status: 'error' } }).registrar, null);
     });
 
-    test('refreshing a saved Case with an incomplete registrar records no change, and a complete one still does', () => {
+    test('refreshing a Case keeps the complete registrar as context without inferring publisher continuity', () => {
       const LATER = '2026-07-02T00:00:00.000Z', LAST = '2026-07-03T00:00:00.000Z';
       const changes = (before: Parameters<typeof compareCaseEvidence>[0], after: Parameters<typeof compareCaseEvidence>[1]) =>
         compareCaseEvidence(before, after).filter(change => change.field === 'registrar');
@@ -331,7 +331,9 @@ describe('Lookup route analysis', () => {
             assert.deepEqual([first!.registrar, second!.registrar, changes(first!, second!)], ['Published Registrar', null, []]);
             assert.ok(caseEvidenceIncomparableReasons(first!, second!).includes('collection-quality'));
             const complete = updateCase(limited.cases, opened.record.id, { evidence: capture('Changed Registrar', {}, LAST) }, LAST);
-            assert.equal(changes(complete.record.evidenceHistory[0]!, complete.record.evidenceHistory[2]!).length, 1);
+            const last = complete.record.evidenceHistory[2]!;
+            assert.equal(last.registrar, 'Changed Registrar');
+            assert.deepEqual(changes(first!, last), []);
           }
         }
       }

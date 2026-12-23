@@ -1,7 +1,7 @@
 import type { CaseRecord } from '../cases/case-record-contracts.mts';
 import { MAX_BOUNDED_JSON_CONTAINER_ITEMS, parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { caseEvidenceFieldScope, caseEvidenceTimeline } from '../cases/case-evidence-model.mts';
+import { caseEvidenceFieldScope, caseEvidenceTimeline, casePublicationDifferences } from '../cases/case-evidence-model.mts';
 import { domainTransitionReview } from './domain-transition-review.mts';
 import { MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { array, domain, enumeration, exact, iso, text } from '../evidence/artifact-structure.mts';
@@ -122,21 +122,26 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
         detail: `Some fields are not comparable: ${reasons.map(reason => ({
           'observation-context': 'different hostname or selected-page context',
           'scan-depth': 'different collection depth',
-          'collection-quality': 'missing registration values or incomplete page/favicon collection',
+          'collection-quality': 'missing registration values or publisher attribution, or incomplete page/favicon collection',
           'risk-model': 'different or unknown risk model',
           'opportunity-model': 'different or unknown opportunity model',
           other: 'other differences outside the compared fields',
         })[reason]).join('; ')}. These gaps do not establish activation, disappearance or resolution.`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,
-        hostname: after.observationHostname ?? record.domain });
+        hostname: reasons.length === 1 && reasons[0] === 'collection-quality' && casePublicationDifferences(before, after).length
+          ? record.domain : after.observationHostname ?? record.domain });
     }
-    for (const change of changes ?? []) {
+    const publications = casePublicationDifferences(before, after).map(({ field, label }) => ({
+      field, label, before: before[field], after: after[field],
+    }));
+    for (const change of [...(changes ?? []), ...publications]) {
       const category = family(change.field); if (!category) continue;
-      const prompt = domainTransitionReview(change.field, change.before, change.after);
+      const contextual = !('tone' in change);
+      const prompt = contextual ? null : domainTransitionReview(change.field, change.before, change.after);
       if (prompt) prompts.add(prompt);
       const windows = declared.expectedChanges.filter(row => row.family === category && Date.parse(row.start) <= Date.parse(after.capturedAt) && Date.parse(row.end) >= Date.parse(before.capturedAt));
-      observations.push({ label: `${category} · ${change.label}`, state: 'changed',
-        detail: `${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}${windows.length ? ` · Overlaps ${windows.length} analyst-declared expected-change window(s); not automatically approved.` : ''}`,
+      observations.push({ label: `${category} · ${change.label}`, state: contextual ? 'partial' : 'changed',
+        detail: `${contextual ? 'Reported values only; publisher identity is unavailable. ' : ''}${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}${windows.length ? ` · Overlaps ${windows.length} analyst-declared expected-change window(s); not automatically approved.` : ''}`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,
         hostname: caseEvidenceFieldScope(change.field) === 'registration' ? record.domain : after.observationHostname ?? null });
     }

@@ -5,6 +5,7 @@
 
 import {
   caseEvidenceTimeline,
+  casePublicationDifferences,
   compareCaseEvidence,
   latestCaseEvidence,
 } from '../../../../packages/cases/case-evidence-model.mts';
@@ -76,6 +77,7 @@ type EvidenceChange = ReturnType<typeof compareCaseEvidence>[number];
 export type TimelineEntry = ReturnType<typeof caseEvidenceTimeline>[number] & {
   displayIndex: number;
   nameserverLimitation?: string;
+  publications?: ReturnType<typeof reportedPublicationValues>;
 };
 type SnapshotGroup = {
   name: string;
@@ -244,6 +246,12 @@ export function recheckComparisonSummary(changes: readonly EvidenceChange[]): {
   };
 }
 
+export function reportedPublicationValues(before: CaseEvidenceSnapshot, after: CaseEvidenceSnapshot) {
+  return casePublicationDifferences(before, after).map(({ field, label }) => ({
+    field, label, earlier: formatChangeValue(field, before[field]), later: formatChangeValue(field, after[field]),
+  }));
+}
+
 function formatChangeValue(field: string, value: unknown): string {
   if (value === null || value === undefined) return 'Not observed';
   if (Array.isArray(value)) {
@@ -295,7 +303,8 @@ export function deriveTimeline(evidenceHistory: CaseEvidenceSnapshot[] | null | 
     const previous = entries[index + 1]?.snapshot;
     const current = entry.snapshot.nameservers.length > 0;
     const gap = previous && entry.incomparableReasons.includes('collection-quality') && Boolean(previous.nameservers.length) !== current;
-    return { ...entry, displayIndex: index + 1, ...(gap ? { nameserverLimitation: current
+    const publications = previous && !entry.orderingLimitation ? reportedPublicationValues(previous, entry.snapshot) : [];
+    return { ...entry, displayIndex: index + 1, publications, ...(gap ? { nameserverLimitation: current
       ? 'Earlier nameserver evidence was unavailable.' : 'Later nameserver evidence was unavailable.' } : {}) };
   });
 }

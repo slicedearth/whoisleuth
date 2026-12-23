@@ -18,7 +18,7 @@ function record(value: unknown): PublishedRecord {
 /** A retained first-match name cannot resolve several registrar entities. Their numeric IDs are assessed separately. */
 export function hasMultipleRegistrars(publication: PublishedRecord): boolean {
   const registrars = record(publication.entitiesByRole).registrar;
-  return Array.isArray(registrars) && registrars.length > 1;
+  return publication.registrarAmbiguous === true || Array.isArray(registrars) && registrars.length > 1;
 }
 
 const succeeded = (state: unknown) => sourceEligibility({ state, complete: null }).eligible;
@@ -91,7 +91,83 @@ function notFoundPublication(parsed: PublishedRecord): PublishedRecord {
 export function publishedRegistration(diagnostic: PublishedRecord, answer: PublishedRecord): PublishedRecord {
   const parsed = record(answer.parsed);
   if (recordedResult(parsed) === 'not_found') return notFoundPublication(parsed);
-  return sourceOutcome(diagnostic, answer) === 'not_found' ? {} : parsed;
+  if (sourceOutcome(diagnostic, answer) === 'not_found') return {};
+  // A bare partial status may only concern a referral. Keep an explicit
+  // whole-answer limit with the values when a comparison drops the wrapper.
+  return registrationSource(diagnostic, answer).complete === false && Object.keys(parsed).length
+    ? { ...parsed, complete: false } : parsed;
+}
+
+/** What supplied a compact registration value. `dns` is a live delegation, not a registration publication. */
+export type RegistrationSupplier = 'rdap' | 'whois' | 'dns';
+const REGISTRATION_SUPPLIERS = ['rdap', 'whois', 'dns'] as const;
+export const COMPACT_REGISTRATION_FIELDS = Object.freeze(['registrarName', 'nameservers', 'createdDate', 'expiryDate', 'privacyProtected'] as const);
+export type CompactRegistrationField = typeof COMPACT_REGISTRATION_FIELDS[number];
+type RegistrationFieldSources = Partial<Record<CompactRegistrationField, RegistrationSupplier | 'not_recorded'>>;
+
+/**
+ * The source that supplied a compact record's registration values, with each field that came from another or an
+ * unrecorded source. Nothing here means that the source is unknown, as it is for every older record.
+ */
+export interface RegistrationProvenance {
+  registrationSource?: RegistrationSupplier;
+  registrationFieldSources?: RegistrationFieldSources;
+}
+
+function registrationSupplier(value: unknown): RegistrationSupplier | null {
+  return REGISTRATION_SUPPLIERS.find(source => source === value) ?? null;
+}
+
+/** Name the supplier once and keep only the fields that differ from it. A field left out follows the supplier. */
+export function registrationProvenance(source: unknown, fields: Readonly<Partial<Record<CompactRegistrationField, unknown>>> = {}): RegistrationProvenance {
+  const supplier = registrationSupplier(source);
+  const exceptions = COMPACT_REGISTRATION_FIELDS.flatMap(field => {
+    if (!Object.hasOwn(fields, field)) return [];
+    const own = registrationSupplier(fields[field]);
+    return own === supplier ? [] : [[field, own ?? 'not_recorded'] as const];
+  });
+  return {
+    ...(supplier ? { registrationSource: supplier } : {}),
+    ...(exceptions.length ? { registrationFieldSources: Object.fromEntries(exceptions) as RegistrationFieldSources } : {}),
+  };
+}
+
+/** Provenance for retained values whose sources are already resolved, naming their most common known source once. */
+export function retainedRegistrationProvenance(sources: Readonly<Partial<Record<CompactRegistrationField, RegistrationSupplier | null>>>): RegistrationProvenance {
+  const known = Object.values(sources);
+  const count = (source: RegistrationSupplier) => known.filter(item => item === source).length;
+  const [supplier] = REGISTRATION_SUPPLIERS.filter(source => count(source) > 0).sort((left, right) => count(right) - count(left));
+  return registrationProvenance(supplier, sources);
+}
+
+/** Read bounded provenance from a retained record. An unrecognised source is unknown and never falls back to another. */
+export function readRegistrationProvenance(value: PublishedRecord | RegistrationProvenance): RegistrationProvenance {
+  return registrationProvenance(value.registrationSource, record(value.registrationFieldSources));
+}
+
+/** The recorded source of one compact value, or null when it is unknown. */
+export function registrationFieldSource(provenance: RegistrationProvenance, field: CompactRegistrationField): RegistrationSupplier | null {
+  const own = provenance.registrationFieldSources?.[field];
+  return own === 'not_recorded' ? null : own ?? provenance.registrationSource ?? null;
+}
+
+/**
+ * The state of the source that supplied a compact registration value. A limited decision always limits it, and no other
+ * source's success stands in for the supplier. A live delegation publishes no registration value.
+ */
+export function compactRegistrationState<T extends string>(
+  coverage: readonly { source: string; state: T }[], supplier: RegistrationSupplier | null,
+): T | 'not_recorded' | 'unavailable' {
+  const state = (source: string) => coverage.find(item => item.source === source)?.state;
+  const decision = state('availability');
+  if (decision !== undefined && decision !== 'complete') return decision;
+  if (supplier === 'dns') return 'unavailable';
+  if (supplier) return state(supplier) ?? 'not_recorded';
+  // An older record does not name its supplier. Complete RDAP qualifies the value only if partial WHOIS could not have
+  // supplied it. RDAP that was not complete still limits it, whether or not WHOIS answered.
+  const rdap = state('rdap'), whois = state('whois');
+  if (rdap === 'complete' && whois === 'partial') return 'not_recorded';
+  return rdap ?? whois ?? decision ?? 'not_recorded';
 }
 
 function canonicalPublishedName(value: unknown): string | null {
@@ -116,7 +192,7 @@ function unnamedPublication(domain: unknown, publication: PublishedRecord, name:
 
 /** A source's state, with any limit on the answer as a whole. It is the same whether the diagnostic or the answer records it. */
 export function registrationSource(diagnostic: PublishedRecord, answer: PublishedRecord) {
-  const limited = [diagnostic, answer].some(item => item.complete === false || item.truncated === true);
+  const limited = [diagnostic, answer, record(answer.parsed)].some(item => item.complete === false || item.truncated === true);
   return { state: sourceOutcome(diagnostic, answer), complete: limited ? false : null };
 }
 
@@ -125,6 +201,13 @@ export function registrationSourceState(diagnostic: PublishedRecord, answer: Pub
   const { state, complete } = registrationSource(diagnostic, answer);
   if (typeof state !== 'string') return undefined;
   return complete === false && succeeded(state) ? 'partial' : state;
+}
+
+const PUBLICATION_LABELS = { rdap: 'Registry RDAP', whois: 'WHOIS' } as const;
+
+/** The publication that a labelled fact came from, or null when it names neither. */
+export function labelledRegistrationSource(label: unknown): 'rdap' | 'whois' | null {
+  return label === PUBLICATION_LABELS.rdap ? 'rdap' : label === PUBLICATION_LABELS.whois ? 'whois' : null;
 }
 
 function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnostic: PublishedRecord, answer: PublishedRecord) {
@@ -137,7 +220,7 @@ function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnost
   const unnamed = unnamedPublication(domain, parsed, name), unbound = mismatched || unnamed;
   const result = recordedResult(parsed), notFound = source.state === 'not_found' || result === 'not_found';
   return {
-    id, label: id === 'rdap' ? 'Registry RDAP' : 'WHOIS', parsed, name, source, identified, mismatched, unnamed, unbound, notFound,
+    id, label: PUBLICATION_LABELS[id], parsed, name, source, identified, mismatched, unnamed, unbound, notFound,
     registrarAmbiguous, contradicted: contradictsOwnValues(answer),
     /** Whether this source can support a value that the registration decision repeats from it. */
     supportsDecision: !unbound && !notFound && result !== 'inconclusive',
@@ -168,9 +251,9 @@ export function registrationPublications(lookup: PublishedRecord) {
 type PublishedField = 'registrar' | 'dnssec' | 'dsData' | 'nameservers' | 'statuses';
 
 /** Whether an omission can affect this value. Omissions elsewhere in the publication do not count. */
-export function publishedValueLimited(publication: PublishedRecord, field: PublishedField): boolean {
+export function publishedValueLimited(publication: PublishedRecord, field: string): boolean {
   const { fieldsTruncated: fields, truncatedEntityRoles: roles } = publication;
-  return publication.serverTruncated === true || publication.truncated === true || publication[`${field}Truncated`] === true
+  return publication.complete === false || publication.serverTruncated === true || publication.truncated === true || publication[`${field}Truncated`] === true
     || Array.isArray(fields) && (fields.length > 64 || fields.includes(field))
     || field === 'registrar' && Array.isArray(roles) && (roles.length > 11 || roles.includes('registrar'));
 }

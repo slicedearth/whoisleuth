@@ -183,7 +183,7 @@ for (const kind of ['express', 'native'] as const) {
       const response = await server.response();
       assert.match(response.headers.get('content-type') ?? '', /application\/x-ndjson/u);
       assert.equal(response.headers.get('cache-control'), 'no-store');
-      const result = requestLookup('/api/lookup', { fetchImpl: async () => response, onProgress: update => {
+      const result = requestLookup('/api/lookup?q=example.test', { fetchImpl: async () => response, onProgress: update => {
         if (update.snapshot?.settledSources.length === 1) seen.resolve();
       } }).then(value => { finished = true; return value; });
       await seen.promise; assert.equal(finished, false); assert.equal(await active(), 1);
@@ -204,7 +204,7 @@ for (const kind of ['express', 'native'] as const) {
     });
     try {
       const controller = new AbortController();
-      const result = requestLookup('/api/lookup', { signal: controller.signal, fetchImpl: () => server.response(),
+      const result = requestLookup('/api/lookup?q=example.test', { signal: controller.signal, fetchImpl: () => server.response(),
         onProgress: update => { if (update.snapshot?.settledSources.length) seen.resolve(); } });
       await seen.promise; controller.abort();
       const cancelled = await result;

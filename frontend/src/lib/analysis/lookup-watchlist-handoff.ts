@@ -1,5 +1,6 @@
 import { hashString, normalizeEvidenceDomain } from '../../../../packages/cases/case-record-core.mts';
 import { capturedWebCollectionQuality, normalizeWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
+import { readRegistrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
 import type { WatchlistComparableRecord } from './watchlist-history.ts';
 import {
   MAX_WATCHLIST_NAME_LENGTH,
@@ -71,6 +72,9 @@ export function buildLookupWatchlistRecord(
     domain,
     scanDepth,
     registrarName: evidence.registrar,
+    ...readRegistrationProvenance(evidence),
+    ...(Array.isArray(evidence.sourceCoverage) ? { sourceCoverage: evidence.sourceCoverage } : {}),
+    ...(Array.isArray(evidence.qualifiedRegistrationFields) ? { qualifiedRegistrationFields: evidence.qualifiedRegistrationFields } : {}),
   };
   // Watchlist checks compare the site at the host, not a selected path.
   const selectedPage = evidence.webObservationMode === 'selected_url';

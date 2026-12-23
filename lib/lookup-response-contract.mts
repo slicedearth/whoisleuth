@@ -31,8 +31,10 @@ import {
   normalizeExplicitIsoTimestamp,
 } from '../packages/evidence/observation.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
+import { canonicalIpAddress } from '../packages/contracts/ip-address.mts';
 import { canonicalRegistrableDomain } from '../packages/analysis/registrable-domain.mts';
-import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
+import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
+import { lookupRangeContains, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import {
@@ -909,6 +911,29 @@ function validAvailabilityScalars(value: JsonObject): boolean {
     && validOptionalStringArray(value.mxHosts, MAX_LOOKUP_DNS_RECORDS_PER_TYPE, 253);
 }
 
+/** A registration domain is not the requested host. Compare the actual collection identities, never a redacted page path. */
+export function matchesLookupTarget(response: LookupHttpResponse, target: string, selectedPage: boolean): boolean {
+  if ((response.availability.webObservationMode === 'selected_url') !== selectedPage) return false;
+  if (response.type === 'domain') {
+    const hostname = normalizedDomain(target);
+    return hostname !== null && hostname === normalizedDomain(response.query)
+      && (response.inputHostname === undefined || normalizedDomain(response.inputHostname) === hostname);
+  }
+  if (selectedPage || response.inputHostname != null || response.registrableDomain != null
+    || response.availability.domain != null || response.availability.observationHostname != null) return false;
+  const parsed = record(response.rdap.parsed);
+  if ([parsed.startAddress, parsed.endAddress, parsed.startAutnum, parsed.endAutnum].some(value => value != null)
+    && !lookupRangeContains(response.type, target, parsed)) return false;
+  if (response.type === 'asn') {
+    const expected = /^(?:AS)?(\d+)$/iu.exec(target);
+    const actual = /^(?:AS)?(\d+)$/iu.exec(response.query);
+    return !!expected && !!actual && Number(expected[1]) <= 0xffffffff && Number(expected[1]) === Number(actual[1]);
+  }
+  const address = canonicalIpAddress(target);
+  return address !== null && (response.type === 'ipv6') === address.includes(':')
+    && address === canonicalIpAddress(response.query);
+}
+
 function validLookupDomainIdentity(value: JsonObject): boolean {
   if (value.type !== 'domain') return true;
   const availability = record(value.availability);
@@ -1265,7 +1290,9 @@ function createLookupHttpResponse(
 }
 
 function createLookupViewModel(response: LookupHttpResponse | null): LookupViewModel {
-  const availability = record(response?.availability);
+  const raw = record(response?.availability);
+  const tlsEvidence = record(scopedLookupTls(raw, String(response?.registrableDomain ?? raw.domain ?? '')));
+  const availability = raw.tls && raw.tls !== tlsEvidence ? { ...raw, tls: tlsEvidence } : raw;
   const rdap = record(response?.rdap);
   const whois = record(response?.whois);
   const diagnostics = record(response?.diagnostics);
@@ -1303,7 +1330,6 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const dnsEvidence = record(availability.dns);
   const httpEvidence = record(availability.http);
   const httpResponse = record(httpEvidence.response);
-  const tlsEvidence = record(availability.tls);
   const tlsCertificate = record(tlsEvidence.certificate);
   const pageIdentity = record(availability.pageIdentity);
   const pageOpenGraph = record(pageIdentity.openGraph);

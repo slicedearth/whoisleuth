@@ -113,7 +113,7 @@ test('a browser monitoring plan runs through the CLI and its Watchlist export me
     runUnifiedLookup: async (target: { value: string }) => {
       collected.push(target.value);
       return { availability: { state: 'registered', nameservers: ['ns.example'], hasMx: true, hasSpf: true, hasDmarc: false,
-        activityStatus: 'active', pageTitle: 'Example page', webCollectionQuality: capturedWebCollectionQuality('complete', 'complete') },
+        dns: { source: 'dns', status: 'success', complete: true }, activityStatus: 'active', pageTitle: 'Example page', webCollectionQuality: capturedWebCollectionQuality('complete', 'complete') },
         diagnostics: { rdap: { status: 'success' } } };
     },
   });

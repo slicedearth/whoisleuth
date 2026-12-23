@@ -11,6 +11,8 @@ import {
   type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
+import { dnsQueryLimited } from '../packages/evidence/dns-query-outcome.mts';
+import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
 import { lookupSourceTruncated } from './lookup-progress.mts';
 import { hasFailedWhoisReferral, whoisPublicationTime } from './whois-contracts.mts';
@@ -303,10 +305,12 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const issues = record(record(lookup.diagnostics).clockIssues);
   const dns = observation('DNS', availability.dns, lookup.generatedAt, !!issues.dns);
   const dnsRecords = record(record(availability.dns).records);
+  const limitedAddresses = ['a', 'aaaa'].some(family => dnsQueryLimited(availability.dns, family));
   const http = observation('HTTP', availability.http, lookup.generatedAt, !!issues.http);
   const httpEvidence = record(availability.http);
-  const tls = observation('TLS', availability.tls, lookup.generatedAt, !!issues.tls);
-  const certificate = record(record(availability.tls).certificate);
+  const handshake = scopedLookupTls(availability, String(lookup.registrableDomain ?? availability.domain ?? ''));
+  const tls = observation('TLS', handshake, lookup.generatedAt, !!issues.tls);
+  const certificate = record(handshake.certificate);
   const addresses = [...(Array.isArray(dnsRecords.a) ? dnsRecords.a : []), ...(Array.isArray(dnsRecords.aaaa) ? dnsRecords.aaaa : [])];
   const status = record(httpEvidence.response).status;
 
@@ -316,7 +320,7 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
     dateFact('expiryDate', 'registration.expires', 'Expires'),
     registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses), 'statuses'),
     registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers'),
-    fact('dns.addresses', 'IP addresses', listValue(addresses), dns, 'web-evidence'),
+    fact('dns.addresses', 'IP addresses', listValue(addresses), limitedAddresses ? { ...dns, complete: false } : dns, 'web-evidence'),
     fact('http.final_origin', 'Final origin', websiteOrigin(httpEvidence.finalUrl), http, 'web-evidence'),
     fact('http.response_status', 'HTTP status', Number.isSafeInteger(status) ? String(status) : null, http, 'web-evidence'),
     fact('tls.issuer', 'TLS issuer', tlsIssuerLabel(certificate.issuer), tls, 'web-evidence'),

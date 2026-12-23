@@ -87,7 +87,7 @@ test('independent schema-5 writer bytes reconstruct cold without pruning or acti
   assert.deepEqual(watchlistActiveDomains(read.Unaffected!), ['unaffected.example']);
   assert.equal(projectHostedWatchlistEntry(recovered), null);
   const exported = buildWatchlistExport(read, '2026-10-04T00:00:00.000Z');
-  assert.equal(exported.version, 6);
+  assert.equal(exported.version, 7);
   assert.deepEqual(mergeWatchlistStores({}, JSON.parse(JSON.stringify(exported))).watchlists, read);
   assert.deepEqual(mergeWatchlistStores({}, old).watchlists, read);
   const written = await prepareLocalDataContent(WATCHLISTS_COLLECTION, read, plaintextJsonCodec);
@@ -95,7 +95,7 @@ test('independent schema-5 writer bytes reconstruct cold without pruning or acti
     records: written.records,
     manifest: {
       ...manifest,
-      schemaVersion: 6,
+      schemaVersion: 7,
       serializedBytes: written.serializedBytes,
       digest: written.digest,
       recordCount: written.records.length,
@@ -154,7 +154,7 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
         assert.ok(!exported.includes('\n'));
         assert.deepEqual(mergeWatchlistStores({}, parseWatchlistExport(exported)).watchlists, recovered);
         const rewritten = await prepareLocalDataContent(WATCHLISTS_COLLECTION, recovered, codec);
-        const newCapture = { records: rewritten.records, manifest: { ...oldCapture.manifest, schemaVersion: 6, serializedBytes: rewritten.serializedBytes, digest: rewritten.digest } };
+        const newCapture = { records: rewritten.records, manifest: { ...oldCapture.manifest, schemaVersion: 7, serializedBytes: rewritten.serializedBytes, digest: rewritten.digest } };
         assert.deepEqual(await decodeLocalDataSnapshots([WATCHLISTS_COLLECTION], [newCapture], codec), [recovered]);
         const before = structuredClone(recovered);
         const edit = planWatchlistUpdate(recovered, 'Unaffected', [{ domain: 'extra.example', availability: 'registered', scanDepth: 'fast' }], 'fast', 'merge');
@@ -176,7 +176,7 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
     const ordinary = normalizeWatchlistStore(tooLarge).watchlists;
     const context = ordinary.Retained!.domainMetadata[0]!.contexts[0]!;
     // Retain a legal ordinary shape precisely one byte over its unchanged cap.
-    const shortage = MAX_WATCHLIST_STORE_BYTES + 1 - Buffer.byteLength(JSON.stringify({ schema: 'whoisleuth.watchlists', version: 6, watchlists: ordinary }));
+    const shortage = MAX_WATCHLIST_STORE_BYTES + 1 - Buffer.byteLength(JSON.stringify({ schema: 'whoisleuth.watchlists', version: 7, watchlists: ordinary }));
     assert.ok(shortage >= 0 && context.reason.length + shortage <= 300);
     (context as { reason: string }).reason += 'x'.repeat(shortage);
     assert.throws(() => serializeWatchlistStore(ordinary), /storage is full/);

@@ -10,6 +10,7 @@ import type { JsonObject, LookupHttpResponse, LookupViewModel } from './lookup-r
 import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
+import { lookupTlsPublicKeyObservation } from '../../../../packages/evidence/lookup-tls-observation.mts';
 import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
 import {
@@ -139,7 +140,7 @@ export function buildLookupDnsRehearsalEvidence(
   result: LookupHttpResponse | null,
   lookupView: LookupViewModel,
 ) {
-  const { availability, rdapParsed, dnsEvidence, dnsRecords, tlsPublicKey } = lookupView;
+  const { availability, rdapParsed, dnsEvidence, dnsRecords } = lookupView;
   const { rdap, whois } = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
   const sameRegistrationScope = lookupObservationHostname(availability) === (availability.domain ?? result?.registrableDomain);
   const verification = result?.type === 'domain' ? projectDnsChangeObservation({
@@ -172,7 +173,7 @@ export function buildLookupDnsRehearsalEvidence(
     }],
     currentRegistrationStatuses: [rdap, whois].flatMap(item => supportsRegistrationValue(item, 'statuses')
       ? stringList(item.parsed.statuses, 100, 160) : []),
-    currentTlsSpkiSha256: sameRegistrationScope ? tlsPublicKey.fingerprintSha256 : null,
+    currentTlsSpkiSha256: sameRegistrationScope && result?.registrableDomain ? lookupTlsPublicKeyObservation(availability, result.registrableDomain).spkiSha256 : null,
   };
 }
 

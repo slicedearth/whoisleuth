@@ -29,7 +29,8 @@ import {
   registrationPublicationMatchesDomain, registrationPublications,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
-import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { lookupTlsScope, tlsPublicKeyDigest } from '../../../../packages/evidence/lookup-tls-observation.mts';
+import { dnsAddressFamilyEvidence, dnsQueryLimited, dnsQueryState, lookupMxObservation } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
 // DNS fields; it is not a baseline count of the current projection.
@@ -114,6 +115,11 @@ function record(value: unknown): JsonObject {
 }
 
 const MAX_FACT_MEMBERS = 20;
+
+function listClipped(value: unknown): boolean {
+  return Array.isArray(value) && (value.length > MAX_FACT_MEMBERS
+    || value.some(item => typeof item !== 'string' || item.length > 300));
+}
 
 function normalizedStrings(value: unknown, maximum = MAX_FACT_MEMBERS): string[] {
   return [...new Set((Array.isArray(value) ? value : [])
@@ -252,8 +258,7 @@ export function buildLookupCheckpointFacts(
       ? [publication.serverTruncated, publication.truncated, publication.eventsTruncated].includes(true)
       : publishedValueLimited(publication, value);
     const truncated = omitted || selected.diagnostic.truncated === true || selected.answer.truncated === true
-      || nameservers && (Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
-        || (selected.value?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH);
+      || listClipped(publication[value]) || (selected.value?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH;
     return {
       field, label, category: 'registration', value: selected.value, source: selected.label,
       ...(registrationHostname && !selected.unidentified ? { observationHostname: registrationHostname } : {}),
@@ -281,7 +286,7 @@ export function buildLookupCheckpointFacts(
   const tlsObservedAt = normalizeExplicitIsoTimestamp(tls.observedAt);
   const tlsCertificate = record(tls.certificate);
   const tlsAltNames = record(tlsCertificate.subjectAltNames);
-  const tlsPublicKey = record(tlsCertificate.publicKey);
+  const spki = tlsPublicKeyDigest(tls);
   const tlsIssuer = record(tlsCertificate.issuer ?? tls.issuer);
   const network = record(view.observedNetworkContext);
   const networkRegistration = record(network.network);
@@ -296,7 +301,22 @@ export function buildLookupCheckpointFacts(
   const pageOrigin = lookupInspectedPageOrigin(http);
   const requestedHost = lookupObservationHostname(availability);
   // The canonical leaf rules decide whether this observation describes one complete leaf for the scoped host.
-  const tlsLeaf = lookupTlsLeafObservation(availability, String(availability.domain ?? response.registrableDomain ?? ''));
+  const domain = String(response.registrableDomain ?? '');
+  const tlsLeaf = lookupTlsLeafObservation(availability, domain);
+  const tlsScoped = lookupTlsScope(availability, domain).matches;
+  const mx = lookupMxObservation(availability, domain);
+  const mxHosts = mx.values?.map(value => value.slice(value.indexOf(' ') + 1)).filter(host => host !== '.');
+  const families = (['a', 'aaaa'] as const).map(family => ({ family, evidence: dnsAddressFamilyEvidence(dns, family) }));
+  const addresses = families.flatMap(({ family, evidence }) =>
+    Array.isArray(dnsRecords[family]) && dnsRecords[family].length && evidence.value ? evidence.value.split(' · ') : [])
+    .sort((left, right) => left.localeCompare(right));
+  const positiveAddress = families.some(({ evidence }) => evidence.outcome === 'records' && evidence.state !== 'error');
+  const caa = caaRecords(dnsRecords.caa);
+  const caaClipped = Array.isArray(dnsRecords.caa) && (dnsRecords.caa.length > MAX_FACT_MEMBERS
+    || dnsRecords.caa.some(item => {
+      const { tag, value } = record(item);
+      return typeof tag !== 'string' || tag.length > 32 || typeof value !== 'string' || value.length > 300;
+    }) || listClipped(caa));
   const pageQuality = isWebCollectionQuality(availability.webCollectionQuality)
     ? availability.webCollectionQuality.page : undefined;
   const pageTruncated = http.truncated === true || httpResponse.bodyTruncated === true;
@@ -335,22 +355,27 @@ export function buildLookupCheckpointFacts(
     registrationFact('registration.updated', 'Updated date', 'updatedDate'),
     registrationFact('registration.expires', 'Expiry date', 'expiryDate'),
     registrationFact('registration.nameservers', 'Published nameservers', 'nameservers'),
-    { field: 'dns.nameservers', category: 'dns', label: 'Nameservers', value: factValue(dnsRecords.ns), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
-    { field: 'dns.addresses', category: 'dns', label: 'A and AAAA addresses', value: factValue([...normalizedStrings(dnsRecords.a), ...normalizedStrings(dnsRecords.aaaa)]), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
-    ...(['a', 'aaaa'] as const).map((family) => {
-      const evidence = dnsAddressFamilyEvidence(dns, family);
+    { field: 'dns.nameservers', category: 'dns', label: 'Nameservers', value: factValue(dnsRecords.ns), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: listClipped(dnsRecords.ns) ? true : null, limitations: sourceLimitations(dns.limitations) },
+    { field: 'dns.addresses', category: 'dns', label: 'A and AAAA addresses', value: addresses.join(' · ') || null,
+      source: 'DNS', sourceState: positiveAddress ? dnsState : 'unknown', observedAt: dnsObservedAt, collectionDepth: depth,
+      completeness: families.every(({ evidence }) => evidence.complete) ? completeness(dnsState) : 'partial',
+      truncated: families.some(({ evidence }) => evidence.truncated), limitations: sourceLimitations(dns.limitations) },
+    ...families.map(({ family, evidence }) => {
       return { field: `dns.${family}`, category: 'dns' as const, label: `${family.toUpperCase()} address result`,
         value: evidence.value, source: 'DNS', sourceState: evidence.state, observedAt: dnsObservedAt,
         collectionDepth: depth, completeness: evidence.complete ? 'complete' as const : 'partial' as const,
         truncated: evidence.truncated, limitations: sourceLimitations(dns.limitations) };
     }),
-    { field: 'dns.mx', category: 'dns', label: 'MX hosts', value: factValue(availability.mxHosts ?? dnsRecords.mx), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
-    { field: 'dns.caa', category: 'dns', label: 'CAA records', value: factValue(caaRecords(dnsRecords.caa)), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true || (Array.isArray(dnsRecords.caa) && dnsRecords.caa.length > 20) ? true : null, limitations: sourceLimitations(dns.limitations) },
+    { field: 'dns.mx', category: 'dns', label: 'MX hosts', value: factValue(mxHosts), source: 'DNS',
+      sourceState: mx.state, observedAt: dnsObservedAt, collectionDepth: depth,
+      completeness: mx.hostname && mx.complete ? 'complete' : 'partial', truncated: listClipped(mxHosts) ? true : null,
+      limitations: sourceLimitations(mx.conflicting ? ['The recorded MX hosts disagree with the DNS answer.'] : dns.limitations) },
+    { field: 'dns.caa', category: 'dns', label: 'CAA records', value: factValue(caa), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: caaClipped || (Array.isArray(dnsRecords.caa) && dnsRecords.caa.length > 20) ? true : null, limitations: sourceLimitations(dns.limitations) },
     { field: 'dns.spf', category: 'dns', label: 'SPF publication', value: factValue(availability.hasSpf), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
     { field: 'dns.dmarc', category: 'dns', label: 'DMARC publication', value: factValue(availability.hasDmarc), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
     { field: 'tls.protocol', category: 'tls', label: 'TLS protocol', value: factValue(tls.protocol), source: 'TLS', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
     { field: 'tls.certificate_sha256', category: 'tls', label: 'TLS certificate SHA-256', value: factValue(tlsCertificate.fingerprintSha256), source: 'TLS', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
-    { field: 'tls.spki_sha256', category: 'tls', label: 'TLS public-key SHA-256', value: factValue(tlsPublicKey.fingerprintSha256), source: 'TLS certificate public key', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: ['A public-key digest is not a certificate digest.', ...sourceLimitations(tls.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
+    { field: 'tls.spki_sha256', category: 'tls', label: 'TLS public-key SHA-256', value: spki, source: 'TLS certificate public key', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: ['A public-key digest is not a certificate digest.', ...sourceLimitations(tls.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
     { field: 'tls.issuer', category: 'tls', label: 'TLS issuer', value: entityName(tlsIssuer), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
     { field: 'tls.san_dns_names', category: 'tls', label: 'TLS certificate DNS names', value: factValue(tlsAltNames.dnsNames), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true || tlsAltNames.truncated === true || (Array.isArray(tlsAltNames.dnsNames) && tlsAltNames.dnsNames.length > 20) ? true : null, limitations: ['Certificate names are bounded and may be incomplete when the source is truncated.', ...sourceLimitations(tls.limitations)].slice(0, MAX_CHECKPOINT_LIMITATIONS) },
     { field: 'tls.valid_to', category: 'tls', label: 'TLS certificate expiry', value: factValue(tlsCertificate.validTo), source: 'TLS certificate', sourceState: tlsState, observedAt: tlsObservedAt, collectionDepth: depth, completeness: completeness(tlsState), truncated: tls.truncated === true ? true : null, limitations: sourceLimitations(tls.limitations) },
@@ -377,8 +402,20 @@ export function buildLookupCheckpointFacts(
       : fact.category === 'dns' ? dns : fact.category === 'tls' ? tls
       : ['http', 'page_identity'].includes(fact.category) ? http
       : fact.category === 'network' ? network : fact.category === 'disclosure' ? securityTxt : null;
-    const incomplete = observation?.complete === false;
-    const truncated = fact.truncated === true || observation?.truncated === true
+    const query = fact.field === 'dns.nameservers' ? 'ns'
+      : ['dns.caa', 'dns.spf', 'dns.dmarc'].includes(fact.field) ? fact.field.slice(4) : null;
+    const diagnostic = query && record(dns.diagnostics)[query] != null ? record(record(dns.diagnostics)[query]) : null;
+    const state = diagnostic ? dnsQueryState(diagnostic) : fact.sourceState;
+    const wrongHost = fact.category === 'tls' && !tlsScoped;
+    // A limited answer supports the values it returned. Only a complete empty answer supports an absence.
+    const limitedQuery = query !== null && dnsQueryLimited(dns, query);
+    const unsupportedAbsence = diagnostic !== null && fact.value === 'Not observed' && (limitedQuery || state !== 'not_found');
+    const incomplete = observation?.complete === false || wrongHost || limitedQuery || unsupportedAbsence
+      || diagnostic && state === 'not_found' && fact.value !== 'Not observed';
+    const truncated = fact.truncated === true || observation?.truncated === true || diagnostic?.truncated === true
+      || fact.field === 'tls.san_dns_names' && listClipped(tlsAltNames.dnsNames)
+      || fact.field === 'network.cidrs' && listClipped(networkRegistration.cidrs)
+      || fact.field === 'disclosure.security_txt_contacts' && listClipped(securityTxt.contacts)
       || fact.category === 'page_identity' && httpResponse.bodyTruncated === true;
     const observationHostname = fact.category === 'registration' ? fact.observationHostname
       : lookupObservationHostname({ domain: fact.category === 'disclosure' ? response.inputHostname
@@ -386,6 +423,8 @@ export function buildLookupCheckpointFacts(
     return {
       version: 1,
       ...fact,
+      sourceState: state,
+      value: wrongHost || unsupportedAbsence ? null : fact.value,
       observedAt,
       ...(observationHostname ? { observationHostname } : {}),
       ...(availability.webObservationMode === 'selected_url' && ['http', 'page_identity'].includes(fact.category)
@@ -629,7 +668,10 @@ function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFa
         && pin.sourceSchema.collection === current.sourceSchema.collection
         && pin.sourceSchema.schema === current.sourceSchema.schema
         && pin.sourceSchema.version === current.sourceSchema.version);
-      const comparable = pin.completeness === 'complete'
+      // Older combined lists silently stopped at 20; newer ones record truncation explicitly.
+      const atLegacyCap = pin.field === 'dns.addresses' && pin.truncated == null
+        && pin.value.split(' · ').length === MAX_FACT_MEMBERS;
+      const comparable = !atLegacyCap && pin.completeness === 'complete'
         && current.completeness === 'complete'
         && normalizeExplicitIsoTimestamp(current.observedAt) !== null
         && pin.truncated !== true

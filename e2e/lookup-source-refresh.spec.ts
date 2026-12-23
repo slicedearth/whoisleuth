@@ -15,25 +15,32 @@ const LATER = '2026-07-14T00:00:00.000Z';
 const DOMAIN = 'source-review.test';
 
 async function start(page: Page, selected = false, includeReceipt = false) {
+  const selectedUrl = selected ? `https://${DOMAIN}/selected` : undefined;
   await page.route('**/api/lookup?*', async route => {
     const fixture = sectionedLookupFixture(DOMAIN);
     Object.assign(fixture.rdap, { fetchedAt: EARLIER });
     Object.assign(fixture.rdap.parsed, { registrar: { name: 'Original registrar' } });
     Object.assign(fixture.availability, { applicable: true, observationHostname: DOMAIN });
-    if (selected) Object.assign(fixture.availability, { webObservationMode: 'selected_url' });
+    if (selectedUrl) {
+      Object.assign(fixture.availability, { webObservationMode: 'selected_url' });
+      const { http } = fixture.availability;
+      http.requestUrl = selectedUrl;
+      if (http.redirects[0]) http.redirects[0].from = selectedUrl;
+    }
     if (includeReceipt) {
       Object.assign(fixture, { collectionReceipt: JSON.parse(readFileSync(path.resolve(__dirname, '../test/fixtures/cli-lookup-v3.json'), 'utf8')).collectionReceipt });
       Object.assign(fixture.availability.dns, {observedAt: EARLIER});
     }
     await route.fulfill({ json: fixture });
   });
-  await openSourceReview(page);
+  await openSourceReview(page, selectedUrl);
 }
 
-async function openSourceReview(page: Page) {
+async function openSourceReview(page: Page, selectedUrl?: string) {
   await page.goto('/lookup');
-  await page.locator('#query').fill(DOMAIN);
+  await page.locator('#query').fill(selectedUrl ?? DOMAIN);
   await page.getByRole('radio', { name: /Deep/u }).check();
+  if (selectedUrl) await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
   await page.locator('#source-quality .records-disclosure > summary').click();

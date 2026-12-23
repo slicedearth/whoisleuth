@@ -8615,7 +8615,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 6 without creating a scan or baseline. Neither mode enables collection or scheduling.",
+        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 7 without creating a scan or baseline. Neither mode enables collection or scheduling.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -9552,12 +9552,13 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.bulk-session-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -9787,13 +9788,14 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.watchlist-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 6,
+      "currentVersion": 7,
       "supportedVersions": [
         2,
         3,
         4,
         5,
-        6
+        6,
+        7
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -10368,12 +10370,13 @@
       "schema": "whoisleuth.bulk-sessions",
       "lifecycleSchema": "whoisleuth.bulk-sessions",
       "coverageClass": "registered_schema",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -11026,13 +11029,14 @@
       "schema": "whoisleuth.watchlists",
       "lifecycleSchema": "whoisleuth.watchlists",
       "coverageClass": "registered_schema",
-      "currentVersion": 6,
+      "currentVersion": 7,
       "supportedVersions": [
         2,
         3,
         4,
         5,
-        6
+        6,
+        7
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -16325,7 +16329,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -16333,7 +16338,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.bulk-session-store",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -16573,7 +16578,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "mode": "direct",
           "discriminator": null
@@ -16581,7 +16587,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.watchlist-store",
-        "version": 6,
+        "version": 7,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -16690,7 +16696,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -16714,7 +16721,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.bulk-sessions",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",
@@ -17020,7 +17027,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "mode": "direct",
           "discriminator": null
@@ -17044,7 +17052,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.watchlists",
-        "version": 6,
+        "version": 7,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",

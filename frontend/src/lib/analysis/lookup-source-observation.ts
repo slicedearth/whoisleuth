@@ -8,7 +8,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registrationClockRejected } from '../../../../packages/evidence/registry-dates.mts';
 import { sourceClock } from './lookup-source-clock.ts';
-import { lookupObservationHostname, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
+import { lookupObservationHostname, lookupRangeContains, prepareLookupCollectionTarget } from '../../../../packages/evidence/lookup-target.mts';
 import { buildLookupCheckpointFacts, MAX_CHECKPOINT_LIMITATIONS, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION } from './evidence-export.ts';
 import { isJsonObject, parseLookupHttpResponse, type JsonObject, type LookupHttpResponse } from './lookup-response.ts';
@@ -141,15 +141,8 @@ export function readSourceRefreshObservation(
       if (!Number.isInteger(body.upstreamStatus) || ![200, 404].includes(Number(body.upstreamStatus))
         || body.upstreamStatus === 200 && !isJsonObject(body.parsed)
         || body.upstreamStatus === 404 && body.parsed != null) throw new TypeError('Invalid registry response.');
-      if (body.upstreamStatus === 200 && original.type === 'asn') {
-        const asn = Number(target.replace(/^AS/iu, ''));
-        if (!Number.isSafeInteger(parsed.startAutnum) || !Number.isSafeInteger(parsed.endAutnum)
-          || Number(parsed.startAutnum) < 0 || Number(parsed.endAutnum) > 0xffff_ffff
-          || asn < Number(parsed.startAutnum) || asn > Number(parsed.endAutnum)) throw new TypeError('Registry ASN range mismatch.');
-      } else if (body.upstreamStatus === 200 && ['ipv4', 'ipv6'].includes(original.type)) {
-        const address = addressValue(target), start = addressValue(parsed.startAddress), end = addressValue(parsed.endAddress);
-        if (!address || !start || !end || address.family !== start.family || address.family !== end.family
-          || address.value < start.value || address.value > end.value) throw new TypeError('Registry address range mismatch.');
+      if (body.upstreamStatus === 200 && original.type !== 'domain' && !lookupRangeContains(original.type, target, parsed)) {
+        throw new TypeError(original.type === 'asn' ? 'Registry ASN range mismatch.' : 'Registry address range mismatch.');
       }
       const truncated = lookupSourceTruncated(body);
       const observedAt = sourceClock(body.fetchedAt, boundary);

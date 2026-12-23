@@ -59,6 +59,11 @@ test('normalizes known shortlist evidence and discards arbitrary imported fields
   assert.equal(normalized.rawWhois, undefined);
 });
 
+test('a shortlist record keeps its published shape when it comes from a dated and sourced watch row', () => {
+  const watched = { observedAt: NOW, registrationSource: 'whois', registrationFieldSources: { createdDate: 'rdap' }, createdDate: '2026-01-01' };
+  assert.deepEqual(normalizeShortlistRecord(record('example.invalid', watched)), normalizeShortlistRecord(record('example.invalid', { createdDate: '2026-01-01' })));
+});
+
 test('internal record collections normalize into the current envelope', () => {
   const store = normalizeShortlistStore([record()]);
   assert.equal(store.version, SHORTLIST_SCHEMA_VERSION);

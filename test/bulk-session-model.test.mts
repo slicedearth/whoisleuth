@@ -246,6 +246,43 @@ describe('saved Bulk sessions', () => {
     assert.throws(() => normalizeBulkSessionStore(relabelled), /schema 7/u);
   });
 
+  test('keeps the source of registration values only in its declared epoch and leaves older rows unknown', () => {
+    const provenance = { registrationSource: 'whois', registrationFieldSources: { createdDate: 'rdap', nameservers: 'not_recorded' } };
+    const store = (version: number, overrides: Record<string, unknown>) => ({ schema: BULK_SESSION_SCHEMA, version,
+      sessions: [session('registration-source', { results: [result('priority.invalid', overrides)] })] });
+    const read = (raw: unknown) => {
+      const row = normalizeBulkSessionStore(raw).sessions[0]!.results[0]!;
+      return { registrationSource: row.registrationSource, registrationFieldSources: row.registrationFieldSources };
+    };
+    const current = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, provenance));
+    assert.deepEqual(read(current), provenance);
+    assert.deepEqual(normalizeBulkSessionStore(JSON.parse(serializeBulkSessionStore(current))), current);
+    const imported = mergeBulkSessions([], JSON.parse(JSON.stringify(buildBulkSessionExport(current.sessions, LATER))));
+    assert.deepEqual(imported.sessions[0]?.results[0]?.registrationFieldSources, provenance.registrationFieldSources);
+
+    const unknown = { registrationSource: undefined, registrationFieldSources: undefined };
+    const historical = store(7, {});
+    assert.deepEqual(read(historical), unknown);
+    assert.deepEqual(read(store(BULK_SESSION_SCHEMA_VERSION, { registrationSource: 'provider', registrationFieldSources: { registrarName: 'x'.repeat(5000), private: 'rdap' } })), unknown);
+    for (const field of ['registrationSource', 'registrationFieldSources'] as const) {
+      assert.throws(() => normalizeBulkSessionStore(store(7, { [field]: provenance[field] })), /schema 8/u);
+      assert.throws(() => mergeBulkSessions([], { ...store(7, { [field]: provenance[field] }), generatedAt: LATER }), /schema 8/u);
+    }
+  });
+  test('keeps a receipt time marked as one through a reload and export, only in its declared epoch', () => {
+    const store = (version: number, overrides: Record<string, unknown>) => ({ schema: BULK_SESSION_SCHEMA, version,
+      sessions: [session('receipt-time', { results: [result('priority.invalid', overrides)] })] });
+    const basis = (raw: unknown) => normalizeBulkSessionStore(raw).sessions[0]!.results[0]!.observedAtBasis;
+    const receipt = { observedAt: LATER, observedAtBasis: 'receipt' };
+    const current = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, receipt));
+    assert.equal(basis(JSON.parse(serializeBulkSessionStore(current))), 'receipt');
+    assert.equal(mergeBulkSessions([], JSON.parse(JSON.stringify(buildBulkSessionExport(current.sessions, LATER)))).sessions[0]?.results[0]?.observedAtBasis, 'receipt');
+    for (const other of [{ observedAt: LATER }, { ...receipt, observedAt: null }, { ...receipt, observedAtBasis: 'server' }]) {
+      assert.equal(basis(store(BULK_SESSION_SCHEMA_VERSION, other)), undefined);
+    }
+    assert.throws(() => normalizeBulkSessionStore(store(7, receipt)), /schema 8/u);
+  });
+
   test('round trips independent source clocks without substituting row or session dates', () => {
     const input = session('source-clocks', { results: [result('priority.invalid', { observedAt: LATER, sourceCoverage: [
       { source: 'dns', state: 'complete', observedAt: FIRST },

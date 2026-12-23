@@ -24,7 +24,9 @@ const REFRESH_WARNING = ' The change was saved, but cases could not be reread. T
 /** The explicit Bulk-to-Case projection excludes contacts and unreviewed response fields. */
 export function bulkCaseInput(row: ScanResult) {
   const saved = row.saved;
-  const capturedAt = caseCaptureTime(saved.observedAt, row.sourceCoverage.filter(item => CASE_OBSERVATION_SOURCES.has(item.source)));
+  // Receiving a response does not show that any source answered, so it cannot date Case evidence.
+  const capturedAt = caseCaptureTime(saved.observedAtBasis === 'receipt' ? null : saved.observedAt,
+    row.sourceCoverage.filter(item => CASE_OBSERVATION_SOURCES.has(item.source)));
   const evidence = capturedAt ? {
     capturedAt,
     scanDepth: saved.scanDepth, availability: saved.availability, confidence: row.confidence,

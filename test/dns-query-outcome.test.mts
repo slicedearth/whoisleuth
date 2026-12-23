@@ -3,6 +3,19 @@ import { test } from 'node:test';
 import { compareMxValues, dnsAddressFamilyEvidence, dnsMxEvidence, dnsQueryFailureOutcome, readDnsQueryOutcome } from '../packages/evidence/dns-query-outcome.mts';
 import { createObservation, readObservationEnvelope } from '../packages/evidence/observation.mts';
 
+test('an error contradicts positive and negative answers only for its own query', () => {
+  const success = { status: 'success', detail: 'records' };
+  for (const present of [true, false]) {
+    const failed = { ...(present ? success : { status: 'not_found', detail: 'no_data' }), error: 'SERVFAIL' };
+    const dns = { diagnostics: { a: failed, mx: failed, aaaa: success }, records: {
+      a: present ? ['192.0.2.1'] : [], aaaa: ['2001:db8::1'], mx: present ? [{ priority: 0, exchange: 'mx.example' }] : [],
+    } };
+    assert.equal(dnsAddressFamilyEvidence(dns, 'a').complete, false);
+    assert.equal(dnsMxEvidence(dns).complete, false);
+    assert.equal(dnsAddressFamilyEvidence(dns, 'aaaa').complete, true);
+  }
+});
+
 test('DNS outcome identity survives the existing bounded observation envelope', () => {
   for (const [code, detail, status] of [
     ['ENODATA', 'no_data', 'not_found'], ['ENOTFOUND', 'name_not_found', 'not_found'],

@@ -76,7 +76,7 @@ class FakeBlobStore implements NetlifyBlobStore {
 
 function fixtureEntry(domains: readonly string[]) {
   return {
-    updatedAt: new Date(START).toISOString(),
+    updatedAt: new Date(START - 60_000).toISOString(),
     results: domains.map((domain) => ({
       domain,
       scanDepth: 'fast',

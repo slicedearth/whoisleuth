@@ -288,7 +288,7 @@ test('domain-history scopes survive report download, print, retention and relate
   await report.getByRole('button', { name: 'Print review', exact: true }).click();
   const print = page.getByRole('dialog', { name: 'Domain history and retired dependencies', exact: true });
   for (const [heading, hostname] of [
-    ['registration · Registrar · changed', 'example.test'],
+    ['registration · Registrar · partial', 'example.test'],
     ['web · Page title · changed', 'login.example.test'],
     ['Retained certificate · Certificate publication · partial', 'certificate.example.test'],
   ] as const) {

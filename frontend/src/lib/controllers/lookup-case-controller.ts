@@ -11,6 +11,7 @@ import {
 } from '../cases.ts';
 import { dispositionLabel, isReviewedCaseDisposition } from '../../../../packages/cases/case-record-decisions.mts';
 import type { CaseOpenSelection } from '../analysis/case-model.ts';
+import type { reportedPublicationValues } from '../analysis/evidence-display.ts';
 import type { EvidenceChange } from '../cases.ts';
 import type { CaseRecheckAnswerContext } from '../../../../packages/cases/case-recheck-model.mts';
 import { CaseSelectionError } from '../../../../packages/cases/case-selection.mts';
@@ -72,7 +73,7 @@ export type LookupConclusionEvidenceSelection = Readonly<{
   stance: 'supports' | 'contradicts' | 'unresolved';
 }>;
 
-export type LookupRecheckComparison = Readonly<{ available: boolean; changes: EvidenceChange[]; observedAt: string; detail: string }>;
+export type LookupRecheckComparison = Readonly<{ available: boolean; changes: EvidenceChange[]; publications?: ReturnType<typeof reportedPublicationValues>; observedAt: string; detail: string }>;
 export type LookupRecheckOutcomeInput = Readonly<{
   state: string; completeness: string; source: string; followUpAt: string | null;
   limitations: readonly string[]; comparisonSummary: string; comparisonTruncated?: boolean; recheck?: CaseRecheckAnswerContext;

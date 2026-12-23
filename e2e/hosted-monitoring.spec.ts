@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
@@ -463,7 +464,7 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   await recovery.getByRole('button',{name:'Export preserved watchlists'}).click();
   const path=await(await download).path(); expect(path).not.toBeNull();
   const exported=JSON.parse(await readFile(path!,'utf8'));
-  expect(exported.version).toBe(6);
+  expect(exported.version).toBe(WATCHLIST_SCHEMA_VERSION);
   expect(exported.watchlists.Retained.domainMetadata).toEqual(original.watchlists.Retained.domainMetadata);
   expect(exported.watchlists.Retained.results).toEqual(original.watchlists.Retained.results);
   expect(exported.watchlists.Retained.membershipRecovery).toBe('legacy_overflow');

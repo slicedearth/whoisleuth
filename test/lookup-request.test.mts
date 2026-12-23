@@ -66,6 +66,41 @@ function boundedHttpEvidence(redirectCount = MAX_HTTP_EVIDENCE_REDIRECTS) {
 }
 
 describe('Lookup browser request boundary', () => {
+  test('binds replies to the exact canonical target, not just its registration domain or class', async () => {
+    const check = async (target: string, body: LookupHttpResponse, selectedUrl?: string) =>
+      (await requestLookup('/api/lookup?q=' + encodeURIComponent(target), {
+        fetchImpl: async () => Response.json(body), ...(selectedUrl ? { selectedUrl } : {}),
+      })).ok;
+    for (const [type, requested, canonical, other] of [
+      ['domain', 'SHOP.example.test.', 'shop.example.test', 'login.example.test'],
+      ['ipv4', '192.0.2.1', '192.0.2.1', '192.0.2.2'],
+      ['ipv6', '2001:db8:0::1', '2001:db8::1', '2001:db8::2'],
+      ['asn', '064500', 'AS64500', 'AS64501'],
+    ] as const) {
+      const body = response({ type, query: canonical });
+      if (type !== 'domain') delete (body as Record<string, unknown>).registrableDomain;
+      assert.equal(await check(requested, body), true, type);
+      assert.equal(await check(requested, { ...body, query: other }), false, type);
+    }
+    const ip = { type: 'ipv4' as const, query: '192.0.2.1' };
+    assert.equal(await check(ip.query, response(ip)), false, 'An address must not open a domain Case');
+    for (const [target, type, parsed, valid] of [
+      [ip.query, ip.type, { startAddress: '192.0.2.0', endAddress: '192.0.2.2' }, true],
+      [ip.query, ip.type, { startAddress: '192.0.2.2', endAddress: '192.0.2.3' }, false],
+      ['AS64500', 'asn', { startAutnum: 64501, endAutnum: 64502 }, false],
+    ] as const) {
+      const body = response({ type, query: target, rdap: { upstreamStatus: 200, parsed } });
+      delete (body as Record<string, unknown>).registrableDomain;
+      assert.equal(await check(target, body), valid);
+    }
+    const host = 'shop.example.test';
+    assert.equal(await check(host, response({ query: host, inputHostname: 'login.example.test' })), false);
+    const selected = response({ query: host, availability: { webObservationMode: 'selected_url', observationHostname: host,
+      http: { requestUrl: 'https://shop.example.test/' } } });
+    assert.equal(await check(host, selected), false);
+    assert.equal(await check(host, response({ query: host }), 'https://shop.example.test/path'), false);
+    assert.equal(await check(host, selected, 'https://shop.example.test/path'), true);
+  });
   test('returns invalid-response rather than a network failure for malformed registrar action dates', async () => {
     const standing = buildFixtureRegistrarStanding({ registrarIanaId: '900003', now: new Date('2026-09-03T12:00:00.000Z') });
     assert.equal(validRegistrarStanding(standing), true);

@@ -226,6 +226,23 @@ test('a new registration decision supersedes an older Deep row even when optiona
   assert.equal(h.scan.results[0]?.sourceCoverage.find(row => row.source === 'rdap')?.state, 'not_found');
   h.scan.dispose();
 });
+test('a failed rescan keeps the earlier row with its own check time, and a completed one takes a new time', async () => {
+  let receivedAt = '2026-08-01T00:00:00.000Z', status = 200;
+  const h = harness({ fetchLookup: (domain, mode, signal) => fetchCompactBulkLookup(domain, mode, signal, {
+    fetch: async () => Response.json(status === 200 ? response(domain) : { error: 'Unavailable' }, { status }),
+    now: () => Date.parse(receivedAt),
+  }) });
+  const checkedAt = async (replace: boolean, preservePrior: boolean) => {
+    await h.workflow.run(['one.example'], replace, preservePrior);
+    return h.scan.results.map(row => [row.status, row.saved.observedAt]);
+  };
+  assert.deepEqual(await checkedAt(true, false), [['complete', '2026-08-01T00:00:00.000Z']]);
+  receivedAt = '2026-08-02T00:00:00.000Z'; status = 503;
+  assert.deepEqual(await checkedAt(false, true), [['complete', '2026-08-01T00:00:00.000Z']]);
+  receivedAt = '2026-08-03T00:00:00.000Z'; status = 200;
+  assert.deepEqual(await checkedAt(false, true), [['complete', '2026-08-03T00:00:00.000Z']]);
+  h.scan.dispose();
+});
 
 test('usage exhaustion stops queued Bulk requests without discarding settled rows or retrying', async () => {
   const calls: string[] = [];

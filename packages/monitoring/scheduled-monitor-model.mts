@@ -201,8 +201,9 @@ function scheduledRunSources(results: unknown): ScheduledRunSource[] {
 
 // This fixed hosted whitelist is independent of the browser-local schema.
 const HOSTED_RECORD_FIELDS = [
-  'domain', 'scanDepth', 'webCollectionQuality', 'availability', 'registrarName', 'nameservers',
-  'createdDate', 'expiryDate', 'privacyProtected', 'hasMx', 'hasSpf', 'hasDmarc', 'activityStatus',
+  'domain', 'scanDepth', 'observedAt', 'webCollectionQuality', 'availability', 'registrarName', 'nameservers',
+  'createdDate', 'expiryDate', 'privacyProtected', 'registrationSource', 'registrationFieldSources',
+  'hasMx', 'hasSpf', 'hasDmarc', 'activityStatus',
   'pageTitle', 'httpSummaryVersion', 'httpEvidenceStatus', 'httpFinalOrigin', 'httpResponseStatus',
   'httpTransportSecurity', 'httpRedirectCount', 'httpCrossOriginRedirect', 'httpHttpsDowngrade',
   'httpContentType', 'httpSecurityHeaders', 'faviconHash', 'faviconMatch', 'faviconNearMatch',
@@ -583,6 +584,9 @@ export function createScheduledWatchlist({
   if (!timestamp) throw new Error('Scheduled watchlist timestamp is invalid.');
   const normalizedEntry = projectHostedWatchlistEntry(entry, 'write');
   if (!normalizedEntry) throw new Error('The watchlist has no valid domains to monitor.');
+  // A check time after this admission cannot order the scheduled checks that follow, so that member stays undated.
+  const results = normalizedEntry.results.map(({ observedAt, ...row }) => (
+    observedAt && observedAt <= timestamp ? { ...row, observedAt } : row) as CompactWatchlistRecord);
   const created = normalizeStoredWatchlist({
     id,
     name: normalizedName,
@@ -596,7 +600,7 @@ export function createScheduledWatchlist({
     status: 'idle',
     lastError: null,
     prunedHistoryEvents: 0,
-    entry: normalizedEntry,
+    entry: { ...normalizedEntry, results },
   });
   if (!created) throw new Error('Could not create the scheduled watchlist.');
   return created;

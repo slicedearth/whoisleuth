@@ -9,6 +9,7 @@ import {
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
+import { compactRegistrationState, registrationFieldSource } from '../evidence/registration-nameservers.mts';
 import {
   MAX_COMPARISON_LEDGER_BULK_PAIRS,
   boundedComparisonLedgerId,
@@ -50,6 +51,12 @@ function bulkSide(session: BulkSession, result: BulkSessionResult | null, family
   };
 }
 
+/** The state of the source that supplied the registrar. An older row does not name that source. */
+function bulkRegistrarState(row: BulkSessionResult): string {
+  const supplier = registrationFieldSource(row, 'registrarName');
+  return supplier ? compactRegistrationState(row.sourceCoverage, supplier) : 'not_reported';
+}
+
 type BulkField = Readonly<{
   field: string;
   family: string;
@@ -61,7 +68,7 @@ type BulkField = Readonly<{
 
 const BULK_FIELDS: readonly BulkField[] = Object.freeze([
   { field: 'Availability', family: 'registration', kind: 'source', source: 'availability', read: (item) => item.availability },
-  { field: 'Registrar', family: 'registration', kind: 'registrar', read: (item) => item.registrar, sourceState: () => 'not_reported' },
+  { field: 'Registrar', family: 'registration', kind: 'registrar', read: (item) => item.registrar, sourceState: bulkRegistrarState },
   { field: 'Website activity', family: 'website', kind: 'source', source: 'http', read: (item) => item.activityStatus },
   { field: 'Risk score', family: 'model', kind: 'model', read: (item) => item.risk, sourceState: () => 'derived' },
   { field: 'Opportunity score', family: 'model', kind: 'model', read: (item) => item.opportunity, sourceState: () => 'derived' },
@@ -96,7 +103,12 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
   const earlierState = bulkFieldState(field, earlier);
   const laterState = bulkFieldState(field, later);
   if (earlier.scanDepth !== later.scanDepth) return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Unlike Fast and Deep result rows are not compared as an observed field change.' };
-  if (field.kind === 'registrar') return { state: 'not_compared', completeness: 'not_reported', earlierState, laterState, limitation: 'The exact retained registrar texts are shown, but saved Bulk rows do not retain field-level registrar provenance; these values are not compared as a publication or target change.' };
+  if (field.kind === 'registrar') {
+    const sourced = [earlier, later].every(row => registrationFieldSource(row, 'registrarName') !== null);
+    return { state: 'not_compared', completeness: 'not_reported', earlierState, laterState, limitation: sourced
+      ? 'The exact retained registrar texts are shown, each with the state of the source that supplied it; these values are not compared as a publication or target change.'
+      : 'The exact retained registrar texts are shown, but these saved Bulk rows do not both retain field-level registrar provenance; these values are not compared as a publication or target change.' };
+  }
   if (earlier.status !== 'complete' || later.status !== 'complete') {
     return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A failed lookup cannot establish a field change.' };
   }

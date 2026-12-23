@@ -146,7 +146,7 @@ export function projectDnsChangeObservation(input: Readonly<{
     registryDs: observation(registryDs, registryAt, registryComplete('dsData') && registryDs !== null
       && (registryDs.length > 0 ? registry.delegationSigned !== false : registry.delegationSigned === false)),
     recursiveNs: observation(recursiveNs, dns.observedAt, (dns.status === 'success' || dns.status === 'partial')
-      && nsQuery.status === 'success' && nsQuery.truncated === false && nsQuery.discarded === 0 && Boolean(recursiveNs?.length)),
+      && nsQuery.status === 'success' && nsQuery.error == null && nsQuery.truncated === false && nsQuery.discarded === 0 && Boolean(recursiveNs?.length)),
     authorities: [...sampled.entries()],
   };
 }

@@ -4,6 +4,8 @@
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
   import { classifyStorefrontCategory, STOREFRONT_CATEGORY_OUTCOMES } from '../../../../packages/investigation/storefront-review.mts';
+  import { incidentStageAfterReview } from '../../../../packages/investigation/incident-sequence-review.mts';
+
   let { presentation, report }: { presentation: ContextReviewPresentation; report: ContextReview } = $props();
   let page = $state(1);
   const pageSize = 12;
@@ -62,6 +64,7 @@
   <ol class="record-sequence" start={(page - 1) * pageSize + 1}>{#each presentation.stages.slice((page - 1) * pageSize, page * pageSize) as stage}<li>
     <div class="record-heading"><strong>{readable(stage.kind)}</strong><span>{readable(stage.basis)}</span></div>
     <EvidenceTimestamp value={stage.occurredAt} label="event time" unavailable="Time not supplied" /><p>{stage.description}</p>
+    {#if incidentStageAfterReview(stage, report.reviewedAt)}<p>After the review time. This stage has not been established as of the review.</p>{/if}
     <dl class="review-facts"><div><dt>Source completeness</dt><dd>{stage.completeness}</dd></div><div><dt>Source</dt><dd>{stage.source}</dd></div><div><dt>Reference</dt><dd>{stage.reference}</dd></div></dl>
     {#if stage.referenceSha256}<details><summary>Reference digest</summary><code>{stage.referenceSha256}</code></details>{/if}
     {#if stage.limitations.length}<ul>{#each stage.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}

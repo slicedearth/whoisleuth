@@ -528,7 +528,7 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
     const desktopLedger = review.locator('.ledger-table');
     await expect(desktopLedger).toHaveCount(1);
     await expect(desktopLedger).toBeHidden();
-    await expect(card.locator('.state-label')).toHaveText('Different');
+    await expect(card.locator('.state-label')).toHaveText('Not compared');
     await expectNoHorizontalOverflow(page);
   }
 
@@ -566,7 +566,7 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`exact-comparison-${theme}-${width}.png`) }); }
     }
   }
-  await desktop.getByRole('button', { name: /^Inspect exact values/u }).press('Enter');
+  await desktop.getByRole('button', { name: /^Inspect exact values/u, expanded: true }).press('Enter');
   await expect(expanded).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   expect(requests).toEqual([]);

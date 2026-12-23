@@ -42,6 +42,7 @@ import {
 } from './homepage-metadata-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { LOOKUP_TLS_PORT } from '../packages/analysis/lookup-network-evidence-bounds.mts';
+import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
@@ -560,7 +561,8 @@ export async function parseLookupEvidenceReplay(
   };
   const dns = record(availability.dns);
   const http = record(availability.http);
-  const tls = record(availability.tls);
+  const handshake = record(availability.tls);
+  const tls: JsonRecord = query.type === 'domain' ? record(scopedLookupTls(availability, String(query.registrableDomain))) : handshake;
   const pageIdentity = record(availability.pageIdentity);
   const httpResponse = record(http.response);
   const pagePublicationValue = pageIdentity.publicationMetadata;

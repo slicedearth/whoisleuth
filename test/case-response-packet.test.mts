@@ -55,6 +55,12 @@ test('packet sharing review finds only included contradictions and marked claims
 test('selected original checks return metadata only and reject duplicate keys or excess bytes', async () => {
   const result = await readPacketFileSharingMetadata(new Blob(['{"markings":["TLP:RED"],"email":"not returned","text":"TLP:GREEN"}']));
   assert.deepEqual(result, { markings: ['TLP:RED'], riskyKeyCount: 1 });
+  const event = { Event: { Tag: [{ name: 'tlp:red' }], Attribute: [{ Tag: [{ name: 'tlp:amber' }] }] } };
+  const raw = (value: unknown) => readPacketFileSharingMetadata(new Blob([JSON.stringify(value)]));
+  assert.deepEqual((await raw(event)).markings, ['TLP:AMBER', 'TLP:RED']);
+  const nested = { Event: { Tag: [{ name: 'tlp:green' }], Object: [{ Attribute: [{ Tag: event.Event.Tag }] }] } };
+  assert.deepEqual((await raw(nested)).markings, ['TLP:GREEN', 'TLP:RED']);
+  assert.deepEqual((await raw({ Tag: event.Event.Tag, labels: ['tlp:red'], text: 'tlp:amber' })).markings, []);
   await assert.rejects(readPacketFileSharingMetadata(new Blob(['{"tlp":"red","tlp":"clear"}'])));
   await assert.rejects(readPacketFileSharingMetadata(new Blob([new Uint8Array(MAX_PACKET_SHARING_FILE_BYTES + 1)])), RangeError);
 });

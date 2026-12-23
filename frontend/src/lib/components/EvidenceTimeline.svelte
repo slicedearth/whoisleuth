@@ -46,7 +46,7 @@
 
   function incomparableNote(reasons: string[]) {
     const notes = [];
-    if (reasons.includes('collection-quality')) notes.push('Some fields were unobserved, incomplete or came from different page origins. Incomparable fields are not treated as additions or removals.');
+    if (reasons.includes('collection-quality')) notes.push('Some fields were unobserved, incomplete or lack comparable sources. Incomparable fields are not treated as additions or removals.');
     if (reasons.includes('observation-context')) notes.push('The submitted hostname differs. This is observation context and is not evidence that domain or infrastructure state changed.');
     if (reasons.includes('risk-model')) notes.push('Risk scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
     if (reasons.includes('opportunity-model')) notes.push('Opportunity scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
@@ -161,6 +161,14 @@
               {/each}
             </ul>
           {/if}
+          {#if entry.publications?.length}
+            <div class="timeline-publications">
+              <p>Reported values only. Compare checkpoints from the same publisher to verify a change.</p>
+              {#each entry.publications as row}
+                <p><strong>{row.label}</strong> · Earlier: {row.earlier} · Later: {row.later}</p>
+              {/each}
+            </div>
+          {/if}
           {#if entry.hasIncomparableChange}<p class="timeline-incomparable-note">{entry.nameserverLimitation ?? ''} {entry.orderingLimitation ?? incomparableNote(entry.incomparableReasons)}</p>{/if}
           {#if entry.collectionContextChanged}<p class="timeline-incomparable-note">Collection choices or execution context differ. This does not establish a change in the domain evidence.</p>{/if}
 
@@ -193,6 +201,8 @@
   .journal .timeline-list{gap:18px}.journal .timeline-entry{padding:clamp(16px,3vw,26px);background:color-mix(in srgb,var(--panel-raised) 94%,#d5ad64);border-radius:var(--radius-sm)}.journal .timeline-changes{gap:10px}.journal .timeline-change{line-height:1.7}.journal .timeline-incomparable-note{line-height:1.7;max-width:75ch}
   .evidence{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-xs)}.evidence dt{color:var(--muted)}.evidence dd{margin:0;overflow-wrap:anywhere}.evidence small{display:block;margin-top:3px;color:var(--amber);font-size:inherit;line-height:1.45}
   .evidence-risk,.risk-model{display:flex;align-items:baseline;column-gap:7px}.evidence-risk{flex-wrap:wrap;row-gap:2px}.risk-model{color:var(--muted);font-size:var(--text-2xs)}
+  .timeline-publications { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .timeline-publications p { margin: 0; }
   .timeline{margin-top:4px}.timeline-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px}.timeline-header h3{margin:0;font:700 var(--text-sm) var(--font-heading)}.timeline-header small{margin-left:8px;color:var(--muted);font-size:var(--text-2xs);font-weight:400}.timeline-controls{display:flex;flex-wrap:wrap;gap:7px}.timeline-controls button,.timeline-toggle{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--font-sans)}.timeline-controls button[aria-pressed="true"]{color:var(--interface-accent);border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .07)}.timeline-empty,.timeline-filter-note,.timeline-incomparable-note{color:var(--muted);font-size:var(--text-xs)}.timeline-empty{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .timeline-list.evidence-path,.journal .timeline-list.evidence-path{gap:0;--track-node:30px}
   .timeline-step{padding-inline-start:var(--track-indent);padding-bottom:12px;min-width:0}

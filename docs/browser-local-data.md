@@ -52,10 +52,41 @@ and keeps the existing history.
 
 Saving a Bulk result to Monitor uses the observation time, not the time the
 session was reopened. A dated baseline cannot be overwritten by older or
-undated results. The retained clock covers the whole check. If a selection
-spans both sides of that check, rescan or use a separate watchlist.
+undated results. Watchlist history is one sequence, so a result from before the
+list's latest check cannot join it, even for a member that check did not
+include. Rescan or use a separate watchlist.
 
-Watchlist schema 6 retains schema-5 membership overflow as a paused recovery
+A live Bulk response normally has no overall observation time, so each new row
+takes the time this browser received its response, by this device's clock. The
+saved session marks that time as a receipt time. A time in the response is kept
+as given, and one that is invalid or marked unavailable leaves the row undated.
+Scores, registration dates and source times do not use the receipt time, and
+Case evidence still uses the time its sources answered. Imported and reopened
+rows are never given a new time. Rescan an undated row to date it.
+
+Watchlist schema 7 keeps a check time for each member. Updating some members
+leaves the others with their own time, or with none. A result supplied without
+an observation time stays undated: the time of the save or scheduled run is not
+used instead. Two different results for one member at the same time are
+inconclusive and are not saved. Repeating the same result adds no history.
+Members saved under schemas 2–6 have no time of their own, so a different
+result at the list's latest check time is also refused until the domain is
+scanned again. An import or backup does not replace a list if the file has an
+earlier check of a member, a different one at the same time, the same one
+without a registration source that the list records, or no check of a member
+that has a dated one. A reviewed hosted restore can still go back to an earlier
+check.
+
+Watchlist schema 7 and Bulk schema 8 also keep the source that supplied each
+registration value. Monitor keeps a new value only when that source answered
+completely. Another source's success does not stand in for it. A single Lookup
+checks each value on its own, so a withheld registrar does not remove complete
+nameservers that the other source published. Watchlist history does not report
+a change between values known to come from different sources, and the baseline
+keeps the first source's value until that source answers again. In older
+records the source stays unknown.
+
+Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and
 exportable; no targets are activated or pruned. Other watchlists remain usable.
 Export the preserved records before creating a separate watchlist with at most

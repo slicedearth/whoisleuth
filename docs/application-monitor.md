@@ -54,6 +54,14 @@ and scheduled alerts compare only sets of 1–11 names. A capped or unavailable
 set leaves the last usable nameserver baseline in place. Other fields can
 still record changes.
 
+Each member keeps the time of its own last check and the source of its
+registration values. In a scheduled run that time is the observation time
+supplied with the result, or else the end of that member's own lookup, not the
+end of the run. RDAP and WHOIS can publish different values for the same
+registration, so a switch between them is not recorded as a registrar, date or
+nameserver change. For members saved before these details were kept, both stay
+unknown until a later check supplies them.
+
 **Relationships** finds groups and similar pairs across saved website snapshots,
 with paged results that keep every domain in each group.
 If the latest observations for a domain disagree at the same time, the

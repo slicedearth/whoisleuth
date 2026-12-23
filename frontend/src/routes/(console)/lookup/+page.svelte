@@ -120,7 +120,7 @@
     context: () => ({
       target: caseObservationTarget,
       revision: lookupRequestController.revision,
-      evidence: caseEvidence,
+      evidence: lookupAnalysis.watchlistEvidence,
       depth: lookupEvidenceDepth,
       observedAt: lookupObservedAt,
     }),

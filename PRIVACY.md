@@ -128,6 +128,14 @@ outcomes, not response bodies. Incomplete checks do not replace usable watchlist
 baselines or establish signal removal. Historical records without these
 outcomes remain readable with unknown collection quality.
 
+Saved Bulk rows and watchlists record whether RDAP, WHOIS or a live DNS answer
+supplied the registrar, nameservers, registration dates and privacy status.
+Each watchlist member can also keep the time of its own last check. If a Bulk
+response gives no overall time, the saved row keeps the time this browser
+received it, marked as a receipt time. Local storage, watchlist and Bulk
+exports, and workspace backups include these details. In older records they stay
+unknown and are never filled in.
+
 Brand candidate review retains bounded source names/revisions, full observed
 hostnames, source-reported intervals, local first-retention times, matching
 Brand/rule reasons and coverage gaps. Watchlists can retain candidate-only
@@ -702,7 +710,8 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection and ordinary storage metadata needed to operate it. The configured
+projection, including each member's check time and registration source, and
+ordinary storage metadata needed to operate it. The configured
 store (the hosting platform's Blob store or a private SQLite file on a
 self-hosted Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key

@@ -34,7 +34,9 @@ test.describe('evidence timeline', () => {
     await entries.first().locator('.timeline-toggle').press('Enter');
     await periods.last().press('Enter');
     await expect(entries).toHaveCount(2);
-    await expect(entries.last().locator('.timeline-changes')).toContainText('Example registrar 5');
+    await expect(entries.last()).toContainText('Example registrar 5');
+    await expect(entries.last().locator('.timeline-incomparable')).toBeVisible();
+    await expect(entries.last().locator('.timeline-changes')).toHaveCount(0);
     await expect(entries.first().locator('.timeline-detail')).toBeVisible();
     await page.setViewportSize({ width: 320, height: 700 });
     await periods.first().press('Space');
@@ -362,7 +364,9 @@ test.describe('evidence timeline', () => {
     await expect(current.locator('.timeline-badge.timeline-incomparable')).toContainText('Risk models differ');
     await expect(current.locator('.timeline-incomparable-note')).toContainText('numeric difference is not treated as a domain change');
     await expect(current.locator('.timeline-change strong').filter({ hasText: 'Risk score' })).toHaveCount(0);
-    await expect(current.locator('.timeline-change strong').filter({ hasText: 'Registrar' })).toBeVisible();
+    await expect(current.locator('.timeline-change strong').filter({ hasText: 'Registrar' })).toHaveCount(0);
+    await expect(current.locator('.timeline-publications')).toContainText('Old Registrar');
+    await expect(current.locator('.timeline-publications')).toContainText('New Registrar');
   });
 
   test('timeline controls reset when a different case is opened', async ({ page }) => {

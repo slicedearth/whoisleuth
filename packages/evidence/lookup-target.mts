@@ -1,11 +1,25 @@
 // Ordinary collection retains a hostname, not a pasted URL's private path or query.
 // Registration classification and network-address safety remain separate.
+import { addressValue } from '../contracts/ip-address.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { MAX_OUTBOUND_HTTP_URL_CHARACTERS } from '../contracts/http-url.mts';
 export const MAX_LOOKUP_INPUT_CHARACTERS = 2 * 1024 * 1024;
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:\/\//iu;
 const CONTROL = /[\u0000-\u001f\u007f]/u;
 export type WebObservationMode = 'selected_url';
+
+/** Both initial collection and source refresh must bind supplied network ranges to the exact query. */
+export function lookupRangeContains(type: string, target: string, parsed: Record<string, unknown>): boolean {
+  if (type === 'asn') {
+    const asn = Number(target.replace(/^AS/iu, ''));
+    const { startAutnum: start, endAutnum: end } = parsed;
+    return Number.isSafeInteger(start) && Number.isSafeInteger(end)
+      && Number(start) >= 0 && Number(end) <= 0xffff_ffff && Number(start) <= asn && asn <= Number(end);
+  }
+  const address = addressValue(target), start = addressValue(parsed.startAddress), end = addressValue(parsed.endAddress);
+  return !!address && !!start && !!end && address.family === start.family && address.family === end.family
+    && address.value >= start.value && address.value <= end.value;
+}
 
 /** Lexical recognition only; protocol, credentials and target admission remain separate. */
 export function hasLookupUrlScheme(value: string): boolean {

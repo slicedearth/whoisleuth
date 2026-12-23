@@ -8,6 +8,7 @@ import { canonicalRegistrableDomain } from '../../../../packages/analysis/regist
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { selectRegistrationCreation } from '../../../../packages/evidence/prior-registration.mts';
 import { eligibleLookupDate, lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
+import { labelledRegistrationSource, registrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import { compactHttpObservation } from './http-summary.ts';
@@ -204,16 +205,25 @@ export function normalizeBulkScanResult(
   };
   // The earlier-registration comparison still requires a complete source.
   const registrationCreation = selectRegistrationCreation(lookupRegistrationCreatedObservations(registration));
+  const created = eligibleLookupDate(registration, 'createdDate');
+  const expiry = eligibleLookupDate(registration, 'expiryDate');
+  const receivedAt = body.observedAt === undefined ? normalizeExplicitIsoTimestamp(body.receivedAt) : null;
   const saved: SavedScanRecord = {
     domain,
     scanDepth: context.mode,
-    observedAt: normalizeExplicitIsoTimestamp(body.observedAt),
+    observedAt: receivedAt ?? normalizeExplicitIsoTimestamp(body.observedAt),
+    ...(receivedAt ? { observedAtBasis: 'receipt' as const } : {}),
     availability: body.availability.state,
     registrarName: entityDisplayName(availability.registrar) || '—',
     nameservers,
-    createdDate: registryDateIso(eligibleLookupDate(registration, 'createdDate')?.value),
-    expiryDate: registryDateIso(eligibleLookupDate(registration, 'expiryDate')?.value),
+    createdDate: registryDateIso(created?.value),
+    expiryDate: registryDateIso(expiry?.value),
     privacyProtected,
+    // The decision supplies every value except the dates, which either publication can support on its own.
+    ...registrationProvenance(availability.source, {
+      ...(created ? { createdDate: labelledRegistrationSource(created.source) } : {}),
+      ...(expiry ? { expiryDate: labelledRegistrationSource(expiry.source) } : {}),
+    }),
     hasMx,
     hasNullMx,
     hasSpf,

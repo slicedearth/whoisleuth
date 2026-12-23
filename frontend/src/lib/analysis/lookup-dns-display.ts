@@ -15,7 +15,7 @@ import {
   registrationPublications, registrationValueLimited,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeMxRecord } from '../../../../packages/evidence/domain-control-runtime.mts';
-import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsAnswerLimited } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { canonicalIpAddress } from '../../../../packages/contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../../../../packages/contracts/lookup-evidence.mts';
 
@@ -173,8 +173,7 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
   const dnsDisplay = (name: string) => {
     const projection = dnsProjection(name);
     const diagnostic = rec(rec(dnsEvidence.diagnostics)[name]);
-    const incompleteSource = diagnostic.truncated === true
-      || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0;
+    const incompleteSource = dnsAnswerLimited(diagnostic);
     if (projection.value) {
       return projection.malformed || incompleteSource
         ? `${projection.value} · additional malformed or excess values withheld`

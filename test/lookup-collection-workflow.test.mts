@@ -238,7 +238,8 @@ test('one unsuitable URL prevents a partial handoff and never becomes a navigati
 });
 
 test('a submitted investigation owns target, Case preference and completion order across profile refresh', async (t) => {
-  const h = harness();
+  const h = harness(async () => ({ ok: true, value: { ...response, query: 'login.example.test', inputHostname: 'login.example.test',
+    availability: { webObservationMode: 'selected_url', observationHostname: 'login.example.test', http: { requestUrl: 'https://login.example.test/path' } } } }));
   t.after(() => h.requests.dispose());
   h.state.task = 'incident';
   h.state.collectSelectedUrl = true;
@@ -438,6 +439,16 @@ test('a missing or changed Case after reconciliation cannot receive a recheck wr
     assert.equal(h.state.observation.response, response);
     assert.match(h.state.error, /selected Case changed/u);
   }
+});
+
+test('a response for a sibling host is never published or retained in the selected Case', async t => {
+  const h = harness(async () => ({ ok: true, value: { ...response, query: 'login.example.test' } }));
+  t.after(() => h.requests.dispose());
+  h.context({ entries: ['shop.example.test'] });
+  await h.workflow.run({ refreshCaseEvidence: true });
+  assert.equal(h.state.observation.response, null);
+  assert.ok(h.state.error);
+  assert.ok(!h.seen.includes('retain'));
 });
 
 test('ordinary collection does not save a Case even when reveal remains active', async (t) => {

@@ -5,7 +5,7 @@ import { withoutHttpDeliveryMetadata } from './http-intelligence.mts';
 import { FULL_ONLY_AVAILABILITY_FIELDS } from './lookup-contract-primitives.mts';
 import { buildBulkComparisonEvidence } from './bulk-comparison-evidence.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
-import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import { publishedRegistration, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import {
   failedReverseDnsIntelligence,
   skippedReverseDnsIntelligence,
@@ -489,10 +489,10 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
   const registryInsights = classified.type === 'domain' && !fast && !compact
     ? buildRegistryInsights({
         generatedAt: new Date().toISOString(),
-        rdapParsed: rdapRecord?.parsed,
+        rdapParsed: publishedRegistration(diagnostics.rdap, rdap),
         rdapStatus,
         rdapFetchedAt: diagnostics.rdap.fetchedAt,
-        whoisParsed: whois.parsed,
+        whoisParsed: publishedRegistration(diagnostics.whois, whois),
         whoisStatus,
         whoisQueriedAt,
         registrarRdapParsed,

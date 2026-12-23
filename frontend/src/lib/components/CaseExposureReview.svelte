@@ -5,7 +5,9 @@
   import type { IncidentStage } from '../../../../packages/investigation/incident-sequence-review.mts';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
-  let { record, stages }: { record: CaseRecord; stages: readonly IncidentStage[] } = $props();
+  import { incidentStageAfterReview } from '../../../../packages/investigation/incident-sequence-review.mts';
+
+  let { record, stages, reviewedAt }: { record: CaseRecord; stages: readonly IncidentStage[]; reviewedAt?: string } = $props();
   const id = $props.id();
   let selections = $state.raw(new Map<string, string>());
   let page = $state(1);
@@ -30,7 +32,8 @@
       <li>
         <strong>{label(row.stage.kind)} · {label(row.stage.basis)}</strong>
         <p>{row.stage.description}</p>
-        <p class="source">{row.stage.source} · {row.stage.completeness} · <EvidenceTimestamp value={row.stage.occurredAt} label="stage observation" unavailable="Stage time unknown" /></p>
+        {#if reviewedAt && incidentStageAfterReview(row.stage, reviewedAt)}<p>After the review time. This stage has not been established as of the review.</p>{/if}
+        <p class="source">{row.stage.source} · Source: {row.stage.completeness} · <EvidenceTimestamp value={row.stage.occurredAt} label="stage observation" unavailable="Stage time unknown" /></p>
         {#if objects.length}
           <label>Exact response object for stage {(page - 1) * PAGE_SIZE + index + 1}
             <select value={row.object ? caseExposureObjectKey(row.object) : ''} onchange={event => select(row.stage.id, event.currentTarget.value)}>
