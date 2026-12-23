@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { LookupRequestController } from '../frontend/src/lib/controllers/lookup-request-controller.ts';
 import { publishLookupResult } from '../frontend/src/lib/controllers/lookup-publication.ts';
 import { lookupWebSurfaces } from '../frontend/src/lib/components/lookup-web-surfaces.ts';
-import { hasLookupWebEvidence, lookupPageComparisonState, lookupWebEvidenceSources } from '../frontend/src/lib/analysis/lookup-route-projections.ts';
+import { hasLookupWebEvidence, lookupPageComparisonState, lookupWebEvidenceSources, registrationDisclosureEvidence } from '../frontend/src/lib/analysis/lookup-route-projections.ts';
 import { normalizeBrandProfileStore } from '../packages/workspace/brand-profile-model.mts';
 import { lookupSectionSurfaces } from '../frontend/src/lib/components/lookup-section-surfaces.ts';
 import { createLookupViewModel } from '../lib/lookup-response-contract.mts';
@@ -217,6 +217,39 @@ test('saved baseline comparison has one state for the family, card and unavailab
   }
 });
 
+test('a disclosure plan uses registry and registrar RDAP only where each names the domain', () => {
+  const REGISTRY_AT = '2026-08-01T00:00:00.000Z', REGISTRAR_AT = '2026-08-02T00:00:00.000Z';
+  const plan = (registry: string | null, registrar: string | null, answer: object = {}) => {
+    const view = createLookupViewModel({ query: 'example.test', type: 'domain', registrableDomain: 'example.test', generatedAt: REGISTRAR_AT,
+      availability: { applicable: true, domain: 'example.test', source: 'rdap' }, diagnostics: {},
+      rdap: { endpoint: 'https://registry.example/', parsed: { domain: registry, registrar: { name: 'Registry Registrar' }, redactions: [{ name: 'Registrant Email' }] },
+        registrarRdap: { status: 'success', endpoint: 'https://registrar.example/', parsed: { domain: registrar, registrar: { name: 'Own Registrar' } }, ...answer } },
+    } as unknown as Parameters<typeof createLookupViewModel>[0]);
+    const web = lookupWebSurfaces(view, { serviceDependency: false, pageComparison: false, brandMimicry: false });
+    // The registration section still receives the original publications.
+    assert.equal((view.rdapParsed.redactions as unknown[]).length, 1);
+    const evidence = registrationDisclosureEvidence(view, { rdap: REGISTRY_AT, 'registrar-rdap': REGISTRAR_AT });
+    return { view, evidence, visible: lookupSectionSurfaces(view, { domainResult: true, caseSection: false, web }).registry.disclosure.visible };
+  };
+  const valid = plan('EXAMPLE.TEST.', 'example.test');
+  assert.equal(valid.visible, true);
+  assert.deepEqual(valid.evidence, { observedAt: REGISTRAR_AT, registryRdapEndpoint: 'https://registry.example/', rdapParsed: valid.view.rdapParsed,
+    registrar: { endpoint: 'https://registrar.example/', parsed: valid.view.registrarRdapParsed } });
+  for (const name of ['other.test', null]) {
+    const registry = plan(name, 'example.test');
+    assert.equal(registry.visible, false);
+    assert.deepEqual(registry.evidence, { observedAt: null, registryRdapEndpoint: '', rdapParsed: {}, registrar: { endpoint: '', parsed: {} } });
+    for (const status of ['success', 'error']) {
+      const registrar = plan('example.test', name, { status });
+      assert.equal(registrar.visible, true);
+      assert.deepEqual(registrar.evidence, { ...valid.evidence, observedAt: REGISTRY_AT, rdapParsed: registrar.view.rdapParsed, registrar: { endpoint: '', parsed: {} } });
+    }
+  }
+  // A failed registrar query has no publication to identify, so its endpoint can still be cited.
+  assert.equal(plan('example.test', null, { status: 'error', parsed: null }).evidence.registrar.endpoint, 'https://registrar.example/');
+  assert.equal(plan('example.test', null, { parsed: null }).evidence.registrar.endpoint, '');
+});
+
 test('registration disclosure and optional sections require their own evidence context', () => {
   const view = createLookupViewModel(null);
   const web = lookupWebSurfaces(view, {
@@ -236,8 +269,9 @@ test('registration disclosure and optional sections require their own evidence c
   assert.equal(withheldOnly['advanced-evidence'].intelligence.visible, true);
   const evidence = {
     ...view,
+    registrableDomain: 'example.test',
     registryAccess: { suffix: 'test' },
-    rdapParsed: { redactions: [{}] },
+    rdapParsed: { domain: 'example.test', redactions: [{}] },
     threatIntelligenceProviders: [{}],
   };
   const domain = lookupSectionSurfaces(evidence, { domainResult: true, caseSection: true, web });

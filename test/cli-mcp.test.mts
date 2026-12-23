@@ -136,6 +136,39 @@ test('real CLI stdio inspects frozen selected evidence, compares and plans witho
   assert.doesNotMatch(server.protocolText(), /private-registry-payload|private-contact|private-whois-publication|private-page-text|mcp-reporting-contact|private-source-time|left\.json|right\.json/u);
 });
 
+test('MCP comparison and inspection use only a registration publication for the target', async () => {
+  const save = (domain: string | null, value: string, at: string, extra: object = {}) => serializeCliLookupDocument(buildCliLookupDocument('example.test', classifyQuery('example.test'), {
+    rdap: { fetchedAt: at, parsed: { domain, registrar: { name: `${value} registrar` }, dnssec: value === 'first' ? 'signed' : 'unsigned', nameservers: [`ns.${value}.example`], ...extra } },
+    whois: { queriedAt: at, parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar', dnssec: 'signed', nameservers: ['ns.whois.example'] } },
+    availability: { domain: 'example.test', state: 'registered', source: 'rdap', dnssec: value === 'first' ? 'signed' : 'unsigned' },
+    diagnostics: { rdap: { status: 'success', fetchedAt: at }, whois: { status: 'complete', queriedAt: at } },
+  }, at, 'deep'));
+  const EARLIER = '2026-10-30T00:00:00.000Z', LATER = '2026-10-31T00:00:00.000Z';
+  const read = async (left: string, right: string) => {
+    let output = '';
+    assert.equal(await runCli(['mcp', '--preview', 'left.json', 'right.json'], {
+      stdout: new Writable({ write(chunk, _encoding, done) { output += chunk; done(); } }), stderr: new PassThrough(),
+      readDiffInput: source => source === 'left.json' ? left : right, now: () => NOW, runUnifiedLookup: () => assert.fail('MCP cannot collect'),
+    }), EXIT_CODES.SUCCESS);
+    const lines = output.trim().split('\n').map(line => JSON.parse(line));
+    const rows = lines.filter(line => line.tool === 'compare_observations' && line.arguments.leftId === 'evidence-1').flatMap(line => line.result.rows);
+    const inspected = lines.find(line => line.tool === 'inspect_evidence' && line.arguments.id === 'evidence-2').result;
+    return { states: ['registration', 'dnssec', 'nameservers'].map(id => rows.find(row => row.id === id)?.state),
+      dnssec: inspected.facts.find((fact: Record<string, unknown>) => fact.id === 'dnssec')?.value };
+  };
+  assert.deepEqual(await read(save('example.test', 'first', EARLIER), save('example.test', 'next', LATER)), { states: ['equal', 'different', 'different'], dnssec: 'unsigned' });
+  for (const domain of ['other.test', null]) {
+    assert.deepEqual(await read(save(domain, 'first', EARLIER), save(domain, 'next', LATER)), { states: ['unavailable', 'equal', 'equal'], dnssec: undefined }, String(domain));
+  }
+  assert.deepEqual(await read(save('example.test', 'first', EARLIER), save('example.test', 'next', LATER, { serverTruncated: true })),
+    { states: ['equal', 'unavailable', 'unavailable'], dnssec: undefined });
+  // The decision says unsigned in both; the publication is what counts.
+  for (const [dnssec, state] of [['signed', 'equal'], [null, 'unavailable']] as const) {
+    assert.deepEqual(await read(save('example.test', 'first', EARLIER), save('example.test', 'next', LATER, { dnssec })),
+      { states: ['equal', state, 'different'], dnssec: dnssec ?? undefined });
+  }
+});
+
 test('MCP requires startup disclosure and rejects redirected or stdin selection before reading evidence', async () => {
   for (const argv of [ ['mcp', 'input.json'], ['mcp', '--preview', '--stdio', '--allow-model-disclosure', 'input.json'],
     ['mcp', '--preview-summary', '--preview', 'input.json'], ['mcp', '--preview-summary', '--stdio', '--allow-model-disclosure', 'input.json'],

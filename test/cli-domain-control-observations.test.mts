@@ -25,7 +25,7 @@ function lookup(domain = 'example.test', generatedAt = observedAt) {
   return {
     schema: 'whoisleuth.cli.lookup', version: 1, generatedAt, mode: 'deep', type: 'domain', query: domain, registrableDomain: domain,
     diagnostics: { rdap: { status: 'success', observedAt: generatedAt }, whois: { status: 'partial', observedAt: generatedAt } },
-    rdap: { parsed: { registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], dnssec: 'signed', nameservers: ['ns1.example.test'] } },
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], dnssec: 'signed', nameservers: ['ns1.example.test'] } },
     whois: { parsed: { nameservers: ['ns1.example.test'] } },
     availability: {
       dns: {
@@ -263,6 +263,52 @@ describe('CLI domain-control observations', () => {
       () => buildCliDomainControlReview(input, observedAt),
       /Domain-control review input contains a duplicate object key/u,
     );
+  });
+
+  test('a publication for another domain or an incomplete one cannot establish a registration change', () => {
+    const later = '2026-08-06T01:02:03.000Z';
+    const observe = (at: string, registrar: string, rdap: object, whois?: object) => {
+      const source = lookup('example.test', at);
+      Object.assign(source.rdap.parsed, { registrar: { name: registrar }, dnssec: registrar === 'First Registrar' ? 'signed' : 'unsigned', nameservers: [`ns.${registrar.split(' ')[0]!.toLowerCase()}.example`], ...rdap });
+      if (whois) {
+        source.diagnostics.whois.status = 'complete';
+        Object.assign(source.whois, { parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar', nameservers: ['ns.whois.example'], ...whois } });
+      }
+      return domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(source)));
+    };
+    const changed = (...observations: ReturnType<typeof observe>[]) => buildDomainControlFlightRecorder({
+      schema: DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_SCHEMA, version: DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION, observations, approvedWindows: [],
+    }, later).events.filter(event => event.kind === 'observed_change').map(event => event.field).sort();
+    const own = { domain: 'example.test' }, other = { domain: 'other.test' };
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', own), observe(later, 'Next Registrar', own)), ['registrar', 'registry_dnssec', 'registry_nameservers']);
+    for (const [before, after] of [[other, other], [own, other], [own, { ...own, serverTruncated: true }]] as const) {
+      for (const whois of [undefined, {}]) {
+        assert.deepEqual(changed(observe(observedAt, 'First Registrar', before, whois), observe(later, 'Next Registrar', after, whois)), [], JSON.stringify([before, after, whois]));
+      }
+    }
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', own), observe(later, 'Next Registrar', { ...own, truncatedEntityRoles: ['registrar'] })), ['registry_dnssec', 'registry_nameservers']);
+    // WHOIS that names the domain can still report its own change.
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', other, {}), observe(later, 'Next Registrar', other, { registrar: 'New WHOIS Registrar' })), ['registrar']);
+    const registrar = observe(observedAt, 'First Registrar', other, {}).fields.find(field => field.id === 'registrar');
+    assert.deepEqual([registrar?.source, registrar?.state, registrar?.values], ['WHOIS', 'observed', ['WHOIS Registrar']]);
+  });
+
+  test('a current Lookup must name its domain, while older saved Lookups without a name are still read', () => {
+    const REGISTRATION = ['registrar', 'registrar_lock', 'registry_dnssec', 'registry_nameservers', 'whois_nameservers'];
+    const states = (version: number, domain: string | undefined) => {
+      const source = lookup();
+      source.diagnostics.whois.status = 'complete';
+      Object.assign(source, { version });
+      Object.assign(source.rdap.parsed, { domain });
+      Object.assign(source.whois.parsed, { domainName: domain });
+      const { fields } = domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(source)));
+      return [...new Set(REGISTRATION.map(id => fields.find(field => field.id === id)?.state))];
+    };
+    for (const version of [1, 2, 3]) {
+      assert.deepEqual(states(version, 'EXAMPLE.TEST.'), ['observed'], String(version));
+      assert.deepEqual(states(version, 'other.test'), ['partial'], String(version));
+      assert.deepEqual(states(version, undefined), [version === 3 ? 'partial' : 'observed'], String(version));
+    }
   });
 
   test('rejects over-nested embedded evidence with a stable bounded-input error', () => {

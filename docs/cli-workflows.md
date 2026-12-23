@@ -87,7 +87,11 @@ DNSSEC stay separate from service-host observations; DNSSEC publication is not
 a validation result. A same-domain comparison does not treat a change of
 publication source or an inconclusive registration result as a registry change.
 Registration assessments require the same identified evidence source for a
-conclusive comparison.
+conclusive comparison. Registration values are compared only when the RDAP or
+WHOIS publication names the domain, states the value and is complete for it. WHOIS is used
+when it names the domain and RDAP does not. Other values stay visible as not
+comparable. Such a value, or a source that failed without one, does not end a
+timeline interval.
 Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred
@@ -103,6 +107,8 @@ across failed or partial collections. A changed recovery records the interval
 between complete source observations; it does not assign the change to the
 recovery time. An approved window must contain that entire interval. Historical
 report versions remain readable without acquiring this newer qualification.
+In a current saved Lookup, registration values are complete only if the
+publication names the domain. Lookups saved before version 3 may leave the name out.
 
 #### Reuse a collection without extracting files
 

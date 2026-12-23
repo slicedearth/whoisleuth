@@ -21,7 +21,8 @@ import {
 } from '../contracts/investigation-portability.mts';
 import { MAX_PROFILE_VALUES } from '../contracts/workspace-portability.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { registrationPublicationMatchesDomain } from '../evidence/registration-nameservers.mts';
+import { publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../evidence/registration-nameservers.mts';
+import { sourceEligibility } from '../evidence/evidence-eligibility.mts';
 import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
 import { createGraphInputReader, graphInputIsIncomplete, type LookupAssetInputCoverage } from './lookup-asset-graph-inputs.mts';
 
@@ -257,11 +258,22 @@ function sourceCompleteness(value: unknown): 'complete' | 'partial' | 'unknown' 
   return 'unknown';
 }
 
+/** A registrar link is not complete when its source failed or an omission can affect the registrar. */
+function registrarCompleteness(evidence: Record<string, unknown>, diagnostic: Record<string, unknown>, publication: Record<string, unknown>) {
+  const completeness = sourceCompleteness(evidence);
+  const source = registrationSource({ ...diagnostic, status: diagnostic.status ?? evidence.status }, evidence);
+  const { reason } = sourceEligibility(source);
+  const limited = source.complete === false || reason === 'source_failed' || reason === 'source_incomplete'
+    || publishedValueLimited(publication, 'registrar');
+  return completeness === 'complete' && limited ? 'partial' : completeness;
+}
+
 export function buildLookupAssetGraph(input: Readonly<{
   target?: unknown;
   registrationDomain?: unknown;
   observedAt?: unknown;
   rdapEvidence?: unknown;
+  rdapDiagnostic?: unknown;
   rdapParsed?: unknown;
   dnsEvidence?: unknown;
   dnsRecords?: unknown;
@@ -463,7 +475,7 @@ export function buildLookupAssetGraph(input: Readonly<{
         label: 'registered via',
         sourceLabel: 'Registry RDAP',
         observedAt: isoDate(rdapEvidence.fetchedAt ?? rdapEvidence.observedAt),
-        completeness: sourceCompleteness(rdapEvidence),
+        completeness: registrarCompleteness(rdapEvidence, record(input.rdapDiagnostic), rdapParsed),
         limitations: limitations(rdapEvidence.limitations, 'rdap'),
         lenses: ['all'],
         href: '#evidence-registry',

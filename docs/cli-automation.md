@@ -146,7 +146,8 @@ Each source keeps its collection state and observation time, including sources
 with no fact selected for the brief; that does not mean the source was empty.
 Conflicting values remain separate and include both the value state and source
 state. Registration facts, including published DNSSEC status, belong to the
-registrable domain. Service collection keeps its own observed hostname.
+registrable domain. A publication that does not name the domain, or is incomplete for
+a value, does not supply that fact. Service collection keeps its own observed hostname.
 Incomplete or unknown page collection does not establish the absence of
 password fields or external form actions.
 Use `--json` for the structured report, which includes `observationHostname`

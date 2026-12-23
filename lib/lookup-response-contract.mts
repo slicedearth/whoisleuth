@@ -169,6 +169,7 @@ type CompactLookupHttpResponse = JsonObject & {
 };
 
 type LookupViewModel = {
+  readonly registrableDomain: string | null;
   readonly availability: JsonObject;
   readonly rdap: JsonObject;
   readonly registrarRdap: JsonObject;
@@ -1309,7 +1310,10 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const pageResources = record(pageIdentity.resources);
   const securityPosture = record(availability.securityPosture);
 
+  const registrableDomain = response?.type === 'domain' ? response.registrableDomain ?? availability.domain : null;
+
   return {
+    registrableDomain: typeof registrableDomain === 'string' ? registrableDomain : null,
     availability,
     rdap,
     registrarRdap,

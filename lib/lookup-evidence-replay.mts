@@ -57,7 +57,9 @@ import { normalizeDomain, normalizeEvidenceDomain } from '../packages/evidence/d
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
-import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import {
+  completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
 import type { DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
@@ -641,10 +643,10 @@ export async function parseLookupEvidenceReplay(
     }] : []),
   ];
   const registryNames = { rdap: rdapParsed.domain, whois: whoisParsed.domainName };
-  // WHOIS leads only when it names the Lookup domain and RDAP does not. An unmatched publication with no such
-  // alternative stays visible as incomplete.
+  // An unmatched publication stays visible as incomplete when WHOIS cannot lead instead.
   const namesDomain = (id: keyof typeof registryNames) => registrationPublicationMatchesDomain(registryNames[id], query.registrableDomain);
-  const registrationIds: readonly (keyof typeof registryNames)[] = query.type === 'domain' && namesDomain('whois') && !namesDomain('rdap')
+  const registrationIds: readonly (keyof typeof registryNames)[] = query.type === 'domain'
+    && whoisPublicationLeads(query.registrableDomain, registryNames.rdap, registryNames.whois)
     ? ['whois', 'rdap'] : ['rdap', 'whois'];
   // Source context only. A name that is unreadable, or another spelling of this domain, is not repeated.
   const identityNotes = (id: string, label: string, state: string) => {
@@ -740,7 +742,10 @@ export async function parseLookupEvidenceReplay(
     // Earlier exports may carry only this key, which never qualifies the publication.
     ['whois', whoisParsed.domain, false],
     ['submitted-query', query.registrableDomain ?? query.submitted]);
-  addFact('registration.registrar', 'Registrar', ...registrationCandidates(rdapParsed.registrar, whoisParsed.registrar));
+  addFact('registration.registrar', 'Registrar', ...registrationIds.map((id) => {
+    const publication = id === 'rdap' ? rdapParsed : whoisParsed;
+    return [id, publication.registrar, !publishedValueLimited(publication, 'registrar')] as const;
+  }));
   addFact('registration.created', 'Created', ...created);
   addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
   addFact('registration.nameservers', 'Nameservers',
@@ -810,6 +815,7 @@ export async function parseLookupEvidenceReplay(
     registrationDomain: query.registrableDomain,
     observedAt: exportedAt,
     rdapEvidence: replayRdap,
+    rdapDiagnostic: diagnostics.rdap,
     rdapParsed,
     dnsEvidence: dns,
     dnsRecords: dns.records,

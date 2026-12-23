@@ -13,7 +13,10 @@ import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
-import { completePublishedNameservers } from '../packages/evidence/registration-nameservers.mts';
+import {
+  completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
+import { registrationDate } from '../packages/evidence/registry-dates.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
 import { fieldPair } from './terminal-presentation.mts';
 
@@ -87,9 +90,20 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     ? availability.source : null;
   const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
   const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
-  const registrySource = Object.keys(rdapParsed).length
-    || (!Object.keys(whoisParsed).length && availability.source === 'rdap') ? 'rdap' : 'whois';
+  const domain = document.registrableDomain;
+  const diagnostics = recordOrEmpty(document.diagnostics);
+  const registrySource = !whoisPublicationLeads(domain, rdapParsed.domain, whoisParsed.domainName)
+    && (Object.keys(rdapParsed).length || (!Object.keys(whoisParsed).length && availability.source === 'rdap')) ? 'rdap' : 'whois';
   const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
+  // A not-found or failed answer has no publication to identify.
+  const unidentified = (source: 'rdap' | 'whois') => {
+    const parsed = source === 'rdap' ? rdapParsed : whoisParsed;
+    const name = source === 'rdap' ? parsed.domain : parsed.domainName;
+    const publishes = name != null || parsed.registrationStatus !== 'not_found'
+      && ['complete', 'partial'].includes(sourceState(recordOrEmpty(diagnostics[source]).status));
+    return publishes && !registrationPublicationMatchesDomain(name, domain)
+      ? 'The registration publication does not identify this domain.' : undefined;
+  };
   // Dates must belong to the publication named by this projection. An
   // incomplete value is unavailable, not evidence that a field is absent.
   const dates = (key: 'createdDate' | 'expiryDate') => lookupRegistrationDateFacts(document, key)
@@ -99,10 +113,18 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     && !sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible;
   const attributedAvailability = availability.source === registrySource ? availability : {};
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
-  const diagnostic = recordOrEmpty(recordOrEmpty(document.diagnostics)[registrySource]);
-  const completeSet = completePublishedNameservers(preferredRegistry, {
-    state: diagnostic.status, complete: diagnostic.complete === false || diagnostic.truncated === true ? false : null,
-  }, document.registrableDomain, registrySource === 'rdap' ? preferredRegistry.domain : preferredRegistry.domainName);
+  const source = registrationSource(recordOrEmpty(diagnostics[registrySource]), recordOrEmpty(document[registrySource]));
+  const completeSet = completePublishedNameservers(preferredRegistry, source,
+    domain, registrySource === 'rdap' ? preferredRegistry.domain : preferredRegistry.domainName);
+  const registrar = registrarLabel(preferredRegistry);
+  const dnssec = text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40);
+  const incomplete = (field: 'registrar' | 'dnssec', value: string | null) => publishedValueLimited(preferredRegistry, field)
+    || value !== null && !sourceEligibility(source).eligible ? 'Incomplete registration publication.' : undefined;
+  const unmatched = unidentified(registrySource);
+  // The decision can repeat a value, but only the publication supports it.
+  const unsupported = (value: unknown, published: unknown) => value != null && published == null
+    ? 'The registration publication does not state this value.' : undefined;
+  const incompleteDate = 'Incomplete or inconsistent registration date evidence.';
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
   const hostname = lookupObservationHostname(availability);
@@ -118,7 +140,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     status: 'complete',
     availability: text(availability.state, 40) || 'unknown',
     confidence: text(availability.confidence, 40) || 'unknown',
-    registrar: registrarLabel(preferredRegistry) || '—',
+    registrar: registrar || '—',
     activity: text(availability.activityStatus) || '—',
     risk: null,
     opportunity: null,
@@ -150,7 +172,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     riskModelVersion: null,
     riskFactors: [],
     dns: availability.dns,
-    dnssec: text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40),
+    dnssec,
     comparisonEvidence,
     relationship,
     sourceCoverage: sourceCoverage(document, availability),
@@ -163,7 +185,14 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   }, {
     registrySource,
     registrationAssessmentSource,
-    lifecycleLimited: { created: limited(created), expires: limited(expires) },
+    registrationLimitations: {
+      registration: registrationAssessmentSource === 'rdap' || registrationAssessmentSource === 'whois'
+        ? unidentified(registrationAssessmentSource) : undefined,
+      registrar: unmatched ?? incomplete('registrar', registrar),
+      created: unmatched ?? (limited(created) ? incompleteDate : unsupported(created?.value, registrationDate(preferredRegistry, 'createdDate').value)),
+      expires: unmatched ?? (limited(expires) ? incompleteDate : unsupported(expires?.value, registrationDate(preferredRegistry, 'expiryDate').value)),
+      dnssec: unmatched ?? incomplete('dnssec', dnssec) ?? unsupported(dnssec, preferredRegistry.dnssec),
+    },
     nameserversTruncated: !completeSet || completeSet.length > MAX_COMPARISON_NAMESERVERS
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
     savedLookupDns: dns,

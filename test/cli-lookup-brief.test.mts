@@ -16,7 +16,7 @@ function lookup() {
   return {
     schema: 'whoisleuth.cli.lookup', version: 1, generatedAt: NOW, mode: 'deep', query: 'example.test', type: 'domain', registrableDomain: 'example.test',
     diagnostics: { rdap: { status: 'success', observedAt: NOW }, whois: { status: 'partial', observedAt: NOW } },
-    rdap: { parsed: { registrar: { name: 'Example Registrar' }, lifecycle: { createdDateIso: '2024-01-02T00:00:00.000Z' } } },
+    rdap: { parsed: { domain: 'EXAMPLE.TEST', registrar: { name: 'Example Registrar' }, lifecycle: { createdDateIso: '2024-01-02T00:00:00.000Z' } } },
     whois: { parsed: {} },
     availability: { state: 'registered', activityStatus: 'active', pageTitle: 'Example service', dns: { status: 'success' }, http: { status: 'success' }, tls: { status: 'unavailable' } },
   };
@@ -125,6 +125,77 @@ describe('CLI Lookup brief', () => {
     assert.equal(missing.facts.some((item) => item.id === 'created' || item.id === 'expires'), false);
   });
 
+  test('registration facts come from the publication that names the domain and omit values an omission can affect', () => {
+    const facts = (rdap: object, whois: object = {}, decision = 'rdap', limits: Readonly<{ diagnostic?: object; answer?: object }> = {}) => {
+      const source = lookup();
+      source.diagnostics.whois.status = 'complete';
+      Object.assign(source.diagnostics.rdap, limits.diagnostic);
+      Object.assign(source.rdap, { parsed: { registrar: { name: 'RDAP Registrar' }, nameservers: ['ns.rdap.example'], dnssec: 'signed', ...rdap } }, limits.answer);
+      Object.assign(source.whois, { parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar', nameservers: ['ns.whois.example'], dnssec: 'signed', ...whois } });
+      Object.assign(source.availability, { source: decision, dnssec: 'signed' });
+      const brief = buildCliLookupBrief(JSON.stringify(source), NOW);
+      return { withheld: brief.limitations.some(item => /registration values are left out/u.test(item)),
+        values: ['registrar', 'name-servers', 'dnssec'].map(id => { const item = brief.facts.find(fact => fact.id === id); return item ? `${item.value} (${item.source.id})` : null; }) };
+    };
+    const RDAP = ['RDAP Registrar (rdap)', 'ns.rdap.example (rdap)', 'signed (rdap)'];
+    assert.deepEqual(facts({ domain: 'EXAMPLE.TEST.' }), { withheld: false, values: RDAP });
+    for (const domain of ['other.test', undefined]) {
+      assert.deepEqual(facts({ domain }, {}, 'whois'), { withheld: false, values: ['WHOIS Registrar (whois)', 'ns.whois.example (whois)', 'signed (whois)'] }, String(domain));
+    }
+    // The decision repeats DNSSEC from the RDAP publication that WHOIS replaced.
+    for (const domain of ['other.test', undefined]) {
+      assert.deepEqual(facts({ domain }), { withheld: true, values: ['WHOIS Registrar (whois)', 'ns.whois.example (whois)', null] }, String(domain));
+    }
+    for (const domain of ['other.test', undefined]) {
+      for (const domainName of ['third.test', undefined]) {
+        assert.deepEqual(facts({ domain }, { domainName }), { withheld: true, values: [null, null, null] }, `${domain} ${domainName}`);
+      }
+    }
+    for (const limit of [{ complete: false }, { truncated: true }]) {
+      for (const limits of [{ diagnostic: limit }, { answer: limit }]) {
+        assert.deepEqual(facts({ domain: 'example.test' }, {}, 'rdap', limits), { withheld: true, values: [null, null, null] }, JSON.stringify(limits));
+      }
+    }
+    // DNSSEC is what the named publication states, not what the decision repeats.
+    const dnssec = (id: string, extra: object) => {
+      const { values, withheld } = id === 'rdap' ? facts({ domain: 'example.test', ...extra }) : facts({ domain: 'other.test' }, extra, 'whois');
+      return [values[2], withheld];
+    };
+    for (const id of ['rdap', 'whois']) {
+      assert.deepEqual(dnssec(id, { dnssec: 'signed' }), [`signed (${id})`, false]);
+      assert.deepEqual(dnssec(id, { dnssec: 'unsigned' }), [`unsigned (${id})`, false]);
+      for (const extra of [{ dnssec: null }, { dnssecTruncated: true }, { dnssec: 'unsigned', serverTruncated: true }]) {
+        assert.deepEqual(dnssec(id, extra), [null, true], `${id} ${JSON.stringify(extra)}`);
+      }
+    }
+    // An independent decision value stays, and nothing is reported as left out when the publication had no value to give.
+    assert.deepEqual(facts({ domain: 'other.test', registrar: null, nameservers: [] }, { domainName: 'third.test' }, 'dns'),
+      { withheld: false, values: [null, null, 'signed (availability)'] });
+    assert.deepEqual(facts({ domain: 'example.test', serverTruncated: true }), { withheld: true, values: [null, null, null] });
+    assert.deepEqual(facts({ domain: 'example.test', truncatedEntityRoles: ['registrar'] }), { withheld: true, values: [null, RDAP[1], RDAP[2]] });
+    assert.deepEqual(facts({ domain: 'example.test', nameserversTruncated: true }).values, [RDAP[0], null, RDAP[2]]);
+    assert.deepEqual(facts({ domain: 'example.test', entitiesTruncated: true, eventsTruncated: true }), { withheld: false, values: RDAP });
+  });
+
+  test('registration dates come only from a publication that names the domain', () => {
+    const DATE = '2024-01-02T00:00:00.000Z';
+    const created = (domain: string | null, whois: object | null) => {
+      const source = lookup();
+      Object.assign(source.rdap.parsed, { domain });
+      if (whois) {
+        source.diagnostics.whois.status = 'complete';
+        Object.assign(source.whois.parsed, { createdDateIso: DATE }, whois);
+      }
+      return buildCliLookupBrief(JSON.stringify(source), NOW).facts.find(item => item.id === 'created')?.source.id;
+    };
+    assert.equal(created('EXAMPLE.TEST.', null), 'rdap');
+    for (const domain of ['other.test', null]) {
+      assert.equal(created(domain, { domainName: 'example.test' }), 'whois');
+      assert.equal(created(domain, { domainName: 'third.test' }), undefined);
+      assert.equal(created(domain, null), undefined);
+    }
+  });
+
   test('sanitises retained page identity before building and presenting a brief', () => {
     const source = lookup();
     source.availability.pageTitle = 'Account\u009b\u202e centre\u00ad';
@@ -154,6 +225,7 @@ describe('CLI Lookup brief', () => {
   test('separates the registration target and observed host, without treating incomplete page checks as absence', () => {
     const host = 'portal.example.test';
     const source = lookup();
+    Object.assign(source.rdap.parsed, { dnssec: 'signed' });
     for (const [page, hasPasswordField] of [
       ['complete', false], ['partial', false], ['partial', true], ['unavailable', false], [undefined, false],
     ] as const) {

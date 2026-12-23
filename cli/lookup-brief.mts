@@ -7,6 +7,9 @@ import { lookupObservationHostname } from '../packages/evidence/lookup-target.mt
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
 import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import {
+  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
 
@@ -106,7 +109,19 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const whois = record(record(document.whois).parsed);
   const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
   const clocks = registrationObservationClocks(document);
-  const preferred = Object.keys(rdap).length ? rdap : whois;
+  const domain = document.registrableDomain;
+  const whoisLeads = Object.keys(rdap).length > 0 && whoisPublicationLeads(domain, rdap.domain, whois.domainName);
+  const rdapLeads = Object.keys(rdap).length > 0 && !whoisLeads;
+  const preferredId = rdapLeads ? 'rdap' : 'whois', preferred = rdapLeads ? rdap : whois;
+  const publications = {
+    rdap: { parsed: rdap, name: rdap.domain, source: registrationSource(rdapDiagnostics, record(document.rdap)) },
+    whois: { parsed: whois, name: whois.domainName, source: registrationSource(whoisDiagnostics, record(document.whois)) },
+  };
+  // A publication supplies a fact only if it names this domain and no recorded limit can affect the value.
+  const omitted = (id: 'rdap' | 'whois', field: 'registrar' | 'nameservers' | 'dnssec') => {
+    const { parsed, name, source } = publications[id];
+    return !registrationPublicationMatchesDomain(name, domain) || source.complete === false || publishedValueLimited(parsed, field);
+  };
   function sourceObservation(
     id: string,
     label: string,
@@ -161,23 +176,33 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     ...(Object.keys(sslbl).length ? [sslblSource] : []),
   ];
   const sourceById = new Map(sources.map((source) => [source.id, source]));
-  const preferredRegistrationSource = Object.keys(rdap).length ? rdapSource : whoisSource;
-  const created = eligibleLookupDate(document, 'createdDate');
-  const expires = eligibleLookupDate(document, 'expiryDate');
+  const preferredRegistrationSource = rdapLeads ? rdapSource : whoisSource;
+  const identified = (source: string) => {
+    const { parsed, name } = publications[source === 'WHOIS' ? 'whois' : 'rdap'];
+    return !Object.keys(parsed).length || registrationPublicationMatchesDomain(name, domain);
+  };
+  const created = eligibleLookupDate(document, 'createdDate', identified);
+  const expires = eligibleLookupDate(document, 'expiryDate', identified);
   // The registration lookup retains this publication; it is not a service-host DNS check.
   const dnssecPublicationSource = availability.source === 'rdap' ? rdapSource
     : availability.source === 'whois' ? whoisSource : availabilitySource;
+  const registrar = record(preferred.registrar).name ?? preferred.registrar, nameservers = joinedText(preferred.nameservers);
+  const registrarOmitted = omitted(preferredId, 'registrar'), nameserversOmitted = omitted(preferredId, 'nameservers');
+  // A decision that names RDAP or WHOIS only repeats that publication, so the value is read from there.
+  const dnssecOrigin = availability.source === 'rdap' || availability.source === 'whois' ? availability.source : null;
+  const dnssec = dnssecOrigin ? publications[dnssecOrigin].parsed.dnssec : availability.dnssec;
+  const dnssecOmitted = dnssecOrigin !== null && (dnssec == null || omitted(dnssecOrigin, 'dnssec'));
   const externalFormActions = record(pageIdentity.forms).externalActionOrigins;
   const passwordField = availability.hasPasswordField === true
     || webCollectionAllowsComparison('hasPasswordField', webQuality, document.mode)
     ? availability.hasPasswordField : null;
   const facts = [
     ['registration-state', 'Registration state', availability.state, availabilitySource.id],
-    ['registrar', 'Registrar', record(preferred.registrar).name ?? preferred.registrar, preferredRegistrationSource.id],
+    ['registrar', 'Registrar', registrarOmitted ? null : registrar, preferredRegistrationSource.id],
     ['created', 'Created', created?.value, created?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
     ['expires', 'Expires', expires?.value, expires?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
-    ['name-servers', 'Name servers', joinedText(preferred.nameservers), preferredRegistrationSource.id],
-    ['dnssec', 'DNSSEC publication', availability.dnssec, dnssecPublicationSource.id],
+    ['name-servers', 'Name servers', nameserversOmitted ? null : nameservers, preferredRegistrationSource.id],
+    ['dnssec', 'DNSSEC publication', dnssecOmitted ? null : dnssec, dnssecPublicationSource.id],
     ['website-activity', 'Website activity', availability.activityStatus, httpSource.id],
     ['page-title', 'Page title', availability.pageTitle, httpSource.id],
     ['mail-exchanger', 'Mail exchanger', observedBoolean(availability.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
@@ -276,6 +301,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     limitations: Object.freeze([
       ...(savedLater ? [LATE_LOOKUP] : []),
       ...clockIssueSummary(diagnostics.clockIssues),
+      ...(registrarOmitted && registrar || nameserversOmitted && nameservers || dnssecOmitted && (dnssec ?? availability.dnssec)
+        ? ['Some registration values are left out because no complete publication for this domain states them.'] : []),
       'This brief is derived from one saved Lookup and makes no request.',
       'It organises bounded facts and uncertainty but does not create an analyst assertion, decide maliciousness, or establish current state.',
       'Raw registry, provider, HTTP and page payloads are excluded.',

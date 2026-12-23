@@ -263,13 +263,15 @@ describe('domain-control monitor schema lifecycle', () => {
     }
     const input = JSON.parse(await readFile(new URL('./fixtures/cli-domain-control-review-input-v2.json', import.meta.url), 'utf8'));
     const current = await readFile(new URL(`./fixtures/domain-control-monitor-v${CLI_DOMAIN_CONTROL_MONITOR_VERSION}.json`, import.meta.url), 'utf8');
+    // The retained Lookup predates version 3 and does not name its domain. A current collection does.
+    const collected = { ...input.lookups[0], rdap: { parsed: { ...input.lookups[0].rdap.parsed, domain: 'EXAMPLE.TEST' } } };
     const modes: Array<Readonly<{ fast: boolean; compact: boolean }>> = [];
     const document = await runDomainControlMonitor(JSON.stringify(input.manifest), null, {
       executeLookup: async (classified, options) => {
         assert.equal(classified.registrableDomain, 'example.test');
         assert.ok(options);
         modes.push({ fast: options.fast === true, compact: options.compact === true });
-        return input.lookups[0];
+        return collected;
       },
       now: () => GENERATED_AT,
       limit: 1,
@@ -278,7 +280,7 @@ describe('domain-control monitor schema lifecycle', () => {
     assert.deepEqual(modes, [{ fast: false, compact: false }]);
     assert.equal(formatJsonDocument(document), current);
     const replay = await runDomainControlMonitor(JSON.stringify(input.manifest), current, {
-      executeLookup: async () => input.lookups[0],
+      executeLookup: async () => collected,
       now: () => '2026-08-21T00:00:00.000Z',
       limit: 1, concurrency: 1,
     });
@@ -602,7 +604,7 @@ describe('domain-control monitor schema lifecycle', () => {
     const document = await runDomainControlMonitor(JSON.stringify(configuredManifest), null, {
       executeLookup: async () => ({
         diagnostics: { rdap: { status: 'success', observedAt: GENERATED_AT }, whois: { status: 'unsupported' } },
-        rdap: { parsed: { nameservers: ['ns2.example.test'] } },
+        rdap: { parsed: { domain: 'example.test', nameservers: ['ns2.example.test'] } },
         whois: { parsed: {} },
         availability: {
           dns: { status: 'success', observedAt: GENERATED_AT, records: { ns: ['ns2.example.test'], mx: [], caa: [] }, delegation: { status: 'success', records: { ds: [] } } },

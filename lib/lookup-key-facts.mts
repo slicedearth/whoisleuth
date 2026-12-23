@@ -6,7 +6,9 @@
 
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
-import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import {
+  publishedValueLimited, registrationPublicationMatchesDomain, unnamedPublication, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
 import { lookupSourceTruncated } from './lookup-progress.mts';
@@ -144,7 +146,8 @@ function registrationSources(lookup: JsonRecord) {
     const target = lookup.registrableDomain;
     const mismatched = target != null && name != null && !registrationPublicationMatchesDomain(name, target);
     const observed = observation(source, { ...data, ...diagnostic, ...(clock == null ? {} : { observedAt: clock }) });
-    return { parsed, observed: mismatched ? { ...observed, complete: false } : observed, clock,
+    const unnamed = observed.state !== 'not_found' && unnamedPublication(target, parsed, name);
+    return { parsed, mismatched, unnamed, observed: mismatched ? { ...observed, complete: false } : observed, clock,
       fallback: id === decisionSource && !mismatched && (target == null || availability.domain == null
         || registrationPublicationMatchesDomain(availability.domain, target)) ? availability : undefined,
       incomplete: mismatched || data.complete === false || data.truncated === true || diagnostic.truncated === true };
@@ -244,17 +247,33 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const lookup = record(document);
   if (lookup.type !== 'domain') return Object.freeze([]);
   const availability = record(lookup.availability);
-  const registration = registrationSources(lookup);
+  const rdapParsed = record(record(lookup.rdap).parsed);
+  const whoisLeads = Object.keys(rdapParsed).length > 0
+    && whoisPublicationLeads(lookup.registrableDomain, rdapParsed.domain, record(record(lookup.whois).parsed).domainName);
+  // A publication for another domain supplies no value here, and nor does unnamed RDAP beside WHOIS that names the domain.
+  const registration = registrationSources(lookup).map(item => {
+    const excluded = item.mismatched || whoisLeads && item.parsed === rdapParsed;
+    return { ...item, excluded, publication: item.parsed, parsed: excluded ? {} : item.parsed, fallback: excluded ? undefined : item.fallback };
+  });
+  const excluded = new Set(registration.filter(item => item.excluded).map(item => item.observed.source));
+  // Where no publication names the domain, an unnamed one still shows its values, marked as incomplete.
+  const unnamed = new Set(registration.filter(item => item.unnamed).map(item => item.observed.source));
+  if (whoisLeads) registration.reverse();
   const repeated = registration.find(item => item.fallback);
   if (repeated) registration.push({ ...repeated, parsed: availability });
-  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null): LookupKeyFact => {
+  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null,
+    field?: 'registrar' | 'statuses' | 'nameservers'): LookupKeyFact => {
     const candidates = registration.map((item) => ({ ...item, value: read(item.parsed) }));
     const selected = candidates.find((item) => item.value !== null) ?? candidates[0];
-    return fact(id, label, selected?.value ?? null,
-      selected?.observed ?? { source: 'Registry RDAP', state: 'not_collected', complete: null, observedAt: null }, 'registry');
+    const observed = selected?.observed ?? { source: 'Registry RDAP', state: 'not_collected', complete: null, observedAt: null };
+    const limited = selected && (selected.incomplete || selected.unnamed || field && publishedValueLimited(selected.publication, field));
+    return fact(id, label, selected?.value ?? null, limited ? { ...observed, complete: false } : observed, 'registry');
   };
   const dateFact = (field: RegistrationDateField, id: string, label: string) => {
-    const dates = lookupRegistrationDateFacts(lookup, field);
+    const dates = lookupRegistrationDateFacts(lookup, field)
+      .map(item => excluded.has(item.source) ? Object.freeze({ ...item, value: null })
+        : unnamed.has(item.source) ? Object.freeze({ ...item, complete: false }) : item);
+    if (whoisLeads) dates.reverse();
     return dates.find(item => item.value !== null) ?? dates[0] ?? registrationFact(id, label, () => null);
   };
 
@@ -269,11 +288,11 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const status = record(httpEvidence.response).status;
 
   return Object.freeze([
-    registrationFact('registration.registrar', 'Registrar', (parsed) => entityName(parsed.registrar)),
+    registrationFact('registration.registrar', 'Registrar', (parsed) => entityName(parsed.registrar), 'registrar'),
     dateFact('createdDate', 'registration.created', 'Created'),
     dateFact('expiryDate', 'registration.expires', 'Expires'),
-    registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses)),
-    registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers)),
+    registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses), 'statuses'),
+    registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers'),
     fact('dns.addresses', 'IP addresses', listValue(addresses), dns, 'web-evidence'),
     fact('http.final_origin', 'Final origin', websiteOrigin(httpEvidence.finalUrl), http, 'web-evidence'),
     fact('http.response_status', 'HTTP status', Number.isSafeInteger(status) ? String(status) : null, http, 'web-evidence'),

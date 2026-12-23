@@ -74,6 +74,9 @@ test('withholds truncated, contradictory, wrong-scope and non-later observations
   aged.dns.records.ns = [NEW_NS];
   aged.rdap.parsed.dsDataTruncated = true;
   assert.deepEqual(reportFor(aged).rows.slice(0, 3).map(row => row.state), ['matches', 'not_verified', 'not_verified']);
+  aged.rdap.parsed.dsDataTruncated = false;
+  Object.assign(aged.rdap.parsed, { serverTruncated: true });
+  assert.deepEqual(reportFor(aged).rows.slice(0, 2).map(row => row.state), ['not_verified', 'not_verified']);
   assert.throws(() => verifyDnsChange(plan(), { ...projectDnsChangeObservation(recheck())!, domain: 'other.test' }), /same registration domain/u);
   const invalid = dnsChangePlan(DOMAIN, { proposedNameservers: `${NEW_NS}\nhttps://not-a-name.example` });
   assert.throws(() => readDnsChangePlan(JSON.stringify(invalid)), /complete intended inputs/u);

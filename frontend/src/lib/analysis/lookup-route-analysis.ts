@@ -59,8 +59,10 @@ import {
 } from './scoring.ts';
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
-import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
+import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
+import { completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../../../../packages/evidence/registration-nameservers.mts';
 import { eligibleLookupDate } from '../../../../lib/lookup-key-facts.mts';
+import { hasFailedWhoisReferral } from '../../../../lib/whois-contracts.mts';
 import { caseCaptureTime, caseNameserverSet } from '../../../../packages/cases/case-evidence-quality.mts';
 
 export { latestLookupTimestamp };
@@ -305,15 +307,15 @@ export function projectLookupSources(input: ObservationInput) {
     status: show(availability.state),
   };
   const collectionReceipt = parseLookupCollectionReceipt(result?.collectionReceipt);
-  const caseNameservers = completePublishedNameservers(rdapParsed, {
-    state: rdapDiagnostic.status, complete: rdapDiagnostic.complete === false ? false : null,
-  }, result?.registrableDomain, rdapParsed.domain) ?? (
-    !Array.isArray(rdapParsed.nameservers) || !rdapParsed.nameservers.length
-      ? completePublishedNameservers(whoisParsed, {
-          state: whoisDiagnostic.status, complete: whoisDiagnostic.complete === false ? false : null,
-        }, result?.registrableDomain, whoisParsed.domainName)
-      : null
-  );
+  const publishedNameservers = (answer: typeof lookupView.rdap, parsed: typeof rdapParsed, diagnostic: typeof rdapDiagnostic, name: unknown) =>
+    completePublishedNameservers(parsed, registrationSource(diagnostic, answer), result?.registrableDomain, name);
+  // RDAP leads when its answer names the domain and lists nameservers, even if that list is incomplete.
+  const rdapListsNameservers = sourceEligibility(registrationSource(rdapDiagnostic, lookupView.rdap)).reason !== 'source_failed'
+    && registrationPublicationMatchesDomain(rdapParsed.domain, result?.registrableDomain)
+    && Array.isArray(rdapParsed.nameservers) && rdapParsed.nameservers.length > 0;
+  const caseNameservers = rdapListsNameservers
+    ? publishedNameservers(lookupView.rdap, rdapParsed, rdapDiagnostic, rdapParsed.domain)
+    : publishedNameservers(lookupView.whois, whoisParsed, whoisDiagnostic, whoisParsed.domainName);
   const checkpointFacts = result?.type === 'domain'
     ? buildLookupCheckpointFacts(result, { collectionDepth: lookupEvidenceDepth })
     : [];
@@ -336,14 +338,20 @@ export function projectLookupSources(input: ObservationInput) {
     whoisDiagnostic, lookupTaskEvidence, collectionReceipt, caseNameservers, scoreCoverage };
 }
 
-/** A Case keeps registration values only from a publication that names its domain. */
-function caseRegistrationValues(result: LookupHttpResponse | null, { availability, rdapParsed, whoisParsed }: LookupViewModel, caseDomain: string) {
+/** A Case keeps registration values only from a publication that names its domain, and a registrar only from a complete source where no omission affects it. */
+function caseRegistrationValues(result: LookupHttpResponse | null, { availability, diagnostics, rdap, rdapParsed, whois, whoisParsed }: LookupViewModel, caseDomain: string) {
   const domain = result?.registrableDomain ?? caseDomain;
   const publications = [
-    { id: 'rdap', source: 'Registry RDAP', parsed: rdapParsed, name: rdapParsed.domain },
-    { id: 'whois', source: 'WHOIS', parsed: whoisParsed, name: whoisParsed.domainName },
-  ].map(({ parsed, name, ...item }) => ({ ...item, registrar: entityDisplayName(parsed.registrar),
-    unbound: Object.keys(parsed).length > 0 && !registrationPublicationMatchesDomain(name, domain) }));
+    { id: 'rdap', source: 'Registry RDAP', parsed: rdapParsed, name: rdapParsed.domain, quality: registrationSource(rec(diagnostics.rdap), rdap) },
+    { id: 'whois', source: 'WHOIS', parsed: whoisParsed, name: whoisParsed.domainName, quality: registrationSource(rec(diagnostics.whois), whois) },
+  ].map(({ parsed, name, quality, ...item }) => {
+    const { eligible, reason } = sourceEligibility(quality);
+    // A failed onward referral does not limit what the registry's own WHOIS answer published.
+    const recovered = item.id === 'whois' && quality.state === 'partial' && quality.complete !== false && hasFailedWhoisReferral(parsed);
+    return { ...item, registrar: entityDisplayName(parsed.registrar), failed: reason === 'source_failed',
+      limited: publishedValueLimited(parsed, 'registrar') || !eligible && !recovered,
+      unbound: Object.keys(parsed).length > 0 && !registrationPublicationMatchesDomain(name, domain) };
+  });
   const unbound = (source: string) => publications.some(item => item.source === source && item.unbound);
   // The decision repeats values from the source it names. Older decisions may
   // name none, so the same registrar identifies the publication it came from.
@@ -352,9 +360,12 @@ function caseRegistrationValues(result: LookupHttpResponse | null, { availabilit
     ? publications.filter(item => item.id === availability.source)
     : publications.filter(item => repeated !== null && item.registrar === repeated);
   const decisionUnbound = origins.length > 0 && origins.every(item => item.unbound);
+  const decisionLimited = origins.length > 0 && origins.every(item => item.unbound || item.limited);
+  // Another source does not stand in for a limited registrar, so a change of publisher cannot look like a change of registrar.
+  const published = publications.find(item => !item.unbound && !item.failed && item.registrar);
   const date = (field: 'createdDate' | 'expiryDate') => eligibleLookupDate(result, field, source => !unbound(source))?.value ?? null;
   return {
-    registrar: (decisionUnbound ? null : repeated) || publications.find(item => !item.unbound && item.registrar)?.registrar || null,
+    registrar: (decisionLimited ? null : repeated) || (published?.limited ? null : published?.registrar) || null,
     createdDate: date('createdDate'),
     expiryDate: date('expiryDate'),
     privacyProtected: decisionUnbound ? null : availability.privacyProtected ?? null,
@@ -427,6 +438,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
       truncated: rdap.truncated,
       limitations: rdap.limitations,
     },
+    rdapDiagnostic,
     rdapParsed,
     dnsEvidence,
     dnsRecords,
@@ -476,7 +488,10 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     : { risk: null, riskSensitivity: null };
   const lookupSummary = buildLookupSummaryModel({
     availability,
+    domain: result?.registrableDomain,
+    rdap: lookupView.rdap,
     rdapParsed,
+    whois: lookupView.whois,
     whoisParsed,
     registrarRdap,
     registrarStanding,

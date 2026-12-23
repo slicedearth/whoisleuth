@@ -7,8 +7,13 @@ import {
   stringList,
   type JsonRecord,
 } from './lookup-display-shared.ts';
+import type { LookupViewModel } from './lookup-response.ts';
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE, MAX_LOOKUP_REVERSE_DNS_PTR_RECORDS } from '../../../../lib/lookup-network-evidence-bounds.mts';
 import { MAX_OBSERVATION_DIAGNOSTICS } from '../../../../packages/evidence/observation.mts';
+import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
+import {
+  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource,
+} from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeMxRecord } from '../../../../packages/evidence/domain-control-runtime.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { canonicalIpAddress } from '../../../../packages/contracts/ip-address.mts';
@@ -125,7 +130,23 @@ function boundedOwnEntries(value: JsonRecord, maximum: number): Array<[string, u
   return entries;
 }
 
-export function buildLookupDnsDisplay(input: {
+export type LookupDnssecSources = Partial<Pick<LookupViewModel,
+  'registrableDomain' | 'rdap' | 'rdapParsed' | 'whois' | 'whoisParsed' | 'diagnostics'>>;
+
+/** A decision that names RDAP or WHOIS only repeats that publication, so the value is read from there. */
+function dnssecValue(availability: JsonRecord, input: LookupDnssecSources): string {
+  const { source } = availability;
+  if (source !== 'rdap' && source !== 'whois') return show(availability.dnssec);
+  const parsed = rec(source === 'rdap' ? input.rdapParsed : input.whoisParsed);
+  const name = source === 'rdap' ? parsed.domain : parsed.domainName;
+  if (parsed.dnssec == null || !registrationPublicationMatchesDomain(name, input.registrableDomain)) {
+    return availability.dnssec == null ? show(null) : 'Not established (no publication for this domain supports it)';
+  }
+  const complete = sourceEligibility(registrationSource(rec(rec(input.diagnostics)[source]), rec(input[source]))).eligible;
+  return `${show(parsed.dnssec)}${complete && !publishedValueLimited(parsed, 'dnssec') ? '' : ' · registration source incomplete'}`;
+}
+
+export function buildLookupDnsDisplay(input: LookupDnssecSources & {
   availability: JsonRecord;
   reverseDns: JsonRecord;
   reverseDnsRecords: JsonRecord;
@@ -172,7 +193,7 @@ export function buildLookupDnsDisplay(input: {
     return dnsEvidence.status === 'error' ? 'Unavailable' : 'Not established (source state unavailable)';
   };
   const dnsRows: Array<{ label: string; value: string }> = [
-    { label: 'DNSSEC', value: show(availability.dnssec) },
+    { label: 'DNSSEC', value: dnssecValue(availability, input) },
   ];
   for (const [label, name] of [
     ['A', 'a'],

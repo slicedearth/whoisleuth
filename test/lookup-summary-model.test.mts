@@ -28,6 +28,20 @@ test('each registration inspector includes conflicts from the real comparison pr
   }
 });
 
+test('the registrar headline is incomplete when its own source or whole answer is limited', () => {
+  const coverage = (id: 'rdap' | 'whois', diagnostic: object, answer: object) => buildLookupSummaryModel({
+    diagnostics: { rdap: { status: 'success' }, [id]: { status: 'success', ...diagnostic } }, [id]: answer,
+    rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' } }, domain: 'example.test',
+    availability: { state: 'registered', source: 'rdap' },
+  }).facts.find(fact => fact.label === 'Registrar')?.provenance.completeness;
+  assert.equal(coverage('rdap', {}, {}), 'success');
+  for (const limit of [{ complete: false }, { truncated: true }]) {
+    assert.equal(coverage('rdap', limit, {}), 'success · incomplete field');
+    assert.equal(coverage('rdap', {}, limit), 'success · incomplete field');
+    assert.equal(coverage('whois', limit, limit), 'success');
+  }
+});
+
 test('website coverage reflects the source outcome rather than enabled Deep capabilities', () => {
   for (const [http, expected] of [
     [undefined, 'unknown'], [{ status: 'error', complete: false }, 'unknown'],

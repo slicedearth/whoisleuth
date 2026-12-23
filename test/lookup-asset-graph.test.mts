@@ -258,6 +258,18 @@ test('asset graph reads the ordered issuer names emitted by the TLS normaliser',
   assert.ok(projectLookupAssetGraph(graph, 'certificate').edges.some((edge) => edge.id === issuedBy.id));
 });
 
+test('a registrar limit makes a complete link partial and leaves an unknown one unknown', () => {
+  const link = (rdapEvidence: object, rdapDiagnostic?: object, publication: object = {}) => buildLookupAssetGraph({
+    target: 'example.test', rdapEvidence, rdapDiagnostic, rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' }, ...publication },
+  }).edges.find(edge => edge.kind === 'registered-via')?.completeness;
+  const complete = { complete: true }, limited = { serverTruncated: true };
+  assert.equal(link(complete), 'complete');
+  assert.equal(link(complete, undefined, limited), 'partial');
+  // A stated limit counts even where no source state was kept.
+  for (const diagnostic of [{ complete: false }, { truncated: true }]) assert.equal(link(complete, diagnostic), 'partial');
+  assert.equal(link({ status: 'success' }, { status: 'success' }, limited), 'unknown');
+});
+
 test('asset graph bounds hostile or excessive collections', () => {
   const graph = buildLookupAssetGraph({
     target: 'example.test',

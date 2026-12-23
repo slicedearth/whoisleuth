@@ -26,6 +26,55 @@ test('key facts follow registry RDAP before WHOIS and keep each value attributed
   assert.equal(lookupKeyFactProvenance(facts.get('registration.created')!), 'WHOIS · complete');
 });
 
+test('key facts exclude another domain\u2019s publication and show WHOIS when only it names the domain', () => {
+  const at = '2026-08-01T00:00:00.000Z';
+  const REGISTRY = ['registration.registrar', 'registration.created', 'registration.expires', 'registration.statuses', 'registration.nameservers'];
+  const shown = (rdap: object, whois: object | null, status = 'success') => {
+    const document = { type: 'domain', query: 'example.test', registrableDomain: 'example.test', generatedAt: at,
+      rdap: { fetchedAt: at, parsed: { registrar: { name: 'RDAP Registrar' }, lifecycle: { createdDateIso: '2020-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' }, statuses: ['active'], nameservers: ['ns.rdap.example'], ...rdap } },
+      whois: whois && { queriedAt: at, parsed: { registrar: 'WHOIS Registrar', createdDateIso: '2021-01-01T00:00:00.000Z', expiryDateIso: '2031-01-01T00:00:00.000Z', statuses: ['ok'], nameservers: ['ns.whois.example'], ...whois } },
+      diagnostics: { rdap: { status, fetchedAt: at }, whois: whois ? { status: 'complete', queriedAt: at } : { status: 'skipped' } },
+      availability: { domain: 'example.test', state: 'registered', source: 'rdap', registrar: { name: 'RDAP Registrar' }, nameservers: ['ns.rdap.example'], createdDateIso: '2020-01-01T00:00:00.000Z' } };
+    const facts = byId(document);
+    const terminal = formatTerminalLookup(document).split('Key facts')[1]!.split('Registration\n')[0]!;
+    return { facts: REGISTRY.map(id => { const item = facts.get(id)!; return [item.value, lookupKeyFactProvenance(item)]; }), terminal };
+  };
+  const RDAP = ['RDAP Registrar', '2020-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', 'active', 'ns.rdap.example'];
+  const WHOIS = ['WHOIS Registrar', '2021-01-01T00:00:00.000Z', '2031-01-01T00:00:00.000Z', 'ok', 'ns.whois.example'];
+  const from = (values: readonly (string | null)[], source: string) => values.map(value => [value, source]);
+  assert.deepEqual(shown({ domain: 'EXAMPLE.TEST.' }, { domainName: 'example.test' }).facts, from(RDAP, 'Registry RDAP · success'));
+  for (const domain of ['other.test', undefined]) {
+    const { facts, terminal } = shown({ domain }, { domainName: 'example.test' });
+    assert.deepEqual(facts, from(WHOIS, 'WHOIS · complete'), String(domain));
+    assert.match(terminal, /WHOIS Registrar/u);
+    assert.doesNotMatch(terminal, /RDAP Registrar|ns\.rdap\.example/u);
+  }
+  for (const whois of [null, { domainName: 'third.test' }]) {
+    const { facts, terminal } = shown({ domain: 'other.test' }, whois);
+    assert.deepEqual(facts, from(RDAP.map(() => null), 'Registry RDAP · success · incomplete field'));
+    assert.doesNotMatch(terminal, /RDAP Registrar|ns\.rdap\.example|WHOIS Registrar/u);
+  }
+  for (const whois of [null, { domainName: 'third.test' }, {}]) {
+    assert.deepEqual(shown({}, whois).facts, from(RDAP, 'Registry RDAP · success · incomplete field'));
+  }
+  // RDAP that WHOIS replaced does not fill in what WHOIS leaves out, even if the decision repeats it.
+  for (const domain of ['other.test', undefined]) {
+    assert.deepEqual(shown({ domain }, { domainName: 'example.test', registrar: null }).facts, from([null, ...WHOIS.slice(1)], 'WHOIS · complete'));
+    const { facts, terminal } = shown({ domain }, { domainName: 'example.test', registrar: null, createdDateIso: null, expiryDateIso: null, statuses: [], nameservers: [] });
+    assert.deepEqual(facts, from(WHOIS.map(() => null), 'WHOIS · complete'));
+    assert.doesNotMatch(terminal, /RDAP Registrar|ns\.rdap\.example/u);
+  }
+  // Truncated values stay visible as incomplete, and WHOIS does not replace them.
+  assert.deepEqual(shown({ domain: 'example.test', serverTruncated: true }, { domainName: 'example.test' }).facts, from(RDAP, 'Registry RDAP · success · incomplete field'));
+  assert.deepEqual(shown({ domain: 'example.test', nameserversTruncated: true }, null).facts.map(([, source]) => source),
+    [...Array(4).fill('Registry RDAP · success'), 'Registry RDAP · success · incomplete field']);
+  // A failed RDAP query with no publication keeps its own state for a value WHOIS does not have.
+  const failed = byId({ type: 'domain', registrableDomain: 'example.test', rdap: { parsed: null }, whois: { parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar' } },
+    diagnostics: { rdap: { status: 'error' }, whois: { status: 'complete' } } });
+  assert.equal(failed.get('registration.registrar')?.source, 'WHOIS');
+  assert.equal(lookupKeyFactProvenance(failed.get('registration.nameservers')!), 'Registry RDAP · error');
+});
+
 test('decision values are used only with the attribution of the source they name', () => {
   const lookup = (source: string) => byId({
     type: 'domain',

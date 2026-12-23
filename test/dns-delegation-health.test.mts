@@ -111,6 +111,17 @@ describe('DNS delegation health', () => {
     assert.doesNotMatch(result.findings[0]?.summary ?? '', /parent/iu);
   });
 
+  test('a truncated registry publication cannot establish a nameserver difference', async () => {
+    for (const [serverTruncated, state] of [[false, 'warning'], [true, 'unknown']] as const) {
+      const result = await collectDnsDelegationHealth('example.test', PARENT, {
+        registryEvidence: { ...REGISTRY, nameservers: ['ns1.example.test'], serverTruncated },
+        queryAuthority: async () => ({ nameservers: PARENT.records, soaPrimary: 'ns1.example.test', errorCode: null, error: null }),
+        observedAt: () => OBSERVED_AT,
+      });
+      assert.equal(result.findings.find((finding) => finding.id === 'parent_registry_ns')?.state, state);
+    }
+  });
+
   test('distinguishes complete authority coverage from a bounded sample of eligible nameservers', async () => {
     for (const count of [MAX_AUTHORITIES, MAX_AUTHORITIES + 2]) {
       const nameservers = Array.from({ length: count }, (_, index) => `ns${index}.example.test`);

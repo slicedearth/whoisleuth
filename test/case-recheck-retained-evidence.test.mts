@@ -3,7 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import { buildLookupEvidence } from '../frontend/src/lib/analysis/evidence-export.ts';
+import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
+import { createLookupViewModel, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
+import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
+import { parseWhoisChain } from '../lib/whois.mts';
 import { buildLookupReplayCheckpointFacts, checkpointPinInputs } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import {
   readRetainedRecheckFacts, retainedMonitorContext, retainedRecheckBaseline, retainedRecheckCandidate, retainedRecheckPrefill,
@@ -268,6 +272,116 @@ describe('retained evidence for a Case recheck question', () => {
         for (const whois of ['third.test', undefined]) {
           for (const pin of [rdapPin, whoisPin]) assert.equal((await recheck(named('other.test', whois)[format], pin)).eligible, false);
         }
+      }
+    }
+  });
+
+  test('direct Case evidence, a saved Lookup and an export agree on which registration values are complete', async () => {
+    const RDAP = { registrar: 'RDAP Registrar', nameservers: 'ns.rdap.example' }, WHOIS = { registrar: 'WHOIS Registrar', nameservers: 'ns.whois.example' };
+    type Expected = Readonly<{ registrar: string | null; nameservers: string | null }>;
+    const none = { registrar: null, nameservers: null };
+    const cases: [name: string, rdap: object, whois: object, expected: Expected, limits?: Readonly<{ diagnostic?: object; answer?: object }>][] = [
+      ['both complete', {}, {}, RDAP],
+      ['RDAP for another domain', { domain: 'other.test' }, {}, WHOIS],
+      ['RDAP without a domain', { domain: null }, {}, WHOIS],
+      ['truncated RDAP', { serverTruncated: true }, {}, none],
+      ['registrar omitted from RDAP', { entitiesTruncated: true, truncatedEntityRoles: ['registrar'] }, {}, { ...RDAP, registrar: null }],
+      ['nameservers omitted from RDAP', { nameserversTruncated: true }, {}, { ...RDAP, nameservers: null }],
+      ['unrelated contact omitted from RDAP', { entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, {}, RDAP],
+      ['registrar omitted from the WHOIS that names the domain', { domain: 'other.test' }, { fieldsTruncated: ['registrar'] }, { ...WHOIS, registrar: null }],
+      ['nameservers omitted from the WHOIS that names the domain', { domain: 'other.test' }, { fieldsTruncated: ['nameservers'] }, { ...WHOIS, nameservers: null }],
+      ['neither names the domain', { domain: 'other.test' }, { domainName: 'third.test' }, none],
+      ['partial RDAP', {}, {}, none, { diagnostic: { status: 'partial' } }],
+      ['RDAP collection marked incomplete', {}, {}, none, { diagnostic: { complete: false } }],
+      ['RDAP collection marked truncated', {}, {}, none, { diagnostic: { truncated: true } }],
+      ['RDAP answer marked incomplete', {}, {}, none, { answer: { complete: false } }],
+      ['RDAP answer marked truncated', {}, {}, none, { answer: { truncated: true } }],
+    ];
+    for (const [name, rdap, whois, expected, limits] of cases) {
+      let captured = saved;
+      const files = bothFormats((lookup) => {
+        Object.assign(lookup.rdap, { fetchedAt: LATER_AT, upstreamStatus: 200 }, limits?.answer);
+        Object.assign(lookup.rdap.parsed, { domain: 'example.test', registrar: { name: RDAP.registrar }, nameservers: [RDAP.nameservers] }, rdap);
+        Object.assign(lookup.diagnostics.rdap, limits?.diagnostic);
+        Object.assign(lookup.whois.parsed, { domainName: 'example.test', registrar: WHOIS.registrar, nameservers: [WHOIS.nameservers] }, whois);
+        lookup.diagnostics.whois.queriedAt = LATER_AT;
+        captured = JSON.parse(JSON.stringify(lookup));
+      });
+      const admitted = parseLookupHttpResponse(captured);
+      assert.ok(admitted.ok, name);
+      const direct = buildLookupRouteAnalysis({ now: NOW, result: admitted.value, lookupView: createLookupViewModel(admitted.value),
+        profile: null, task: 'general', completedLookupDepth: 'deep' }).caseEvidence;
+      assert.deepEqual({ registrar: direct.registrar, nameservers: direct.nameservers.join(', ') || null }, expected, `direct: ${name}`);
+      const replayed = (await parseLookupEvidenceReplay(files.portable.bytes, { includeCasePageContext: true })).caseEvidence;
+      const replayedNames = replayed?.nameservers as string[] | undefined;
+      assert.deepEqual({ registrar: replayed?.registrar ?? null, nameservers: replayedNames?.join(', ') || null }, expected, `replay: ${name}`);
+      for (const [format, file] of Object.entries(files)) {
+        const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+        assert.ok(read.state === 'facts');
+        const complete = (field: string) => read.facts.find(fact => fact.field === field && fact.completeness === 'complete' && fact.truncated !== true)?.value ?? null;
+        assert.deepEqual({ registrar: complete('registration.registrar'), nameservers: complete('registration.nameservers') }, expected, `${format}: ${name}`);
+      }
+    }
+  });
+
+  test('only a clipped registrar field limits the registrar from a WHOIS fallback', async () => {
+    const LONG = 'x'.repeat(5_000);
+    const capture = (at: string, rdap: object | null, registrar: string, { url = 'https://registrar.example', nameservers = 1 } = {}) => {
+      const chain = [{ server: 'whois.iana.org', queriedAt: at, response: 'refer: whois.example' }, { server: 'whois.example', queriedAt: at,
+        response: ['Domain Name: EXAMPLE.TEST', `Registrar: ${registrar}`, `Registrar URL: ${url}`,
+          ...Array.from({ length: nameservers }, (_, index) => `Name Server: ns${index}.example.test`)].join('\n') }];
+      const parsed = parseWhoisChain(chain, 'example.test');
+      return { clipped: parsed.fieldsTruncated, files: bothFormats((lookup) => {
+        lookup.rdap = rdap ? { fetchedAt: at, upstreamStatus: 200, parsed: rdap } : { parsed: null };
+        lookup.whois = { queriedAt: at, chain, parsed };
+        lookup.availability.source = 'whois';
+        lookup.diagnostics.rdap = rdap ? { status: 'success', fetchedAt: at } : { status: 'error' };
+        lookup.diagnostics.whois = { status: 'complete', queriedAt: at };
+      }) };
+    };
+    for (const rdap of [null, { domain: 'other.test', registrar: { name: 'Other Registrar' } }]) {
+      const before = capture(BASELINE_AT, rdap, 'First Registrar').files;
+      const earlier = await readRetainedRecheckFacts(new Blob([before.saved.bytes]), before.saved.reference);
+      assert.ok(earlier.state === 'facts');
+      const [input] = checkpointPinInputs(earlier.facts, ['registration.registrar']);
+      const pin = { ...input!, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin;
+      for (const [field, complete, after] of [
+        ['registrar', false, capture(LATER_AT, rdap, `Next Registrar ${LONG}`)],
+        ['registrarUrl', true, capture(LATER_AT, rdap, 'Next Registrar', { url: `https://registrar.example/${LONG}` })],
+        ['nameservers', true, capture(LATER_AT, rdap, 'Next Registrar', { nameservers: 400 })],
+      ] as const) {
+        assert.deepEqual(after.clipped, [field]);
+        for (const [format, file] of Object.entries(after.files)) {
+          const label = `${format} ${field} ${rdap ? 'other RDAP' : 'no RDAP'}`;
+          const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+          assert.ok(read.state === 'facts');
+          const fact = read.facts.find(item => item.field === 'registration.registrar');
+          assert.deepEqual([fact?.source, fact?.completeness], ['WHOIS', complete ? 'complete' : 'partial'], label);
+          assert.match(String(fact?.value), /^Next Registrar/u);
+          assert.equal((await recheck(file, pin)).eligible, complete, label);
+        }
+        const report = buildLookupEvidenceReplayDiff(await parseLookupEvidenceReplay(before.portable.bytes), await parseLookupEvidenceReplay(after.files.portable.bytes));
+        assert.equal(report.rows.find(row => row.id === 'fact:registration.registrar')?.kind, complete ? 'observed_change' : 'collection_quality_difference', field);
+      }
+    }
+  });
+
+  test('a truncated registrar cannot answer or baseline a recheck, and stays visible as partial', async () => {
+    const pin = await baselinePin('registration.registrar');
+    for (const [gap, eligible] of [[{ serverTruncated: true }, false], [{ entitiesTruncated: true, truncatedEntityRoles: ['registrar'] }, false],
+      [{ entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, true], [{ eventsTruncated: true }, true]] as const) {
+      const files = bothFormats((lookup) => { Object.assign(lookup.rdap.parsed, { registrar: { name: 'Changed Registrar' } }, gap); });
+      for (const [format, file] of Object.entries(files)) {
+        const label = `${format} ${JSON.stringify(gap)}`;
+        const result = await recheck(file, pin);
+        assert.equal(result.eligible, eligible, `${label}: ${result.reason}`);
+        const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+        assert.ok(read.state === 'facts');
+        const fact = read.facts.find(item => item.field === 'registration.registrar');
+        assert.deepEqual([fact?.value, fact?.completeness], ['Changed Registrar', eligible ? 'complete' : 'partial'], label);
+        const [input] = checkpointPinInputs(read.facts, ['registration.registrar']);
+        const baseline = retainedRecheckBaseline(question(), [{ ...input!, id: 'baseline', createdAt: NOW } as CaseEvidencePin]);
+        assert.equal(baseline.state, eligible ? 'ready' : 'unavailable', label);
       }
     }
   });

@@ -1,5 +1,8 @@
 import { formatDate } from './lookup-display-shared.ts';
 import type { LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
+import {
+  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, unnamedPublication, whoisPublicationLeads,
+} from '../../../../packages/evidence/registration-nameservers.mts';
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { registrationSourceNotice } from './lookup-registry-display.ts';
 import {
@@ -63,15 +66,18 @@ type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'o
 export type LookupSummaryInput = Readonly<{
   availability?: unknown;
   diagnostics?: unknown;
+  domain?: unknown;
   lifecycle?: Readonly<Record<'created' | 'expires' | 'updated', LifecycleFact | undefined>>;
   idnAnalysis?: unknown;
   profileSignals?: unknown;
+  rdap?: unknown;
   rdapParsed?: unknown;
   registrarRdap?: unknown;
   registrarStanding?: unknown;
   registryComparison?: unknown;
   registrarPublicationComparison?: unknown;
   observationTimes?: Readonly<Record<string, unknown>>;
+  whois?: unknown;
   whoisParsed?: unknown;
 }>;
 
@@ -113,15 +119,43 @@ function textOrNull(value: unknown): string | null {
   return valueText || null;
 }
 
-function registrarPublication(availability: JsonRecord, rdap: JsonRecord, whois: JsonRecord) {
+function sameRegistrar(left: unknown, right: unknown): boolean {
+  const name = display(left).toLowerCase();
+  return name !== '—' && display(right).toLowerCase() === name;
+}
+
+function registrarSelection(availability: JsonRecord, rdap: JsonRecord, whois: JsonRecord) {
   const value = availability.registrar || rdap.registrar || whois.registrar;
-  const key = display(value).toLowerCase();
-  const registryMatch = key !== '—' && display(rdap.registrar).toLowerCase() === key;
-  const whoisMatch = key !== '—' && display(whois.registrar).toLowerCase() === key;
+  const registryMatch = sameRegistrar(value, rdap.registrar);
+  const whoisMatch = sameRegistrar(value, whois.registrar);
   // Equal names do not override the source named in the registration decision.
   if (registryMatch !== whoisMatch) return { value, source: registryMatch ? 'rdap' : 'whois' };
   if (availability.registrar) return { value, source: availability.source };
   return { value, source: registryMatch ? 'rdap' : undefined };
+}
+
+/**
+ * The registrar for this domain. A publication for another domain supplies none, whether read directly or
+ * repeated by the decision, and an unnamed RDAP publication gives way to WHOIS that names the domain.
+ */
+function registrarPublication(input: LookupSummaryInput, availability: JsonRecord, rdap: JsonRecord, whois: JsonRecord) {
+  const { domain } = input, diagnostics = record(input.diagnostics);
+  const mismatched = (name: unknown) => domain != null && name != null && !registrationPublicationMatchesDomain(name, domain);
+  const publications = [
+    { id: 'rdap', parsed: rdap, unnamed: unnamedPublication(domain, rdap, rdap.domain),
+      source: registrationSource(record(diagnostics.rdap), record(input.rdap)), excluded: mismatched(rdap.domain)
+      || Object.keys(rdap).length > 0 && whoisPublicationLeads(domain, rdap.domain, whois.domainName) },
+    { id: 'whois', parsed: whois, unnamed: unnamedPublication(domain, whois, whois.domainName),
+      source: registrationSource(record(diagnostics.whois), record(input.whois)), excluded: mismatched(whois.domainName) },
+  ];
+  const named = publications.filter(item => item.id === availability.source);
+  const origins = named.length ? named : publications.filter(item => sameRegistrar(availability.registrar, item.parsed.registrar));
+  const repeatsExcluded = origins.length > 0 && origins.every(item => item.excluded);
+  const [registry, directory] = publications.map(item => item.excluded ? {} : item.parsed) as [JsonRecord, JsonRecord];
+  const selected = registrarSelection(repeatsExcluded ? {} : availability, registry, directory);
+  const origin = publications.find(item => item.id === selected.source);
+  return { ...selected, website: directory.registrarUrl,
+    limited: origin !== undefined && (origin.unnamed || origin.source.complete === false || publishedValueLimited(origin.parsed, 'registrar')) };
 }
 
 function matchingDays(fact: LifecycleFact | undefined, decisionIso: unknown, days: unknown): number | null {
@@ -214,21 +248,22 @@ function comparisonConflicts(value: unknown, labels: readonly string[]): string[
 }
 
 type PublicationOrigin =
-  | { date: LifecycleFact | undefined }
-  | { source: unknown; diagnostics: readonly LookupSourceDiagnostic[] };
+  | { date: LifecycleFact | undefined; limited?: boolean }
+  | { source: unknown; diagnostics: readonly LookupSourceDiagnostic[]; limited?: boolean };
 
 function publicationOrigin(input: PublicationOrigin) {
+  const gap = input.limited ? ' · incomplete field' : '';
   if ('date' in input) return {
     sources: [input.date?.source ?? 'Date source unavailable'],
     observedAt: formatDate(input.date?.observedAt),
-    completeness: statusLabel(input.date?.sourceState),
+    completeness: `${statusLabel(input.date?.sourceState)}${gap}`,
   };
   const id = input.source === 'dns' ? 'availability' : input.source;
   const diagnostic = input.diagnostics.find(item => item.source === id);
   return {
     sources: [sourceLabel(input.source)],
     observedAt: diagnostic?.observedAt ?? '—',
-    completeness: diagnostic?.label ?? 'unknown',
+    completeness: `${diagnostic?.label ?? 'unknown'}${gap}`,
   };
 }
 
@@ -449,7 +484,10 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
   );
   const source = availability.source;
   const { created, expires, updated } = input.lifecycle ?? {};
-  const registrar = registrarPublication(availability, rdapParsed, whoisParsed);
+  const dated = (date: LifecycleFact | undefined) => ({ date, limited: date?.source === 'WHOIS'
+    ? unnamedPublication(input.domain, whoisParsed, whoisParsed.domainName)
+    : date !== undefined && unnamedPublication(input.domain, rdapParsed, rdapParsed.domain) });
+  const registrar = registrarPublication(input, availability, rdapParsed, whoisParsed);
   const limitations = registryLimitations(availability, rdapParsed, whoisParsed);
   const registryComparison = input.registryComparison;
   const registrarPublicationComparison = input.registrarPublicationComparison;
@@ -478,9 +516,10 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       {
         label: 'Registrar',
         value: display(registrar.value),
-        detail: display(whoisParsed.registrarUrl),
+        detail: display(registrar.website),
         provenance: factProvenance({
           source: registrar.source,
+          limited: registrar.limited,
           diagnostics,
           fields: ['RDAP registrar entity', 'WHOIS Registrar', 'registrar RDAP registrar entity'],
           normalization: 'Structured registrar identities are reduced to a bounded display name while each registry, registrar, and WHOIS publication remains separate.',
@@ -498,7 +537,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         detail: fmtAge(matchingDays(created, availability.createdDateIso, availability.domainAgeDays))
           || 'Registry lifecycle date',
         provenance: factProvenance({
-          date: created,
+          ...dated(created),
           fields: ['RDAP registration event or lifecycle', 'WHOIS creation-date family'],
           normalization: 'Recognised lifecycle dates are parsed into an ISO-compatible instant when possible; the original source publication remains authoritative.',
           limitations,
@@ -512,7 +551,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         detail: fmtExpiresIn(matchingDays(expires, availability.expiryDateIso, availability.expiresInDays))
           || 'Registry lifecycle date',
         provenance: factProvenance({
-          date: expires,
+          ...dated(expires),
           fields: ['RDAP expiration event or lifecycle', 'WHOIS expiry-date family'],
           normalization: 'Recognised expiry dates are parsed into an ISO-compatible instant when possible without predicting deletion or release.',
           limitations,
@@ -525,7 +564,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
         value: formatDate(updated?.value),
         detail: 'Most recent registry change',
         provenance: factProvenance({
-          date: updated,
+          ...dated(updated),
           fields: ['RDAP last-changed event or lifecycle', 'WHOIS updated-date family'],
           normalization: 'Recognised update dates are parsed into an ISO-compatible instant when possible and remain a source-reported lifecycle observation.',
           limitations,

@@ -101,7 +101,8 @@ type ComparisonOptions = Readonly<{
 type ProjectionDetails = Readonly<{
   registrySource?: 'rdap' | 'whois';
   registrationAssessmentSource?: 'rdap' | 'whois' | 'dns' | null;
-  lifecycleLimited?: Readonly<{ created: boolean; expires: boolean }>;
+  /** Why a full Lookup's registration value cannot establish equality or a change. */
+  registrationLimitations?: Readonly<Record<'registration' | 'registrar' | 'created' | 'expires' | 'dnssec', string | undefined>>;
   nameserversTruncated?: boolean;
   savedLookupDns?: Readonly<Record<string, unknown>>;
   savedMx?: ReturnType<typeof lookupMxObservation>;
@@ -196,6 +197,11 @@ export function bulkComparisonFieldCanReconcile(field: Field): boolean {
   const qualified = field.sourceState === 'complete' || (field.id === 'dns-mx' && field.sourceState === 'not_found');
   return !field.limitation && hasValue(field) && qualified
     && !(field.id === 'registration' && ['conflict', 'conflicting'].includes(String(field.value)));
+}
+
+/** Whether the source could not supply this value, as distinct from answering without one. */
+export function bulkComparisonFieldUnavailable(field: Field): boolean {
+  return Boolean(field.limitation) || !hasValue(field) && unavailableSource(field.sourceState);
 }
 
 function state(left: Field, right: Field, scoped: boolean): BulkDomainComparisonState {
@@ -377,7 +383,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
   });
   const registration = (id: 'registrar' | 'created' | 'expires', label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
     field(id, category, 'registration', label, value, method, registry, registryState, [],
-      id !== 'registrar' && details.lifecycleLimited?.[id] ? 'Incomplete or inconsistent registration date evidence.' : undefined);
+      details.registrationLimitations?.[id]);
   const collected = dns === 'complete' || dns === 'partial';
   const queryStates = collected ? details.dnsQueryStates : undefined;
   // A full Lookup must establish each query; aggregate success is only a
@@ -447,7 +453,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
       result.availability === 'unknown' || result.availability === 'error' ? 'Registration was not determined in this observation.'
         : assessmentSource === null ? 'The registration assessment source was not retained.'
         : assessmentSource === 'dns' && !['registered', 'for_sale'].includes(result.availability)
-          ? 'DNS delegation alone cannot establish an authoritative registration status.' : undefined),
+          ? 'DNS delegation alone cannot establish an authoritative registration status.' : details.registrationLimitations?.registration),
     registration('registrar', 'Registrar', result.registrar, 'Normalised registrar display identity'),
     registration('created', 'Created', result.createdDate, 'Source-reported lifecycle date', 'lifecycle'),
     registration('expires', 'Expires', result.expiryDate, 'Source-reported lifecycle date', 'lifecycle'),
@@ -462,7 +468,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     dnsSetField('caa', 'CAA records'),
     field('dnssec', 'registration', 'registration', 'DNSSEC publication', result.dnssec,
       'Published registry DNSSEC status, not a DNSSEC proof', registry, registryState, [],
-      result.dnssec?.toLowerCase() === 'unknown' ? 'No DNSSEC status was published.' : undefined),
+      result.dnssec?.toLowerCase() === 'unknown' ? 'No DNSSEC status was published.' : details.registrationLimitations?.dnssec),
     field('ip-addresses', 'infrastructure', 'hostname', 'Observed IP addresses', result.relationship.ipAddresses, 'Normalised exact set comparison',
       'DNS evidence', addressSetComplete ? 'complete' : dns, ['Shared hosting and CDNs are common and do not prove common control.'],
       addressSetComplete ? undefined : incompleteDns),

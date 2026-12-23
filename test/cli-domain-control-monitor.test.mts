@@ -26,7 +26,7 @@ function manifest(domains = ['alpha.test', 'beta.test', 'gamma.test']) {
 function result(domain: string) {
   return {
     diagnostics: { rdap: { status: 'success', observedAt: NOW }, whois: { status: 'unsupported' } },
-    rdap: { parsed: { registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], nameservers: [`ns1.${domain}`] } },
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], nameservers: [`ns1.${domain}`] } },
     whois: { parsed: {} }, availability: { dns: { status: 'success', records: { ns: [`ns1.${domain}`], mx: [], caa: [] }, delegation: { status: 'success', records: { ds: [] } } }, tls: { status: 'unsupported' }, http: { status: 'unavailable' }, pageIdentity: { status: 'unavailable' } },
   };
 }

@@ -144,8 +144,16 @@ certificate. Each value names its source and state. The registry runs the
 domain ending, and the registrar handles individual registrations. Registry
 RDAP is the registry's registration-data service; registrar RDAP is a separate
 publication if the registrar provides one. Key facts uses registry RDAP before
-WHOIS and labels values that were not collected or not reported. The CLI shows
+WHOIS and labels values that were not collected or not reported. It leaves out
+values from a publication that names another domain, and from RDAP that names none
+when WHOIS names this one. It marks a value incomplete if its source names no
+domain or may have omitted part of it. The CLI shows
 the same list under **Key facts** in terminal Lookup and `view` output.
+
+If the registration decision came from RDAP or WHOIS, the DNS summary shows the
+DNSSEC status that publication states, and only if it names the domain. A
+registration disclosure request likewise uses registry RDAP and registrar RDAP
+only where each one names the domain.
 
 If the registry answers but the registrar times out or limits requests, WHOIS
 still shows **partial**. Lookup, the CLI brief and saved Bulk results can use
@@ -248,8 +256,11 @@ Use the pin control beneath a source to select its normalised facts. Each pin
 keeps the source's observation time and limitations; undated values cannot be
 saved as dated checkpoints. Registration values are offered only when the RDAP or
 WHOIS publication names the Lookup's registration domain; otherwise the panel says
-why they were not used, and the Case snapshot leaves them out. Internationalised
-names match only in their ASCII (`xn--`) form. If a save fails, your selection
+why they were not used, and the Case snapshot leaves them out. The snapshot also
+leaves out a registrar or nameserver list that the publication marks as truncated,
+or that comes from a failed or incomplete source. It keeps a registrar from the
+registry's WHOIS answer if only a later referral failed.
+Internationalised names match only in their ASCII (`xn--`) form. If a save fails, your selection
 stays for another try; a new Lookup clears it.
 
 Only a complete page inspection can establish that a page cue was not observed.

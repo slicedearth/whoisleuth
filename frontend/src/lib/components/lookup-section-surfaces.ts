@@ -1,4 +1,5 @@
-import type { LookupViewModel } from '../analysis/lookup-response.ts';
+import type { JsonObject, LookupViewModel } from '../analysis/lookup-response.ts';
+import { registrationDisclosureEvidence } from '../analysis/lookup-route-projections.ts';
 import type { LookupWebSurfaces } from './lookup-web-surfaces.ts';
 
 /** Rendering and intent loading use the same section-owned eligibility and loader. */
@@ -6,6 +7,7 @@ export function lookupSectionSurfaces(
   view: LookupViewModel,
   context: { domainResult: boolean; caseSection: boolean; web: LookupWebSurfaces },
 ) {
+  const disclosure: JsonObject = registrationDisclosureEvidence(view).rdapParsed;
   return {
     registry: {
       access: {
@@ -16,8 +18,8 @@ export function lookupSectionSurfaces(
       disclosure: {
         visible:
           context.domainResult &&
-          Array.isArray(view.rdapParsed.redactions) &&
-          view.rdapParsed.redactions.length > 0,
+          Array.isArray(disclosure.redactions) &&
+          disclosure.redactions.length > 0,
         load: () => import('./RegistrationDisclosurePlanner.svelte'),
       },
     },

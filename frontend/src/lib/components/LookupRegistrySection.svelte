@@ -6,7 +6,7 @@
   import RegistryAuthorityEditionReview from './RegistryAuthorityEditionReview.svelte';
   import type { LookupSectionControls } from '#lib/controllers/lookup-section-navigation.ts';
   import type { buildLookupRouteAnalysis } from '#lib/analysis/lookup-route-analysis.ts';
-  import { latestLookupTimestamp } from '#lib/analysis/lookup-route-projections.ts';
+  import { registrationDisclosureEvidence } from '#lib/analysis/lookup-route-projections.ts';
   import type { Snippet } from 'svelte';
   import type { LookupViewModel } from '#lib/analysis/lookup-response.ts';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
@@ -170,12 +170,9 @@
           unavailableLabel="The disclosure planner could not be loaded."
           props={{
             domain: caseDomain,
-            observedAt: latestLookupTimestamp(analysis.evidenceObservedAtById.rdap, analysis.evidenceObservedAtById['registrar-rdap']),
             getExportTime,
-            registryRdapEndpoint: boundedTechnologyText(rdap.endpoint, 2048),
-            rdapParsed,
-            registrar: registryDisplay.registrarRdap,
             caseReference: caseId,
+            ...registrationDisclosureEvidence(view, analysis.evidenceObservedAtById),
           }}
         /></div
       >

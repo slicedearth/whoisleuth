@@ -447,6 +447,141 @@ test('saved Lookup comparisons qualify each nameserver publication before using 
   }
 });
 
+describe('saved Lookup comparisons use only a registration publication for the domain', () => {
+  const next = '2026-08-02T00:00:00.000Z', last = '2026-08-03T00:00:00.000Z';
+  const FIELDS = ['registrar', 'dnssec', 'created', 'expires', 'nameservers'];
+  const BEFORE = { registrar: 'First Registrar', dnssec: 'signed', nameservers: ['ns.first.example'], createdDateIso: '2020-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+  const AFTER = { registrar: 'Next Registrar', dnssec: 'unsigned', nameservers: ['ns.next.example'], createdDateIso: '2021-01-01T00:00:00.000Z', expiryDateIso: '2031-01-01T00:00:00.000Z' };
+  const OWN = { domainName: 'example.test', registrar: 'WHOIS Registrar', dnssec: 'signed', nameservers: ['ns.whois.example'], createdDateIso: '2020-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+  const save = (at: string, rdap: Record<string, unknown> | null, whois: Record<string, unknown> | null = null, availability: Record<string, unknown> = {}, rdapStatus = 'success') => {
+    const base = lookupResult('example.test');
+    return JSON.stringify(buildCliLookupDocument('example.test', classifiedDomain('example.test'), {
+      ...base,
+      rdap: rdap ? { fetchedAt: at, parsed: { ...rdap, registrar: { name: rdap.registrar } } } : null,
+      whois: whois ? { queriedAt: at, parsed: whois } : null,
+      availability: { ...base.availability, source: rdap ? 'rdap' : 'whois', ...availability },
+      diagnostics: { ...base.diagnostics, rdap: rdap ? { status: rdapStatus, fetchedAt: at } : { status: 'error' }, whois: whois ? { status: 'complete', queriedAt: at } : { status: 'skipped' } },
+    }, at, 'deep'));
+  };
+  /** Field states in both input orders, from diff, timeline and reconciliation. */
+  const compare = (left: string, right: string) => {
+    const states = new Map<string, Set<string | undefined>>(['registration', ...FIELDS].map(id => [id, new Set()]));
+    for (const pair of [[left, right], [right, left]] as const) {
+      const diff = buildCliLookupDiff(...pair, last, { domainMode: 'same' }).comparison.rows;
+      const timeline = buildCliLookupTimeline([...pair], last).transitions[0]!.comparison.rows;
+      const reconciliation = buildCliLookupReconciliation([...pair], last).fields;
+      for (const [id, found] of states) {
+        for (const rows of [diff, timeline, reconciliation]) found.add(rows.find(row => row.id === id)?.state);
+      }
+    }
+    return Object.fromEntries([...states].map(([id, found]) => [id, [...found].sort().join(' ')]));
+  };
+  const all = (state: string) => Object.fromEntries(FIELDS.map(id => [id, state]));
+  const CHANGED = 'different disagreement', SAME = 'agreement equal', WITHHELD = 'non_comparable unavailable';
+
+  test('a complete change in the same source is still found', () => {
+    for (const name of ['example.test', 'EXAMPLE.TEST.']) {
+      assert.deepEqual(compare(save(NOW, { domain: 'example.test', ...BEFORE }, OWN), save(next, { domain: name, ...AFTER }, OWN)), { registration: SAME, ...all(CHANGED) });
+    }
+    assert.deepEqual(compare(save(NOW, null, { domainName: 'example.test', ...BEFORE }), save(next, null, { domainName: 'example.test', ...AFTER })), { registration: SAME, ...all(CHANGED) });
+  });
+
+  test('RDAP for another or unnamed domain cannot change the result of matching WHOIS', () => {
+    for (const domain of ['other.test', null]) {
+      const [left, right] = [save(NOW, { domain, ...BEFORE }, OWN), save(next, { domain, ...AFTER }, OWN)];
+      // The registration state came from the RDAP answer, so it is withheld with it.
+      assert.deepEqual(compare(left, right), { registration: WITHHELD, ...all(SAME) }, String(domain));
+      const row = buildCliLookupDiff(left, right, last, { domainMode: 'same' }).comparison.rows.find(item => item.id === 'registrar');
+      assert.deepEqual([row?.source, row?.left, row?.right], ['WHOIS publication', 'WHOIS Registrar', 'WHOIS Registrar']);
+      // A change WHOIS itself reports for the domain is still found.
+      assert.deepEqual(compare(left, save(next, { domain, ...BEFORE }, { ...OWN, ...AFTER })), { registration: WITHHELD, ...all(CHANGED) }, String(domain));
+      assert.equal(compare(save(NOW, { domain, ...BEFORE }, OWN, { source: 'whois' }), save(next, { domain, ...AFTER }, OWN, { source: 'whois' })).registration, SAME);
+    }
+  });
+
+  test('no value is compared when neither publication names the domain', () => {
+    for (const domain of ['other.test', null]) {
+      for (const domainName of ['third.test', null]) {
+        const [left, right] = [save(NOW, { domain, ...BEFORE }, { ...OWN, domainName }), save(next, { domain, ...AFTER }, { ...OWN, domainName }, { state: 'available' })];
+        assert.deepEqual(compare(left, right), { registration: WITHHELD, ...all(WITHHELD) }, `${domain} ${domainName}`);
+        const row = buildCliLookupDiff(left, right, last, { domainMode: 'same' }).comparison.rows.find(item => item.id === 'registrar');
+        assert.deepEqual([row?.left, row?.right], ['First Registrar', 'Next Registrar']);
+        assert.match(row?.limitations.join(' ') ?? '', /does not identify this domain/u);
+      }
+      assert.deepEqual(compare(save(NOW, null, { ...BEFORE, domainName: domain }), save(next, null, { ...AFTER, domainName: domain })), { registration: WITHHELD, ...all(WITHHELD) });
+    }
+  });
+
+  test('values repeated by the decision are not compared without a publication that states them', () => {
+    const { registrar: _, ...first } = BEFORE, { registrar: __, ...second } = AFTER;
+    const repeated = (at: string, source: 'rdap' | 'whois', parsed: object, decision: Record<string, unknown>) => {
+      const document = JSON.parse(source === 'rdap' ? save(at, { registrar: null }, null, decision) : save(at, null, {}, decision));
+      document[source].parsed = parsed;
+      return JSON.stringify(document);
+    };
+    for (const [source, name] of [['rdap', 'domain'], ['whois', 'domainName']] as const) {
+      const states = (parsed: object) => compare(repeated(NOW, source, parsed, first), repeated(next, source, parsed, second));
+      assert.deepEqual(states({}), { registration: WITHHELD, ...all(WITHHELD) }, source);
+      assert.deepEqual(states({ [name]: 'example.test' }), { registration: SAME, ...all(WITHHELD) }, source);
+    }
+  });
+
+  test('a change of publisher is not a change of registration', () => {
+    const complete = save(NOW, { domain: 'example.test', ...BEFORE }, OWN);
+    for (const other of [save(next, { domain: 'other.test', ...AFTER }, OWN), save(next, null, OWN)]) {
+      assert.deepEqual(compare(complete, other), { registration: WITHHELD, ...all(WITHHELD) });
+    }
+  });
+
+  test('an omission withholds the values it can affect, without falling back to WHOIS', () => {
+    const complete = save(NOW, { domain: 'example.test', ...BEFORE }, OWN);
+    const after = (gap: object, status?: string) => save(next, { domain: 'example.test', ...AFTER, ...gap }, OWN, {}, status);
+    assert.deepEqual(compare(complete, after({ serverTruncated: true })), { registration: SAME, ...all(WITHHELD) });
+    assert.deepEqual(compare(complete, after({}, 'partial')), { registration: SAME, ...all(WITHHELD) });
+    assert.deepEqual(compare(complete, after({ entitiesTruncated: true, truncatedEntityRoles: ['registrar'] })), { registration: SAME, ...all(CHANGED), registrar: WITHHELD });
+    assert.deepEqual(compare(complete, after({ entitiesTruncated: true, truncatedEntityRoles: ['technical'] })), { registration: SAME, ...all(CHANGED) });
+    assert.deepEqual(compare(complete, after({ eventsTruncated: true })), { registration: SAME, ...all(CHANGED), created: WITHHELD, expires: WITHHELD });
+    const whois = (at: string, value: object) => save(at, null, { domainName: 'example.test', ...value });
+    assert.deepEqual(compare(whois(NOW, BEFORE), whois(next, { ...AFTER, fieldsTruncated: ['dnssec', 'registrar'] })),
+      { registration: SAME, ...all(CHANGED), registrar: WITHHELD, dnssec: WITHHELD });
+  });
+
+  test('a not-found answer has no publication to identify, so a registration can still end', () => {
+    const missing = buildCliLookupDocument('example.test', classifiedDomain('example.test'), { ...lookupResult('example.test'),
+      rdap: { fetchedAt: next, upstreamStatus: 404, parsed: null }, availability: { ...lookupResult('example.test').availability, source: 'rdap', state: 'available' },
+      diagnostics: { ...lookupResult('example.test').diagnostics, rdap: { status: 'not_found', fetchedAt: next } } }, next, 'deep');
+    assert.equal(compare(save(NOW, { domain: 'example.test', ...BEFORE }), JSON.stringify(missing)).registration, CHANGED);
+  });
+
+  test('a timeline finds a change across a middle capture that cannot be compared', () => {
+    const first = save(NOW, { domain: 'example.test', ...BEFORE }, OWN), after = save(last, { domain: 'example.test', ...AFTER }, OWN);
+    for (const middle of [{ domain: 'example.test', serverTruncated: true }, { domain: 'other.test' }]) {
+      const transitions = buildCliLookupTimeline([first, save(next, { ...AFTER, ...middle }, OWN), after], last).transitions;
+      const states = (index: number) => FIELDS.map(id => transitions[index]?.comparison.rows.find(row => row.id === id)?.state);
+      assert.deepEqual(transitions.map(item => [item.fromObservation, item.toObservation, item.kind]), [[0, 1, 'adjacent'], [1, 2, 'adjacent'], [0, 2, 'scope_continuation']]);
+      assert.deepEqual([states(0), states(1), states(2)], [FIELDS.map(() => 'unavailable'), FIELDS.map(() => 'unavailable'), FIELDS.map(() => 'different')], JSON.stringify(middle));
+    }
+  });
+
+  test('a timeline finds a change across a middle capture whose source failed, but not across an answer without the value', () => {
+    const rdap = (at: string, value: Record<string, unknown>) => save(at, { domain: 'example.test', ...value });
+    const whois = (at: string, value: Record<string, unknown>) => save(at, null, { domainName: 'example.test', ...value });
+    const continued = (first: string, middle: string, after: string) => buildCliLookupTimeline([first, middle, after], last).transitions
+      .filter(item => item.kind === 'scope_continuation').flatMap(item => item.comparison.rows.map(row => [row.id, row.state]));
+    for (const [source, capture] of Object.entries({ rdap, whois })) {
+      const [first, after] = [capture(NOW, BEFORE), capture(last, AFTER)];
+      const rows = Object.fromEntries(continued(first, save(next, null, null, { source }), after));
+      assert.deepEqual(FIELDS.map(id => rows[id]), FIELDS.map(() => 'different'), source);
+      // A source that answered without a registrar is an observation of its own.
+      assert.deepEqual(continued(first, capture(next, { ...BEFORE, registrar: null }), after), [], source);
+    }
+    const missing = JSON.parse(save(next, null, null, { source: 'rdap', state: 'available' }));
+    missing.diagnostics.rdap = { status: 'not_found', fetchedAt: next };
+    const ended = continued(rdap(NOW, BEFORE), JSON.stringify(missing), rdap(last, AFTER)).map(([id]) => id);
+    assert.ok(!ended.includes('registrar') && !ended.includes('registration'));
+  });
+});
+
 test('joins only comparable registration assessments across intervening fallback evidence', () => {
   const between = '2026-08-02T00:00:00.000Z', last = '2026-08-03T00:00:00.000Z';
   const first = scopedLookup('example.test', NOW, '192.0.2.1', { registration: 'available' });

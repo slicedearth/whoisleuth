@@ -555,6 +555,63 @@ test('WHOIS for the Lookup domain supplies registration facts when RDAP names an
   assert.ok(registration(await capture('example.test', own)).every(fact => fact.source === 'Registry RDAP'));
 });
 
+test('a replayed registrar link is complete only when nothing limits the registrar', async () => {
+  // Version 26 exports can state that RDAP was complete. Later ones leave it unknown.
+  const link = async (answer: object, publication: object = {}, diagnostic: object = {}) => {
+    const document = JSON.parse(await loadLookupEvidenceV26Fixture());
+    Object.assign(document.sources.rdap, answer);
+    Object.assign(document.sources.rdap.parsed, { registrar: { name: 'Example Registrar' }, ...publication });
+    Object.assign(document.diagnostics.rdap, diagnostic);
+    const { graph } = await parseLookupEvidenceReplay(JSON.stringify(document));
+    return graph.edges.find(edge => edge.kind === 'registered-via')?.completeness;
+  };
+  const complete = { complete: true };
+  assert.equal(await link(complete), 'complete');
+  assert.equal(await link(complete, { entitiesTruncated: true, truncatedEntityRoles: ['technical'], nameserversTruncated: true }), 'complete');
+  for (const [publication, diagnostic] of [[{ serverTruncated: true }, {}], [{ truncatedEntityRoles: ['registrar'] }, {}], [{}, { complete: false }], [{}, { truncated: true }]]) {
+    assert.equal(await link(complete, publication, diagnostic), 'partial', JSON.stringify([publication, diagnostic]));
+  }
+  assert.equal(await link({}), 'unknown');
+});
+
+test('an omission that affects the registrar keeps it as incomplete context without limiting other facts', async () => {
+  async function capture(at: string, registrar: string, gap: object = {}, id: 'rdap' | 'whois' = 'rdap') {
+    const shared = { nameservers: ['ns.own.example'], ...gap, ...(id === 'rdap'
+      ? { events: [{ action: 'registration', date: '2020-01-01T00:00:00.000Z' }] } : { createdDate: '2020-01-01T00:00:00.000Z' }) };
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      ...(id === 'rdap' ? { rdap: { fetchedAt: at, parsed: { domain: 'example.test', registrar: { name: registrar }, ...shared } } }
+        : { whois: { parsed: { domainName: 'example.test', registrar, ...shared }, chain: [] } }),
+      diagnostics: { rdap: { status: id === 'rdap' ? 'success' : 'error' }, whois: id === 'whois' ? { status: 'complete', queriedAt: at } : { status: 'skipped' } },
+    }, { generatedAt: at });
+    return parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+  }
+  const FIRST = '2026-08-01T00:00:00.000Z', NEXT = '2026-08-02T00:00:00.000Z';
+  const kind = (before: Awaited<ReturnType<typeof capture>>, after: Awaited<ReturnType<typeof capture>>) =>
+    buildLookupEvidenceReplayDiff(before, after).rows.find(row => row.id === 'fact:registration.registrar')?.kind;
+  const registrarPin = (replay: Awaited<ReturnType<typeof capture>>) => buildLookupReplayCheckpointFacts(replay).find(fact => fact.field === 'registration.registrar');
+  for (const [id, gap] of [['rdap', { serverTruncated: true }], ['rdap', { entitiesTruncated: true, truncatedEntityRoles: ['registrar'] }],
+    ['whois', { fieldsTruncated: ['registrar'] }]] as const) {
+    const label = `${id} ${JSON.stringify(gap)}`;
+    const first = await capture(FIRST, 'First Registrar', {}, id), limited = await capture(NEXT, 'Next Registrar', gap, id);
+    const fact = limited.facts.find(item => item.id === 'registration.registrar');
+    assert.deepEqual([fact?.value, fact?.sourceComplete], ['Next Registrar', false], label);
+    assert.deepEqual([registrarPin(limited)?.value, registrarPin(limited)?.completeness], ['Next Registrar', 'partial'], label);
+    assert.equal(limited.caseEvidence?.registrar ?? null, null, label);
+    for (const pair of [[first, limited], [limited, first]] as const) assert.equal(kind(...pair), 'collection_quality_difference', label);
+    if (!('serverTruncated' in gap)) {
+      assert.deepEqual([limited.caseEvidence?.createdDate, limited.caseEvidence?.nameservers], ['2020-01-01T00:00:00.000Z', ['ns.own.example']], label);
+    }
+    const complete = await capture(NEXT, 'Next Registrar', {}, id);
+    assert.deepEqual([kind(first, complete), registrarPin(complete)?.completeness, complete.caseEvidence?.registrar], ['observed_change', 'complete', 'Next Registrar'], label);
+  }
+  for (const gap of [{ entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, { eventsTruncated: true }]) {
+    const unrelated = await capture(NEXT, 'Next Registrar', gap);
+    assert.deepEqual([kind(await capture(FIRST, 'First Registrar'), unrelated), registrarPin(unrelated)?.completeness, unrelated.caseEvidence?.registrar],
+      ['observed_change', 'complete', 'Next Registrar'], JSON.stringify(gap));
+  }
+});
+
 test('replay retains incomplete, fallback and oversized nameserver sets only where their qualification is explicit', async () => {
   const observedAt = '2026-08-01T00:00:00.000Z';
   const nameservers = Array.from({ length: 13 }, (_, i) => `ns${i}.example`);

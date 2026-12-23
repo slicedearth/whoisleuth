@@ -123,6 +123,31 @@ test('a portable evidence file is read by its own reader in both runtimes and re
   assert.deepEqual(await parity(encode(padded), 'oversized portable'), { error: 'Lookup evidence replay files are limited to 5 MB.' });
 });
 
+test('a limit on the whole registry answer leaves both registry sets incomplete, and an unrelated omission does not', async () => {
+  for (const [part, gap, nameservers, ds] of [
+    ['diagnostic', {}, true, true],
+    ['diagnostic', { complete: false }, false, false], ['diagnostic', { truncated: true }, false, false],
+    ['answer', { complete: false }, false, false], ['answer', { truncated: true }, false, false],
+    ['parsed', { truncated: true }, false, false], ['parsed', { serverTruncated: true }, false, false],
+    ['parsed', { nameserversTruncated: true }, false, true], ['parsed', { dsDataTruncated: true }, true, false],
+    ['parsed', { nameserversTruncated: null, dsDataTruncated: null }, false, false],
+    ['parsed', { entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, true, true], ['parsed', { eventsTruncated: true }, true, true],
+  ] as const) {
+    const saved = withDocument(deepLookup(EARLY, []), ({ rdap, diagnostics }) => {
+      const answer = rdap as { parsed: object };
+      Object.assign({ diagnostic: (diagnostics as { rdap: object }).rdap, answer, parsed: answer.parsed }[part], gap);
+    });
+    const portable = JSON.stringify(buildLookupEvidence(JSON.parse(saved), { generatedAt: RECHECK_AT }));
+    for (const [format, raw] of Object.entries({ saved, portable })) {
+      const label = `${format} ${part} ${JSON.stringify(gap)}`;
+      const result = await parity(encode(raw), label);
+      assert.ok('observation' in result && result.observation, label);
+      const { registryNs, registryDs } = result.observation as DnsChangeObservation;
+      assert.deepEqual([registryNs.complete, registryDs.complete], [nameservers, ds], label);
+    }
+  }
+});
+
 test('malformed, duplicate, oversized, future and contradictory files are rejected as saved Lookups in both runtimes', async () => {
   const current = deepLookup(EARLY, [{ address: '192.0.2.8', state: 'success', nameservers: [NEW_NS] }]);
   const rejected: [string, Uint8Array<ArrayBuffer>, RegExp][] = [

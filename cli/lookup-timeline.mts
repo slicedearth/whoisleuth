@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 
 import { CliUsageError } from './errors.mts';
 import { compareLookupProjections, lookupFieldScopeKey, projectLookupComparison, type CliLookupDiffDocument } from './lookup-diff.mts';
+import { bulkComparisonFieldUnavailable } from '../packages/investigation/bulk-domain-comparison.mts';
 import { parseSavedLookupDocument } from './saved-lookup.mts';
 import { safeTerminalValue } from './formatters/terminal-shared.mts';
 
@@ -95,7 +96,8 @@ function buildCliLookupTimeline(
     if (to > 0) pairs.set(to - 1, new Set()); // Always retain the complete chronological comparison.
     for (const field of document.comparison.fields) {
       const key = lookupFieldScopeKey(document, field);
-      if (key === null) continue;
+      // An unqualified or uncollected registration value cannot end the interval between two complete ones.
+      if (key === null || field.scope === 'registration' && bulkComparisonFieldUnavailable(field)) continue;
       const last = lastByField.get(field.id) ?? new Map<string, number>();
       const from = last.get(key);
       if (from !== undefined && from < to - 1) {

@@ -6,11 +6,12 @@ import {
   stringList,
 } from './lookup-display-shared.ts';
 import type { LookupTaskEvidenceKind } from './lookup-decision-support.ts';
-import type { LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
+import type { JsonObject, LookupHttpResponse, LookupViewModel } from './lookup-response.ts';
 import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
 import { projectDnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
 
 export function latestLookupTimestamp(...values: unknown[]): string | null {
@@ -102,6 +103,24 @@ export function buildLookupObservationProjection(
     ...threatIntelligenceProviders.slice(0, 10).map(provider => bounded(rec(rec(provider).observation).observedAt)),
   );
   return { clocks, capturedAt, lookupObservedAt, evidenceObservedAtById, libraryObservedAt, serviceObservedAt, websiteObservedAt };
+}
+
+/** RDAP evidence for a disclosure request. Each publication is used only if it names the domain. */
+export function registrationDisclosureEvidence(view: LookupViewModel, observedAtById: Readonly<Record<string, unknown>> = {}) {
+  const names = (parsed: JsonObject) => registrationPublicationMatchesDomain(parsed.domain, view.registrableDomain);
+  const registry = names(view.rdapParsed);
+  // A registrar query that failed without a publication still belongs to this domain.
+  const registrar = registry && (names(view.registrarRdapParsed)
+    || view.registrarRdap.status === 'error' && !Object.keys(view.registrarRdapParsed).length);
+  return {
+    observedAt: latestLookupTimestamp(registry && observedAtById.rdap, registrar && observedAtById['registrar-rdap']),
+    registryRdapEndpoint: registry ? boundedTechnologyText(view.rdap.endpoint, 2_048) : '',
+    rdapParsed: registry ? view.rdapParsed : {},
+    registrar: {
+      endpoint: registrar ? boundedTechnologyText(view.registrarRdap.endpoint, 2_048) : '',
+      parsed: registrar ? view.registrarRdapParsed : {},
+    },
+  };
 }
 
 export function buildLookupDnsRehearsalEvidence(

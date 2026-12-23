@@ -41,6 +41,10 @@ import {
   verifyDomainControlManifest,
   type DomainControlManifest,
 } from '../lib/domain-control-manifest.mts';
+import {
+  publishedValueLimited, registrationPublicationMatchesDomain, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
+import { HOMEPAGE_CLI_LOOKUP_VERSION } from '../packages/contracts/cli-lookup.mts';
 import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 
@@ -158,13 +162,25 @@ function registryClock(document: SavedLookupDocument, key: 'rdap' | 'whois'): st
   return sourceClock(detail.observedAt, detail[named], publication.observedAt, publication[named]);
 }
 
-function registryParsed(document: SavedLookupDocument): Readonly<{ parsed: UnknownRecord; source: string; sourceState: DomainControlObservationState; observedAt: string | null }> {
-  const rdapState = diagnostic(document, 'rdap');
-  const whoisState = diagnostic(document, 'whois');
+/** A publication that does not name the domain, or an omission that affects the value, leaves the observation incomplete. */
+function publicationState(document: SavedLookupDocument, key: 'rdap' | 'whois', field: Parameters<typeof publishedValueLimited>[1]): DomainControlObservationState {
+  const result = diagnostic(document, key);
+  const parsed = record(record(document[key]).parsed);
+  const name = key === 'rdap' ? parsed.domain : parsed.domainName;
+  // Lookups saved before version 3 are still read when the publication gives no name at all.
+  const unidentified = (name != null || document.version > HOMEPAGE_CLI_LOOKUP_VERSION)
+    && !registrationPublicationMatchesDomain(name, document.registrableDomain);
+  return result === 'observed' && (unidentified || publishedValueLimited(parsed, field)) ? 'partial' : result;
+}
+
+function registryParsed(document: SavedLookupDocument): Readonly<{ key: 'rdap' | 'whois'; parsed: UnknownRecord; source: string; observedAt: string | null }> {
   const rdap = record(record(document.rdap).parsed);
-  if (rdapState === 'observed' && Object.keys(rdap).length) return { parsed: rdap, source: 'Registry RDAP', sourceState: rdapState, observedAt: registryClock(document, 'rdap') };
   const whois = record(record(document.whois).parsed);
-  return { parsed: whois, source: 'WHOIS', sourceState: whoisState, observedAt: registryClock(document, 'whois') };
+  if (diagnostic(document, 'rdap') === 'observed' && Object.keys(rdap).length
+    && !whoisPublicationLeads(document.registrableDomain, rdap.domain, whois.domainName)) {
+    return { key: 'rdap', parsed: rdap, source: 'Registry RDAP', observedAt: registryClock(document, 'rdap') };
+  }
+  return { key: 'whois', parsed: whois, source: 'WHOIS', observedAt: registryClock(document, 'whois') };
 }
 
 function lockValue(parsed: UnknownRecord): string | null {
@@ -211,7 +227,6 @@ export function domainControlObservationFromSavedLookup(
   const http = record(availability.http);
   const registry = registryParsed(document);
   const rdapParsed = record(record(document.rdap).parsed);
-  const rdapState = diagnostic(document, 'rdap');
   const rdapAt = registryClock(document, 'rdap');
   const scalar = (id: DomainControlFlightRecorderField, source: string, status: DomainControlObservationState, value: unknown, observedAt: string | null, maximum = 500) =>
     recordField(id, source, status, [value], (item) => text(item, maximum) ?? '', observedAt);
@@ -219,11 +234,11 @@ export function domainControlObservationFromSavedLookup(
   const identity = record(availability.pageIdentity);
   const identityValues = pageIdentityValue(availability);
   const registrationFields: Field[] = [
-    scalar('registrar', registry.source, registry.sourceState, record(registry.parsed.registrar).name ?? registry.parsed.registrar, registry.observedAt, 300),
-    scalar('registrar_lock', registry.source, registry.sourceState, lockValue(registry.parsed), registry.observedAt, 20),
-    scalar('registry_dnssec', 'Registry RDAP', rdapState, rdapParsed.dnssec, rdapAt, 80),
-    recordField('registry_nameservers', 'Registry RDAP', rdapState, rdapParsed.nameservers, hostname, rdapAt),
-    recordField('whois_nameservers', 'WHOIS', diagnostic(document, 'whois'), record(record(document.whois).parsed).nameservers, hostname, registryClock(document, 'whois')),
+    scalar('registrar', registry.source, publicationState(document, registry.key, 'registrar'), record(registry.parsed.registrar).name ?? registry.parsed.registrar, registry.observedAt, 300),
+    scalar('registrar_lock', registry.source, publicationState(document, registry.key, 'statuses'), lockValue(registry.parsed), registry.observedAt, 20),
+    scalar('registry_dnssec', 'Registry RDAP', publicationState(document, 'rdap', 'dnssec'), rdapParsed.dnssec, rdapAt, 80),
+    recordField('registry_nameservers', 'Registry RDAP', publicationState(document, 'rdap', 'nameservers'), rdapParsed.nameservers, hostname, rdapAt),
+    recordField('whois_nameservers', 'WHOIS', publicationState(document, 'whois', 'nameservers'), record(record(document.whois).parsed).nameservers, hostname, registryClock(document, 'whois')),
   ];
   const serviceFields: Field[] = [
     recordField('delegated_nameservers', 'DNS NS', dnsRecordState(dns, 'ns'), dnsRecords.ns, hostname, dnsAt),

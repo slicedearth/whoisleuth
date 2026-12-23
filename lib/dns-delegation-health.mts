@@ -365,7 +365,8 @@ function registryProjection(value: unknown) {
       ? registry.delegationSigned
       : null,
     dsRecordCount: Array.isArray(registry.dsData) ? Math.min(registry.dsData.length, 50) : 0,
-    truncated: registry.nameserversTruncated === true
+    truncated: registry.serverTruncated === true
+      || registry.nameserversTruncated === true
       || registry.nameserverAddressesTruncated === true
       || registry.dsDataTruncated === true,
   };

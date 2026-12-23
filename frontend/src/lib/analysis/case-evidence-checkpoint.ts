@@ -24,7 +24,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
-import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
+import { completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
@@ -215,8 +215,8 @@ export function buildLookupCheckpointFacts(
   const registrationRoot = canonicalRegistrableDomain(response.registrableDomain);
   const registrationHostname = registrationPublicationMatchesDomain(response.registrableDomain, registrationRoot) ? registrationRoot : null;
   const registrationSources = [
-    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, name: view.rdapParsed.domain, diagnostic: rdapDiagnostic },
-    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, name: view.whoisParsed.domainName, diagnostic: whoisDiagnostic },
+    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, name: view.rdapParsed.domain, diagnostic: rdapDiagnostic, answer: view.rdap },
+    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, name: view.whoisParsed.domainName, diagnostic: whoisDiagnostic, answer: view.whois },
   ].map((source) => {
     const state = sourceState(source.diagnostic.status);
     // A not-found, unavailable or unretained answer has no publication to identify, so it keeps its own meaning.
@@ -243,6 +243,7 @@ export function buildLookupCheckpointFacts(
     const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain, selected.name);
     const truncated = publication.serverTruncated === true || publication.truncated === true || selected.diagnostic.truncated === true
       || typeof value === 'string' && publication.eventsTruncated === true
+      || field === 'registration.registrar' && publishedValueLimited(publication, 'registrar')
       || nameservers && (publication.nameserversTruncated === true
         || Array.isArray(publication.fieldsTruncated) && publication.fieldsTruncated.includes('nameservers')
         || Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
@@ -251,7 +252,7 @@ export function buildLookupCheckpointFacts(
       field, label, category: 'registration', value: selected.value, source: selected.source,
       ...(registrationHostname && !selected.unidentified ? { observationHostname: registrationHostname } : {}),
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || selected.diagnostic.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || registrationSource(selected.diagnostic, selected.answer).complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
         ...unidentified.map((source) => unidentifiedPublication(source.source)),
