@@ -1,5 +1,6 @@
 import { CliUsageError } from './errors.mts';
 import { registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import { registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import {
   isRdapRegistryAccessProfile,
   isWhoisRegistryAccessProfile,
@@ -241,7 +242,7 @@ function projectCliRegistrarPublicationInput(document: SavedLookupDocument): {
   if (projectedRegistrar) delete projectedRegistrar.handle;
   return {
     represented: true,
-    status,
+    status: registrationSourceState({ ...registrarDiagnostics, status }, registrar ?? {}) ?? status,
     parsed: projected,
   };
 }
@@ -274,10 +275,9 @@ function parseCliLookupDocument(text: unknown): CliLookupComparisonInput {
 
 function projectCliLookupComparisonInput(document: SavedLookupDocument): CliLookupComparisonInput {
   const diagnostics = document.diagnostics;
-  const rdapStatus = document.diagnostics.rdap.status;
-  const whoisStatus = document.diagnostics.whois.status;
-  const rdapParsed = objectOrNull(document.rdap?.parsed);
-  const whoisParsed = objectOrNull(document.whois?.parsed);
+  const rdapStatus = registrationSourceState(diagnostics.rdap, document.rdap ?? {}) ?? diagnostics.rdap.status;
+  const whoisStatus = registrationSourceState(diagnostics.whois, document.whois ?? {}) ?? diagnostics.whois.status;
+  const { rdap, whois } = registrationPublications(document);
   const registrarPublication = projectCliRegistrarPublicationInput(document);
   return {
     clocks: registrationObservationClocks(document),
@@ -287,8 +287,8 @@ function projectCliLookupComparisonInput(document: SavedLookupDocument): CliLook
     lookupMode: document.mode,
     rdapStatus,
     whoisStatus,
-    rdapParsed: projectRdapSource(rdapParsed),
-    whoisParsed: projectWhoisSource(whoisParsed),
+    rdapParsed: projectRdapSource(rdap.parsed),
+    whoisParsed: projectWhoisSource(whois.parsed),
     registrarRdapRepresented: registrarPublication.represented,
     registrarRdapStatus: registrarPublication.status,
     registrarRdapParsed: registrarPublication.parsed,

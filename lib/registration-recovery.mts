@@ -2,7 +2,7 @@ import { buildRegistryInsights } from './registry-insights.mts';
 import { resolveRegistrarIanaId } from './registrar-standing-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { rdapPublicationTime } from '../packages/evidence/registry-dates.mts';
-import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import { registrationPublicationMatchesDomain, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -14,7 +14,7 @@ export function recoveryPublication(domain: string, rdap: unknown, diagnostic: u
   const savedAt = normalizeExplicitIsoTimestamp(exportedAt);
   const observedAt = rdapPublicationTime(source, status, savedAt);
   if (!observedAt || !savedAt) return null;
-  const facts = buildRegistryInsights({ rdapParsed: parsed, rdapStatus: status.status, rdapFetchedAt: observedAt, generatedAt: savedAt });
+  const facts = buildRegistryInsights({ rdapParsed: parsed, rdapStatus: registrationSourceState(status, source), rdapFetchedAt: observedAt, generatedAt: savedAt });
   const name = object(parsed.registrar).name;
   return {
     domain, observedAt, registrarId: resolveRegistrarIanaId(parsed),

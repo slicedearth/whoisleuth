@@ -1,9 +1,10 @@
 import { formatDate } from './lookup-display-shared.ts';
 import type { LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
 import {
-  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, unnamedPublication, whoisPublicationLeads,
+  registrationPublications, registrationValueLimited,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
+import { decisionWithLifecycleDates } from './lookup-lifecycle-display.ts';
 import { registrationSourceNotice } from './lookup-registry-display.ts';
 import {
   fmtAge,
@@ -61,7 +62,7 @@ export type LookupSummaryModel = Readonly<{
   diagnostics: readonly LookupSourceDiagnostic[];
 }>;
 
-type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'observedAt'>;
+type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'observedAt' | 'unidentified'>;
 
 export type LookupSummaryInput = Readonly<{
   availability?: unknown;
@@ -138,16 +139,8 @@ function registrarSelection(availability: JsonRecord, rdap: JsonRecord, whois: J
  * The registrar for this domain. A publication for another domain supplies none, whether read directly or
  * repeated by the decision, and an unnamed RDAP publication gives way to WHOIS that names the domain.
  */
-function registrarPublication(input: LookupSummaryInput, availability: JsonRecord, rdap: JsonRecord, whois: JsonRecord) {
-  const { domain } = input, diagnostics = record(input.diagnostics);
-  const mismatched = (name: unknown) => domain != null && name != null && !registrationPublicationMatchesDomain(name, domain);
-  const publications = [
-    { id: 'rdap', parsed: rdap, unnamed: unnamedPublication(domain, rdap, rdap.domain),
-      source: registrationSource(record(diagnostics.rdap), record(input.rdap)), excluded: mismatched(rdap.domain)
-      || Object.keys(rdap).length > 0 && whoisPublicationLeads(domain, rdap.domain, whois.domainName) },
-    { id: 'whois', parsed: whois, unnamed: unnamedPublication(domain, whois, whois.domainName),
-      source: registrationSource(record(diagnostics.whois), record(input.whois)), excluded: mismatched(whois.domainName) },
-  ];
+function registrarPublication(availability: JsonRecord, { rdap, whois, whoisLeads }: ReturnType<typeof registrationPublications>) {
+  const publications = [{ ...rdap, excluded: rdap.mismatched || rdap.notFound || whoisLeads }, { ...whois, excluded: whois.mismatched || whois.notFound }];
   const named = publications.filter(item => item.id === availability.source);
   const origins = named.length ? named : publications.filter(item => sameRegistrar(availability.registrar, item.parsed.registrar));
   const repeatsExcluded = origins.length > 0 && origins.every(item => item.excluded);
@@ -155,7 +148,7 @@ function registrarPublication(input: LookupSummaryInput, availability: JsonRecor
   const selected = registrarSelection(repeatsExcluded ? {} : availability, registry, directory);
   const origin = publications.find(item => item.id === selected.source);
   return { ...selected, website: directory.registrarUrl,
-    limited: origin !== undefined && (origin.unnamed || origin.source.complete === false || publishedValueLimited(origin.parsed, 'registrar')) };
+    limited: origin !== undefined && registrationValueLimited(origin, 'registrar') };
 }
 
 function matchingDays(fact: LifecycleFact | undefined, decisionIso: unknown, days: unknown): number | null {
@@ -484,16 +477,20 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
   );
   const source = availability.source;
   const { created, expires, updated } = input.lifecycle ?? {};
-  const dated = (date: LifecycleFact | undefined) => ({ date, limited: date?.source === 'WHOIS'
-    ? unnamedPublication(input.domain, whoisParsed, whoisParsed.domainName)
-    : date !== undefined && unnamedPublication(input.domain, rdapParsed, rdapParsed.domain) });
-  const registrar = registrarPublication(input, availability, rdapParsed, whoisParsed);
+  const dated = (date: LifecycleFact | undefined) => ({ date, limited: date?.unidentified === true });
+  const supportedDate = (date: LifecycleFact | undefined) => date && !date.unidentified ? date.value : null;
+  const publications = registrationPublications({
+    registrableDomain: input.domain, availability, diagnostics: input.diagnostics,
+    rdap: { ...record(input.rdap), parsed: rdapParsed }, whois: { ...record(input.whois), parsed: whoisParsed },
+  });
+  const registrar = registrarPublication(availability, publications);
   const limitations = registryLimitations(availability, rdapParsed, whoisParsed);
   const registryComparison = input.registryComparison;
   const registrarPublicationComparison = input.registrarPublicationComparison;
   return {
     signals: buildSignals(
-      availability,
+      decisionWithLifecycleDates(availability, publications,
+        input.lifecycle && { created: supportedDate(created), expires: supportedDate(expires) }),
       record(input.profileSignals),
       record(input.idnAnalysis),
       record(input.registrarStanding),

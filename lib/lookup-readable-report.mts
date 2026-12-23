@@ -2,6 +2,7 @@ import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
+import { registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary, clockLimitNote, registrationClockForReport } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
@@ -47,16 +48,19 @@ function selectedObjectValues(value: JsonObject, keys: readonly string[]): Recor
     .map((key) => [key, value[key]]));
 }
 
+function projectedRegistrarName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  return value
+    .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .slice(0, 300) || null;
+}
+
 function projectedRegistrar(value: unknown): Record<string, unknown> | null {
-  if (typeof value === 'string') {
-    const name = value
-      .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
-      .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
-      .replace(/\s+/gu, ' ')
-      .trim()
-      .slice(0, 300);
-    return name ? { name } : null;
-  }
+  const name = projectedRegistrarName(value);
+  if (name) return { name };
   if (!isJsonObject(value)) return null;
   return selectedObjectValues(value, ['name', 'org', 'handle']);
 }
@@ -104,7 +108,7 @@ function projectedEndpoint(value: unknown): string | null {
 
 function projectedRegistryPublication(
   value: JsonObject,
-  { includeSourceHandle = true }: { includeSourceHandle?: boolean } = {},
+  { includeSourceHandle = true, whois = false }: { includeSourceHandle?: boolean; whois?: boolean } = {},
 ): Record<string, unknown> {
   const lifecycle = isJsonObject(value.lifecycle)
     ? selectedObjectValues(value.lifecycle, [
@@ -135,14 +139,22 @@ function projectedRegistryPublication(
     'authoritativeHop',
     'failedHop',
     'conflictingHop',
+    'registrationStatus',
     'serverTruncated',
+    'fieldsTruncated',
+    'statusesTruncated',
+    'nameserversTruncated',
+    'eventsTruncated',
+    'entitiesTruncated',
+    'truncatedEntityRoles',
   ]);
   if (!includeSourceHandle) {
     delete projected.handle;
     delete projected.registryDomainId;
   }
   projected.lifecycle = lifecycle;
-  projected.registrar = projectedRegistrar(value.registrar);
+  // WHOIS publishes the registrar as text, and RDAP as an entity.
+  projected.registrar = whois ? projectedRegistrarName(value.registrar) : projectedRegistrar(value.registrar);
   return projected;
 }
 
@@ -293,18 +305,23 @@ function projectedAvailability(value: JsonObject): Record<string, unknown> {
   };
 }
 
-function projectedDiagnostics(value: JsonObject): Record<string, unknown> {
+type RegistrationStates = Readonly<Record<'rdap' | 'whois' | 'registrar', string | undefined>>;
+
+function projectedDiagnostics(value: JsonObject, states: RegistrationStates): Record<string, unknown> {
   const rdap = isJsonObject(value.rdap) ? value.rdap : {};
   const registrar = isJsonObject(rdap.registrar) ? rdap.registrar : {};
   const registryAccess = isJsonObject(value.registryAccess) ? value.registryAccess : {};
+  // The projected answers do not keep their own limits, so each status carries them.
+  const withState = (selected: Record<string, unknown>, state: string | undefined) =>
+    selected.status === undefined || state === undefined ? selected : { ...selected, status: state };
   return {
     ...selectedObjectValues(value, ['version', 'clockIssues']),
     rdap: {
-      ...selectedObjectValues(rdap, ['status', 'timeStatus', 'fetchedAt']),
-      registrar: selectedObjectValues(registrar, ['status', 'timeStatus', 'fetchedAt']),
+      ...withState(selectedObjectValues(rdap, ['status', 'timeStatus', 'fetchedAt']), states.rdap),
+      registrar: withState(selectedObjectValues(registrar, ['status', 'timeStatus', 'fetchedAt']), states.registrar),
     },
     whois: isJsonObject(value.whois)
-      ? selectedObjectValues(value.whois, ['status', 'timeStatus', 'queriedAt'])
+      ? withState(selectedObjectValues(value.whois, ['status', 'timeStatus', 'queriedAt']), states.whois)
       : {},
     availability: isJsonObject(value.availability)
       ? selectedObjectValues(value.availability, ['status'])
@@ -379,25 +396,30 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
   const rdapDiagnostics = isJsonObject(view.diagnostics.rdap) ? view.diagnostics.rdap : {};
   const whoisDiagnostics = isJsonObject(view.diagnostics.whois) ? view.diagnostics.whois : {};
   const registrarDiagnostics = isJsonObject(rdapDiagnostics.registrar) ? rdapDiagnostics.registrar : {};
+  const published = registrationPublications({ ...view, registrableDomain: response.registrableDomain });
+  const states: RegistrationStates = {
+    rdap: registrationSourceState(rdapDiagnostics, view.rdap), whois: registrationSourceState(whoisDiagnostics, view.whois),
+    registrar: registrationSourceState({ ...registrarDiagnostics, status: registrarRdap.status ?? registrarDiagnostics.status }, registrarRdap),
+  };
   // The readable report deliberately derives current interpretation from the
   // already-collected bounded fields. It performs no collection and preserves
   // the limitations and source-health states of incomplete or fast results.
   const registryInsights = buildRegistryInsights({
     generatedAt: clocks.generatedAt ?? generatedAt,
     rdapParsed: view.rdapParsed,
-    rdapStatus: rdapDiagnostics.status,
+    rdapStatus: states.rdap,
     rdapFetchedAt: clocks.rdapFetchedAt,
     whoisParsed: view.whoisParsed,
-    whoisStatus: whoisDiagnostics.status,
+    whoisStatus: states.whois,
     whoisQueriedAt,
     registrarRdapParsed: view.registrarRdapParsed,
-    registrarRdapStatus: registrarRdap.status ?? registrarDiagnostics.status,
+    registrarRdapStatus: states.registrar,
     registrarRdapFetchedAt: clocks.registrarFetchedAt,
   });
 
   const queryType = response.type;
   const projectedParsed = queryType === 'domain'
-    ? projectedRegistryPublication(view.rdapParsed)
+    ? projectedRegistryPublication(published.rdap.parsed as JsonObject)
     : queryType === 'asn'
       ? projectedAutnumRegistration(view.rdapParsed)
       : projectedNetworkRegistration(view.rdapParsed);
@@ -415,7 +437,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
     ...(response.registrarStanding !== undefined
       ? { registrarStanding: response.registrarStanding }
       : {}),
-    diagnostics: projectedDiagnostics(view.diagnostics),
+    diagnostics: projectedDiagnostics(view.diagnostics, states),
     rdap: {
       ...selectedObjectValues(rdap, [
         'error',
@@ -433,7 +455,7 @@ function projectedLookup(response: LookupHttpResponse, generatedAt?: string): Re
       : {}),
     whois: {
       ...selectedObjectValues(whois, ['error']),
-      parsed: projectedRegistryPublication(view.whoisParsed),
+      parsed: projectedRegistryPublication(published.whois.parsed as JsonObject, { whois: true }),
       queriedAt: whoisQueriedAt,
     },
     ...(Object.keys(view.observedNetworkContext).length

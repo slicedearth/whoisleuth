@@ -11,7 +11,11 @@ import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
-import { registrationPublicationMatchesDomain } from '../../../../packages/evidence/registration-nameservers.mts';
+import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
+import {
+  registrationPublicationMatchesDomain, registrationPublications, registrationValueLimited, type RegistrationPublication,
+} from '../../../../packages/evidence/registration-nameservers.mts';
+import { hasFailedWhoisReferral } from '../../../../lib/whois-contracts.mts';
 import { projectDnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
 
 export function latestLookupTimestamp(...values: unknown[]): string | null {
@@ -123,23 +127,40 @@ export function registrationDisclosureEvidence(view: LookupViewModel, observedAt
   };
 }
 
+/** Whether a publication can support one of its values as evidence, not only show it. */
+export function supportsRegistrationValue(publication: RegistrationPublication, field: Parameters<typeof registrationValueLimited>[1]): boolean {
+  const { id, parsed, source, supportsDecision, contradicted } = publication;
+  // A failed onward referral does not limit what the registry's own WHOIS answer published.
+  const recovered = id === 'whois' && source.state === 'partial' && !contradicted && hasFailedWhoisReferral(parsed);
+  return supportsDecision && !registrationValueLimited(publication, field) && (recovered || sourceEligibility(source).eligible);
+}
+
 export function buildLookupDnsRehearsalEvidence(
   result: LookupHttpResponse | null,
   lookupView: LookupViewModel,
 ) {
-  const { availability, rdapParsed, whoisParsed, dnsEvidence, dnsRecords, tlsPublicKey } = lookupView;
+  const { availability, rdapParsed, dnsEvidence, dnsRecords, tlsPublicKey } = lookupView;
+  const { rdap, whois } = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
   const sameRegistrationScope = lookupObservationHostname(availability) === (availability.domain ?? result?.registrableDomain);
   const verification = result?.type === 'domain' ? projectDnsChangeObservation({
     domain: result.registrableDomain ?? availability.domain, availability, rdap: lookupView.rdap, rdapDiagnostic: lookupView.diagnostics.rdap,
   }) : null;
   const addressSets = verification && lookupServiceAddresses(availability, verification.domain);
+  // The delegation check takes its registry nameservers and glue from the same RDAP publication as the DS set.
+  const registry = rec(rec(dnsEvidence.delegation).registry);
+  const usesDs = supportsRegistrationValue(rdap, 'dsData'), usesNameservers = supportsRegistrationValue(rdap, 'nameservers');
+  const currentDs = usesDs ? records(rdap.parsed.dsData) : [];
+  // A withheld set is unknown, not empty, so it leaves the baseline incomplete.
+  const withheld = !usesDs && Object.keys(rdapParsed).length > 0
+    || !usesNameservers && stringList(registry.nameservers, 16, 253).length > 0;
   return {
-    evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true
-      && (!records(rdapParsed.dsData).length || verification?.registryDs.complete === true)
+    evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true && !withheld
+      && (!currentDs.length || verification?.registryDs.complete === true)
       && (!records(dnsRecords.mx).length || verification?.mx.complete === true),
     verification: verification && { ...verification, addressSets },
-    currentGlue: records(rec(rec(dnsEvidence.delegation).registry).nameserverDetails),
-    currentDs: records(rdapParsed.dsData),
+    registryNameservers: usesNameservers ? stringList(registry.nameservers, 16, 253) : [],
+    currentGlue: usesNameservers ? records(registry.nameserverDetails) : [],
+    currentDs,
     currentMx: sameRegistrationScope ? records(dnsRecords.mx) : [],
     currentCaa: sameRegistrationScope ? records(dnsRecords.caa) : [],
     currentCriticalAddresses: [{
@@ -149,10 +170,8 @@ export function buildLookupDnsRehearsalEvidence(
         ...stringList(dnsRecords.aaaa, 16, 64),
       ],
     }],
-    currentRegistrationStatuses: [
-      ...stringList(rdapParsed.statuses, 100, 160),
-      ...stringList(whoisParsed.statuses, 100, 160),
-    ],
+    currentRegistrationStatuses: [rdap, whois].flatMap(item => supportsRegistrationValue(item, 'statuses')
+      ? stringList(item.parsed.statuses, 100, 160) : []),
     currentTlsSpkiSha256: sameRegistrationScope ? tlsPublicKey.fingerprintSha256 : null,
   };
 }

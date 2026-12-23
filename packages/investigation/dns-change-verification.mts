@@ -106,9 +106,10 @@ export function projectDnsChangeObservation(input: Readonly<{
   const availability = record(input.availability), dns = record(availability.dns);
   const delegation = record(dns.delegation);
   const rdap = record(input.rdap), diagnostic = record(input.rdapDiagnostic), registry = record(rdap.parsed);
-  const rdapInScope = dnsChangeHostname(registry.domain) === domain && diagnostic.status === 'success' && (rdap.status === undefined || rdap.status === 'success');
+  const registrySource = registrationSource(diagnostic, rdap);
+  const rdapInScope = dnsChangeHostname(registry.domain) === domain && registrySource.state === 'success' && (rdap.status === undefined || rdap.status === 'success');
   const registryAt = rdapPublicationTime(rdap, diagnostic, input.exportedAt);
-  const registryComplete = (field: 'nameservers' | 'dsData') => registryAt !== '' && registrationSource(diagnostic, rdap).complete !== false
+  const registryComplete = (field: 'nameservers' | 'dsData') => registryAt !== '' && registrySource.complete !== false
     && registry[`${field}Truncated`] === false && !publishedValueLimited(registry, field);
   const registryNs = rdapInScope ? records(registry.nameservers, dnsChangeHostname, 200) : null;
   const registryDs = rdapInScope ? records(registry.dsData, canonicalDsRecord, 50) : null;

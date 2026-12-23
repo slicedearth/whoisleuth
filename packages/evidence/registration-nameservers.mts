@@ -1,7 +1,91 @@
 import { isValidAsciiDomainName } from '../contracts/domain-name.mts';
 import { sourceEligibility } from './evidence-eligibility.mts';
 
+// Who a registration publication describes, and what limits it. Every consumer
+// reads these decisions here, so a surface cannot qualify the same answer in its
+// own way. Showing a value, using it as evidence and preferring one source over
+// another remain separate choices for each consumer.
+
 export const PORTABLE_REGISTRATION_NAMESERVER_LIMIT = 200;
+
+type PublishedRecord = Readonly<Record<string, unknown>>;
+
+function record(value: unknown): PublishedRecord {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as PublishedRecord : {};
+}
+
+const succeeded = (state: unknown) => sourceEligibility({ state, complete: null }).eligible;
+const UNSUCCESSFUL_STATES = new Set<unknown>(['partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled']);
+
+/** A failure or an absence that an answer records for itself. Content that was left out does not explain either. */
+function failedOutcome(answer: PublishedRecord): string | null {
+  if (answer.status !== 'partial' && UNSUCCESSFUL_STATES.has(answer.status)) return String(answer.status);
+  // A retained answer records the HTTP status as upstreamStatus, and a portable one as httpStatus.
+  if (answer.upstreamStatus === 404 || answer.httpStatus === 404) return 'not_found';
+  return answer.error != null ? 'error' : null;
+}
+
+/** The outcome that an answer records for itself, when it is not a success. */
+function unsuccessfulOutcome(answer: PublishedRecord): string | null {
+  if (answer.status === 'partial') return 'partial';
+  const parsed = record(answer.parsed);
+  return failedOutcome(answer) ?? (parsed.chainStatus === 'partial' || recordedResult(parsed) === 'inconclusive' ? 'partial' : null);
+}
+
+/**
+ * Whether an answer records an outcome that contradicts the values beside it. A source that is already partial keeps that
+ * state, so a reader that recovers an intact value from a partial answer must check this as well.
+ */
+export function contradictsOwnValues(answer: PublishedRecord): boolean {
+  return failedOutcome(answer) !== null || recordedResult(record(answer.parsed)) !== null;
+}
+
+/** A source's own outcome, unless its diagnostic claims a success that the diagnostic or the answer contradicts. */
+function sourceOutcome(diagnostic: PublishedRecord, answer: PublishedRecord): unknown {
+  if (!succeeded(diagnostic.status)) return diagnostic.status;
+  const outcome = unsuccessfulOutcome(answer) ?? (diagnostic.httpStatus === 404 ? 'not_found' : null);
+  if (outcome) return outcome;
+  // WHOIS records a not-found result in an answer that is "complete". RDAP is a "success" only when it returned the object,
+  // so the same marker there contradicts the answer. It is then neither a complete publication nor evidence of absence.
+  return diagnostic.status === 'success' && recordedResult(record(answer.parsed)) === 'not_found' ? 'partial' : diagnostic.status;
+}
+
+/**
+ * The result a WHOIS answer records when it found no registration or could not establish one. A missing status is an
+ * older record, not a contradiction. A registered status beside a not-found flag is one, so it establishes neither.
+ */
+function recordedResult({ registrationStatus, notFound }: PublishedRecord): 'not_found' | 'inconclusive' | null {
+  if (registrationStatus === 'not_found' || registrationStatus == null && notFound === true) return 'not_found';
+  return registrationStatus === 'inconclusive' || notFound === true ? 'inconclusive' : null;
+}
+
+// All that a not-found answer keeps: its result, the servers that gave it, and the wording that registries use for it.
+const NOT_FOUND_FIELDS = new Set(['domain', 'domainName', 'notFound', 'notFoundSource', 'authoritativeHop', 'failedHop',
+  'conflictingHop', 'chainStatus', 'contactsExcluded']);
+const NOT_FOUND_STATUS = /^(?:220(?:\s+available)?|available|free|no|false|(?:domain\s+)?not\s+(?:found|registered)|no\s+object\s+found)[.!]?$/iu;
+// The empty form of the fields that every parsed WHOIS answer carries.
+const NO_REGISTRATION: PublishedRecord = {
+  nameservers: [], contactsByRole: {}, createdDateIso: null, expiryDateIso: null, updatedDateIso: null,
+  lifecycle: { createdDate: null, expiryDate: null, updatedDate: null, createdDateIso: null, expiryDateIso: null, updatedDateIso: null },
+};
+
+function notFoundPublication(parsed: PublishedRecord): PublishedRecord {
+  const { statuses, fieldsTruncated } = parsed;
+  return {
+    ...Object.fromEntries(Object.entries(parsed).filter(([key, value]) => NOT_FOUND_FIELDS.has(key) && (value === null || typeof value !== 'object'))),
+    ...Object.fromEntries(Object.entries(NO_REGISTRATION).filter(([key]) => Object.hasOwn(parsed, key))),
+    registrationStatus: 'not_found',
+    ...(Array.isArray(statuses) ? { statuses: statuses.filter(item => typeof item === 'string' && NOT_FOUND_STATUS.test(item.trim())) } : {}),
+    ...(Array.isArray(fieldsTruncated) ? { fieldsTruncated } : {}),
+  };
+}
+
+/** The registration content that an answer publishes. Values left beside a not-found result describe no registration. */
+export function publishedRegistration(diagnostic: PublishedRecord, answer: PublishedRecord): PublishedRecord {
+  const parsed = record(answer.parsed);
+  if (recordedResult(parsed) === 'not_found') return notFoundPublication(parsed);
+  return sourceOutcome(diagnostic, answer) === 'not_found' ? {} : parsed;
+}
 
 function canonicalPublishedName(value: unknown): string | null {
   const name = typeof value === 'string' ? value.trim().toLowerCase().replace(/\.$/u, '') : null;
@@ -19,29 +103,87 @@ export function whoisPublicationLeads(domain: unknown, rdapName: unknown, whoisN
 }
 
 /** Content with no domain name cannot be tied to this domain. A not-found answer has no publication to name. */
-export function unnamedPublication(domain: unknown, publication: Readonly<Record<string, unknown>>, name: unknown): boolean {
-  return domain != null && name == null && publication.registrationStatus !== 'not_found' && Object.keys(publication).length > 0;
+function unnamedPublication(domain: unknown, publication: PublishedRecord, name: unknown): boolean {
+  return domain != null && name == null && recordedResult(publication) !== 'not_found' && Object.keys(publication).length > 0;
 }
 
-/** A source's state, with any limit recorded on its diagnostic or on its answer as a whole. */
-export function registrationSource(diagnostic: Readonly<Record<string, unknown>>, answer: Readonly<Record<string, unknown>>) {
+/** A source's state, with any limit on the answer as a whole. It is the same whether the diagnostic or the answer records it. */
+export function registrationSource(diagnostic: PublishedRecord, answer: PublishedRecord) {
   const limited = [diagnostic, answer].some(item => item.complete === false || item.truncated === true);
-  return { state: diagnostic.status, complete: limited ? false : null };
+  return { state: sourceOutcome(diagnostic, answer), complete: limited ? false : null };
 }
+
+/** The same decision as a single state, for readers that take no separate completeness. */
+export function registrationSourceState(diagnostic: PublishedRecord, answer: PublishedRecord): string | undefined {
+  const { state, complete } = registrationSource(diagnostic, answer);
+  if (typeof state !== 'string') return undefined;
+  return complete === false && succeeded(state) ? 'partial' : state;
+}
+
+function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnostic: PublishedRecord, answer: PublishedRecord) {
+  const parsed = publishedRegistration(diagnostic, answer), source = registrationSource(diagnostic, answer);
+  const name = id === 'rdap' ? parsed.domain : parsed.domainName;
+  const identified = registrationPublicationMatchesDomain(name, domain);
+  const mismatched = domain != null && name != null && !identified;
+  const unnamed = unnamedPublication(domain, parsed, name), unbound = mismatched || unnamed;
+  const result = recordedResult(parsed), notFound = source.state === 'not_found' || result === 'not_found';
+  return {
+    id, label: id === 'rdap' ? 'Registry RDAP' : 'WHOIS', parsed, name, source, identified, mismatched, unnamed, unbound, notFound,
+    contradicted: contradictsOwnValues(answer),
+    /** Whether this source can support a value that the registration decision repeats from it. */
+    supportsDecision: !unbound && !notFound && result !== 'inconclusive',
+  };
+}
+
+export type RegistrationPublication = ReturnType<typeof registrationPublication>;
+
+/**
+ * Both registration answers in a Lookup, and the one its registration decision names. `unbound` content names
+ * another domain or none, so it is not evidence about this one, even where the decision repeats it. An answer
+ * without content, such as a compact, decision-only or not-found one, is neither identified nor unbound and
+ * keeps its own meaning.
+ */
+export function registrationPublications(lookup: PublishedRecord) {
+  const diagnostics = record(lookup.diagnostics), availability = record(lookup.availability);
+  const domain = lookup.registrableDomain ?? availability.domain;
+  const rdap = registrationPublication('rdap', domain, record(diagnostics.rdap), record(lookup.rdap));
+  const whois = registrationPublication('whois', domain, record(diagnostics.whois), record(lookup.whois));
+  return {
+    rdap, whois, decision: availability.source === 'rdap' ? rdap : availability.source === 'whois' ? whois : null,
+    whoisLeads: Object.keys(rdap.parsed).length > 0 && whoisPublicationLeads(domain, rdap.name, whois.name),
+  };
+}
+
+type PublishedField = 'registrar' | 'dnssec' | 'dsData' | 'nameservers' | 'statuses';
 
 /** Whether an omission can affect this value. Omissions elsewhere in the publication do not count. */
-export function publishedValueLimited(
-  publication: Readonly<Record<string, unknown>>, field: 'registrar' | 'dnssec' | 'dsData' | 'nameservers' | 'statuses',
-): boolean {
+export function publishedValueLimited(publication: PublishedRecord, field: PublishedField): boolean {
   const { fieldsTruncated: fields, truncatedEntityRoles: roles } = publication;
   return publication.serverTruncated === true || publication.truncated === true || publication[`${field}Truncated`] === true
     || Array.isArray(fields) && (fields.length > 64 || fields.includes(field))
     || field === 'registrar' && Array.isArray(roles) && (roles.length > 11 || roles.includes('registrar'));
 }
 
+/** Whether anything limits a published value: who it describes, the answer as a whole, or an omission that affects it. */
+export function registrationValueLimited({ parsed, source, unbound }: RegistrationPublication, field: PublishedField): boolean {
+  return unbound || source.complete === false || publishedValueLimited(parsed, field);
+}
+
+/** The distinct names in one written form, or null unless every entry is a usable name and the list is within its limit. */
+export function canonicalNameservers(names: readonly unknown[]): string[] | null {
+  if (!names.length || names.length >= PORTABLE_REGISTRATION_NAMESERVER_LIMIT) return null;
+  const values = new Set<string>();
+  for (const item of names) {
+    const name = canonicalPublishedName(item);
+    if (!name) return null;
+    values.add(name);
+  }
+  return [...values].sort();
+}
+
 /** Qualify a published set before a presentation or storage cap can shorten it. */
 export function completePublishedNameservers(
-  publication: Readonly<Record<string, unknown>>,
+  publication: PublishedRecord,
   source: Readonly<{ state: unknown; complete?: boolean | null }>,
   domain: unknown,
   name: unknown,
@@ -50,13 +192,6 @@ export function completePublishedNameservers(
   if (!registrationPublicationMatchesDomain(name, domain)
     || !sourceEligibility({ state: source.state, complete: source.complete }).eligible
     || publishedValueLimited(publication, 'nameservers') || publication.chainStatus === 'partial'
-    || !Array.isArray(nameservers) || !nameservers.length
-    || nameservers.length >= PORTABLE_REGISTRATION_NAMESERVER_LIMIT) return null;
-  const values = new Set<string>();
-  for (const item of nameservers) {
-    const name = canonicalPublishedName(item);
-    if (!name) return null;
-    values.add(name);
-  }
-  return [...values].sort();
+    || !Array.isArray(nameservers)) return null;
+  return canonicalNameservers(nameservers);
 }

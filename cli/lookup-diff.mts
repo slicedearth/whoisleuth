@@ -14,7 +14,7 @@ import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord 
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
-  completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, whoisPublicationLeads,
+  completePublishedNameservers, publishedValueLimited, registrationPublications,
 } from '../packages/evidence/registration-nameservers.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
@@ -88,34 +88,26 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const availability = recordOrEmpty(document.availability);
   const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
     ? availability.source : null;
-  const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
-  const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
-  const domain = document.registrableDomain;
-  const diagnostics = recordOrEmpty(document.diagnostics);
-  const registrySource = !whoisPublicationLeads(domain, rdapParsed.domain, whoisParsed.domainName)
-    && (Object.keys(rdapParsed).length || (!Object.keys(whoisParsed).length && availability.source === 'rdap')) ? 'rdap' : 'whois';
-  const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
-  // A not-found or failed answer has no publication to identify.
-  const unidentified = (source: 'rdap' | 'whois') => {
-    const parsed = source === 'rdap' ? rdapParsed : whoisParsed;
-    const name = source === 'rdap' ? parsed.domain : parsed.domainName;
-    const publishes = name != null || parsed.registrationStatus !== 'not_found'
-      && ['complete', 'partial'].includes(sourceState(recordOrEmpty(diagnostics[source]).status));
-    return publishes && !registrationPublicationMatchesDomain(name, domain)
+  const publications = registrationPublications(document);
+  const registrySource = !publications.whoisLeads && (Object.keys(publications.rdap.parsed).length
+    || (!Object.keys(publications.whois.parsed).length && availability.source === 'rdap')) ? 'rdap' : 'whois';
+  const { parsed: preferredRegistry, name, source, label } = publications[registrySource];
+  // A not-found or failed answer has no publication to identify. A successful one without content cannot support a comparison.
+  const unidentified = (id: 'rdap' | 'whois') => {
+    const { parsed, source: { state }, identified, mismatched } = publications[id];
+    return mismatched || !identified && parsed.registrationStatus !== 'not_found' && ['complete', 'partial'].includes(sourceState(state))
       ? 'The registration publication does not identify this domain.' : undefined;
   };
   // Dates must belong to the publication named by this projection. An
   // incomplete value is unavailable, not evidence that a field is absent.
   const dates = (key: 'createdDate' | 'expiryDate') => lookupRegistrationDateFacts(document, key)
-    .find(item => item.source === (registrySource === 'rdap' ? 'Registry RDAP' : 'WHOIS'));
+    .find(item => item.source === label);
   const created = dates('createdDate'), expires = dates('expiryDate');
   const limited = (item: typeof created) => item != null
     && !sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible;
   const attributedAvailability = availability.source === registrySource ? availability : {};
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
-  const source = registrationSource(recordOrEmpty(diagnostics[registrySource]), recordOrEmpty(document[registrySource]));
-  const completeSet = completePublishedNameservers(preferredRegistry, source,
-    domain, registrySource === 'rdap' ? preferredRegistry.domain : preferredRegistry.domainName);
+  const completeSet = completePublishedNameservers(preferredRegistry, source, document.registrableDomain, name);
   const registrar = registrarLabel(preferredRegistry);
   const dnssec = text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40);
   const incomplete = (field: 'registrar' | 'dnssec', value: string | null) => publishedValueLimited(preferredRegistry, field)

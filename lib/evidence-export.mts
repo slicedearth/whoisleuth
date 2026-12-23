@@ -27,7 +27,7 @@ import {
 } from '../packages/contracts/lookup-evidence.mts';
 export * from '../packages/contracts/lookup-evidence.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
-import { PORTABLE_REGISTRATION_NAMESERVER_LIMIT } from '../packages/evidence/registration-nameservers.mts';
+import { PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   REGISTRAR_STANDING_SCHEMA,
@@ -437,13 +437,13 @@ function portableRegistrationStatus(status: unknown, allowed: ReadonlySet<string
   return sourceStatus(status, allowed, 'error');
 }
 
-function registrarRdapDiagnostics(value: unknown, clock: unknown, boundary: PublicationBoundary) {
+function registrarRdapDiagnostics(value: unknown, answer: UnknownRecord | null, clock: unknown, boundary: PublicationBoundary) {
   const source = recordOrNull(value);
   if (!source) return null;
   const endpoint = boundedEndpoint(source.endpoint);
   const time = portableTime(source, clock, boundary);
   return {
-    status: portableRegistrationStatus(source.status, RDAP_SOURCE_STATUSES, time),
+    status: portableRegistrationStatus(registrationSourceState(source, answer ?? {}), RDAP_SOURCE_STATUSES, time),
     endpoint,
     transportSecurity: endpoint ? endpoint.startsWith('https:') ? 'https' : 'http' : null,
     httpStatus: boundedHttpStatus(source.httpStatus),
@@ -475,20 +475,16 @@ function lookupDiagnostics(value: unknown, rdapRecord: UnknownRecord | null, who
   const directoryTime = portableTime(whois, clocks.whoisQueriedAt, boundary);
   const publication = recordOrNull(rdapRecord?.registrarRdap);
   const registrar = registrarRdapDiagnostics(
-    rdap.registrar ?? (publication ? { status: publication.status } : null), clocks.registrarFetchedAt, boundary,
+    rdap.registrar ?? (publication ? { status: publication.status } : null), publication, clocks.registrarFetchedAt, boundary,
   );
   // Portable registration diagnostics carry a status, not a separate
   // completeness bit. Do not drop an explicit negative on the way to replay.
-  const incomplete = (diagnostic: UnknownRecord, publication: UnknownRecord | null) =>
-    diagnostic.complete === false || diagnostic.truncated === true
-    || publication?.complete === false || publication?.truncated === true;
   return {
     ...(version === null ? {} : { version }),
     ...(timing ? { timing } : {}),
     ...(registryAccess ? { registryAccess } : {}),
     rdap: {
-      status: rdap.status === 'success' && incomplete(rdap, rdapRecord)
-        ? 'partial' : portableRegistrationStatus(rdap.status, RDAP_SOURCE_STATUSES, registryTime),
+      status: portableRegistrationStatus(registrationSourceState(rdap, rdapRecord ?? {}), RDAP_SOURCE_STATUSES, registryTime),
       errorCode: boundedString(rdap.errorCode, 80),
       endpoint: rdapEndpoint,
       transportSecurity: rdapEndpoint ? rdapEndpoint.startsWith('https:') ? 'https' : 'http' : null,
@@ -499,8 +495,7 @@ function lookupDiagnostics(value: unknown, rdapRecord: UnknownRecord | null, who
       ...(registrar ? { registrar } : {}),
     },
     whois: {
-      status: whois.status === 'complete' && incomplete(whois, whoisRecord)
-        ? 'partial' : portableRegistrationStatus(whois.status, WHOIS_SOURCE_STATUSES, directoryTime),
+      status: portableRegistrationStatus(registrationSourceState(whois, whoisRecord ?? {}), WHOIS_SOURCE_STATUSES, directoryTime),
       errorCode: boundedString(whois.errorCode, 80),
       queriedAt: directoryTime.observedAt,
       ...directoryTime.qualification,
@@ -1043,6 +1038,7 @@ function rdapSource(rdap: unknown, diagnostics: UnknownRecord | null) {
     error: boundedSourceError(source.error ?? diagnostics?.errorCode, 'RDAP source reported an error.'),
     attempts,
   };
+  const parsed = recordOrNull(source.parsed);
   const hasPublication = status === 'success' || status === 'partial';
   const endpoint = boundedEndpoint(source.rdapServer ?? diagnostics?.endpoint);
   return {
@@ -1052,7 +1048,7 @@ function rdapSource(rdap: unknown, diagnostics: UnknownRecord | null) {
     httpStatus: boundedHttpStatus(source.upstreamStatus ?? diagnostics?.httpStatus),
     fetchedAt: boundedTimestamp(diagnostics?.fetchedAt),
     attempts,
-    parsed: hasPublication ? source.parsed : null,
+    parsed: hasPublication && parsed ? publishedRegistration(diagnostics ?? {}, source) : null,
   };
 }
 
@@ -1072,7 +1068,7 @@ function whoisSource(whois: unknown, diagnostics: UnknownRecord | null) {
     authoritativeHop: boundedHostname(parsed?.authoritativeHop ?? diagnostics?.authoritativeHop),
     failedHop: boundedHostname(parsed?.failedHop ?? diagnostics?.failedHop),
     conflictingHop: boundedHostname(parsed?.conflictingHop ?? diagnostics?.conflictingHop),
-    parsed: hasPublication ? parsed : null,
+    parsed: hasPublication && parsed ? publishedRegistration(diagnostics ?? {}, source) : null,
     chain,
   };
 }
@@ -1176,8 +1172,9 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   // (for example, a dropped invalid ISO companion) or move its time limit.
   const capturedAt = originalClocks.generatedAt ?? generatedAt;
   function qualify(id: 'rdap' | 'whois', original: UnknownRecord | null, portable: UnknownRecord) {
-    const input = recordOrNull(original?.parsed), output = recordOrNull(portable.parsed);
-    if (!input || !output || !original) return;
+    const output = recordOrNull(portable.parsed);
+    if (!output || !original || !recordOrNull(original.parsed)) return;
+    const input = publishedRegistration(projectedDiagnostics[id], original);
     const clock = id === 'rdap' ? originalClocks.rdapFetchedAt : originalClocks.whoisQueriedAt;
     const time = portable[id === 'rdap' ? 'fetchedAt' : 'queriedAt'];
     if (REGISTRATION_DATES.some(field =>

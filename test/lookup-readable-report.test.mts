@@ -218,7 +218,7 @@ describe('browser-local readable Lookup report', () => {
     );
     const whois = object(projected.whois);
     const whoisParsed = object(whois.parsed);
-    assert.deepEqual(whoisParsed.registrar, { name: 'Example Registrar' });
+    assert.equal(whoisParsed.registrar, 'Example Registrar');
     const dns = object(availability.dns);
     const records = object(dns.records);
     assert.ok(Array.isArray(records.soa));

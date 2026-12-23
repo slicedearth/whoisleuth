@@ -79,6 +79,7 @@
     rehearsalEvidence?: {
       evidenceComplete?: boolean;
       verification?: DnsChangeObservation | null;
+      registryNameservers?: readonly string[];
       currentGlue?: readonly unknown[];
       currentDs?: readonly unknown[];
       currentMx?: readonly unknown[];
@@ -232,7 +233,7 @@
             {getExportTime}
             {domain}
             currentNameservers={delegation.parentNameservers}
-            registryNameservers={delegation.registryNameservers}
+            registryNameservers={rehearsalEvidence.registryNameservers ?? []}
             currentGlue={rehearsalEvidence.currentGlue ?? []}
             currentDs={rehearsalEvidence.currentDs ?? []}
             observation={rehearsalEvidence.verification ?? null}

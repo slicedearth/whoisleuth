@@ -8,7 +8,7 @@ import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages
 import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
 import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
 import {
-  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource, whoisPublicationLeads,
+  registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
@@ -105,23 +105,14 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const registrarRdapDiagnostics = record(rdapDiagnostics.registrar);
   const whoisDiagnostics = record(diagnostics.whois);
   const availabilityDiagnostics = record(diagnostics.availability);
-  const rdap = record(record(document.rdap).parsed);
-  const whois = record(record(document.whois).parsed);
-  const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
+  const registrarAnswer = record(record(document.rdap).registrarRdap);
   const clocks = registrationObservationClocks(document);
-  const domain = document.registrableDomain;
-  const whoisLeads = Object.keys(rdap).length > 0 && whoisPublicationLeads(domain, rdap.domain, whois.domainName);
-  const rdapLeads = Object.keys(rdap).length > 0 && !whoisLeads;
-  const preferredId = rdapLeads ? 'rdap' : 'whois', preferred = rdapLeads ? rdap : whois;
-  const publications = {
-    rdap: { parsed: rdap, name: rdap.domain, source: registrationSource(rdapDiagnostics, record(document.rdap)) },
-    whois: { parsed: whois, name: whois.domainName, source: registrationSource(whoisDiagnostics, record(document.whois)) },
-  };
-  // A publication supplies a fact only if it names this domain and no recorded limit can affect the value.
-  const omitted = (id: 'rdap' | 'whois', field: 'registrar' | 'nameservers' | 'dnssec') => {
-    const { parsed, name, source } = publications[id];
-    return !registrationPublicationMatchesDomain(name, domain) || source.complete === false || publishedValueLimited(parsed, field);
-  };
+  const { rdap, whois, decision, whoisLeads } = registrationPublications(document);
+  const rdapLeads = Object.keys(rdap.parsed).length > 0 && !whoisLeads;
+  const preferred = rdapLeads ? rdap : whois;
+  const rdapStatus = registrationSourceState(rdapDiagnostics, record(document.rdap));
+  const registrarStatus = registrationSourceState(registrarRdapDiagnostics, registrarAnswer);
+  const whoisStatus = registrationSourceState(whoisDiagnostics, record(document.whois));
   function sourceObservation(
     id: string,
     label: string,
@@ -138,9 +129,9 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     });
   }
   const savedLater = qualifyPublishedTime(document.generatedAt, undefined, generatedAt).timeStatus === 'after_export';
-  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
-  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
-  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
+  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapStatus, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
+  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarStatus, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
+  const whoisSource = sourceObservation('whois', 'WHOIS', whoisStatus, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
   const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
   const dns = record(availability.dns);
   const http = record(availability.http);
@@ -177,21 +168,19 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   ];
   const sourceById = new Map(sources.map((source) => [source.id, source]));
   const preferredRegistrationSource = rdapLeads ? rdapSource : whoisSource;
-  const identified = (source: string) => {
-    const { parsed, name } = publications[source === 'WHOIS' ? 'whois' : 'rdap'];
-    return !Object.keys(parsed).length || registrationPublicationMatchesDomain(name, domain);
-  };
-  const created = eligibleLookupDate(document, 'createdDate', identified);
-  const expires = eligibleLookupDate(document, 'expiryDate', identified);
+  const created = eligibleLookupDate(document, 'createdDate');
+  const expires = eligibleLookupDate(document, 'expiryDate');
   // The registration lookup retains this publication; it is not a service-host DNS check.
   const dnssecPublicationSource = availability.source === 'rdap' ? rdapSource
     : availability.source === 'whois' ? whoisSource : availabilitySource;
-  const registrar = record(preferred.registrar).name ?? preferred.registrar, nameservers = joinedText(preferred.nameservers);
-  const registrarOmitted = omitted(preferredId, 'registrar'), nameserversOmitted = omitted(preferredId, 'nameservers');
+  const registrar = record(preferred.parsed.registrar).name ?? preferred.parsed.registrar, nameservers = joinedText(preferred.parsed.nameservers);
+  // A publication supplies a fact only if it names this domain and no recorded limit can affect the value.
+  const omitted = (publication: RegistrationPublication, field: 'registrar' | 'nameservers' | 'dnssec') =>
+    !publication.identified || registrationValueLimited(publication, field);
+  const registrarOmitted = omitted(preferred, 'registrar'), nameserversOmitted = omitted(preferred, 'nameservers');
   // A decision that names RDAP or WHOIS only repeats that publication, so the value is read from there.
-  const dnssecOrigin = availability.source === 'rdap' || availability.source === 'whois' ? availability.source : null;
-  const dnssec = dnssecOrigin ? publications[dnssecOrigin].parsed.dnssec : availability.dnssec;
-  const dnssecOmitted = dnssecOrigin !== null && (dnssec == null || omitted(dnssecOrigin, 'dnssec'));
+  const dnssec = decision ? decision.parsed.dnssec : availability.dnssec;
+  const dnssecOmitted = decision !== null && (dnssec == null || omitted(decision, 'dnssec'));
   const externalFormActions = record(pageIdentity.forms).externalActionOrigins;
   const passwordField = availability.hasPasswordField === true
     || webCollectionAllowsComparison('hasPasswordField', webQuality, document.mode)
@@ -232,15 +221,15 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     return normalized && source ? [Object.freeze({ id: String(id), label: String(label), value: normalized, source })] : [];
   });
   const incomplete = sources.filter((item) => !['complete', 'success'].includes(item.state));
-  const registryComparison = compareRegistrySources(rdap, whois, {
+  const registryComparison = compareRegistrySources(rdap.parsed, whois.parsed, {
     rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: document.generatedAt,
-    rdapStatus: rdapDiagnostics.status,
-    whoisStatus: whoisDiagnostics.status,
+    rdapStatus,
+    whoisStatus,
   });
-  const registrarComparison = compareRdapPublications(rdap, registrarRdap, {
+  const registrarComparison = compareRdapPublications(rdap.parsed, record(registrarAnswer.parsed), {
     registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: document.generatedAt,
-    registryStatus: rdapDiagnostics.status,
-    registrarStatus: registrarRdapDiagnostics.status,
+    registryStatus: rdapStatus,
+    registrarStatus,
   });
   const contradictions = [
     ...contradictionRows(registryComparison, rdapSource, whoisSource, 'rdapState', 'whoisState', 'rdapDisplay', 'whoisDisplay'),

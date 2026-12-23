@@ -7,7 +7,8 @@
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import {
-  publishedValueLimited, registrationPublicationMatchesDomain, unnamedPublication, whoisPublicationLeads,
+  contradictsOwnValues, registrationPublicationMatchesDomain, registrationPublications, registrationSource, registrationValueLimited,
+  type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { tlsIssuerLabel } from './bulk-comparison-evidence.mts';
@@ -24,6 +25,8 @@ export type LookupKeyFact = Readonly<{
   sourceState: string;
   complete: boolean | null;
   dateUnusable?: true;
+  /** Nothing limits this date except that its publication names no domain. It can be shown, but is not evidence. */
+  unidentified?: true;
   observedAt: string | null;
   section: LookupKeyFactSection;
 }>;
@@ -137,45 +140,57 @@ function registrationSources(lookup: JsonRecord) {
   const diagnostics = record(lookup.diagnostics);
   const availability = record(lookup.availability);
   const decisionSource = text(availability.source).toLowerCase();
-  const publication = (id: 'rdap' | 'whois', source: string) => {
-    const data = record(lookup[id]);
-    const diagnostic = record(diagnostics[id]);
-    const parsed = record(data.parsed);
+  const target = lookup.registrableDomain;
+  const decisionScoped = target == null || availability.domain == null
+    || registrationPublicationMatchesDomain(availability.domain, target);
+  const read = (publication: RegistrationPublication) => {
+    const { id, label, parsed, source } = publication;
     const clock = id === 'rdap' ? clocks.rdapFetchedAt : clocks.whoisQueriedAt;
-    const name = id === 'rdap' ? parsed.domain : parsed.domainName;
-    const target = lookup.registrableDomain;
-    const mismatched = target != null && name != null && !registrationPublicationMatchesDomain(name, target);
-    const observed = observation(source, { ...data, ...diagnostic, ...(clock == null ? {} : { observedAt: clock }) });
-    const unnamed = observed.state !== 'not_found' && unnamedPublication(target, parsed, name);
-    return { parsed, mismatched, unnamed, observed: mismatched ? { ...observed, complete: false } : observed, clock,
-      fallback: id === decisionSource && !mismatched && (target == null || availability.domain == null
-        || registrationPublicationMatchesDomain(availability.domain, target)) ? availability : undefined,
-      incomplete: mismatched || data.complete === false || data.truncated === true || diagnostic.truncated === true };
+    const observed = observation(label, { ...record(lookup[id]), ...record(diagnostics[id]),
+      ...(source.state == null ? {} : { status: source.state }), ...(clock == null ? {} : { observedAt: clock }) });
+    return { publication, parsed, clock, observed: source.complete === false ? { ...observed, complete: false } : observed,
+      fallback: id === decisionSource && !publication.mismatched && !publication.notFound && decisionScoped ? availability : undefined };
   };
-  return [publication('rdap', 'Registry RDAP'), publication('whois', 'WHOIS')]
-    .filter(item => item.observed.state !== 'not_collected');
+  const { rdap, whois, whoisLeads } = registrationPublications(lookup);
+  return { whoisLeads, sources: [read(rdap), read(whois)].filter(item => item.observed.state !== 'not_collected') };
 }
 
 /**
  * Each registration source's own lifecycle value. Inferences use these to
  * qualify the source, rather than reading the displayed key fact, which may
  * come from a failed or incomplete source.
+ *
+ * Display, history and comparison all read this one order: attribution order,
+ * except that a usable published date ranks before one that its source does
+ * not state and only the registration decision repeats. A limited published
+ * date does not displace the decision's.
  */
 export function lookupRegistrationDateFacts(document: unknown, field: RegistrationDateField): readonly LookupKeyFact[] {
   const lookup = record(document);
   if (lookup.type !== 'domain') return Object.freeze([]);
   const label = field === 'createdDate' ? 'Created' : field === 'expiryDate' ? 'Expires' : 'Updated';
-  return Object.freeze(registrationSources(lookup).map((item) => {
-    const date = registrationDate(item.parsed, field, item.clock, lookup.generatedAt ?? lookup.observedAt, item.fallback);
-    const result = fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
-      date.complete && !item.incomplete ? item.observed : { ...item.observed, complete: false }, 'registry');
+  const { sources, whoisLeads } = registrationSources(lookup);
+  const dates = sources.map(({ publication, observed, ...item }) => {
+    const { id, unbound, unnamed, mismatched } = publication;
+    const read = (fallback?: JsonRecord) => registrationDate(item.parsed, field, item.clock, lookup.generatedAt ?? lookup.observedAt, fallback);
+    const date = read(item.fallback);
+    // A compact response leaves the publication out, so there the decision's date stands for the published one.
+    const published = read().value !== null || lookup[id] === undefined;
+    const result: LookupKeyFact = fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
+      date.complete && !unbound ? observed : { ...observed, complete: false }, 'registry');
+    const qualified = (limit: Pick<LookupKeyFact, 'dateUnusable' | 'unidentified'> = {}) => ({ published, date: Object.freeze({ ...result, ...limit }) });
+    if (!result.value || !sourceEligibility(observed).eligible) return qualified();
     // Keep the inference gate closed, but do not blame a complete source
-    // for publishing an approximate date that cannot be compared.
-    if (result.value && !date.iso && date.sourceComplete && !item.incomplete && sourceEligibility(item.observed).eligible) {
-      return Object.freeze({ ...result, dateUnusable: true as const });
-    }
-    return result;
-  }));
+    // for publishing an approximate date that cannot be compared. That holds
+    // whether or not the publication names the domain, and supports no value.
+    if (!mismatched && !date.iso && date.sourceComplete) return qualified({ dateUnusable: true });
+    if (unnamed && date.complete && !(whoisLeads && id === 'rdap')) return qualified({ unidentified: true });
+    return qualified();
+  });
+  const [leading, other] = dates;
+  if (leading && other && !leading.published && other.published
+    && sourceEligibility({ state: other.date.sourceState, complete: other.date.complete }).eligible) dates.reverse();
+  return Object.freeze(dates.map(item => item.date));
 }
 
 export function lookupRegistrationCreatedObservations(document: unknown): readonly LookupKeyFact[] {
@@ -201,7 +216,10 @@ function partialRdapDate(lookup: JsonRecord, field: RegistrationDateField, item:
 // Last changed is context from the publication, not a registration decision.
 // Creation and expiry must additionally agree with that decision. No field
 // here qualifies the whole source for prior-registration comparisons.
+// An omission elsewhere excuses a partial answer, but not one that also
+// records its own failure or an inconclusive or not-found result.
 function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, item: LookupKeyFact): boolean {
+  if (contradictsOwnValues(record(item.source === 'WHOIS' ? lookup.whois : lookup.rdap))) return false;
   if (field === 'updatedDate') return partialRdapDate(lookup, field, item) !== null;
   const availability = record(lookup.availability);
   const diagnostics = record(lookup.diagnostics);
@@ -218,14 +236,15 @@ function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, i
   if (!decision.complete || !decision.iso || decision.iso !== availability[field + 'Iso']) return false;
 
   if (source === 'rdap') return partialRdapDate(lookup, field, item) === decision.iso;
-  const whois = record(diagnostics.whois);
-  if (whois.status !== 'partial' || whois.truncated === true) return false;
+  const whois = record(diagnostics.whois), data = record(lookup.whois);
+  // The failed referral explains the partial state, not an explicit limit on
+  // the source, whether the diagnostic or the answer records that limit.
+  if (whois.status !== 'partial' || registrationSource(whois, data).complete === false) return false;
   if (lookup.whois === undefined) return hasFailedWhoisReferral(whois) && item.value === decision.iso;
-  const data = record(lookup.whois);
   const { chainStatus, ...publication } = record(data.parsed);
-  if (data.truncated === true || data.complete === false || chainStatus !== 'partial'
+  if (chainStatus !== 'partial'
     || publication.registrationStatus !== 'registered' || !hasFailedWhoisReferral(publication)
-    || publication.domainName != null && !registrationPublicationMatchesDomain(publication.domainName, lookup.registrableDomain)) return false;
+    || !registrationPublicationMatchesDomain(publication.domainName, lookup.registrableDomain)) return false;
   for (const key of ['authoritativeHop', 'failedHop', 'conflictingHop']) {
     if (Object.hasOwn(whois, key) && whois[key] !== publication[key]) return false;
   }
@@ -235,8 +254,9 @@ function matchesRegistryDate(lookup: JsonRecord, field: RegistrationDateField, i
   return date.complete && date.iso === decision.iso;
 }
 
-export function eligibleLookupDate(document: unknown, field: RegistrationDateField, accepts: (source: string) => boolean = () => true) {
-  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null && accepts(item.source) && (
+/** The date that this Lookup supports, for display and for comparison with other observations. */
+export function eligibleLookupDate(document: unknown, field: RegistrationDateField) {
+  return lookupRegistrationDateFacts(document, field).find(item => item.value !== null && (
     sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible
     || item.sourceState === 'partial' && matchesRegistryDate(record(document), field, item)
   ));
@@ -247,17 +267,14 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const lookup = record(document);
   if (lookup.type !== 'domain') return Object.freeze([]);
   const availability = record(lookup.availability);
-  const rdapParsed = record(record(lookup.rdap).parsed);
-  const whoisLeads = Object.keys(rdapParsed).length > 0
-    && whoisPublicationLeads(lookup.registrableDomain, rdapParsed.domain, record(record(lookup.whois).parsed).domainName);
+  const { sources, whoisLeads } = registrationSources(lookup);
   // A publication for another domain supplies no value here, and nor does unnamed RDAP beside WHOIS that names the domain.
-  const registration = registrationSources(lookup).map(item => {
-    const excluded = item.mismatched || whoisLeads && item.parsed === rdapParsed;
-    return { ...item, excluded, publication: item.parsed, parsed: excluded ? {} : item.parsed, fallback: excluded ? undefined : item.fallback };
+  // Where no publication names the domain, an unnamed one still shows its values, marked as incomplete.
+  const registration = sources.map(item => {
+    const excluded = item.publication.mismatched || whoisLeads && item.publication.id === 'rdap';
+    return { ...item, excluded, parsed: excluded ? {} : item.parsed, fallback: excluded ? undefined : item.fallback };
   });
   const excluded = new Set(registration.filter(item => item.excluded).map(item => item.observed.source));
-  // Where no publication names the domain, an unnamed one still shows its values, marked as incomplete.
-  const unnamed = new Set(registration.filter(item => item.unnamed).map(item => item.observed.source));
   if (whoisLeads) registration.reverse();
   const repeated = registration.find(item => item.fallback);
   if (repeated) registration.push({ ...repeated, parsed: availability });
@@ -266,13 +283,12 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
     const candidates = registration.map((item) => ({ ...item, value: read(item.parsed) }));
     const selected = candidates.find((item) => item.value !== null) ?? candidates[0];
     const observed = selected?.observed ?? { source: 'Registry RDAP', state: 'not_collected', complete: null, observedAt: null };
-    const limited = selected && (selected.incomplete || selected.unnamed || field && publishedValueLimited(selected.publication, field));
+    const limited = selected && field && registrationValueLimited(selected.publication, field);
     return fact(id, label, selected?.value ?? null, limited ? { ...observed, complete: false } : observed, 'registry');
   };
   const dateFact = (field: RegistrationDateField, id: string, label: string) => {
     const dates = lookupRegistrationDateFacts(lookup, field)
-      .map(item => excluded.has(item.source) ? Object.freeze({ ...item, value: null })
-        : unnamed.has(item.source) ? Object.freeze({ ...item, complete: false }) : item);
+      .map(item => excluded.has(item.source) ? Object.freeze({ ...item, value: null }) : item);
     if (whoisLeads) dates.reverse();
     return dates.find(item => item.value !== null) ?? dates[0] ?? registrationFact(id, label, () => null);
   };

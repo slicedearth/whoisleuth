@@ -17,6 +17,7 @@ import { normalizeCaseEvidencePins } from '../frontend/src/lib/analysis/case-res
 import { buildLookupEvidence, LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../lib/evidence-export.mts';
 import { buildHttpObservation } from '../lib/http-intelligence.mts';
 import { extractHtmlSignals } from '../lib/html-signals.mts';
+import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
 import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evidence-replay-worker-model.ts';
 import { normalizeSnapshot } from '../packages/cases/case-evidence-model.mts';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
@@ -305,6 +306,55 @@ describe('case evidence checkpoints', () => {
     assert.equal(compareAcquisitionTransitionPins(pins, facts)[0]?.transitionState, 'indeterminate');
     const sameSource = buildLookupCheckpointFacts(response({ rdap: { fetchedAt: later, parsed: { domain: 'checkpoint.example', registrar: { name: 'Another registrar' } } } }), { collectionDepth: 'deep' });
     assert.equal(compareAcquisitionTransitionPins(pins, sameSource)[0]?.transitionState, 'verified_change');
+  });
+
+  test('published nameservers compare as names, whichever form or writer recorded them', async () => {
+    const LATER = '2026-07-30T01:00:00.000Z', FIELD = 'registration.nameservers';
+    const pair = ['ns1.example.test', 'ns2.example.test'], respelled = ['NS2.EXAMPLE.TEST.', 'ns1.example.test.', 'NS1.example.test'];
+    const lookup = (nameservers: string[], observedAt: string, publication: object = {}, resolver = 'ns1.checkpoint.example') => {
+      const base = response();
+      return response({ rdap: { upstreamStatus: 200, fetchedAt: observedAt, parsed: { domain: 'checkpoint.example', nameservers, ...publication } },
+        diagnostics: { rdap: { status: 'success', fetchedAt: observedAt }, whois: { status: 'skipped' } },
+        availability: { ...base.availability, dns: { status: 'success', observedAt, records: { ns: [resolver] } } } });
+    };
+    const live = (collectionDepth: 'deep' | 'fast' | 'unknown', ...input: Parameters<typeof lookup>) => buildLookupCheckpointFacts(lookup(...input), { collectionDepth });
+    const saved = async (...input: Parameters<typeof lookup>) => buildLookupReplayCheckpointFacts(await parseLookupEvidenceReplay(
+      JSON.stringify(buildLookupEvidence(lookup(...input), { generatedAt: LATER })), { includePublishedNameservers: true }));
+    type Facts = ReturnType<typeof live>;
+    const pins = (facts: Facts, value?: string) => normalizeCaseEvidencePins(checkpointPinInputs(facts, [FIELD], { checkpointId: 'names', transitionExpectations: { [FIELD]: 'preserve' } })
+      .map(pin => ({ ...pin, ...(value === undefined ? {} : { value }) })), OBSERVED_AT);
+    const compare = (before: Facts, after: Facts) => [compareCheckpointFacts(before, after).find(row => row.field === FIELD)?.state,
+      compareCheckpointPins(pins(before), after)[0]?.state, compareAcquisitionTransitionPins(pins(before), after)[0]?.transitionState];
+    const equal = ['equal', 'equal', 'verified_preserved'], changed = ['changed', 'changed', 'unexpected_change'], neither = ['incomparable', 'incomparable', 'indeterminate'];
+
+    const before = live('deep', pair, OBSERVED_AT);
+    assert.deepEqual(compare(before, live('deep', respelled, LATER)), equal);
+    for (const names of [['ns1.example.test'], ['ns1.example.test', 'ns3.example.test'], [...pair, 'ns3.example.test']]) {
+      assert.deepEqual(compare(before, live('deep', names, LATER)), changed, names.join());
+    }
+    // A set that is malformed, cut short, or collected at another depth or from another schema is never taken as the same one.
+    for (const after of [live('deep', [...respelled, 'not a name'], LATER), live('deep', respelled, LATER, { nameserversTruncated: true }), live('fast', respelled, LATER),
+      live('deep', respelled, LATER).map(fact => ({ ...fact, sourceSchema: { ...fact.sourceSchema, version: fact.sourceSchema.version - 1 } }))]) {
+      assert.deepEqual(compare(before, after), neither);
+    }
+    assert.equal(compareCheckpointFacts(before, live('deep', ['ns3.example.test'], OBSERVED_AT)).find(row => row.field === FIELD)?.state, 'incomparable');
+
+    // The current result and a saved export of the same capture hold the same set.
+    const earlier = { live: live('unknown', pair, OBSERVED_AT), saved: await saved(pair, OBSERVED_AT) };
+    const later = { live: live('unknown', respelled, LATER), saved: await saved(respelled, LATER) };
+    const moved = { live: live('unknown', ['ns3.example.test', 'ns4.example.test'], LATER), saved: await saved(['ns3.example.test', 'ns4.example.test'], LATER) };
+    for (const from of ['live', 'saved'] as const) for (const to of ['live', 'saved'] as const) {
+      assert.deepEqual(compare(earlier[from], later[to]), equal, `${from} ${to}`);
+      assert.deepEqual(compare(earlier[from], moved[to]), changed, `${from} ${to}`);
+    }
+    // Earlier pins hold either writer's text. Anything else in the list leaves the comparison open.
+    for (const [value, state] of [['NS1.example.test. · ns2.example.test', 'equal'], ['ns2.example.test, NS1.example.test', 'equal'], ['ns1.example.test, ns3.example.test', 'changed'],
+      ['ns1.example.test, ns2.example.test +2 more', 'incomparable'], ['ns1.example.test ns2.example.test', 'incomparable']] as const) {
+      assert.equal(compareCheckpointPins(pins(before, value), live('deep', respelled, LATER))[0]?.state, state, value);
+    }
+    // The resolver's nameservers are a separate observation with their own result.
+    const resolver = compareCheckpointFacts(before, live('deep', respelled, LATER, {}, 'ns9.checkpoint.example'));
+    assert.deepEqual(['dns.nameservers', FIELD].map(field => resolver.find(row => row.field === field)?.state), ['changed', 'equal']);
   });
 
   describe('registration publications must identify the Lookup registration domain', () => {

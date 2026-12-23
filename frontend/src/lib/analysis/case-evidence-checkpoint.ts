@@ -24,7 +24,7 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
-import { completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../../../../packages/evidence/registration-nameservers.mts';
+import { canonicalNameservers, completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationPublications } from '../../../../packages/evidence/registration-nameservers.mts';
 import { registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
@@ -187,6 +187,8 @@ function entityName(value: unknown): string | null {
   return factValue(entity.name ?? entity.org ?? entity.handle);
 }
 
+const isDateField = (field: string): field is RegistrationDateField => field.endsWith('Date');
+
 const unidentifiedPublication = (source: string) => `The ${source} publication does not identify the Lookup registration domain, so it was not used.`;
 
 /** A registration fact has no hostname, and no value, when its publication does not identify the Lookup registration domain. */
@@ -209,26 +211,27 @@ export function buildLookupCheckpointFacts(
   const view = createLookupViewModel(response);
   const depth = options.collectionDepth ?? 'unknown';
   const clocks = lookupSourceClocks(response);
-  const rdapDiagnostic = record(view.diagnostics.rdap);
-  const whoisDiagnostic = record(view.diagnostics.whois);
   // Saved Lookups may spell the registration domain with capitals or a trailing dot. A child name is not its parent.
   const registrationRoot = canonicalRegistrableDomain(response.registrableDomain);
   const registrationHostname = registrationPublicationMatchesDomain(response.registrableDomain, registrationRoot) ? registrationRoot : null;
-  const registrationSources = [
-    { source: 'Registry RDAP', clock: clocks.rdapFetchedAt, parsed: view.rdapParsed, name: view.rdapParsed.domain, diagnostic: rdapDiagnostic, answer: view.rdap },
-    { source: 'WHOIS', clock: clocks.whoisQueriedAt, parsed: view.whoisParsed, name: view.whoisParsed.domainName, diagnostic: whoisDiagnostic, answer: view.whois },
-  ].map((source) => {
-    const state = sourceState(source.diagnostic.status);
-    // A not-found, unavailable or unretained answer has no publication to identify, so it keeps its own meaning.
-    const publishes = Boolean(source.name) || Object.keys(source.parsed).length > 0 && source.parsed.registrationStatus !== 'not_found'
-      && state !== 'not_found' && !UNAVAILABLE_STATES.has(state);
-    return { ...source, state, publishes, identified: registrationPublicationMatchesDomain(source.name, registrationHostname) };
+  const publications = registrationPublications({
+    registrableDomain: registrationHostname ?? '', diagnostics: view.diagnostics, rdap: view.rdap, whois: view.whois,
   });
-  function registrationFact(field: string, label: string, value: RegistrationDateField | ((parsed: JsonObject) => unknown), notes: string[] = []): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
+  const registrationSources = [
+    { ...publications.rdap, clock: clocks.rdapFetchedAt }, { ...publications.whois, clock: clocks.whoisQueriedAt },
+  ].map((publication) => {
+    const state = sourceState(publication.source.state);
+    // An unavailable answer that names no domain has no publication to identify, so it keeps its own meaning.
+    const publishes = publication.unbound && !(publication.unnamed && UNAVAILABLE_STATES.has(state));
+    return { ...publication, state, publishes, diagnostic: record(view.diagnostics[publication.id]), answer: record(view[publication.id]) };
+  });
+  function registrationFact(
+    field: string, label: string, value: RegistrationDateField | 'registrar' | 'statuses' | 'nameservers', notes: string[] = [],
+  ): Omit<CheckpointFact, 'version' | 'sourceSchema'> {
     const candidates = registrationSources.map((source) => {
       const { clock } = source;
-      const date = typeof value === 'string' ? registrationDate(source.parsed, value, clock, clocks.generatedAt) : null;
-      const published = factValue(typeof value === 'string' ? date?.value : value(source.parsed));
+      const date = isDateField(value) ? registrationDate(source.parsed, value, clock, clocks.generatedAt) : null;
+      const published = value === 'registrar' ? entityName(source.parsed.registrar) : factValue(date ? date.value : source.parsed[value]);
       return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
         published, value: source.identified ? published : null, unidentified: !source.identified && (source.publishes || published !== null) };
     });
@@ -239,23 +242,22 @@ export function buildLookupCheckpointFacts(
     const unidentified = candidates.slice(0, candidates.indexOf(selected) + 1).filter((source) => source.unidentified);
     const { observedAt, state } = selected;
     const publication = selected.parsed;
-    const nameservers = field === 'registration.nameservers';
-    const completeSet = nameservers && completePublishedNameservers(publication, { state }, response.registrableDomain, selected.name);
-    const truncated = publication.serverTruncated === true || publication.truncated === true || selected.diagnostic.truncated === true
-      || typeof value === 'string' && publication.eventsTruncated === true
-      || field === 'registration.registrar' && publishedValueLimited(publication, 'registrar')
-      || nameservers && (publication.nameserversTruncated === true
-        || Array.isArray(publication.fieldsTruncated) && publication.fieldsTruncated.includes('nameservers')
-        || Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
+    const nameservers = value === 'nameservers';
+    const completeSet = nameservers && completePublishedNameservers(publication, selected.source, response.registrableDomain, selected.name);
+    const omitted = isDateField(value)
+      ? [publication.serverTruncated, publication.truncated, publication.eventsTruncated].includes(true)
+      : publishedValueLimited(publication, value);
+    const truncated = omitted || selected.diagnostic.truncated === true || selected.answer.truncated === true
+      || nameservers && (Array.isArray(publication.nameservers) && publication.nameservers.length > MAX_FACT_MEMBERS
         || (selected.value?.length ?? 0) > MAX_RESPONSE_VALUE_LENGTH);
     return {
-      field, label, category: 'registration', value: selected.value, source: selected.source,
+      field, label, category: 'registration', value: selected.value, source: selected.label,
       ...(registrationHostname && !selected.unidentified ? { observationHostname: registrationHostname } : {}),
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || registrationSource(selected.diagnostic, selected.answer).complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || selected.source.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
-        ...unidentified.map((source) => unidentifiedPublication(source.source)),
+        ...unidentified.map((source) => unidentifiedPublication(source.label)),
         ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
         ...(selected.incomplete ? ['The lifecycle publication is incomplete or its dates do not agree with the observation.'] : []),
         ...(nameservers && (!completeSet || truncated) ? ['A complete nameserver set for this domain could not be retained in the checkpoint.'] : []),
@@ -320,12 +322,12 @@ export function buildLookupCheckpointFacts(
   const securityTxtObservedAt = normalizeExplicitIsoTimestamp(securityTxt.observedAt);
 
   const specifications: Array<Omit<CheckpointFact, 'version' | 'sourceSchema'>> = [
-    registrationFact('registration.registrar', 'Registrar', (parsed) => entityName(parsed.registrar), ['Registrar publication is point-in-time registration context and does not prove present control.']),
-    registrationFact('registration.statuses', 'Registration statuses', (parsed) => parsed.statuses),
+    registrationFact('registration.registrar', 'Registrar', 'registrar', ['Registrar publication is point-in-time registration context and does not prove present control.']),
+    registrationFact('registration.statuses', 'Registration statuses', 'statuses'),
     registrationFact('registration.created', 'Creation date', 'createdDate'),
     registrationFact('registration.updated', 'Updated date', 'updatedDate'),
     registrationFact('registration.expires', 'Expiry date', 'expiryDate'),
-    registrationFact('registration.nameservers', 'Published nameservers', (parsed) => parsed.nameservers),
+    registrationFact('registration.nameservers', 'Published nameservers', 'nameservers'),
     { field: 'dns.nameservers', category: 'dns', label: 'Nameservers', value: factValue(dnsRecords.ns), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
     { field: 'dns.addresses', category: 'dns', label: 'A and AAAA addresses', value: factValue([...normalizedStrings(dnsRecords.a), ...normalizedStrings(dnsRecords.aaaa)]), source: 'DNS', sourceState: dnsState, observedAt: dnsObservedAt, collectionDepth: depth, completeness: completeness(dnsState), truncated: dns.truncated === true ? true : null, limitations: sourceLimitations(dns.limitations) },
     ...(['a', 'aaaa'] as const).map((family) => {
@@ -587,6 +589,15 @@ export function compareAcquisitionTransitionPins(
     });
 }
 
+/** Compare complete values. The current result and a saved export spell and join the same published nameservers differently,
+ * so those compare as sets of names. A list that is not made up only of usable names supports neither equality nor change. */
+function compareCompleteValues(field: ComparableCheckpoint['field'], before: string, after: string): 'changed' | 'equal' | null {
+  if (field !== 'registration.nameservers') return before === after ? 'equal' : 'changed';
+  const [previous, current] = [before, after].map(value => canonicalNameservers(value.split(/ · |, /u))?.join(' '));
+  if (!previous || !current) return null;
+  return previous === current ? 'equal' : 'changed';
+}
+
 type ComparableCheckpoint = Pick<CaseEvidencePin, 'field' | 'category' | 'label' | 'value' | 'source' | 'observationHostname' | 'webObservationMode' | 'sourceSchema' | 'observedAt' | 'collectionDepth' | 'completeness' | 'truncated' | 'limitations'>;
 
 function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFact | undefined): CheckpointComparison {
@@ -624,7 +635,9 @@ function compareCheckpointValue(pin: ComparableCheckpoint, current: CheckpointFa
         state = 'incomparable';
         qualificationLimitation = 'Both checkpoint sides must retain the same source, scope, schema, collection depth, and complete untruncated evidence before equality or change is verified.';
       } else {
-        state = current.value === pin.value ? 'equal' : 'changed';
+        const compared = compareCompleteValues(pin.field, pin.value, current.value);
+        state = compared ?? 'incomparable';
+        if (!compared) qualificationLimitation = 'A saved nameserver list contains an entry that is not a complete name, so neither equality nor change is verified.';
       }
     }
   }

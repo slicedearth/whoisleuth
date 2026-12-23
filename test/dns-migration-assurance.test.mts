@@ -342,6 +342,69 @@ test('an empty observed address row reads back without treating failed queries a
   }
 });
 
+test('a rehearsal uses registry values only where their publication supports them, and never reads a withheld set as empty', () => {
+  type Lookup = Record<'rdap' | 'whois', Record<string, unknown> & { parsed: Record<string, unknown> }> & { diagnostics: Record<'rdap' | 'whois', Record<string, unknown>> };
+  const collect = (observedAt: string, alter: (lookup: Lookup) => void) => {
+    const data = dnsChangeRecheck(ALPHA);
+    data.dns.observedAt = data.diagnostics.rdap.fetchedAt = observedAt;
+    const lookup = { ...data, rdap: { parsed: { ...data.rdap.parsed, statuses: ['clientTransferProhibited'] } }, whois: { parsed: {} } };
+    alter(lookup as unknown as Lookup);
+    return lookup;
+  };
+  const rehearse = (alter: (lookup: Lookup) => void = () => {}) => {
+    const lookup = collect('2026-08-19T00:00:00Z', alter);
+    const current = buildLookupDnsRehearsalEvidence({ type: 'domain', registrableDomain: ALPHA } as LookupHttpResponse, {
+      ...lookup, availability: { domain: ALPHA, dns: lookup.dns }, dnsEvidence: lookup.dns, dnsRecords: lookup.dns.records,
+      rdapParsed: lookup.rdap.parsed, whoisParsed: lookup.whois.parsed, tlsPublicKey: {},
+    } as unknown as LookupViewModel);
+    const file = dnsChangePlan(ALPHA, { ...current, currentEvidenceComplete: current.evidenceComplete, registrarLockChange: 'enable' }, current.verification);
+    const rollback = (alterLater: (lookup: Lookup) => void) => {
+      const later = observe(collect(AFTER_ROLLBACK, alterLater) as unknown as ReturnType<typeof dnsChangeRecheck>, ALPHA, AFTER_ROLLBACK);
+      const plan = readDnsMigrationPlan(JSON.stringify(file));
+      return reviewDomain([later], { plan, rollbackClaimedAt: ROLLBACK_AT }).rollback!.checks.find(row => row.record === 'DS' && row.required)?.state;
+    };
+    const { complete, ds, registryNameservers } = file.observed;
+    return { rollback, dns: [current.currentMx, current.currentCriticalAddresses, current.verification?.recursiveNs, current.verification?.addressSets],
+      emptyDs: 'dsEmptyAt' in file.observed, observed: { lock: file.findings.find(item => item.id === 'registrar_lock')?.state, ds: ds.length, registry: registryNameservers.length, complete } };
+  };
+  const unsigned = ({ rdap }: Lookup) => { Object.assign(rdap.parsed, { dsData: [], delegationSigned: false }); };
+  const supported = rehearse();
+  assert.deepEqual(supported.observed, { lock: 'ready', ds: 1, registry: 1, complete: true });
+  assert.equal(supported.rollback(() => {}), 'matches');
+  const withheld = { lock: 'review', ds: 0, registry: 0, complete: false };
+  for (const [label, alter] of [
+    ['failed', ({ diagnostics }) => { diagnostics.rdap.status = 'error'; }], ['cut short', ({ diagnostics }) => { diagnostics.rdap.truncated = true; }],
+    ['incomplete answer', ({ rdap }) => { rdap.complete = false; }], ['HTTP 404', ({ rdap }) => { rdap.upstreamStatus = 404; }],
+    ['another domain', ({ rdap }) => { rdap.parsed.domain = 'other.test'; }], ['no domain', ({ rdap }) => { delete rdap.parsed.domain; }],
+  ] as readonly (readonly [string, (lookup: Lookup) => void])[]) {
+    for (const published of [() => {}, unsigned]) {
+      const result = rehearse(lookup => { published(lookup); alter(lookup); });
+      assert.deepEqual([result.observed, result.emptyDs], [withheld, false], label);
+      // Neither a removed nor a retained DS set matches one that was withheld.
+      assert.deepEqual([result.rollback(unsigned), result.rollback(() => {})].map(state => state ?? 'not_verified'), ['not_verified', 'not_verified'], label);
+      assert.deepEqual(result.dns, supported.dns, label);
+    }
+  }
+  // An omission withholds only the field it affects.
+  for (const [field, expected] of [['statuses', { ...supported.observed, lock: 'review' }], ['dsData', { ...supported.observed, ds: 0, complete: false }],
+    ['nameservers', { ...supported.observed, registry: 0, complete: false }]] as const) {
+    assert.deepEqual(rehearse(({ rdap }) => { rdap.parsed[`${field}Truncated`] = true; }).observed, expected, field);
+  }
+  // An unsigned delegation that a complete publication reports is a real empty set.
+  const empty = rehearse(unsigned);
+  assert.deepEqual([empty.observed, empty.emptyDs, empty.rollback(unsigned)], [{ ...supported.observed, ds: 0 }, true, 'matches']);
+
+  const fromWhois = (parsed: Record<string, unknown>) => rehearse(({ rdap, whois, diagnostics }) => {
+    rdap.parsed = {};
+    diagnostics.rdap.status = 'error';
+    diagnostics.whois.status = 'complete';
+    whois.parsed = { domainName: ALPHA, statuses: ['clientTransferProhibited'], chainStatus: 'complete', ...parsed };
+  }).observed.lock;
+  assert.equal(fromWhois({ registrationStatus: 'registered', notFound: false }), 'ready');
+  assert.equal(fromWhois({ registrationStatus: 'not_found', notFound: true }), 'review');
+  assert.equal(fromWhois({ registrationStatus: 'inconclusive', notFound: false }), 'review');
+});
+
 test('service rollback distinguishes a complete pair of address answers from an incomplete rehearsal', () => {
   const address = '93.184.216.34';
   const proposedCriticalAddresses = `${WWW} ${address}`;

@@ -58,7 +58,7 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import {
-  completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, whoisPublicationLeads,
+  completePublishedNameservers, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationSourceState, whoisPublicationLeads,
 } from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -496,13 +496,13 @@ export async function parseLookupEvidenceReplay(
   const whoisPublicationAvailable = ['complete', 'partial'].includes(whoisDiagnosticState);
   const retainedRdapParsed = record(rdap.parsed);
   const retainedWhoisParsed = record(whois.parsed);
-  const rdapParsed = rdapPublicationAvailable ? retainedRdapParsed : {};
-  const whoisParsed = whoisPublicationAvailable ? retainedWhoisParsed : {};
-  if ((rdapDiagnosticState === 'success' && Object.keys(rdapParsed).length === 0)
+  const rdapParsed = rdapPublicationAvailable ? publishedRegistration(record(diagnostics.rdap), rdap) : {};
+  const whoisParsed = whoisPublicationAvailable ? publishedRegistration(record(diagnostics.whois), whois) : {};
+  if ((rdapDiagnosticState === 'success' && Object.keys(retainedRdapParsed).length === 0)
     || (!rdapPublicationAvailable && Object.keys(retainedRdapParsed).length > 0)) {
     throw new Error('Lookup evidence RDAP publication state is inconsistent with its retained data.');
   }
-  if ((whoisDiagnosticState === 'complete' && Object.keys(whoisParsed).length === 0)
+  if ((whoisDiagnosticState === 'complete' && Object.keys(retainedWhoisParsed).length === 0)
     || (!whoisPublicationAvailable && Object.keys(retainedWhoisParsed).length > 0)) {
     throw new Error('Lookup evidence WHOIS publication state is inconsistent with its retained data.');
   }
@@ -554,6 +554,10 @@ export async function parseLookupEvidenceReplay(
         parsed: whoisPublicationAvailable ? whois.parsed ?? null : null,
         chain: whoisPublicationAvailable && Array.isArray(whois.chain) ? whois.chain : [],
       };
+  const registrationStates = {
+    rdap: registrationSourceState(record(diagnostics.rdap), replayRdap),
+    whois: registrationSourceState(record(diagnostics.whois), replayWhois),
+  };
   const dns = record(availability.dns);
   const http = record(availability.http);
   const tls = record(availability.tls);
@@ -674,7 +678,9 @@ export async function parseLookupEvidenceReplay(
           ...unmatched, ...item.limitations,
         ].slice(0, 8) };
       }
-      return unmatched.length ? { ...item, complete: false, limitations: [...unmatched, ...item.limitations].slice(0, 8) } : item;
+      const limited = item.id === 'rdap' && registrationStates.rdap !== rdapDiagnosticState
+        || item.id === 'whois' && registrationStates.whois !== whoisDiagnosticState;
+      return unmatched.length || limited ? { ...item, complete: false, limitations: [...unmatched, ...item.limitations].slice(0, 8) } : item;
     })
     .slice(0, MAX_SOURCES);
   if (schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION) {
@@ -788,7 +794,7 @@ export async function parseLookupEvidenceReplay(
   // Derive current conflicts from the publications, not supplied conclusions.
   // Earlier exports retain their original interpretation except for unsupported date conflicts.
   const current = compareRegistrySources(rdapPublicationAvailable ? rdapParsed : null, whoisPublicationAvailable ? whoisParsed : null, {
-    rdapStatus: rdapDiagnosticState, whoisStatus: whoisDiagnosticState,
+    rdapStatus: registrationStates.rdap, whoisStatus: registrationStates.whois,
     rdapFetchedAt: times.rdap.observedAt, whoisQueriedAt: times.whois.observedAt, generatedAt: document.generatedAt,
   });
   const comparison = schemaVersion >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION ? current : analysis.registryComparison;
@@ -861,7 +867,7 @@ export async function parseLookupEvidenceReplay(
     domain: expiryDomain, sourceState: rdapSourceState,
     observedAt: matchingExpiryPublication ? times.rdap.observedAt : null,
     events: describeRegistryExpiryEvents(matchingExpiryPublication ? rdapParsed : null,
-      rdapSourceState === 'success' && Boolean(matchingExpiryPublication)),
+      registrationStates.rdap === 'success' && Boolean(matchingExpiryPublication)),
   } : null;
   const dnsChangeObservation = options.includeDnsChangeObservation && query.type === 'domain'
     ? (await import('../packages/investigation/dns-change-verification.mts')).projectDnsChangeObservation({

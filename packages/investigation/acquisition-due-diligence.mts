@@ -88,6 +88,7 @@ function lifecycleItem(
   availability: UnknownRecord,
   lifecycle: UnknownRecord,
   publications: UnknownRecord[],
+  expiryWithheld: boolean,
 ): AcquisitionReviewItem {
   const stage = text(lifecycle.stage, 40).toLowerCase();
   const statuses = strings(lifecycle.rawStatuses);
@@ -117,6 +118,15 @@ function lifecycleItem(
       state: expiresInDays !== null && expiresInDays <= 30 ? 'review' : 'observed',
       detail: timing,
       provenance: 'Normalised RDAP or WHOIS lifecycle',
+    };
+  }
+  if (expiryWithheld) {
+    return {
+      id: 'lifecycle',
+      label: 'Lifecycle timing unavailable',
+      state: 'unavailable',
+      detail: 'An expiry date was withheld because the evidence for it is incomplete or unusable. It cannot establish an expiry or release window.',
+      provenance: 'Registry publication quality',
     };
   }
   return {
@@ -375,6 +385,8 @@ export function buildAcquisitionDueDiligence(input: Readonly<{
   availability?: unknown;
   dnsEvidence?: unknown;
   dnsRecords?: unknown;
+  /** An expiry date was collected but not supplied, so a missing one is not an unpublished one. The review does not retain this. */
+  expiryWithheld?: boolean;
   registryInsights?: unknown;
   tlsEvidence?: unknown;
 }>): AcquisitionDueDiligence {
@@ -385,7 +397,7 @@ export function buildAcquisitionDueDiligence(input: Readonly<{
   const registration = availabilityItem(availability);
   const items = [
     registration,
-    lifecycleItem(availability, lifecycle, publications),
+    lifecycleItem(availability, lifecycle, publications, input.expiryWithheld === true),
     transferItem(lifecycle, publications),
     operationsItem(record(input.activationContext)),
     contactsItem(insights),

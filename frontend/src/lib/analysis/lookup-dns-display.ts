@@ -12,7 +12,7 @@ import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE, MAX_LOOKUP_REVERSE_DNS_PTR_RECORDS } f
 import { MAX_OBSERVATION_DIAGNOSTICS } from '../../../../packages/evidence/observation.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
 import {
-  publishedValueLimited, registrationPublicationMatchesDomain, registrationSource,
+  registrationPublications, registrationValueLimited,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeMxRecord } from '../../../../packages/evidence/domain-control-runtime.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
@@ -135,15 +135,17 @@ export type LookupDnssecSources = Partial<Pick<LookupViewModel,
 
 /** A decision that names RDAP or WHOIS only repeats that publication, so the value is read from there. */
 function dnssecValue(availability: JsonRecord, input: LookupDnssecSources): string {
-  const { source } = availability;
-  if (source !== 'rdap' && source !== 'whois') return show(availability.dnssec);
-  const parsed = rec(source === 'rdap' ? input.rdapParsed : input.whoisParsed);
-  const name = source === 'rdap' ? parsed.domain : parsed.domainName;
-  if (parsed.dnssec == null || !registrationPublicationMatchesDomain(name, input.registrableDomain)) {
+  const { decision } = registrationPublications({
+    registrableDomain: input.registrableDomain, availability, diagnostics: input.diagnostics,
+    rdap: { ...rec(input.rdap), parsed: input.rdapParsed }, whois: { ...rec(input.whois), parsed: input.whoisParsed },
+  });
+  if (!decision) return show(availability.dnssec);
+  const { dnssec } = decision.parsed;
+  if (dnssec == null || !decision.identified) {
     return availability.dnssec == null ? show(null) : 'Not established (no publication for this domain supports it)';
   }
-  const complete = sourceEligibility(registrationSource(rec(rec(input.diagnostics)[source]), rec(input[source]))).eligible;
-  return `${show(parsed.dnssec)}${complete && !publishedValueLimited(parsed, 'dnssec') ? '' : ' · registration source incomplete'}`;
+  const complete = sourceEligibility(decision.source).eligible && !registrationValueLimited(decision, 'dnssec');
+  return `${show(dnssec)}${complete ? '' : ' · registration source incomplete'}`;
 }
 
 export function buildLookupDnsDisplay(input: LookupDnssecSources & {

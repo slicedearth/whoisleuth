@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   buildLookupKeyFacts, eligibleLookupDate, lookupKeyFactProvenance, lookupKeyFactValueText, lookupRegistrationCreatedObservations,
 } from '../lib/lookup-key-facts.mts';
+import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { formatTerminalLookup } from '../cli/formatters/terminal.mts';
 
@@ -139,6 +140,37 @@ test('an imprecise date is not a source failure and is never selected for infere
     assert.equal(lookupKeyFactProvenance(dates[0]!), expected);
     assert.equal(selectRegistrationCreation(dates), null);
   }
+
+  // The same holds in a Lookup for a known domain, where the publication may name that domain, name none or name another.
+  const domain = 'example.test', createdDateIso = '2001-01-01T00:00:00.000Z';
+  const lookup = (whois: object, rdap?: object, status = 'complete') => ({
+    type: 'domain', registrableDomain: domain, availability: { domain, source: 'rdap', state: 'registered', createdDateIso: null },
+    diagnostics: { rdap: { status: rdap ? 'success' : 'error' }, whois: { status } }, rdap: { parsed: rdap ?? null }, whois: { parsed: whois },
+  });
+  const read = (document: object) => {
+    const dates = lookupRegistrationCreatedObservations(document), whois = dates.find(item => item.source === 'WHOIS')!;
+    return { shown: [whois.value, lookupKeyFactProvenance(whois), sourceEligibility({ state: whois.sourceState, complete: whois.complete }).eligible, whois.unidentified === true],
+      selected: selectRegistrationCreation(dates), eligible: eligibleLookupDate(document, 'createdDate')?.value ?? null };
+  };
+  const none = { selected: null, eligible: null }, registry = { selected: { createdAt: createdDateIso, source: 'Registry RDAP' }, eligible: createdDateIso };
+  const imprecise = 'Before Aug-1996', precise = '1996-08-01T00:00:00.000Z';
+  for (const [name, date, status, provenance, unidentified] of [
+    [{}, imprecise, 'complete', 'WHOIS · complete · unusable date', false],
+    [{ domainName: domain }, imprecise, 'complete', 'WHOIS · complete · unusable date', false],
+    // Another domain's publication, a cut-short date and a failed source keep their own reason.
+    [{ domainName: 'other.test' }, imprecise, 'complete', 'WHOIS · complete · incomplete field', false],
+    [{ createdDateTruncated: true }, imprecise, 'complete', 'WHOIS · complete · incomplete field', false],
+    [{}, imprecise, 'error', 'WHOIS · error', false],
+    // A precise date from a publication that names no domain is limited by its scope, not by its form.
+    [{}, precise, 'complete', 'WHOIS · complete · incomplete field', true],
+  ] as const) {
+    const whois = { ...name, createdDate: date }, shown = [date, provenance, false, unidentified], label = JSON.stringify([whois, status]);
+    assert.deepEqual(read(lookup(whois, undefined, status)), { shown, ...none }, label);
+    // It never takes the place of a usable date from a publication that names the domain.
+    assert.deepEqual(read(lookup(whois, { domain, createdDateIso }, status)), { shown, ...registry }, label);
+  }
+  assert.deepEqual(read(lookup({ domainName: domain, createdDate: precise })), { shown: [precise, 'WHOIS · complete', true, false],
+    selected: { createdAt: precise, source: 'WHOIS' }, eligible: precise });
 });
 
 test('registration creation for inference skips values retained from failed or incomplete sources', () => {
@@ -187,6 +219,14 @@ test('a saved registry hop can supersede the discovery time, never the capture b
   assert.equal(from({ ...discovery, queriedAt: 'invalid' }, registry), undefined);
   assert.equal(from({ ...discovery, queriedAt: generatedAt }, registry), undefined);
 });
+
+// Outcomes that an answer can record beside dates that are otherwise intact, on the answer or in its content.
+const CONTRADICTIONS: readonly (readonly [answer: object, publication: object])[] = [
+  [{ error: 'The source did not answer.' }, {}], [{ status: 'error' }, {}], [{ status: 'not_found' }, {}], [{ httpStatus: 404 }, {}],
+  [{ status: 'partial', error: 'The source did not answer.' }, {}],
+  [{}, { registrationStatus: 'inconclusive' }], [{}, { registrationStatus: 'registered', notFound: true }], [{}, { registrationStatus: 'not_found' }],
+];
+const DATE_FIELDS = ['createdDate', 'expiryDate', 'updatedDate'] as const;
 
 test('partial RDAP needs intact dates and a matching decision for creation and expiry', () => {
   const domain = 'example.test';
@@ -251,6 +291,34 @@ test('partial RDAP needs intact dates and a matching decision for creation and e
   }
 });
 
+test('a partial diagnostic does not hide an RDAP answer that contradicts its own dates', () => {
+  const domain = 'example.test', fetchedAt = '2026-08-02T00:00:00.000Z', later = '2026-08-02T00:00:01.000Z';
+  const dates = { createdDateIso: '2026-07-20T04:00:00.000Z', expiryDateIso: '2027-07-20T04:00:00.000Z', updatedDateIso: '2026-07-25T12:00:00.000Z' };
+  const lookup = (status: string, answer: object = {}, publication: object = {}, whois: object = {}) => ({
+    type: 'domain', registrableDomain: domain, generatedAt: later,
+    availability: { domain, source: 'rdap', state: 'registered', createdDateIso: dates.createdDateIso, expiryDateIso: dates.expiryDateIso },
+    diagnostics: { rdap: { status, httpStatus: 200, fetchedAt }, availability: { status: 'complete' }, ...('whois' in whois ? { whois: { status: 'complete', queriedAt: fetchedAt } } : {}) },
+    rdap: { upstreamStatus: 200, fetchedAt, ...answer, parsed: { domain, noticesTruncated: true, ...dates, ...publication } }, ...whois,
+  });
+  const read = (document: object) => DATE_FIELDS.map(field => eligibleLookupDate(document, field)?.value ?? null);
+  const intact = Object.values(dates), directory = ['2020-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z', '2024-01-01T00:00:00.000Z'];
+  const whois = { whois: { parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'complete',
+    createdDateIso: directory[0], expiryDateIso: directory[1], updatedDateIso: directory[2] } } };
+  for (const status of ['partial', 'success']) {
+    assert.deepEqual(read(lookup(status)), intact, status);
+    assert.deepEqual(read(lookup(status, {}, { registrationStatus: 'registered', notFound: false })), intact, status);
+    for (const [answer, publication] of CONTRADICTIONS) {
+      const label = JSON.stringify([status, answer, publication]);
+      assert.deepEqual(read(lookup(status, answer, publication)), [null, null, null], label);
+      assert.deepEqual(read(lookup(status, answer, publication, whois)), directory, label);
+    }
+  }
+  assert.deepEqual(read(lookup('partial', { status: 'partial' })), intact);
+  // The key fact still shows what the source stated, with its incomplete state.
+  const shown = buildLookupKeyFacts(lookup('partial', { error: 'The source did not answer.' })).find(item => item.id === 'registration.created');
+  assert.deepEqual([shown?.value, shown?.sourceState], [dates.createdDateIso, 'partial']);
+});
+
 test('registry dates after a failed WHOIS referral require a consistent decision for each field', () => {
   const domain = 'example.test';
   const observedAt = '2026-08-02T00:00:00.000Z';
@@ -298,6 +366,22 @@ test('registry dates after a failed WHOIS referral require a consistent decision
   ]) {
     assert.equal(eligibleLookupDate({ ...full, whois: { parsed: { ...parsed, ...patch } } }, 'createdDate'), undefined);
   }
+  // A failed referral does not excuse a source that is marked incomplete or truncated. Compact results record that only on the diagnostic.
+  for (const [limit, recovered] of [[{ complete: false }, false], [{ truncated: true }, false], [{ complete: true, truncated: false }, true]] as const) {
+    const limited = { ...diagnostics, whois: { ...diagnostics.whois, ...limit } };
+    for (const [placement, sample] of [
+      ['full diagnostic', { ...full, diagnostics: limited }], ['full answer', { ...full, whois: { ...limit, parsed } }], ['compact diagnostic', { ...compact, diagnostics: limited }],
+    ] as const) {
+      assert.deepEqual((['createdDate', 'expiryDate'] as const).map(field => eligibleLookupDate(sample, field)?.value),
+        recovered ? [createdDateIso, expiryDateIso] : [undefined, undefined], JSON.stringify([placement, limit]));
+    }
+  }
+  // The failed referral explains the partial chain, not a failure or a result that the registry's own answer records.
+  for (const [answer, publication] of CONTRADICTIONS) {
+    const contradicted = { ...full, whois: { ...answer, parsed: { ...parsed, ...publication } } };
+    for (const field of DATE_FIELDS) assert.equal(eligibleLookupDate(contradicted, field), undefined, JSON.stringify([field, answer, publication]));
+  }
+  assert.equal(eligibleLookupDate({ ...full, whois: { status: 'partial', parsed: { ...parsed, notFound: false } } }, 'createdDate')?.value, createdDateIso);
   const clipped = { ...full, whois: { parsed: { ...parsed, fieldsTruncated: ['createdDate'] } } };
   assert.equal(eligibleLookupDate(clipped, 'createdDate'), undefined);
   assert.equal(eligibleLookupDate(clipped, 'expiryDate')?.value, expiryDateIso);
