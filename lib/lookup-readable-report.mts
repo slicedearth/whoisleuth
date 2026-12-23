@@ -3,7 +3,7 @@ import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
-import { clockIssueSummary } from './lookup-observation-times.mts';
+import { clockIssueSummary, clockLimitNote } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
@@ -658,8 +658,14 @@ function formatNetworkIdentifierReadableReport(
   appendReadableField(lines, 'RDAP endpoint', rdap.rdapServer);
   appendReadableField(lines, 'RDAP transport', rdap.transportSecurity);
   appendReadableField(lines, 'RDAP HTTP status', rdap.upstreamStatus);
-  const time = (value: unknown) => qualifyPublishedTime(value, projected.generatedAt, generatedAt);
-  appendReadableField(lines, 'RDAP fetched', time(rdap.fetchedAt).observedAt);
+  function appendTime(source: string, label: string, value: unknown) {
+    const time = qualifyPublishedTime(value, projected.generatedAt, generatedAt);
+    appendReadableField(lines, label, time.observedAt);
+    if (time.timeStatus === 'after_export' || time.timeStatus === 'rejected') {
+      appendReadableField(lines, 'Clock limit', clockLimitNote(source, time.timeStatus));
+    }
+  }
+  appendTime('RDAP', 'RDAP fetched', rdap.fetchedAt);
   for (const note of clockIssueSummary(diagnostics.clockIssues)) appendReadableField(lines, 'Clock limit', note);
   if (type !== 'asn') appendReadableField(lines, 'Reverse DNS', reverseDns.status ?? 'not recorded');
   lines.push('', type === 'asn' ? '## Autonomous-system registration' : '## Network registration');
@@ -688,11 +694,7 @@ function formatNetworkIdentifierReadableReport(
   appendReadableField(lines, 'Updated', lifecycleValue(parsed, 'updatedDate'));
   if (type !== 'asn') {
     lines.push('', '## Reverse DNS context');
-    const reverseTime = time(reverseDns.observedAt);
-    appendReadableField(lines, 'Observed', reverseTime.observedAt);
-    if (reverseTime.timeStatus === 'after_export' || reverseTime.timeStatus === 'rejected') {
-      appendReadableField(lines, 'Clock limit', clockIssueSummary({ 'reverse-dns': reverseTime })[0]);
-    }
+    appendTime('Reverse DNS', 'Observed', reverseDns.observedAt);
     appendReadableField(lines, 'Collection depth', reverseDns.scanMode);
     appendReadableField(lines, 'Complete', typeof reverseDns.complete === 'boolean'
       ? reverseDns.complete ? 'Yes' : 'No'

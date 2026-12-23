@@ -32,6 +32,8 @@ import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-e
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { LookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
+import { lookupCollectionReceiptReview } from '../packages/evidence/lookup-collection-review.mts';
+import { lookupReceiptDiagnosticStates } from '../lib/lookup-progress.mts';
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import { buildLookupLifecycleDates } from '../frontend/src/lib/analysis/lookup-lifecycle-display.ts';
 import { buildLookupCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
@@ -1061,7 +1063,9 @@ describe('runUnifiedLookup', () => {
     for (const late of ['rdap', 'whois'] as const) {
       const fetchedAt = late === 'rdap' ? settled : generatedAt;
       const queriedAt = late === 'whois' ? settled : generatedAt;
+      const receipts: LookupCollectionReceipt[] = [];
       const result = await runFullLookup(classifiedDomain, {
+        onCollectionReceipt: (receipt: LookupCollectionReceipt) => receipts.push(receipt),
         featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
         fetchRdapRecord: async () => ({
           upstreamStatus: 200, fetchedAt, data: { ldhName: 'EXAMPLE.COM' },
@@ -1073,13 +1077,18 @@ describe('runUnifiedLookup', () => {
         ],
       });
       const other = late === 'whois' ? 'rdap' : 'whois';
+      const collectionReceipt = receipts[0]!;
       const original = buildCliLookupDocument(target, classifiedDomain, result, settled, 'deep');
-      const full = createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt });
+      const full = createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt, collectionReceipt });
       const parsed = parseLookupHttpResponse(full);
       assert.ok(parsed.ok);
-      const saved = parseSavedLookupDocument(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, generatedAt, 'deep')));
+      const saved = parseSavedLookupDocument(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, generatedAt, 'deep', { collectionReceipt })));
       assert.equal(recordValue(original.diagnostics[late]).timeStatus, 'accepted');
       for (const doc of [parsed.value, saved]) {
+        const review = lookupCollectionReceiptReview(doc.collectionReceipt, lookupReceiptDiagnosticStates(doc))!;
+        assert.match(review.sources.find(item => item.id === late)!.outcome, /partial.*not complete/u);
+        assert.deepEqual(review.receipt.sources.find(item => item.source === other), collectionReceipt.sources.find(item => item.source === other));
+        assert.equal(collectionReceipt.sources.find(item => item.source === late)?.complete, true);
         assert.equal(doc.generatedAt, generatedAt);
         assert.equal(recordValue(doc.diagnostics[late]).timeStatus, 'rejected');
         assert.equal(recordValue(doc.diagnostics[late]).status, 'partial');
@@ -1093,6 +1102,15 @@ describe('runUnifiedLookup', () => {
       }
       assert.throws(() => parseSavedLookupDocument(JSON.stringify({ ...original, generatedAt })), /observation times/u);
       assert.equal(parseLookupHttpResponse({ ...full, diagnostics: original.diagnostics }).ok, false);
+      const conflicting = createLookupHttpResponse(target, classifiedDomain, {
+        ...result, generatedAt,
+        collectionReceipt: {
+          ...collectionReceipt,
+          sources: collectionReceipt.sources.map(item => item.source === late ? { ...item, settlement: 'not_found' } : item),
+        },
+      });
+      const review = lookupCollectionReceiptReview(conflicting.collectionReceipt, lookupReceiptDiagnosticStates(conflicting))!;
+      assert.equal(review.sources.find(item => item.id === late)!.summary, 'Inconsistent collection receipt');
     }
   });
 
@@ -1177,12 +1195,15 @@ describe('runUnifiedLookup', () => {
       assert.equal(result.diagnostics.rdap.registrar?.fetchedAt, expected);
       assert.equal(result.diagnostics.rdap.registrar?.timeStatus, qualification);
       if (accepted) {
-        const rolledBack = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt: registryAt }));
+        const collectionReceipt = receipts[0]!;
+        const rolledBack = parseLookupHttpResponse(createLookupHttpResponse(target, classifiedDomain, { ...result, generatedAt: registryAt, collectionReceipt }));
         assert.ok(rolledBack.ok);
         const privateCopy = parseSavedLookupDocument(serializeCliLookupDocument(
-          buildCliLookupDocument(target, classifiedDomain, result, registryAt, 'deep'),
+          buildCliLookupDocument(target, classifiedDomain, result, registryAt, 'deep', { collectionReceipt }),
         ));
         for (const document of [rolledBack.value, privateCopy]) {
+          const review = lookupCollectionReceiptReview(document.collectionReceipt, lookupReceiptDiagnosticStates(document))!;
+          assert.match(review.sources.find(item => item.id === 'registrar_rdap')!.outcome, /partial.*not complete/u);
           const registry = recordValue(document.diagnostics.rdap);
           assert.equal(registry.timeStatus, 'accepted');
           assert.equal(recordValue(registry.registrar).timeStatus, 'rejected');

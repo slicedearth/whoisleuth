@@ -549,7 +549,7 @@ function validObservationFields(value: unknown): value is JsonObject {
   if (!isJsonObject(value)) return false;
   return optionalBoundedText(value.status, 40)
     && optionalBoundedText(value.source, 40)
-    && optionalBoundedText(value.observedAt, 64)
+    && (value.observedAt === null || optionalBoundedText(value.observedAt, 64))
     && (value.scanMode === undefined || value.scanMode === null
       || typeof value.scanMode === 'string' && ['fast', 'deep'].includes(value.scanMode))
     && (value.durationMs === undefined || value.durationMs === null

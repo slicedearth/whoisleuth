@@ -591,6 +591,21 @@ describe('browser-local readable Lookup report', () => {
     assert.doesNotMatch(report, /Reverse DNS context|private@example\.test|Canonical Decision Facts/u);
   });
 
+  test('network reports distinguish missing RDAP times from late and rejected ones', () => {
+    const generatedAt = '2026-07-29T01:02:03.000Z';
+    for (const [type, query] of [['ipv4', '192.0.2.8'], ['ipv6', '2001:db8::8'], ['asn', 'AS64496']] as const) {
+      const report = (fetchedAt?: string) => buildLookupReadableReport(lookupResponse({
+        type, query, inputHostname: '', registrableDomain: '', isSubdomain: false,
+        generatedAt: '2026-07-29T01:02:04.000Z',
+        rdap: { parsed: {}, ...(fetchedAt ? { fetchedAt } : {}) },
+        diagnostics: { rdap: { status: 'success' }, whois: { status: 'unsupported' } },
+      }), { generatedAt }).replaceAll('\\', '');
+      assert.match(report('2026-07-29T01:02:04.000Z'), /RDAP: observation time withheld.*later than the export/u);
+      assert.match(report('2026-07-29T01:02:04.001Z'), /RDAP: observation time withheld.*could not be verified/u);
+      assert.doesNotMatch(report(), /RDAP: observation time withheld/u);
+    }
+  });
+
   test('can omit the readable generator footer from network identifier reports', () => {
     const report = buildLookupReadableReport(lookupResponse({
       query: 'AS64496',

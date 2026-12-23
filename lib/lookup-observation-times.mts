@@ -30,6 +30,13 @@ const labels = {
 };
 type Family = keyof typeof labels;
 
+export function clockLimitNote(label: string, status: ClockIssue['timeStatus'], assessment = false): string {
+  const what = assessment ? 'assessment withheld' : 'observation time withheld';
+  return label + ': ' + what + (status === 'after_export'
+    ? ' because the reported time is later than the export.'
+    : ' because the collection time could not be verified.');
+}
+
 export function clockIssueSummary(value: unknown): string[] {
   const issues = record(value);
   if (!issues) return [];
@@ -37,10 +44,9 @@ export function clockIssueSummary(value: unknown): string[] {
   for (const [id, label] of Object.entries(labels)) {
     const issue = record(issues[id]);
     if (!issue) continue;
-    const what = id === 'registrar-standing' ? 'assessment withheld' : 'observation time withheld';
-    summaries.push(label + ': ' + what + (issue.timeStatus === 'after_export'
-      ? ' because the reported time is later than the export.'
-      : ' because the collection time could not be verified.'));
+    if (issue.timeStatus === 'after_export' || issue.timeStatus === 'rejected') {
+      summaries.push(clockLimitNote(label, issue.timeStatus, id === 'registrar-standing'));
+    }
   }
   return summaries;
 }
@@ -145,11 +151,9 @@ export function qualifyLookupObservations<T extends Layers>(layers: T, boundary:
       const replacement = { ...source };
       for (const field of fields) {
         if (!Object.hasOwn(source, field)) continue;
-        // Private HTTP envelopes use optional clocks, whereas child profiles
-        // and portable publications retain their fixed, nullable field.
-        if (portable || field === 'fetchedAt' || ['credentialSurface', 'structured-data', 'page-role', 'client-behaviour', 'browser-libraries'].includes(id)) {
-          replacement[field] = null;
-        } else delete replacement[field];
+        // A present but withheld clock must keep the shape of a versioned
+        // profile. Do not add a clock to a legacy source that omitted it.
+        replacement[field] = null;
       }
       result = replaceAt(result, path, replacement) as Layers;
     }

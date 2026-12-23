@@ -1,5 +1,6 @@
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
+import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import { recordOrEmpty as row, recordOrNull, type UnknownRecord as Row } from './json-record.mts';
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
 import { qualifyLookupObservations, validClockIssues } from './lookup-observation-times.mts';
@@ -38,6 +39,22 @@ function boundCollectedRegistration(document: Row, generatedAt: string): Row {
   };
   if (limitedRegistrar !== registrar) {
     result.rdap = { ...rdap, registrarRdap: { ...publication, status: limitedRegistrar.status, fetchedAt: null } };
+  }
+  const receipt = parseLookupCollectionReceipt(document.collectionReceipt);
+  if (receipt) {
+    // Limit only completed rows whose own diagnostic was just downgraded.
+    // A failed, absent or unrelated attempt must keep its original outcome.
+    const prior = new Map<string, unknown>();
+    if (limitedRegistry.status !== registry.status) prior.set('rdap', registry.status);
+    if (limitedRegistrar.status !== registrar.status) prior.set('registrar_rdap', registrar.status);
+    if (limitedDirectory.status !== directory.status) prior.set('whois', directory.status);
+    const outcome = (state: unknown) => state === 'complete' ? 'success' : state;
+    result.collectionReceipt = {
+      ...receipt,
+      sources: receipt.sources.map(item => item.attempt === 'started'
+        && outcome(prior.get(item.source)) === outcome(item.settlement)
+        ? { ...item, settlement: 'partial', complete: false } : item),
+    };
   }
   const availability = recordOrNull(document.availability);
   if (availability && ((availability.source === 'rdap' && limitedRegistry !== registry)

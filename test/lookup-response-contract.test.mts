@@ -909,6 +909,29 @@ describe('Lookup HTTP response contract', () => {
     assert.equal(parseLookupHttpResponse({ ...legacy, diagnostics: { ...legacy.diagnostics, clockIssues } }).ok, false);
   });
 
+  test('a backwards clock preserves each complete Deep page and TLS profile in the HTTP reader', async () => {
+    const generatedAt = '2026-07-13T04:05:05.999Z';
+    const profiles = { ...await canonicalPageProfiles(), tls: populatedTlsProfile() };
+    const raw = response({
+      generatedAt,
+      availability: { ...response().availability, ...profiles },
+    });
+    const created = createLookupHttpResponse(raw.query, classifyQuery(raw.query), raw);
+    const parsed = parseLookupHttpResponse(created);
+    assert.ok(parsed.ok);
+    const expected = structuredClone(profiles) as Record<string, unknown>;
+    for (const child of Object.values(expected)) recordValue(child).observedAt = null;
+    recordValue(recordValue(expected.technologyProfile).browserLibraryProfile).observedAt = null;
+    assert.deepEqual(parsed.value.availability, { ...response().availability, ...expected });
+    const notes = recordValue(parsed.value.diagnostics.clockIssues);
+    assert.deepEqual(Object.keys(notes).sort(), [
+      'browser-libraries', 'client-behaviour', 'credentialSurface', 'page-identity', 'page-role',
+      'security-posture', 'structured-data', 'technology', 'tls',
+    ]);
+    assert.equal(profiles.tls.observedAt, '2026-07-13T04:05:06.000Z');
+    assert.deepEqual(parseLookupHttpResponse(parsed.value), parsed);
+  });
+
   test('the fresh HTTP writer isolates clock rollback by review, network route and provider', () => {
     const generatedAt = '2026-09-03T08:00:00.000Z';
     const late = '2026-09-03T08:00:00.001Z';
