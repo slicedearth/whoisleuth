@@ -381,9 +381,14 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     id, category, scope, label, value: normalized(value), display: display(value), method, source,
     sourceState: collection, limitations, ...(limitation ? { limitation } : {}),
   });
-  const registration = (id: 'registrar' | 'created' | 'expires', label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') =>
-    field(id, category, 'registration', label, value, method, registry, registryState, [],
-      details.registrationLimitations?.[id]);
+  const registration = (id: 'registrar' | 'created' | 'expires', label: string, value: ComparableValue, method: string, category: BulkDomainComparisonCategory = 'registration') => {
+    const limitation = details.registrationLimitations?.[id];
+    const projected = field(id, category, 'registration', label, value, method, registry, registryState, [], limitation);
+    // Explain a withheld name or a context-only date without folding the explanation into the compared value.
+    if (!limitation) return projected;
+    if (projected.value === null) return { ...projected, display: limitation };
+    return id === 'registrar' ? projected : { ...projected, display: `${projected.display} · ${limitation}` };
+  };
   const collected = dns === 'complete' || dns === 'partial';
   const queryStates = collected ? details.dnsQueryStates : undefined;
   // A full Lookup must establish each query; aggregate success is only a

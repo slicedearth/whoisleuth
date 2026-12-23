@@ -1,9 +1,9 @@
 import { formatDate } from './lookup-display-shared.ts';
 import type { LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
 import {
-  registrationPublications, registrationValueLimited,
+  AMBIGUOUS_REGISTRAR, registrationPublications, registrationValueLimited,
 } from '../../../../packages/evidence/registration-nameservers.mts';
-import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { decisionWithLifecycleDates } from './lookup-lifecycle-display.ts';
 import { registrationSourceNotice } from './lookup-registry-display.ts';
 import {
@@ -62,7 +62,7 @@ export type LookupSummaryModel = Readonly<{
   diagnostics: readonly LookupSourceDiagnostic[];
 }>;
 
-type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'observedAt' | 'unidentified'>;
+type LifecycleFact = Pick<LookupKeyFact, 'value' | 'source' | 'sourceState' | 'observedAt' | 'unidentified' | 'dateOnlyOrderUnknown'>;
 
 export type LookupSummaryInput = Readonly<{
   availability?: unknown;
@@ -139,13 +139,16 @@ function registrarSelection(availability: JsonRecord, rdap: JsonRecord, whois: J
  * The registrar for this domain. A publication for another domain supplies none, whether read directly or
  * repeated by the decision, and an unnamed RDAP publication gives way to WHOIS that names the domain.
  */
-function registrarPublication(availability: JsonRecord, { rdap, whois, whoisLeads }: ReturnType<typeof registrationPublications>) {
+function registrarPublication(availability: JsonRecord, { rdap, whois, whoisLeads, decisionRegistrar }: ReturnType<typeof registrationPublications>) {
   const publications = [{ ...rdap, excluded: rdap.mismatched || rdap.notFound || whoisLeads }, { ...whois, excluded: whois.mismatched || whois.notFound }];
   const named = publications.filter(item => item.id === availability.source);
-  const origins = named.length ? named : publications.filter(item => sameRegistrar(availability.registrar, item.parsed.registrar));
+  const origins = named.length ? named : publications.filter(item => sameRegistrar(decisionRegistrar, item.parsed.registrar));
   const repeatsExcluded = origins.length > 0 && origins.every(item => item.excluded);
   const [registry, directory] = publications.map(item => item.excluded ? {} : item.parsed) as [JsonRecord, JsonRecord];
-  const selected = registrarSelection(repeatsExcluded ? {} : availability, registry, directory);
+  const selected = registrarSelection(repeatsExcluded ? {} : { registrar: decisionRegistrar, source: availability.source }, registry, directory);
+  if (!selected.value && rdap.registrarAmbiguous && !publications[0]!.excluded) {
+    return { value: AMBIGUOUS_REGISTRAR, source: 'rdap', website: null, limited: true };
+  }
   const origin = publications.find(item => item.id === selected.source);
   return { ...selected, website: directory.registrarUrl,
     limited: origin !== undefined && registrationValueLimited(origin, 'registrar') };
@@ -477,8 +480,8 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
   );
   const source = availability.source;
   const { created, expires, updated } = input.lifecycle ?? {};
-  const dated = (date: LifecycleFact | undefined) => ({ date, limited: date?.unidentified === true });
-  const supportedDate = (date: LifecycleFact | undefined) => date && !date.unidentified ? date.value : null;
+  const dated = (date: LifecycleFact | undefined) => ({ date, limited: Boolean(date?.unidentified || date?.dateOnlyOrderUnknown) });
+  const supportedDate = (date: LifecycleFact | undefined) => dated(date).limited ? null : date?.value ?? null;
   const publications = registrationPublications({
     registrableDomain: input.domain, availability, diagnostics: input.diagnostics,
     rdap: { ...record(input.rdap), parsed: rdapParsed }, whois: { ...record(input.whois), parsed: whoisParsed },
@@ -531,7 +534,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       {
         label: 'Created',
         value: formatDate(created?.value),
-        detail: fmtAge(matchingDays(created, availability.createdDateIso, availability.domainAgeDays))
+        detail: created?.dateOnlyOrderUnknown ? DATE_ONLY_ORDER_UNKNOWN : fmtAge(matchingDays(created, availability.createdDateIso, availability.domainAgeDays))
           || 'Registry lifecycle date',
         provenance: factProvenance({
           ...dated(created),
@@ -559,7 +562,7 @@ export function buildLookupSummaryModel(input: LookupSummaryInput): LookupSummar
       {
         label: 'Updated',
         value: formatDate(updated?.value),
-        detail: 'Most recent registry change',
+        detail: updated?.dateOnlyOrderUnknown ? DATE_ONLY_ORDER_UNKNOWN : 'Most recent registry change',
         provenance: factProvenance({
           ...dated(updated),
           fields: ['RDAP last-changed event or lifecycle', 'WHOIS updated-date family'],

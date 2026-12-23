@@ -343,7 +343,7 @@ export function projectLookupSources(input: ObservationInput) {
 /** A Case keeps registration values only from a publication that names its domain, and a registrar only from a complete source where no omission affects it. */
 function caseRegistrationValues(result: LookupHttpResponse | null, lookupView: LookupViewModel, caseDomain: string) {
   const { availability } = lookupView;
-  const { rdap, whois } = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain ?? caseDomain });
+  const { rdap, whois, decisionRegistrar } = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain ?? caseDomain });
   const publications = [rdap, whois].map(publication => {
     const { id, parsed, source, unbound, supportsDecision } = publication;
     return { id, unbound, supportsDecision, registrar: entityDisplayName(parsed.registrar),
@@ -351,7 +351,7 @@ function caseRegistrationValues(result: LookupHttpResponse | null, lookupView: L
   });
   // The decision repeats values from the source it names. Older decisions may
   // name none, so the same registrar identifies the publication it came from.
-  const repeated = entityDisplayName(availability.registrar);
+  const repeated = entityDisplayName(decisionRegistrar);
   const origins = publications.some(item => item.id === availability.source)
     ? publications.filter(item => item.id === availability.source)
     : publications.filter(item => repeated !== null && item.registrar === repeated);

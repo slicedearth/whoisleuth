@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import {
   DNS_CHANGE_REHEARSAL_EXPORT_SCHEMA,
   MAX_REHEARSAL_NAMESERVERS,
+  MAX_REHEARSAL_RECORDS,
   buildDnsChangeRehearsal,
   buildDnsChangeRehearsalExport,
 } from '../frontend/src/lib/analysis/dns-change-rehearsal.ts';
@@ -151,12 +152,26 @@ describe('DNS change rehearsal', () => {
     assert.match(result.findings.find((item) => item.id === 'dnssec')?.detail ?? '', /overlap/i);
   });
 
-  test('blocks malformed, non-public, mixed-invalid, and over-bound intended values', () => {
+  test('counts distinct planned addresses per host across lines for glue and critical records', () => {
+    const host = 'ns1.example.test';
+    const addresses = Array.from({ length: MAX_REHEARSAL_RECORDS }, (_, index) => `93.184.216.${index + 1}`);
+    const rows = `${host} ${addresses.join(' ')}\n${host.toUpperCase()} ${addresses[0]}`;
+    for (const key of ['proposedGlue', 'proposedCriticalAddresses'] as const) {
+      const plan = { ...BASE, proposedNameservers: host, [key]: rows };
+      const result = buildDnsChangeRehearsal(plan);
+      const records = key === 'proposedGlue' ? result.proposed.glue : result.proposed.criticalAddresses;
+      assert.deepEqual(records.map(row => row.addresses), [[...addresses].sort()]);
+      assert.equal(result.findings.find(item => item.id === 'intended_input')?.state, 'ready');
+      const excess = buildDnsChangeRehearsal({ ...plan, [key]: rows + ' 93.184.216.200' });
+      assert.equal(excess.findings.find(item => item.id === 'intended_input')?.state, 'blocked');
+    }
+  });
+
+  test('blocks malformed, non-public and mixed-invalid intended values', () => {
     for (const proposedGlue of [
       'ns1.example.test :::',
       'ns1.example.test 127.0.0.1',
       'ns1.example.test 93.184.216.34 127.0.0.1',
-      `ns1.example.test ${Array.from({ length: 33 }, (_, index) => `93.184.216.${index + 1}`).join(' ')}`,
     ]) {
       const result = buildDnsChangeRehearsal({
         ...BASE,

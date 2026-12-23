@@ -49,7 +49,7 @@ import { compactHttpObservation, type CompactHttpSummary } from '../packages/cas
 import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
-import { registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
 import { clockIssueSummary, portableLookupObservations } from './lookup-observation-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
@@ -58,7 +58,7 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import {
-  completePublishedNameservers, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationSourceState, whoisPublicationLeads,
+  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationSourceState, whoisPublicationLeads,
 } from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -693,9 +693,13 @@ export async function parseLookupEvidenceReplay(
     );
   }
   const replaySourcesById = new Map(replaySources.map((item) => [item.id, item]));
+  const registrationNotes: string[] = [];
   const dateCandidates = (field: RegistrationDateField) => registrationIds.map((id) => {
     const item = replaySourcesById.get(id);
     const date = registrationDate(id === 'rdap' ? rdapParsed : whoisParsed, field, item?.observedAt, exportedAt);
+    if (field === 'createdDate' && date.dateOnlyOrderUnknown && item && namesDomain(id)) {
+      registrationNotes.push(`${item.label} creation date ${date.value}: ${DATE_ONLY_ORDER_UNKNOWN}`);
+    }
     return [id, date.value, date.complete] as const;
   });
   const created = dateCandidates('createdDate');
@@ -750,7 +754,7 @@ export async function parseLookupEvidenceReplay(
     ['submitted-query', query.registrableDomain ?? query.submitted]);
   addFact('registration.registrar', 'Registrar', ...registrationIds.map((id) => {
     const publication = id === 'rdap' ? rdapParsed : whoisParsed;
-    return [id, publication.registrar, !publishedValueLimited(publication, 'registrar')] as const;
+    return [id, hasMultipleRegistrars(publication) ? null : publication.registrar, !publishedValueLimited(publication, 'registrar')] as const;
   }));
   addFact('registration.created', 'Created', ...created);
   addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
@@ -845,6 +849,7 @@ export async function parseLookupEvidenceReplay(
   });
   const limitations = unique([
     ...clockIssueSummary(issues),
+    ...registrationNotes,
     ...replaySources.flatMap((item) => item.limitations),
     ...stringList(availability.limitations, 12),
     ...(pageComparable('page.password-field') ? [] : [webCollection

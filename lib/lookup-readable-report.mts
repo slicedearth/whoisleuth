@@ -2,7 +2,7 @@ import { buildLookupEvidence } from './evidence-export.mts';
 import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
-import { registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary, clockLimitNote, registrationClockForReport } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
@@ -154,7 +154,12 @@ function projectedRegistryPublication(
   }
   projected.lifecycle = lifecycle;
   // WHOIS publishes the registrar as text, and RDAP as an entity.
-  projected.registrar = whois ? projectedRegistrarName(value.registrar) : projectedRegistrar(value.registrar);
+  if (!whois && hasMultipleRegistrars(value)) {
+    projected.registrarAmbiguous = true;
+    projected.registrar = null;
+  } else {
+    projected.registrar = whois ? projectedRegistrarName(value.registrar) : projectedRegistrar(value.registrar);
+  }
   return projected;
 }
 
@@ -518,6 +523,7 @@ function buildLookupReadableReport(
   const evidenceMarkdown = formatLookupEvidenceMarkdown(evidence, {
     includeAttribution: false,
     risk: options.risk,
+    registryRegistrarAmbiguous: isJsonObject(projectedRdap.parsed) && projectedRdap.parsed.registrarAmbiguous === true,
     registrarRdap,
   });
   const markdown = formatDomainReadableReport(

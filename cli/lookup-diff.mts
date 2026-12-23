@@ -14,9 +14,9 @@ import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord 
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import {
-  completePublishedNameservers, publishedValueLimited, registrationPublications,
+  AMBIGUOUS_REGISTRAR, completePublishedNameservers, publishedValueLimited, registrationPublications,
 } from '../packages/evidence/registration-nameservers.mts';
-import { registrationDate } from '../packages/evidence/registry-dates.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate } from '../packages/evidence/registry-dates.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
 import { fieldPair } from './terminal-presentation.mts';
 
@@ -91,7 +91,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const publications = registrationPublications(document);
   const registrySource = !publications.whoisLeads && (Object.keys(publications.rdap.parsed).length
     || (!Object.keys(publications.whois.parsed).length && availability.source === 'rdap')) ? 'rdap' : 'whois';
-  const { parsed: preferredRegistry, name, source, label } = publications[registrySource];
+  const { parsed: preferredRegistry, name, source, label, registrarAmbiguous } = publications[registrySource];
   // A not-found or failed answer has no publication to identify. A successful one without content cannot support a comparison.
   const unidentified = (id: 'rdap' | 'whois') => {
     const { parsed, source: { state }, identified, mismatched } = publications[id];
@@ -180,8 +180,9 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     registrationLimitations: {
       registration: registrationAssessmentSource === 'rdap' || registrationAssessmentSource === 'whois'
         ? unidentified(registrationAssessmentSource) : undefined,
-      registrar: unmatched ?? incomplete('registrar', registrar),
-      created: unmatched ?? (limited(created) ? incompleteDate : unsupported(created?.value, registrationDate(preferredRegistry, 'createdDate').value)),
+      registrar: unmatched ?? (registrarAmbiguous ? AMBIGUOUS_REGISTRAR : incomplete('registrar', registrar)),
+      created: unmatched ?? (created?.dateOnlyOrderUnknown ? DATE_ONLY_ORDER_UNKNOWN
+        : limited(created) ? incompleteDate : unsupported(created?.value, registrationDate(preferredRegistry, 'createdDate').value)),
       expires: unmatched ?? (limited(expires) ? incompleteDate : unsupported(expires?.value, registrationDate(preferredRegistry, 'expiryDate').value)),
       dnssec: unmatched ?? incomplete('dnssec', dnssec) ?? unsupported(dnssec, preferredRegistry.dnssec),
     },

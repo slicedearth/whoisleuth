@@ -6,6 +6,7 @@
 // contact data or a registration condition is absent.
 
 import { compareRegistrySources } from './registry-comparison.mts';
+import { hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { inspectRdapCapabilities } from './rdap-capabilities.mts';
 import { isRecord, recordOrEmpty } from './json-record.mts';
 import { MAX_RDAP_REDACTIONS, MAX_RDAP_STATUSES } from './rdap-types.mts';
@@ -411,9 +412,9 @@ export function buildRegistryInsights(input: {
     ?? { source: null, statuses: [], state: 'unavailable' as const };
   const routes = [
     ...contactRoute('registry', rdap.abuse, 'Registry RDAP abuse entity'),
-    ...contactRoute('registrar', rdap.registrar, 'Registry RDAP registrar entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(rdap) ? null : rdap.registrar, 'Registry RDAP registrar entity'),
     ...contactRoute('registrar', registrarRdap.abuse, 'Registrar RDAP abuse entity'),
-    ...contactRoute('registrar', registrarRdap.registrar, 'Registrar RDAP registrar entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(registrarRdap) ? null : registrarRdap.registrar, 'Registrar RDAP registrar entity'),
     ...contactRoute('registrar', { email: whois.abuseEmail, phone: whois.abusePhone }, 'WHOIS registrar abuse fields'),
   ];
   const uniqueRoutes = new Map<string, typeof routes[number]>();

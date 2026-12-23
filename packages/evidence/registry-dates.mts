@@ -259,6 +259,7 @@ function registryDateIso(value: unknown): string | null {
 
 type Publication = Readonly<Record<string, unknown>>;
 export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
+export const DATE_ONLY_ORDER_UNKNOWN = 'Date only, with no time or time zone. The day is later than the UTC check date, so it cannot be used for chronology.';
 
 export { registrationTime };
 
@@ -291,7 +292,7 @@ export function registrationDate(
   observedAt?: unknown,
   boundary?: unknown,
   fallback?: Publication,
-): { value: string | null; raw: string | null; iso: string | null; complete: boolean; sourceComplete: boolean } {
+): { value: string | null; raw: string | null; iso: string | null; complete: boolean; sourceComplete: boolean; dateOnlyOrderUnknown: boolean } {
   const created = field === 'createdDate';
   const expiry = field === 'expiryDate';
   const alias = created ? 'created' : expiry ? 'expires' : 'updated';
@@ -312,14 +313,20 @@ export function registrationDate(
   const lifecycle = publication.lifecycle && typeof publication.lifecycle === 'object'
     ? publication.lifecycle as Publication : {};
   let raw: string | null = null, value: string | null = null, iso: string | null = null;
+  let hasClock = false, laterDay: string | null = null;
   function retain(input: unknown, companion: boolean) {
     if (input == null) return;
     if (typeof input !== 'string' || input.length > 64) { complete = false; return; }
     const time = companion ? normalizeExplicitIsoTimestamp(input) : registryDateIso(input);
-    if (!time || iso && iso !== time || !expiry && (observed && time > observed || limit && time > limit)) complete = false;
+    if (!time || iso && iso !== time) complete = false;
+    if (time && !expiry && (observed && time > observed || limit && time > limit)) laterDay = time.slice(0, 10);
     value ??= input;
     iso ??= time;
-    if (!companion) raw ??= input;
+    if (!companion) {
+      raw ??= input;
+      // All accepted clock forms contain a colon. A generated ISO companion does not supply a source clock.
+      if (input.includes(':')) hasClock = true;
+    }
   }
   for (const key of [field + 'Iso', alias + 'Iso', field, alias]) {
     retain(lifecycle[key], key.endsWith('Iso'));
@@ -351,7 +358,11 @@ export function registrationDate(
     retain(fallback[field + 'Iso'], true);
     retain(fallback[field], false);
   }
-  return { value, raw, iso, complete, sourceComplete };
+  // Only consistent values can still be complete. Keep the chronology gate for both calendar dates and instants,
+  // but never present a parser's midnight as the time of an event that the source could not place before capture.
+  const dateOnlyOrderUnknown = complete && laterDay !== null && raw !== null && !hasClock;
+  return { value: dateOnlyOrderUnknown ? laterDay : value, raw, iso, complete: complete && laterDay === null,
+    sourceComplete, dateOnlyOrderUnknown };
 }
 
 export { parseRegistryDate, registryDateIso };

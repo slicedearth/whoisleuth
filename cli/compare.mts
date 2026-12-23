@@ -1,6 +1,6 @@
 import { CliUsageError } from './errors.mts';
 import { registrationObservationClocks } from '../lib/lookup-key-facts.mts';
-import { registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import {
   isRdapRegistryAccessProfile,
   isWhoisRegistryAccessProfile,
@@ -177,6 +177,7 @@ function projectSets(source: UnknownRecord, prefix: string) {
 
 function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSource {
   const source = objectOrNull(value) || {};
+  const ambiguous = hasMultipleRegistrars(source);
   const registrar = objectOrNull(source.registrar);
   const events = source.events === null || source.events === undefined ? [] : source.events;
   if (!Array.isArray(events)) throw new CliUsageError(`${prefix}.events must be an array when present.`);
@@ -189,7 +190,8 @@ function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSou
     ...projectSets(source, prefix),
     domain: boundedSourceString(source.domain, `${prefix}.domain`),
     handle: boundedSourceString(source.handle, `${prefix}.handle`),
-    registrar: registrar ? {
+    ...(ambiguous ? { registrarAmbiguous: true } : {}),
+    registrar: ambiguous ? null : registrar ? {
       name: boundedSourceString(registrar.name, `${prefix}.registrar.name`),
       org: boundedSourceString(registrar.org, `${prefix}.registrar.org`),
       handle: boundedSourceString(registrar.handle, `${prefix}.registrar.handle`),

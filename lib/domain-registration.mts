@@ -6,6 +6,7 @@ import { buildWhoisChain, parseWhoisChain } from './whois.mts';
 import { hasFailedWhoisReferral, whoisPublicationTime } from './whois-contracts.mts';
 import { featureDecision, networkFeaturePolicy } from './feature-policy.mts';
 import { parseRegistryDate, registrationDate } from '../packages/evidence/registry-dates.mts';
+import { hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { nonEmptyErrorMessage } from './error-detail.mts';
 import { registryServiceAdmissionFor } from './registry-capabilities.mts';
 import { recordOrEmpty as errorRecord } from './json-record.mts';
@@ -241,7 +242,7 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
           nameservers = Array.isArray(parsed.nameservers)
             ? parsed.nameservers.filter((nameserver: unknown): nameserver is string => typeof nameserver === 'string')
             : [];
-          registrar = compactContact(parsed.registrar);
+          registrar = hasMultipleRegistrars(parsed) ? null : compactContact(parsed.registrar);
           registrant = compactContact(parsed.registrant);
           abuse = compactContact(parsed.abuse);
           if (record.complete !== false && record.truncated !== true

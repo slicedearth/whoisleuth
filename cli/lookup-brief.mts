@@ -6,9 +6,10 @@ import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQua
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
-import { eligibleLookupDate, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import { eligibleLookupDate, lookupRegistrationCreatedObservations, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import { DATE_ONLY_ORDER_UNKNOWN } from '../packages/evidence/registry-dates.mts';
 import {
-  registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
+  AMBIGUOUS_REGISTRAR, registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
@@ -169,6 +170,9 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const sourceById = new Map(sources.map((source) => [source.id, source]));
   const preferredRegistrationSource = rdapLeads ? rdapSource : whoisSource;
   const created = eligibleLookupDate(document, 'createdDate');
+  const creationNotes = created ? [] : lookupRegistrationCreatedObservations(document)
+    .filter(item => item.dateOnlyOrderUnknown)
+    .map(item => `${item.source} creation date ${item.value}: ${DATE_ONLY_ORDER_UNKNOWN}`);
   const expires = eligibleLookupDate(document, 'expiryDate');
   // The registration lookup retains this publication; it is not a service-host DNS check.
   const dnssecPublicationSource = availability.source === 'rdap' ? rdapSource
@@ -284,7 +288,11 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     facts: Object.freeze(facts),
     sourceHealth: Object.freeze(sources),
     contradictions: Object.freeze(contradictions),
-    unknowns: Object.freeze(incomplete.map((item) => `${item.id}: ${item.state}`)),
+    unknowns: Object.freeze([
+      ...incomplete.map((item) => `${item.id}: ${item.state}`),
+      ...(preferred.identified && preferred.registrarAmbiguous ? [`${preferred.label}: ${AMBIGUOUS_REGISTRAR}.`] : []),
+      ...creationNotes,
+    ]),
     actionPlan: Object.freeze(actionPlan),
     recommendedActions: Object.freeze(recommendedActions.slice(0, 6)),
     limitations: Object.freeze([
@@ -319,6 +327,9 @@ export function formatCliLookupBrief(document: ReturnType<typeof buildCliLookupB
     '',
     'Source-attributed facts',
     ...sourceFacts,
+    // Source states already appear beside their labels. Show only the field-level gaps here.
+    ...document.unknowns.filter(item => !document.sourceHealth.some(source => item === `${source.id}: ${source.state}`))
+      .map(item => `  ${safeTerminalValue(item)}`),
     '',
     'Contradictions',
     ...(document.contradictions.length ? document.contradictions.flatMap((item) => [

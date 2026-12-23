@@ -1,5 +1,6 @@
 <script lang="ts">
   import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { hasMultipleRegistrars } from '../../../../packages/evidence/registration-nameservers.mts';
   import {
     DISCLOSURE_FIELD_IDS,
     DISCLOSURE_PURPOSES,
@@ -64,7 +65,10 @@
   let message = $state('');
 
   const redactions = $derived(Array.isArray(rdapParsed.redactions) ? rdapParsed.redactions : []);
-  const registrarName = $derived(entityName(registrar.parsed.registrar) || entityName(rdapParsed.registrar));
+  const registrarName = $derived.by(() => {
+    const publication = [registrar.parsed, rdapParsed].find(source => !hasMultipleRegistrars(source) && entityName(source.registrar));
+    return entityName(publication?.registrar);
+  });
   const preview = $derived(buildPlan(observedAt ?? getExportTime()));
 
   function toggleField(field: DisclosureFieldId, checked: boolean): void {

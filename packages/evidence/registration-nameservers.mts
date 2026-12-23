@@ -7,11 +7,18 @@ import { sourceEligibility } from './evidence-eligibility.mts';
 // another remain separate choices for each consumer.
 
 export const PORTABLE_REGISTRATION_NAMESERVER_LIMIT = 200;
+export const AMBIGUOUS_REGISTRAR = 'Ambiguous: multiple registrar entities';
 
 type PublishedRecord = Readonly<Record<string, unknown>>;
 
 function record(value: unknown): PublishedRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as PublishedRecord : {};
+}
+
+/** A retained first-match name cannot resolve several registrar entities. Their numeric IDs are assessed separately. */
+export function hasMultipleRegistrars(publication: PublishedRecord): boolean {
+  const registrars = record(publication.entitiesByRole).registrar;
+  return Array.isArray(registrars) && registrars.length > 1;
 }
 
 const succeeded = (state: unknown) => sourceEligibility({ state, complete: null }).eligible;
@@ -121,7 +128,9 @@ export function registrationSourceState(diagnostic: PublishedRecord, answer: Pub
 }
 
 function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnostic: PublishedRecord, answer: PublishedRecord) {
-  const parsed = publishedRegistration(diagnostic, answer), source = registrationSource(diagnostic, answer);
+  const published = publishedRegistration(diagnostic, answer), source = registrationSource(diagnostic, answer);
+  const registrarAmbiguous = id === 'rdap' && hasMultipleRegistrars(published);
+  const parsed = registrarAmbiguous && published.registrar != null ? { ...published, registrar: null } : published;
   const name = id === 'rdap' ? parsed.domain : parsed.domainName;
   const identified = registrationPublicationMatchesDomain(name, domain);
   const mismatched = domain != null && name != null && !identified;
@@ -129,7 +138,7 @@ function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnost
   const result = recordedResult(parsed), notFound = source.state === 'not_found' || result === 'not_found';
   return {
     id, label: id === 'rdap' ? 'Registry RDAP' : 'WHOIS', parsed, name, source, identified, mismatched, unnamed, unbound, notFound,
-    contradicted: contradictsOwnValues(answer),
+    registrarAmbiguous, contradicted: contradictsOwnValues(answer),
     /** Whether this source can support a value that the registration decision repeats from it. */
     supportsDecision: !unbound && !notFound && result !== 'inconclusive',
   };
@@ -150,6 +159,8 @@ export function registrationPublications(lookup: PublishedRecord) {
   const whois = registrationPublication('whois', domain, record(diagnostics.whois), record(lookup.whois));
   return {
     rdap, whois, decision: availability.source === 'rdap' ? rdap : availability.source === 'whois' ? whois : null,
+    // Older decisions can repeat an arbitrary first match without naming the source.
+    decisionRegistrar: rdap.registrarAmbiguous && (!availability.source || availability.source === 'rdap') ? null : availability.registrar,
     whoisLeads: Object.keys(rdap.parsed).length > 0 && whoisPublicationLeads(domain, rdap.name, whois.name),
   };
 }
@@ -165,8 +176,8 @@ export function publishedValueLimited(publication: PublishedRecord, field: Publi
 }
 
 /** Whether anything limits a published value: who it describes, the answer as a whole, or an omission that affects it. */
-export function registrationValueLimited({ parsed, source, unbound }: RegistrationPublication, field: PublishedField): boolean {
-  return unbound || source.complete === false || publishedValueLimited(parsed, field);
+export function registrationValueLimited({ parsed, source, unbound, registrarAmbiguous }: RegistrationPublication, field: PublishedField): boolean {
+  return unbound || source.complete === false || field === 'registrar' && registrarAmbiguous || publishedValueLimited(parsed, field);
 }
 
 /** The distinct names in one written form, or null unless every entry is a usable name and the list is within its limit. */

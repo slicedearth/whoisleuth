@@ -24,8 +24,11 @@ import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/obs
 import { lookupInspectedPageOrigin, lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsLeafObservation } from '../../../../packages/evidence/tls-leaf-observation.mts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
-import { canonicalNameservers, completePublishedNameservers, publishedValueLimited, registrationPublicationMatchesDomain, registrationPublications } from '../../../../packages/evidence/registration-nameservers.mts';
-import { registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
+import {
+  AMBIGUOUS_REGISTRAR, canonicalNameservers, completePublishedNameservers, publishedValueLimited,
+  registrationPublicationMatchesDomain, registrationPublications,
+} from '../../../../packages/evidence/registration-nameservers.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../../../../packages/evidence/registry-dates.mts';
 import { dnsAddressFamilyEvidence } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { MAX_CASE_CHECKPOINT_FACTS, MAX_RESPONSE_VALUE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 // This bounded selection accommodates separately attributed registration and
@@ -232,7 +235,7 @@ export function buildLookupCheckpointFacts(
       const { clock } = source;
       const date = isDateField(value) ? registrationDate(source.parsed, value, clock, clocks.generatedAt) : null;
       const published = value === 'registrar' ? entityName(source.parsed.registrar) : factValue(date ? date.value : source.parsed[value]);
-      return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), incomplete: date?.complete === false,
+      return { ...source, observedAt: normalizeExplicitIsoTimestamp(clock), date,
         published, value: source.identified ? published : null, unidentified: !source.identified && (source.publishes || published !== null) };
     });
     const selected = candidates.find((source) => source.value !== null)
@@ -242,6 +245,7 @@ export function buildLookupCheckpointFacts(
     const unidentified = candidates.slice(0, candidates.indexOf(selected) + 1).filter((source) => source.unidentified);
     const { observedAt, state } = selected;
     const publication = selected.parsed;
+    const ambiguous = value === 'registrar' && selected.registrarAmbiguous;
     const nameservers = value === 'nameservers';
     const completeSet = nameservers && completePublishedNameservers(publication, selected.source, response.registrableDomain, selected.name);
     const omitted = isDateField(value)
@@ -254,12 +258,15 @@ export function buildLookupCheckpointFacts(
       field, label, category: 'registration', value: selected.value, source: selected.label,
       ...(registrationHostname && !selected.unidentified ? { observationHostname: registrationHostname } : {}),
       sourceState: state, observedAt, collectionDepth: depth,
-      completeness: !observedAt ? 'unknown' : selected.unidentified || truncated || selected.incomplete || selected.source.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
+      completeness: !observedAt ? 'unknown' : selected.unidentified || ambiguous || truncated || selected.date?.complete === false
+        || selected.source.complete === false || nameservers && !completeSet ? 'partial' : completeness(state),
       truncated: truncated ? true : null,
       limitations: sourceLimitations([
         ...unidentified.map((source) => unidentifiedPublication(source.label)),
+        ...(ambiguous ? [AMBIGUOUS_REGISTRAR] : []),
         ...(!observedAt ? ['The source observation time is unavailable; this value cannot form a dated checkpoint.'] : []),
-        ...(selected.incomplete ? ['The lifecycle publication is incomplete or its dates do not agree with the observation.'] : []),
+        ...(selected.date?.complete === false ? [selected.date.dateOnlyOrderUnknown ? DATE_ONLY_ORDER_UNKNOWN
+          : 'The lifecycle publication is incomplete or its dates do not agree with the observation.'] : []),
         ...(nameservers && (!completeSet || truncated) ? ['A complete nameserver set for this domain could not be retained in the checkpoint.'] : []),
         ...notes, ...sourceLimitations(selected.parsed.limitations), ...sourceLimitations(selected.diagnostic.limitations),
       ]),

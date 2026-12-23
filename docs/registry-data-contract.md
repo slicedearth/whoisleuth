@@ -519,6 +519,11 @@ event list, conflicting dates or an invalid time still withhold it. Strict
 checks still report the partial source, and it cannot establish a
 prior-registration comparison.
 
+For creation and update events, a calendar date later than the UTC
+observation day is context only. A registry may use another time zone.
+The normalised midnight is not a published event time. An explicit offset
+is checked against the observation as an instant.
+
 When RDAP establishes registration but is partial, the Deep compact HTTP
 response can carry `whoisDates`: the matched domain and usable creation or
 expiry dates from a complete WHOIS publication. Browser Bulk uses them for
@@ -902,8 +907,11 @@ provide one unambiguous numeric IANA ID. Lookup checks each retained
 registrar-role entity and each of its public IDs, plus repeated WHOIS registrar
 IDs. Leading zeroes do not distinguish IDs. Conflicts and incomplete
 identifier inventories cannot decide standing or a change of registrar.
-Multiple registrar entities remain in the role inventory without selecting
-one as the primary contact. Historical documents can still be verified against
+Multiple registrar entities make the name ambiguous, even if an older
+Lookup also lists a single name. Such an observation cannot establish a
+registrar change or an absence. A separate WHOIS publication can still
+report its own name. Portable files omit the role inventory, so a missing
+name alone cannot establish ambiguity. Historical documents can still be verified against
 their recorded scalar ID; a conflicting retained identity is not promoted
 again in replay. IANA accreditation status and ICANN
 compliance actions remain separately attributed, dated and source-health aware.

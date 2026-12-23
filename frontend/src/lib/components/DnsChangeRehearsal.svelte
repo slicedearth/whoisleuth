@@ -3,6 +3,7 @@
   import {
     buildDnsChangeRehearsal,
     buildDnsChangeRehearsalExport,
+    MAX_REHEARSAL_RECORDS,
     type DnssecChange,
     type RegistrarLockChange,
     type CertificateKeyChange,
@@ -107,7 +108,7 @@
       <label class="field">
         Proposed in-bailiwick glue
         <textarea bind:value={proposedGlue} rows="3" placeholder="ns1.example.test [public IP address]"></textarea>
-        <small>Optional. Enter one nameserver followed by up to two public addresses per line.</small>
+        <small>Optional. Start each line with a nameserver, then its public IP addresses. Up to {MAX_REHEARSAL_RECORDS} distinct addresses per nameserver across all lines.</small>
       </label>
       <label class="field">
         Intended DS publication
@@ -127,7 +128,7 @@
       <label class="field">
         Critical intended addresses
         <textarea bind:value={proposedCriticalAddresses} rows="3" placeholder="www.example.test [public IP address]"></textarea>
-        <small>Enter a critical hostname followed by up to two intended A or AAAA values per line.</small>
+        <small>Start each line with a hostname, then its intended public A or AAAA addresses. Up to {MAX_REHEARSAL_RECORDS} distinct addresses per hostname across all lines.</small>
       </label>
       <label class="field">
         DNSSEC change

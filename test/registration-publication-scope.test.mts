@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
 import { compareLookupDocument, projectCliLookupComparisonInput } from '../cli/compare.mts';
-import { buildCliLookupBrief } from '../cli/lookup-brief.mts';
+import { buildCliLookupBrief, formatCliLookupBrief } from '../cli/lookup-brief.mts';
+import { buildCliLookupTimeline, formatCliLookupTimeline } from '../cli/lookup-timeline.mts';
+import { buildCliLookupReconciliation, formatCliLookupReconciliation } from '../cli/lookup-reconcile.mts';
 import { domainControlObservationFromSavedLookup } from '../cli/domain-control-observations.mts';
-import { projectLookupComparison } from '../cli/lookup-diff.mts';
+import { buildCliLookupDiff, formatCliLookupDiff, projectLookupComparison } from '../cli/lookup-diff.mts';
 import { buildCliPriorRegistration } from '../cli/prior-registration.mts';
 import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
@@ -18,7 +20,7 @@ import { classifyQuery } from '../lib/classify.mts';
 import { buildLookupEvidence } from '../lib/evidence-export.mts';
 import { networkFeaturePolicy } from '../lib/feature-policy.mts';
 import { parseLookupEvidenceReplay } from '../lib/lookup-evidence-replay.mts';
-import { buildLookupKeyFacts, eligibleLookupDate, lookupRegistrationCreatedObservations } from '../lib/lookup-key-facts.mts';
+import { buildLookupKeyFacts, eligibleLookupDate, lookupKeyFactProvenance, lookupRegistrationCreatedObservations } from '../lib/lookup-key-facts.mts';
 import { buildLookupReadableReport, projectLookupForReadableReport } from '../lib/lookup-readable-report.mts';
 import {
   createLookupHttpResponse, createLookupViewModel, parseCompactLookupHttpResponse, parseLookupHttpResponse,
@@ -46,14 +48,14 @@ const certificates = JSON.stringify({ schema: 'whoisleuth.cli.ct-search', versio
   matches: [{ domain: DOMAIN, hostnames: [DOMAIN], firstObservedAt: '2019-06-10T12:00:00.000Z', lastObservedAt: NOW, certificateCount: 1 }] });
 
 /** One collection, in every form that a reader accepts. `alter` changes the collected answer before it is saved or sent. */
-async function capture(t: TestContext, names: Names, alter: (lookup: Collected) => void = () => {}) {
+async function capture(t: TestContext, names: Names & { fetchedAt?: string; eventDate?: string }, alter: (lookup: Collected) => void = () => {}) {
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
   const collectors = {
     featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
-    fetchRdapRecord: async () => ({ upstreamStatus: 200, fetchedAt: NOW, data: {}, parsed: parseRdap('domain', {
+    fetchRdapRecord: async () => ({ upstreamStatus: 200, fetchedAt: names.fetchedAt ?? NOW, data: {}, parsed: parseRdap('domain', {
       objectClassName: 'domain', ...(names.rdap ? { ldhName: names.rdap } : {}), status: ['client transfer prohibited'],
-      events: [['registration', '2001-01-01T00:00:00Z'], ['expiration', '2026-08-20T00:00:00Z'], ['last changed', '2005-01-01T00:00:00Z']]
+      events: [['registration', names.eventDate ?? '2001-01-01T00:00:00Z'], ['expiration', '2026-08-20T00:00:00Z'], ['last changed', names.eventDate ?? '2005-01-01T00:00:00Z']]
         .map(([eventAction, eventDate]) => ({ eventAction, eventDate })),
       entities: [{ objectClassName: 'entity', roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', 'Registry Registrar']]] }],
     }) }),
@@ -459,6 +461,95 @@ test('a Case takes its registrar from the publication that checkpoints and repla
   const unstated = ({ rdap, whois }: Collected) => { delete (rdap.parsed as Row).registrar; delete (whois.parsed as Row).registrar; };
   assert.equal(analyse(await collect({ source: 'rdap', name: 'Decision Registrar' }, unstated)).caseEvidence.registrar, 'Decision Registrar');
   assert.equal(analyse(await collect(WHOIS, ({ rdap }) => { delete (rdap.parsed as Row).registrar; })).caseEvidence.registrar, 'Two');
+});
+
+test('a calendar day after the registry check stays context even when the file is saved on that day', async t => {
+  const day = '2026-08-02';
+  const collect = (eventDate: string) => capture(t, { rdap: DOMAIN, whois: null, fetchedAt: '2026-08-01T17:00:00.000Z', eventDate });
+  const captured = await collect(day);
+  const result = await outputs(captured);
+  const reason = /date only.*time zone/i;
+  assert.deepEqual(result.dates.years, sameYear(null));
+  assert.equal(result.lifecycleDates.updated, null);
+  assert.ok(result.lifecycleDates.expires);
+  const shown = result.keyFacts.find(item => item.id === 'registration.created')!;
+  assert.equal(shown.value, day);
+  assert.match(lookupKeyFactProvenance(shown), reason);
+  for (const label of ['Created', 'Updated']) {
+    assert.match(result.lookupSummary.facts.find(item => item.label === label)!.detail, reason);
+  }
+  assert.match(result.diff.fields.find(item => item.id === 'created')!.limitation!, reason);
+  assert.match(formatCliLookupBrief(buildCliLookupBrief(JSON.stringify(captured.saved), NOW)), reason);
+  const checkpoint = result.checkpoint.find(item => item.field === 'registration.created')!;
+  assert.equal(checkpoint.value, day);
+  assert.match(checkpoint.limitations.join(' '), reason);
+  const replay = await parseLookupEvidenceReplay(JSON.stringify(captured.portable));
+  assert.equal(replay.facts.find(item => item.id === 'registration.created')?.value, day);
+  assert.match(replay.limitations.join(' '), reason);
+  assert.match(buildLookupReadableReport(captured.http, { generatedAt: NOW, decisionFacts: analyse(captured).lookupDecisionFacts }), reason);
+
+  const later = await collect(day + 'T00:00:00Z');
+  assert.deepEqual((await creationEvidence(later)).years, sameYear(null));
+  assert.doesNotMatch(lookupKeyFactProvenance(lookupRegistrationCreatedObservations(later.http)[0]!), reason);
+  const earlier = await collect(day + 'T00:00:00+11:00');
+  assert.deepEqual((await creationEvidence(earlier)).years, sameYear('2026'));
+  assert.equal(analyse(earlier).lifecycleDates.updated, '2026-08-01T13:00:00.000Z');
+  const left = JSON.stringify(captured.saved), right = JSON.stringify({ ...earlier.saved, generatedAt: '2026-08-02T00:00:07.000Z' });
+  const at = '2026-08-02T00:00:08.000Z';
+  assert.match(formatCliLookupDiff(buildCliLookupDiff(left, right, at, { domainMode: 'same' })), reason);
+  assert.match(formatCliLookupReconciliation(buildCliLookupReconciliation([left, right], at)), reason);
+  assert.match(formatCliLookupTimeline(buildCliLookupTimeline([left, right], at)), reason);
+});
+
+test('a second registrar prevents a first-match name or its decision copy from becoming evidence', async t => {
+  const collect = (whois: string | null, stale: boolean) => capture(t, { rdap: DOMAIN, whois }, ({ rdap, availability }) => {
+    const parsed = rdap.parsed as Row;
+    const other = { ...parsed.registrar as Row, name: 'Second Registrar' };
+    parsed.entitiesByRole = { registrar: [parsed.registrar, other] };
+    if (!stale) parsed.registrar = availability.registrar = null;
+  });
+  const ambiguous = /multiple registrar/i;
+  for (const stale of [false, true]) {
+    const collected = await collect(null, stale);
+    const result = await outputs(collected);
+    const fact = result.keyFacts.find(item => item.id === 'registration.registrar')!;
+    assert.equal(fact.value, null);
+    assert.equal(fact.complete, false);
+    assert.match(result.lookupSummary.facts.find(item => item.label === 'Registrar')!.value, ambiguous);
+    assert.equal(result.comparison.fields.find(item => item.label === 'Registrar')?.rdapState, 'incomplete');
+    assert.match(JSON.stringify(result.reconcile), ambiguous);
+    assert.match(formatCliLookupBrief(buildCliLookupBrief(JSON.stringify(collected.saved), NOW)), ambiguous);
+    const field = result.diff.fields.find(item => item.id === 'registrar')!;
+    assert.equal(field.value, null);
+    assert.match(field.limitation!, ambiguous);
+    assert.equal(result.control.find(item => item.id === 'registrar')?.state, 'partial');
+    assert.equal(result.caseEvidence.registrar, null);
+    const checkpoint = result.checkpoint.find(item => item.field === 'registration.registrar')!;
+    assert.equal(checkpoint.completeness, 'partial');
+    assert.match(checkpoint.limitations.join(' '), ambiguous);
+    assert.equal(result.facts.some(item => item.id === 'registration.registrar'), false);
+    const report = buildLookupReadableReport(collected.http, { generatedAt: NOW, decisionFacts: analyse(collected).lookupDecisionFacts });
+    assert.match(report, ambiguous);
+    assert.doesNotMatch(report + JSON.stringify(collected.portable), /Registry Registrar|Second Registrar/);
+    validateLookupEvidenceArtifactStructure(collected.portable);
+  }
+
+  const withDirectory = await collect(DOMAIN, true);
+  const fallback = await outputs(withDirectory);
+  assert.equal(fallback.caseEvidence.registrar, 'Directory Registrar');
+  assert.equal(fallback.keyFacts.find(item => item.id === 'registration.registrar')?.source, 'WHOIS');
+  assert.equal(fallback.checkpoint.find(item => item.field === 'registration.registrar')?.source, 'WHOIS');
+  assert.equal(fallback.facts.find(item => item.id === 'registration.registrar')?.sourceId, 'whois');
+  const report = buildLookupReadableReport(withDirectory.http, { generatedAt: NOW, decisionFacts: analyse(withDirectory).lookupDecisionFacts });
+  assert.match(report, /Registrar:\*\* Not comparable\s+- \*\*RDAP:\*\* .*multiple registrar/i);
+
+  const single = (await capture(t, { rdap: DOMAIN, whois: null })).saved;
+  const middle = (await collect(null, false)).saved;
+  const timeline = buildCliLookupTimeline([single, middle, single].map((item, index) =>
+    JSON.stringify({ ...item, generatedAt: new Date(Date.parse(NOW) + index * 1000).toISOString() })), '2026-08-02T00:00:09.000Z');
+  assert.deepEqual(timeline.transitions.map(item => item.comparison.rows.find(row => row.id === 'registrar')?.state),
+    ['unavailable', 'unavailable', 'equal']);
+  assert.match(formatCliLookupTimeline(timeline), ambiguous);
 });
 
 test('the readable report compares the same publications as the portable export', async t => {

@@ -3,6 +3,8 @@ import { replayRegistrationTime } from './lookup-registration-times.mts';
 import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
 import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
+import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import {
@@ -29,6 +31,7 @@ type PublicationComparisonField = { label: string; status: string; registry: str
 type LookupEvidenceReportOptions = {
   includeAttribution?: boolean;
   registrarRdap?: unknown;
+  registryRegistrarAmbiguous?: boolean;
   risk?: unknown;
 };
 type LookupEvidenceReport = {
@@ -136,8 +139,9 @@ function entityName(value: unknown): unknown {
   return entity.name || entity.org || entity.handle || null;
 }
 
-function lifecycleValue(parsed: unknown, field: string): unknown {
-  const source = objectOrEmpty(parsed);
+function lifecycleValue(source: UnknownRecord, field: RegistrationDateField, observedAt: string | null): unknown {
+  const date = registrationDate(source, field, observedAt);
+  if (date.dateOnlyOrderUnknown) return `${date.value} · ${DATE_ONLY_ORDER_UNKNOWN}`;
   const lifecycle = objectOrEmpty(source.lifecycle);
   return lifecycle[`${field}Iso`] || lifecycle[field] || source[`${field}Iso`] || source[field] || null;
 }
@@ -214,8 +218,11 @@ function buildLookupEvidenceReport(
   const registrarPublicationHealth = objectOrEmpty(registrarComparisonHealth.registrar);
   const registrarRdap = objectOrEmpty(options.registrarRdap);
   const includeRegistrarPublication = Object.keys(registrarRdap).length > 0;
-  const registrarTime = displayTime(replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt));
+  const registrarClock = replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt);
+  const registrarTime = displayTime(registrarClock);
   const registrarRdapParsed = objectOrEmpty(registrarRdap.parsed);
+  const registryAmbiguous = options.registryRegistrarAmbiguous || hasMultipleRegistrars(rdapParsed);
+  const registrarAmbiguous = registrarRdapParsed.registrarAmbiguous === true || hasMultipleRegistrars(registrarRdapParsed);
   const dns = objectOrEmpty(availability.dns);
   const dnsRecords = objectOrEmpty(dns.records);
   const soa = objectOrEmpty(Array.isArray(dnsRecords.soa) ? dnsRecords.soa[0] : null);
@@ -251,11 +258,11 @@ function buildLookupEvidenceReport(
         reportField('Fetched', displayTime(registryTime)),
         reportField('Domain', rdapParsed.domain),
         reportField('Registry object ID', rdapParsed.handle),
-        reportField('Registrar', entityName(rdapParsed.registrar)),
+        reportField('Registrar', registryAmbiguous ? AMBIGUOUS_REGISTRAR : entityName(rdapParsed.registrar)),
         reportField('Registrar IANA ID', rdapParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(rdapParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(rdapParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(rdapParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(rdapParsed, 'createdDate', registryTime.observedAt)),
+        reportField('Expires', lifecycleValue(rdapParsed, 'expiryDate', registryTime.observedAt)),
+        reportField('Last updated', lifecycleValue(rdapParsed, 'updatedDate', registryTime.observedAt)),
         reportField('DNSSEC', rdapParsed.dnssec),
         reportField('Statuses', listText(rdapParsed.statuses)),
         reportField('Name servers', listText(rdapParsed.nameservers)),
@@ -271,11 +278,11 @@ function buildLookupEvidenceReport(
         reportField('HTTP status', registrarRdap.upstreamStatus),
         reportField('Fetched', registrarTime),
         reportField('Domain', registrarRdapParsed.domain),
-        reportField('Registrar', entityName(registrarRdapParsed.registrar)),
+        reportField('Registrar', registrarAmbiguous ? AMBIGUOUS_REGISTRAR : entityName(registrarRdapParsed.registrar)),
         reportField('Registrar IANA ID', registrarRdapParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(registrarRdapParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(registrarRdapParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(registrarRdapParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(registrarRdapParsed, 'createdDate', registrarClock.observedAt)),
+        reportField('Expires', lifecycleValue(registrarRdapParsed, 'expiryDate', registrarClock.observedAt)),
+        reportField('Last updated', lifecycleValue(registrarRdapParsed, 'updatedDate', registrarClock.observedAt)),
         reportField('DNSSEC', registrarRdapParsed.dnssec),
         reportField('Statuses', listText(registrarRdapParsed.statuses)),
         reportField('Name servers', listText(registrarRdapParsed.nameservers)),
@@ -293,9 +300,9 @@ function buildLookupEvidenceReport(
         reportField('Registry object ID', whoisParsed.registryDomainId),
         reportField('Registrar', entityName(whoisParsed.registrar)),
         reportField('Registrar IANA ID', whoisParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(whoisParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(whoisParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(whoisParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(whoisParsed, 'createdDate', directoryTime.observedAt)),
+        reportField('Expires', lifecycleValue(whoisParsed, 'expiryDate', directoryTime.observedAt)),
+        reportField('Last updated', lifecycleValue(whoisParsed, 'updatedDate', directoryTime.observedAt)),
         reportField('DNSSEC', whoisParsed.dnssec),
         reportField('Statuses', listText(whoisParsed.statuses)),
         reportField('Name servers', listText(whoisParsed.nameservers)),
@@ -378,10 +385,12 @@ function buildLookupEvidenceReport(
   const comparisonFields: ComparisonField[] = Array.isArray(comparison.fields)
     ? comparison.fields.slice(0, MAX_REPORT_COMPARISON_FIELDS).map((value) => {
       const item = objectOrEmpty(value);
+      // The portable comparison has no contact inventory. A readable report can still explain the omission.
+      const ambiguous = registryAmbiguous && item.label === 'Registrar';
       return {
         label: cleanReportText(item.label),
-        status: displayLabel(item.status),
-        rdap: cleanReportText(item.rdapDisplay),
+        status: ambiguous ? 'Not comparable' : displayLabel(item.status),
+        rdap: ambiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.rdapDisplay),
         whois: cleanReportText(item.whoisDisplay),
       };
     })
@@ -389,11 +398,12 @@ function buildLookupEvidenceReport(
   const registrarComparisonFields: PublicationComparisonField[] = Array.isArray(registrarComparison.fields)
     ? registrarComparison.fields.slice(0, MAX_REPORT_COMPARISON_FIELDS).map((value) => {
       const item = objectOrEmpty(value);
+      const registrar = item.label === 'Registrar';
       return {
         label: cleanReportText(item.label),
-        status: displayLabel(item.status),
-        registry: cleanReportText(item.registryDisplay),
-        registrar: cleanReportText(item.registrarDisplay),
+        status: registrar && (registryAmbiguous || registrarAmbiguous) ? 'Not comparable' : displayLabel(item.status),
+        registry: registrar && registryAmbiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.registryDisplay),
+        registrar: registrar && registrarAmbiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.registrarDisplay),
       };
     })
     : [];

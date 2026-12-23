@@ -7,14 +7,14 @@ import type { LookupHttpResponse } from './lookup-response.ts';
 /** Keep the winning publication alongside each value. Matching a displayed
  * date back to a source is ambiguous when both publish the same value.
  * `dates` are evidence. `facts` can also hold a date whose publication names
- * no domain, which a reader must show as incomplete.
+ * no domain, or whose calendar day cannot be ordered against the observation.
  * `withheldExpirySources` name each source whose expiry date was collected
  * while none is supported, so that a reader does not call it unpublished. */
 export function projectLookupLifecycle(lookup: LookupHttpResponse | null) {
   const read = (field: RegistrationDateField) => {
     const eligible = eligibleLookupDate(lookup, field);
     const withheld = eligible ? [] : lookupRegistrationDateFacts(lookup, field).filter(item => item.value !== null);
-    return { date: eligible?.value ?? null, fact: eligible ?? withheld.find(item => item.unidentified), withheld };
+    return { date: eligible?.value ?? null, fact: eligible ?? withheld.find(item => item.unidentified || item.dateOnlyOrderUnknown), withheld };
   };
   const created = read('createdDate'), expires = read('expiryDate'), updated = read('updatedDate');
   return {

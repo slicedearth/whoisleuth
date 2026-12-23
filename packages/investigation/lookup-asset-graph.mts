@@ -21,7 +21,7 @@ import {
 } from '../contracts/investigation-portability.mts';
 import { MAX_PROFILE_VALUES } from '../contracts/workspace-portability.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../evidence/evidence-eligibility.mts';
 import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
 import { createGraphInputReader, graphInputIsIncomplete, type LookupAssetInputCoverage } from './lookup-asset-graph-inputs.mts';
@@ -466,7 +466,7 @@ export function buildLookupAssetGraph(input: Readonly<{
       ?? (typeof rdapParsed.registrar === 'string' ? rdapParsed.registrar : ''),
     180,
   );
-  if (registrar && registrationPublicationMatchesDomain(rdapParsed.domain, registrationDomain)) {
+  if (registrar && !hasMultipleRegistrars(rdapParsed) && registrationPublicationMatchesDomain(rdapParsed.domain, registrationDomain)) {
     connect(
       'registrar',
       registrar,

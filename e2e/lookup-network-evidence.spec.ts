@@ -5,6 +5,7 @@ import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { expandLookupFamilies, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { MAX_REHEARSAL_RECORDS } from '../packages/interchange/dns-change-rehearsal.mts';
 import {
   BROWSER_LIBRARY_PROFILE_VERSION,
   TECHNOLOGY_PROFILE_VERSION,
@@ -576,6 +577,9 @@ test('DNS rehearsal retains null MX and exposes incomplete intent in the view an
   await card.locator(':scope > summary').click();
   await expect(card.getByText('0 .', { exact: true })).toBeVisible();
   await card.getByText('Plan a domain control change', { exact: true }).click();
+  for (const label of ['Proposed in-bailiwick glue', 'Critical intended addresses']) {
+    await expect(card.getByLabel(label)).toHaveAccessibleName(new RegExp(`${MAX_REHEARSAL_RECORDS} distinct addresses per .+ across all lines`));
+  }
   await card.getByLabel('Intended MX routing', { exact: false }).fill('0 .');
   await card.getByLabel('Intended CAA policy', { exact: false }).fill('0 iodef https://REPORTS.EXAMPLE/Case?Ticket=One');
   await card.getByRole('button', { name: 'Evaluate rehearsal' }).click();

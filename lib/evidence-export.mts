@@ -27,7 +27,7 @@ import {
 } from '../packages/contracts/lookup-evidence.mts';
 export * from '../packages/contracts/lookup-evidence.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
-import { PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   REGISTRAR_STANDING_SCHEMA,
@@ -917,7 +917,7 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
         .filter((publicId) => typeof publicId.type === 'string'
           && typeof publicId.identifier === 'string');
     }
-    output.registrar = withheldRegistrar ? null : registrar;
+    output.registrar = withheldRegistrar || hasMultipleRegistrars(source) ? null : registrar;
   }
   output.contactsExcluded = true;
   return output;

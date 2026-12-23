@@ -5,9 +5,9 @@
 // missing value keeps its source state instead of becoming an absence.
 
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
-import { rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import {
-  contradictsOwnValues, registrationPublicationMatchesDomain, registrationPublications, registrationSource, registrationValueLimited,
+  AMBIGUOUS_REGISTRAR, contradictsOwnValues, registrationPublicationMatchesDomain, registrationPublications, registrationSource, registrationValueLimited,
   type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -25,6 +25,8 @@ export type LookupKeyFact = Readonly<{
   sourceState: string;
   complete: boolean | null;
   dateUnusable?: true;
+  dateOnlyOrderUnknown?: true;
+  registrarAmbiguous?: true;
   /** Nothing limits this date except that its publication names no domain. It can be shown, but is not evidence. */
   unidentified?: true;
   observedAt: string | null;
@@ -178,8 +180,9 @@ export function lookupRegistrationDateFacts(document: unknown, field: Registrati
     const published = read().value !== null || lookup[id] === undefined;
     const result: LookupKeyFact = fact('registration.' + label.toLowerCase(), label, text(date.value) || null,
       date.complete && !unbound ? observed : { ...observed, complete: false }, 'registry');
-    const qualified = (limit: Pick<LookupKeyFact, 'dateUnusable' | 'unidentified'> = {}) => ({ published, date: Object.freeze({ ...result, ...limit }) });
+    const qualified = (limit: Pick<LookupKeyFact, 'dateUnusable' | 'dateOnlyOrderUnknown' | 'unidentified'> = {}) => ({ published, date: Object.freeze({ ...result, ...limit }) });
     if (!result.value || !sourceEligibility(observed).eligible) return qualified();
+    if (date.dateOnlyOrderUnknown && !unbound) return qualified({ dateOnlyOrderUnknown: true });
     // Keep the inference gate closed, but do not blame a complete source
     // for publishing an approximate date that cannot be compared. That holds
     // whether or not the publication names the domain, and supports no value.
@@ -280,11 +283,15 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   if (repeated) registration.push({ ...repeated, parsed: availability });
   const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null,
     field?: 'registrar' | 'statuses' | 'nameservers'): LookupKeyFact => {
-    const candidates = registration.map((item) => ({ ...item, value: read(item.parsed) }));
+    const candidates = registration.map(item => ({
+      ...item, value: field === 'registrar' && item.publication.registrarAmbiguous ? null : read(item.parsed),
+    }));
     const selected = candidates.find((item) => item.value !== null) ?? candidates[0];
     const observed = selected?.observed ?? { source: 'Registry RDAP', state: 'not_collected', complete: null, observedAt: null };
     const limited = selected && field && registrationValueLimited(selected.publication, field);
-    return fact(id, label, selected?.value ?? null, limited ? { ...observed, complete: false } : observed, 'registry');
+    const result = fact(id, label, selected?.value ?? null, limited ? { ...observed, complete: false } : observed, 'registry');
+    return field === 'registrar' && selected?.publication.registrarAmbiguous && !selected.excluded
+      ? Object.freeze({ ...result, registrarAmbiguous: true as const }) : result;
   };
   const dateFact = (field: RegistrationDateField, id: string, label: string) => {
     const dates = lookupRegistrationDateFacts(lookup, field)
@@ -319,6 +326,7 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
 
 /** The displayed value, or a state-preserving description when none was reported. */
 export function lookupKeyFactValueText(item: LookupKeyFact): string {
+  if (item.registrarAmbiguous) return AMBIGUOUS_REGISTRAR;
   if (item.value !== null) return item.value;
   if (item.sourceState === 'not_collected') return 'Not collected';
   if (POSITIVE_STATES.has(item.sourceState) && item.complete !== false) return 'None reported';
@@ -328,7 +336,8 @@ export function lookupKeyFactValueText(item: LookupKeyFact): string {
 
 /** Source and state, for example "Registry RDAP · success"; an uncollected source is named alone. */
 export function lookupKeyFactProvenance(item: LookupKeyFact): string {
-  const qualification = item.dateUnusable ? ' · unusable date'
-    : item.complete === false && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete field' : '';
+  const qualification = item.dateOnlyOrderUnknown ? ` · ${DATE_ONLY_ORDER_UNKNOWN}`
+    : item.dateUnusable ? ' · unusable date'
+    : item.complete === false && !item.registrarAmbiguous && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete field' : '';
   return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}${qualification}`;
 }

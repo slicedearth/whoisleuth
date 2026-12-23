@@ -4,6 +4,7 @@
 // canonical form while consumers retain the original source values.
 
 import { isRedactionMarker } from '../packages/evidence/redaction-markers.mts';
+import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 import { registrationDate, registryDateIso, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 
@@ -308,11 +309,15 @@ export function compareRegistrySources(
       whois: whois[`${field}Iso`] || whoisLifecycle[`${field}Iso`] || undefined,
     });
   };
+  // The bounded CLI projection retains ambiguity without copying the contact inventory.
+  const ambiguous = (source: UnknownRecord) => !legacy && (source.registrarAmbiguous === true || hasMultipleRegistrars(source));
+  const ambiguousLeft = ambiguous(rdap), ambiguousRight = options.rdapPair && ambiguous(whois);
   const fields = [
     compareField('Domain', 'domain', rdap.domain, options.rdapPair ? whois.domain : whois.domainName, normalizeDomain, sourceHealth),
     options.rdapPair ? null : compareField('Registry object ID', 'handle', rdap.handle, whois.registryDomainId, normalizeText, sourceHealth),
-    compareField('Registrar', 'registrar', registrarValue(rdap.registrar),
-      options.rdapPair ? registrarValue(whois.registrar) : whois.registrar, normalizeText, sourceHealth),
+    compareField('Registrar', 'registrar', ambiguousLeft ? AMBIGUOUS_REGISTRAR : registrarValue(rdap.registrar),
+      ambiguousRight ? AMBIGUOUS_REGISTRAR : options.rdapPair ? registrarValue(whois.registrar) : whois.registrar,
+      normalizeText, sourceHealth, { ...(ambiguousLeft && { rdapEligible: false }), ...(ambiguousRight && { whoisEligible: false }) }),
     compareField('Registrar IANA ID', 'registrarIanaId', rdap.registrarIanaId, whois.registrarIanaId, normalizeText, sourceHealth),
     dateField('Created', 'createdDate', 'registration'),
     dateField('Expires', 'expiryDate', 'expiration'),

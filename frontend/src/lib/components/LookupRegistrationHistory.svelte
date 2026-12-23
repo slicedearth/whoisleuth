@@ -13,7 +13,7 @@
   import {
     certificatePriorRegistrationObservations, PRIOR_REGISTRATION_STATE_LABELS, reviewPriorRegistration, type PriorRegistrationSource,
   } from '../../../../packages/evidence/prior-registration.mts';
-  import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
+  import { DATE_ONLY_ORDER_UNKNOWN, registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 
   // Brings the dates that bear on an earlier registration together: the
   // creation date used for comparison, every source date that was not used and
@@ -38,7 +38,7 @@
       : !eligibility.eligible ? EVIDENCE_INELIGIBLE_LABELS[eligibility.reason]
       : !date ? EVIDENCE_INELIGIBLE_LABELS.value_unusable : 'another observation was selected for comparison';
     return [[`${item.source}\n${item.value}`, { key: `${item.source}\n${item.value}`, source: item.source, value: item.value,
-      reason, agrees }] as const];
+      dateOnlyOrderUnknown: item.dateOnlyOrderUnknown, reason, agrees }] as const];
   })).values()]);
 
   const capabilities = getContext<CapabilityGetter | undefined>(CAPABILITY_CONTEXT);
@@ -112,7 +112,13 @@
         {:else}
           <span>Not established from a successful, complete registration source</span>
         {/if}
-        {#each unused as item (item.key)}<small>{#if item.agrees}{item.source} reports the same date.{:else}{item.source} reported {item.value}; not used because {item.reason}.{/if}</small>{/each}
+        {#each unused as item (item.key)}
+          <small>
+            {#if item.agrees}{item.source} reports the same date.
+            {:else if item.dateOnlyOrderUnknown}{item.source} reported {item.value}. {DATE_ONLY_ORDER_UNKNOWN}
+            {:else}{item.source} reported {item.value}; not used because {item.reason}.{/if}
+          </small>
+        {/each}
       </dd>
     </div>
     <div data-fact="certificate-logs">
