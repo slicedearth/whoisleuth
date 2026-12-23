@@ -19,8 +19,10 @@ function allStrings(value: unknown): string[] {
 }
 
 test('public resources expose a bounded unique set of useful investigation topics', () => {
+  const registerHost = 'www.asic.gov.au';
   const referenceHosts = new Set([
     'certificate.transparency.dev',
+    registerHost,
     'www.icann.org',
     'www.iana.org',
     'www.rfc-editor.org',
@@ -48,14 +50,16 @@ test('public resources expose a bounded unique set of useful investigation topic
     for (const section of ['steps', 'evidence', 'questions'] as const) {
       assert.ok(resource[section].length > 0, `${resource.slug}: ${section} must contain useful content`);
     }
-    const maximumReferences = resource.slug === 'reporting-and-takedown-guidance' ? 11 : 3;
+    const urls = resource.references.map(reference => new URL(reference.href));
+    const registerLinks = urls.filter(url => url.hostname === registerHost);
+    assert.equal(registerLinks.length, resource.slug === 'lookalike-domain-checker' ? 1 : 0);
+    const maximumReferences = resource.slug === 'reporting-and-takedown-guidance' ? 11 : 3 + registerLinks.length;
     assert.ok(resource.references.length >= 2 && resource.references.length <= maximumReferences);
     if (resource.slug === 'reporting-and-takedown-guidance') assert.equal(resource.references.length, 11);
     assert.equal(new Set(resource.references.map((reference) => reference.href)).size, resource.references.length);
     assert.ok(`${resource.seoTitle} | WHOISleuth`.length <= 60);
     assert.doesNotMatch(resource.seoTitle, /WHOISleuth|\|/u);
-    for (const reference of resource.references) {
-      const url = new URL(reference.href);
+    for (const url of urls) {
       assert.equal(url.protocol, 'https:');
       assert.equal(referenceHosts.has(url.hostname), true);
     }

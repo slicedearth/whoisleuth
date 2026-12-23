@@ -7,6 +7,7 @@ import type { CompactWatchlistRecord, WatchlistEntry } from '../../../../package
 import { casePinHasCompleteObservation } from '../../../../packages/cases/case-evidence-quality.mts';
 import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
 import { decodeBoundedUtf8 } from '../../../../packages/analysis/bounded-text.mts';
+import { recordOrNull } from '../../../../lib/json-record.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../../lib/saved-lookup-document.mts';
 import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { sourceClock } from './lookup-source-clock.ts';
@@ -47,7 +48,7 @@ export function retainedRecheckBaseline(context: CaseRecheckAnswerContext | unde
 }
 
 export type RetainedRecheckRead =
-  | Readonly<{ state: 'facts'; facts: readonly CheckpointFact[]; laterThanFile?: readonly string[] }>
+  | Readonly<{ state: 'facts'; facts: readonly CheckpointFact[]; laterThanFile?: readonly string[]; rejectedDnsFields?: readonly string[] }>
   | Readonly<{ state: 'omitted' | 'oversize' | 'unverified' | 'unsupported' }>;
 
 const READ_MESSAGES: Readonly<Record<Exclude<RetainedRecheckRead['state'], 'facts'>, string>> = Object.freeze({
@@ -83,18 +84,22 @@ export async function readRetainedRecheckFacts(file: Blob | null, reference: Pic
       const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, 'Retained original'), DOMAIN_SAVED_LOOKUP_ADMISSION, 'Retained original');
       if (selection.kind === 'saved_lookup') {
         // Here generatedAt is the file's save time, not a live response clock.
-        // Apply it once, keeping only the field names of postdated observations
-        // so the analyst can distinguish them from missing evidence.
         const { generatedAt, ...observation } = selection.document;
         const savedAt = normalizeExplicitIsoTimestamp(generatedAt) ?? '';
         const projected = buildLookupCheckpointFacts(observation as unknown as LookupHttpResponse, { collectionDepth: observation.mode });
+        // The reader has already cleared a rejected DNS clock. Keep only the
+        // names of recorded fields, not empty checkpoint placeholders.
+        const issues = recordOrNull(observation.diagnostics.clockIssues);
+        const rejectedDnsFields = recordOrNull(issues?.dns)?.timeStatus === 'rejected'
+          ? projected.filter(fact => fact.category === 'dns' && fact.observationHostname && fact.value !== null).map(fact => fact.field)
+          : [];
         const laterThanFile = new Set<string>();
         const facts = scopedFacts(projected).filter(fact => {
           if (sourceClock(fact.observedAt, savedAt)) return true;
           laterThanFile.add(fact.field);
           return false;
         });
-        return { state: 'facts', facts, laterThanFile: [...laterThanFile] };
+        return { state: 'facts', facts, laterThanFile: [...laterThanFile], rejectedDnsFields };
       }
       if (bytes.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return { state: 'oversize' };
       const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includePublishedNameservers: true });
@@ -128,6 +133,9 @@ export function retainedRecheckCandidate(
   if (read.state !== 'facts') return { eligible: false, reasons: [READ_MESSAGES[read.state]], fact: null };
   const matching = read.facts.filter((fact) => fact.field === baseline.baseline.field);
   if (!matching.length) {
+    if (read.rejectedDnsFields?.includes(baseline.baseline.field)) {
+      return { eligible: false, fact: null, reasons: [`This original records ${baseline.baseline.label}, but the DNS observation time could not be verified.`] };
+    }
     return { eligible: false, fact: null, reasons: [read.laterThanFile?.includes(baseline.baseline.field)
       ? `This original’s observation of ${baseline.baseline.label} is dated after the file was saved, so it cannot date a recheck.`
       : `This original has no observation of ${baseline.baseline.label}.`] };

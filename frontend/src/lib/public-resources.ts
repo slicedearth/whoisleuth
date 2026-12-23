@@ -166,6 +166,11 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
       Object.freeze({ label: 'Unicode Technical Standard #39', href: 'https://www.unicode.org/reports/tr39/', description: 'Defines security mechanisms for confusable and mixed-script identifiers.' }),
       Object.freeze({ label: 'IETF RFC 5890: IDNA definitions', href: 'https://www.rfc-editor.org/rfc/rfc5890', description: 'Defines internationalised domain-name terminology and label forms.' }),
       Object.freeze({ label: 'IETF RFC 5891: IDNA protocol', href: 'https://www.rfc-editor.org/rfc/rfc5891', description: 'Defines how internationalised labels are prepared and registered.' }),
+      Object.freeze({
+        label: 'ASIC Professional Registers Search',
+        href: 'https://www.asic.gov.au/online-services/search-asic-registers/professional-registers-search',
+        description: 'Look up the Australian financial services licensee and compare the suspected domain with the addresses under “Principal website” and “Websites”. A matching licence number alone does not establish legitimacy. Not all sites are listed, so a missing or different address does not prove fraud.',
+      }),
     ]),
     demoHref: '/demo',
     demoLabel: 'Try the brand example',

@@ -209,13 +209,28 @@ describe('retained evidence for a Case recheck question', () => {
     const dnsFact = earlierRead.state === 'facts' ? earlierRead.facts.find((fact) => fact.field === 'dns.nameservers') : undefined;
     const [dnsInput] = checkpointPinInputs([dnsFact!], ['dns.nameservers']);
     const dnsPins = [{ ...dnsInput!, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin];
-    const dnsLater = savedOriginal('2026-08-10T00:00:00.000Z', dns('2026-08-10T00:00:00.000Z'));
-    const dnsCandidate = retainedRecheckCandidate(question({ question: 'Has the DNS answer changed?' }), dnsPins, await readRetainedRecheckFacts(new Blob([dnsLater.bytes]), dnsLater.reference), NOW);
+    const savedAt = '2026-08-10T00:00:00.000Z';
+    const checkDns = async (answer: Record<string, unknown>, context = question({ question: 'Has the DNS answer changed?' })) => {
+      const original = savedOriginal(savedAt, answer, savedAt);
+      const read = await readRetainedRecheckFacts(new Blob([original.bytes]), original.reference);
+      return retainedRecheckCandidate(context, dnsPins, read, NOW);
+    };
+    const observedAt = '2026-08-09T23:59:59.000Z';
+    const dnsCandidate = await checkDns(dns(observedAt));
     assert.deepEqual([dnsCandidate.eligible, dnsCandidate.fact?.field, dnsCandidate.fact?.source, dnsCandidate.fact?.observationHostname], [true, 'dns.nameservers', 'DNS', 'example.test']);
+    assert.equal(dnsCandidate.fact?.observedAt, observedAt);
+    assert.equal((await checkDns(dns(savedAt))).eligible, true);
+    for (const at of ['2026-08-10T00:00:01.000Z', 'invalid']) {
+      const rejected = await checkDns(dns(at));
+      assert.equal(rejected.eligible, false);
+      assert.equal(rejected.fact, null);
+      assert.match(rejected.reasons.join(' '), /observation time.*could not be verified/u);
+    }
+    const absent = await checkDns({ ...dns('invalid'), records: { a: ['192.0.2.1'] } });
+    assert.match(absent.reasons.join(' '), /no observation of Nameservers/u);
     // A partial DNS answer, and an answer for another host, stay ineligible.
-    const partial = savedOriginal('2026-08-10T00:00:00.000Z', dns('2026-08-10T00:00:00.000Z', 'partial'));
-    assert.equal(retainedRecheckCandidate(question(), dnsPins, await readRetainedRecheckFacts(new Blob([partial.bytes]), partial.reference), NOW).eligible, false);
-    assert.equal(retainedRecheckCandidate(question({ targetHostname: 'www.example.test' }), dnsPins, await readRetainedRecheckFacts(new Blob([dnsLater.bytes]), dnsLater.reference), NOW).eligible, false);
+    assert.equal((await checkDns(dns(savedAt, 'partial'))).eligible, false);
+    assert.equal((await checkDns(dns(savedAt), question({ targetHostname: 'www.example.test' }))).eligible, false);
     // The question and baseline match, but the retained DNS answer was observed for another hostname.
     const lookupOther = structuredClone(saved);
     lookupOther.diagnostics.rdap.fetchedAt = '2026-08-10T00:00:00.000Z';
