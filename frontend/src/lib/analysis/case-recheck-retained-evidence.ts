@@ -8,13 +8,16 @@ import { casePinHasCompleteObservation } from '../../../../packages/cases/case-e
 import { MAX_CLI_LOOKUP_BYTES } from '../../../../packages/contracts/cli-lookup.mts';
 import { decodeBoundedUtf8 } from '../../../../packages/analysis/bounded-text.mts';
 import { DOMAIN_SAVED_LOOKUP_ADMISSION, selectSavedLookupReviewInput } from '../../../../lib/saved-lookup-document.mts';
-import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, type CheckpointFact } from './case-evidence-checkpoint.ts';
+import { buildLookupCheckpointFacts, buildLookupReplayCheckpointFacts, checkpointPinInputs, REPLAY_CHECKPOINT_FIELDS, type CheckpointFact } from './case-evidence-checkpoint.ts';
 import { sourceClock } from './lookup-source-clock.ts';
 import { LOOKUP_EVIDENCE_REPLAY_MAX_BYTES, parseLookupEvidenceReplay } from './lookup-evidence-replay.ts';
 import type { LookupHttpResponse } from './lookup-response.ts';
 
 /** Structured baselines whose retained Lookup facts carry a comparable source, scope and measured time. */
 const RETAINED_RECHECK_CATEGORIES = new Set(['registration', 'dns']);
+/** The Registration and DNS fields a portable export can supply. For these, the replay fact ID is the checkpoint field. */
+const PORTABLE_RECHECK_FIELDS: ReadonlySet<string> = new Set(Object.values(REPLAY_CHECKPOINT_FIELDS)
+  .filter((item) => RETAINED_RECHECK_CATEGORIES.has(item.category)).map((item) => item.field));
 /** Compact Monitor records keep only these registration values, without a per-source time or completeness. */
 const MONITOR_FIELDS: Readonly<Record<string, (record: CompactWatchlistRecord) => string | null>> = Object.freeze({
   'registration.registrar': (record) => record.registrarName,
@@ -46,8 +49,11 @@ export function retainedRecheckBaseline(context: CaseRecheckAnswerContext | unde
   return { state: 'ready', baseline: { ...baseline, field: baseline.field, observedAt } };
 }
 
+/** Why a recorded value cannot be used. It keeps the source and scope for the explanation, never the value or its time. */
+type WithheldObservation = Readonly<{ source: string; hostname: string | null; reason: 'undated' | 'after_save' | 'incomplete' }>;
+
 export type RetainedRecheckRead =
-  | Readonly<{ state: 'facts'; facts: readonly CheckpointFact[]; laterThanFile?: readonly string[]; undatedDnsHosts?: ReadonlyMap<string, string> }>
+  | Readonly<{ state: 'facts'; format: 'saved_lookup' | 'portable'; facts: readonly CheckpointFact[]; withheld: ReadonlyMap<string, WithheldObservation> }>
   | Readonly<{ state: 'omitted' | 'oversize' | 'unverified' | 'unsupported' }>;
 
 const READ_MESSAGES: Readonly<Record<Exclude<RetainedRecheckRead['state'], 'facts'>, string>> = Object.freeze({
@@ -81,40 +87,32 @@ export async function readRetainedRecheckFacts(file: Blob | null, reference: Pic
     if (!digest) return { state: 'unsupported' };
     try {
       const selection = selectSavedLookupReviewInput(decodeBoundedUtf8(bytes, 'Retained original'), DOMAIN_SAVED_LOOKUP_ADMISSION, 'Retained original');
-      // Missing and rejected times are both null after qualification. Keep only
-      // the field and hostname for the explanation, never an undated candidate.
-      const undatedDnsHosts = new Map<string, string>();
+      // Missing and rejected times are both null after qualification.
+      const withheld = new Map<string, WithheldObservation>();
       if (selection.kind === 'saved_lookup') {
         // Here generatedAt is the file's save time, not a live response clock.
         const { generatedAt, ...observation } = selection.document;
         const savedAt = normalizeExplicitIsoTimestamp(generatedAt) ?? '';
         const projected = buildLookupCheckpointFacts(observation as unknown as LookupHttpResponse, { collectionDepth: observation.mode });
+        const facts = scopedFacts(projected).filter(fact => sourceClock(fact.observedAt, savedAt));
         for (const fact of projected) {
-          if (fact.category === 'dns' && fact.observationHostname && fact.observedAt === null
-            && fact.value !== null && fact.sourceState !== 'skipped') {
-            undatedDnsHosts.set(fact.field, fact.observationHostname);
-          }
+          if (!RETAINED_RECHECK_CATEGORIES.has(fact.category) || fact.value === null || fact.sourceState === 'skipped' || facts.includes(fact)) continue;
+          withheld.set(fact.field, { source: fact.source, hostname: fact.observationHostname ?? null,
+            reason: fact.observedAt === null ? 'undated' : 'after_save' });
         }
-        const laterThanFile = new Set<string>();
-        const facts = scopedFacts(projected).filter(fact => {
-          if (sourceClock(fact.observedAt, savedAt)) return true;
-          laterThanFile.add(fact.field);
-          return false;
-        });
-        return { state: 'facts', facts, laterThanFile: [...laterThanFile], undatedDnsHosts };
+        return { state: 'facts', format: 'saved_lookup', facts, withheld };
       }
       if (bytes.byteLength > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) return { state: 'oversize' };
       const replay = await parseLookupEvidenceReplay(bytes, { expectedSha256: digest, includePublishedNameservers: true });
-      // Replay omits undated facts from checkpoints. A registration fallback
-      // from DNS is not a separately observed DNS record.
-      if (replay.observationHostname && replay.sources.some(source => source.id === 'dns' && source.observedAt === null)) {
-        for (const fact of replay.facts) {
-          if (fact.sourceId === 'dns' && fact.id.startsWith('dns.') && fact.sourceState !== 'skipped') {
-            undatedDnsHosts.set(fact.id, replay.observationHostname);
-          }
-        }
+      const facts = scopedFacts(buildLookupReplayCheckpointFacts(replay));
+      const sources = new Map(replay.sources.map((source) => [source.id, source]));
+      for (const fact of replay.facts) {
+        if (!PORTABLE_RECHECK_FIELDS.has(fact.id) || fact.sourceState === 'skipped' || facts.some((item) => item.field === fact.id)) continue;
+        // Nameservers can fall back to the resolver, which answers for the service hostname and is not a registration source.
+        withheld.set(fact.id, { source: fact.source, hostname: (fact.sourceId === 'dns' ? replay.observationHostname : replay.caseDomain) ?? null,
+          reason: sources.get(fact.sourceId)?.observedAt ? 'incomplete' : 'undated' });
       }
-      return { state: 'facts', facts: scopedFacts(buildLookupReplayCheckpointFacts(replay)), undatedDnsHosts };
+      return { state: 'facts', format: 'portable', facts, withheld };
     } catch (error) {
       if (error instanceof Error) return { state: 'unsupported' };
       throw error;
@@ -143,26 +141,32 @@ export function retainedRecheckCandidate(
   if (baseline.state !== 'ready') return { eligible: false, reasons: [baseline.reason], fact: null };
   if (read.state !== 'facts') return { eligible: false, reasons: [READ_MESSAGES[read.state]], fact: null };
   const matching = read.facts.filter((fact) => fact.field === baseline.baseline.field);
-  if (!matching.length) {
-    const hostname = read.undatedDnsHosts?.get(baseline.baseline.field);
-    if (hostname) {
-      return { eligible: false, fact: null, reasons: [hostname !== context.targetHostname
-        ? 'This original records the DNS answer for a different hostname.'
-        : `This original records ${baseline.baseline.label}, but the DNS observation time could not be verified.`] };
-    }
-    return { eligible: false, fact: null, reasons: [read.laterThanFile?.includes(baseline.baseline.field)
-      ? `This original’s observation of ${baseline.baseline.label} is dated after the file was saved, so it cannot date a recheck.`
-      : `This original has no observation of ${baseline.baseline.label}.`] };
-  }
+  if (!matching.length) return { eligible: false, fact: null, reasons: [unavailableReason(context, baseline.baseline, read)] };
   // Prefer the observation that would be eligible; otherwise explain the first.
   const judged = matching.map((fact) => ({ fact, reasons: factReasons(context, pins, fact, now) }));
   const chosen = judged.find((item) => !item.reasons.length) ?? judged[0]!;
   return { eligible: !chosen.reasons.length, reasons: chosen.reasons, fact: chosen.fact };
 }
 
+/** Explain a baseline field with no usable fact, without describing a recorded value as absent. */
+function unavailableReason(context: CaseRecheckAnswerContext, { field, label, source }: CaseEvidencePin & { field: string },
+  read: Extract<RetainedRecheckRead, { state: 'facts' }>): string {
+  if (read.format === 'portable' && !PORTABLE_RECHECK_FIELDS.has(field)) {
+    return `A Lookup evidence export cannot recheck ${label}. Use a private saved Lookup that records it.`;
+  }
+  const withheld = read.withheld.get(field);
+  if (!withheld) return `This original records no value for ${label} from ${source}.`;
+  if (withheld.hostname !== context.targetHostname) return `This original records ${label} for a different or unknown hostname.`;
+  if (withheld.source !== source) return `The ${label} value read from this original comes from a different source (${withheld.source}).`;
+  if (withheld.reason === 'after_save') return `This original’s observation of ${label} is dated after the file was saved, so it cannot date a recheck.`;
+  return withheld.reason === 'undated'
+    ? `This original records ${label}, but the ${source} observation time could not be verified.`
+    : `This original records ${label}, but ${source} does not establish a complete observation for ${context.targetHostname}.`;
+}
+
 function factReasons(context: CaseRecheckAnswerContext, pins: readonly CaseEvidencePin[], fact: CheckpointFact, now: string): string[] {
   const [input] = checkpointPinInputs([fact], [fact.field]);
-  if (!input) return ['This observation has no value or measured observation time.'];
+  if (!input) return [`This original records no value for ${fact.label} from ${fact.source}.`];
   const observedAt = Date.parse(input.observedAt!);
   if (!Number.isFinite(observedAt) || observedAt > Date.parse(now)) return ['This observation time is later than now and cannot date a recheck.'];
   const transient = { ...input, id: 'retained-recheck-candidate', createdAt: now } as CaseEvidencePin;

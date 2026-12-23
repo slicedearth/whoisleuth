@@ -58,7 +58,9 @@ restored from a recovery draft must be prepared again before saving. A private
 saved Lookup's source time must be no later than the file's own save time.
 Practice Cases do not read retained originals. Earlier, equal or undated
 times, another host, a different source, partial evidence and exact-object
-questions are shown with their reason instead. Matching Monitor records appear
+questions are shown with their reason instead. A Lookup evidence file can
+answer only registrar, creation or expiry date, published nameserver, A and
+AAAA questions. Use a private saved Lookup for the other fields. Matching Monitor records appear
 as context only, with the watchlist's latest check time, because they keep no
 per-source observation time.
 

@@ -35,6 +35,30 @@ async function baselinePin(field: string, change?: (pin: CaseEvidencePin) => Cas
   return change ? change(pin) : pin;
 }
 
+const LATER_AT = '2026-08-10T00:00:00.000Z';
+const FILE_AT = '2026-08-10T01:00:00.000Z';
+
+function original(document: unknown) {
+  const bytes = new TextEncoder().encode(`${JSON.stringify(document)}\n`);
+  return { bytes, reference: { byteLength: bytes.byteLength, digestSha256: `sha256:${createHash('sha256').update(bytes).digest('hex')}` } };
+}
+
+/** One Lookup as a private saved file and as a portable export, both written an hour after its source times. */
+function bothFormats(change: (lookup: typeof saved) => void = () => {}) {
+  const lookup = structuredClone(saved);
+  lookup.generatedAt = FILE_AT;
+  lookup.diagnostics.rdap.fetchedAt = LATER_AT;
+  change(lookup);
+  return { saved: original(lookup), portable: original(buildLookupEvidence(lookup, { generatedAt: FILE_AT, idnAnalysis: null })) };
+}
+
+async function recheck(file: ReturnType<typeof original>, pin: CaseEvidencePin) {
+  const read = await readRetainedRecheckFacts(new Blob([file.bytes]), file.reference);
+  assert.equal(read.state, 'facts');
+  const candidate = retainedRecheckCandidate(question(), [pin], read, NOW);
+  return { ...candidate, reason: candidate.reasons.join(' ') };
+}
+
 const question = (overrides: Partial<CaseRecheckAnswerContext> = {}): CaseRecheckAnswerContext => ({
   targetHostname: 'example.test', baselinePinId: 'baseline', conditions: 'The same registry source.',
   questionId: 'question', question: 'Have the published nameservers changed?', conditionsMatch: 'unknown', ...overrides,
@@ -108,7 +132,7 @@ describe('retained evidence for a Case recheck question', () => {
     const undated = evidence(null);
     const missing = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([undated.bytes]), undated.reference), NOW);
     assert.equal(missing.eligible, false);
-    assert.match(missing.reasons.join(' '), /no observation of Nameservers|no value or measured observation time/u);
+    assert.match(missing.reasons.join(' '), /records Nameservers.*observation time could not be verified/u);
   });
 
   test('another host, a different source, partial evidence and unrelated fields stay ineligible', async () => {
@@ -124,7 +148,104 @@ describe('retained evidence for a Case recheck question', () => {
     const partialCandidate = retainedRecheckCandidate(question(), pins, await readRetainedRecheckFacts(new Blob([partial.bytes]), partial.reference), NOW);
     assert.equal(partialCandidate.eligible, false);
     const unrelatedBaseline = [await baselinePin('registration.registrar', (pin) => ({ ...pin, field: 'registration.created', label: 'Created' }))];
-    assert.match(retainedRecheckCandidate(question(), unrelatedBaseline, read, NOW).reasons.join(' '), /has no observation of Created/u);
+    assert.match(retainedRecheckCandidate(question(), unrelatedBaseline, read, NOW).reasons.join(' '), /records no value for Created/u);
+  });
+
+  test('both formats separate an unusable registration value from one the original does not hold', async () => {
+    const unverified = /records .*Registry RDAP observation time could not be verified/u;
+    const incomplete = /does not establish a complete observation/u;
+    const withoutRdap = (lookup: typeof saved) => { lookup.diagnostics.rdap = { status: 'error' }; lookup.rdap = { parsed: null }; };
+    const cases: [name: string, change: (lookup: typeof saved) => void, saved: RegExp | null, portable?: RegExp][] = [
+      ['dated', () => {}, null],
+      ['missing time', (lookup) => { delete lookup.diagnostics.rdap.fetchedAt; }, unverified],
+      ['rejected time', (lookup) => { lookup.diagnostics.rdap.fetchedAt = 'invalid'; }, unverified],
+      ['time after the file', (lookup) => { lookup.diagnostics.rdap.fetchedAt = '2026-08-10T02:00:00.000Z'; }, /after the file was saved/u, unverified],
+      ['partial source', (lookup) => { lookup.diagnostics.rdap.status = 'partial'; }, incomplete],
+      ['undated value from another source', withoutRdap, /different source/u],
+      ['undated value for another domain', (lookup) => {
+        delete lookup.diagnostics.rdap.fetchedAt;
+        Object.assign(lookup, { query: 'other.test', inputHostname: 'other.test', registrableDomain: 'other.test' });
+        lookup.rdap.parsed.domain = lookup.whois.parsed.domainName = lookup.availability.domain = 'other.test';
+      }, /different.*hostname/u],
+      ['no value', (lookup) => {
+        lookup.rdap.parsed = { domain: 'example.test' };
+        lookup.whois.parsed = { domainName: 'example.test' };
+      }, /records no value/u],
+      ['no value or time', (lookup) => {
+        delete lookup.diagnostics.rdap.fetchedAt;
+        lookup.rdap.parsed = { domain: 'example.test' };
+        lookup.whois.parsed = { domainName: 'example.test' };
+      }, /records no value/u],
+    ];
+    for (const field of ['registration.registrar', 'registration.nameservers']) {
+      const pin = await baselinePin(field);
+      for (const [name, change, savedReason, portableReason = savedReason] of cases) {
+        const files = bothFormats(change);
+        for (const [format, reason] of [['saved', savedReason], ['portable', portableReason]] as const) {
+          const result = await recheck(files[format], pin);
+          assert.equal(result.eligible, reason === null, `${format} ${field}: ${name}`);
+          if (!reason) continue;
+          assert.match(result.reason, reason, `${format} ${field}: ${name}`);
+          if (reason === unverified) assert.equal(result.fact, null);
+        }
+      }
+    }
+    // A publication that names another domain is not a complete nameserver observation of this one.
+    const nameservers = await baselinePin('registration.nameservers');
+    for (const file of Object.values(bothFormats((lookup) => { lookup.rdap.parsed.domain = 'other.test'; }))) {
+      assert.match((await recheck(file, nameservers)).reason, incomplete);
+    }
+    // The WHOIS clock is judged for a WHOIS baseline.
+    const whois = await baselinePin('registration.registrar', (pin) => ({ ...pin, source: 'WHOIS' }));
+    for (const file of Object.values(bothFormats(withoutRdap))) {
+      assert.match((await recheck(file, whois)).reason, /WHOIS observation time could not be verified/u);
+    }
+  });
+
+  test('nameservers held only as the DNS fallback are not a registration observation', async () => {
+    const pin = await baselinePin('registration.nameservers');
+    for (const observedAt of [LATER_AT, null]) {
+      const files = bothFormats((lookup) => {
+        lookup.diagnostics.rdap = lookup.diagnostics.whois = { status: 'error' };
+        lookup.rdap = { parsed: null };
+        lookup.whois = { parsed: null };
+        Object.assign(lookup.availability, { observationHostname: 'example.test', nameservers: ['ns1.example.test'],
+          dns: { status: 'success', observedAt, records: { ns: ['ns1.example.test'] } } });
+      });
+      const portable = await recheck(files.portable, pin);
+      assert.deepEqual([portable.eligible, portable.fact], [false, null]);
+      assert.match(portable.reason, /different source/u);
+      assert.match((await recheck(files.saved, pin)).reason, /records no value for Nameservers from Registry RDAP/u);
+    }
+  });
+
+  test('a portable export names the fields it cannot recheck instead of denying the records', async () => {
+    const at = (observedAt: string) => (lookup: typeof saved) => {
+      lookup.diagnostics.rdap.fetchedAt = observedAt;
+      lookup.rdap.parsed.events = [{ action: 'registration', date: '2020-01-01T00:00:00Z' },
+        { action: 'expiration', date: '2030-01-01T00:00:00Z' }, { action: 'last changed', date: '2025-01-01T00:00:00Z' }];
+      const answer = { status: 'success', detail: 'records' };
+      Object.assign(lookup.availability, { observationHostname: 'example.test', mxHosts: ['mx.example.test'], hasSpf: true, hasDmarc: true,
+        dns: { status: 'success', observedAt, diagnostics: { a: answer, aaaa: answer }, records: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'],
+          ns: ['ns1.example.test'], mx: ['mx.example.test'], caa: [{ critical: 0, tag: 'issue', value: 'ca.example' }] } } });
+    };
+    const earlier = bothFormats(at(BASELINE_AT)).saved;
+    const baseline = await readRetainedRecheckFacts(new Blob([earlier.bytes]), earlier.reference);
+    assert.ok(baseline.state === 'facts');
+    const inputs = checkpointPinInputs(baseline.facts, baseline.facts.map((fact) => fact.field));
+    const later = bothFormats(at(LATER_AT));
+    const refused: string[] = [];
+    for (const input of inputs) {
+      const pin = { ...input, id: 'baseline', createdAt: BASELINE_AT } as CaseEvidencePin;
+      assert.equal((await recheck(later.saved, pin)).eligible, true, input.field!);
+      const portable = await recheck(later.portable, pin);
+      if (portable.eligible) continue;
+      assert.match(portable.reason, /evidence export cannot recheck/u, input.field!);
+      assert.equal(portable.fact, null);
+      refused.push(input.field!);
+    }
+    assert.deepEqual(refused.sort(), ['dns.addresses', 'dns.caa', 'dns.dmarc', 'dns.mx', 'dns.nameservers', 'dns.spf',
+      'registration.statuses', 'registration.updated']);
   });
 
   test('exact objects, unstructured baselines and unverified or unsupported originals are refused before comparison', async () => {
@@ -229,7 +350,7 @@ describe('retained evidence for a Case recheck question', () => {
       const absent = await checkDns({ ...dns(at), records: { a: ['192.0.2.1'] } });
       assert.equal(absent.eligible, false);
       assert.equal(absent.fact, null);
-      assert.match(absent.reasons.join(' '), /no observation of Nameservers/u);
+      assert.match(absent.reasons.join(' '), /records no value for Nameservers/u);
     }
     // A partial DNS answer, and an answer for another host, stay ineligible.
     assert.equal((await checkDns(dns(savedAt, 'partial'))).eligible, false);
@@ -258,7 +379,7 @@ describe('retained evidence for a Case recheck question', () => {
     for (const [host, answer, reason] of [
       ['example.test', dns, /observation time.*could not be verified/u],
       ['www.example.test', dns, /different.*hostname/u],
-      ['example.test', { status: 'skipped' }, /no observation of A address result/u],
+      ['example.test', { status: 'skipped' }, /records no value for A address result/u],
     ] as const) {
       const original = evidence(NOW, lookup => {
         Object.assign(lookup, { inputHostname: host, query: host, isSubdomain: host !== lookup.registrableDomain });

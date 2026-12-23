@@ -371,8 +371,10 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
   if (evidence.size !== input.domains.length || input.domains.some(item => item.plan && item.domain !== item.plan.domain)) {
     throw new TypeError('Supply one rehearsal for each exact domain.');
   }
-  const retainedBefore = (plan: DnsMigrationPlan, field: string, values: readonly string[], source: string, emptyLabel = 'none retained') =>
-    ({ field, values, emptyLabel, source: `Retained in the rehearsal (${source}); original capture time not carried`, retainedInRehearsalAt: plan.generatedAt });
+  // Only a validated empty answer carries its own measurement time. The rehearsal time is never used in its place.
+  const retainedBefore = (plan: DnsMigrationPlan, field: string, values: readonly string[], source: string, emptyLabel = 'none retained', emptyAt: string | null = null) =>
+    ({ field, values, emptyLabel, source: `Retained in the rehearsal (${source}); ${emptyAt ? `measured ${emptyAt}` : 'original capture time not carried'}`,
+      retainedInRehearsalAt: plan.generatedAt });
   const subjects = [...input.subjects].sort((left, right) => compare(left.hostname, right.hostname)).map(subject => {
     const domain = evidence.get(subject.parent) ?? null;
     const plan = domain?.plan ?? null;
@@ -425,7 +427,8 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
         ...plan,
         plannedNs: beforeNs,
         dsRequested: plan.dsRequested || plan.registryDs.length > 0,
-        plannedDs: plan.dsComplete && (plan.registryDs.length || plan.dsEmptyAt) ? plan.registryDs : null,
+        // An unsigned domain with no DS change has no DS check. Its later answer is not read, so it must not be called missing.
+        plannedDs: plan.dsComplete && (plan.registryDs.length || plan.dsRequested && plan.dsEmptyAt) ? plan.registryDs : null,
         mxRequested: plan.mxRequested || Boolean(plan.beforeMx?.length),
         intendedMx: plan.mxComplete && (plan.beforeMx?.length || plan.mxNoDataAt) ? plan.beforeMx : null,
       };
@@ -457,9 +460,9 @@ export function assessDnsMigration(input: Readonly<{ generatedAt: string; subjec
         values: plan ? [
           retainedBefore(plan, 'registry nameservers', plan.registryNs, 'registry RDAP'),
           retainedBefore(plan, 'recursive nameservers', plan.recursiveNs, 'recursive resolver'),
-          retainedBefore(plan, 'DS', plan.registryDs, 'registry RDAP'),
+          retainedBefore(plan, 'DS', plan.registryDs, 'registry RDAP', plan.dsEmptyAt ? 'registry reported an unsigned delegation' : undefined, plan.dsEmptyAt),
           ...priorAddresses,
-          ...(plan.beforeMx ? [retainedBefore(plan, 'MX', plan.beforeMx, 'resolver')] : []),
+          ...(plan.beforeMx ? [retainedBefore(plan, 'MX', plan.beforeMx, 'resolver', plan.mxNoDataAt ? 'resolver returned no MX data' : undefined, plan.mxNoDataAt)] : []),
           ...(plan.certificate.beforeSpkiSha256 ? [retainedBefore(plan, 'TLS public key', [plan.certificate.beforeSpkiSha256], 'TLS')] : []),
         ] : [],
         desired: domain?.desired.rows ?? [],

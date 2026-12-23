@@ -111,7 +111,9 @@ matches the hostname.
    rehearsal and no later than the review. Rollback checks compare only
    measurements after that claim with the previous values, including the
    previous public key. A planned DNSSEC or mail change still needs a check
-   if the previous set was empty. Rehearsals can record when the registry
+   if the previous set was empty. If DNSSEC is unchanged and the rehearsal
+   has no previous DS records, DS is shown as not planned and is not
+   compared. Rehearsals can record when the registry
    explicitly reported an unsigned delegation or the resolver returned no
    MX data. An empty list without that evidence remains unverified.
    A shortened nameserver list cannot establish rollback. Rehearsals keep

@@ -7,7 +7,7 @@ import { runLookupEvidenceReplayOperation } from '../frontend/src/lib/lookup-evi
 import { lookupTlsPublicKeyObservation } from '../packages/evidence/lookup-tls-observation.mts';
 import { projectDnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
 import { assessDnsMigration, readDnsMigrationPlan, type MigrationDomainEvidence, type MigrationSubject } from '../packages/investigation/dns-migration-assurance.mts';
-import { dnsChangeGaps, dnsChangePlan, dnsChangeMxRecheck, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT } from './dns-change-verification-fixture.mts';
+import { dnsChangeGaps, dnsChangePlan, dnsChangeMxRecheck, dnsChangeRecheck, INTENDED_MX, NEW_NS, OLD_NS, PLAN_AT, RECHECK_AT, RECHECK_DS } from './dns-change-verification-fixture.mts';
 
 const REVIEW_AT = '2026-08-22T00:00:00.000Z';
 const ROLLBACK_AT = '2026-08-21T06:00:00.000Z';
@@ -198,6 +198,52 @@ test('rollback checks distinguish an explicitly empty DS or MX baseline from mis
     mx: { ...empty.mx, outcome: 'name_not_found' } }), unknown);
   assert.deepEqual(check(plan({ ...before, registryDs: { ...before.registryDs, complete: false },
     mx: { ...before.mx, hostname: WWW } }), empty), unknown);
+  assert.match(reviewDomain([empty, present], { plan: readDnsMigrationPlan(JSON.stringify(plan(before))), rollbackClaimedAt: ROLLBACK_AT })
+    .rollback!.detail, /measured at the same time disagree/u);
+
+  // The retained values show a measured empty answer with its own time, apart from the rehearsal time. Anything else stays unmeasured.
+  const known = (observation: typeof before | undefined, field: string) => {
+    const document = readDnsMigrationPlan(JSON.stringify(plan(observation)));
+    const row = reviewDomain([], { plan: document }).knownBefore.values.find(item => item.field === field)!;
+    assert.deepEqual([row.values, row.retainedInRehearsalAt], [[], PLAN_AT]);
+    return row;
+  };
+  const unmeasured = /original capture time not carried/u;
+  for (const [field, label] of [['DS', /unsigned delegation/u], ['MX', /no MX data/u]] as const) {
+    const measured = known(before, field);
+    assert.match(measured.emptyLabel, label);
+    assert.match(measured.source, /measured 2026-08-19T00:00:00/u);
+    assert.doesNotMatch(measured.source, unmeasured);
+    for (const observation of [undefined, empty, { ...before, registryDs: { ...before.registryDs, complete: false }, mx: { ...before.mx, hostname: WWW } }]) {
+      const unknownBefore = known(observation, field);
+      assert.equal(unknownBefore.emptyLabel, 'none retained');
+      assert.match(unknownBefore.source, unmeasured);
+    }
+  }
+  // One measured empty answer does not vouch for the other record type.
+  const mxOnly = { ...before, registryDs: { ...before.registryDs, complete: false } };
+  assert.match(known(mxOnly, 'DS').source, unmeasured);
+  assert.doesNotMatch(known(mxOnly, 'MX').source, unmeasured);
+
+  // With DNSSEC unchanged, an unsigned domain has no DS rollback to check. The later answer is not read, so it is not called missing.
+  const unchanged = (currentDs: (typeof RECHECK_DS)[], observation: typeof before) => readDnsMigrationPlan(JSON.stringify(
+    dnsChangePlan(ALPHA, { dnssecChange: 'unchanged', proposedDs: '', currentDs }, observation)));
+  const unsigned = unchanged([], before);
+  assert.ok(unsigned.dsEmptyAt);
+  for (const later of [[empty], [present], [empty, present]]) {
+    const { rollback, intended } = reviewDomain(later, { plan: unsigned, rollbackClaimedAt: ROLLBACK_AT });
+    assert.equal(rollback!.detail, '');
+    for (const checks of [intended, rollback!.checks]) {
+      assert.deepEqual(checks.filter(row => row.record === 'DS').map(row => [row.state, row.required, row.intended, row.observed, row.detail]),
+        [['not_planned', false, null, null, '']]);
+    }
+  }
+  // A signed baseline is still restored and compared even when the change left DNSSEC alone.
+  const signed = unchanged([RECHECK_DS], sample('2026-08-19T00:00:00Z', false));
+  for (const [later, state] of [[present, 'matches'], [empty, 'differs']] as const) {
+    const row = reviewDomain([later], { plan: signed, rollbackClaimedAt: ROLLBACK_AT }).rollback!.checks.find(item => item.record === 'DS')!;
+    assert.deepEqual([row.state, row.required], [state, true]);
+  }
 });
 
 function afterRollback(ns = [NEW_NS]) {

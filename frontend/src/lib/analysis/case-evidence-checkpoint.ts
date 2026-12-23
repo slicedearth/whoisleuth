@@ -371,7 +371,8 @@ export function buildLookupCheckpointFacts(
   }).slice(0, MAX_CHECKPOINT_FACTS);
 }
 
-const REPLAY_CHECKPOINT_FIELDS = Object.freeze({
+/** The only replay facts that can become checkpoint facts, by replay fact ID. */
+export const REPLAY_CHECKPOINT_FIELDS = Object.freeze({
   'dns.a': Object.freeze({ field: 'dns.a', category: 'dns' as const }),
   'dns.aaaa': Object.freeze({ field: 'dns.aaaa', category: 'dns' as const }),
   'registration.registrar': Object.freeze({ field: 'registration.registrar', category: 'registration' as const }),
