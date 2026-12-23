@@ -467,6 +467,8 @@ export function buildLookupReplayCheckpointFacts(
         ...(nameserverValueClipped ? ['The complete publication does not fit in one pin; this value is a preview.'] : []),
         ...(specification.category === 'page_identity' && pageOrigin && pageOrigin.hostname !== replay.observationHostname
           ? [`Page bytes were supplied by ${pageOrigin.origin} after the request for ${replay.observationHostname ?? 'a host not retained in this capture'}.`] : []),
+        ...(specification.category === 'registration' && fact.sourceId === 'whois' && replay.rdapPassedOver
+          ? [unidentifiedPublication('Registry RDAP')] : []),
         ...source.limitations,
         'This fact came from a validated historical evidence export and was not refreshed during replay.',
       ]),

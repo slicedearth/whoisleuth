@@ -255,9 +255,13 @@ stays for another try; a new Lookup clears it.
 Only a complete page inspection can establish that a page cue was not observed.
 A partial page can retain a positive observation, but cannot confirm absence or
 change. Replayed registry nameservers stay with the registrable domain, separate
-from exact-host DNS. Replay compares complete sets from the same registration
-source. Incomplete publications and unscoped DNS fallbacks remain visible but
-do not become Case registration evidence.
+from exact-host DNS. Replay uses WHOIS when it names the registration domain and
+RDAP does not, and compares complete sets from the same registration source.
+A dated fact from a partial publication that names the domain may be pinned as
+partial context, but is not used as a complete observation. If a source names
+another valid domain, its source note says which. Publications that do not name
+the domain, and unscoped DNS fallbacks, remain visible but do not become Case
+registration evidence.
 
 A Case snapshot from replay uses an observation time retained in the file, not
 the time the file was exported. Only facts from that observation time are

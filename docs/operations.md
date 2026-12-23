@@ -146,7 +146,7 @@ non-compact single-domain Lookup when the analyst selects them.
 
 | Adapter | Enablement | Target disclosed | Important boundary |
 | --- | --- | --- | --- |
-| Archived public scan verdicts | `WHOISLEUTH_ENABLE_URLSCAN=1` and `URLSCAN_API_KEY` | Canonical registrable domain | Searches existing records only and never submits a scan. The search asks for public scans only, and a returned record is used only when it is marked public. The bounded response is parsed, but the finding fields of unlisted, private or unmarked records the account can see are not used, displayed, logged or retained, and those records leave the result partial. |
+| Archived public scan verdicts | `WHOISLEUTH_ENABLE_URLSCAN=1` and `URLSCAN_API_KEY` | Canonical registrable domain | Searches existing records only and never submits a scan. The search asks for public scans only, and a returned record is used only when it is marked public. The bounded response is parsed, but the finding fields of unlisted, private or unmarked records the account can see are not used, displayed, logged or retained, and those records leave the result partial. The result is also partial when more scans matched than the one bounded request returned, when the provider searched less than the requested 90 days, or when its reported totals or limits are unreadable or contradictory. |
 | Archived malware-host records | `WHOISLEUTH_ENABLE_URLHAUS=1` and `ABUSECH_AUTH_KEY` | Canonical registrable domain | Performs one fixed host lookup. It never submits a URL, sample, or report. |
 | Retained malware indicators | `WHOISLEUTH_ENABLE_THREATFOX=1` and `ABUSECH_AUTH_KEY` | Canonical registrable domain | Performs one exact-match search. It never submits an indicator or sample. |
 

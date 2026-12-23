@@ -31,6 +31,9 @@ import { buildCliLookupDocument, parseSavedLookupDocument, serializeCliLookupDoc
 import { buildLookupBrowserFrame, buildLookupDiffBrowserPanels } from '../cli/lookup-browser-view.mts';
 import { compareSavedLookupDocuments } from '../cli/lookup-diff.mts';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 function lookupDocument() {
   return {
@@ -1258,13 +1261,16 @@ describe('lookup browse CLI contract', () => {
     assert.doesNotMatch(stderr.value(), /^Cancelled by analyst\.$/mu);
   });
 
-  test('passes the selected palette and writes the exact completed document only after browser cleanup', async () => {
+  test('passes the selected palette and writes the exact completed document only after browser cleanup', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-lookup-palette-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const destination = join(directory, 'fixture-review.json');
     const stderr = capture();
     const events: string[] = [];
     let savedPath = '';
     let savedContent = '';
     const code = await runCli([
-      'lookup', 'example.test', '--deep', '--browse', '--palette', 'light', '--save-lookup', 'fixture-review.json',
+      'lookup', 'example.test', '--deep', '--browse', '--palette', 'light', '--save-lookup', destination,
     ], {
       stdout: capture().stream,
       stderr: stderr.stream,
@@ -1292,7 +1298,7 @@ describe('lookup browse CLI contract', () => {
     });
     assert.equal(code, EXIT_CODES.SUCCESS);
     assert.deepEqual(events, ['browser-start', 'browser-closed', 'saved']);
-    assert.equal(savedPath, 'fixture-review.json');
+    assert.equal(savedPath, destination);
     const saved = JSON.parse(savedContent);
     assert.equal(saved.schema, 'whoisleuth.cli.lookup');
     assert.equal(saved.query, 'example.test');

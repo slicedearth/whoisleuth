@@ -176,6 +176,57 @@ describe('URLscan archived-verdict lookup', () => {
     assert.equal(result.observation.truncated, false);
   });
 
+  test('an ordinary complete response covers the whole requested search', async () => {
+    const response = { results: [searchRecord(), searchRecord({ _id: UUID_B, verdicts: { malicious: false } })], total: 2, took: 12, has_more: false };
+    for (const body of [response, { ...response, search_date_limit_days: 90 }, { results: response.results }]) {
+      const result = await fixtureAdapter(async () => jsonResponse(body)).lookupDomain('example.com', { env: ENABLED_ENV });
+      assert.deepEqual([result.state, result.findings.length, result.observation.complete, result.observation.truncated], ['success', 1, true, false]);
+      assert.doesNotMatch(result.observation.limitations.join(' '), /provider (searched only|returned)/iu);
+    }
+  });
+
+  test('uses the reported total, not has_more, to decide whether every matching scan was returned', async () => {
+    const page = (length: number) => Array.from({ length }, (_, index) => searchRecord({
+      _id: `${String(index + 1).padStart(8, '0')}-1111-4111-8111-111111111111`, verdicts: { malicious: index === 0 },
+    }));
+    for (const [returned, total, state] of [
+      [20, 20, 'success'], [20, 21, 'partial'], [20, undefined, 'partial'], [3, 3, 'success'], [3, 4, 'partial'], [0, 5, 'partial'],
+    ] as const) {
+      const calls: FetchCall[] = [];
+      const result = await fixtureAdapter(async () => jsonResponse({ results: page(returned), total, has_more: false }), calls)
+        .lookupDomain('example.com', { env: ENABLED_ENV });
+      const label = `${returned} of ${total}`;
+      assert.equal(result.state, state, label);
+      assert.deepEqual([result.observation.complete, result.observation.truncated], [state === 'success', state === 'partial'], label);
+      assert.equal(result.findings.length, returned ? 1 : 0, label);
+      if (state === 'partial') assert.match(requiredValue(result.detail), /older scans may exist/u, label);
+      assert.equal(calls.length, 1, label);
+    }
+  });
+
+  test('a provider history limit shorter than the requested search is partial, with its actual coverage', async () => {
+    for (const results of [[], [searchRecord()]]) {
+      const result = await fixtureAdapter(async () => jsonResponse({ results, total: results.length, has_more: false, search_date_limit_days: 7 }))
+        .lookupDomain('example.com', { env: ENABLED_ENV });
+      assert.deepEqual([result.state, result.findings.length, result.observation.complete, result.observation.truncated], ['partial', results.length, false, false]);
+      assert.doesNotMatch(requiredValue(result.detail), /90 days/u);
+      assert.match(result.observation.limitations.join(' '), /searched only the last 7 days/u);
+    }
+  });
+
+  test('unreadable or contradictory search metadata is partial and keeps valid public findings', async () => {
+    const lookup = (body: object) => fixtureAdapter(async () => jsonResponse(body)).lookupDomain('example.com', { env: ENABLED_ENV });
+    // A total below the number of returned scans contradicts them.
+    for (const [results, metadata] of [[[searchRecord()], { total: 0, has_more: false }], ...[[], [searchRecord()]].flatMap(results => [
+      { total: null }, { total: '1' }, { total: -1 }, { has_more: null }, { has_more: 'false' },
+      { search_date_limit_days: null }, { search_date_limit_days: '7' }, { search_date_limit_days: 0 }, { search_date_limit_days: 1.5 },
+    ].map(metadata => [results, metadata] as const))] as const) {
+      const result = await lookup({ results, ...metadata });
+      assert.deepEqual([result.state, result.findings.length, result.observation.complete], ['partial', results.length, false], JSON.stringify(metadata));
+      assert.match(result.observation.limitations.join(' '), /coverage is not confirmed/u);
+    }
+  });
+
   test('retains provider continuation even when the current page is empty', async () => {
     const calls: FetchCall[] = [];
     const adapter = fixtureAdapter(async () => jsonResponse({ results: [], has_more: true }), calls);
@@ -240,8 +291,24 @@ describe('URLscan archived-verdict lookup', () => {
     assert.equal(result.state, 'partial');
     assert.deepEqual(result.findings, []);
     assert.equal(result.observation.complete, false);
-    assert.match(requiredValue(result.detail), /among 0 normalised recent scans; 2 provider records were omitted/u);
+    assert.match(requiredValue(result.detail), /No public scan was available to check.*2 provider records were omitted/u);
     assert.equal(JSON.stringify(result).includes('Fixture sign-in'), false);
+  });
+
+  test('omitted records and further matches are both reported when a page has both', async () => {
+    for (const publicCount of [0, 5]) {
+      const results = Array.from({ length: URLSCAN_MAX_RESULTS }, (_, index) => searchRecord({
+        _id: `${String(index + 1).padStart(8, '0')}-1111-4111-8111-111111111111`,
+        page: { title: index < publicCount ? 'Fixture public scan' : 'Fixture withheld scan' },
+        task: { url: 'https://login.example.com/', time: '2026-07-14T01:02:03.000Z', ...(index < publicCount ? { visibility: 'public' } : index % 2 ? { visibility: 'unlisted' } : {}) },
+      }));
+      const result = await fixtureAdapter(async () => jsonResponse({ results, total: 50, has_more: false })).lookupDomain('example.com', { env: ENABLED_ENV });
+      assert.deepEqual([result.state, result.findings.length, result.observation.complete, result.observation.truncated], ['partial', publicCount, false, true]);
+      const detail = requiredValue(result.detail);
+      assert.match(detail, new RegExp(`${URLSCAN_MAX_RESULTS - publicCount} provider records were omitted because public visibility.*older scans may exist`, 'u'));
+      assert.doesNotMatch(detail, /\b0 (?:\w+ )*scans/u);
+      assert.equal(JSON.stringify(result).includes('withheld scan'), false);
+    }
   });
 
   test('returns a neutral miss when recent scans have no malicious verdict', async () => {
@@ -268,7 +335,7 @@ describe('URLscan archived-verdict lookup', () => {
     assert.equal(result.state, 'partial');
     assert.equal(result.findings.length, URLSCAN_MAX_RESULTS);
     assert.equal(result.observation.truncated, true);
-    assert.match(requiredValue(result.detail), /newest 20 bounded scans/i);
+    assert.match(requiredValue(result.detail), /20 recent scans; older scans may exist/i);
   });
 
   test('maps upstream quota, credential, plan, and failure responses without exposing response bodies', async () => {

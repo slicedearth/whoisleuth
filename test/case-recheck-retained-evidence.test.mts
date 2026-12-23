@@ -203,10 +203,11 @@ describe('retained evidence for a Case recheck question', () => {
       { action: 'expiration', date: '2030-01-01T00:00:00Z' }], createdDateIso: '2020-01-01T00:00:00.000Z',
     updatedDateIso: '2025-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
     /** RDAP and WHOIS names; null means that source did not answer. */
-    const named = (rdap: string | null | undefined, whois: string | null | undefined, at = LATER_AT) => bothFormats((lookup) => {
+    const named = (rdap: string | null | undefined, whois: string | null | undefined, at = LATER_AT, whoisAt = at) => bothFormats((lookup) => {
       Object.assign(lookup.rdap.parsed, dates, { domain: rdap });
       Object.assign(lookup.whois.parsed, dates, { domainName: whois });
-      lookup.diagnostics.rdap.fetchedAt = lookup.diagnostics.whois.queriedAt = at;
+      lookup.diagnostics.rdap.fetchedAt = at;
+      lookup.diagnostics.whois.queriedAt = whoisAt;
       if (rdap === undefined) delete lookup.rdap.parsed.domain;
       if (whois === undefined) delete lookup.whois.parsed.domainName;
       if (rdap === null) { lookup.diagnostics.rdap = { status: 'error' }; lookup.rdap = { parsed: null }; }
@@ -239,15 +240,36 @@ describe('retained evidence for a Case recheck question', () => {
         }
       }
     }
-    // With both sources present, only the one that identifies the domain can answer, under its own name.
-    const [rdapPin] = await pinsFrom(named('example.test', null, BASELINE_AT).saved);
-    const [whoisPin] = await pinsFrom(named(null, 'example.test', BASELINE_AT).saved);
-    const mixed = named('other.test', 'example.test');
-    const answered = await recheck(mixed.saved, whoisPin!);
-    assert.deepEqual([answered.eligible, answered.fact?.source], [true, 'WHOIS']);
-    assert.equal((await recheck(mixed.saved, rdapPin!)).eligible, false);
-    for (const pin of [rdapPin!, whoisPin!]) assert.equal((await recheck(mixed.portable, pin)).eligible, false);
-    assert.equal((await recheck(named('example.test', 'other.test').saved, rdapPin!)).eligible, true);
+    // With both sources present, only the one that identifies the domain can answer, under its own name and time.
+    const RDAP_AT = '2026-08-09T00:00:00.000Z';
+    const rdapPins = await pinsFrom(named('example.test', null, BASELINE_AT).saved);
+    const whoisPins = await pinsFrom(named(null, 'example.test', BASELINE_AT).saved);
+    for (const format of ['saved', 'portable'] as const) {
+      for (const field of ['registration.registrar', 'registration.nameservers']) {
+        const [rdapPin, whoisPin] = [rdapPins, whoisPins].map((pins) => pins.find((pin) => pin.field === field)!) as [CaseEvidencePin, CaseEvidencePin];
+        for (const [rdap, whois, at, matching, other] of [['other.test', 'example.test', LATER_AT, whoisPin, rdapPin],
+          [undefined, 'example.test', LATER_AT, whoisPin, rdapPin], ['example.test', 'other.test', RDAP_AT, rdapPin, whoisPin]] as const) {
+          const file = named(rdap, whois, RDAP_AT, LATER_AT)[format];
+          const answered = await recheck(file, matching);
+          assert.deepEqual([answered.eligible, answered.fact?.source, answered.fact?.observedAt, answered.fact?.value],
+            [true, matching.source, at, matching.value], `${format} ${field} ${rdap}: ${answered.reason}`);
+          // The prefill says why RDAP was passed over, without repeating the name it published.
+          const { effectLimitations } = retainedRecheckPrefill(answered.fact!, { fileName: 'later.json', digestSha256: file.reference.digestSha256 });
+          assert.equal(/Registry RDAP publication does not identify the Lookup registration domain/u.test(effectLimitations), matching === whoisPin, `${format} ${field} ${rdap}`);
+          assert.equal(effectLimitations.includes('other.test'), false);
+          const credited = await recheck(file, other);
+          assert.equal(credited.eligible, false);
+          assert.notEqual(credited.fact?.source, other.source);
+        }
+        // RDAP that did not answer is not a publication for another domain.
+        const failed = await recheck(named(null, 'example.test')[format], whoisPin);
+        assert.equal(failed.eligible, true, failed.reason);
+        assert.doesNotMatch(failed.fact!.limitations.join(' '), /does not identify/u);
+        for (const whois of ['third.test', undefined]) {
+          for (const pin of [rdapPin, whoisPin]) assert.equal((await recheck(named('other.test', whois)[format], pin)).eligible, false);
+        }
+      }
+    }
   });
 
   test('a saved registration domain in another accepted spelling still answers for its canonical domain', async () => {

@@ -1050,10 +1050,13 @@ describe('safe local output', () => {
     }
   });
 
-  test('does not begin a local save after cancellation wins the post-browser boundary', async () => {
+  test('does not begin a local save after cancellation wins the post-browser boundary', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-lookup-cancelled-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const destination = join(directory, 'fixture-review.json');
     const controller = new AbortController();
     let saveCalls = 0;
-    const code = await runCli(['lookup', 'example.test', '--browse', '--save-lookup', 'fixture-review.json'], {
+    const code = await runCli(['lookup', 'example.test', '--browse', '--save-lookup', destination], {
       stdout: capture().stream,
       stderr: capture().stream,
       signal: controller.signal,
@@ -1070,7 +1073,7 @@ describe('safe local output', () => {
       },
       writePrivateFile: async () => {
         saveCalls += 1;
-        return 'fixture-review.json';
+        return destination;
       },
     });
     assert.equal(code, EXIT_CODES.CANCELLED);

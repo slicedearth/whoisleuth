@@ -53,7 +53,7 @@ import { registrationDate, type RegistrationDateField } from '../packages/eviden
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
 import { clockIssueSummary, portableLookupObservations } from './lookup-observation-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
-import { normalizeDomain } from '../packages/evidence/domain-name.mts';
+import { normalizeDomain, normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -129,6 +129,8 @@ export type LookupEvidenceReplay = Readonly<{
   confidence: string;
   /** Complete registry publication from the source selected for the nameserver fact; not a display value. */
   publishedNameservers?: readonly string[];
+  /** Requested with the nameserver set: RDAP did not name this domain, so WHOIS supplied the registration facts. */
+  rdapPassedOver?: true;
   /** Local comparison only. Never return the unclipped text or put these keys in the CLI view. */
   comparisonKeys?: Readonly<Record<string, string>>;
   /** Requested by the browser Case handoff; contains only facts with the snapshot's source time. */
@@ -639,6 +641,19 @@ export async function parseLookupEvidenceReplay(
     }] : []),
   ];
   const registryNames = { rdap: rdapParsed.domain, whois: whoisParsed.domainName };
+  // WHOIS leads only when it names the Lookup domain and RDAP does not. An unmatched publication with no such
+  // alternative stays visible as incomplete.
+  const namesDomain = (id: keyof typeof registryNames) => registrationPublicationMatchesDomain(registryNames[id], query.registrableDomain);
+  const registrationIds: readonly (keyof typeof registryNames)[] = query.type === 'domain' && namesDomain('whois') && !namesDomain('rdap')
+    ? ['whois', 'rdap'] : ['rdap', 'whois'];
+  // Source context only. A name that is unreadable, or another spelling of this domain, is not repeated.
+  const identityNotes = (id: string, label: string, state: string) => {
+    if (query.type !== 'domain' || (id !== 'rdap' && id !== 'whois')
+      || !['success', 'complete', 'partial'].includes(state) || namesDomain(id)) return [];
+    const named = normalizeEvidenceDomain(registryNames[id]);
+    const different = named && named !== normalizeEvidenceDomain(query.registrableDomain);
+    return [`The retained ${label} publication does not identify the Lookup registration domain.${different ? ` It names ${named}.` : ''}`];
+  };
   const replaySources = sourceDescriptors
     .map(source)
     .map((item) => {
@@ -647,22 +662,17 @@ export async function parseLookupEvidenceReplay(
           ...clockIssueSummary({ [item.id]: issues[item.id as keyof typeof issues] }), ...item.limitations,
         ].slice(0, 8) };
       }
+      const unmatched = identityNotes(item.id, item.label, item.state);
       const clock = item.id === 'rdap' || item.id === 'whois' ? times[item.id] : null;
       if (clock?.ambiguous || clock?.afterExport) {
         return { ...item, complete: false, observedAt: null, limitations: [
           clock.afterExport
             ? 'The reported time is later than the export. It cannot date the publication.'
             : 'This earlier export does not establish a consistent observation time. It cannot date the publication.',
-          ...item.limitations,
+          ...unmatched, ...item.limitations,
         ].slice(0, 8) };
       }
-      if (query.type !== 'domain' || (item.id !== 'rdap' && item.id !== 'whois')
-        || !['success', 'complete', 'partial'].includes(item.state)
-        || registrationPublicationMatchesDomain(registryNames[item.id], query.registrableDomain)) return item;
-      return { ...item, complete: false, limitations: [
-        'The retained publication does not identify the Lookup registration domain.',
-        ...item.limitations,
-      ].slice(0, 8) };
+      return unmatched.length ? { ...item, complete: false, limitations: [...unmatched, ...item.limitations].slice(0, 8) } : item;
     })
     .slice(0, MAX_SOURCES);
   if (schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION) {
@@ -675,7 +685,7 @@ export async function parseLookupEvidenceReplay(
     );
   }
   const replaySourcesById = new Map(replaySources.map((item) => [item.id, item]));
-  const dateCandidates = (field: RegistrationDateField) => (['rdap', 'whois'] as const).map((id) => {
+  const dateCandidates = (field: RegistrationDateField) => registrationIds.map((id) => {
     const item = replaySourcesById.get(id);
     const date = registrationDate(id === 'rdap' ? rdapParsed : whoisParsed, field, item?.observedAt, exportedAt);
     return [id, date.value, date.complete] as const;
@@ -723,24 +733,26 @@ export async function parseLookupEvidenceReplay(
       sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: !issues.dns && evidence.complete,
     });
   }
+  const registrationCandidates = (rdapValue: unknown, whoisValue: unknown) => registrationIds
+    .map((id) => [id, id === 'rdap' ? rdapValue : whoisValue] as const);
   addFact('registration.domain', 'Domain',
-    ['rdap', rdapParsed.domain],
-    ['whois', whoisParsed.domain ?? whoisParsed.domainName],
+    ...registrationCandidates(rdapParsed.domain, whoisParsed.domainName),
+    // Earlier exports may carry only this key, which never qualifies the publication.
+    ['whois', whoisParsed.domain, false],
     ['submitted-query', query.registrableDomain ?? query.submitted]);
-  addFact('registration.registrar', 'Registrar',
-    ['rdap', rdapParsed.registrar],
-    ['whois', whoisParsed.registrar]);
+  addFact('registration.registrar', 'Registrar', ...registrationCandidates(rdapParsed.registrar, whoisParsed.registrar));
   addFact('registration.created', 'Created', ...created);
   addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
   addFact('registration.nameservers', 'Nameservers',
-    ['rdap', rdapParsed.nameservers],
-    ['whois', whoisParsed.nameservers],
+    ...registrationCandidates(rdapParsed.nameservers, whoisParsed.nameservers),
     ['dns', availability.nameservers]);
   const nameserverFact = facts.find(fact => fact.id === 'registration.nameservers');
   const nameserverSource = nameserverFact?.sourceId;
   const nameserverPublication = nameserverSource === 'rdap' ? rdapParsed : nameserverSource === 'whois' ? whoisParsed : null;
   const nameserverHealth = nameserverSource ? replaySourcesById.get(nameserverSource) : undefined;
-  const publishedNameservers = (options.includePublishedNameservers || options.includeCasePageContext)
+  const includePinContext = options.includePublishedNameservers || options.includeCasePageContext;
+  const rdapPassedOver = includePinContext && registrationIds[0] === 'whois' && Object.keys(rdapParsed).length > 0;
+  const publishedNameservers = includePinContext
     && query.type === 'domain' && nameserverPublication && nameserverHealth
     ? completePublishedNameservers(nameserverPublication, nameserverHealth, query.registrableDomain,
         nameserverSource === 'rdap' ? rdapParsed.domain : whoisParsed.domainName) : null;
@@ -908,6 +920,7 @@ export async function parseLookupEvidenceReplay(
     availability: text(availability.state, 64).replaceAll('_', ' ') || 'unknown',
     confidence: text(availability.confidence, 64).replaceAll('_', ' ') || 'not reported',
     ...(publishedNameservers ? { publishedNameservers } : {}),
+    ...(rdapPassedOver ? { rdapPassedOver } : {}),
     ...(fullValues.size ? { comparisonKeys } : {}),
     sources: replaySources,
     facts,
