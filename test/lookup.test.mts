@@ -710,6 +710,42 @@ describe('runUnifiedLookup', () => {
     assert.deepEqual(result.diagnostics.rdap.attempts, attempts);
   });
 
+  test('network reports do not describe an unrecorded RDAP time as withheld', async () => {
+    const generatedAt = '2026-07-29T01:02:03.000Z';
+    for (const query of [
+      { type: 'ipv4', value: '192.0.2.8' },
+      { type: 'ipv6', value: '2001:db8::8' },
+      { type: 'asn', value: '64496' },
+    ] as const) {
+      const target = query.type === 'asn' ? 'AS' + query.value : query.value;
+      for (const status of ['unsupported', 'disabled', 'error', 'partial']) {
+        const result = await runFullLookup(query, {
+          fast: true,
+          featurePolicy: networkFeaturePolicy(status === 'disabled' ? { WHOISLEUTH_DISABLE_RDAP: '1' } : {}),
+          fetchRdapRecord: async () => {
+            if (status === 'error') throw new Error('RDAP unavailable');
+            if (status === 'partial') return { upstreamStatus: 200, parsed: { handle: 'EXAMPLE' } };
+            return null;
+          },
+        });
+        const response = createLookupHttpResponse(target, query, { ...result, generatedAt });
+        const parsed = parseLookupHttpResponse(JSON.parse(JSON.stringify(response)));
+        assert.ok(parsed.ok, query.type + ': ' + status);
+        const diagnostic = recordValue(parsed.value.diagnostics.rdap);
+        assert.equal(diagnostic.status, status);
+        assert.equal(diagnostic.timeStatus, 'missing');
+        assert.equal(diagnostic.fetchedAt, null);
+        const evidence = buildLookupEvidence(parsed.value, { generatedAt });
+        assert.equal(evidence.diagnostics.rdap.timeStatus, 'missing');
+        assert.equal(evidence.diagnostics.rdap.fetchedAt, null);
+        const report = buildLookupReadableReport(parsed.value, { generatedAt }).replaceAll('\\', '');
+        assert.ok(report.includes('**RDAP:** ' + status));
+        assert.ok(report.includes('**RDAP fetched:** Not reported'));
+        assert.doesNotMatch(report, /RDAP: observation time withheld/u);
+      }
+    }
+  });
+
   test('does not run domain availability for IP lookups', async () => {
     let availabilityCalls = 0;
     const result = await runFullLookup({ type: 'ipv4', value: '192.0.2.1' }, {

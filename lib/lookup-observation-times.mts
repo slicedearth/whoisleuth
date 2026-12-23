@@ -30,6 +30,12 @@ const labels = {
 };
 type Family = keyof typeof labels;
 
+// Lifecycle comparisons block both explicitly missing and rejected clocks.
+// Publications must still distinguish an absent time from a withheld one.
+export function registrationClockForReport(diagnostic: Row, clock: unknown) {
+  return diagnostic.timeStatus === 'missing' ? null : clock;
+}
+
 export function clockLimitNote(label: string, status: ClockIssue['timeStatus'], assessment = false): string {
   const what = assessment ? 'assessment withheld' : 'observation time withheld';
   return label + ': ' + what + (status === 'after_export'

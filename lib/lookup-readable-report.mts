@@ -3,7 +3,7 @@ import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
-import { clockIssueSummary, clockLimitNote } from './lookup-observation-times.mts';
+import { clockIssueSummary, clockLimitNote, registrationClockForReport } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import {
@@ -665,7 +665,7 @@ function formatNetworkIdentifierReadableReport(
       appendReadableField(lines, 'Clock limit', clockLimitNote(source, time.timeStatus));
     }
   }
-  appendTime('RDAP', 'RDAP fetched', rdap.fetchedAt);
+  appendTime('RDAP', 'RDAP fetched', registrationClockForReport(rdapDiagnostic, rdap.fetchedAt));
   for (const note of clockIssueSummary(diagnostics.clockIssues)) appendReadableField(lines, 'Clock limit', note);
   if (type !== 'asn') appendReadableField(lines, 'Reverse DNS', reverseDns.status ?? 'not recorded');
   lines.push('', type === 'asn' ? '## Autonomous-system registration' : '## Network registration');

@@ -1670,6 +1670,31 @@ test('IP results use network-specific RDAP labels instead of domain fields', asy
   await expectNoHorizontalOverflow(page);
 });
 
+test('a downloaded IP report distinguishes missing RDAP time from a rejected clock', async ({ page }) => {
+  await page.route('**/api/lookup?*', route => route.fulfill({
+    json: {
+      query: '192.0.2.8', type: 'ipv4', generatedAt: '2026-07-29T01:02:03.000Z',
+      availability: { applicable: false, type: 'ipv4' },
+      rdap: { upstreamStatus: 200, parsed: { handle: 'NET-EXAMPLE' } },
+      whois: {},
+      diagnostics: {
+        rdap: { status: 'partial', fetchedAt: null, timeStatus: 'missing' },
+        whois: { status: 'skipped' }, availability: { status: 'not_applicable' },
+      },
+    },
+  }));
+  await page.locator('#query').fill('192.0.2.8');
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const path = await (await download).path();
+  const report = (await readFile(path, 'utf8')).replaceAll('\\', '');
+  expect(report).toContain('**Handle:** NET-EXAMPLE');
+  expect(report).toContain('**RDAP fetched:** Not reported');
+  expect(report).not.toContain('RDAP: observation time withheld');
+});
+
 test('ASN results retain allocation status and lifecycle metadata at narrow widths', async ({ page }) => {
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200,

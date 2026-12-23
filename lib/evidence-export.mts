@@ -20,7 +20,7 @@ import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mt
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
-import { qualifyLookupObservations, retainedClockIssues, type ClockIssues } from './lookup-observation-times.mts';
+import { qualifyLookupObservations, registrationClockForReport, retainedClockIssues, type ClockIssues } from './lookup-observation-times.mts';
 import {
   LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION,
   AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
@@ -415,7 +415,7 @@ type PublicationBoundary = { capturedAt: unknown; exportedAt: string };
 // An export may be generated long after collection. Neither a later save
 // nor a later export can rehabilitate a clock the collector withheld.
 function portableTime(diagnostic: UnknownRecord, clock: unknown, boundary: PublicationBoundary) {
-  const value = diagnostic.timeStatus === 'missing' ? null : clock;
+  const value = registrationClockForReport(diagnostic, clock);
   const time = qualifyPublishedTime(value, boundary.capturedAt, boundary.exportedAt);
   // A valid source time can still be ahead of the exporting device's clock.
   // Only a publication can carry that discrepancy as context.
