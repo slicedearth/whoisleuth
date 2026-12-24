@@ -2,7 +2,7 @@ import { registryAccessProfileLabel } from './registry-access.mts';
 import { replayRegistrationTime } from './lookup-registration-times.mts';
 import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
@@ -224,6 +224,7 @@ function buildLookupEvidenceReport(
   const registryAmbiguous = options.registryRegistrarAmbiguous || hasMultipleRegistrars(rdapParsed);
   const registrarAmbiguous = registrarRdapParsed.registrarAmbiguous === true || hasMultipleRegistrars(registrarRdapParsed);
   const dns = objectOrEmpty(availability.dns);
+  const mail = dnsMailFlags(dns, availability);
   const dnsRecords = objectOrEmpty(dns.records);
   const soa = objectOrEmpty(Array.isArray(dnsRecords.soa) ? dnsRecords.soa[0] : null);
   const http = objectOrEmpty(availability.http);
@@ -436,9 +437,9 @@ function buildLookupEvidenceReport(
       reportField('Website observation', availability.websiteProbeDetail),
       reportField('Core Deep sources enabled', yesNoUnknown(availability.deepScanComplete)),
       reportField('Page and favicon collection', displayLabel(quality?.combined)),
-      reportField('MX observed', yesNoUnknown(availability.hasMx)),
-      reportField('SPF observed', yesNoUnknown(availability.hasSpf)),
-      reportField('DMARC observed', yesNoUnknown(availability.hasDmarc)),
+      reportField('MX observed', yesNoUnknown(mail.hasMx)),
+      reportField('SPF observed', yesNoUnknown(mail.hasSpf)),
+      reportField('DMARC observed', yesNoUnknown(mail.hasDmarc)),
     ],
     registryGroups: [
       groups.registryRdap,

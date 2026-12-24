@@ -939,7 +939,7 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   }
   await cockpit.getByRole('button', { name: 'Disable shortcuts' }).click();
   await expect(markReviewed).not.toHaveAttribute('aria-keyshortcuts');
-  await expect(cockpit.getByText('Evidence freshness')).toBeVisible();
+  await expect(cockpit.getByText('Local check age')).toBeVisible();
   await cockpit.getByRole('button', { name: 'Create case' }).click();
   await expect(cockpit.getByLabel('Case disposition')).toBeEnabled();
   await cockpit.getByLabel('Case disposition').selectOption('suspicious');
@@ -975,6 +975,8 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   await expect(comparison.locator('tr:not([data-state="different"]) .exact-value mark')).toHaveCount(0);
   await expect(comparison.getByRole('row', { name: /Certificate TLS public-key fingerprint/u })).toBeVisible();
   await expect(comparison.getByText('Evidence freshness')).toBeVisible();
+  // Neither response gave an overall time, so the times they were received must not date the comparison.
+  await expect(comparison.locator('time')).toHaveCount(0);
   await expect(comparison.getByRole('link', { name: 'View result row' })).toHaveCount(56);
 
   const downloadPromise = page.waitForEvent('download');
@@ -988,6 +990,8 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
       version: 3,
       leftDomain: expect.any(String),
       rightDomain: expect.any(String),
+      observedAt: null,
+      freshness: { state: 'unknown' },
     },
   });
   expect(exported.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);

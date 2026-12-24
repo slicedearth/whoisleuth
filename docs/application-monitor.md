@@ -62,6 +62,11 @@ registration, so a switch between them is not recorded as a registrar, date or
 nameserver change. For members saved before these details were kept, both stay
 unknown until a later check supplies them.
 
+If a scheduled result is older than a member's stored check, or differs from it
+at the same time, the stored check is kept. That lookup counts as limited, so
+the run is partial and its history shows how many results it could use. A run
+that keeps every stored check adds no history event.
+
 **Relationships** finds groups and similar pairs across saved website snapshots,
 with paged results that keep every domain in each group.
 If the latest observations for a domain disagree at the same time, the

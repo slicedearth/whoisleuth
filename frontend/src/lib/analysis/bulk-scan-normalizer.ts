@@ -9,6 +9,7 @@ import { registryDateIso } from '../../../../packages/evidence/registry-dates.mt
 import { selectRegistrationCreation } from '../../../../packages/evidence/prior-registration.mts';
 import { eligibleLookupDate, lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
 import { labelledRegistrationSource, registrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
+import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import { compactHttpObservation } from './http-summary.ts';
@@ -184,10 +185,8 @@ export function normalizeBulkScanResult(
   const nameservers = boundedStrings(availability.nameservers);
   const abuse = plainRecord(availability.abuse);
   const abuseEmail = boundedText(abuse?.email, 320);
-  const hasMx = nullableBoolean(availability.hasMx);
-  const hasNullMx = nullableBoolean(availability.hasNullMx);
-  const hasSpf = nullableBoolean(availability.hasSpf);
-  const hasDmarc = nullableBoolean(availability.hasDmarc);
+  // The row does not keep the per-query results, so an unsupported absence is withheld here.
+  const { hasMx, hasNullMx, hasSpf, hasDmarc } = dnsMailFlags(availability.dns, availability);
   const activityStatus = boundedText(availability.activityStatus, 40);
   const privacyProtected = nullableBoolean(availability.privacyProtected);
   const httpSummary = compactHttpObservation(availability.http) ?? {};

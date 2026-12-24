@@ -3,6 +3,7 @@ import { safeTerminalValue } from './formatters/terminal.mts';
 import { compareRdapPublications, compareRegistrySources } from '../lib/registry-comparison.mts';
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
@@ -135,6 +136,7 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const whoisSource = sourceObservation('whois', 'WHOIS', whoisStatus, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
   const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
   const dns = record(availability.dns);
+  const mail = dnsMailFlags(dns, availability);
   const http = record(availability.http);
   const tls = record(availability.tls);
   const dnsSource = sourceObservation('dns', 'DNS', dns.status ?? dns.state, dns.observedAt, dns.checkedAt);
@@ -198,9 +200,9 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     ['dnssec', 'DNSSEC publication', dnssecOmitted ? null : dnssec, dnssecPublicationSource.id],
     ['website-activity', 'Website activity', availability.activityStatus, httpSource.id],
     ['page-title', 'Page title', availability.pageTitle, httpSource.id],
-    ['mail-exchanger', 'Mail exchanger', observedBoolean(availability.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
-    ['spf', 'SPF publication', observedBoolean(availability.hasSpf, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
-    ['dmarc', 'DMARC publication', observedBoolean(availability.hasDmarc, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['mail-exchanger', 'Mail exchanger', observedBoolean(mail.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['spf', 'SPF publication', observedBoolean(mail.hasSpf, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['dmarc', 'DMARC publication', observedBoolean(mail.hasDmarc, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
     ['password-input', 'Password input', observedBoolean(passwordField, 'Observed in static HTML', 'Not observed in retained static HTML'), pageAnalysisSource.id],
     ['external-form-actions', 'External form actions', Array.isArray(externalFormActions)
       && (externalFormActions.length > 0 || webCollectionAllowsComparison('hasExternalFormAction', webQuality, document.mode))

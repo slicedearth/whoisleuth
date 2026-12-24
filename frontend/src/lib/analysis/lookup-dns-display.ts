@@ -15,7 +15,9 @@ import {
   registrationPublications, registrationValueLimited,
 } from '../../../../packages/evidence/registration-nameservers.mts';
 import { normalizeMxRecord } from '../../../../packages/evidence/domain-control-runtime.mts';
-import { dnsAddressFamilyEvidence, dnsAnswerLimited } from '../../../../packages/evidence/dns-query-outcome.mts';
+import {
+  DNS_QUERY_OUTCOMES, dnsAddressFamilyEvidence, dnsAnswerLimited, dnsQueryAnswered, readDnsQueryOutcome,
+} from '../../../../packages/evidence/dns-query-outcome.mts';
 import { canonicalIpAddress } from '../../../../packages/contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../../../../packages/contracts/lookup-evidence.mts';
 
@@ -112,12 +114,17 @@ function boundedDnsRecordValue(name: string, value: unknown): string {
 function missingReverseDnsValue(reverseDns: JsonRecord): string {
   const diagnostic = rec(rec(reverseDns.diagnostics).ptr);
   if (reverseDns.status === 'skipped' || diagnostic.status === 'skipped') return 'Not evaluated';
-  if (diagnostic.status === 'success' || diagnostic.status === 'not_found') return 'Not observed';
-  if (['partial', 'error', 'unsupported'].includes(String(reverseDns.status))
-    || ['partial', 'error', 'unsupported'].includes(String(diagnostic.status))) {
+  if (dnsQueryAnswered(diagnostic)) return 'Not observed';
+  if (dnsAnswerLimited(diagnostic) || ['partial', 'error', 'unsupported'].includes(String(reverseDns.status))
+    || ['partial', 'error', 'unsupported'].includes(String(diagnostic.status)) || dnsQueryFailed(diagnostic)) {
     return 'Not established (source unavailable or incomplete)';
   }
   return 'Not established (source state unavailable)';
+}
+
+/** A reported failure, or a status that contradicts the rest of its own diagnostic. */
+function dnsQueryFailed(diagnostic: JsonRecord): boolean {
+  return diagnostic.status === 'error' || readDnsQueryOutcome(diagnostic) === 'invalid_response';
 }
 
 function boundedOwnEntries(value: JsonRecord, maximum: number): Array<[string, unknown]> {
@@ -156,6 +163,8 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
   dnsRecords: JsonRecord;
 }) {
   const { availability, reverseDns, reverseDnsRecords, dnsEvidence, dnsRecords } = input;
+  const withheldValues = ' · additional malformed or excess values withheld';
+  const ptrNames = stringList(reverseDnsRecords.ptr, MAX_LOOKUP_REVERSE_DNS_PTR_RECORDS, 253).join(' · ');
   const dnsProjection = (name: string) => {
     const source = dnsRecords[name];
     const values = Array.isArray(source)
@@ -175,9 +184,9 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
     const diagnostic = rec(rec(dnsEvidence.diagnostics)[name]);
     const incompleteSource = dnsAnswerLimited(diagnostic);
     if (projection.value) {
-      return projection.malformed || incompleteSource
-        ? `${projection.value} · additional malformed or excess values withheld`
-        : projection.value;
+      if (projection.malformed || incompleteSource) return projection.value + withheldValues;
+      return readDnsQueryOutcome(diagnostic) === 'invalid_response'
+        ? `${projection.value} · ${DNS_QUERY_OUTCOMES.invalid_response.label}` : projection.value;
     }
     if (projection.malformed) return 'Not established (malformed evidence)';
     if (incompleteSource) return 'Not established (partial source)';
@@ -186,8 +195,8 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
       if (family.value && (family.outcome !== null || diagnostic.status === 'not_found')) return family.value;
     }
     if (dnsEvidence.status === 'skipped' || diagnostic.status === 'skipped') return 'Not evaluated';
-    if (diagnostic.status === 'success' || diagnostic.status === 'not_found') return 'Not observed';
-    if (diagnostic.status === 'error' || diagnostic.status === 'partial'
+    if (dnsQueryAnswered(diagnostic)) return 'Not observed';
+    if (dnsQueryFailed(diagnostic) || diagnostic.status === 'partial'
       || diagnostic.truncated === true || dnsEvidence.status === 'partial') {
       return 'Not established (partial source)';
     }
@@ -337,7 +346,7 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
     dnsDelegation,
     dnsQueryFailures: [
       ...boundedOwnEntries(rec(dnsEvidence.diagnostics), MAX_OBSERVATION_DIAGNOSTICS)
-        .filter(([, item]) => rec(item).status === 'error')
+        .filter(([, item]) => dnsQueryFailed(rec(item)))
         .map(([name, item]) => `${name.toUpperCase()}: ${boundedTechnologyText(rec(item).error, 240) || 'query failed'}`),
       ...(() => {
         const policyDiagnostic = rec(rec(caaPolicy.diagnostics).tree);
@@ -349,13 +358,13 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
     reverseDnsRows: [
       {
         label: 'PTR names',
-        value: stringList(reverseDnsRecords.ptr, MAX_LOOKUP_REVERSE_DNS_PTR_RECORDS, 253).join(' · ')
-          || missingReverseDnsValue(reverseDns),
+        value: ptrNames ? ptrNames + (dnsAnswerLimited(rec(rec(reverseDns.diagnostics).ptr)) ? withheldValues : '')
+          : missingReverseDnsValue(reverseDns),
       },
     ],
     reverseDnsFailure: (() => {
       const diagnostic = rec(rec(reverseDns.diagnostics).ptr);
-      return diagnostic.status === 'error'
+      return dnsQueryFailed(diagnostic)
         ? boundedTechnologyText(diagnostic.error, 240) || 'query failed'
         : '';
     })(),

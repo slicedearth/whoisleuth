@@ -157,6 +157,45 @@ describe('CLI domain-control observations', () => {
     assert.equal(observation.fields.find((item) => item.id === 'caa_policy')?.state, 'observed');
   });
 
+  test('a DNS query whose status contradicts its detail is not observed in a saved Lookup or its control review', () => {
+    const families = { ns: 'delegated_nameservers', mx: 'mail_exchangers', caa: 'caa_policy' } as const;
+    const settled = { status: 'success', discarded: 0, truncated: false };
+    const read = (diagnostics: Record<string, unknown>, records: Record<string, unknown[]> = {}) => {
+      const value = lookup();
+      Object.assign(value.availability.dns, { diagnostics });
+      Object.assign(value.availability.dns.records, records);
+      const document = parseSavedLookupDocument(JSON.stringify(value));
+      const direct = domainControlObservationFromSavedLookup(document);
+      const report = buildCliDomainControlReview(JSON.stringify({ schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+        manifest: manifest(), lookups: [document] }), observedAt);
+      assert.deepEqual(report.observations[0]?.fields, direct.fields);
+      return { report, field: (id: string) => direct.fields.find(item => item.id === id)! };
+    };
+    const controls = read({ ns: { ...settled, detail: 'records' }, mx: { ...settled, detail: 'records' }, caa: settled });
+    for (const id of Object.values(families)) assert.equal(controls.field(id).state, 'observed', id);
+    assert.equal(controls.report.review.state, 'aligned');
+    for (const detail of ['timeout', 'name_not_found']) {
+      const all = read(Object.fromEntries(Object.keys(families).map(family => [family, { ...settled, detail }])));
+      for (const id of Object.values(families)) {
+        assert.deepEqual([all.field(id).state, all.field(id).values], ['partial', controls.field(id).values], id + ' ' + detail);
+      }
+      assert.notEqual(all.report.review.state, 'aligned', detail);
+      for (const [family, id] of Object.entries(families)) {
+        const one = read({ ns: settled, mx: settled, caa: settled, [family]: { ...settled, detail } });
+        for (const other of Object.values(families)) assert.equal(one.field(other).state, other === id ? 'partial' : 'observed', other + ' beside ' + id);
+      }
+    }
+    // A complete negative answer is still an observation. One recorded with a timeout is not.
+    const absent = (detail?: string) => read({ mx: { ...settled, status: 'not_found', ...(detail ? { detail } : {}) } }, { mx: [] }).field('mail_exchangers').state;
+    assert.deepEqual([absent('no_data'), absent(), absent('timeout')], ['observed', 'observed', 'partial']);
+    // A cut answer keeps its values as context, but cannot settle them or an absence.
+    for (const limit of [{ complete: false }, { truncated: true }, { discarded: 1 }]) for (const [family, id] of Object.entries(families)) {
+      const cut = { ...settled, detail: 'records', ...limit };
+      assert.deepEqual([read({ [family]: cut }).field(id).state, read({ [family]: cut }).field(id).values], ['partial', controls.field(id).values], id);
+      assert.equal(read({ [family]: cut }, { [family]: [] }).field(id).state, 'partial', id);
+    }
+  });
+
   test('TLS history rejects a different handshake host and conflicting public keys', () => {
     const fields = (extra: Record<string, unknown>) => {
       const value = lookup();

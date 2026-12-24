@@ -146,6 +146,7 @@
     BulkReviewStore,
   } from '#lib/bulk-review.ts';
   import type { BulkResultColumn } from '../../../../../packages/workspace/bulk-columns.mts';
+  import { suppliedObservationTime } from '../../../../../packages/evidence/observation.mts';
   import {
     BULK_REVIEW_SCHEMA,
     BULK_REVIEW_SCHEMA_VERSION,
@@ -448,7 +449,7 @@
   // A retry can leave two results from different times in one session.
   // The portable comparison has only one clock: do not invent a shared one.
   const comparisonResults = $derived(comparisonCandidates.map(toBulkSessionResult));
-  const comparisonTimes = $derived(comparisonResults.map(row => row.observedAt ?? null));
+  const comparisonTimes = $derived(comparisonResults.map(suppliedObservationTime));
   const domainComparison = $derived(
     comparisonCandidates.length === 2
       ? buildBulkDomainComparison(

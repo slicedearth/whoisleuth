@@ -133,7 +133,8 @@ supplied the registrar, nameservers, registration dates and privacy status.
 Each watchlist member can also keep the time of its own last check. If a Bulk
 response gives no overall time, the saved row keeps the time this browser
 received it, marked as a receipt time. Local storage, watchlist and Bulk
-exports, and workspace backups include these details. In older records they stay
+exports, and workspace backups include these details. Bulk review manifests and
+indicator files leave a receipt time out. In older records these details stay
 unknown and are never filled in.
 
 Brand candidate review retains bounded source names/revisions, full observed

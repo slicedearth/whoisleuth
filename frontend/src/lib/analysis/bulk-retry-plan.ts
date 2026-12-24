@@ -73,7 +73,7 @@ export function buildBulkRetryPlan(
     freshness: counts,
     limitations: [
       'This repeats the selected lookup profile; the current API does not request only one upstream source.',
-      `Evidence is marked stale after ${BULK_REVIEW_STALE_AFTER_DAYS} days for review purposes; this is a local observation age, not an upstream record age.`,
+      `Evidence is marked stale after ${BULK_REVIEW_STALE_AFTER_DAYS} days for review purposes; this is the age of the local check, not of an upstream record.`,
       'Optional third-party intelligence providers are not contacted by Bulk.',
       'Sources deliberately skipped by the selected scan profile or deployment policy do not independently trigger a retry.',
       'A retry can remain partial or fail and does not convert unavailable evidence into absence.',

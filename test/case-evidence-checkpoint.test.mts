@@ -87,17 +87,22 @@ test('each DNS checkpoint follows its own query, from an admitted Lookup to ever
     spf: [['v=spf1 -all']], dmarc: [['v=DMARC1; p=none']] };
   // One value of each answer cannot be retained, so the query records a discarded value beside its success.
   const unusable: Record<Family, unknown> = { ns: 'not a hostname', caa: { critical: 999, issue: 'ca.example' }, spf: ['v=spf1 \u0001'], dmarc: ['v=DMARC1 \u0001'] };
-  const lookup = async (observedAt: string, answers: Partial<Record<Family, unknown[]>> = {}, mirrors: Record<string, unknown> = {}) => {
+  const lookup = async (observedAt: string, answers: Partial<Record<Family, unknown[]>> = {}, mirrors: Record<string, unknown> = {},
+    details: Partial<Record<Family, string | null>> = {}) => {
     const answer = { ...complete, ...answers };
     const dns = await collectDnsIntelligence('checkpoint.example', { observedAt: () => observedAt, resolvers: {
       resolve4: async () => ['192.0.2.10'], resolve6: async () => ['2001:db8::10'], resolveCname: async () => [],
       resolveMx: async () => [{ priority: 10, exchange: 'mx.checkpoint.example' }], resolveNs: async () => answer.ns, resolveCaa: async () => answer.caa,
       resolveTxt: async name => name.startsWith('_dmarc.') ? answer.dmarc : answer.spf,
     } });
+    const diagnostics = Object.fromEntries(Object.entries(dns.diagnostics as Record<string, { detail?: string }>).map(([family, { detail, ...diagnostic }]) => {
+      const recorded = Object.hasOwn(details, family) ? details[family as Family] : detail;
+      return [family, recorded == null ? diagnostic : { ...diagnostic, detail: recorded }];
+    }));
     // The collection reports success as a whole. Only the query's own diagnostics record its limit.
     const { networkContext: _network, securityTxt: _disclosure, ...base } = response({ generatedAt: observedAt, availability: {
       applicable: true, domain: 'checkpoint.example', state: 'registered', confidence: 'high',
-      dns: { ...dns, status: 'success', complete: true }, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc, ...mirrors } } as unknown as Partial<LookupHttpResponse>);
+      dns: { ...dns, diagnostics, status: 'success', complete: true }, hasSpf: dns.hasSpf, hasDmarc: dns.hasDmarc, ...mirrors } } as unknown as Partial<LookupHttpResponse>);
     const admitted = parseLookupHttpResponse(JSON.parse(JSON.stringify(base)));
     assert.ok(admitted.ok, JSON.stringify(admitted));
     return buildLookupCheckpointFacts(admitted.value, { collectionDepth: 'deep' });
@@ -145,6 +150,30 @@ test('each DNS checkpoint follows its own query, from an admitted Lookup to ever
   for (const field of ['dns.spf', 'dns.dmarc'] as const) {
     assert.deepEqual([claimed.find(item => item.field === field)?.value, claimed.find(item => item.field === field)?.completeness], [null, 'partial']);
     assert.ok(!['equal', 'changed'].includes(String(states(first, claimed).state(field))), field);
+  }
+
+  // A query cannot report an answer and a failure, or records and a missing name, at the same time.
+  for (const family of families) {
+    const field = FIELDS[family], other = families.filter(item => item !== family);
+    for (const answers of [{}, changed, { spf: [], dmarc: [] }]) for (const detail of ['timeout', 'name_not_found', 'records']) {
+      const later = await lookup(LATER, answers, {}, { [family]: detail });
+      const settled = states(first, await lookup(LATER, answers));
+      const compared = states(first, later);
+      const consistent = detail === (Object.hasOwn(answers, family) && !(answers as Partial<Record<Family, unknown[]>>)[family]!.length ? 'name_not_found' : 'records');
+      if (consistent) assert.equal(compared.state(field), settled.state(field), field + ' ' + detail);
+      else {
+        assert.notEqual(later.find(item => item.field === field)?.completeness, 'complete', field + ' ' + detail);
+        assert.ok(!['equal', 'changed'].includes(String(compared.state(field))), field + ' ' + detail);
+        assert.ok(!compared.transitions.includes(field), field + ' ' + detail);
+      }
+      for (const item of other) assert.equal(compared.state(FIELDS[item]), settled.state(FIELDS[item]), FIELDS[item] + ' beside ' + field);
+      assert.equal(compared.state('dns.a'), 'equal');
+    }
+    // Diagnostics saved before the detail was kept, or with an unknown one, still support their answers.
+    for (const detail of [null, 'A future detail']) {
+      assert.equal(states(first, await lookup(LATER, {}, {}, { [family]: detail })).state(field), 'equal', field);
+      if (family === 'ns' || family === 'caa') assert.deepEqual(states(first, await lookup(LATER, changed, {}, { [family]: detail })).transitions.sort(), ['dns.caa', 'dns.nameservers']);
+    }
   }
 });
 

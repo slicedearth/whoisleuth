@@ -1,6 +1,7 @@
 import type { BulkLookupResult } from './bulk.mts';
 import { cliCsvCell } from './csv.mts';
 import { lookupDiagnosticStates } from '../lib/lookup-diagnostics.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -122,6 +123,7 @@ function formatBulkCsv(items: readonly BulkLookupResult[], metadata?: CsvEvidenc
     if (metadata && (!retained || retained.index !== item.index || retained.query !== item.query)) throw new TypeError('CSV metadata does not match the selected result identity.');
     const availability = item.ok ? record(record(item.result).availability) : {};
     const dns = bulkDnsSummary(item);
+    const mail = dnsMailFlags(availability.dns, dns);
     return [
       item.query,
       item.ok && item.classified.type === 'domain' ? item.classified.registrableDomain || item.classified.value : '',
@@ -133,9 +135,9 @@ function formatBulkCsv(items: readonly BulkLookupResult[], metadata?: CsvEvidenc
       dns.aaaa,
       dns.ns,
       dns.mx,
-      booleanCell(dns.hasNullMx),
-      booleanCell(dns.hasSpf),
-      booleanCell(dns.hasDmarc),
+      booleanCell(mail.hasNullMx),
+      booleanCell(mail.hasSpf),
+      booleanCell(mail.hasDmarc),
       item.ok ? '' : item.error,
       ...(metadata && retained ? bulkCsvMetadataValues(retained, metadata) : []),
     ].map(cliCsvCell).join(',');

@@ -24,14 +24,19 @@ function record(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
-/** Legacy not_found diagnostics do not identify which negative answer occurred. */
+/**
+ * Legacy not_found diagnostics do not identify which negative answer occurred. A status that claims an answer beside an
+ * error or another known outcome contradicts itself, so it supports neither.
+ */
 export function readDnsQueryOutcome(value: unknown): DnsQueryOutcome | null {
   const diagnostic = record(value);
-  if (diagnostic.error != null && (diagnostic.status === 'success' || diagnostic.status === 'not_found')) return 'invalid_response';
+  const claimsAnswer = diagnostic.status === 'success' || diagnostic.status === 'not_found';
+  if (claimsAnswer && diagnostic.error != null) return 'invalid_response';
   const detail = diagnostic.detail;
-  return typeof detail === 'string' && Object.hasOwn(DNS_QUERY_OUTCOMES, detail)
-    && DNS_QUERY_OUTCOMES[detail as DnsQueryOutcome].status === diagnostic.status
-    ? detail as DnsQueryOutcome : null;
+  if (typeof detail !== 'string' || !Object.hasOwn(DNS_QUERY_OUTCOMES, detail)) return null;
+  const outcome = detail as DnsQueryOutcome;
+  if (DNS_QUERY_OUTCOMES[outcome].status === diagnostic.status) return outcome;
+  return claimsAnswer ? 'invalid_response' : null;
 }
 
 /** Use the query's own result even when the enclosing collection reports success. */
@@ -48,20 +53,40 @@ export function dnsAnswerLimited(value: unknown): boolean {
   return query.complete === false || query.truncated === true || typeof query.discarded === 'number' && query.discarded > 0;
 }
 
+/** Whether the query itself settled, with all of its records or a negative answer. Only this can support an absence. */
+export function dnsQueryAnswered(value: unknown): boolean {
+  const state = dnsQueryState(value);
+  return (state === 'success' || state === 'not_found') && !dnsAnswerLimited(value);
+}
+
 /** A legacy aggregate can lack diagnostics, but must not contradict an explicit query limit. */
 export function dnsQueryLimited(dns: unknown, family: string): boolean {
   const diagnostic = record(record(dns).diagnostics)[family];
   if (diagnostic == null) return false;
-  const query = record(diagnostic);
-  const state = dnsQueryState(query);
   const values = record(record(dns).records)[family];
-  return (state !== 'success' && state !== 'not_found') || dnsAnswerLimited(query)
-    || state === 'not_found' && Array.isArray(values) && values.length > 0;
+  return !dnsQueryAnswered(diagnostic) || dnsQueryState(diagnostic) === 'not_found' && Array.isArray(values) && values.length > 0;
 }
 
 /** Compact consumers cannot recover per-query errors after they drop the diagnostics. */
 export function compactDnsLimited(dns: unknown): boolean {
   return ['a', 'aaaa', 'cname', 'caa', 'ns', 'mx', 'spf', 'dmarc'].some(field => dnsQueryLimited(dns, field));
+}
+
+/**
+ * The recorded mail flags, each qualified only by its own query. A limited query keeps an observed MX, SPF or DMARC
+ * record, but cannot support its absence. A null MX must be the only record, so it needs the whole MX answer.
+ */
+export function dnsMailFlags(dns: unknown, recorded: unknown) {
+  const flags = record(recorded);
+  const flag = (value: unknown) => typeof value === 'boolean' ? value : null;
+  const observed = (family: 'mx' | 'spf' | 'dmarc', value: unknown) =>
+    value === false && dnsQueryLimited(dns, family) ? null : flag(value);
+  return {
+    hasMx: observed('mx', flags.hasMx),
+    hasNullMx: dnsQueryLimited(dns, 'mx') ? null : flag(flags.hasNullMx),
+    hasSpf: observed('spf', flags.hasSpf),
+    hasDmarc: observed('dmarc', flags.hasDmarc),
+  };
 }
 
 export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {

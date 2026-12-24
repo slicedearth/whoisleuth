@@ -471,6 +471,11 @@ function readObservationEnvelope(value: unknown): ObservationReadResult {
   return { state: 'supported', observation: createObservationFromSnapshot(record) };
 }
 
+/** The observation time of a saved row. A receipt time shows when a response arrived, not when anything was observed. */
+function suppliedObservationTime(row: Readonly<{ observedAt?: unknown; observedAtBasis?: unknown }>): string | null {
+  return row.observedAtBasis === 'receipt' ? null : normalizeExplicitIsoTimestamp(row.observedAt);
+}
+
 export {
   MAX_OBSERVATION_DIAGNOSTICS,
   MAX_OBSERVATION_LIMITATIONS,
@@ -482,6 +487,7 @@ export {
   normalizeLegacyIsoTimestamp,
   readObservationEnvelope,
   readObservationTime,
+  suppliedObservationTime,
 };
 
 export type {

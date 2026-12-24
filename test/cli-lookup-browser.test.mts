@@ -255,6 +255,38 @@ describe('lookup terminal evidence browser', () => {
     assert.doesNotMatch(terminal, /must-not-render|privateCertificateBytes/u);
   });
 
+  test('reports a mail absence only from a query that settled', () => {
+    const settled = { status: 'not_found', detail: 'no_data', truncated: false, discarded: 0 };
+    const lines = (spf: Record<string, unknown> | undefined, hasSpf = false, mx: Record<string, unknown> = settled, hasNullMx = false) => {
+      const document = lookupDocument();
+      Object.assign(document.availability.dns, {
+        hasMx: false, hasNullMx, mxHosts: [], hasSpf, hasDmarc: false, diagnostics: { mx, ...(spf ? { spf } : {}), dmarc: settled },
+        records: { ...document.availability.dns.records, mx: hasNullMx ? [{ priority: 0, exchange: '.' }] : [], spf: hasSpf ? ['v=spf1 -all'] : [], dmarc: [] },
+      });
+      const terminal = formatTerminalLookup(parseSavedLookupDocument(JSON.stringify({ ...document, registrableDomain: document.query })), { detail: 'verbose' });
+      return ['Mail exchange', 'SPF', 'DMARC', 'Query states'].map(label => new RegExp(`^${label} {2,}(?!v=)(\\S.*)$`, 'mu').exec(terminal)?.[1] ?? null);
+    };
+    const absent = ['No MX observed', 'No record observed', 'No record observed', null];
+    assert.deepEqual(lines(settled), absent);
+    // Older files can lack the detail, or the diagnostic itself.
+    assert.deepEqual(lines({ status: 'not_found' }), absent);
+    assert.deepEqual(lines(undefined), absent);
+    for (const query of [{ status: 'success', detail: 'timeout' }, { status: 'success', detail: 'name_not_found' }, { status: 'not_found', detail: 'timeout' }, { status: 'error', detail: 'timeout' }]) {
+      // The other mail queries keep their own answers, and a retained record is still shown beside the failed query.
+      assert.deepEqual(lines(query), ['No MX observed', 'Unavailable', 'No record observed', 'SPF Error'], JSON.stringify(query));
+      assert.deepEqual(lines(query, true), ['No MX observed', 'Record observed', 'No record observed', 'SPF Error'], JSON.stringify(query));
+    }
+    for (const limit of [{ complete: false }, { truncated: true }, { discarded: 1 }]) {
+      const query = { ...settled, status: 'success', detail: 'records', ...limit };
+      assert.deepEqual(lines(query), ['No MX observed', 'Unavailable', 'No record observed', 'SPF Partial'], JSON.stringify(query));
+      assert.deepEqual(lines(query, true), ['No MX observed', 'Record observed', 'No record observed', 'SPF Partial'], JSON.stringify(query));
+    }
+    // A null MX must be the only record, so a cut answer cannot establish it.
+    const nullMx = { ...settled, status: 'success', detail: 'records' };
+    assert.deepEqual(lines(settled, false, nullMx, true), ['Null MX observed', ...absent.slice(1)]);
+    assert.deepEqual(lines(settled, false, { ...nullMx, discarded: 1 }, true), ['Unavailable', 'No record observed', 'No record observed', 'MX Partial']);
+  });
+
   test('keeps every canonical verbose formatter section reachable and searchable', () => {
     const document = lookupDocument();
     Reflect.set(document, 'sslbl', {

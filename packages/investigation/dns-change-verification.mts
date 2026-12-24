@@ -4,7 +4,7 @@ import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../contracts/lookup-evidence.mts';
 import { canonicalDsRecord, canonicalMxRecord } from '../evidence/domain-control-runtime.mts';
-import { compareMxValues, DNS_QUERY_OUTCOMES, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
+import { compareMxValues, DNS_QUERY_OUTCOMES, dnsQueryAnswered, dnsQueryState, lookupMxObservation, validNullMxSet } from '../evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../evidence/observation.mts';
 import { publishedValueLimited, registrationSource } from '../evidence/registration-nameservers.mts';
@@ -146,7 +146,8 @@ export function projectDnsChangeObservation(input: Readonly<{
     registryDs: observation(registryDs, registryAt, registryComplete('dsData') && registryDs !== null
       && (registryDs.length > 0 ? registry.delegationSigned !== false : registry.delegationSigned === false)),
     recursiveNs: observation(recursiveNs, dns.observedAt, (dns.status === 'success' || dns.status === 'partial')
-      && nsQuery.status === 'success' && nsQuery.error == null && nsQuery.truncated === false && nsQuery.discarded === 0 && Boolean(recursiveNs?.length)),
+      && dnsQueryState(nsQuery) === 'success' && dnsQueryAnswered(nsQuery) && nsQuery.truncated === false && nsQuery.discarded === 0
+      && Boolean(recursiveNs?.length)),
     authorities: [...sampled.entries()],
   };
 }

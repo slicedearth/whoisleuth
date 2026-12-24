@@ -6,6 +6,7 @@ import { compareCodeUnits } from '../lib/bounded-contract-normalizers.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 import { isRecord, recordOrEmpty } from '../lib/json-record.mts';
 import { classifyQuery } from '../lib/classify.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { CliUsageError } from './errors.mts';
 import { PASSIVE_MAIL_INTERPRETATION, PASSIVE_MAIL_LABELS, type PassiveMailState } from '../packages/contracts/passive-mail.mts';
@@ -26,10 +27,6 @@ function text(value: unknown, maximum = 500): string {
   return typeof value === 'string'
     ? value.replace(UNSAFE_TEXT_GLOBAL_RE, ' ').replace(/\s+/gu, ' ').trim().slice(0, maximum)
     : '';
-}
-
-function boolean(value: unknown): boolean | null {
-  return typeof value === 'boolean' ? value : null;
 }
 
 function timestamp(value: unknown, label: string): string {
@@ -212,10 +209,7 @@ function normalizeMailRow(value: unknown) {
   const hosts = Array.isArray(availability.mxHosts)
     ? availability.mxHosts.filter((value): value is string => typeof value === 'string')
     : [];
-  const hasMx = boolean(availability.hasMx);
-  const hasNullMx = boolean(availability.hasNullMx);
-  const hasSpf = boolean(availability.hasSpf);
-  const hasDmarc = boolean(availability.hasDmarc);
+  const { hasMx, hasNullMx, hasSpf, hasDmarc } = dnsMailFlags(availability.dns, availability);
   const state = mailState({ dnsStatus, hasMx, hasNullMx, hasSpf, hasDmarc });
   const providers = providerDomains(hosts);
   return {

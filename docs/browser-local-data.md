@@ -50,19 +50,26 @@ cannot replace a newer one. Conflicting copies of one ID stop the import.
 If the collection is full, the import reports how many snapshots it skipped
 and keeps the existing history.
 
-Saving a Bulk result to Monitor uses the observation time, not the time the
-session was reopened. A dated baseline cannot be overwritten by older or
-undated results. Watchlist history is one sequence, so a result from before the
-list's latest check cannot join it, even for a member that check did not
-include. Rescan or use a separate watchlist.
+Saving a Bulk result to Monitor uses the time in the response, not the time the
+session was reopened. If the response gave no overall time, Monitor orders the
+row by its local check time, which is when this browser received the response.
+Watchlists do not mark which kind of time they keep, so a member's check time
+does not show when a source observed the evidence. A dated baseline cannot be
+overwritten by older or undated results. Each member is ordered by its own
+check, so one member's result can be earlier than another member's. The list
+keeps the time of its latest check. If a member's stored check is newer, rescan
+or use a separate watchlist.
 
 A live Bulk response normally has no overall observation time, so each new row
 takes the time this browser received its response, by this device's clock. The
 saved session marks that time as a receipt time. A time in the response is kept
 as given, and one that is invalid or marked unavailable leaves the row undated.
 Scores, registration dates and source times do not use the receipt time, and
-Case evidence still uses the time its sources answered. Imported and reopened
-rows are never given a new time. Rescan an undated row to date it.
+Case evidence still uses the time its sources answered. Review manifests,
+indicator files and saved-session comparisons show the observation time as
+unknown when a row has only a receipt time; source times stay as they were.
+Imported and reopened rows are never given a new time. Rescan an undated row to
+date it.
 
 Watchlist schema 7 keeps a check time for each member. Updating some members
 leaves the others with their own time, or with none. A result supplied without
@@ -83,8 +90,11 @@ completely. Another source's success does not stand in for it. A single Lookup
 checks each value on its own, so a withheld registrar does not remove complete
 nameservers that the other source published. Watchlist history does not report
 a change between values known to come from different sources, and the baseline
-keeps the first source's value until that source answers again. In older
-records the source stays unknown.
+keeps the first source's value until that source answers again. A newer value
+without a recorded source, including one from an import or backup, is kept as
+the latest result. It is not reported as a change and does not replace a
+baseline value whose source is known. A reviewed hosted restore still replaces
+both. In older records the source stays unknown.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

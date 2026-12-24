@@ -7,6 +7,7 @@ import { registrationProvenance } from '../evidence/registration-nameservers.mts
 import {
   appendWatchlistScan,
   compactWatchlistResults,
+  keepsStoredMember,
   type CompactWatchlistRecord,
 } from '../workspace/watchlist-history.mts';
 import {
@@ -480,6 +481,7 @@ export class ScheduledMonitorDispatcher {
       || mode === 'deep' && result.webCollectionQuality?.page !== 'complete';
     const completedMs = this.nowMs();
     const completedAt = new Date(completedMs).toISOString();
+    let limited = inconclusive;
     const completion = await this.repository.update<ScheduledMonitorCompletionResult>((state) => {
       const run = state.activeRun;
       if (!run
@@ -489,9 +491,15 @@ export class ScheduledMonitorDispatcher {
         return { state, result: { status: 'superseded' }, changed: false };
       }
       // Keep a supplied observation time. Otherwise the end of this member's own lookup dates it, never the end of the run.
-      run.results.push({ ...result, observedAt: result.observedAt && result.observedAt <= completedAt ? result.observedAt : completedAt });
+      const row = { ...result, observedAt: result.observedAt && result.observedAt <= completedAt ? result.observedAt : completedAt };
+      const watchlist = state.watchlists.find((item) => item.id === run.watchlistId);
+      const source = watchlist?.sources.find((item) => item.domain === row.domain);
+      // A stored check that stays in place is limited coverage, counted once even if the lookup was also inconclusive.
+      limited = inconclusive || Boolean(watchlist
+        && keepsStoredMember(watchlist.entry, { ...row, mutationTypes: source?.mutationTypes ?? [] }, completedAt));
+      run.results.push(row);
       run.cursor += 1;
-      run.errorCount += inconclusive ? 1 : 0;
+      run.errorCount += limited ? 1 : 0;
       run.updatedAt = completedAt;
       run.lease = null;
       if (run.cursor < run.sources.length) {
@@ -501,7 +509,6 @@ export class ScheduledMonitorDispatcher {
         return { state, result: { status: 'continue', cursor: run.cursor } };
       }
 
-      const watchlist = state.watchlists.find((item) => item.id === run.watchlistId);
       if (!watchlist || !watchlist.enabled || watchlist.revision !== run.watchlistRevision) {
         state.activeRun = null;
         return { state, result: { status: 'superseded' } };
@@ -516,14 +523,17 @@ export class ScheduledMonitorDispatcher {
         mode,
         // An uploaded or clock-shifted check may not be older. Keep that member instead of failing the whole run.
         unorderedMembers: 'retain',
+        limitedMembers: run.errorCount,
       });
-      const status = run.errorCount > 0 ? 'partial' : 'complete';
+      // A run that began before retained members were counted can hold a lower total.
+      const limitedCount = Math.max(run.errorCount, appended.retainedMembers);
+      const status = limitedCount > 0 ? 'partial' : 'complete';
       watchlist.entry = appended.entry;
       watchlist.lastRunAt = completedAt;
       watchlist.nextRunAt = new Date(completedMs + watchlist.intervalHours * 60 * 60 * 1000).toISOString();
       watchlist.status = status;
-      watchlist.lastError = run.errorCount > 0
-        ? `${run.errorCount} of ${run.sources.length} scheduled lookups were inconclusive; prior conclusive evidence was retained.`
+      watchlist.lastError = limitedCount > 0
+        ? `${limitedCount} of ${run.sources.length} scheduled lookups were inconclusive${appended.retainedMembers ? ' or not newer than the stored check' : ''}; prior ${appended.retainedMembers ? '' : 'conclusive '}evidence was retained.`
         : null;
       watchlist.updatedAt = completedAt;
       watchlist.revision = nextScheduledMonitorRevision(watchlist.revision);
@@ -542,7 +552,7 @@ export class ScheduledMonitorDispatcher {
     }, this.signal ? { signal: this.signal } : undefined);
 
     if (completion.result.status !== 'superseded' && !this.signal?.aborted) {
-      try { this.onLookupSettled?.(!inconclusive); } catch { /* Progress cannot change a committed outcome. */ }
+      try { this.onLookupSettled?.(!limited); } catch { /* Progress cannot change a committed outcome. */ }
     }
     if (completion.result.status === 'continue') {
       if (reserveFollowing) this.#reservation = { runId: message.runId, cursor: completion.result.cursor, token };

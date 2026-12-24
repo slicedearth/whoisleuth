@@ -21,6 +21,7 @@ import {
   applyReviewedHostedWatchlistRestore,
 } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { mergeHostedWatchlist, resolveWatchlistMutationTarget } from '../frontend/src/lib/watchlists.ts';
+import { registrationFieldSource } from '../packages/evidence/registration-nameservers.mts';
 import { appendWatchlistScan, watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/workspace/watchlist-history.mts';
 import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -261,6 +262,112 @@ test('a later import or backup keeps a dated member check that only a reviewed r
     const restored = applyReviewedHostedWatchlistRestore(known, planHostedWatchlistRestore(known, 'Review', withoutSource.Review!));
     assert.deepEqual(restored.Review!.baseline, withoutSource.Review!.baseline);
   }
+});
+
+test('a newer check without a source neither replaces nor hides a registration value whose source is known', async () => {
+  const at = (step: number) => new Date(Date.parse(T1) + step * 60 * 60 * 1000).toISOString();
+  type Step = readonly [registrar: string, source?: 'rdap' | 'whois' | undefined, rest?: Partial<Row>];
+  const backup = async (current: Store): Promise<Store> => {
+    const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: current }, { generatedAt: at(24) })));
+    const sections = (await previewWorkspaceArchive(archive, {})).sections.filter(section => section.id === 'watchlists');
+    return requiredValue(mergeReadyWorkspaceArchiveData({}, sections, at(24))[0]).document as Store;
+  };
+  const row = ([registrarName, registrationSource, rest]: Step, step: number): Row => {
+    const { registrationSource: _source, ...unsourced } = MEMBER_A;
+    return { ...unsourced, registrarName, ...(registrationSource ? { registrationSource } : {}), ...rest, observedAt: at(step) };
+  };
+  const play = async (steps: readonly Step[], persist: (current: Store) => Store | Promise<Store>) => {
+    let current: Store = {};
+    const reported: string[][] = [];
+    for (const [step, value] of steps.entries()) {
+      const saved = saveRows(current, [row(value, step)]);
+      reported.push(saved.changes.map(change => `${change.field}: ${change.before} to ${change.after}`));
+      current = await persist(saved.watchlists);
+      const latest = current.Review!.results[0]!;
+      assert.deepEqual([latest.registrarName, registrationFieldSource(latest, 'registrarName')], [value[0], value[1] ?? null], 'the latest row keeps its own value and source');
+      assert.equal(current.Review!.history.at(-1)!.changeCount, saved.changes.length, 'the stored event reports the same changes');
+    }
+    return { reported, baseline: current.Review!.baseline[0]!, current };
+  };
+  const registrar = (before: string, after: string) => [`registrarName: ${before} to ${after}`];
+
+  for (const persist of [(current: Store) => current, reload, transfer, backup]) for (const [first, second] of [['rdap', 'whois'], ['whois', 'rdap']] as const) {
+    // Two sources that name the registrar differently, with an unsourced check between them.
+    const mixed = await play([['A', first], ['B', second], ['A'], ['B', second], ['A', first]], persist);
+    assert.deepEqual(mixed.reported, [[], [], [], [], []]);
+    assert.deepEqual([mixed.baseline.registrarName, mixed.baseline.registrationSource], ['A', first]);
+    // Whatever value it has, a check without a source reports no change once the recorded value has one.
+    for (const steps of [
+      [['A', first], ['B', second], ['B'], ['A', first]],
+      [['A', first], ['B'], ['A', first]],
+      [['A', first], ['B'], ['C'], ['A', first]],
+      [['A', first], ['B', second], ['C'], ['B', second]],
+      [['A', first], ['B', second], ['C'], ['D'], ['B', second], ['A', first]],
+    ] satisfies Step[][]) {
+      const { reported, baseline } = await play(steps, persist);
+      assert.deepEqual(reported, steps.map(() => []), JSON.stringify(steps));
+      assert.deepEqual([baseline.registrarName, baseline.registrationSource], ['A', first]);
+    }
+
+    // Real changes stay visible, from the recorded source and from the second one.
+    const moved = await play([['A', first], ['B', second], ['A'], ['C', first]], persist);
+    assert.deepEqual(moved.reported.at(-1), registrar('A', 'C'));
+    assert.deepEqual([moved.baseline.registrarName, moved.baseline.registrationSource], ['C', first]);
+    assert.deepEqual((await play([['A', first], ['B', second], ['D', second]], persist)).reported.at(-1), registrar('B', 'D'));
+    // A value first seen without a source is reported when the recorded source states it.
+    assert.deepEqual((await play([['A', first], ['C'], ['C'], ['C', first], ['C', first]], persist)).reported, [[], [], [], registrar('A', 'C'), []]);
+    // A list that never named a source is still compared, until its recorded value has one.
+    assert.deepEqual((await play([['A'], ['B'], ['C', first], ['D', first], ['E']], persist)).reported,
+      [[], registrar('A', 'B'), registrar('B', 'C'), registrar('C', 'D'), []]);
+
+    // Each field keeps its own source, and evidence that is not a registration value follows the newer check.
+    const nameserver = (name: string) => ({ scanDepth: 'deep', nameservers: [name], registrationFieldSources: { nameservers: second } }) as const;
+    const fields = await play([
+      ['A', first, { ...nameserver('ns1.example'), expiryDate: '2027-01-01', hasMx: false }],
+      ['B', undefined, { scanDepth: 'deep', nameservers: ['ns2.example'], expiryDate: '2028-01-01', hasMx: true }],
+      ['A', first, { ...nameserver('ns1.example'), expiryDate: '2027-01-01', hasMx: true }],
+      // One check can change the nameservers from their own source while its registrar has none.
+      ['B', undefined, { ...nameserver('ns3.example'), hasMx: false }],
+      ['A', first, { ...nameserver('ns3.example'), expiryDate: '2028-01-01', hasMx: false }],
+    ], persist);
+    const names = fields.reported.map(changes => changes.map(change => change.split(':')[0]));
+    assert.deepEqual(names.map(changes => changes.sort()), [[], ['hasMx'], [], ['hasMx', 'nameservers'], ['expiryDate']]);
+    assert.deepEqual([registrationFieldSource(fields.baseline, 'registrarName'), registrationFieldSource(fields.baseline, 'nameservers'), fields.baseline.nameservers, fields.baseline.hasMx],
+      [first, second, ['ns3.example'], false]);
+
+    // Another member is recorded as usual beside a protected one.
+    const other = saveRows((await play([['A', first], ['B', second]], persist)).current, [row(['A'], 5), { ...MEMBER_B, registrarName: 'First', observedAt: at(5) }]);
+    const next = saveRows(await persist(other.watchlists), [row(['B', second], 6), { ...MEMBER_B, registrarName: 'Second', observedAt: at(6) }]);
+    assert.deepEqual(next.changes.map(change => [change.domain, change.before, change.after]), [['b.example', 'First', 'Second']]);
+  }
+});
+
+test('importing a newer unsourced copy keeps the last value whose source is known, and only a reviewed restore drops it', async () => {
+  const { registrationSource: _source, ...unsourced } = MEMBER_A;
+  const local = saveRows(saveRows({}, [{ ...MEMBER_A, registrarName: 'A', observedAt: NOW }]).watchlists,
+    [{ ...MEMBER_A, registrarName: 'B', registrationSource: 'whois', observedAt: T1 }]).watchlists;
+  const importFile = async (store: Store) => mergeWatchlistStores(local, JSON.parse(JSON.stringify(buildWatchlistExport(store, T3)))).watchlists;
+  const importBackup = async (store: Store) => {
+    const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: store }, { generatedAt: T3 })));
+    const sections = (await previewWorkspaceArchive(archive, { watchlists: local })).sections.filter(section => section.id === 'watchlists');
+    return requiredValue(mergeReadyWorkspaceArchiveData({ watchlists: local }, sections, T3)[0]).document as Store;
+  };
+  const next = (current: Store, registrarName: string, registrationSource: 'rdap' | 'whois') =>
+    saveRows(current, [{ ...MEMBER_A, registrarName, registrationSource, observedAt: T3 }]).changes.map(change => [change.before, change.after]);
+  const incoming = saveRows({}, [{ ...unsourced, registrarName: 'A', hasMx: true, observedAt: T2 }, { ...MEMBER_B, observedAt: T2 }]).watchlists;
+  for (const merge of [importFile, importBackup]) {
+    const merged = await merge(incoming);
+    // The newer check is accepted as it is, including the other member and the fields without a registration source.
+    assert.deepEqual(merged.Review!.results, incoming.Review!.results);
+    assert.deepEqual(merged.Review!.baseline.map(row => [row.domain, row.registrarName, row.registrationSource, row.hasMx]),
+      [['a.example', 'A', 'rdap', true], ['b.example', 'First', 'rdap', null]]);
+    assert.deepEqual([next(merged, 'B', 'whois'), next(merged, 'A', 'rdap'), next(merged, 'C', 'rdap')], [[], [], [['A', 'C']]]);
+    // Importing the same copy again changes nothing, and a newer copy that names a source replaces the value.
+    assert.deepEqual((await merge(saveRows({}, [{ ...MEMBER_A, registrarName: 'C', registrationSource: 'whois', observedAt: T2 }]).watchlists)).Review!.baseline
+      .map(row => [row.registrarName, row.registrationSource]), [['C', 'whois']]);
+  }
+  const restored = applyReviewedHostedWatchlistRestore(local, planHostedWatchlistRestore(local, 'Review', incoming.Review!));
+  assert.deepEqual(restored.Review!.baseline, incoming.Review!.baseline);
 });
 
 test('adding a member that was checked earlier does not move the list back in time', () => {

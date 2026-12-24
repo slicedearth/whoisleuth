@@ -91,6 +91,32 @@ describe('passive mail exposure review', () => {
     assert.equal(mailState({ dnsStatus: 'success', hasMx: true, hasNullMx: false, hasSpf: null, hasDmarc: null }), 'mail_auth_incomplete');
   });
 
+  test('reports a missing mail record only when the query of that family settled', () => {
+    const records = { status: 'success', detail: 'records' }, none = { status: 'not_found', detail: 'no_data' };
+    const review = (flags: Record<string, boolean>, diagnostics?: Record<string, unknown>) => {
+      const item = bulkItem('alpha.example', { hasNullMx: false, mxHosts: flags.hasMx ? ['mx.alpha.example'] : [], ...flags });
+      const { rows, providerCoverage } = buildCliMailReview(bulkDocument([{
+        ...item, availability: { ...item.availability, dns: { ...item.availability.dns, ...(diagnostics ? { diagnostics } : {}) } },
+      }]), ISO);
+      const [row] = rows;
+      assert.ok(row);
+      return [row.state, row.hasMx, row.hasSpf, row.hasDmarc, providerCoverage.rowsWithIncompleteDns];
+    };
+    const spfAbsent = { hasMx: true, hasSpf: false, hasDmarc: true }, noMail = { hasMx: false, hasSpf: false, hasDmarc: false };
+    for (const limited of [{ status: 'success', detail: 'timeout' }, { status: 'error', detail: 'timeout' }, { ...records, discarded: 1 }]) {
+      assert.deepEqual(review(spfAbsent, { mx: records, spf: limited, dmarc: records }), ['mail_auth_incomplete', true, null, true, 0]);
+      assert.deepEqual(review({ ...spfAbsent, hasSpf: true }, { mx: records, spf: limited, dmarc: records }), ['authenticated_mail', true, true, true, 0]);
+      // A settled DMARC absence is still a gap beside the limited SPF query.
+      assert.deepEqual(review({ ...spfAbsent, hasDmarc: false }, { mx: records, spf: limited, dmarc: none }), ['mail_auth_gap', true, null, false, 0]);
+      assert.deepEqual(review(noMail, { mx: limited, spf: none, dmarc: none }), ['evidence_incomplete', null, false, false, 1]);
+    }
+    // Older rows can lack the detail, the query, or every query.
+    for (const diagnostics of [{ mx: records, spf: none, dmarc: records }, { spf: { status: 'not_found' } }, {}, undefined]) {
+      assert.deepEqual(review(spfAbsent, diagnostics), ['mail_auth_gap', true, false, true, 0]);
+    }
+    assert.deepEqual(review(noMail, { mx: none, spf: none, dmarc: none }), ['no_explicit_mx', false, false, false, 0]);
+  });
+
   test('accepts Bulk JSONL and rejects unversioned or oversized input', async () => {
     const rows = [bulkItem('alpha.example', { hasMx: false, hasNullMx: false, hasSpf: null, hasDmarc: null })];
     assert.equal(buildCliMailReview(rows.map((row) => JSON.stringify(row)).join('\n')).rows.length, 1);

@@ -148,6 +148,25 @@ test('a limit on the whole registry answer leaves both registry sets incomplete,
   }
 });
 
+test('a resolver query that contradicts its detail or was cut leaves only its own set incomplete', async () => {
+  for (const [query, complete] of [[{}, true], [{ detail: 'records' }, true], [{ detail: 'timeout' }, false], [{ detail: 'name_not_found' }, false],
+    [{ detail: 'records', complete: false }, false], [{ detail: 'records', truncated: true }, false], [{ detail: 'records', discarded: 1 }, false]] as const) {
+    const name = JSON.stringify(query);
+    const saved = withDocument(deepLookup(EARLY, [], { mx: 'mail.example.test' }), ({ availability }) => {
+      const { diagnostics } = (availability as { dns: { diagnostics: { ns: object } } }).dns;
+      diagnostics.ns = { status: 'success', truncated: false, discarded: 0, ...query };
+    });
+    const portable = JSON.stringify(buildLookupEvidence(JSON.parse(saved), { generatedAt: RECHECK_AT }));
+    for (const [format, raw] of Object.entries({ saved, portable })) {
+      await parity(encode(raw), `${format} ${name}`);
+      const result = await cliRead(encode(raw));
+      assert.ok('observation' in result && result.observation, `${format} ${name}`);
+      const { recursiveNs, registryNs, mx } = result.observation as DnsChangeObservation;
+      assert.deepEqual([recursiveNs.complete, recursiveNs.values?.length, registryNs.complete, mx.complete], [complete, 2, true, true], `${format} ${name}`);
+    }
+  }
+});
+
 test('malformed, duplicate, oversized, future and contradictory files are rejected as saved Lookups in both runtimes', async () => {
   const current = deepLookup(EARLY, [{ address: '192.0.2.8', state: 'success', nameservers: [NEW_NS] }]);
   const rejected: [string, Uint8Array<ArrayBuffer>, RegExp][] = [

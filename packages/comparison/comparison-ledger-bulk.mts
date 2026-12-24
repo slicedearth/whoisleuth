@@ -10,6 +10,7 @@ import {
 } from '../workspace/bulk-session-model.mts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
 import { compactRegistrationState, registrationFieldSource } from '../evidence/registration-nameservers.mts';
+import { suppliedObservationTime } from '../evidence/observation.mts';
 import {
   MAX_COMPARISON_LEDGER_BULK_PAIRS,
   boundedComparisonLedgerId,
@@ -46,7 +47,7 @@ function bulkSide(session: BulkSession, result: BulkSessionResult | null, family
     source: `Saved Bulk ${model ? 'row' : 'session'} · ${session.name}`,
     sourceState: sourceState ?? (result ? bulkFamilyState(result, family) : session.state),
     value,
-    observedAt: model ? result?.observedAt ?? null : result?.sourceCoverage.find(item => item.source === source)?.observedAt ?? null,
+    observedAt: model ? result && suppliedObservationTime(result) : result?.sourceCoverage.find(item => item.source === source)?.observedAt ?? null,
     retainedAt: session.updatedAt,
   };
 }
@@ -428,7 +429,7 @@ export function buildBulkComparisonCandidates(sessionsRaw: unknown, pairsRaw: un
       completeness: pairCompleteness,
       truncated: [earlier, later].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated)),
       limitations: [
-        `Session completion (earlier → later): ${earlier.completedAt ?? 'not retained'} → ${later.completedAt ?? 'not retained'}. Field observations use their own source times; derived models use row times.`,
+        `Session completion (earlier → later): ${earlier.completedAt ?? 'not retained'} → ${later.completedAt ?? 'not retained'}. Field observations use their own source times; derived models use the row's observation time, which is unknown when only the receipt of the response was recorded.`,
         ...comparison.limitations,
         ...(pairCompleteness === 'complete' ? [] : ['At least one compact field or retained source state is not completely comparable across both selected sessions.']),
       ],

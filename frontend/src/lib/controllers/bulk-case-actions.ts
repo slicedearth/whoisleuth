@@ -2,6 +2,7 @@ import type { CaseInput, CaseRecord } from '../cases.ts';
 import type { ScanResult } from '../analysis/bulk-result-model.ts';
 import { normalizeHttpSummary } from '../analysis/http-summary.ts';
 import { caseCaptureTime } from '../../../../packages/cases/case-evidence-quality.mts';
+import { suppliedObservationTime } from '../../../../packages/evidence/observation.mts';
 import { casePruningNotice } from '../analysis/case-mutation-feedback.ts';
 import { failedLocalMutationOutcome, summarizeLocalMutationOutcomes, type LocalMutationOutcome } from '../local-mutation-outcome.ts';
 
@@ -25,7 +26,7 @@ const REFRESH_WARNING = ' The change was saved, but cases could not be reread. T
 export function bulkCaseInput(row: ScanResult) {
   const saved = row.saved;
   // Receiving a response does not show that any source answered, so it cannot date Case evidence.
-  const capturedAt = caseCaptureTime(saved.observedAtBasis === 'receipt' ? null : saved.observedAt,
+  const capturedAt = caseCaptureTime(suppliedObservationTime(saved),
     row.sourceCoverage.filter(item => CASE_OBSERVATION_SOURCES.has(item.source)));
   const evidence = capturedAt ? {
     capturedAt,

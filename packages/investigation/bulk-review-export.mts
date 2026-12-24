@@ -8,7 +8,7 @@ import {
   type BulkReviewState,
 } from '../workspace/bulk-review-model.mts';
 import { SORTED_JSON_V2, sha256ArtifactDigestV2 } from '../evidence/artifact-integrity.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, suppliedObservationTime } from '../evidence/observation.mts';
 import {
   BULK_REVIEW_MANIFEST_SCHEMA,
   BULK_REVIEW_MANIFEST_VERSION,
@@ -51,7 +51,7 @@ export async function buildBulkReviewManifest(input: Readonly<{
       reviewState: states.get(item.domain) || 'unreviewed',
       resultState: item.status,
       scanDepth: item.scanDepth,
-      observedAt: item.observedAt,
+      observedAt: suppliedObservationTime(item),
       sourceCoverage: item.sourceCoverage.map(({ source, state, observedAt }) => ({ source, state, observedAt })),
       profileContext: { ...item.profileContext },
     };

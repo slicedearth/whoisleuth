@@ -25,6 +25,11 @@ import { createScheduledMonitorManager } from '../lib/scheduled-monitor-manageme
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
+import { appendWatchlistScan, keepsStoredMember, MAX_WATCHLIST_HISTORY_EVENTS, normalizeWatchlistEntry, projectWatchlistDomainHistory } from '../packages/workspace/watchlist-history.mts';
+import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
+import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
+import { buildComparisonLedgerDetails, buildComparisonLedgerIndex } from '../frontend/src/lib/analysis/comparison-ledger.ts';
+import { buildRetainedEvidenceTimeline } from '../frontend/src/lib/analysis/retained-evidence-timeline.ts';
 import type {
   ScheduledMonitorDelivery,
   ScheduledMonitorDispatcherOptions,
@@ -110,7 +115,9 @@ async function harness({
   lookup,
   enqueue,
   onRunCompleted,
-}: Partial<Pick<ScheduledMonitorDispatcherOptions, 'lookup' | 'enqueue' | 'onRunCompleted'>> = {}) {
+  onLookupSettled,
+  watchlistModes,
+}: Partial<Pick<ScheduledMonitorDispatcherOptions, 'lookup' | 'enqueue' | 'onRunCompleted' | 'onLookupSettled' | 'watchlistModes'>> = {}) {
   let now = START;
   let id = 0;
   const rawStore = new MemoryVersionedTextStore();
@@ -126,7 +133,7 @@ async function harness({
     domain: string;
     options: Parameters<ScheduledMonitorDispatcherOptions['lookup']>[1];
   }> = [];
-  const dispatcher = new ScheduledMonitorDispatcher({
+  const worker = () => new ScheduledMonitorDispatcher({
     repository,
     lookup: lookup || (async (domain, options) => {
       lookupCalls.push({ domain, options: structuredClone(options) });
@@ -144,9 +151,13 @@ async function harness({
     now: () => now,
     randomUUID: () => `generated-${String(++id).padStart(8, '0')}`,
     ...(onRunCompleted ? { onRunCompleted } : {}),
+    ...(onLookupSettled ? { onLookupSettled } : {}),
+    ...(watchlistModes ? { watchlistModes } : {}),
   });
   return {
-    dispatcher,
+    dispatcher: worker(),
+    /** Another dispatcher that shares only the stored state, as a separate delivery would. */
+    worker,
     repository,
     rawStore,
     deliveries,
@@ -316,11 +327,232 @@ test('a scheduled run keeps a later stored check instead of failing or rolling i
   await h.seed([watchlist]);
   assert.equal(await h.dispatcher.tick(), 'queued');
   assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
-  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'partial');
   const { entry } = required((await h.repository.read()).watchlists[0]);
   assert.deepEqual(entry.results.map(item => [item.availability, item.observedAt]), [['available', later], ['registered', new Date(START).toISOString()]]);
   assert.deepEqual(required(entry.history.at(-1)).changes.map(change => change.domain), ['beta.example']);
 });
+
+test('a scheduled run counts and dates only the members it accepted', async () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  type Answer = readonly [registrar: string, minutes: number] | null;
+  const answers = new Map<string, Answer>();
+  const settled: boolean[] = [], summaries: Array<{ status: string; changes: number }> = [];
+  const h = await harness({
+    lookup: async domain => {
+      const answer = answers.get(domain);
+      if (!answer) throw new Error('upstream unavailable');
+      return { observedAt: at(answer[1]), availability: { state: 'registered', source: 'rdap', registrar: { name: answer[0] } },
+        diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } } };
+    },
+    onRunCompleted: ({ status, changes }) => { summaries.push({ status, changes }); },
+    onLookupSettled: ok => { settled.push(ok); },
+  });
+  const run = async (alpha: Answer, beta: Answer) => {
+    answers.set('alpha.example', alpha).set('beta.example', beta);
+    settled.length = summaries.length = 0;
+    const before = required((await h.repository.read()).watchlists[0]).entry;
+    assert.equal(await h.dispatcher.tick(), 'queued');
+    assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+    const outcome = await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+    const record = required((await h.repository.read()).watchlists[0]);
+    const event = record.entry.history.length > before.history.length ? required(record.entry.history.at(-1)) : null;
+    const result = { outcome, status: record.status, error: record.lastError, settled: [...settled], summaries: [...summaries],
+      updatedAt: record.entry.updatedAt, members: record.entry.results.map(row => [row.registrarName, row.observedAt]),
+      event: event && [event.checkedAt, event.conclusiveCount, event.resultCount, event.changes.map(change => change.domain)], entry: record.entry };
+    h.advance(24 * 60 * 60 * 1000);
+    return result;
+  };
+  const stored = scheduledWatchlist();
+  stored.entry = appendWatchlistScan(null, [['alpha.example', -2], ['beta.example', -8]].map(([domain, minutes]) => ({
+    domain, scanDepth: 'fast', availability: 'registered', registrarName: 'First', registrationSource: 'rdap', observedAt: at(Number(minutes)), mutationTypes: ['substitution'],
+  })), { mode: 'fast' }).entry;
+  await h.seed([stored]);
+
+  // Alpha's check is older than the stored one. Beta's is newer, although it is older than the list's latest check.
+  const mixed = await run(['Stale', -6], ['Second', -4]);
+  assert.deepEqual([mixed.outcome, mixed.status, mixed.settled, mixed.summaries], ['partial', 'partial', [false, true], [{ status: 'partial', changes: 1 }]]);
+  assert.match(required(mixed.error), /^1 of 2 /u);
+  assert.deepEqual([mixed.updatedAt, mixed.members], [at(-2), [['First', at(-2)], ['Second', at(-4)]]]);
+  assert.deepEqual(mixed.event, [at(-4), 1, 2, ['beta.example']]);
+
+  // The history, the timeline and the comparison ledger all show the same limited check, in the order of the check times.
+  const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', mixed.entry));
+  const view = required(projectWatchlistDomainHistory(mixed.entry, 'beta.example'));
+  assert.deepEqual([view.watchlistFirstCheckedAt, view.watchlistLastCheckedAt], [at(-4), at(-2)]);
+  assert.equal(required(buildRetainedEvidenceTimeline({ watchlists }).items.find(item => item.observedAt === at(-4))).completeness, 'partial');
+  const index = buildComparisonLedgerIndex({ watchlists });
+  const limited = index.items.filter(item => item.later.observedAt === at(-4));
+  assert.deepEqual([limited.map(item => item.completeness), index.omissions.duplicateRecords], [['partial'], 0]);
+  assert.deepEqual(buildComparisonLedgerDetails({ watchlists }, { itemIds: limited.map(item => item.id) }).rows.map(row => [row.entityId, row.completeness]), [['beta.example', 'partial']]);
+
+  const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: saved }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+  assert.deepEqual([inbox(watchlists).completeness, inbox(watchlists).observedAt], ['partial', at(-4)]);
+  assert.match(inbox(watchlists).detail, /^1 of 2 /u);
+
+  // An identical answer is a repeat, not a retained member. It adds no event and leaves the clock alone.
+  const repeated = await run(['First', -2], ['Second', -4]);
+  assert.deepEqual([repeated.outcome, repeated.error, repeated.settled, repeated.summaries, repeated.event], ['complete', null, [true, true], [], null]);
+  assert.deepEqual([repeated.updatedAt, repeated.members], [mixed.updatedAt, mixed.members]);
+
+  const refused = await run(['Stale', -6], ['Stale', -4]);
+  assert.deepEqual([refused.outcome, refused.status, refused.settled, refused.summaries, refused.event], ['partial', 'partial', [false, false], [], null]);
+  assert.match(required(refused.error), /^2 of 2 /u);
+  assert.deepEqual([refused.updatedAt, refused.members, refused.entry.history], [mixed.updatedAt, mixed.members, mixed.entry.history]);
+
+  // A failed lookup and a retained member are counted once each.
+  const failed = await run(['Stale', -6], null);
+  assert.match(required(failed.error), /^2 of 2 /u);
+  assert.deepEqual([failed.outcome, failed.settled, failed.event?.slice(1)], ['partial', [false, false], [0, 2, []]]);
+  assert.deepEqual(failed.members[0], ['First', at(-2)]);
+
+  const later = await run(['Third', 5 * 24 * 60 - 1], ['Second', 5 * 24 * 60 - 2]);
+  assert.deepEqual([later.outcome, later.status, later.error, later.settled], ['complete', 'complete', null, [true, true]]);
+  assert.deepEqual(later.members.map(([name]) => name), ['Third', 'Second']);
+  assert.equal(inbox(applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', later.entry))).completeness, 'complete');
+});
+
+test('a run and its history tell an exact repeat from a conflict at the same time, whichever delivery it arrives in', async () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  const domains = ['alpha.example', 'beta.example'] as const;
+  for (const mode of ['fast', 'deep'] as const) for (const tied of domains) for (const [registrar, kept] of [['First', false], ['Other', true]] as const) {
+    const label = `${mode} ${tied} ${registrar}`;
+    const response = (name: string, minutes: number) => ({ observedAt: at(minutes), availability: { state: 'registered', source: 'rdap', registrar: { name },
+      ...(mode === 'deep' ? { webCollectionQuality: capturedWebCollectionQuality('complete', 'not_collected'), hasMx: true, hasPasswordField: false, hasExternalPasswordForm: false } : {}) },
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } } });
+    const settled: boolean[] = [], completed: string[] = [];
+    const h = await harness({ watchlistModes: new Map([['watchlist-00000001', mode]]), onLookupSettled: ok => { settled.push(ok); }, onRunCompleted: ({ status }) => { completed.push(status); },
+      lookup: async domain => domain === tied ? response(registrar, -2) : response('Second', -4) });
+    const watchlist = scheduledWatchlist();
+    // One member is checked again at its stored time. The other has a newer check that is still older than the first one.
+    watchlist.entry = appendWatchlistScan(null, domains.map(domain => ({
+      ...scheduledLookupResult({ domain }, response('First', domain === tied ? -2 : -8), mode), mutationTypes: ['substitution'],
+    })), { mode }).entry;
+    await h.seed([watchlist]);
+
+    // The hosted row omits a field that the browser row records as unknown. That is not different evidence.
+    const stored = required((await h.repository.read()).watchlists[0]).entry;
+    assert.equal(Object.hasOwn(required(stored.results[0]), 'hasExternalPasswordForm'), false);
+    const submitted = { ...scheduledLookupResult({ domain: tied }, response(registrar, -2), mode), mutationTypes: ['substitution'] };
+    assert.deepEqual([stored, normalizeWatchlistEntry(stored)].map(entry => keepsStoredMember(entry, submitted, at(0))), [kept, kept], label);
+
+    assert.equal(await h.worker().tick(), 'queued');
+    assert.equal(await h.worker().continue(required(h.deliveries.at(-1)).message), 'continue');
+    assert.equal(required((await h.repository.read()).activeRun).errorCount, kept && tied === domains[0] ? 1 : 0, label);
+    const status = kept ? 'partial' : 'complete';
+    assert.equal(await h.worker().continue(required(h.deliveries.at(-1)).message), status, label);
+    const record = required((await h.repository.read()).watchlists[0]);
+    assert.deepEqual([record.status, completed, settled], [status, [status], domains.map(domain => domain !== tied || !kept)], label);
+    assert.equal(record.lastError?.startsWith('1 of 2 ') ?? false, kept, label);
+    assert.deepEqual(record.entry.results.map(row => [row.domain === tied, row.registrarName, row.observedAt]), domains.map(domain => domain === tied ? [true, 'First', at(-2)] : [false, 'Second', at(-4)]));
+    const event = required(record.entry.history.at(-1));
+    assert.deepEqual([event.conclusiveCount, event.resultCount, event.changes.map(change => change.domain === tied)], [kept ? 1 : 2, 2, [false]], label);
+    const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', record.entry));
+    assert.equal(required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change')).completeness, status, label);
+    assert.equal(required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt)).completeness, status, label);
+  }
+});
+
+test('a Deep check that the run counts as limited is not a conclusive check in its history event', async () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  const day = 24 * 60;
+  type Page = 'complete' | 'partial';
+  type Answer = readonly [registrar: string, minutes: number, page: Page] | null;
+  const response = ([name, minutes, page]: NonNullable<Answer>) => ({ observedAt: at(minutes), availability: { state: 'registered', source: 'rdap', registrar: { name },
+    webCollectionQuality: capturedWebCollectionQuality(page, 'not_collected'), hasMx: true, hasPasswordField: false },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } } });
+  const domains = ['alpha.example', 'beta.example'] as const;
+  const answers = new Map<string, Answer>();
+  const h = await harness({ watchlistModes: new Map([['watchlist-00000001', 'deep']]), lookup: async domain => {
+    const answer = answers.get(domain);
+    if (!answer) throw new Error('upstream unavailable');
+    return response(answer);
+  } });
+  const watchlist = scheduledWatchlist();
+  const baseline = domains.map(domain => ({ ...scheduledLookupResult({ domain }, response(['First', -8, 'complete']), 'deep'), mutationTypes: ['substitution'] }));
+  watchlist.entry = appendWatchlistScan(null, baseline, { mode: 'deep' }).entry;
+  await h.seed([watchlist]);
+  const run = async (...next: [Answer, Answer]) => {
+    domains.forEach((domain, index) => answers.set(domain, next[index] ?? null));
+    await h.dispatcher.tick();
+    await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+    await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+    const { entry, status, lastError } = required((await h.repository.read()).watchlists[0]);
+    h.advance(day * 60_000);
+    const event = required(entry.history.at(-1));
+    const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', entry));
+    const inbox = required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+    return { entry, event, status, limited: Number(lastError?.split(' ')[0] ?? 0), detail: inbox.detail, readers: [
+      inbox.completeness,
+      required(buildRetainedEvidenceTimeline({ watchlists }).items.find(item => item.observedAt === event.checkedAt)).completeness,
+      required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt)).completeness,
+    ] };
+  };
+
+  // One page was only partly collected. Its registration is still known, so the registrar and its change are kept.
+  const mixed = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
+  assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 1, 2]);
+  assert.deepEqual(mixed.event.changes.map(change => [change.domain, change.field, change.after]), domains.map(domain => [domain, 'registrarName', 'Second']));
+  assert.deepEqual(mixed.entry.results.map(row => [row.availability, row.registrarName]), domains.map(() => ['registered', 'Second']));
+  assert.deepEqual(mixed.readers, ['partial', 'partial', 'partial']);
+  assert.match(mixed.detail, /^1 of 2 /u);
+
+  // Repeating the same limited answers adds no event and leaves the earlier one as it was.
+  const repeated = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
+  assert.deepEqual([repeated.status, repeated.limited, repeated.entry.history], ['partial', 1, mixed.entry.history]);
+
+  // A kept or failed member beside a limited page is one limited member each, not two.
+  const stale = await run(['Stale', -5, 'partial'], ['Third', 2 * day, 'complete']);
+  assert.deepEqual([stale.limited, stale.event.conclusiveCount], [1, 1]);
+  const failed = await run(null, ['Fourth', 3 * day, 'partial']);
+  assert.deepEqual([failed.limited, failed.event.conclusiveCount, failed.event.changes.map(change => change.after)], [2, 0, ['Fourth']]);
+
+  const complete = await run(['Fifth', 4 * day, 'complete'], ['Fifth', 4 * day, 'complete']);
+  assert.deepEqual([complete.status, complete.limited, complete.event.conclusiveCount, complete.event.resultCount], ['complete', 0, 2, 2]);
+  assert.deepEqual(complete.readers, ['complete', 'complete', 'complete']);
+  assert.deepEqual(complete.entry.history.slice(0, mixed.entry.history.length), mixed.entry.history);
+
+  // The same rows saved outside a schedule keep the count that ordinary watchlists have always used.
+  const rows = domains.map(domain => ({ ...scheduledLookupResult({ domain }, response(['Second', -2, 'partial']), 'deep'), mutationTypes: ['substitution'] }));
+  assert.equal(required(appendWatchlistScan(watchlist.entry, rows, { mode: 'deep' }).entry.history.at(-1)).conclusiveCount, 2);
+});
+
+test('a lookup that is both inconclusive and older than the stored check is counted once', async () => {
+  const settled: boolean[] = [];
+  const h = await harness({ lookup: async domain => ({ observedAt: new Date(START - (domain === 'alpha.example' ? 5 : 1) * 60_000).toISOString(),
+    availability: { state: domain === 'alpha.example' ? 'unknown' : 'registered' } }), onLookupSettled: ok => { settled.push(ok); } });
+  const watchlist = scheduledWatchlist();
+  for (const row of watchlist.entry.results) row.observedAt = new Date(START - 2 * 60_000).toISOString();
+  await h.seed([watchlist]);
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  assert.equal(required((await h.repository.read()).activeRun).errorCount, 1);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'partial');
+  assert.match(required(required((await h.repository.read()).watchlists[0]).lastError), /^1 of 2 /u);
+  assert.deepEqual(settled, [false, true]);
+});
+
+test('a retained member stays limited when the oldest history is pruned to keep the run within its bound', async () => {
+  const at = (minutes: number) => new Date(START + minutes * 60_000).toISOString();
+  const h = await harness({ lookup: async domain => ({ observedAt: at(domain === 'alpha.example' ? -6 : -1), availability: { state: 'registered' } }) });
+  const watchlist = scheduledWatchlist();
+  let entry: ReturnType<typeof appendWatchlistScan>['entry'] | null = null;
+  for (let step = 0; step < MAX_WATCHLIST_HISTORY_EVENTS; step++) {
+    entry = appendWatchlistScan(entry, watchlist.entry.results.map(row => ({ ...row, observedAt: at(step - MAX_WATCHLIST_HISTORY_EVENTS - 1) })), { mode: 'fast' }).entry;
+  }
+  watchlist.entry = required(entry);
+  await h.seed([watchlist]);
+  const stored = required((await h.repository.read()).watchlists[0]).entry.history;
+  await h.dispatcher.tick();
+  await h.dispatcher.continue(required(h.deliveries.at(-1)).message);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'partial');
+  const { entry: kept } = required((await h.repository.read()).watchlists[0]);
+  assert.deepEqual(kept.history.slice(0, -1), stored.slice(1));
+  const event = required(kept.history.at(-1));
+  assert.deepEqual([event.checkedAt, event.conclusiveCount, event.resultCount], [at(-1), 1, 2]);
+  assert.deepEqual(kept.results.map(row => row.observedAt), [at(-2), at(-1)]);
+});
+
 test('member times and WHOIS sources survive the hosted API, store, worker, browser client, restore and backup', async () => {
   const at = (hours: number) => new Date(START + hours * 60 * 60 * 1000).toISOString();
   const response = (observedAt: string, rdap: string, whois: string) => ({ observedAt,

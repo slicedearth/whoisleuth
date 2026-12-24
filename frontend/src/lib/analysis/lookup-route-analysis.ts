@@ -61,6 +61,7 @@ import {
 import { entityDisplayName } from './utils.ts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
+import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
 import {
   completePublishedNameservers, labelledRegistrationSource, publishedRegistration, registrationProvenance, registrationPublications, registrationSourceState,
 } from '../../../../packages/evidence/registration-nameservers.mts';
@@ -267,9 +268,7 @@ export function projectLookupSources(input: ObservationInput) {
     observedAt: lookupObservedAt,
     dnsStatus: dnsEvidence.status,
     dnsComplete: dnsEvidence.complete,
-    hasMx: availability.hasMx,
-    hasSpf: availability.hasSpf,
-    hasDmarc: availability.hasDmarc,
+    ...dnsMailFlags(dnsEvidence, availability),
     httpStatus: httpResponse.status,
     pageObserved: pageIdentity.source === 'html'
       && ['success', 'partial'].includes(String(pageIdentity.status)),
@@ -545,10 +544,7 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
     createdDate: caseRegistration.createdDate,
     expiryDate: caseRegistration.expiryDate,
     nameservers: caseNameserverSet(caseNameservers),
-    hasMx: availability.hasMx ?? null,
-    hasNullMx: availability.hasNullMx ?? null,
-    hasSpf: availability.hasSpf ?? null,
-    hasDmarc: availability.hasDmarc ?? null,
+    ...dnsMailFlags(dnsEvidence, availability),
     activityStatus: boundedTechnologyText(availability.activityStatus, 40) || null,
     websiteProbeDetail: boundedTechnologyText(availability.websiteProbeDetail, 500) || null,
     webCollectionQuality: webCollectionQualityForCapture(availability.webCollectionQuality, lookupEvidenceDepth),

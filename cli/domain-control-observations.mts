@@ -4,6 +4,7 @@ import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord, canonicalDoma
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import { postureTransferRestriction } from '../packages/evidence/domain-posture-context.mts';
+import { dnsQueryAnswered } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupTlsScope, tlsPublicKeyDigest } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { MAX_DOMAIN_CONTROL_INPUT_RECORDS, PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION } from '../packages/contracts/domain-control-manifest.mts';
@@ -103,8 +104,7 @@ function dnsRecordState(dns: UnknownRecord, name: string): DomainControlObservat
   if (!Object.keys(query).length) return sourceState(dns);
   const values = record(dns.records)[name];
   const contradictoryAbsence = query.status === 'not_found' && Array.isArray(values) && values.length > 0;
-  if ((query.status === 'success' || query.status === 'not_found') && query.truncated === false && query.discarded === 0
-    && !contradictoryAbsence && (query.error === undefined || query.error === null)) return 'observed';
+  if (dnsQueryAnswered(query) && query.truncated === false && query.discarded === 0 && !contradictoryAbsence) return 'observed';
   return state(query.status) === 'observed' || query.status === 'not_found' ? 'partial' : state(query.status);
 }
 

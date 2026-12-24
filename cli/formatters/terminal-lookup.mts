@@ -1,7 +1,7 @@
 import { registryAccessProfileLabel } from '../registry-access.mts';
 import { clockIssueSummary } from '../../lib/lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsMailFlags, dnsQueryAnswered, dnsQueryState, readDnsQueryOutcome } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
 import { lookupReceiptDiagnosticStates } from '../../lib/lookup-progress.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
@@ -395,9 +395,9 @@ function formatTerminalLookup(
       if (detail === 'verbose') {
         const unsettled = recordTypes.flatMap(([key, label]) => {
           const diagnostic = terminalRecord(dnsDiagnostics[key]);
-          return diagnostic.status && !['success', 'not_found'].includes(String(diagnostic.status))
-            ? [`${label} ${titleCase(diagnostic.status)}`]
-            : [];
+          if (!diagnostic.status || dnsQueryAnswered(diagnostic)) return [];
+          const limited = ['success', 'not_found'].includes(dnsQueryState(diagnostic));
+          return [`${label} ${titleCase(limited ? 'partial' : readDnsQueryOutcome(diagnostic) === 'invalid_response' ? 'error' : diagnostic.status)}`];
         });
         if (unsettled.length) dnsLines.push(`Query states   ${safeTerminalValue(unsettled.join(' · '))}`);
       }
@@ -406,9 +406,10 @@ function formatTerminalLookup(
       }
 
       mailLines.push(`Evidence       ${titleCase(dns.status)}`);
-      mailLines.push(`Mail exchange  ${lookupObservationLabel(dns.hasNullMx === true ? true : dns.hasMx, dns.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
-      mailLines.push(`SPF            ${lookupObservationLabel(dns.hasSpf, 'Record observed', 'No record observed')}`);
-      mailLines.push(`DMARC          ${lookupObservationLabel(dns.hasDmarc, 'Record observed', 'No record observed')}`);
+      const mail = dnsMailFlags(dns, dns);
+      mailLines.push(`Mail exchange  ${lookupObservationLabel(mail.hasNullMx === true ? true : mail.hasMx, mail.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
+      mailLines.push(`SPF            ${lookupObservationLabel(mail.hasSpf, 'Record observed', 'No record observed')}`);
+      mailLines.push(`DMARC          ${lookupObservationLabel(mail.hasDmarc, 'Record observed', 'No record observed')}`);
       if (detail !== 'summary') {
         appendLookupRecordLine(mailLines, 'MX hosts', Array.isArray(dns.mxHosts) ? dns.mxHosts : []);
         appendLookupRecordLine(mailLines, 'SPF policy', dnsRecords.spf);

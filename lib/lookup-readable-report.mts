@@ -3,6 +3,7 @@ import { formatLookupEvidenceMarkdown } from './evidence-report-markdown.mts';
 import { buildRegistryInsights } from './registry-insights.mts';
 import { registrationObservationClocks } from './lookup-key-facts.mts';
 import { hasMultipleRegistrars, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
 import { clockIssueSummary, clockLimitNote, registrationClockForReport } from './lookup-observation-times.mts';
 import { capturedWebCollectionQuality, isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
@@ -278,7 +279,8 @@ function projectedAvailability(value: JsonObject): Record<string, unknown> {
   const quality = value.webCollectionQuality;
 
   return {
-    ...selectedObjectValues(value, [
+    // The projection drops the per-query results, so the mail flags are qualified before they are selected.
+    ...selectedObjectValues({ ...value, ...dnsMailFlags(dnsSource, value) }, [
       'state',
       'confidence',
       'detail',

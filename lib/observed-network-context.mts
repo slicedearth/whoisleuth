@@ -7,6 +7,7 @@
 import * as net from 'node:net';
 
 import { createObservation } from '../packages/evidence/observation.mts';
+import { dnsQueryState } from '../packages/evidence/dns-query-outcome.mts';
 import { fetchRdapRecord } from './rdap.mts';
 import { isPrivateAddress } from './safe-fetch.mts';
 
@@ -90,13 +91,11 @@ function selectObservedNetworkAddress(availabilityValue: unknown): AddressSelect
   if (dns.source !== 'dns' || !['success', 'partial'].includes(String(dns.status))) return null;
   const records = record(dns.records);
   const diagnostics = record(dns.diagnostics);
-  const a = record(diagnostics.a);
-  const aaaa = record(diagnostics.aaaa);
-  if (a.status === 'success') {
+  if (dnsQueryState(diagnostics.a) === 'success') {
     const address = eligibleDnsAddresses(records.a, 4)[0];
     if (address) return { address, family: 4, selectedFrom: 'dns_a' };
   }
-  if (aaaa.status === 'success') {
+  if (dnsQueryState(diagnostics.aaaa) === 'success') {
     const address = eligibleDnsAddresses(records.aaaa, 6)[0];
     if (address) return { address, family: 6, selectedFrom: 'dns_aaaa' };
   }

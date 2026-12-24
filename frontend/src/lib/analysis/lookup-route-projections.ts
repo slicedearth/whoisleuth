@@ -11,7 +11,7 @@ import { lookupSourceClocks, sourceClock } from './lookup-source-clock.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { lookupObservationHostname } from '../../../../packages/evidence/lookup-target.mts';
 import { lookupTlsPublicKeyObservation } from '../../../../packages/evidence/lookup-tls-observation.mts';
-import { lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
+import { dnsQueryLimited, lookupServiceAddresses } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { sourceEligibility } from '../../../../packages/evidence/evidence-eligibility.mts';
 import {
   registrationPublicationMatchesDomain, registrationPublications, registrationValueLimited, type RegistrationPublication,
@@ -156,6 +156,7 @@ export function buildLookupDnsRehearsalEvidence(
     || !usesNameservers && stringList(registry.nameservers, 16, 253).length > 0;
   return {
     evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true && !withheld
+      && !['a', 'aaaa', 'mx', 'caa'].some(family => dnsQueryLimited(dnsEvidence, family))
       && (!currentDs.length || verification?.registryDs.complete === true)
       && (!records(dnsRecords.mx).length || verification?.mx.complete === true),
     verification: verification && { ...verification, addressSets },

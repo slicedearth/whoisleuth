@@ -12,6 +12,7 @@ import {
   WEBSITE_SECURITY_POSTURE_VERSION,
 } from '../lib/lookup-child-profile-contract.mts';
 import { TLS_PROFILE_VERSION } from '../lib/lookup-network-evidence-bounds.mts';
+import { DNS_QUERY_OUTCOMES } from '../packages/evidence/dns-query-outcome.mts';
 import { analyzeWebsiteTechnology } from '../lib/website-technology.mts';
 import { analyzeWebsiteSecurityPosture } from '../lib/website-security-posture.mts';
 import { expectLookupTargetAligned, sectionedLookupFixture } from './lookup-design-fixtures';
@@ -235,36 +236,62 @@ test('source scope keeps completed identities separate from query drafts and rep
 
 test('DNS review separates IPv4 negative answers from working IPv6 and failed queries', async ({ page }, testInfo) => {
   let requests = 0;
-  let outcome = 'no_data';
+  type Answer = Readonly<{ values?: readonly unknown[]; status: string; detail: string; limit?: Readonly<Record<string, unknown>> }>;
+  let answers: Readonly<Record<string, Answer>> = {};
   await page.route('**/api/lookup?*', async route => {
     requests += 1;
+    const families = Object.entries(answers);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test',
       rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
       availability: { state: 'registered', domain: 'example.test', dns: {
         version: 1, source: 'dns', status: 'partial', complete: false, observedAt: '2026-09-01T00:00:00.000Z',
-        records: { a: [], aaaa: ['2001:db8::1'] }, diagnostics: {
-          a: { status: outcome === 'timeout' ? 'error' : 'not_found', detail: outcome },
+        records: { ...Object.fromEntries(families.map(([family, { values }]) => [family, values ?? []])), aaaa: ['2001:db8::1'] }, diagnostics: {
+          ...Object.fromEntries(families.map(([family, { status, detail, limit }]) => [family, { status, detail, ...limit }])),
           aaaa: { status: 'success', detail: 'records' }, mx: { status: 'error' },
         },
       } },
     }) });
   });
-  for (const [detail, label] of [
-    ['no_data', 'No data for this record type (NODATA)'],
-    ['name_not_found', 'Name not found by resolver'],
-    ['timeout', 'DNS query timed out'],
-  ]) {
-    outcome = detail!;
+  // A status that contradicts its own detail is neither an answer nor an absence, with or without retained values.
+  const unreadable = DNS_QUERY_OUTCOMES.invalid_response.label;
+  const cases: ReadonlyArray<Readonly<{ name: string; answers: Readonly<Record<string, Answer>>; rows: Readonly<Record<string, string | RegExp>>; layout?: boolean }>> = [
+    { name: 'no_data', answers: { a: { status: 'not_found', detail: 'no_data' } }, rows: { A: 'No data for this record type (NODATA)' }, layout: true },
+    { name: 'name_not_found', answers: { a: { status: 'not_found', detail: 'name_not_found' } }, rows: { A: 'Name not found by resolver' } },
+    { name: 'timeout', answers: { a: { status: 'error', detail: 'timeout' } }, rows: { A: 'DNS query timed out' } },
+    { name: 'contradictory-populated', layout: true, answers: {
+      a: { values: ['192.0.2.1'], status: 'success', detail: 'timeout' },
+      ns: { values: ['ns1.example.test'], status: 'success', detail: 'name_not_found' },
+      caa: { values: [{ critical: 0, tag: 'issue', value: 'ca.example' }], status: 'success', detail: 'records' },
+    }, rows: { A: `192.0.2.1 · ${unreadable}`, Nameservers: `ns1.example.test · ${unreadable}`, CAA: '0 issue ca.example' } },
+    { name: 'contradictory-empty', answers: {
+      a: { status: 'success', detail: 'timeout' },
+      ns: { status: 'success', detail: 'name_not_found' },
+      caa: { status: 'not_found', detail: 'timeout' },
+      spf: { status: 'not_found', detail: 'no_data' },
+    }, rows: { A: unreadable, Nameservers: /^Not established/u, CAA: /^Not established/u, SPF: 'Not observed' } },
+    // A cut answer keeps the values it returned, but shows neither a complete set nor an absence.
+    { name: 'cut', answers: {
+      a: { values: ['192.0.2.1'], status: 'success', detail: 'records', limit: { discarded: 1 } },
+      ns: { status: 'success', detail: 'records', limit: { discarded: 1 } },
+      caa: { status: 'success', detail: 'records', limit: { truncated: true } },
+      spf: { status: 'not_found', detail: 'no_data' },
+    }, rows: { A: /^192\.0\.2\.1 · ./u, Nameservers: /^Not established/u, CAA: /^Not established/u, SPF: 'Not observed' } },
+  ];
+  for (const { name, answers: supplied, rows, layout } of cases) {
+    answers = supplied;
     await page.locator('#query').fill('example.test');
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expandLookupFamilies(page);
     const card = page.locator('.dns-card');
     if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
-    await expect(card.getByText(label!, { exact: true })).toBeVisible();
-    await expect(card.getByText('2001:db8::1', { exact: true })).toBeVisible();
-    if (detail === 'no_data') {
+    for (const [label, value] of Object.entries({ ...rows, AAAA: '2001:db8::1' })) {
+      const row = card.locator('.dns-grid article').filter({ has: page.getByText(label, { exact: true }) }).locator('strong');
+      await expect(row).toHaveText(value);
+      await expect(row).toBeVisible();
+    }
+    if (layout) {
       for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768 },
         { width: 390, height: 844 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
@@ -272,12 +299,12 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
           await useTheme(page, theme);
           await expectNoHorizontalOverflow(page);
           await card.scrollIntoViewIfNeeded();
-          if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`dns-outcome-${viewport.width}-${theme}.png`) });
+          if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`dns-outcome-${name}-${viewport.width}-${theme}.png`) });
         }
       }
     }
   }
-  expect(requests).toBe(3);
+  expect(requests).toBe(cases.length);
 });
 
 for (const viewport of [

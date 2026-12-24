@@ -2,7 +2,7 @@
 // evidence shape and diff semantics; this module owns collection names, schema
 // migration, import merging, and exact serialized-byte accounting.
 
-import { MAX_WATCHLIST_DOMAINS, normalizeWatchlistEntry, compactWatchlistResults, appendWatchlistScan, latestWatchlistCheck, losesRegistrationSource, mergeWatchlistBaseline, watchlistActiveDomains, watchlistMemberOrder, assertWatchlistEditable, type CompactWatchlistRecord, type WatchlistComparableRecord } from './watchlist-history.mts';
+import { MAX_WATCHLIST_DOMAINS, normalizeWatchlistEntry, compactWatchlistResults, appendWatchlistScan, latestWatchlistCheck, losesRegistrationSource, mergeWatchlistBaseline, retainRegistrationSources, watchlistActiveDomains, watchlistMemberOrder, assertWatchlistEditable, type CompactWatchlistRecord, type WatchlistComparableRecord } from './watchlist-history.mts';
 import { mergeWatchDomainMetadata, normalizeWatchDomainMetadata } from './brand-candidate-workflow.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, ordinaryWorkspaceRecord } from './hostile-input.mts';
@@ -166,10 +166,7 @@ export function applyReviewedWatchlistUpdate(current: WatchlistCollection, revie
     const records = new Map(fresh.previous.results.map(record => [record.domain, record]));
     for (const record of entry.results) records.set(record.domain, record);
     const results = [...records.values()];
-    // Adding a member that was checked earlier does not make the list's latest check older.
-    const listTime = fresh.previous.updatedAt;
-    const updatedAt = entry.updatedAt && listTime && listTime > entry.updatedAt ? listTime : entry.updatedAt;
-    entry = normalizeWatchlistEntry({ ...entry, updatedAt, results,
+    entry = normalizeWatchlistEntry({ ...entry, results,
       baseline: mergeWatchlistBaseline(fresh.previous.baseline, results),
       domainMetadata: fresh.previous.domainMetadata });
   }
@@ -369,6 +366,8 @@ export function mergeWatchlistStores(localRaw: unknown, importedRaw: unknown) {
         continue;
       }
       normalized.domainMetadata = domainMetadata;
+      // A newer check without a source is still accepted, but it does not remove the last value that has one.
+      normalized.baseline = retainRegistrationSources(previous.baseline, normalized.baseline);
       updated++;
     }
     else if (Object.keys(local).length >= MAX_WATCHLISTS) { skipped++; continue; }

@@ -1,4 +1,5 @@
 import { MAX_LOOKUP_DNS_RECORDS_PER_TYPE } from '../analysis/lookup-network-evidence-bounds.mts';
+import { dnsQueryAnswered } from '../evidence/dns-query-outcome.mts';
 
 export const SERVICE_DEPENDENCY_REVIEW_VERSION = 4;
 
@@ -214,11 +215,6 @@ export function parseAuthorizedServiceScope(value: unknown): string[] {
     if (normalized.size >= MAX_SCOPE_NAMES) break;
   }
   return [...normalized];
-}
-
-function diagnosticStatus(diagnostics: UnknownRecord, name: string): string {
-  const diagnostic = record(diagnostics[name]);
-  return typeof diagnostic.status === 'string' ? diagnostic.status.toLowerCase() : '';
 }
 
 function relation(target: string, domain: string): ServiceDependency['relation'] {
@@ -573,10 +569,7 @@ export function buildServiceDependencyReview(input: Readonly<{
     && dnsEvidence.complete === true
     && dnsEvidence.truncated !== true
     && unreviewedTotal === 0
-    && ['success', 'not_found'].includes(diagnosticStatus(diagnostics, 'cname'))
-    && ['success', 'not_found'].includes(diagnosticStatus(diagnostics, 'https'))
-    && ['success', 'not_found'].includes(diagnosticStatus(diagnostics, 'ns'))
-    && ['success', 'not_found'].includes(diagnosticStatus(diagnostics, 'mx'));
+    && ['cname', 'https', 'ns', 'mx'].every(name => dnsQueryAnswered(diagnostics[name]));
   const cname = cnameDependencies(dnsRecords.cname, domain, authorizedScope, signatures, activeTargets, falsePositiveTargets, pageTitle, stale, complete);
   const https = httpsDependencies(
     dnsRecords.https,

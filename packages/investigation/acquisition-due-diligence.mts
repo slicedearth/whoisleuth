@@ -1,5 +1,6 @@
 // Pure acquisition-review projection shared by browser and CLI artefact consumers.
 import type { AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
+import { dnsQueryLimited } from '../evidence/dns-query-outcome.mts';
 export type { AcquisitionReviewState, AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -241,7 +242,9 @@ function transitionDependencies(
   dnsRecords: UnknownRecord,
   tlsEvidence: UnknownRecord,
 ): AcquisitionReviewItem[] {
-  const dnsComplete = sourceComplete(dnsEvidence);
+  // Each absence depends only on the queries that would have shown the dependency.
+  const complete = (...families: string[]) => sourceComplete(dnsEvidence) && !families.some(family => dnsQueryLimited(dnsEvidence, family));
+  const nameserversComplete = complete('ns'), webComplete = complete('a', 'aaaa', 'cname'), mailComplete = complete('mx', 'spf', 'dmarc');
   const nameservers = strings(dnsRecords.ns);
   const addresses = [...strings(dnsRecords.a), ...strings(dnsRecords.aaaa)];
   const aliases = strings(dnsRecords.cname);
@@ -264,9 +267,9 @@ function transitionDependencies(
         }
       : {
           id: 'nameservers',
-          label: dnsComplete ? 'No nameserver answer observed' : 'Nameserver dependencies unavailable',
-          state: dnsComplete ? 'review' : 'unavailable',
-          detail: dnsComplete
+          label: nameserversComplete ? 'No nameserver answer observed' : 'Nameserver dependencies unavailable',
+          state: nameserversComplete ? 'review' : 'unavailable',
+          detail: nameserversComplete
             ? 'The complete resolver capture retained no nameserver answer. Confirm the authoritative delegation before any transition.'
             : 'Incomplete DNS evidence cannot establish the current authoritative delegation.',
           provenance: 'Point-in-time DNS nameserver source health',
@@ -281,9 +284,9 @@ function transitionDependencies(
         }
       : {
           id: 'web',
-          label: dnsComplete ? 'No web-routing answer observed' : 'Web-routing dependencies unavailable',
-          state: dnsComplete ? 'review' : 'unavailable',
-          detail: dnsComplete
+          label: webComplete ? 'No web-routing answer observed' : 'Web-routing dependencies unavailable',
+          state: webComplete ? 'review' : 'unavailable',
+          detail: webComplete
             ? 'The complete DNS capture retained no address or CNAME answer. Confirm whether a web service is expected before transition.'
             : 'Incomplete DNS and activation evidence cannot establish current web routing.',
           provenance: 'Point-in-time DNS and HTTP source health',
@@ -298,9 +301,9 @@ function transitionDependencies(
         }
       : {
           id: 'mail',
-          label: dnsComplete ? 'No mail dependency observed' : 'Mail dependencies unavailable',
-          state: dnsComplete ? 'observed' : 'unavailable',
-          detail: dnsComplete
+          label: mailComplete ? 'No mail dependency observed' : 'Mail dependencies unavailable',
+          state: mailComplete ? 'observed' : 'unavailable',
+          detail: mailComplete
             ? 'The complete resolver capture retained no MX, SPF, or DMARC publication. Confirm whether the domain is intentionally mail-disabled.'
             : 'Incomplete DNS evidence cannot establish current mail routing or authentication.',
           provenance: 'Point-in-time DNS mail source health',

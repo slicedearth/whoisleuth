@@ -213,7 +213,7 @@
   </AnalystWorkbench>
 
   <div class="freshness" data-state={retryPlan.freshness.stale ? 'stale' : undefined}>
-    <span>Evidence freshness</span>
+    <span>Local check age</span>
     <strong>{retryPlan.freshness.current} current · {retryPlan.freshness.stale} stale · {retryPlan.freshness.unknown} unknown</strong>
   </div>
 

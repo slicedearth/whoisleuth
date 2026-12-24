@@ -7,12 +7,21 @@ import {
   bulkLookupRetryDelayMs,
   fetchCompactBulkLookup,
 } from '../frontend/src/lib/analysis/bulk-lookup-controller.ts';
+import { buildBulkDomainComparison, buildBulkDomainComparisonExport } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
+import { BULK_REVIEW_STALE_AFTER_DAYS, buildBulkRetryPlan } from '../frontend/src/lib/analysis/bulk-retry-plan.ts';
 import { fromBulkSessionResult, toBulkSessionResult, type ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
 import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
 import { classifyQuery } from '../lib/classify.mts';
 import { createLookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { buildComparisonLedgerDetails, buildComparisonLedgerIndex } from '../frontend/src/lib/analysis/comparison-ledger.ts';
 import { createCase } from '../packages/cases/case-model.mts';
+import { suppliedObservationTime } from '../packages/evidence/observation.mts';
+import { buildManagedIndicatorRevision } from '../packages/interchange/managed-indicator-set.mts';
+import { buildMispIndicatorExport } from '../packages/interchange/misp-indicator-export.mts';
+import { buildStixIndicatorExport } from '../packages/interchange/stix-indicator-export.mts';
+import { buildBulkReviewManifest } from '../packages/investigation/bulk-review-export.mts';
 import { normalizeBulkSessionResult } from '../packages/workspace/bulk-session-model.mts';
 import {
   applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, planWatchlistUpdate,
@@ -232,6 +241,70 @@ describe('Live Bulk check times', () => {
       assert.throws(() => save(updated.watchlists, [form(undated)]), /observation time is unavailable/u);
       const rescanned = save(updated.watchlists, [form(await live('a.example', 'Third', T4))]);
       assert.deepEqual(rescanned.changes.map(change => [change.before, change.after]), [['Second', 'Third']]);
+    }
+  });
+
+  it('presents a receipt as an observation nowhere outside this session, and keeps every supplied time', async () => {
+    const view: Parameters<typeof buildBulkReviewManifest>[0]['view'] = { primaryFilter: 'all', mutationFilter: '', signalFilters: [], sourceFilter: '', lifecycleFilter: '', ageFilter: '', mailFilter: '',
+      registrarFilter: '', caseDispositionFilter: '', reviewStateFilter: '', groupBy: '', sortKey: 'risk', sortDirection: -1 };
+    const ready = { sourceState: 'ready', activeProfileId: null, profileUpdatedAt: null, limitation: '' } as const;
+    const session = (id: string, row: ScanResult, startedAt: string, completedAt: string) => ({ id, name: id, mode: 'fast', state: 'complete', inputDigest: `sha256:${'1'.repeat(64)}`,
+      domains: [row.domain], results: [toBulkSessionResult(row)], startedAt, updatedAt: completedAt, completedAt,
+      profileContext: ready });
+    const scored = (row: ScanResult, risk: number): ScanResult => ({ ...row, risk, opportunity: risk, saved: { ...row.saved, riskScore: risk, riskModelVersion: 1, profileContext: ready } });
+    const sourced = { availability: { observedAt: T1 }, diagnostics: { rdap: { status: 'success', fetchedAt: T1 } } };
+    for (const form of [(row: ScanResult) => row, reopen]) for (const [overrides, expected] of [[sourced, null], [{ ...sourced, observedAt: T2 }, T2]] as const) {
+      const row = form(scored(await live('a.example', 'First', T3, overrides), 85));
+      // The session itself still records when the response arrived, and that it is only a receipt.
+      assert.deepEqual([row.saved.observedAt, row.saved.observedAtBasis], expected ? [expected, undefined] : [T3, 'receipt']);
+
+      const { document, content } = await buildBulkReviewManifest({ rows: [toBulkSessionResult(row)], reviewStates: [], view, lookupProfile: 'fast', observedAt: T3, generatedAt: T4 });
+      assert.deepEqual([document.rows[0]!.observedAt, document.observedAt, document.generatedAt], [expected, T3, T4]);
+      assert.equal(document.rows[0]!.sourceCoverage.find(item => item.source === 'rdap')?.observedAt, T1);
+      assert.equal((await verifyOfflineArtifact(content)).checks.contentIntegrity, 'verified');
+
+      const sessions = [session('first', row, T1, T3), session('last', form(scored(await live('a.example', 'First', T4, { ...overrides, availability: { state: 'available', observedAt: T1 }, ...(expected ? { observedAt: T3 } : {}) }), 90)), T3, T4)];
+      const input = { bulkSessions: sessions, bulkPairs: [{ earlierSessionId: 'first', laterSessionId: 'last' }] };
+      const { rows } = buildComparisonLedgerDetails(input, { itemIds: buildComparisonLedgerIndex(input).items.map(item => item.id) });
+      const times = (field: string) => { const found = rows.find(item => item.field === field)!; return [found.earlier.observedAt, found.later.observedAt, found.earlier.retainedAt]; };
+      for (const field of ['Risk score', 'Opportunity score']) assert.deepEqual(times(field), [expected, expected && T3, T3], field);
+      assert.deepEqual(times('Availability'), [T1, T1, T3], 'a source keeps its own time');
+
+      const candidate = { ...row, analystDisposition: 'suspicious' };
+      const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
+      assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
+      const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
+      assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
+      const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [row.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
+      assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+    }
+  });
+
+  it('ages a receipt as a local check when planning a retry, without dating the evidence', async () => {
+    const day = 24 * 60 * 60 * 1000, received = Date.parse(T1);
+    const row = toBulkSessionResult(reopen(await live('a.example', 'First', T1)));
+    const plan = (value: typeof row, now: number) => buildBulkRetryPlan([value], 'fast', now);
+    assert.deepEqual(plan(row, received + (BULK_REVIEW_STALE_AFTER_DAYS - 1) * day).freshness, { current: 1, stale: 0, unknown: 0 });
+    const stale = plan(row, received + BULK_REVIEW_STALE_AFTER_DAYS * day);
+    assert.deepEqual([stale.freshness, stale.rows.map(item => item.reasons.includes('stale'))], [{ current: 0, stale: 1, unknown: 0 }, [true]]);
+    assert.match(stale.limitations.join(' '), /local check, not of an upstream/u);
+    assert.deepEqual(plan({ ...row, observedAt: null }, received).freshness, { current: 0, stale: 0, unknown: 1 });
+  });
+
+  it('does not turn two matching receipt times into one shared observation time', async () => {
+    const received = async (domain: string) => toBulkSessionResult(reopen(await live(domain, 'First', T1)));
+    const supplied = async (domain: string) => toBulkSessionResult(reopen(await live(domain, 'First', T2, { observedAt: T1 })));
+    for (const [left, right, expected] of [
+      [await received('a.example'), await received('b.example'), [null, null]],
+      [await received('a.example'), await supplied('b.example'), [null, T1]],
+      [await supplied('a.example'), await supplied('b.example'), [T1, T1]],
+    ] as const) {
+      assert.deepEqual([left.observedAt, right.observedAt], [T1, T1], 'the times alone cannot tell these cases apart');
+      const times = [left, right].map(suppliedObservationTime);
+      assert.deepEqual(times, expected);
+      const shared = times[0] === times[1] ? times[0]! : null;
+      const { document } = await buildBulkDomainComparisonExport(buildBulkDomainComparison(left, right, shared, { now: Date.parse(T1) }), T4);
+      assert.deepEqual([document.comparison.observedAt, document.comparison.freshness.state], shared ? [T1, 'current'] : [null, 'unknown']);
     }
   });
 

@@ -181,7 +181,9 @@ profile and does not run the parent walk. Each record family has an independent
 `success`/`not_found`/`error` diagnostic, malformed neighbours are counted and
 discarded, and capped inventories set their truncation flag.
 Resolver failure produces `null` for the compatible `hasMx`, `hasSpf`, or
-`hasDmarc` signal; authoritative absence produces `false`. DNSSEC remains
+`hasDmarc` signal; authoritative absence produces `false`. A saved `false`
+beside its own failed, contradictory or incomplete query is read as unknown;
+the other two signals and older files without that query are unaffected. DNSSEC remains
 registry-derived because recursive-resolver validation is not equivalent to
 delegation data.
 
