@@ -54,6 +54,7 @@
   import { analyzeDomainIdn } from '#lib/analysis/idn-confusables.ts';
   import {
     normalizeRdapNameserverSearchResponse,
+    rdapSearchTarget,
     type RdapNameserverSearchView,
   } from '#lib/analysis/rdap-nameserver-search.ts';
   import { clearCtHistory, loadCtHistory, removeCtHistory, saveCtHistorySearch, type CtHistoryEntry, type CtHistoryStore } from '#lib/ct-history.ts';
@@ -627,7 +628,7 @@
         ctHistoryNotice = cause instanceof Error ? cause.message : 'Certificate search history is unavailable.';
       }
       if (token !== searchToken) return;
-      setResults(filtered, `Found ${filtered.length} ${noun}${filtered.length===1?'':'s'} from ${certCount} certificate${certCount===1?'':'s'}${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}${truncated ? ' (results partial or capped)' : ''}.${limitation}${historySummary}`, next, 'certificate-newest');
+      setResults(filtered, `Found ${filtered.length} ${noun}${filtered.length===1?'':'s'} from ${certCount} certificate log row${certCount===1?'':'s'}${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}${truncated ? ' (results partial or capped)' : ''}.${limitation}${historySummary}`, next, 'certificate-newest');
     } catch (cause) {
       // A superseding search / mode switch (which aborts this fetch) owns the UI
       // state now; do nothing so we neither clear its results nor its loading flag.
@@ -653,10 +654,9 @@
 
   async function searchNameserver() {
     if (rdapSearchDisabled) { error = rdapSearchDisabled.reason || 'RDAP nameserver search is disabled by deployment policy.'; return; }
-    const nameserver = seed.trim();
-    const scope = registryScope.trim();
-    if (!nameserver) { error = 'Enter a nameserver hostname.'; return; }
-    if (!scope) { error = 'Enter one registry suffix.'; return; }
+    const target = rdapSearchTarget(seed, registryScope);
+    if (!target) { error = 'Enter a nameserver hostname and one registry suffix.'; return; }
+    const { nameserver, registryScope: scope } = target;
     cancelHostedSearch();
     const token = searchToken;
     const controller = new AbortController();
@@ -679,7 +679,7 @@
           : '';
         throw new Error(message || `Registry search failed (${response.status})`);
       }
-      const summary = normalizeRdapNameserverSearchResponse(body);
+      const summary = normalizeRdapNameserverSearchResponse(body, target);
       if (!summary) throw new Error('The server returned an invalid nameserver-search response.');
       rdapSearchSummary = summary;
       ctResultKind = null;
@@ -712,7 +712,7 @@
   async function deleteHistoryEntry(entry:CtHistoryEntry) {
     if (!confirm(`Forget the saved Certificate Transparency baseline and history for “${entry.query}”?`)) return;
     try {
-      ctHistory = await removeCtHistory(entry.query);
+      ctHistory = await removeCtHistory(entry);
       resetCtComparison();
     } catch (cause) {
       ctHistoryNotice = cause instanceof Error ? cause.message : 'Could not remove Certificate Transparency history.';
@@ -720,9 +720,10 @@
   }
 
   async function deleteAllHistory() {
+    const reviewed = ctHistory;
     if (!confirm('Delete every saved Certificate Transparency baseline and check history?')) return;
     try {
-      ctHistory = await clearCtHistory();
+      ctHistory = await clearCtHistory(reviewed);
       resetCtComparison();
     } catch (cause) {
       ctHistoryNotice = cause instanceof Error ? cause.message : 'Could not clear Certificate Transparency history.';
@@ -863,8 +864,8 @@
   </div>
   <div id="discovery-method-panel" role="tabpanel" aria-labelledby={`discovery-tab-${mode}`}>
   <div class="fields">
-    <label class="field">{mode==='keyword' ? 'Keyword' : mode==='certificate-transparency' ? 'Certificate-log keyword' : mode==='nameserver' ? 'Nameserver hostname' : 'Brand or domain'}<input id="discovery-seed" bind:value={seed} maxlength={mode==='certificate-transparency'?MAX_CT_QUERY_LENGTH:mode==='nameserver'?253:MAX_GENERATION_INPUT_LENGTH} aria-describedby={mode==='certificate-transparency'?'ct-query-guidance':mode==='nameserver'?'rdap-search-guidance':undefined} placeholder={mode==='typosquat'?'example.com':mode==='nameserver'?'ns1.example.net':'Example brand'}></label>
-    {#if mode==='nameserver'}<label class="field">Registry suffix<input bind:value={registryScope} maxlength="63" aria-describedby="rdap-search-guidance" placeholder="com"></label>{:else if mode!=='certificate-transparency'}<label class="field">TLDs<input bind:value={tldText} maxlength={maxTldTextLength} aria-describedby="generation-limits" placeholder="com, net, org"></label>{/if}
+    <label class="field">{mode==='keyword' ? 'Keyword' : mode==='certificate-transparency' ? 'Certificate-log keyword' : mode==='nameserver' ? 'Nameserver hostname' : 'Brand or domain'}<input id="discovery-seed" bind:value={seed} maxlength={mode==='certificate-transparency'?MAX_CT_QUERY_LENGTH:mode==='nameserver'?1024:MAX_GENERATION_INPUT_LENGTH} aria-describedby={mode==='certificate-transparency'?'ct-query-guidance':mode==='nameserver'?'rdap-search-guidance':undefined} placeholder={mode==='typosquat'?'example.com':mode==='nameserver'?'ns1.example.net':'Example brand'}></label>
+    {#if mode==='nameserver'}<label class="field">Registry suffix<input bind:value={registryScope} maxlength="128" aria-describedby="rdap-search-guidance" placeholder="com"></label>{:else if mode!=='certificate-transparency'}<label class="field">TLDs<input bind:value={tldText} maxlength={maxTldTextLength} aria-describedby="generation-limits" placeholder="com, net, org"></label>{/if}
     <button class="primary" onclick={mode==='certificate-transparency'?searchCt:mode==='nameserver'?searchNameserver:generate} disabled={searching||(mode==='certificate-transparency'&&Boolean(ctDisabled))||(mode==='nameserver'&&Boolean(rdapSearchDisabled))}>{searching?'Searching…':mode==='certificate-transparency'?'Search certificates':mode==='nameserver'?'Search registry':'Generate candidates'}</button>
   </div>
   <FieldGuide terms={['Confusable', 'IDN and Punycode', 'Opportunity score']} />
@@ -922,7 +923,7 @@
     <summary>Excluded by exact profile match ({exclusionReview.excluded.length})</summary>
     {#if excludedOpen}
       <h3 tabindex="-1" bind:this={excludedHeading}>Exact profile exclusions</h3>
-      <p>These candidates stay visible here but are not collected or sent to Bulk. An exclusion does not mark a domain as safe.</p>
+      <p>Excluded candidates are not queued for collection. For Lookalikes and Name ideas, Bulk also receives the bounded generated set in this tab to calculate coverage. An exclusion does not mark a domain as safe.</p>
       <button class="btn" onclick={reapplyCandidateExclusions} disabled={profileSourceState !== 'ready'}>Re-evaluate retained candidates without collection</button>
       <p>Expired exceptions, changed provenance or a new rule make candidates eligible again.</p>
       {#if exclusionReview.limitation}<p role="status">{exclusionReview.limitation}</p>

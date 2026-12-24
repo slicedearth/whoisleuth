@@ -20,6 +20,10 @@ after a reload, but unfinished drafts are not included in exports or backups, so
 submit or copy them before moving to another browser. Response dates and times use
 UTC.
 
+For a new packet, enter at most 20 distinct HTTP or HTTPS URLs, one per
+line (up to 40 lines including repeats). If you exceed either limit, reduce
+the list before continuing. The preview and export won't silently omit URLs.
+
 The recipient preview flags recognised sharing markings on the prepared
 fields and included or explicitly linked claims. **Check selected JSON sharing
 metadata**, in the separate original-file preparation, checks up to eight

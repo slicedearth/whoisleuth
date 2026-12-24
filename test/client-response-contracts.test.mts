@@ -104,6 +104,23 @@ describe('official-site capture response contract', () => {
     assert.equal(parsed.ok, true);
   });
 
+  test('binds declared capture identities to the exact hostname and its registration parent', () => {
+    const host = 'portal.example.test';
+    for (const fields of [
+      { domain: 'other.test' }, { registrableDomain: 'other.test' }, { observationHostname: 'example.test' },
+      { inputHostname: 'sibling.example.test' }, { inputHostname: 'https://portal.example.test/' },
+      { isSubdomain: false }, { webObservationMode: 'selected_url' },
+      { dns: { delegation: { domain: 'other.test' } } },
+    ]) {
+      assert.equal(parseAvailabilityCaptureResponse(availability({ inputHostname: host, ...fields }), host).ok, false);
+    }
+    assert.equal(parseAvailabilityCaptureResponse(availability({ inputHostname: host }), 'example.test').ok, false);
+    assert.equal(parseAvailabilityCaptureResponse(availability(), host).ok, false);
+    assert.equal(parseAvailabilityCaptureResponse(availability({
+      domain: 'xn--bcher-kva.test', inputHostname: 'xn--bcher-kva.test', isSubdomain: false,
+    }), 'BÜCHER.test.').ok, true);
+  });
+
   test('rejects malformed, unrelated, oversized, and future-shaped results', () => {
     const oversized: Record<string, unknown> = availability();
     for (let index = 0; Object.keys(oversized).length <= MAX_AVAILABILITY_KEYS; index += 1) {
@@ -152,6 +169,21 @@ describe('official-site capture response contract', () => {
 });
 
 describe('official-domain posture response contract', () => {
+  test('binds posture reports to both selector groups and the submitted mail protection profile', () => {
+    const requested = { dkimSelectors: ['a', 'b'], retiredDkimSelectors: ['old'], mailProtectionProfile: 'standard' as const };
+    const report = posture({
+      ...requested, dkimSelectors: ['b', 'a'],
+      checks: [postureCheck({ id: 'dkim' }), postureCheck({ id: 'dkim_retired' })],
+      summary: { pass: 2, warning: 0, danger: 0, info: 0 },
+    });
+    assert.equal(parseDomainPostureHttpResponse(report, 'example.test', requested).ok, true);
+    for (const fields of [
+      { mailProtectionProfile: 'parked' }, { dkimSelectors: ['a', 'a'] }, { retiredDkimSelectors: [] },
+      { dkimSelectors: ['a', 'old'], retiredDkimSelectors: ['b'] },
+      { checks: [postureCheck({ id: 'dkim' }), postureCheck()] },
+    ]) assert.equal(parseDomainPostureHttpResponse({ ...report, ...fields }, 'example.test', requested).ok, false);
+  });
+
   test('accepts a complete report whose summary matches its bounded checks', () => {
     const raw = posture();
     const parsed = parseDomainPostureHttpResponse(raw, 'example.test');

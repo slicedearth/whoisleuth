@@ -3,6 +3,7 @@ import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 export const TEXT_COMPARISON_BYTES = 1024 * 1024;
 export const TEXT_COMPARISON_TOKENS = 65_536;
 export const TEXT_COMPARISON_MIN_WORDS = 5;
+export const TEXT_COMPARISON_TOO_SHORT = `Passage comparison requires at least ${TEXT_COMPARISON_MIN_WORDS} word runs in each file. Unspaced text can count as a single run.`;
 export const TEXT_COMPARISON_PASSAGES = 256;
 // Two excerpts per listed passage keep cloned/rendered text below 512 Ki code
 // units even when one long reference passage matches hundreds of candidates.
@@ -120,6 +121,8 @@ export async function compareTextPassages(referenceBytes: Uint8Array, candidateB
     passages,
     omittedPassages: totalPassages - passages.length,
     limitations: [
+      ...(Math.min(reference.tokens.length, candidate.tokens.length) < TEXT_COMPARISON_MIN_WORDS
+        ? [TEXT_COMPARISON_TOO_SHORT] : []),
       'Matches contain at least five consecutive words after Unicode NFC normalisation and lowercasing; punctuation and whitespace do not distinguish words. Source digests identify the complete original bytes.',
       'Each candidate word is counted once. Repeated phrases use their first reference occurrence, with greedy non-overlapping runs; alternate and overlapping alignments are not exhaustive.',
       'Word counts describe the admitted files, not a percentage of copied website content. Common wording, templates and licensed material may match; copying, rights and infringement require separate review.',

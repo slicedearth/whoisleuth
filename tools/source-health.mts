@@ -254,12 +254,12 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
     }),
     observedEntry('registry_fixtures', 'Registry compatibility fixtures', 'retained_dataset', 'npm run registry:fixtures', async () => {
       const report = await builders.registryFixtures(now);
-      const counts = report.summary.fileStates;
-      const state: SourceHealthState = counts.changed > 0
+      const { fileStates: counts, profileStates: profiles } = report.summary;
+      const state: SourceHealthState = counts.changed + profiles.changed > 0
         ? 'malformed'
-        : counts.inconclusive > 0
+        : counts.inconclusive + profiles.inconclusive > 0
           ? 'unavailable'
-          : counts.stale > 0
+          : counts.stale + profiles.stale > 0
             ? 'stale'
             : 'current';
       return entry({
@@ -270,9 +270,10 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
         sourceObservedAt: latestDate(report.files.map((file) => file.verifiedAt)),
         ageDays: maximumFinite(report.files.map((file) => file.ageDays)),
         itemCount: report.summary.files,
-        detail: `${counts.current} current, ${counts.stale} stale, ${counts.changed} changed and ${counts.inconclusive} unavailable fixture files; ${report.summary.profiles} mapped profiles.`,
+        detail: `Fixture files: ${counts.current} current, ${counts.stale} stale, ${counts.changed} changed, ${counts.inconclusive} unavailable. `
+          + `Profiles: ${profiles.current} current, ${profiles.stale} stale, ${profiles.changed} changed, ${profiles.inconclusive} unavailable.`,
         limitation: report.policy.interpretation,
-        action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Inspect changed, stale or unreadable fixtures before updating provenance.',
+        action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Review fixture files and profile mappings before updating provenance.',
         strictCommand: 'npm run registry:fixtures',
       });
     }),

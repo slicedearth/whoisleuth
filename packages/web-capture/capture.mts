@@ -335,7 +335,7 @@ export function parseCaptureArguments(argv: readonly string[]): CaptureArguments
       if (authorised) throw new Error('--authorize-rendered-capture may be supplied only once.');
       authorised = true;
     } else if (argument?.startsWith('-')) {
-      throw new Error(`Unknown capture option "${argument}".`);
+      throw new Error('Unknown capture option. Use --help for supported options.');
     } else if (argument && targetUrl === null) {
       targetUrl = argument;
     } else {

@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { caseRecord, createCase, openCasesView, openCaseResponseWorkspace, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, currentActionFixture } from './case-response-fixtures';
 import { openCaseSection } from './console-navigation';
@@ -88,7 +88,7 @@ test('checking an uncertain sign-out protects edits made since the first attempt
   await openCasesView(page); await createCase(page, 'signout-draft.example');
   const form = await pinForm(page);
   let logoutRequests = 0, statusChecks = 0;
-  await page.route('**/api/logout', async route => {
+  await page.route(`${ALLOWED_ORIGIN}/api/logout`, async route => {
     logoutRequests++;
     const response = await route.fetch({ maxRedirects: 0 });
     expect(response.ok()).toBe(true);

@@ -5,7 +5,7 @@ import {
   requireIsoTimestamp,
   requireRecord,
 } from './bounded-contract-normalizers.mts';
-import { normaliseRdata } from './zone-intent-review.mts';
+import { boundedRecordText, normaliseRdata } from './zone-intent-review.mts';
 import { dnsQueryState, normaliseDnsQueryCoverage } from './dns-query-coverage.mts';
 
 export const DNS_CONVERGENCE_INPUT_SCHEMA = 'whoisleuth.dns-convergence.input';
@@ -54,10 +54,11 @@ function ttl(value: unknown, label: string): number | null {
 function normaliseValue(recordType: RecordType, value: string) {
   if (recordType !== 'SOA') return normaliseRdata(recordType, value, null);
   const fields = value.trim().split(/\s+/u);
-  if (fields.length >= 2) {
-    fields[0] = fields[0]?.toLowerCase().replace(/\.$/u, '') ?? '';
-    fields[1] = fields[1]?.toLowerCase().replace(/\.$/u, '') ?? '';
+  if (fields.length !== 7 || fields.slice(2).some(field => !/^\d+$/u.test(field) || Number(field) > 0xffff_ffff)) {
+    throw new TypeError('SOA data requires two names and five unsigned 32-bit quantities.');
   }
+  fields[0] = requireDomainName(fields[0], 'SOA primary');
+  fields[1] = requireDomainName(fields[1], 'SOA mailbox');
   return { value: fields.join(' '), valueTreatment: 'normalised' as const };
 }
 
@@ -65,7 +66,7 @@ function record(value: unknown, apex: string, label: string) {
   const input = requireRecord(value, label);
   exactKeys(input, RECORD_KEYS, label);
   const recordType = type(input.type, `${label}.type`);
-  const normalised = normaliseValue(recordType, requireBoundedString(input.value, `${label}.value`, 16_384));
+  const normalised = normaliseValue(recordType, boundedRecordText(input.value, `${label}.value`, 16_384));
   return Object.freeze({
     owner: owner(input.owner, apex, `${label}.owner`),
     type: recordType,
@@ -90,7 +91,7 @@ function expectedRows(value: unknown, apex: string) {
     if (!Array.isArray(input.values) || input.values.length > 100) throw new TypeError(`expected[${index}].values must contain no more than 100 entries.`);
     const values = [...new Set(input.values.map((entry, valueIndex) => normaliseValue(
       recordType,
-      requireBoundedString(entry, `expected[${index}].values[${valueIndex}]`, 16_384),
+      boundedRecordText(entry, `expected[${index}].values[${valueIndex}]`, 16_384),
     ).value))].sort();
     return Object.freeze({ owner: recordOwner, type: recordType, values: Object.freeze(values) });
   }));

@@ -149,13 +149,19 @@ function normalizeStatus(value: unknown): string | null {
     : null;
 }
 
+// RFC 8056: the EPP status "ok" is published as "active" by RDAP.
+function registrationStatus(value: unknown): string | null {
+  const status = normalizeStatus(value);
+  return status === 'ok' ? 'active' : status;
+}
+
 // Some registrar RDAP services publish the portable RDAP status vocabulary
 // (for example "transfer prohibited") while the registry publishes the
 // corresponding client-set EPP status ("client transfer prohibited"). Treat
 // those client-set forms as equivalent across RDAP publications, but retain
 // the server prefix because a registry-set lock is materially different.
 function normalizeRdapPublicationStatus(value: unknown): string | null {
-  const normalized = normalizeStatus(value);
+  const normalized = registrationStatus(value);
   if (!normalized) return null;
   return normalized.replace(/^client(?=(?:delete|renew|transfer|update)prohibited$)/, '');
 }
@@ -288,7 +294,7 @@ export function compareRegistrySources(
     rdapCondition: sourceCondition(options.rdapStatus, legacy),
     whoisCondition: sourceCondition(options.whoisStatus, legacy),
   };
-  const statusNormalizer = options.statusNormalizer || normalizeStatus;
+  const statusNormalizer = options.statusNormalizer ?? (legacy ? normalizeStatus : registrationStatus);
   const normalizeDate = legacy ? legacyDate : (value: unknown) => registryDateIso(value)?.slice(0, 10);
   const dateField = (label: string, field: RegistrationDateField, fallbackAction: string) => {
     if (!legacy) {

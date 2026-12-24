@@ -1250,6 +1250,24 @@ describe('retained comparison adapters', () => {
     assert.match(older.limitations.join(' '), /field-level registrar provenance/iu);
   });
 
+  test('qualifies Bulk availability in both ledger details and pair completeness', () => {
+    const row = (availability: string, observedAt: string | null) => ({
+      availability, sourceCoverage: [{ source: 'availability', state: 'complete', observedAt }],
+    });
+    const field = (left: string | null, right: string | null, value = 'available') =>
+      bulkPair(row('registered', left), row(value, right)).rows.find(item => item.field === 'Availability')!;
+    assert.equal(field(EARLIER, LATER).state, 'different');
+    assert.equal(field(null, null).state, 'different');
+    assert.match(field(null, null).limitations.join(' '), /observation order is unknown/iu);
+    for (const value of ['unknown', 'error', 'other']) assert.equal(field(EARLIER, LATER, value).state, 'not_compared');
+    for (const [left, right] of [[MIDDLE, EARLIER], [MIDDLE, MIDDLE], [EARLIER, null], [null, LATER]] as const) {
+      assert.equal(field(left, right).state, 'not_compared');
+    }
+    const unknown = bulkPair({ availability: 'unknown' }, { availability: 'unknown' });
+    assert.equal(unknown.item.completeness, 'partial');
+    assert.ok(unknown.rows.some(item => item.state === 'incomplete'));
+  });
+
   test('uses the exact availability source instead of another registration source', () => {
     const earlier = bulkSession('bulk-availability-partial', 'Partial availability', EARLIER, [
       bulkResult('availability-source.reservation.invalid', {
@@ -1331,6 +1349,32 @@ describe('retained comparison adapters', () => {
     assert.match(activity?.limitations.join(' ') ?? '', /both retained family source states must be complete/iu);
     assert.equal(details.rows.some((row) => row.field === 'Website activity' && row.state === 'different'), false);
   });
+
+  test('saved Deep field differences use the publishing source, dates and coverage', () => {
+    const saved = (observedAt: string) => ({
+      registrationSource: 'rdap',
+      sourceCoverage: ['rdap', 'whois', 'availability', 'http', 'dns'].map(source => ({ source, state: 'complete', observedAt })),
+    });
+    const left = { ...saved(EARLIER), nameservers: ['ns1.example'], expiryDate: '2027-01-01T00:00:00Z',
+      hasMx: true, hasSpf: true, hasPasswordField: true };
+    const right = { ...saved(LATER), nameservers: ['ns2.example'], expiryDate: '2028-01-01T00:00:00Z',
+      hasMx: false, hasSpf: false, hasPasswordField: false };
+    const fields = ['Nameservers', 'Expiry date', 'MX observed', 'SPF observed', 'Password field flag'];
+    const compared = bulkPair(left, right);
+    for (const field of fields) {
+      const row = compared.rows.find(item => item.field === field)!;
+      assert.equal(row.state, 'different', field);
+      assert.equal(row.earlier.observedAt, EARLIER);
+      assert.equal(row.later.observedAt, LATER);
+    }
+    const limited = bulkPair(left, { ...right, registrationSource: 'whois', hasMx: null, hasSpf: null, webCollectionQuality: undefined });
+    assert.equal(limited.item.completeness, 'partial');
+    for (const field of fields) assert.equal(limited.rows.find(item => item.field === field)?.state, 'not_compared', field);
+    assert.ok(!limited.rows.some(row => row.state === 'equivalent' || row.state === 'removed'));
+    const reordered = bulkPair(left, { ...left, ...saved(LATER), nameservers: ['NS1.EXAMPLE.'] });
+    assert.ok(!reordered.rows.some(row => row.field === 'Nameservers'));
+  });
+
 
   test('allows an identical fully source-complete non-empty Bulk pair to be equivalent', () => {
     const retained = bulkResult('complete-equivalence.reservation.invalid', {

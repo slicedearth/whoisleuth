@@ -43,6 +43,20 @@ function view() {
 }
 
 describe('Bulk review model', () => {
+  test('a full saved-view list allows explicit edits but never evicts another view', () => {
+    const local = normalizeBulkReviewStore({ presets: Array.from({ length: MAX_BULK_REVIEW_PRESETS }, (_, index) => ({
+      id: `view-${index}`, name: `View ${index}`, view: view(), createdAt: EARLIER, updatedAt: EARLIER,
+    })) });
+    const before = structuredClone(local);
+    assert.throws(() => upsertBulkReviewPreset(local, { name: 'Additional', view: view() }, LATER), /Delete a saved view/u);
+    assert.deepEqual(local, before);
+    const edited = upsertBulkReviewPreset(local, { ...local.presets[0]!, name: 'Edited' }, LATER);
+    assert.deepEqual(edited.presets.map(item => item.id), local.presets.map(item => item.id));
+    assert.equal(edited.presets[0]?.name, 'Edited');
+    assert.equal(edited.presets[0]?.createdAt, EARLIER);
+  });
+
+
   test('imports at capacity preserve local views and rows while counting skipped additions', () => {
     const local = normalizeBulkReviewStore({ presets: Array.from({ length: MAX_BULK_REVIEW_PRESETS }, (_, index) => ({
       id: `view-${index}`, name: `View ${index}`, view: view(), createdAt: EARLIER, updatedAt: EARLIER,
@@ -127,6 +141,12 @@ describe('Bulk review model', () => {
     const reviewing = setBulkReviewRowState(null, 'example.invalid', 'reviewing', EARLIER);
     const unreviewed = setBulkReviewRowState(reviewing, 'example.invalid', 'unreviewed', LATER);
     assert.deepEqual(unreviewed.rows, []);
+    const reviewed = setBulkReviewRowState(null, 'example.invalid', 'reviewed', EARLIER);
+    const cleared = setBulkReviewRowState(reviewed, 'example.invalid', 'unreviewed', LATER);
+    const restored = mergeBulkReviewStores(cleared, buildBulkReviewExport(reviewed));
+    assert.match(restored.reason, /restore marks cleared locally/u);
+    assert.deepEqual(restored.store.rows, reviewed.rows);
+    assert.equal(mergeBulkReviewStores(reviewing, buildBulkReviewExport(reviewing)).reason, '');
   });
 
   test('rejects invalid states and strips invalid imported controls', () => {

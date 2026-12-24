@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { CaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
-  import type { TextPassageComparison } from '../../../../packages/comparison/text-passages.mts';
+  import { TEXT_COMPARISON_MIN_WORDS, TEXT_COMPARISON_TOO_SHORT, type TextPassageComparison } from '../../../../packages/comparison/text-passages.mts';
   import ComparisonFrame from './ComparisonFrame.svelte';
   let { result, reference, candidate, referenceScope = '', candidateScope = '', heading = $bindable() }: {
     result: TextPassageComparison; reference: CaseAttachment; candidate: CaseAttachment;
@@ -13,8 +13,13 @@
 </script>
 
 <div class="passage-results">
-  <h4 bind:this={heading} tabindex="-1">{result.totalPassages} shared {result.totalPassages === 1 ? 'passage' : 'passages'}</h4>
-  <p role="status">{result.matchedCandidateWords} of {result.candidate.words} candidate words and {result.matchedReferenceWords} of {result.reference.words} reference words participate in these matches. {result.exactBytes ? 'The complete file bytes are identical.' : 'The complete file bytes differ.'}</p>
+  {#if Math.min(result.reference.words, result.candidate.words) < TEXT_COMPARISON_MIN_WORDS}
+    <h4 bind:this={heading} tabindex="-1">{result.exactBytes ? 'Identical file bytes' : 'Too few words for passage comparison'}</h4>
+    <p role="status">{result.exactBytes ? 'The complete file bytes are identical.' : 'The complete file bytes differ.'} {TEXT_COMPARISON_TOO_SHORT}</p>
+  {:else}
+    <h4 bind:this={heading} tabindex="-1">{result.totalPassages} shared {result.totalPassages === 1 ? 'passage' : 'passages'}</h4>
+    <p role="status">{result.matchedCandidateWords} of {result.candidate.words} candidate words and {result.matchedReferenceWords} of {result.reference.words} reference words participate in these matches. {result.exactBytes ? 'The complete file bytes are identical.' : 'The complete file bytes differ.'}</p>
+  {/if}
   <details><summary>Sources and comparison method</summary>
     <ComparisonFrame>
       {#snippet header()}<h5>Compared text files</h5>{/snippet}

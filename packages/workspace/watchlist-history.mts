@@ -6,6 +6,7 @@
 import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { HTTP_SECURITY_HEADER_TOKENS, normalizeHttpSummary } from '../cases/http-summary.mts';
 import { normalizeDomain, normalizeEvidenceDomain } from '../evidence/domain-name.mts';
+import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import {
   COMPACT_REGISTRATION_FIELDS, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, retainedRegistrationProvenance,
@@ -48,6 +49,8 @@ export type WatchlistScanMode = WatchlistScanDepth | 'saved';
 export interface WatchlistComparableRecord extends Record<string, unknown>, RegistrationProvenance {
   domain: string;
   scanDepth: WatchlistScanDepth;
+  /** Baseline only: one other named supplier per comparable field when the latest result no longer holds it. */
+  registrationAlternates?: Partial<Record<CompactRegistrationField, { source: RegistrationSupplier; value: unknown }>>;
   /** Values that a full Lookup already checked against the publication that states them. Read at handoff, never stored. */
   qualifiedRegistrationFields?: readonly CompactRegistrationField[];
   webCollectionQuality?: WebCollectionQuality;
@@ -298,10 +301,6 @@ function normalizeNameservers(value: unknown): string[] {
   return [...normalized].sort().slice(0, MAX_WATCHLIST_NAMESERVERS);
 }
 
-function normalizeRegistrar(value: unknown): string {
-  return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
 function normalizeDate(value: unknown): string | null {
   return normalizeDateValue(value);
 }
@@ -395,11 +394,25 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
 
 /** @param {object[]} results */
 export function compactWatchlistResults(results: unknown): CompactWatchlistRecord[] {
+  return compactRows(results, false);
+}
+
+function compactRows(results: unknown, baseline: boolean): CompactWatchlistRecord[] {
   if (!Array.isArray(results)) return [];
   const byDomain = new Map<string, CompactWatchlistRecord>();
   for (const item of results.slice(0, MAX_WATCHLIST_INPUT_RECORDS)) {
     const record = compactRecord(item);
     if (!record || byDomain.has(record.domain)) continue;
+    const alternates = baseline && plainRecord(plainRecord(item)?.registrationAlternates);
+    if (alternates) for (const field of COMPACT_REGISTRATION_FIELDS) {
+      const alternate = plainRecord(alternates[field]);
+      const source = alternate?.source;
+      const primary = registrationFieldSource(record, field);
+      if (!primary || !isComparable(field, record[field], record) || primary === source
+        || (source !== 'rdap' && source !== 'whois' && !(field === 'nameservers' && source === 'dns'))) continue;
+      const value = normalizeStoredFieldValue(field, alternate?.value);
+      if (isComparable(field, value, record)) (record.registrationAlternates ??= {})[field] = { source, value };
+    }
     byDomain.set(record.domain, record);
     if (byDomain.size >= MAX_WATCHLIST_DOMAINS) break;
   }
@@ -422,7 +435,7 @@ function isComparable(field: string, value: unknown, record: WatchlistComparable
 }
 
 function valuesEqual(field: string, before: unknown, after: unknown): boolean {
-  if (field === 'registrarName') return normalizeRegistrar(before) === normalizeRegistrar(after);
+  if (field === 'registrarName') return registrarComparisonKey(before) === registrarComparisonKey(after);
   if (field === 'nameservers') return JSON.stringify(normalizeNameservers(before)) === JSON.stringify(normalizeNameservers(after));
   if (field === 'httpSecurityHeaders') return JSON.stringify(before) === JSON.stringify(after);
   if (field === 'createdDate' || field === 'expiryDate') return normalizeDate(before) === normalizeDate(after);
@@ -453,7 +466,41 @@ function comparisonReference(
 ): WatchlistComparableRecord | null {
   if (!isRegistrationField(field) || replacesRecorded(field, recorded, next)) return recorded;
   const source = registrationFieldSource(next, field);
-  return source !== null && latest && registrationFieldSource(latest, field) === source ? latest : null;
+  if (!source) return null;
+  if (latest && registrationFieldSource(latest, field) === source && isComparable(field, latest[field], latest)) return latest;
+  const alternate = recorded.registrationAlternates?.[field];
+  return alternate?.source === source
+    ? { domain: recorded.domain, scanDepth: recorded.scanDepth, registrationSource: source, [field]: alternate.value }
+    : null;
+}
+
+/** Retain a second supplier only when the result no longer contains its comparable value. */
+function withRegistrationAlternates(
+  row: WatchlistComparableRecord, result: WatchlistComparableRecord | undefined,
+  ...prior: (WatchlistComparableRecord | undefined)[]
+): WatchlistComparableRecord {
+  const { registrationAlternates: _old, ...updated } = row;
+  const alternates: NonNullable<WatchlistComparableRecord['registrationAlternates']> = {};
+  for (const field of COMPACT_REGISTRATION_FIELDS) {
+    const primary = registrationFieldSource(row, field);
+    if (!primary || !isComparable(field, row[field], row)) continue;
+    const current = result && registrationFieldSource(result, field);
+    if (result && current && current !== primary && isComparable(field, result[field], result)) continue;
+    for (const previous of prior) {
+      if (!previous) continue;
+      const source = registrationFieldSource(previous, field);
+      if (source && source !== primary && (source !== 'dns' || field === 'nameservers') && isComparable(field, previous[field], previous)) {
+        alternates[field] = { source, value: previous[field] };
+        break;
+      }
+      const alternate = previous.registrationAlternates?.[field];
+      if (alternate && alternate.source !== primary) {
+        alternates[field] = alternate;
+        break;
+      }
+    }
+  }
+  return Object.keys(alternates).length ? { ...updated, registrationAlternates: alternates } : updated;
 }
 
 function classifyChange(
@@ -535,7 +582,9 @@ export function diffWatchlistBaseline(
 export function mergeWatchlistBaseline(
   baseline: WatchlistComparableRecord[],
   current: WatchlistComparableRecord[],
+  latest: WatchlistComparableRecord[] = [],
 ): WatchlistComparableRecord[] {
+  const latestByDomain = new Map(latest.map(row => [row.domain, row]));
   const previousByDomain = new Map<string, WatchlistComparableRecord>(
     baseline.map((record) => [record.domain, record]),
   );
@@ -567,7 +616,8 @@ export function mergeWatchlistBaseline(
     }
     const quality = mergeWebCollectionQuality(previous?.webCollectionQuality, next.webCollectionQuality);
     if (quality) updated.webCollectionQuality = quality;
-    return Object.assign(updated, retainedRegistrationProvenance(suppliers));
+    Object.assign(updated, retainedRegistrationProvenance(suppliers));
+    return withRegistrationAlternates(updated, next, latestByDomain.get(next.domain), previous);
   });
 }
 
@@ -661,7 +711,7 @@ export function normalizeWatchlistEntry(entry: unknown, options: { recoverLegacy
   const rawResults = Array.isArray(input.results) ? input.results : [];
   const results = compactWatchlistResults(rawResults);
   const compactResults = results;
-  const importedBaseline = Array.isArray(input.baseline) ? compactWatchlistResults(input.baseline) : [];
+  const importedBaseline = compactRows(input.baseline, true);
   const baseline = mergeWatchlistBaseline(importedBaseline, compactResults);
   const history: WatchlistHistoryEvent[] = Array.isArray(input.history)
     ? input.history.slice(-MAX_WATCHLIST_HISTORY_EVENTS * 4).map((value) => {
@@ -736,12 +786,26 @@ export function losesRegistrationSource(before: WatchlistComparableRecord, after
 }
 
 /** Keep each comparable recorded value, with its own source, that a newer copy of the list no longer has from a known source. */
-export function retainRegistrationSources(recorded: WatchlistComparableRecord[], incoming: WatchlistComparableRecord[]): WatchlistComparableRecord[] {
+export function retainRegistrationSources(
+  recorded: WatchlistComparableRecord[], incoming: WatchlistComparableRecord[],
+  priorResults: WatchlistComparableRecord[] = [], results: WatchlistComparableRecord[] = [],
+): WatchlistComparableRecord[] {
   const byDomain = new Map(recorded.map(row => [row.domain, row]));
+  const latest = new Map(priorResults.map(row => [row.domain, row]));
+  const current = new Map(results.map(row => [row.domain, row]));
   return incoming.map(row => {
     const before = byDomain.get(row.domain);
-    const kept = before ? lostRegistrationSources(before, row).filter(field => isComparable(field, before[field], before)) : [];
-    if (!before || !kept.length) return row;
+    if (!before) return row;
+    // Only the incoming check dates its own values. Its older fallback cannot
+    // supersede a local value, even when the list or a different member is newer.
+    const check = current.get(row.domain);
+    const kept = COMPACT_REGISTRATION_FIELDS.filter(field =>
+      registrationFieldSource(before, field) && isComparable(field, before[field], before)
+      && !(check && registrationFieldSource(check, field) && replacesRecorded(field, row, check)
+        && isComparable(field, check[field], check)));
+    const retain = (primary: WatchlistComparableRecord) =>
+      withRegistrationAlternates(primary, check, latest.get(row.domain), before, row);
+    if (!kept.length) return retain(row);
     const { registrationSource: _source, registrationFieldSources: _fields, ...values } = row;
     const updated: WatchlistComparableRecord = { ...values, domain: row.domain };
     const suppliers: Partial<Record<CompactRegistrationField, RegistrationSupplier | null>> = {};
@@ -750,7 +814,7 @@ export function retainRegistrationSources(recorded: WatchlistComparableRecord[],
       if (from === before) updated[field] = before[field];
       if (recordsValue(from[field])) suppliers[field] = registrationFieldSource(from, field);
     }
-    return Object.assign(updated, retainedRegistrationProvenance(suppliers));
+    return retain(Object.assign(updated, retainedRegistrationProvenance(suppliers)));
   });
 }
 
@@ -864,7 +928,7 @@ export function appendWatchlistScan(
     entry: {
       updatedAt,
       results: current,
-      baseline: mergeWatchlistBaseline(previous?.baseline || [], current),
+      baseline: mergeWatchlistBaseline(previous?.baseline || [], current, previous?.results),
       history,
       domainMetadata: normalizeWatchDomainMetadata(previous?.domainMetadata, current.map(record => record.domain)),
     },

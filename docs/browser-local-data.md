@@ -89,12 +89,16 @@ registration value. Monitor keeps a new value only when that source answered
 completely. Another source's success does not stand in for it. A single Lookup
 checks each value on its own, so a withheld registrar does not remove complete
 nameservers that the other source published. Watchlist history does not report
-a change between values known to come from different sources, and the baseline
-keeps the first source's value until that source answers again. A newer value
+a change between values known to come from different sources. For each registrar,
+nameserver set, creation date, expiry date and privacy flag, a baseline can keep
+the last comparable value from each of two named sources. A second value is
+stored in `registrationAlternates` only when the latest result no longer holds
+it. For example, a missing registrar does not erase the previous WHOIS answer
+or turn it into a current observation. A newer value
 without a recorded source, including one from an import or backup, is kept as
 the latest result. It is not reported as a change and does not replace a
 baseline value whose source is known. A reviewed hosted restore still replaces
-both. In older records the source stays unknown.
+the result and its baselines. In older records the source stays unknown.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

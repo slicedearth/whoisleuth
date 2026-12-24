@@ -66,13 +66,13 @@ test(`${entry} clears its token and history before one delayed local session exc
   let received!: () => void, release!: () => void;
   const requested = new Promise<void>(resolve => { received = resolve; });
   const permitted = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/local-session', async route => {
+  await page.route(`${localApplication.instance.origin}/api/local-session`, async route => {
     exchanges++;
     const location = new URL(page.url());
     scrubbedBeforeExchange = location.pathname === '/login' && location.hash === '';
     received();
     await permitted;
-    await route.continue();
+    await route.fallback();
   });
   try {
     if (entry === 'fresh launch') await page.goto(localApplication.instance.launchUrl);
@@ -101,8 +101,8 @@ test('an unconfirmed filesystem recovery write keeps the form and blocks repeat 
   let form = await pinForm(page);
   let commits = 0;
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/local-workspace/commit') commits++; });
-  await page.route('**/api/local-workspace/commit', async route => {
-    const response = await route.fetch();
+  await page.route(`${localApplication.instance.origin}/api/local-workspace/commit`, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
     expect(response.ok()).toBe(true);
     // The real transaction commits, but neither response can prove its digest.
     // A successful HTTP status alone is deliberately insufficient.
@@ -141,8 +141,8 @@ test('a filesystem Case tag batch commits once and blocks replay after an unknow
   await panel.getByLabel('Batch tags', { exact: true }).fill('Review later');
   const prepare = panel.getByRole('button', { name: 'Preview exact tag changes', exact: true }); await prepare.click();
   let commits = 0;
-  await page.route('**/api/local-workspace/commit', async route => {
-    commits++; const response = await route.fetch(); expect(response.ok()).toBe(true);
+  await page.route(`${localApplication.instance.origin}/api/local-workspace/commit`, async route => {
+    commits++; const response = await route.fetch({ maxRedirects: 0 }); expect(response.ok()).toBe(true);
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   }, { times: 1 });
   await page.route('**/api/local-workspace/receipt/*', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));

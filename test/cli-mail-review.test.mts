@@ -93,10 +93,12 @@ describe('passive mail exposure review', () => {
 
   test('reports a missing mail record only when the query of that family settled', () => {
     const records = { status: 'success', detail: 'records' }, none = { status: 'not_found', detail: 'no_data' };
-    const review = (flags: Record<string, boolean>, diagnostics?: Record<string, unknown>) => {
+    const review = (flags: Record<string, boolean>, diagnostics?: Record<string, unknown>, omitMx = false) => {
       const item = bulkItem('alpha.example', { hasNullMx: false, mxHosts: flags.hasMx ? ['mx.alpha.example'] : [], ...flags });
       const { rows, providerCoverage } = buildCliMailReview(bulkDocument([{
-        ...item, availability: { ...item.availability, dns: { ...item.availability.dns, ...(diagnostics ? { diagnostics } : {}) } },
+        ...item, availability: { ...item.availability, dns: { ...item.availability.dns,
+          ...(flags.hasMx && !omitMx ? { records: { mx: [{ priority: 10, exchange: 'mx.alpha.example' }] } } : {}),
+          ...(diagnostics ? { diagnostics } : {}) } },
       }]), ISO);
       const [row] = rows;
       assert.ok(row);
@@ -110,6 +112,9 @@ describe('passive mail exposure review', () => {
       assert.deepEqual(review({ ...spfAbsent, hasDmarc: false }, { mx: records, spf: limited, dmarc: none }), ['mail_auth_gap', true, null, false, 0]);
       assert.deepEqual(review(noMail, { mx: limited, spf: none, dmarc: none }), ['evidence_incomplete', null, false, false, 1]);
     }
+    // A summary host is not the full answer needed to establish that there was no null MX.
+    assert.deepEqual(review(spfAbsent, { mx: records, spf: none, dmarc: records }, true),
+      ['mail_auth_gap', true, false, true, 1]);
     // Older rows can lack the detail, the query, or every query.
     for (const diagnostics of [{ mx: records, spf: none, dmarc: records }, { spf: { status: 'not_found' } }, {}, undefined]) {
       assert.deepEqual(review(spfAbsent, diagnostics), ['mail_auth_gap', true, false, true, 0]);
@@ -400,6 +405,25 @@ const MESSAGE = [
 ].join('\r\n');
 
 describe('offline message-header review', () => {
+  test('requires an explicit zone and a valid calendar on both message and hop times', () => {
+    const utc = '2026-08-01T01:00:00.000Z';
+    for (const [date, expected] of [
+      ['Sat, 1 Aug 2026 01:00:00', null],
+      ['1 Aug 2026 01:00:00 (UTC)', null],
+      ['2026-08-01T01:00:00', null],
+      ['31 Feb 2026 01:00:00 +0000', null],
+      ['1 Aug 2026 01:00:00 +0060', null],
+      ['Sat, 1 Aug 2026 01:00:00 +0000', utc],
+      ['1 Aug 2026 01:00 UTC', utc],
+      ['1 Aug 2026 06:30:00 +0530 (IST)', utc],
+      ['31 Jul 2026 21:00:00 -04:00', utc],
+      [utc, utc],
+    ] as const) {
+      const review = buildCliMailHeaderReview(`Received: by relay.example; ${date}\r\nDate: ${date}\r\n\r\n`, ISO);
+      assert.deepEqual([review.identity.reportedAt, review.routing.receivedHops[0]?.reportedAt], [expected, expected], date);
+    }
+  });
+
   test('projects domain-only identity, reported authentication, and ordered routing', () => {
     const document = buildCliMailHeaderReview(MESSAGE, ISO);
     assert.equal(document.schema, 'whoisleuth.cli.mail-header-review');

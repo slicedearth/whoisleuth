@@ -300,7 +300,7 @@ function classifyChangeKind(field: string, before: unknown, after: unknown): str
  */
 export function deriveTimeline(evidenceHistory: CaseEvidenceSnapshot[] | null | undefined): TimelineEntry[] {
   return caseEvidenceTimeline(evidenceHistory).reverse().map((entry, index, entries) => {
-    const previous = entries[index + 1]?.snapshot;
+    const previous = entry.earlierEndpoint?.snapshot ?? entries[index + 1]?.snapshot;
     const current = entry.snapshot.nameservers.length > 0;
     const gap = previous && entry.incomparableReasons.includes('collection-quality') && Boolean(previous.nameservers.length) !== current;
     const publications = previous && !entry.orderingLimitation ? reportedPublicationValues(previous, entry.snapshot) : [];

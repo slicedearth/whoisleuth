@@ -1137,11 +1137,15 @@ test.describe('accessible cross-case relationship table', () => {
       caseRecord({ id: 'cluster-b', domain: 'cluster-b.invalid', evidenceHistory: [snapshot({ nameservers: ['ns.cluster-a.invalid'] })] }),
       caseRecord({ id: 'cluster-c', domain: 'cluster-c.invalid', evidenceHistory: [snapshot({ nameservers: ['ns.cluster-b.invalid'] })] }),
       caseRecord({ id: 'cluster-d', domain: 'cluster-d.invalid', evidenceHistory: [snapshot({ nameservers: ['ns.cluster-b.invalid'] })] }),
+      caseRecord({ id: 'cluster-e', domain: 'cluster-e.invalid', evidenceHistory: [snapshot({ nameservers: ['ns.cluster-a.invalid'] })] }),
+      caseRecord({ id: 'cluster-f', domain: 'cluster-f.invalid', evidenceHistory: [snapshot({ nameservers: ['ns.cluster-a.invalid'] })] }),
     ]);
 
     const workspace = page.getByRole('region', { name: 'Evidence clusters' });
     await expect(workspace).toBeVisible();
     await expect(workspace.locator('article')).toHaveCount(2);
+    await workspace.getByRole('button', { name: 'Split cluster-f.invalid from this review cluster' }).click();
+    await expect(workspace.locator('.cases').getByText('cluster-f.invalid')).toHaveCount(0);
     const label = workspace.getByLabel('Analyst label').first();
     await label.fill('Related review set');
     await label.press('Tab');
@@ -1153,8 +1157,11 @@ test.describe('accessible cross-case relationship table', () => {
     await workspace.getByLabel('Select cluster').nth(1).check();
     await workspace.getByRole('button', { name: 'Merge selected' }).click();
     await expect(workspace.locator('article')).toHaveCount(1);
-    await expect(workspace).toContainText('4');
+    await expect(workspace.getByRole('button', { name: /^Split / })).toHaveCount(5);
     await workspace.getByRole('button', { name: 'Split cluster-a.invalid from this review cluster' }).click();
+    await expect(workspace.locator('article')).toHaveCount(1);
+    await expect(label).toHaveValue('Related review set');
+    await expect(workspace.getByRole('button', { name: /^Split / })).toHaveCount(4);
     await expect(workspace.locator('.cases')).not.toContainText('cluster-a.invalid');
     await expect(page.getByRole('table', { name: 'Cross-case relationships from retained investigation evidence' })).toContainText('cluster-a.invalid');
     await workspace.getByRole('button', { name: 'Reset' }).click();

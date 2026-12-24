@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
@@ -24,7 +24,7 @@ test.describe('session reconciliation', () => {
         if (new URL(page.url()).pathname === destination) sessionChecksBeforeLeaving++;
         return route.fallback();
       });
-      await page.route('**/api/logout', async route => {
+      await page.route(`${ALLOWED_ORIGIN}/api/logout`, async route => {
         logoutRequests++;
         const response = await route.fetch({ maxRedirects: 0 });
         expect(response.ok()).toBe(true);
@@ -52,7 +52,7 @@ test.describe('session reconciliation', () => {
     const query = page.locator('#query');
     await query.fill('review.example.test');
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.route('**/api/logout', async route => {
+    await page.route(`${ALLOWED_ORIGIN}/api/logout`, async route => {
       logoutRequests++;
       await route.fulfill({ status: 200, json: {} });
     });

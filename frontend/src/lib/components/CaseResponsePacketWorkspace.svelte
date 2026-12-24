@@ -22,7 +22,7 @@
   import { casePacketApprovalState, type PacketApprovalTarget } from '#lib/analysis/case-packet-approval.ts';
   import { createCasePacketReviewSession, type CasePacketReviewState } from '#lib/controllers/case-packet-review.ts';
   import { caseInvestigationContext } from '../../../../packages/cases/case-incident-context.mts';
-  import { caseResponseIncidentUrls } from '../../../../packages/cases/case-workflow-metadata.mts';
+  import { caseResponseIncidentUrlDefaults } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseTypeSummary } from '../../../../packages/cases/case-type-presentation.mts';
   import type { CaseRecord } from '../cases.ts';
   import {
@@ -226,6 +226,7 @@
   const packetReviewIsCurrent = $derived(Boolean(reviewState.digest) && reviewState.signature === packetMaterialSignature());
   const selectedPacketAction = $derived(record.actions.find((action) => action.id === packetActionId) ?? null);
   const investigationContext = $derived(caseInvestigationContext(record));
+  const incidentDefaults = $derived(caseResponseIncidentUrlDefaults(record));
   const packetConfirmationsComplete = $derived(RESPONSE_AUTHORISATION_CONFIRMATION_IDS.every((id) => reviewState.confirmations[id]));
   const packetApproval = $derived(casePacketApprovalState({
     preflight: packetPreflight,
@@ -255,8 +256,7 @@
       if (!packetEvidenceEdited) packetSelectedEvidenceIds = latestDecision?.evidencePinIds.filter((id) => retainedIds.has(id)) ?? [];
       if (!packetActionEdited) packetActionId = record.actions.length === 1 ? record.actions[0]?.id ?? '' : '';
     }
-    const retainedIncidentUrls = caseResponseIncidentUrls(record);
-    if (!packetUrlsEdited) packetUrls = retainedIncidentUrls.join('\n');
+    if (!packetUrlsEdited) packetUrls = incidentDefaults.urls.join('\n');
     if (!packetCategoryEdited) packetCategory = caseTypeSummary(record).slice(0, 80);
     defaultsAppliedRecordId = record.id;
   });
@@ -604,6 +604,9 @@
           </section>
           <div class="two-columns"><label class="field">Abuse category<input bind:value={packetCategory} oninput={() => packetCategoryEdited = true} maxlength="80" required placeholder="Credential phishing"></label><label class="field">Affected party<input bind:value={packetAffectedParty} maxlength="200" required></label><label class="field">Observed at<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={packetObservedAt} required></label></div>
           <label class="field">Exact abusive HTTP(S) URLs <small>one per line</small><textarea bind:value={packetUrls} oninput={() => packetUrlsEdited = true} maxlength="42000" rows="3" required></textarea></label>
+          {#if incidentDefaults.omitted}
+            <p class="notice">The packet defaults include {incidentDefaults.urls.length} exact URLs. Additional URLs retained in this Case: {incidentDefaults.omitted}. Review which URLs belong in this packet.</p>
+          {/if}
           {#if investigationContext?.urlRetention === 'origin_only'}<p class="notice">This Case retained only the Incident origin. Review and paste the exact URL deliberately if it belongs in this packet.</p>{/if}
           <label class="field">Observed harm<textarea bind:value={packetHarm} maxlength="2000" rows="3" required></textarea></label>
         </section>

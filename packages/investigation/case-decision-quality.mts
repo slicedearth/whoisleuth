@@ -47,8 +47,23 @@ function laterThan(value: unknown, baseline: unknown): boolean {
   return Number.isFinite(left) && Number.isFinite(right) && left > right;
 }
 
+function comparePriority(left: CaseDecisionQualityFinding, right: CaseDecisionQualityFinding): number {
+  return Number(right.severity === 'high') - Number(left.severity === 'high')
+    || left.title.localeCompare(right.title) || left.id.localeCompare(right.id);
+}
+
 function add(output: CaseDecisionQualityFinding[], finding: CaseDecisionQualityFinding): void {
-  if (output.length < MAX_CASE_DECISION_QUALITY_FINDINGS) output.push(Object.freeze(finding));
+  // Keep only the highest-priority rows and one overflow sentinel as the audit runs.
+  let low = 0;
+  let high = output.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (comparePriority(output[middle]!, finding) <= 0) low = middle + 1;
+    else high = middle;
+  }
+  if (low > MAX_CASE_DECISION_QUALITY_FINDINGS) return;
+  if (output.length > MAX_CASE_DECISION_QUALITY_FINDINGS) output.pop();
+  output.splice(low, 0, Object.freeze(finding));
 }
 
 export function buildCaseDecisionQualityReport(rawRecords: readonly CaseRecord[]): CaseDecisionQualityReport {
@@ -155,7 +170,8 @@ export function buildCaseDecisionQualityReport(rawRecords: readonly CaseRecord[]
     });
   }
 
-  findings.sort((left, right) => Number(right.severity === 'high') - Number(left.severity === 'high') || left.title.localeCompare(right.title));
+  const truncated = rawRecords.length > records.length || findings.length > MAX_CASE_DECISION_QUALITY_FINDINGS;
+  findings.splice(MAX_CASE_DECISION_QUALITY_FINDINGS);
   const counts: Record<CaseDecisionQualityFindingKind, number> = {
     inconsistent_disposition: 0,
     disposition_without_reason: 0,
@@ -173,7 +189,8 @@ export function buildCaseDecisionQualityReport(rawRecords: readonly CaseRecord[]
     findingCount: findings.length,
     findings: Object.freeze(findings),
     counts: Object.freeze(counts),
-    truncated: rawRecords.length > records.length || findings.length >= MAX_CASE_DECISION_QUALITY_FINDINGS,
-    limitation: 'This local audit checks record consistency and evidence linkage only. It does not decide whether a disposition, assertion, or action is substantively correct.',
+    truncated,
+    limitation: (truncated ? 'This report is partial. Case or finding limits excluded records; counts cover only the displayed findings. ' : '')
+      + 'This local audit checks record consistency and evidence linkage only. It does not decide whether a disposition, assertion, or action is substantively correct.',
   });
 }

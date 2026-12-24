@@ -174,6 +174,9 @@ describe('CLI domain-control observations', () => {
     const controls = read({ ns: { ...settled, detail: 'records' }, mx: { ...settled, detail: 'records' }, caa: settled });
     for (const id of Object.values(families)) assert.equal(controls.field(id).state, 'observed', id);
     assert.equal(controls.report.review.state, 'aligned');
+    for (const [family, id] of Object.entries(families)) {
+      assert.equal(read({ [family]: { ...settled, detail: 'records' } }, { [family]: [] }).field(id).state, 'partial');
+    }
     for (const detail of ['timeout', 'name_not_found']) {
       const all = read(Object.fromEntries(Object.keys(families).map(family => [family, { ...settled, detail }])));
       for (const id of Object.values(families)) {
@@ -247,6 +250,16 @@ describe('CLI domain-control observations', () => {
       '"numericExtension":1.7976931348623157e308,"registrar":',
     );
     assert.doesNotThrow(() => parseSavedLookupDocument(finite));
+  });
+
+  test('uses the published issuer organisation when the common name is absent', () => {
+    const item = lookup();
+    Object.assign(item.availability.tls.certificate, { issuer: { organizations: ['Example Issuer'] } });
+    const result = buildCliDomainControlReview(JSON.stringify({
+      schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+      manifest: manifest(), lookups: [item],
+    }), observedAt);
+    assert.equal(result.review.domains[0]?.comparisons.find(row => row.field === 'tlsIssuer')?.state, 'aligned');
   });
 
   test('uses only the newest supplied lookup per domain for desired-state review', () => {

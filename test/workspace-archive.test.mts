@@ -861,6 +861,49 @@ describe('portable workspace archive', () => {
     );
   });
 
+  test('archive preview blocks a Case whose retained pin would change identity', async () => {
+    const original = createCase({ domain: 'review.example', evidencePin: { label: 'Registrar', value: 'Local' } }, NOW);
+    const returned = { ...original, evidencePins: [{ ...requiredValue(original.evidencePins[0]), value: 'Other' }] };
+    const archive = await buildWorkspaceArchive({ cases: [returned] }, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(archive, { cases: [original] });
+    const section = requiredValue(preview.sections.find(section => section.id === 'cases'));
+    assert.equal(section.status, 'blocked');
+    assert.match(section.reason, /different retained pins/u);
+  });
+
+  test('watchlist-only restore checks Brand contexts and candidate matches against exact local identities', async () => {
+    const local = { brandProfiles: [{ ...profile(), name: 'Different local profile' }] };
+    const domain = 'review.example';
+    const brandProfileId = profile().id;
+    const selection = { selectedSectionIds: ['watchlists'] };
+    const context = { brandProfileId, priority: 'p1', reason: 'Review', changedAt: NOW };
+    const candidate = { domain, matches: [{ brandProfileId, ruleKey: 'rule-one', term: 'review', reason: 'Match' }], sources: [] };
+    for (const metadata of [{ domain, contexts: [context] }, { domain, contexts: [], candidate }]) {
+      const archive = await buildWorkspaceArchive({
+        brandProfiles: [profile()], watchlists: { Review: { results: [], domainMetadata: [metadata] } },
+      }, { generatedAt: NOW });
+      const prepared = await prepareWorkspaceArchive(archive);
+      const oneShot = await previewWorkspaceArchive(archive, local, selection);
+      const cached = prepared.preparePreview(local).summary(selection);
+      for (const preview of [oneShot, cached]) {
+        const section = requiredValue(preview.sections.find(section => section.id === 'watchlists'));
+        assert.equal(section.status, 'blocked');
+        assert.equal(section.selected, false);
+        assert.match(section.reason, /Brand Profile identifier collision/u);
+      }
+      const reviewed = prepared.preview({ brandProfiles: [profile()] }, selection);
+      const approved = requiredValue(reviewed.sections.find(section => section.id === 'watchlists'));
+      assert.equal(approved.status, 'ready');
+      assert.throws(() => mergeReadyWorkspaceArchiveData(local, [approved], NOW, archive.sections.brandProfiles),
+        /Brand Profile identifier collision/u);
+    }
+    const unrelated = await buildWorkspaceArchive({
+      brandProfiles: [profile()], watchlists: { Review: { results: [{ domain, availability: 'registered', scanDepth: 'fast' }] } },
+    }, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(unrelated, local, selection);
+    assert.equal(preview.sections.find(section => section.id === 'watchlists')?.status, 'ready');
+  });
+
   test('blocks profile, Case, and Settings sections atomically when one exact profile id names a different profile', async () => {
     const archive = await buildWorkspaceArchive(input(), { generatedAt: NOW });
     const local = emptyInput();

@@ -291,6 +291,19 @@ describe('case response record normalization', () => {
       nextState: 'submitted', sourceClass: 'provider', provenance: 'misattributed_no_response',
       providerOutcome: 'no_response',
     }, '2026-07-30T03:30:00.000Z'), /explicit analyst transition/iu);
+    const pending = appendCaseActionTransition(actions, action.id, {
+      nextState: 'submitted', sourceClass: 'analyst', providerOutcome: 'no_response',
+    }, LATEST);
+    const previous = requiredValue(requiredValue(pending[0]).history.at(-1));
+    assert.ok(previous.applied);
+    // A retained identifier that sorts after the new event must not turn a
+    // previously applied observation into an unapplied conflict.
+    const retained = pending.map(row => ({ ...row, history: row.history.map(event =>
+      event === previous ? { ...event, id: 'z-prior' } : event) }));
+    const reply = { nextState: 'acknowledged', sourceClass: 'provider', providerOutcome: 'accepted_for_review' };
+    assert.throws(() => appendCaseActionTransition(retained, action.id, reply, LATEST), /more precise/iu);
+    const later = new Date(Date.parse(LATEST) + 1000).toISOString();
+    assert.ok(appendCaseActionTransition(retained, action.id, reply, later)[0]?.history.every(event => event.applied));
     actions = appendCaseActionTransition(actions, action.id, {
       nextState: 'acknowledged',
       sourceClass: 'provider',
@@ -510,6 +523,33 @@ describe('case response record normalization', () => {
     assert.equal(requiredValue(oversized[0]).history.length <= MAX_CASE_ACTION_EVENTS_PER_ACTION, true);
     assert.equal(requiredValue(oversized[0]).historyOmitted > 0, true);
     assert.match(requiredValue(oversized[0]).historyLimitations.join(' '), /omitted/iu);
+  });
+
+  test('backwards delivery and provider transitions cannot be saved as unapplied history', () => {
+    let actions = appendCaseAction([], { recipient: 'Review owner' }, NOW);
+    const id = requiredValue(actions[0]).id;
+    for (const nextState of ['ready_for_review', 'reviewed', 'authorised']) {
+      actions = appendCaseActionTransition(actions, id, { nextState }, LATER);
+    }
+    const original = structuredClone(actions);
+    const delivery = { nextState: 'submitted', reference: 'DELIVERY-1', occurredAt: NOW };
+    assert.throws(() => appendCaseActionTransition(actions, id, delivery, NEXT), /cannot precede/u);
+    assert.throws(() => updateCaseAction(actions, { id, transition: delivery }, NEXT), /cannot precede/u);
+    assert.throws(() => updateCaseAction(actions, { id, recipient: 'New owner' }, NOW), /cannot precede/u);
+    assert.throws(() => updateCaseAction(actions, { id, transition: { ...delivery, occurredAt: 'invalid' } }, NEXT), /valid UTC/u);
+    assert.deepEqual(actions, original);
+    const stored = updateCaseAction(actions, { id, transition: { ...delivery, occurredAt: NEXT } }, LATEST);
+    const response = { nextState: 'acknowledged', sourceClass: 'provider', providerOutcome: 'accepted_for_review',
+      reference: 'RECEIPT-1', occurredAt: LATER };
+    const record = { ...caseModel.createCase({ domain: 'review.example' }, NOW), actions: stored };
+    assert.throws(() => caseModel.updateCase([record], record.id, { actionUpdate: { id, transition: response } }, LATEST), /cannot precede/u);
+    assert.equal(record.actions[0]?.state, 'submitted');
+    assert.equal(record.actions[0]?.reference, 'DELIVERY-1');
+    assert.equal(record.actions[0]?.history.length, 5);
+    // Metadata time is not delivery time; equal source clocks remain admissible.
+    const accepted = updateCaseAction(stored, { id, transition: { ...response, occurredAt: NEXT } }, LATEST);
+    assert.equal(accepted[0]?.state, 'acknowledged');
+    assert.equal(accepted[0]?.reference, 'RECEIPT-1');
   });
 
   test('equal-clock transitions follow their state prerequisites without rewriting source time', () => {

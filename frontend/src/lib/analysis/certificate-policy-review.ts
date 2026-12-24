@@ -453,11 +453,11 @@ export function buildCertificatePolicyReview(input: Readonly<{
   const walkingName = caaOwner(record(firstOwner).owner ?? firstOwner);
   const mismatchedScope = Boolean(requestedName && walkingName && requestedName !== walkingName);
   const selectedEvidence = effectivePolicy ? caaPolicy : dnsEvidence;
-  const policyEvidence = (effectivePolicy ? mismatchedScope : dnsQueryLimited(dnsEvidence, 'caa'))
+  const policyEvidence = (effectivePolicy ? mismatchedScope : dnsQueryLimited(dnsEvidence, 'caa', dnsRecords))
     ? { ...selectedEvidence, complete: false } : selectedEvidence;
   const directDiagnostic = record(record(dnsEvidence.diagnostics).caa);
   const directlySettled = Object.keys(directDiagnostic).length
-    ? dnsQueryAnswered(directDiagnostic) && directDiagnostic.truncated === false && directDiagnostic.discarded === 0
+    ? dnsQueryAnswered(directDiagnostic, dnsRecords.caa ?? null) && directDiagnostic.truncated === false && directDiagnostic.discarded === 0
     : dnsSettled(dnsEvidence);
   const findings: CertificatePolicyFinding[] = [
     caaFinding({

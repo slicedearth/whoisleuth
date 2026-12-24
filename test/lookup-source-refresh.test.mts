@@ -228,7 +228,8 @@ test('a refreshed publication is matched by its published name, not read as a ty
   const partial = await refresh('whois', whois({ ...publication, domainName: 'EXAMPLE.TEST.', registrar: 'Updated registrar', chainStatus: 'partial' }));
   assert.ok(partial.ok);
   assert.equal(partial.value.state, 'limited');
-  assert.ok(partial.value.facts.every(fact => fact.value !== null && fact.completeness === 'partial'));
+  assert.deepEqual(partial.value.facts.map(fact => [fact.field, fact.source, fact.completeness, fact.value !== null]),
+    fields.map(field => [field, 'WHOIS', 'partial', true]));
 });
 
 test('an original registration domain in another accepted spelling is compared under its canonical name', async () => {
@@ -237,7 +238,8 @@ test('an original registration domain in another accepted spelling is compared u
   assert.deepEqual(before, originalSourceRefreshFacts('rdap', original(), 'deep', NOW));
   const outcome = await refresh('rdap', rdap(), input);
   assert.ok(outcome.ok);
-  assert.ok(checkpointPinInputs(outcome.value.facts, ['registration.registrar']).every(pin => pin.observationHostname === 'example.test'));
+  assert.deepEqual(checkpointPinInputs(outcome.value.facts, ['registration.registrar']).map(pin => [pin.field, pin.observationHostname]),
+    [['registration.registrar', 'example.test']]);
   const row = compareCheckpointFacts(before, outcome.value.facts).find(item => item.field === 'registration.registrar');
   assert.deepEqual([row?.state, row?.before, row?.after], ['changed', 'Earlier registrar', 'Updated registrar']);
 });

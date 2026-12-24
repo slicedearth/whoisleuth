@@ -62,7 +62,7 @@
       <div class="field">
         <label for={`${id}-retired-selectors`}>Retired DKIM selectors</label>
         <input id={`${id}-retired-selectors`} aria-describedby={`${id}-retired-selectors-help`} value={values.retiredSelectors} oninput={(event) => setValue('retiredSelectors', event.currentTarget.value)}>
-        <small id={`${id}-retired-selectors-help`}>Checked for continued publication, not treated as active keys.</small>
+        <small id={`${id}-retired-selectors-help`}>Checked for continued publication, not treated as active keys. Settings review supports up to 10 active and retired selectors combined.</small>
       </div>
     </div>
   </details>
@@ -81,7 +81,7 @@
   <details class="profile-options">
     <summary>Official-site identity</summary>
     <div class="identity-capture">
-      <p>Capture a comparison baseline from the first official domain. The profile stores fingerprints and metadata, not page HTML.</p>
+      <p>Capture a comparison baseline from the first official domain. Enter a hostname only, without a URL, credentials or path. The profile stores fingerprints and metadata, not page HTML.</p>
       {#if disabledReason}<p class="feature-disabled" role="note">{disabledReason}</p>{/if}
       <div class="identity-actions">
         <button class="btn" type="button" onclick={captureSiteIdentity} disabled={busy || saveDisabled || capturingIdentity || Boolean(disabledReason)}>{capturingIdentity ? 'Capturing…' : pageBaseline ? 'Update official-site baseline' : 'Capture official-site baseline'}</button>

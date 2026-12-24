@@ -18,7 +18,7 @@ const SCHEDULED_MONITOR_COMPATIBILITY = defineSchemaCompatibility({
   acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only',
   writeSemantics: 'optimistic_replace', byteBudget: MAX_SCHEDULED_MONITOR_STORE_BYTES,
   owner: MONITORING_PORTABILITY_LIFECYCLE_OWNER,
-  note: 'Compact authority-aware evidence only; raw responses and expanded contacts are excluded.',
+  note: 'Compact authority-aware evidence only. Baselines may retain one other supplier per comparable registration field; raw responses and expanded contacts are excluded.',
 });
 const SCHEDULED_MONITOR_DELIVERY_COMPATIBILITY = defineSchemaCompatibility({
   id: 'hosted.scheduled-monitor-delivery', kind: 'hosted_store', schema: SCHEDULED_MONITOR_DELIVERY_SCHEMA,

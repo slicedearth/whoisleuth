@@ -470,10 +470,10 @@ function authenticationResult(value: unknown, label: string): 'pass' | 'fail' {
   return normalized;
 }
 
-function dispositionResult(value: unknown): 'none' | 'quarantine' | 'reject' {
+function dispositionResult(value: unknown): 'none' | 'pass' | 'quarantine' | 'reject' {
   const normalized = cleanText(value, 40)?.toLowerCase();
-  if (normalized !== 'none' && normalized !== 'quarantine' && normalized !== 'reject') {
-    throw new TypeError('DMARC disposition must be none, quarantine, or reject.');
+  if (normalized !== 'none' && normalized !== 'pass' && normalized !== 'quarantine' && normalized !== 'reject') {
+    throw new TypeError('DMARC disposition must be none, pass, quarantine, or reject.');
   }
   return normalized;
 }

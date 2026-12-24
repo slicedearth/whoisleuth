@@ -3,6 +3,7 @@ import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceInputGraph } from './hostile-input.mts';
 import {
   MAX_WATCHLISTS,
+  matchingWatchlistName,
   normalizeWatchlistName,
   normalizeWatchlistStore,
   assertWatchlistStoreBudget,
@@ -94,9 +95,7 @@ export function planCandidateWatchHandoff(
 ): CandidateWatchPlan {
   const input = admitInput(rawInput),
     local = normalizeWatchlistStore(localRaw).watchlists;
-  const name =
-    Object.keys(local).find((name) => name.toLowerCase() === input.name.toLowerCase()) ??
-    input.name;
+  const name = matchingWatchlistName(local, input.name) ?? input.name;
   const entry = local[name],
     existing = new Map(entry?.domainMetadata.map((record) => [record.domain, record]) ?? []);
   assertWatchlistEditable(entry);

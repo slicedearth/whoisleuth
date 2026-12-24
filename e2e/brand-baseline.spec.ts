@@ -658,6 +658,20 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
   await expectNoHorizontalOverflow(page);
 });
 
+test('a domain-only identity capture never submits a pasted URL or falls through to another host', async ({ page }) => {
+  await cleanBrandStorage(page);
+  await openProfileForm(page, 'Official-site identity');
+  let requests = 0;
+  await page.route('**/api/availability?*', async route => {
+    requests++;
+    await route.fulfill({ status: 400, body: '{}' });
+  });
+  await page.getByLabel('Official domains').fill('https://portal.example.test/private?dummy=example#fragment\nother.test');
+  await page.getByRole('button', { name: 'Capture official-site baseline' }).click();
+  await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Enter a hostname only');
+  expect(requests).toBe(0);
+});
+
 test('captures and persists only a bounded official-site baseline after profile save', async ({ page }) => {
   await page.route('**/api/availability?*', async (route) => route.fulfill({
     status: 200,

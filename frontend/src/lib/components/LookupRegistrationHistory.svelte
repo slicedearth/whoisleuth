@@ -127,7 +127,7 @@
         {#if certificate?.provenance}
           {const logged = $derived(certificate.provenance)}
           <span>{#if logged.firstObservedAt}Earliest logged <time datetime={logged.firstObservedAt}>{formatEvidenceDate(logged.firstObservedAt)}</time>{:else}Logged; log times not reported{/if}</span>
-          <small>{logged.certificateCount} distinct certificate{logged.certificateCount === 1 ? '' : 's'}{logged.lastObservedAt ? ` · latest logged ${formatEvidenceDate(logged.lastObservedAt)}` : ''}</small>
+          <small>{logged.certificateCount} certificate observation{logged.certificateCount === 1 ? '' : 's'}{logged.lastObservedAt ? ` · latest logged ${formatEvidenceDate(logged.lastObservedAt)}` : ''}</small>
           {#if logged.firstValidFrom && logged.lastValidFrom}<small>Certificates without a published log time became valid from <time datetime={logged.firstValidFrom}>{formatEvidenceDate(logged.firstValidFrom)}</time>{logged.lastValidFrom !== logged.firstValidFrom ? ` to ${formatEvidenceDate(logged.lastValidFrom)}` : ''}. Validity starts are context, not log observations.</small>{/if}
           {#if logged.firstObservedAt && certificateEligibility && !certificateEligibility.eligible && certificateEligibility.reason}<small>Not compared: {EVIDENCE_INELIGIBLE_LABELS[certificateEligibility.reason]}.</small>{/if}
           {#if certificate.truncated}<small>The search result was capped, so an earlier certificate may not be included.</small>{/if}

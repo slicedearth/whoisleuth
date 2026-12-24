@@ -68,8 +68,15 @@ function candidateLockfile(value: unknown, packageName: string) {
           packageNameFromInstallPath(`node_modules/${dependency}`);
           // Registry semver ranges only; no local paths, credentials or URLs.
           if (typeof range !== 'string' || !/^[0-9A-Za-z.*+^~<>=| -]{1,128}$/u.test(range)) throw new TypeError('Installed dependency requirement is not a bounded registry version range.');
-          if (key === 'dependencies' && !Object.hasOwn(object(entry.optionalDependencies ?? {}, 'Optional requirements'), dependency)
-            && !resolveInstalledDependency(packages, location, dependency)) throw new TypeError('An installed runtime dependency is missing from the lockfile.');
+          if (key === 'dependencies') {
+            const resolved = resolveInstalledDependency(packages, location, dependency);
+            if (!resolved && (location === candidatePath || !Object.hasOwn(object(entry.optionalDependencies ?? {}, 'Optional requirements'), dependency))) {
+              throw new TypeError('An installed runtime dependency is missing from the lockfile.');
+            }
+            if (location === candidatePath && resolved && object(packages[resolved], 'Resolved dependency').version !== range) {
+              throw new TypeError('Installed direct dependency differs from its exact candidate pin.');
+            }
+          }
         }
         retained[key] = values;
       }

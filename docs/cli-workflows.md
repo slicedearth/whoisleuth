@@ -54,6 +54,11 @@ the run still exits with code 4. Validation, usage and export failures remain
 failures and are retried on resume. Step diagnostics stay on stderr, separate
 from checkpoint JSON. New network steps still need `--approve-network`.
 
+Supply a hostname, not a URL, for a domain or candidate step. An empty
+resume file or a retained Lookup for a different hostname or collection
+mode stops the workflow before it runs another step. Select the correct
+checkpoint or start a new run without `--resume`.
+
 New runs connect compatible earlier outputs for domain triage, registry review,
 historical comparison and handoff linting. For a complete domain-triage hand-off:
 

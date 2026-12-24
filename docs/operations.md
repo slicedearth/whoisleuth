@@ -369,6 +369,11 @@ are omitted or normalised. These diagnostics are ephemeral and contain no
 targets, names, source records, lease tokens, ciphertext or raw stored values;
 they are not added to the encrypted durable schema.
 
+A hosted scan expires after two hours without completing a member check.
+Reclaiming a lease does not count as progress. A failed or expired run keeps
+the previous evidence and backs off for one hour. For an older enabled list
+without an explicit next run, that hour starts at the last schedule update.
+
 Capacity admission reserves part of the fixed schedule for delayed or resumed
 work. The five-minute schedule can invoke the function 8,640 times in a 30-day
 month or 8,928 times in a 31-day month, including no-op runs. Measure actual

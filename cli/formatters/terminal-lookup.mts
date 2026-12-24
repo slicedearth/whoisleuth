@@ -395,7 +395,7 @@ function formatTerminalLookup(
       if (detail === 'verbose') {
         const unsettled = recordTypes.flatMap(([key, label]) => {
           const diagnostic = terminalRecord(dnsDiagnostics[key]);
-          if (!diagnostic.status || dnsQueryAnswered(diagnostic)) return [];
+          if (!diagnostic.status || dnsQueryAnswered(diagnostic, dnsRecords[key] ?? null)) return [];
           const limited = ['success', 'not_found'].includes(dnsQueryState(diagnostic));
           return [`${label} ${titleCase(limited ? 'partial' : readDnsQueryOutcome(diagnostic) === 'invalid_response' ? 'error' : diagnostic.status)}`];
         });

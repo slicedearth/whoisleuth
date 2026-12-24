@@ -67,10 +67,15 @@ def consume(document, official_schema=None):
             validator.find_schema = local_schema
         resources_absent = not (Path(validator.__file__).parent / "schemas-2.1" / "schemas").is_dir()
         content = json.dumps(document["value"], ensure_ascii=False)
-        parsed = stix2.parse(content, allow_custom=True)
+        try:
+            parsed = stix2.parse(content, allow_custom=True)
+        except stix2.exceptions.InvalidValueError:
+            return {"id": document["id"], "valid": False, "errors": 1}
         returned = json.loads(parsed.serialize())
         checked = validate_string(content, ValidationOptions(version="2.1", silent=True, strict=False))
         results = checked if isinstance(checked, list) else [checked]
+        if not results:
+            raise RuntimeError("The validator returned no results.")
         return {"id": document["id"], "value": returned,
                 "valid": all(result.is_valid for result in results),
                 "errors": sum(len(result.errors or []) for result in results),

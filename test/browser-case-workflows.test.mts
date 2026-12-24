@@ -15,6 +15,13 @@ import {
   recordCaseInvestigationContext, recordCaseRecheckOutcome,
 } from '../frontend/src/lib/cases.ts';
 import { prepareCaseTagBatch } from '../packages/cases/case-tag-batch.mts';
+import { clearWatchlists, deleteWatchlist } from '../frontend/src/lib/watchlists.ts';
+import { clearCtHistory, removeCtHistory } from '../frontend/src/lib/ct-history.ts';
+import { clearShortlist } from '../frontend/src/lib/shortlist.ts';
+import { LocalRecordConflictError } from '../frontend/src/lib/local-mutation-outcome.ts';
+import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
+import { normalizeShortlistRecord } from '../packages/workspace/shortlist-model.mts';
+import { emptyCtHistoryStore, recordCtHistorySearch } from '../packages/workspace/ct-history.mts';
 
 const NOW = '2026-09-01T00:00:00.000Z';
 const FILTERS: CaseViewFilters = { status: '', disposition: '', search: '', sort: 'updated' };
@@ -30,12 +37,18 @@ function localStore(t: TestContext, initial: readonly [string, unknown][]) {
     Object.defineProperty(globalThis, name, { configurable: true, value });
     t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
   }
-  const state = { documents: new Map(initial), files: new Map<string, Blob | null>(), writes: 0, failure: null as Error | null, options: {} as BrowserLocalDataUpdateOptions };
+  const state = { documents: new Map(initial), files: new Map<string, Blob | null>(), writes: 0, retry: new Map<string, unknown>(), failure: null as Error | null, options: {} as BrowserLocalDataUpdateOptions };
   t.mock.method(BrowserLocalDataProvider.prototype, 'initialize', async () => ({ state: 'ready', migratedCollections: [] }));
   t.mock.method(BrowserLocalDataProvider.prototype, 'read', async <T,>(definition: LocalDataCollectionDefinition<T>) => state.documents.get(definition.id) as T);
   t.mock.method(BrowserLocalDataProvider.prototype, 'update', async <T, R>(definition: LocalDataCollectionDefinition<T>, updater: BrowserLocalDataUpdater<T, R>, options: BrowserLocalDataUpdateOptions = {}) => {
     if (state.failure) throw state.failure;
-    const updated = await updater(state.documents.get(definition.id) as T);
+    let updated = await updater(state.documents.get(definition.id) as T);
+    if (state.retry.has(definition.id)) {
+      // Replay the same updater after a peer wins the initial commit attempt.
+      state.documents.set(definition.id, state.retry.get(definition.id));
+      state.retry.delete(definition.id);
+      updated = await updater(state.documents.get(definition.id) as T);
+    }
     state.documents.set(definition.id, updated.document); state.options = options; state.writes++;
     return updated.result;
   });
@@ -45,6 +58,43 @@ function localStore(t: TestContext, initial: readonly [string, unknown][]) {
   });
   return state;
 }
+
+test('individual removals and clears recheck the reviewed snapshot on every attempt', async t => {
+  const state = localStore(t, []);
+  const watch = (domain: string) => normalizeWatchlistEntry({ results: [{ domain }], updatedAt: NOW });
+  const history = (domain: string) => recordCtHistorySearch(emptyCtHistoryStore(), 'fixture', [domain], { checkedAt: NOW }).store;
+  const shortlist = (domain: string) => [normalizeShortlistRecord({ domain, savedAt: NOW })!];
+  const lists = { Reviewed: watch('before.example') };
+  const replacement = { Reviewed: watch('after.example') };
+  const searches = history('before.example');
+  const changed = history('after.example');
+  const records = shortlist('before.example');
+  const cases: [string, unknown, unknown, () => Promise<unknown>][] = [
+    ['watchlists', lists, replacement, () => deleteWatchlist('Reviewed', lists.Reviewed)],
+    ['watchlists', lists, { ...lists, Added: replacement.Reviewed }, () => clearWatchlists(lists)],
+    ['ct_history', searches, changed, () => removeCtHistory(searches.entries[0]!)],
+    ['ct_history', searches, changed, () => clearCtHistory(searches)],
+    ['shortlist', records, shortlist('after.example'), () => clearShortlist(records)],
+  ];
+  for (const [id, before, peer, remove] of cases) {
+    for (const retry of [false, true]) {
+      state.documents.set(id, structuredClone(retry ? before : peer));
+      if (retry) state.retry.set(id, peer);
+      await assert.rejects(remove(), LocalRecordConflictError);
+      assert.equal(state.writes, 0);
+      assert.equal(state.retry.size, 0);
+      assert.deepEqual(state.documents.get(id), peer);
+    }
+  }
+  state.documents.set('watchlists', { ...lists, Other: replacement.Reviewed });
+  assert.deepEqual(Object.keys(await deleteWatchlist('Reviewed', lists.Reviewed)), ['Other']);
+  const merged = recordCtHistorySearch(searches, 'second', ['second.example'], { checkedAt: NOW }).store;
+  state.documents.set('ct_history', merged);
+  assert.deepEqual((await removeCtHistory(searches.entries[0]!)).entries.map(entry => entry.query), ['second']);
+  state.documents.set('shortlist', structuredClone(records));
+  await clearShortlist(records);
+  assert.deepEqual(state.documents.get('shortlist'), []);
+});
 
 test('Case tag batches capture the reviewed targets before one provider transaction', async t => {
   const cases = ['first', 'second', 'other'].map(domain => createCase({ domain: `${domain}.example` }, NOW));
@@ -266,4 +316,45 @@ test('stale and failed saved-view writes cannot silently overwrite another tab',
   state.failure = new Error('Fixture write failure');
   await assert.rejects(deleteCaseView(changed.view), /Fixture write failure/u);
   assert.deepEqual(state.documents.get('case_views'), changed.store); assert.equal(state.writes, writes);
+});
+
+test('saving a website snapshot cannot evict another at the domain or workspace limit', async t => {
+  const { retainWebsiteSnapshot } = await import('../frontend/src/lib/website-snapshots.ts');
+  const { MAX_WEBSITE_SNAPSHOTS, MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN, normalizeWebsiteSnapshotStore } =
+    await import('../packages/workspace/website-snapshot-model.mts');
+  const state = localStore(t, []);
+  for (const perDomain of [true, false]) {
+    const length = perDomain ? MAX_WEBSITE_SNAPSHOTS_PER_DOMAIN : MAX_WEBSITE_SNAPSHOTS;
+    const local = normalizeWebsiteSnapshotStore(Array.from({ length }, (_, index) => ({
+      id: `test-${index}`, domain: perDomain ? 'same.example' : `name-${index}.example`, observedAt: NOW, savedAt: NOW,
+    }))).snapshots;
+    assert.equal(local.length, length);
+    state.documents.set('website_snapshots', local);
+    const writes = state.writes;
+    const next = { ...local[0]!, observedAt: '2026-09-02T00:00:00.000Z', savedAt: '2026-09-02T00:00:00.000Z' };
+    await assert.rejects(retainWebsiteSnapshot({ ...next, id: 'additional' }), /snapshot storage is full/u);
+    assert.equal(state.writes, writes);
+    assert.deepEqual(state.documents.get('website_snapshots'), local);
+    const updated = await retainWebsiteSnapshot(next);
+    assert.equal(updated.length, length);
+    assert.equal(updated.find(item => item.id === next.id)?.observedAt, next.observedAt);
+  }
+});
+
+test('a full certificate search history preserves all queries while accepting repeat searches', async t => {
+  const { saveCtHistorySearch } = await import('../frontend/src/lib/ct-history.ts');
+  const history = await import('../packages/workspace/ct-history.mts');
+  let local = history.emptyCtHistoryStore();
+  for (let i = 0; i < history.MAX_CT_HISTORY_SEARCHES; i++) {
+    local = history.recordCtHistorySearch(local, `query ${i}`, [`d${i}.example`], { checkedAt: NOW }).store;
+  }
+  assert.equal(local.entries.length, history.MAX_CT_HISTORY_SEARCHES);
+  const state = localStore(t, [['ct_history', local]]);
+  const options = { certificateCount: 1, truncated: false, checkedAt: '2026-09-02T00:00:00.000Z' };
+  await assert.rejects(saveCtHistorySearch('additional', ['new.example'], options), /history is full/u);
+  assert.equal(state.writes, 0);
+  assert.deepEqual(state.documents.get('ct_history'), local);
+  const updated = await saveCtHistorySearch('query 0', ['new.example'], options);
+  assert.equal(updated.store.entries.length, local.entries.length);
+  assert.deepEqual(updated.store.entries[0]?.domains, ['new.example']);
 });

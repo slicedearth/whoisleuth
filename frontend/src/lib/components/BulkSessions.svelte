@@ -201,8 +201,10 @@
         </div>
         {#if baselineId && currentId && baselineId === currentId}
           <p class="session-status">Choose two different sessions.</p>
+        {:else if baseline && current && baseline.updatedAt > current.updatedAt}
+          <p class="session-status" role="status">The baseline was saved after the later session. Swap the selections to compare them.</p>
         {:else if comparison}
-          <p><strong>{comparison.changed}</strong> with differences, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> with no comparable differences recorded.</p>
+          <p><strong>{comparison.changed}</strong> with differences, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> with no comparable differences recorded. A lack of comparable differences does not establish that a domain was unchanged.</p>
           {#if comparison.rows.length}
             <div class="table-wrap">
               <table>

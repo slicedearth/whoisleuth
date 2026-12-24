@@ -103,8 +103,7 @@ function dnsRecordState(dns: UnknownRecord, name: string): DomainControlObservat
   const query = record(record(dns.diagnostics)[name]);
   if (!Object.keys(query).length) return sourceState(dns);
   const values = record(dns.records)[name];
-  const contradictoryAbsence = query.status === 'not_found' && Array.isArray(values) && values.length > 0;
-  if (dnsQueryAnswered(query) && query.truncated === false && query.discarded === 0 && !contradictoryAbsence) return 'observed';
+  if (dnsQueryAnswered(query, values ?? null) && query.truncated === false && query.discarded === 0) return 'observed';
   return state(query.status) === 'observed' || query.status === 'not_found' ? 'partial' : state(query.status);
 }
 
@@ -260,7 +259,8 @@ function reviewFields(document: SavedLookupDocument, observation: DomainControlF
     const issuer = record(record(record(document.availability).tls).certificate).issuer;
     const value = record(issuer);
     const commonNames = Array.isArray(value.commonNames) ? value.commonNames : [];
-    const organisationNames = Array.isArray(value.organizationNames) ? value.organizationNames : [];
+    const organisationNames = Array.isArray(value.organizations) ? value.organizations
+      : Array.isArray(value.organizationNames) ? value.organizationNames : [];
     return recordField(candidate.id, candidate.source, candidate.state,
       [commonNames[0] ?? organisationNames[0] ?? issuer], (item) => text(item, 300) ?? '', candidate.observedAt);
   });

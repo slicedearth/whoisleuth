@@ -13,7 +13,7 @@ import { collectDnsInheritanceReview } from './dns-inheritance-review.mts';
 import type { MxRecord } from './dns-mx.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECK_RECORDS, POSTURE_CHECK_SOURCES, type DomainPostureCheck } from '../packages/evidence/domain-posture-context.mts';
-import { canonicalPostureRecords } from '../packages/evidence/domain-control-runtime.mts';
+import { canonicalPostureRecords, normalizeResolverCaaRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
   parseSpfRecords,
   parseDmarcRecords,
@@ -445,8 +445,8 @@ function dnssecDelegationConsistencyCheck(
     });
   }
   if (value === 'signed' && !hasDsRecords) {
-    return check('dnssec_delegation_consistency', 'DNSSEC delegation consistency', 'warning', 'Signed state reported without retained DS records', {
-      detail: 'This can reflect registry publication differences or incomplete upstream data and should be reviewed before changing delegation.',
+    return check('dnssec_delegation_consistency', 'DNSSEC delegation consistency', 'info', 'Signed state reported without retained DS records', {
+      detail: 'A registry may publish keys instead of DS records. The signed state alone does not establish the DS set.',
       remediation: 'Confirm the intended DS publication with the registrar, registry, and authoritative DNS provider.',
     });
   }
@@ -461,15 +461,23 @@ function dnssecDelegationConsistencyCheck(
   });
 }
 
-function caaDisplay(record: Record<string, unknown>): string {
-  const property = ['issue', 'issuewild', 'iodef', 'contactemail', 'contactphone'].find((key) => record[key] !== undefined);
-  return property ? `${record.critical || 0} ${property} "${record[property]}"` : JSON.stringify(record);
+function caaDisplay(caa: ReturnType<typeof normalizeResolverCaaRecord>): string {
+  return caa ? `${caa.critical} ${caa.tag} "${caa.value}"` : '';
 }
 
 function caaCheck(query: DnsQuery): PostureCheck {
   if (query.error) return queryFailureCheck('caa', 'CAA', query.error);
-  const records = query.records.map((record) => caaDisplay(record as Record<string, unknown>));
-  if (records.length > 0) return check('caa', 'CAA', 'pass', `${records.length} certificate-authority rule${records.length === 1 ? '' : 's'} published`, { records });
+  const parsed = query.records.map(record => normalizeResolverCaaRecord(record));
+  const records = parsed.map(caaDisplay).filter(Boolean);
+  if (records.length !== query.records.length) {
+    return check('caa', 'CAA', 'info', 'The CAA answer could not be fully read', { records });
+  }
+  if (parsed.some(record => record?.tag === 'issue' || record?.tag === 'issuewild')) {
+    return check('caa', 'CAA', 'pass', 'Certificate issuance rules published', { records });
+  }
+  if (records.length) return check('caa', 'CAA', 'warning', 'No TLS issuance rule in the returned CAA records', {
+    detail: 'Reporting and contact records alone do not restrict TLS certificate issuance.', records,
+  });
   return check('caa', 'CAA', 'warning', 'No CAA policy published', {
     detail: 'No CAA record was returned for this exact name; a subdomain can still inherit policy from a parent name.',
     remediation: 'Publish CAA issue/issuewild records to restrict which certificate authorities may issue for the domain.',
@@ -602,6 +610,7 @@ function bimiCheck(query: DnsQuery, dmarcQuery: DnsQuery): PostureCheck {
     });
   }
 
+  if (!parsed.logo) return check('bimi', 'BIMI', 'info', 'The domain declines to publish a logo', { records: parsed.records });
   const dmarc = dmarcQuery.error ? null : parseDmarcRecords(dmarcQuery.records);
   const enforcementReady = dmarc?.valid
     && !dmarc.testMode
@@ -815,7 +824,7 @@ function buildPostureReport(domain: string, input: PostureInput) {
     const retained = canonicalPostureRecords(item.id, records);
     const rawRecords = query?.records ?? registry?.statuses ?? [];
     const raw = item.id === 'caa'
-      ? canonicalPostureRecords(item.id, rawRecords.map((record) => record && typeof record === 'object' ? caaDisplay(record as Record<string, unknown>) : record))
+      ? canonicalPostureRecords(item.id, rawRecords.map(record => caaDisplay(normalizeResolverCaaRecord(record))))
       : canonicalPostureRecords(item.id, rawRecords);
     const complete = !error && omittedRecords === 0 && retained !== null && raw !== null
       && retained.length === raw.length && retained.every((value, index) => value === raw[index])

@@ -68,6 +68,21 @@ describe('brand-protection operations report', () => {
     const report = buildBrandProtectionOperationsReview([], { now: NOW, window: 'all' }).report;
     assert.equal(createHash('sha256').update(serializeBrandProtectionOperationsReport(report)).digest('hex'), '26af6f1302c7007a556e860bb0b6a727da5e538ee330c5c5cf33a7bbd5d80a41');
   });
+  test('includes qualified and unqualified platform routes but excludes internal actions', () => {
+    const actions = [
+      { type: 'platform_report', recipient: 'Reviewed platform', contactSource: 'Reviewed route', contactLimitations: ['Scope limited'] },
+      { type: 'platform_report', recipient: 'Unreviewed platform' },
+      { type: 'internal_review', recipient: 'Internal team' },
+    ];
+    const review = buildBrandProtectionOperationsReview(actions.map((action, index) =>
+      caseWithActions(`route-${index}.example`, [action])), { now: NOW, window: 'all' });
+    assert.equal(review.report.actionTypes?.platform_report, 2);
+    for (const metric of ['reviewedRecipientRoute', 'unqualifiedRecipientRoute'] as const) {
+      assert.equal(review.report.counts?.[metric], 1);
+      assert.equal(review.contributors.filter(row => row.metric === `counts.${metric}`).length, 1);
+    }
+  });
+
   test('collects local exact-ID contributors in the same eligibility branches without changing aggregate bytes', () => {
     const prepared = caseWithActions('shared.example', [{ type: 'internal_review', recipient: 'Private team', state: 'drafting', dueAt: '2026-08-09T00:00:00.000Z', updatedAt: NOW }]);
     const resolvedBase = caseWithActions('shared.example', [{ type: 'registrar_report', recipient: 'Private recipient', state: 'terminal', reference: 'PRIVATE-REF', providerOutcome: 'provider_reports_resolved', updatedAt: '2026-08-09T05:00:00.000Z' }]);

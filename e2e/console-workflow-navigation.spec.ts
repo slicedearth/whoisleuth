@@ -1,5 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls, openTabFavourites } from './console-navigation';
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
@@ -14,7 +14,7 @@ test('navigation readiness includes loaded, usable destinations rather than only
   const chunk = productionChunkPath('src/lib/console-command-navigation.ts');
   let release = () => {};
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route(`**${chunk}`, async route => { await pending; await route.continue(); });
+  await page.route(`${ALLOWED_ORIGIN}${chunk}`, async route => { await pending; await route.fallback(); });
   try {
     await page.goto('/dashboard');
     await expect(page.getByRole('button', { name: 'Search console navigation', exact: true })).toBeEnabled();

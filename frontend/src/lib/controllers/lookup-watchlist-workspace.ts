@@ -2,6 +2,7 @@ import {
   buildLookupWatchlistRecord,
   defaultLookupWatchlistName,
   lookupWatchlistsForDomain,
+  singleWatchlistDestination,
 } from '../analysis/lookup-watchlist-handoff.ts';
 import { createLookupWatchlistState, type LookupWatchlistState } from './lookup-view-state.ts';
 import type { loadWatchlists, saveSingleDomainWatchlist } from '../watchlists.ts';
@@ -27,6 +28,7 @@ export class LookupWatchlistWorkspace {
   #state = createLookupWatchlistState();
   #read = 0;
   #write = 0;
+  #nameRevision = 0;
   #disposed = false;
 
   constructor(options: Options) {
@@ -54,6 +56,7 @@ export class LookupWatchlistWorkspace {
   }
 
   setName(name: string): void {
+    this.#nameRevision++;
     this.#update({ name });
   }
 
@@ -74,9 +77,10 @@ export class LookupWatchlistWorkspace {
     if (this.#disposed || (expectedRevision !== undefined && expectedRevision !== context.revision))
       return;
     const read = ++this.#read;
+    const nameRevision = this.#nameRevision;
     const targetChanged = context.target !== this.#state.target;
     if (!context.target) {
-      this.#update({ names: [], sourceState: 'ready', target: '', name: '' });
+      this.#update({ names: [], membershipPaused: false, sourceState: 'ready', target: '', name: '' });
       return;
     }
     this.#update({
@@ -84,6 +88,7 @@ export class LookupWatchlistWorkspace {
       ...(targetChanged
         ? {
             names: [],
+            membershipPaused: false,
             name: defaultLookupWatchlistName(context.target),
             target: context.target,
           }
@@ -93,13 +98,19 @@ export class LookupWatchlistWorkspace {
       const all = await this.#options.load();
       if (read !== this.#read || !this.#current(context)) return;
       const names = lookupWatchlistsForDomain(all, context.target);
+      const membershipPaused = Object.values(all).some((entry) => entry.membershipRecovery && (
+        entry.results.some((row) => row.domain === context.target)
+        || entry.domainMetadata.some((row) => row.domain === context.target)
+      ));
+      const only = names.length === 1 ? names[0] : undefined;
+      const entry = only && all[only];
+      const suggest = entry && singleWatchlistDestination(entry, context.target)
+        && this.#nameRevision === nameRevision && (targetChanged || !this.#state.name.trim());
       this.#update({
         names,
+        membershipPaused,
         sourceState: 'ready',
-        name:
-          names.length === 1 && (targetChanged || !this.#state.name.trim())
-            ? names[0]!
-            : this.#state.name,
+        name: suggest && only ? only : this.#state.name,
       });
     } catch {
       if (read === this.#read && this.#current(context))

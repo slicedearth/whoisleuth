@@ -4,6 +4,7 @@ import { createCase, updateCase, normalizeCaseStore, mergeCases, CASE_SCHEMA_VER
 import { buildCliCasePack, verifyCliCasePack } from '../cli/case-pack.mts';
 import { caseTypeSummary } from '../packages/cases/case-type-presentation.mts';
 import { caseIncidentTargets, caseNumber, caseResponseIncidentUrls, caseTypeIds,
+  caseResponseIncidentUrlDefaults,
   buildCaseIncidentCoverage,
   formattedCaseNumber, normalizeCaseIncidentTargetUrl, readCaseWorkflowMetadata,
   MAX_CASE_INCIDENT_TARGETS, MAX_CASE_INCIDENT_TARGET_HISTORY } from '../packages/cases/case-workflow-metadata.mts';
@@ -95,6 +96,34 @@ describe('Case workflow metadata', () => {
     assert.throws(() => updateCase([record], record.id, { incidentTargetResolution: id }, LATER), /already resolved/);
     const full = { ...record, workflowMetadata: { ...record.workflowMetadata!, incidentTargets: Array.from({ length: MAX_CASE_INCIDENT_TARGET_HISTORY }, (_, i) => ({ id: `target-${i}`, url: `https://social.example/${i}`, state: 'resolved' as const, createdAt: NOW, updatedAt: LATER })) } };
     assert.throws(() => updateCase([full], full.id, { incidentTarget: 'https://social.example/new' }, LATER), /no history was removed/);
+  });
+
+  test('checks active links after merging resolutions without discarding older over-limit history', () => {
+    const original = createCase({ domain, investigationContext: {
+      objective: 'Review', incidentUrl: 'https://example.test/incident', retainExactUrl: true,
+    } }, NOW);
+    const targets = Array.from({ length: MAX_CASE_INCIDENT_TARGETS }, (_, i) => ({
+      id: `target-${i}`, url: `https://social.example/${i}`, state: 'open' as const, createdAt: NOW, updatedAt: NOW,
+    }));
+    const full = { ...original, workflowMetadata: { ...original.workflowMetadata!, incidentTargets: targets } };
+    const extra = { ...targets[0]!, id: 'another', url: 'https://social.example/extra' };
+    const newer = { ...original, updatedAt: LATER, workflowMetadata: { ...original.workflowMetadata!, incidentTargets: [extra] } };
+    const incoming = { version: CASE_SCHEMA_VERSION, cases: [newer] };
+    assert.throws(() => mergeCases([full], incoming), /active incident links/u);
+    assert.equal(caseIncidentTargets(full).length, MAX_CASE_INCIDENT_TARGETS);
+    assert.equal(caseResponseIncidentUrlDefaults(full).omitted, 1);
+    const resolution = { ...targets[0]!, state: 'resolved' as const, updatedAt: LATER };
+    const balanced = { ...newer, workflowMetadata: { ...newer.workflowMetadata, incidentTargets: [extra, resolution] } };
+    const accepted = mergeCases([full], { version: CASE_SCHEMA_VERSION, cases: [balanced] }).cases[0]!;
+    assert.equal(caseIncidentTargets(accepted).length, MAX_CASE_INCIDENT_TARGETS);
+    assert.equal(caseIncidentTargets(accepted, { includeResolved: true }).length, MAX_CASE_INCIDENT_TARGETS + 1);
+    const previous = { ...full, workflowMetadata: { ...full.workflowMetadata, incidentTargets: [...targets, extra] } };
+    const historical = { version: CASE_SCHEMA_VERSION, cases: [previous] };
+    const restored = mergeCases([], historical).cases[0]!;
+    assert.equal(caseResponseIncidentUrlDefaults(restored).omitted, 2);
+    assert.deepEqual(mergeCases([restored], historical).cases[0]?.workflowMetadata, restored.workflowMetadata);
+    assert.equal(caseIncidentTargets(updateCase([restored], restored.id, { incidentTargetResolution: extra.id }, LATER).record).length,
+      MAX_CASE_INCIDENT_TARGETS);
   });
 
   test('strictly admits typed fields and refuses unsupported version or private origin-only payloads', () => {

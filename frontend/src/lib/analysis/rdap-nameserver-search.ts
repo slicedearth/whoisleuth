@@ -1,4 +1,4 @@
-import { normalizeEvidenceDomain } from '../../../../packages/cases/case-record-core.mts';
+import { MAX_EVIDENCE_DOMAIN_INPUT_LENGTH, normalizeEvidenceDomain, normalizeEvidenceHostname } from '../../../../packages/evidence/domain-name.mts';
 import {
   MAX_RDAP_NAMESERVER_SEARCH_RESULTS,
   RDAP_NAMESERVER_SEARCH_SCHEMA,
@@ -52,6 +52,14 @@ function bounded(value: unknown, maxLength: number): string | null {
   return value.trim() || null;
 }
 
+export type RdapSearchTarget = Readonly<{ nameserver: string; registryScope: string }>;
+
+export function rdapSearchTarget(seed: unknown, scope: unknown): RdapSearchTarget | null {
+  const nameserver = normalizeEvidenceDomain(bounded(seed, MAX_EVIDENCE_DOMAIN_INPUT_LENGTH));
+  const registryScope = normalizeEvidenceHostname(bounded(scope, 128)?.replace(/^\./u, ''), false);
+  return nameserver && registryScope && !registryScope.includes('.') ? { nameserver, registryScope } : null;
+}
+
 function hostname(value: unknown): string | null {
   const normalized = normalizeEvidenceDomain(value);
   return normalized || null;
@@ -88,6 +96,7 @@ function domainMatch(value: unknown, scope: string): RdapNameserverSearchMatch |
 
 export function normalizeRdapNameserverSearchResponse(
   value: unknown,
+  expected?: RdapSearchTarget,
 ): RdapNameserverSearchView | null {
   const source = record(value);
   if (!source
@@ -100,6 +109,7 @@ export function normalizeRdapNameserverSearchResponse(
   const scope = registryScope(source.registryScope);
   const observedAt = bounded(source.observedAt, 64);
   if (!nameserver || !scope || !observedAt || Number.isNaN(Date.parse(observedAt))) return null;
+  if (expected && (nameserver !== expected.nameserver || scope !== expected.registryScope)) return null;
   const domains: RdapNameserverSearchMatch[] = [];
   const seen = new Set<string>();
   let locallyOmittedInvalid = 0;

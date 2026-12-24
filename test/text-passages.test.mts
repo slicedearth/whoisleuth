@@ -48,6 +48,15 @@ test('short phrases are not presented as matches and same-byte sources remain ex
   assert.equal(compared.totalPassages, 0);
   assert.equal(compared.matchedCandidateWords, 0);
 });
+test('identical unspaced text reports byte identity and explains the word-run limit', async () => {
+  const file = bytes('今天的天气很好我们一起去散步');
+  const comparison = await compareTextPassages(file, file);
+  assert.equal(comparison.exactBytes, true);
+  assert.equal(comparison.candidate.words, 1);
+  assert.equal(comparison.totalPassages, 0);
+  assert.match(comparison.limitations[0]!, /Unspaced text/u);
+});
+
 test('passage listing is bounded without changing the full compared-word denominator', async () => {
   const phrase = 'one two three four five';
   const compared = await compareTextPassages(

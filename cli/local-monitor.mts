@@ -6,7 +6,7 @@ import { exact } from '../packages/evidence/artifact-structure.mts';
 import { sha256ArtifactDigestV2 } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { buildMonitoringPlan, monitoringPriorityRank } from '../packages/monitoring/monitoring-plan.mts';
-import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorStateWithRecovery,
+import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorStateWithRecovery, scheduledNextRunAt,
   MAX_SCHEDULED_DOMAINS, type ScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { selectScheduledMonitorTick, SCHEDULED_MONITOR_RETRY_DELAY_MS, type ScheduledMonitorRepositoryContract } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
@@ -108,7 +108,8 @@ export function previewLocalMonitorTick(plan: MonitorPlan, state: LocalState, at
   const groups = state.scheduler.watchlists.map(group => {
     const active = run?.watchlistId === group.id ? run : null;
     const backsOff = group.id === expired?.watchlistId;
-    const nextRunMs = Date.parse(group.nextRunAt ?? '');
+    const nextRunAt = scheduledNextRunAt(group);
+    const nextRunMs = Date.parse(nextRunAt ?? '');
     // Expiry schedules a one-hour retry, distinct from any normal cadence.
     const inBackoff = (group.status === 'failed' || group.status === 'partial') && nextRunMs > nowMs
       && nextRunMs - Date.parse(group.updatedAt) === SCHEDULED_MONITOR_RETRY_DELAY_MS;
@@ -116,7 +117,7 @@ export function previewLocalMonitorTick(plan: MonitorPlan, state: LocalState, at
       : backsOff ? 'would_back_off' : inBackoff ? 'backoff' : dueIds.has(group.id) ? 'due' : 'waiting';
     return { id: group.id, status, intervalHours: group.intervalHours, targetCount: group.sources.length,
       remainingInRun: active ? active.sources.length - active.cursor : null,
-      nextEligibleAt: active ? leaseUntil ?? at : backsOff ? retryAt : group.nextRunAt };
+      nextEligibleAt: active ? leaseUntil ?? at : backsOff ? retryAt : nextRunAt };
   });
   const first = due[0];
   const action = !remaining ? 'daily_quota' : leaseUntil ? 'active_lease' : run ? 'resume' : first ? 'start' : 'nothing_due';

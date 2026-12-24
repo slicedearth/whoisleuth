@@ -243,6 +243,7 @@ function calculateBrandProtectionOperationsReport(
     'registry_report',
     'network_hosting_report',
     'security_contact_report',
+    'platform_report',
   ]);
 
   for (const record of cases) {

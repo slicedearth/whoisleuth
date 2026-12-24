@@ -575,6 +575,16 @@ describe('WHOIS registry compatibility fixtures', () => {
     assert.deepEqual(parsed.nameservers, []);
   });
 
+  test('does not turn a malformed Unicode registry field into an ASCII hostname', () => {
+    const parsed = (name: string) => parseWhoisChain([
+      { server: 'whois.iana.org', response: 'domain: TEST\nrefer: whois.registry.invalid\n' },
+      { server: 'whois.registry.invalid', response: `DOMAIN NAME: ${name}\nregistration status: busy, active\nNAME SERVER INFORMATION:\nns1.example.test\n` },
+    ]);
+    assert.equal(parsed('bücher.test').domainName, 'xn--bcher-kva.test');
+    assert.equal(parsed('bücher.test/path').domainName, undefined);
+    assert.equal(parsed('example.test.').domainName, 'example.test.');
+  });
+
   test('caps newly sectioned bare nameservers and discloses truncation', () => {
     const nameservers = Array.from({ length: 205 }, (_, index) => `ns${index}.example.invalid`);
     const parsed = parseWhoisChain([

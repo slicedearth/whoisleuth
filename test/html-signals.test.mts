@@ -817,6 +817,8 @@ describe('pageIdentity', () => {
     const result = identity(`
       <a href="mailto:person@example.com,other@Sub.Example.com?subject=private">Contact</a>
       <a href="mailto:user@bücher.example">International contact</a>
+      <a href="mailto:user@invalid.example/path">Malformed path</a>
+      <a href="mailto:user@invalid.example#fragment">Malformed fragment</a>
       <a href="mailto:local@localhost">Invalid local address</a>
       <a href="mailto:not-an-address">Invalid</a>
     `);

@@ -298,16 +298,22 @@ function assertCurrentReportProjection(report: Record<string, unknown>, rawCase:
   if (typeof report.generatedAt !== 'string') {
     throw new TypeError('The CLI case pack contains an invalid or mismatched Case report.');
   }
-  const expected = buildCaseReportVerificationProjection(rawCase, {
+  const options = {
     applicationVersion: reportApplicationVersion(report),
     includeNotes: false,
     generatedAt: report.generatedAt,
-  }, report.schemaVersion as number);
-  // Earlier reports of this schema used a one-sided nameserver guard.
-  if (!canonicalValuesMatch(report, expected) && !(report.schemaVersion === CASE_REPORT_SCHEMA_VERSION
-    && canonicalValuesMatch(report, { ...expected, evidenceTimeline: publishedQualityTimeline(rawCase) }))) {
-    throw new TypeError('The CLI case pack contains an invalid or mismatched Case report projection.');
+  };
+  const version = report.schemaVersion as number;
+  const expected = buildCaseReportVerificationProjection(rawCase, options, version);
+  if (canonicalValuesMatch(report, expected)) return;
+  if (version === CASE_REPORT_SCHEMA_VERSION) {
+    // Earlier reports used last-capture chronology, initially with a one-sided
+    // nameserver guard. Admit only the complete, exact prior projections.
+    const prior = buildCaseReportVerificationProjection(rawCase, options, version, true);
+    if (canonicalValuesMatch(report, prior)
+      || canonicalValuesMatch(report, { ...prior, evidenceTimeline: publishedQualityTimeline(rawCase) })) return;
   }
+  throw new TypeError('The CLI case pack contains an invalid or mismatched Case report projection.');
 }
 
 export function buildCliCasePack(

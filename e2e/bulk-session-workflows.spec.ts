@@ -363,7 +363,8 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await page.getByText('Compare two saved sessions', { exact: true }).click();
   await page.getByLabel('Baseline', { exact: true }).selectOption({ label: 'Baseline review' });
   await page.getByLabel('Later session', { exact: true }).selectOption({ label: 'Later review' });
-  await expect(page.getByText('Registration: registered → available')).toBeVisible();
+  await expect(page.getByText('Saved availability values: registered vs available (observation order unknown).')).toBeVisible();
+  await expect(page.getByText('Registration: registered → available')).toHaveCount(0);
   await expect(page.getByText(/with no comparable differences recorded/)).toBeVisible();
   await expect(page.getByText(/source-state change may reflect collection availability/i)).toBeVisible();
 

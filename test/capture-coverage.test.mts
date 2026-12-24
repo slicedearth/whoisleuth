@@ -46,6 +46,9 @@ test('coverage follows page comparison without asserting absence or treating dis
   const first = readPageBehaviour({ version: 1, state: 'observed', requests: [], elements: [], actionHints: [], clipboardWriteAttempts: 0, coverage: { ...emptyCaptureCoverage(), attempts: [supplied] } });
   const reordered = readPageBehaviour({ ...first, coverage: { ...first.coverage, disabledSurfaces: [...first.coverage.disabledSurfaces].reverse() } });
   assert.equal(comparePageBehaviour(first, reordered).state, 'unchanged');
+  const shifted = { ...first, coverage: { ...first.coverage, attempts: [{ ...first.coverage.attempts[0]!, position: 37 }] } };
+  assert.equal(comparePageBehaviour(first, shifted).state, 'unchanged');
+  assert.equal(shifted.coverage.attempts[0]!.position, 37);
   assert.equal(comparePageBehaviour(first, { ...first, coverage: { ...first.coverage, attempts: [] } }).requestChannelsChanged, true);
   const partial = { ...first, state: 'partial' as const, coverage: { ...first.coverage, directConnectionRefusals: 1 } };
   assert.equal(comparePageBehaviour(first, partial).state, 'inconclusive');

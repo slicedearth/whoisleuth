@@ -42,6 +42,17 @@ test('the real guide, candidate and Brand adapters use the captured named scope 
     assert.ok(values.get(firstKey(HANDOFF_KEY)));
     assert.equal(consumeCandidateHandoff(saved.token, 'manual')?.candidates[0]?.domain, 'candidate.example');
     assert.equal(consumeCandidateHandoff(saved.token, 'manual'), null);
+    const chosen = { domain: 'selected.example', source: 'Fixture', mutationTypes: [] };
+    const excluded = { ...chosen, domain: 'excluded.example' };
+    for (const source of ['certificate-transparency', 'nameserver', 'keyword', 'typosquat'] as const) {
+      const handoff = saveCandidateHandoff(source, [chosen], [chosen, excluded]);
+      if (!handoff.saved) assert.fail('The selected candidate was not saved.');
+      const coverage = source === 'keyword' || source === 'typosquat';
+      assert.equal(values.get(firstKey(HANDOFF_KEY))?.includes(excluded.domain), coverage);
+      const consumed = consumeCandidateHandoff(handoff.token, 'discover');
+      assert.deepEqual(consumed?.candidates.map((candidate) => candidate.domain), [chosen.domain]);
+      assert.equal(Boolean(consumed?.generatedCandidates), coverage);
+    }
     clearInvestigationGuide();
     assert.equal(hasStoredInvestigationGuide(), false);
     assert.equal(values.get(INVESTIGATION_GUIDE_KEY), 'default guide');

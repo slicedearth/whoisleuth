@@ -77,6 +77,11 @@
   async function advanceQuickAction(action: CaseActionRecord) {
     if (action.state === 'terminal') return;
     selectionError = '';
+    const occurredAt = isoFromUtcInput(quickActionDraft.value.quickOccurredAt);
+    if (quickActionDraft.value.quickOccurredAt && !occurredAt) {
+      selectionError = 'Enter a valid UTC event time, or explicitly clear it to use the current time.';
+      return;
+    }
     let responseObjects;
     try { responseObjects = quickActionDraft.value.responseObjects.map(value => selectedCaseResponseObject(record, value)!); }
     catch (cause) { selectionError = cause instanceof Error ? cause.message : 'Review the selected objects.'; return; }
@@ -110,7 +115,7 @@
         id: action.id,
         transition: {
           nextState,
-          occurredAt: isoFromUtcInput(quickActionDraft.value.quickOccurredAt) || new Date().toISOString(),
+          occurredAt: occurredAt ?? new Date().toISOString(),
           sourceClass,
           provenance,
           reference: quickActionDraft.value.quickActionReference || null,

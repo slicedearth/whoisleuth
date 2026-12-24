@@ -353,6 +353,11 @@ describe('optional local rendered capture package', () => {
     await assert.rejects(() => launchCaptureBrowser(1000, { launch: async () => { throw new Error('Sandbox unavailable'); } }), /Sandbox unavailable/u);
   });
   test('entry point fails closed with bounded usage for incomplete capture and comparison commands', () => {
+    for (const args of [['--target=https://example.test/?key=private-marker'], ['compare', '--left=private-marker', 'other']]) {
+      const result = spawnSync(process.execPath, [CAPTURE_ENTRY, ...args], { encoding: 'utf8', timeout: 10_000 });
+      assert.equal(result.status, 2);
+      assert.doesNotMatch(result.stdout + result.stderr, /private-marker/);
+    }
     for (const args of [['https://example.test'], ['compare']]) {
       const result = spawnSync(process.execPath, [CAPTURE_ENTRY, ...args], {
         cwd: path.dirname(CAPTURE_ENTRY),

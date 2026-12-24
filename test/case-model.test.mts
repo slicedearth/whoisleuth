@@ -512,6 +512,41 @@ describe('current Case Brand Profile references', () => {
 });
 
 describe('bounded authored-history imports', () => {
+  test('conflicting immutable IDs cannot redirect decisions or reviews to other retained evidence', () => {
+    const pin = { id: 'pin-one', label: 'Registrar', source: 'Registry RDAP', value: 'Original', createdAt: ISO, observedAt: ISO };
+    const sighting = { id: 'sighting-one', state: 'analyst_confirmed', source: 'Local observer', observedAt: ISO, createdAt: ISO };
+    const decision = { id: 'decision-one', summary: 'Review the registrar', rationale: 'Check the selected source.',
+      confidence: 'unknown', confidenceBasis: '', evidencePinIds: [pin.id], createdAt: LATER };
+    const review = { id: 'review-one', state: 'still_observed', source: 'Reviewed capture', sourceClass: 'analyst',
+      completeness: 'complete', observedAt: LATER, createdAt: LATER, sightingId: sighting.id };
+    const source = { domain: 'incident.example', id: 'incident-one', createdAt: ISO, updatedAt: ISO,
+      evidencePins: [pin], sightings: [sighting] };
+    const local = model.normalizeCaseStore([source]).cases;
+    const before = structuredClone(local);
+    const incoming = { ...source, decisions: [decision], observedEffects: { reviews: [review] } };
+    const accepted = model.prepareCaseImport(local, caseExport([incoming]));
+    assert.deepEqual(accepted.cases[0]?.decisions[0]?.evidencePinIds, [pin.id]);
+    assert.equal(accepted.cases[0]?.observedEffects.reviews[0]?.sightingId, sighting.id);
+    assert.deepEqual(model.prepareCaseImport(accepted.cases, caseExport([incoming])).changes, []);
+    for (const patch of [{ evidencePins: [{ ...pin, value: 'Other registrar' }] },
+      { evidencePins: [{ ...pin, source: 'Other source' }] }, { sightings: [{ ...sighting, source: 'Other observer' }] }]) {
+      assert.throws(() => model.prepareCaseImport(local, caseExport([{ ...incoming, ...patch }])), /different retained/u);
+    }
+    assert.throws(() => model.mergeCases(accepted.cases, caseExport([{ ...incoming,
+      decisions: [{ ...decision, summary: 'Changed decision' }] }])), /different retained decisions/u);
+    for (const reverse of [true, false]) {
+      const order = <T,>(a: T, b: T) => reverse ? [b, a] : [a, b];
+      for (const patch of [{ evidencePins: order(pin, { ...pin, observedAt: LATER }) },
+        { sightings: order(sighting, { ...sighting, source: 'Other observer' }) },
+        { decisions: order(decision, { ...decision, summary: 'Changed decision' }) }]) {
+        assert.throws(() => model.mergeCases([], caseExport([{ ...incoming, ...patch }])), /Conflicting records/u);
+      }
+    }
+    const repeated = model.mergeCases([], caseExport([{ ...incoming, evidencePins: [pin, pin] }]));
+    assert.equal(repeated.cases[0]?.evidencePins.length, 1);
+    assert.deepEqual(local, before);
+  });
+
   test('preserves full local evidence history and reports an omitted imported record', () => {
     const opened = model.openOrCreateCase([], { domain: 'bounded-history.example' }, ISO);
     let cases = opened.cases;
@@ -538,6 +573,17 @@ describe('bounded authored-history imports', () => {
 
     assert.deepEqual(merged.cases[0]?.evidencePins.map((item) => item.id), retainedIds);
     assert.equal(merged.authoredHistoryOmitted, 1);
+    const linked = caseExport([{ id: opened.record.id, domain: opened.record.domain, updatedAt: LATEST,
+      evidencePins: [{ id: 'extra', label: 'Extra', value: 'New observation', createdAt: LATEST }],
+      decisions: [{ id: 'decision', summary: 'Check', rationale: 'Check the extra pin.', confidence: 'unknown',
+        confidenceBasis: '', createdAt: LATEST, evidencePinIds: ['extra'] }],
+      sightings: [{ id: 'sighting', state: 'analyst_confirmed', source: 'Observer', createdAt: LATEST, evidencePinId: 'extra' }],
+    }]);
+    const first = model.mergeCases(cases, linked);
+    assert.equal(first.authoredHistoryOmitted, 1);
+    assert.deepEqual(first.cases[0]?.decisions[0]?.evidencePinIds, []);
+    assert.equal(first.cases[0]?.sightings[0]?.evidencePinId, null);
+    assert.deepEqual(model.mergeCases(first.cases, linked).cases, first.cases);
   });
 });
 
@@ -979,6 +1025,18 @@ describe('snapshot deduplication and timeline advance', () => {
     const snap = requiredValue(requiredValue(cases[0]).evidenceHistory[0]);
     assert.equal(snap.firstCapturedAt, ISO);
     assert.equal(snap.capturedAt, LATER);
+  });
+
+  test('registrar identity keeps distinct scripts and recognises earlier snapshot IDs', () => {
+    const first = { registrar: '示例甲 Ltd', capturedAt: '2026-01-01T00:00:00Z' };
+    const second = { registrar: '示例乙 Ltd', capturedAt: '2026-01-02T00:00:00Z' };
+    const history = model.normalizeEvidenceHistory([first, second]);
+    assert.deepEqual(history.map(row => row.registrar), [first.registrar, second.registrar]);
+    assert.notEqual(history[0]?.fingerprint, history[1]?.fingerprint);
+    // Previously written with the ASCII-only key "ltd".
+    const legacy = { ...history[0], fingerprint: '16v4dvo', id: 'ev-16v4dvo' };
+    assert.deepEqual(model.normalizeEvidenceHistory([legacy, second]), [legacy, history[1]]);
+    assert.deepEqual(model.normalizeEvidenceHistory([first, { ...first, registrar: '示例甲 LTD.' }]), [history[0]]);
   });
 
   test('an older identical observation cannot move capturedAt backwards', () => {

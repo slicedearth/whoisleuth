@@ -1,5 +1,4 @@
-import { domainToASCII } from 'node:url';
-
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { exactKeys } from './bounded-contract-normalizers.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
@@ -130,16 +129,8 @@ function optionalTimestamp(value: unknown, field: string): string | null {
 }
 
 function domain(value: unknown, field = 'domain'): string {
-  const normalized = text(value, field, 253).toLowerCase().replace(/\.$/u, '');
-  let ascii: string;
-  try {
-    ascii = domainToASCII(normalized);
-  } catch {
-    throw new Error(`${field} must be a valid domain name.`);
-  }
-  if (!ascii || !ascii.includes('.') || ascii.length > 253 || !ascii.split('.').every((labelValue) => (
-    labelValue.length >= 1 && labelValue.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(labelValue)
-  ))) throw new Error(`${field} must be a valid domain name.`);
+  const ascii = normalizeEvidenceDomain(text(value, field, 253).toLowerCase());
+  if (!ascii) throw new Error(`${field} must be a valid domain name.`);
   return ascii;
 }
 
@@ -168,7 +159,7 @@ function reviewState(reasons: string[], negative: boolean): AssuranceState {
   return reasons.length ? 'incomplete' : 'ready';
 }
 
-function buildPlannedChange(input: UnknownRecord): PlannedChangeResult {
+function buildPlannedChange(input: UnknownRecord, generatedAt: string): PlannedChangeResult {
   const target = domain(input.domain);
   const change = record(input.change);
   exactKeys(change, CHANGE_KEYS, 'change');
@@ -187,6 +178,7 @@ function buildPlannedChange(input: UnknownRecord): PlannedChangeResult {
     exactKeys(item, MILESTONE_KEYS, `change.milestones[${index}]`);
     const state = enumValue(item.state, `change.milestones[${index}].state`, ['missed', 'not_checked', 'observed', 'planned'] as const);
     const observedAt = optionalTimestamp(item.observedAt, `change.milestones[${index}].observedAt`);
+    if (observedAt && observedAt > generatedAt) throw new Error('The milestone observation is after the review time.');
     const evidenceReference = optionalText(item.evidenceReference, 300);
     if ((state === 'observed' || state === 'missed') && (!observedAt || !evidenceReference)) {
       throw new Error('Observed or missed change milestones require observedAt and evidenceReference.');
@@ -386,15 +378,16 @@ function buildDomainAssurance(inputRaw: unknown, generatedAt = new Date().toISOS
   }
   const kind = enumValue(input.kind, 'kind', ['planned-change', 'recovery-dependencies', 'retirement'] as const satisfies readonly AssuranceKind[]);
   exactKeys(input, kind === 'retirement' ? RETIREMENT_ROOT_KEYS_V2 : ROOT_KEYS[kind], 'Domain assurance input');
+  const reviewTime = timestamp(generatedAt, 'generatedAt');
   const result = kind === 'planned-change'
-    ? buildPlannedChange(input)
+    ? buildPlannedChange(input, reviewTime)
     : kind === 'recovery-dependencies'
       ? buildRecoveryDependencies(input)
       : buildRetirement(input);
   return {
     schema: DOMAIN_ASSURANCE_SCHEMA,
     version: DOMAIN_ASSURANCE_VERSION,
-    generatedAt: timestamp(generatedAt, 'generatedAt'),
+    generatedAt: reviewTime,
     result,
     limitations: [
       'This review uses only analyst-supplied planning and observation metadata and makes no network request or configuration change.',

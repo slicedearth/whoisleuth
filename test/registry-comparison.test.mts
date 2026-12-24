@@ -10,6 +10,16 @@ function field<T extends { label: string }>(result: { fields: T[] }, label: stri
 }
 
 describe('compareRegistrySources', () => {
+  test('maps EPP ok to active but preserves historical exports and independent locks', () => {
+    const rdap = { statuses: ['active'] };
+    const whois = { statuses: ['ok'] };
+    const result = (options = {}) => field(comparison.compareRegistrySources(rdap, whois, options), 'Statuses').status;
+    assert.equal(result({ legacyComparison: true }), 'conflict');
+    assert.equal(result(), 'equivalent');
+    whois.statuses.push('clientTransferProhibited');
+    assert.equal(result(), 'conflict');
+  });
+
   test('qualifies dropped nameservers, unknown DNSSEC and lost status entries on either side', () => {
     const observed = { nameservers: ['ns1.example.test'], statuses: ['active'], dnssec: 'Signed' };
     const partial = parseRdap('domain', {

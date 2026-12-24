@@ -272,7 +272,7 @@ decision. These references do not affect matching, Risk or collection.
 
 Watchlist schema 7
 retains context metadata, nullable local password-form attribution, member check
-times, registration sources and paused
+times, up to two source-labelled baseline values per registration field and paused
 [membership recovery](browser-local-data.md) for older over-capacity records.
 Versions 2–6 remain readable; older evidence receives no invented context. New fields
 declared under an older epoch are rejected. Future epochs fail closed.

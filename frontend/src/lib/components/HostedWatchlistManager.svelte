@@ -102,7 +102,8 @@
   });
 
   function localNameFor(name: string) {
-    return localNames.find((candidate) => candidate.toLowerCase() === name.toLowerCase()) || null;
+    const matches = localNames.filter((candidate) => candidate.toLowerCase() === name.toLowerCase());
+    return matches.length === 1 ? matches[0] ?? null : null;
   }
 
   function localEntryFor(name: string) {

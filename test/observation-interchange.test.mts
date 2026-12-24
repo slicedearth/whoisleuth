@@ -32,6 +32,17 @@ function mappingInput() {
 }
 
 describe('external observation mapping and asset bridge', () => {
+  test('requires the selected domain field to contain the entire hostname', () => {
+    const source = mappingInput();
+    const mapped = (domain: string) => mapExternalObservations({
+      ...source, records: [{ ...source.records[0]!, target: { domain } }],
+    });
+    for (const name of ['example.test/path', '*.example.test?query', 'example.test#fragment', 'example.test\\path']) {
+      assert.throws(() => mapped(name), /valid DNS name/u);
+    }
+    assert.equal(mapped('*.BÜCHER.test.').findings[0]?.domain, 'xn--bcher-kva.test');
+  });
+
   test('selects capped domains and summary ties without locale-sensitive collation', t => {
     t.mock.method(String.prototype, 'localeCompare', () => assert.fail('Selection must not use host collation'));
     const base = mappingInput();

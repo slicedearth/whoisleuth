@@ -156,7 +156,7 @@ export function buildLookupDnsRehearsalEvidence(
     || !usesNameservers && stringList(registry.nameservers, 16, 253).length > 0;
   return {
     evidenceComplete: sameRegistrationScope && dnsEvidence.complete === true && !withheld
-      && !['a', 'aaaa', 'mx', 'caa'].some(family => dnsQueryLimited(dnsEvidence, family))
+      && !['a', 'aaaa', 'mx', 'caa'].some(family => dnsQueryLimited(dnsEvidence, family, dnsRecords))
       && (!currentDs.length || verification?.registryDs.complete === true)
       && (!records(dnsRecords.mx).length || verification?.mx.complete === true),
     verification: verification && { ...verification, addressSets },

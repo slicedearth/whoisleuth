@@ -58,7 +58,8 @@ test('a failed opening action preserves an already loaded panel and does not rep
 });
 
 function isChunk(route: Route, pathname: string): boolean {
-  return new URL(route.request().url()).pathname === pathname;
+  const url = new URL(route.request().url());
+  return url.origin === ALLOWED_ORIGIN && url.pathname === pathname;
 }
 
 function failModule(route: Route): Promise<void> {
@@ -392,7 +393,7 @@ test('a pending protected module reaches a terminal reload state and ignores lat
       markRequested();
     }
     await held;
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRedirects: 0 });
     const body = await response.text();
     await route.fulfill({
       response,
@@ -433,7 +434,7 @@ for (const navigation of ['back', 'back-forward', 'back-forward-back', 'another 
       if (!isChunk(route, chunkPath)) { await route.fallback(); return; }
       heldRequests += 1;
       await held;
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRedirects: 0 });
       await route.fulfill({ response, body: `${await response.text()}\nglobalThis.__cliSelectionModuleEvaluated = true;` });
     });
     try {

@@ -107,6 +107,8 @@ function spfStaticResult(policy: SpfPolicyNode): SpfStaticResult {
 }
 
 const SPF_LOOKUP_LIMIT = 10;
+// RFC 7208 §4.6.4 counts DNS-querying terms, not the initial TXT retrieval.
+const SPF_POLICY_QUERY_LIMIT = 1 + SPF_LOOKUP_LIMIT;
 const SPF_VOID_LOOKUP_LIMIT = 2;
 const SPF_MAX_DEPTH = 5;
 const SPF_MAX_BRANCHES = 32;
@@ -188,9 +190,9 @@ async function expandSpfPolicy(
     let query: DnsQuery;
     if (item.records !== undefined) {
       query = { records: item.records, error: item.error || null };
-    } else if (lookupsUsed >= SPF_LOOKUP_LIMIT) {
+    } else if (lookupsUsed >= SPF_POLICY_QUERY_LIMIT) {
       boundReached = true;
-      branches.push(branchFor(item, 'limit', null, 0, [`Maximum SPF policy-query budget ${SPF_LOOKUP_LIMIT} was reached.`]));
+      branches.push(branchFor(item, 'limit', null, 0, [`Maximum SPF policy-query budget ${SPF_POLICY_QUERY_LIMIT} was reached.`]));
       continue;
     } else {
       lookupsUsed += 1;
@@ -276,7 +278,7 @@ async function expandSpfPolicy(
   return {
     version: 1,
     state,
-    lookupLimit: SPF_LOOKUP_LIMIT,
+    lookupLimit: SPF_POLICY_QUERY_LIMIT,
     lookupsUsed,
     voidLookupLimit: SPF_VOID_LOOKUP_LIMIT,
     voidLookups,

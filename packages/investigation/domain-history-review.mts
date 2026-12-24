@@ -106,9 +106,10 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
   let orderedPairs = 0;
   let limitedPairs = 0;
   const prompts = new Set<string>();
-  for (let index = 1; index < timeline.length; index++) {
-    const before = timeline[index - 1]!.snapshot;
-    const { snapshot: after, orderingLimitation, changes, incomparableReasons: reasons } = timeline[index]!;
+  for (let index = 0; index < timeline.length; index++) {
+    const { snapshot: after, orderingLimitation, changes, incomparableReasons: reasons, earlierEndpoint } = timeline[index]!;
+    const before = earlierEndpoint?.snapshot ?? timeline[index - 1]?.snapshot;
+    if (!before) continue;
     if (orderingLimitation) {
       limitedPairs++;
       observations.push({ label: 'Snapshot order', state: 'unknown', detail: orderingLimitation,
@@ -139,7 +140,8 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
       const contextual = !('tone' in change);
       const prompt = contextual ? null : domainTransitionReview(change.field, change.before, change.after);
       if (prompt) prompts.add(prompt);
-      const windows = declared.expectedChanges.filter(row => row.family === category && Date.parse(row.start) <= Date.parse(after.capturedAt) && Date.parse(row.end) >= Date.parse(before.capturedAt));
+      const windows = declared.expectedChanges.filter(row => row.family === category && Date.parse(row.start) <= Date.parse(after.capturedAt)
+        && Date.parse(row.end) >= Date.parse(earlierEndpoint?.at ?? before.capturedAt));
       observations.push({ label: `${category} · ${change.label}`, state: contextual ? 'partial' : 'changed',
         detail: `${contextual ? 'Reported values only; publisher identity is unavailable. ' : ''}${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}${windows.length ? ` · Overlaps ${windows.length} analyst-declared expected-change window(s); not automatically approved.` : ''}`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,

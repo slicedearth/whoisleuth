@@ -5,9 +5,9 @@
 import type { WhoisHop } from './whois-chain.mts';
 import { whoisPublicationTime, type WhoisAuthority } from './whois-contracts.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
+import { WHOIS_FIELD_PATTERNS } from './whois-parser-support.mts';
 import { MAX_WHOIS_BYTES } from './whois-transport.mts';
-import { domainToASCII } from 'node:url';
-import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
 import {
   parseIndentedWhoisValue,
   whoisFieldLimit,
@@ -86,8 +86,7 @@ export function hasNicKgRegistrationEvidence(text: string): boolean {
 }
 
 function canonicalObjectName(value: string): string | null {
-  const name = domainToASCII(value.trim().replace(/^["']|["'.]+$/gu, '')).toLowerCase();
-  return isValidAsciiHostname(name) ? name : null;
+  return normalizeEvidenceHostname(value.trim().replace(/^["']|["'.]+$/gu, ''), false) || null;
 }
 
 /** An echoed object may qualify this response, never a different query. */
@@ -125,14 +124,32 @@ export function whoisHopFailure(hop: WhoisHop): 'error' | 'rate_limited' | null 
     ? 'rate_limited' : null;
 }
 
+// Use the parser's aliases, including country-specific lifecycle labels.
+// A domain echo or a negative registration flag is not a positive field.
+const publicationDetails = [
+  ...WHOIS_FIELD_PATTERNS.registrar, ...WHOIS_FIELD_PATTERNS.registrarIanaId,
+  ...WHOIS_FIELD_PATTERNS.createdDate, ...WHOIS_FIELD_PATTERNS.expiryDate,
+  ...WHOIS_FIELD_PATTERNS.updatedDate,
+].map(pattern => new RegExp(pattern.source, 'gim'));
+
+function hasPublicationDetails(text: string): boolean {
+  for (const pattern of publicationDetails) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[1]!.trim();
+      if (value && !/^(?:no|false|available|free)$/iu.test(value)) return true;
+    }
+  }
+  return false;
+}
+
 function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: string): string {
   const failure = whoisHopFailure(hop);
   if (failure) return failure;
   const text = hop.response || '';
   if (!text.trim()) return 'inconclusive';
-  if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'inconclusive';
+  if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'conflicting';
   if (NZ_NOT_FOUND_RE.test(text) || LINE_NOT_FOUND_PATTERNS.some(pattern => pattern.test(text))) {
-    if (index > 0 && (REGISTRATION_DETAIL_RE.test(text) || REGISTERED_STATUS_RE.test(text)
+    if (index > 0 && (REGISTRATION_DETAIL_RE.test(text) || REGISTERED_STATUS_RE.test(text) || hasPublicationDetails(text)
       || SECTIONED_NAMESERVER_RE.test(text) || CREATED_RECORD_RE.test(text) || SUBSECTION_ABSENCE_RE.test(text)
       || /\[(?:Registrant|Name Server)\][ \t]*\S/i.test(text)
       || NZ_POSITIVE_RE.test(text) || hasSectionedRegistrationEvidence(text) || hasNicKgRegistrationEvidence(text))) {
@@ -161,8 +178,12 @@ function normalizedWhoisServer(value: unknown): string | null {
   return /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u.test(normalized) ? normalized : null;
 }
 
-function ianaRegistryReferral(hop: WhoisHop | undefined): string | null {
+function ianaRegistryReferral(hop: WhoisHop | undefined, requestedDomain?: string): string | null {
   if (!hop || normalizedWhoisServer(hop.server) !== 'whois.iana.org' || typeof hop.response !== 'string') return null;
+  if (requestedDomain !== undefined) {
+    const root = canonicalObjectName(requestedDomain)?.split('.').at(-1);
+    if (!root || !whoisResponseMatchesDomain(hop.response, root)) return null;
+  }
   for (const pattern of [
     /^[ \t]*refer:[ \t]*([a-zA-Z0-9.\-]+)/mi,
     /^[ \t]*ReferralServer:[ \t]*whois:\/\/([a-zA-Z0-9.\-]+)/mi,
@@ -223,7 +244,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
   const failed = evidence.filter(
     (item) => item.kind === 'error' || item.kind === 'rate_limited',
   );
-  const registryReferral = ianaRegistryReferral(source[0]);
+  const registryReferral = ianaRegistryReferral(source[0], requestedDomain);
   const registryServer = normalizedWhoisServer(source[1]?.server);
   const registryEvidence = registryReferral && registryServer === registryReferral ? evidence[1] : null;
   const authoritative = registryEvidence
@@ -233,7 +254,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
   const conflict = authoritative
     ? evidence.find(
       (item) => item.index > authoritative.index
-        && (item.kind === 'positive' || item.kind === 'negative')
+        && (item.kind === 'positive' || item.kind === 'negative' || item.kind === 'conflicting')
         && item.kind !== authoritative.kind,
     )
     : null;

@@ -213,6 +213,10 @@ describe('malware-host lookup', () => {
   });
 
   test('keeps a no-results response neutral and explicit', async () => {
+    for (const fields of [{ host: 'other.test' }, { url_count: '1' }, { urls: [{ id: '1' }] }]) {
+      const invalid = fixtureAdapter(async () => jsonResponse({ query_status: 'no_results', ...fields }));
+      assert.equal((await invalid.lookupDomain('example.com', { env: ENABLED_ENV })).state, 'error');
+    }
     const adapter = fixtureAdapter(async () => jsonResponse({ query_status: 'no_results' }));
     const result = await adapter.lookupDomain('example.com', { env: ENABLED_ENV });
     assert.equal(result.state, 'not_found');

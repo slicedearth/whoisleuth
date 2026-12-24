@@ -569,7 +569,7 @@ export function buildServiceDependencyReview(input: Readonly<{
     && dnsEvidence.complete === true
     && dnsEvidence.truncated !== true
     && unreviewedTotal === 0
-    && ['cname', 'https', 'ns', 'mx'].every(name => dnsQueryAnswered(diagnostics[name]));
+    && ['cname', 'https', 'ns', 'mx'].every(name => dnsQueryAnswered(diagnostics[name], dnsRecords[name] ?? null));
   const cname = cnameDependencies(dnsRecords.cname, domain, authorizedScope, signatures, activeTargets, falsePositiveTargets, pageTitle, stale, complete);
   const https = httpsDependencies(
     dnsRecords.https,

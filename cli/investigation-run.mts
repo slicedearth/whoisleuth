@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 
 import {
   buildInvestigationPlan,
@@ -84,7 +85,12 @@ function stepDisposition(step: InvestigationStep, exitCode: number, result: unkn
     try {
       const artifact = validateWorkflowResult(step, result, retained);
       return { disposition: partial ? 'partial' as const : 'complete' as const, artifact };
-    } catch {
+    } catch (error) {
+      if (error instanceof CliUsageError) throw error;
+      if (retained && partial && step.command === 'lookup' && result && typeof result === 'object'
+        && 'schema' in result && result.schema === step.produces) {
+        throw new CliUsageError('The retained partial Lookup does not match its expected contract.');
+      }
       if (!partial) throw new CliUsageError(`Investigation step ${step.id} returned an unexpected command contract or invalid result.`);
     }
   }
@@ -171,7 +177,8 @@ function normalizeRetainedSelections(
       throw new CliUsageError(`${label} does not match the installed fixed recipe.`);
     }
     if (item.values.length === 0 || item.values.length > placeholderCount(planned)
-      || item.values.some((selection) => !validateSelectionValue(selection))) {
+      || item.values.some((selection) => !validateSelectionValue(selection)
+        || planned.command === 'lookup' && !normalizeEvidenceDomain(selection))) {
       throw new CliUsageError(`${label} contains an invalid value for step ${stepId}.`);
     }
     seen.add(stepId);
@@ -259,7 +266,7 @@ function parseResumeState(
   input: string | null,
   plan: InvestigationPlan,
 ): Readonly<{ completed: readonly CompletedStep[]; selections: readonly RetainedSelections[]; bindings: readonly WorkflowArtifactBinding[]; retryableStepId: string | null }> {
-  if (!input) return Object.freeze({ completed: Object.freeze([]), selections: Object.freeze([]), bindings: Object.freeze([]), retryableStepId: null });
+  if (input === null) return Object.freeze({ completed: Object.freeze([]), selections: Object.freeze([]), bindings: Object.freeze([]), retryableStepId: null });
   if (Buffer.byteLength(input, 'utf8') > MAX_INVESTIGATION_RUN_BYTES) throw new CliUsageError('Investigation resume state exceeds the 24 MiB limit.');
   const normalizedInput = input.replace(/^\uFEFF/u, '');
   try {
@@ -311,7 +318,10 @@ function parseResumeState(
       throw new CliUsageError('Investigation resume state does not match the installed fixed recipe.');
     }
     const exitCode = Number(item.exitCode);
-    const { disposition, artifact } = stepDisposition(planned, exitCode, item.result, true);
+    // A failed last attempt holds diagnostics, not a retained observation.
+    const failedAttempt = root.state === 'step_failed' && item.artifact === null
+      && index === root.completedSteps.length - 1;
+    const { disposition, artifact } = stepDisposition(planned, exitCode, item.result, !failedAttempt);
     const { inputs } = resolveStepInputs(planned, bindings, completed);
     if (root.version === CLI_INVESTIGATION_RUN_VERSION) {
       if (!isDeepStrictEqual(item.artifact, artifact) || !isDeepStrictEqual(item.inputs, inputs)) {

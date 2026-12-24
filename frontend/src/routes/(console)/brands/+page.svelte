@@ -44,12 +44,14 @@
   import {
     brandPostureCollectionFingerprint,
     brandPostureObservationContext,
+    MAX_DKIM_SELECTORS,
     currentDesiredPostureObservation,
     desiredPostureObservations,
     normalizeDesiredPostureObservationHistory,
   } from '#lib/analysis/brand-profile-model.ts';
   import {
     buildDesiredPostureObservation,
+    canReviewOfficialDomain,
     officialDomainReviewBatch,
     type DomainPostureAuditResult as AuditResult,
   } from '#lib/analysis/owned-domain-posture-review.ts';
@@ -992,6 +994,11 @@
     }
     if (!active?.officialDomains.length) return;
     const profileSnapshot = normalizeProfile(active);
+    if (profileSnapshot.dkimSelectors.length + profileSnapshot.retiredDkimSelectors.length > MAX_DKIM_SELECTORS) {
+      cancelAudit();
+      message = 'No requests sent. Choose at most 10 active and retired DKIM selectors combined before reviewing.';
+      return;
+    }
     const domains = officialDomainReviewBatch(profileSnapshot, batchIndex);
     if (!domains.length) {
       message = 'Select a current official-domain batch before reviewing.';
@@ -1023,6 +1030,14 @@
         const index = cursor++,
           domain = domains[index];
         if (domain === undefined) break;
+        if (!canReviewOfficialDomain(domain)) {
+          next[index] = {
+            domain,
+            report: null,
+            error: 'Not reviewed. Settings review only supports registrable domains. No request was made for this entry.',
+          };
+          continue;
+        }
         try {
           const params = new URLSearchParams({
             q: domain,
@@ -1040,7 +1055,7 @@
           );
           if (!response.ok)
             throw new Error(clientHttpErrorMessage(raw, response.status, 'Review failed'));
-          const parsed = parseDomainPostureHttpResponse(raw, domain);
+          const parsed = parseDomainPostureHttpResponse(raw, domain, profileSnapshot);
           if (!parsed.ok) throw new Error(parsed.error);
           next[index] = {
             domain,

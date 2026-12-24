@@ -8,6 +8,7 @@ import type { CaseRecord } from '../cases/case-model.mts';
 import {
   assertBrandProfileStoreBudget,
   buildBrandProfileExport,
+  conflictingBrandProfileIds,
   mergeBrandProfiles,
   normalizeBrandProfileId,
 } from './brand-profile-model.mts';
@@ -197,6 +198,7 @@ interface NormalizedWorkspaceInput {
   cases: CaseRecord[];
   campaigns: unknown[];
   brandProfiles: BrandProfile[];
+  archivedBrandProfiles?: unknown;
   watchlists: UnknownRecord;
   shortlist: unknown[];
   detectionRules: unknown[];
@@ -411,7 +413,8 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     ...sectionContract('watchlists'), label: 'Watchlists',
     count: (data) => objectCount(data, 'watchlists'),
     merge: (local, data) => {
-      const result = mergeWatchlistStores(local.watchlists, data);
+      const conflicts = conflictingBrandProfileIds(local.brandProfiles, local.archivedBrandProfiles);
+      const result = mergeWatchlistStores(local.watchlists, data, conflicts);
       return { ...result, document: assertWatchlistStoreBudget(result.watchlists).watchlists };
     },
   },
@@ -522,11 +525,13 @@ export function mergeReadyWorkspaceArchiveData(
   localInput: unknown,
   sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
   generatedAt: string | null,
+  archivedBrandProfiles: unknown = sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data,
 ): readonly Readonly<WorkspaceMergeResult & { id: string; document: unknown }>[] {
   if (sections.length > MAX_WORKSPACE_ARCHIVE_SECTIONS || new Set(sections.map(section => section.id)).size !== sections.length) {
     throw new Error('Workspace data sections exceed their count or contain duplicate identities.');
   }
   const local = normalizedInput(localInput);
+  local.archivedBrandProfiles = archivedBrandProfiles;
   return sections.map(section => {
     const definition = DEFINITION_BY_ID.get(section.id);
     if (section.status !== 'ready' || !definition?.merge) throw new Error('Only verified, supported workspace data sections can be merged.');
@@ -810,6 +815,7 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
     preparePreview(localInput: unknown) {
       const local = normalizedInput(localInput);
+      local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
       const estimates = new Map<string, WorkspaceSectionEstimate>();
       for (const section of archive.sections) {
         if (section.status !== 'ready' || section.id === 'settings') continue;
@@ -864,6 +870,7 @@ function previewVerifiedWorkspaceArchive(
   estimates?: ReadonlyMap<string, WorkspaceSectionEstimate>,
 ) {
   const local = normalizedInput(localInput);
+  local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
   const results: WorkspaceArchivePreviewSection[] = [];
   let mergedProfiles = local.brandProfiles;
   const selectedIds = options.selectedSectionIds

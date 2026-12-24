@@ -55,6 +55,30 @@ function commandOutput(recipe: Parameters<typeof buildInvestigationPlan>[0], sub
 }
 
 describe('fixed investigation execution', () => {
+  test('refuses empty or unrelated checkpoints before running another step', async () => {
+    const saved = JSON.parse(readFileSync(new URL('./fixtures/cli-investigation-run-v2.json', import.meta.url), 'utf8'));
+    const completed = saved.completedSteps[0];
+    const original = completed.result;
+    const asn = JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-asn-v3.json', import.meta.url), 'utf8'));
+    let calls = 0;
+    const different = JSON.parse(commandOutput('domain-triage', 'example.test', 'lookup'));
+    for (const result of [null, asn, { ...original, mode: 'fast' },
+      { ...different, inputHostname: 'other.test', registrableDomain: 'other.test', query: 'other.test' },
+      { ...original, inputHostname: 'other.test', registrableDomain: 'other.test', query: 'other.test' }]) {
+      completed.result = result;
+      await assert.rejects(runInvestigationRecipe('domain-triage', 'example.test', {
+        approveNetwork: true, resumeInput: result ? JSON.stringify(saved) : '', generatedAt: NOW,
+        execute: async () => { calls++; return { exitCode: 1, stdout: '' }; },
+      }), CliUsageError);
+    }
+    await assert.rejects(runInvestigationRecipe('lookalike-review', 'Example Brand', {
+      approveNetwork: true, resumeInput: null, generatedAt: NOW,
+      selections: [{ stepId: 'inspect', value: 'example.test/path' }],
+      execute: async () => { calls++; return { exitCode: 1, stdout: '' }; },
+    }), CliUsageError);
+    assert.equal(calls, 0);
+  });
+
   test('offline preview distinguishes retained incomplete evidence, pending connections and fresh approvals', async () => {
     const partial = await runInvestigationRecipe('domain-triage', 'example.test', {
       approveNetwork: true, resumeInput: null, generatedAt: NOW,
@@ -267,7 +291,13 @@ describe('fixed investigation execution', () => {
       resumeInput: JSON.stringify(legacy),
       selections: [{ stepId: 'inspect', value: 'candidate.example.test' }],
       generatedAt: NOW,
-      execute: async (command) => ({ exitCode: 0, stdout: commandOutput('lookalike-review', 'Example Brand', command) }),
+      execute: async (command) => {
+        const stdout = commandOutput('lookalike-review', 'Example Brand', command);
+        if (command !== 'lookup') return { exitCode: 0, stdout };
+        return { exitCode: 0, stdout: JSON.stringify({
+          ...JSON.parse(stdout), query: 'candidate.example.test', inputHostname: 'candidate.example.test', isSubdomain: true,
+        }) };
+      },
     });
     assert.equal(resumed.state, 'complete');
     assert.deepEqual(resumed.selections, [{ stepId: 'inspect', values: ['candidate.example.test'] }]);
@@ -462,19 +492,21 @@ describe('fixed investigation execution', () => {
     }
   });
 
-  test('rejects wrong-contract partial collection as a failed attempt and retries deliberately', async () => {
-    const first = await runInvestigationRecipe('domain-triage', 'example.test', {
-      approveNetwork: true, resumeInput: null, generatedAt: NOW,
-      execute: async () => ({ exitCode: 4, stdout: '{"schema":"whoisleuth.unexpected"}' }),
+  for (const schema of ['whoisleuth.unexpected', 'whoisleuth.cli.lookup']) {
+    test(`retries a failed partial ${schema} without trusting the malformed result`, async () => {
+      const first = await runInvestigationRecipe('domain-triage', 'example.test', {
+        approveNetwork: true, resumeInput: null, generatedAt: NOW,
+        execute: async () => ({ exitCode: 4, stdout: JSON.stringify({ schema }) }),
+      });
+      assert.equal(first.state, 'step_failed');
+      const resumed = await runInvestigationRecipe('domain-triage', 'example.test', {
+        approveNetwork: false, resumeInput: JSON.stringify(first), generatedAt: NOW,
+        execute: async () => { assert.fail('Retry still requires new collection approval.'); },
+      });
+      assert.equal(resumed.state, 'awaiting_network_approval');
+      assert.equal(resumed.completedSteps.length, 0);
     });
-    assert.equal(first.state, 'step_failed');
-    const resumed = await runInvestigationRecipe('domain-triage', 'example.test', {
-      approveNetwork: false, resumeInput: JSON.stringify(first), generatedAt: NOW,
-      execute: async () => { assert.fail('Retry still requires new collection approval.'); },
-    });
-    assert.equal(resumed.state, 'awaiting_network_approval');
-    assert.equal(resumed.completedSteps.length, 0);
-  });
+  }
 
   test('preserves failure diagnostics on stderr without putting them in machine checkpoint output', async () => {
     for (const [error, expectedExit] of [[new Error('Fixture collector unavailable'), 3], [new CliUsageError('Fixture input is invalid'), 2]] as const) {

@@ -1,7 +1,7 @@
 import { hashString, normalizeEvidenceDomain } from '../../../../packages/cases/case-record-core.mts';
 import { capturedWebCollectionQuality, normalizeWebCollectionQuality } from '../../../../packages/evidence/collection-quality.mts';
 import { readRegistrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
-import type { WatchlistComparableRecord } from './watchlist-history.ts';
+import { watchlistActiveDomains, type WatchlistComparableRecord } from './watchlist-history.ts';
 import {
   MAX_WATCHLIST_NAME_LENGTH,
   type WatchlistCollection,
@@ -98,6 +98,11 @@ export function buildLookupWatchlistRecord(
   return record;
 }
 
+export function singleWatchlistDestination(entry: WatchlistCollection[string], domain: string): boolean {
+  const members = watchlistActiveDomains(entry);
+  return members.length === 1 && members[0] === domain;
+}
+
 export function lookupWatchlistsForDomain(
   watchlists: WatchlistCollection,
   target: unknown,
@@ -105,7 +110,7 @@ export function lookupWatchlistsForDomain(
   const domain = normalizeEvidenceDomain(target);
   if (!domain) return [];
   return Object.entries(watchlists)
-    .filter(([, entry]) => entry.results.some((record) => record.domain === domain))
+    .filter(([, entry]) => watchlistActiveDomains(entry).includes(domain))
     .map(([name]) => name)
     .sort((left, right) => left.localeCompare(right));
 }

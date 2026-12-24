@@ -53,6 +53,20 @@ function input() {
 }
 
 describe('domain change review', () => {
+  test('preserves TXT spaces and requires independent authority observations for automation', () => {
+    const value = input();
+    value.authoritySnapshots.forEach((snapshot, i) => {
+      snapshot.records = [
+        { owner: '@', type: 'TXT', value: i ? '"alpha beta"' : '"alpha  beta"', ttl: 300 },
+        { owner: '@', type: 'CSYNC', value: '1 3 A', ttl: 300 },
+      ];
+    });
+    const matrix = reviewDomainChange(value, NOW).authoritativeRecordMatrix;
+    assert.equal(matrix.find(row => row.type === 'TXT')?.state, 'different');
+    value.authoritySnapshots.pop();
+    assert.equal(reviewDomainChange(value, NOW).dnssecAutomation.state, 'partial');
+  });
+
   test('distinguishes a queried empty set from missing and partial query scope', () => {
     const value = {
       schema: DOMAIN_CHANGE_INPUT_SCHEMA, version: 2, domain: 'example.test',

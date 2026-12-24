@@ -350,7 +350,7 @@ describe('domain-posture collection orchestration', () => {
     assert.equal(report.dkimSelectors.length, 10);
     assert.deepEqual(report.retiredDkimSelectors, []);
     assert.equal(fixture.calls.filter((call) => /_domainkey/u.test(call)).length, 10);
-    assert.equal(report.spfExpansion.lookupLimit, 10);
+    assert.equal(report.spfExpansion.lookupLimit, 11);
     assert.ok(report.spfExpansion.lookupsUsed <= report.spfExpansion.lookupLimit);
     assert.ok(report.spfExpansion.branches.length <= 32);
     assert.equal(report.dmarcAuthorizations.length, 10);

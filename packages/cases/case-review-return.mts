@@ -65,10 +65,12 @@ export function previewCaseReviewReturn(current: CaseRecord, input: unknown, fil
     const local = new Map<string, ReviewEntry>(current[kind].map(entry => [entry.id, entry]));
     for (const entry of returned[kind]) {
       const existing = local.get(entry.id) ?? null;
+      const dependencies = new Set('evidencePinIds' in entry ? entry.evidencePinIds : []);
+      if ('recheck' in entry && entry.recheck?.baselinePinId) dependencies.add(entry.recheck.baselinePinId);
       rows.push({
         key: `${kind}:${entry.id}`, kind, returned: entry, local: existing,
         state: !existing ? 'new' : canonicalArtifactJsonV2(existing) === canonicalArtifactJsonV2(entry) ? 'unchanged' : 'conflict',
-        evidencePinIds: 'evidencePinIds' in entry ? entry.evidencePinIds : [],
+        evidencePinIds: [...dependencies],
       });
     }
   }

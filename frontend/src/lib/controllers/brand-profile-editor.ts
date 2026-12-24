@@ -1,7 +1,18 @@
-import { normalizeProfileDomains, type BrandProfile } from '../../../../packages/workspace/brand-profile-model.mts';
+import { MAX_PROFILE_VALUE_INPUTS, normalizeProfileDomains, type BrandProfile } from '../../../../packages/workspace/brand-profile-model.mts';
+import { MAX_EVIDENCE_DOMAIN_INPUT_LENGTH, normalizeEvidenceDomain } from '../../../../packages/evidence/domain-name.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import { parseProfileList } from '../analysis/brand-profile-signals.ts';
 import { normalizePageBaseline } from '../analysis/page-baseline.ts';
 import { createDraftRevision } from './submitted-draft.ts';
+
+// Never use the profile's URL conveniences to choose an active collection target.
+function captureTarget(raw: string): string {
+  if (raw.length > (MAX_EVIDENCE_DOMAIN_INPUT_LENGTH + 2) * MAX_PROFILE_VALUE_INPUTS) return '';
+  const first = raw.split(/,|\r?\n/u).find((part) => part.trim()) ?? '';
+  if (first.length > MAX_EVIDENCE_DOMAIN_INPUT_LENGTH || /[\u0000-\u001f\u007f]/u.test(first)) return '';
+  const host = normalizeEvidenceDomain(first.trim());
+  return host && canonicalRegistrableDomain(host) ? host : '';
+}
 
 function editorValues(profile: BrandProfile | null, official = '') {
   return {
@@ -128,8 +139,8 @@ export class BrandProfileEditorController {
     this.#revision.changed();
     const values = { ...this.#state.values, [field]: value };
     if (field === 'official') {
-      const previous = parseProfileList(this.#state.values.official, true)[0] ?? '';
-      const next = parseProfileList(value, true)[0] ?? '';
+      const previous = captureTarget(this.#state.values.official);
+      const next = captureTarget(value);
       if (previous !== next) {
         this.cancelCapture();
         if (this.#state.baseline?.domain !== next) {
@@ -191,7 +202,7 @@ export class BrandProfileEditorController {
       profile: {
         id: identity,
         name: values.name,
-        officialDomains: parseProfileList(values.official, true),
+        officialDomains: parseProfileList(values.official, true).map((item) => normalizeEvidenceDomain(item) || item),
         productNames: parseProfileList(values.products),
         tlds: parseProfileList(values.tlds, true),
         approvedPartnerDomains: parseProfileList(values.partners, true),
@@ -254,9 +265,11 @@ export class BrandProfileEditorController {
     collect: (domain: string, signal: AbortSignal) => Promise<BrandProfile['pageBaseline']>,
   ): Promise<void> {
     if (this.#disposed) return;
-    const domain = parseProfileList(this.#state.values.official, true)[0];
+    const domain = captureTarget(this.#state.values.official);
     if (!domain) {
-      this.options.message('Enter an official domain first.');
+      this.options.message(this.#state.values.official
+        ? 'Enter a hostname only as the first official domain.'
+        : 'Enter an official domain first.');
       return;
     }
     this.cancelCapture();
@@ -268,7 +281,7 @@ export class BrandProfileEditorController {
       ownsRequest() &&
       this.#state.visible &&
       this.#state.identity === identity &&
-      parseProfileList(this.#state.values.official, true)[0] === domain;
+      captureTarget(this.#state.values.official) === domain;
     this.#update({ capturing: true });
     this.options.message(CAPTURING_MESSAGE);
     try {

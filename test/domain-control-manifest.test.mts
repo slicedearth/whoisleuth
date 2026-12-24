@@ -174,6 +174,9 @@ describe('domain control manifests', () => {
       observations: [{ domain: 'example.test', fields: { nameservers } }],
     });
 
+    const wrongTarget = reviewInput(field());
+    wrongTarget.observations[0]!.domain = 'example.test/path';
+    assert.throws(() => reviewDomainControlManifest(wrongTarget, generatedAt), /invalid observation/iu);
     const withoutValues = field() as Record<string, unknown>;
     delete withoutValues.values;
     const withoutObservedAt = field() as Record<string, unknown>;
@@ -183,6 +186,7 @@ describe('domain control manifests', () => {
       withoutObservedAt,
       'not an observation field',
       { ...field(), values: 'not an array' },
+      { ...field(), values: ['ns1.example.test/path', 'ns2.example.test'] },
       { ...field(), values: ['x'.repeat(1_013)] },
       { ...field(), source: 'x'.repeat(481) },
       { ...field(), observedAt: `${generatedAt}unexpected` },

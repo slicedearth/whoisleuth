@@ -529,7 +529,7 @@ export function parseCaptureCompareArguments(argv: readonly string[]): CompareAr
       if (width < 1 || height < 1 || [x, y, width, height].some(value => value > 10000)) throw new Error('Mask coordinates are outside the image bound.');
       masks.push({ kind: 'redact', x, y, width, height });
     }
-    else if (argument.startsWith('-')) throw new Error(`Unknown rendered comparison option "${argument}".`);
+    else if (argument.startsWith('-')) throw new Error('Unknown rendered comparison option. Use compare --help for supported options.');
     else inputs.push(argument);
   }
   if (inputs.length !== 2) throw new Error('Usage: whoisleuth-capture compare <left-manifest.json> <right-manifest.json> [--json] [--mask left,top,width,height]');

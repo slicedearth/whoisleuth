@@ -11,16 +11,21 @@ import {
   SCHEDULED_MONITOR_DELIVERY_SCHEMA,
   SCHEDULED_MONITOR_DELIVERY_VERSION,
   SCHEDULED_MONITOR_LEASE_MS,
+  SCHEDULED_MONITOR_RETRY_DELAY_MS,
   SCHEDULED_MONITOR_STALE_RUN_MS,
 } from '../frontend/src/lib/analysis/scheduled-monitor-dispatcher.ts';
 import {
+  assertScheduledMonitorStaticBudget,
   createScheduledWatchlist,
   emptyScheduledMonitorState,
+  MAX_SCHEDULED_DOMAINS,
   MAX_SCHEDULED_MONITOR_STATIC_BYTES,
   MAX_SCHEDULED_MONITOR_STORE_BYTES,
   normalizeScheduledMonitorState,
+  scheduledMonitorPublicState,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { ScheduledMonitorRepository } from '../lib/scheduled-monitor-repository.mts';
+import { MAX_CYCLE_LOOKUPS, runScheduledMonitorCycle } from '../lib/scheduled-monitor-cycle.mts';
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -292,6 +297,10 @@ test('a scheduled registration is qualified by the source that supplied it, and 
   const changed = await run(response('whois', 'Three', whoisOnly));
   assert.deepEqual([changed.changes.sort(), changed.baseline.registrarName], [['nameservers', 'registrarName'], 'Three']);
   assert.deepEqual(summaries, [2]);
+  assert.deepEqual(changed.baseline.registrationAlternates?.registrarName, { source: 'rdap', value: 'Two' });
+  const resumed = await run(response('rdap', 'Four', rdapOnly));
+  assert.deepEqual(resumed.changes.sort(), ['nameservers', 'registrarName']);
+  assert.deepEqual(summaries, [2, 2]);
 });
 
 test('scheduled members keep their own check times through hosted storage and a local restore', async () => {
@@ -761,6 +770,175 @@ test('duplicate cursors resume current progress and expired leases can be reclai
   assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'complete');
 });
 
+test('a scan too large to save backs off without discarding evidence or starving the next list', async () => {
+  const h = await harness();
+  const domains = Array.from({ length: 8 }, (_, i) => `item-${i}.example`);
+  const rich = { state: 'registered', registrar: { name: 'r'.repeat(220) },
+    nameservers: Array.from({ length: 12 }, (_, i) => `ns-${i}-${'s'.repeat(40)}.example`) };
+  const member = scheduledLookupResult({ domain: 'member.example' }, { availability: rich });
+  const fillers = Array.from({ length: 9 }, (_, i) => createScheduledWatchlist({
+    id: `watchlist-${String(i + 3).padStart(8, '0')}`, name: `List ${i + 3}`, intervalHours: 24,
+    now: new Date(START + 86_400_000).toISOString(),
+    entry: { updatedAt: new Date(START).toISOString(), results: Array.from({ length: i < 2 ? 37 : 36 }, (_, j) =>
+      ({ ...member, domain: `item-${j}.example` })) },
+  }));
+  await h.seed([scheduledWatchlist({ domains }),
+    scheduledWatchlist({ id: 'watchlist-00000002', name: 'Next', domains: ['next.example'] }), ...fillers]);
+  const before = await h.repository.read();
+  assert.ok(Buffer.byteLength(JSON.stringify(before)) <= MAX_SCHEDULED_MONITOR_STATIC_BYTES);
+  await h.dispatcher.tick();
+  await h.repository.update(state => {
+    const run = required(state.activeRun);
+    run.cursor = 7;
+    run.results = run.sources.slice(0, 7).map(source => ({ ...member, domain: source.domain, observedAt: new Date(START).toISOString() }));
+    return { state, result: null };
+  });
+  const lookedUp: string[] = [], settled: boolean[] = [], alerts: string[] = [];
+  let id = 0;
+  const cycle = await runScheduledMonitorCycle({
+    repository: h.repository, now: () => START + 60_000, randomUUID: () => `cycle-run-${String(++id).padStart(8, '0')}`,
+    lookup: async domain => {
+      lookedUp.push(domain);
+      return { availability: domain === 'next.example' ? { state: 'available' } : rich };
+    },
+    onLookupSettled: ({ ok }) => { settled.push(ok); },
+    onRunCompleted: async ({ watchlistId }) => { alerts.push(watchlistId); },
+  });
+  assert.equal(cycle.status, 'failed');
+  assert.deepEqual(lookedUp, ['item-7.example', 'next.example']);
+  assert.deepEqual(settled, [false, true]);
+  assert.deepEqual(alerts, []);
+  const after = await h.repository.read();
+  const failed = required(after.watchlists[0]);
+  assert.equal(after.activeRun, null);
+  assert.equal(failed.status, 'failed');
+  assert.match(failed.lastError ?? '', /storage/u);
+  assert.equal(failed.nextRunAt, '2026-07-16T09:01:00.000Z');
+  assert.equal(failed.lastRunAt, null);
+  assert.deepEqual(failed.entry, required(before.watchlists[0]).entry);
+  assert.deepEqual(after.watchlists.slice(2), before.watchlists.slice(2));
+  assert.equal(after.watchlists[1]?.status, 'complete');
+  h.advance(300_000);
+  assert.equal(await h.dispatcher.tick(), 'idle');
+});
+
+function fullScheduledState(undatedDeadline: boolean) {
+  const watchlists = [
+    scheduledWatchlist({ domains: ['first.example'] }),
+    scheduledWatchlist({ id: 'watchlist-00000002', name: 'Next', domains: ['next.example'] }),
+    ...Array.from({ length: 4 }, (_, index) => createScheduledWatchlist({
+      id: `watchlist-${String(index + 3).padStart(8, '0')}`, name: `Later ${index}`,
+      now: new Date(START + 86_400_000).toISOString(),
+      entry: { updatedAt: new Date(START).toISOString(), results: Array.from({ length: MAX_SCHEDULED_DOMAINS }, (_, j) => ({
+        domain: `item-${j}.example`, availability: 'registered', registrarName: 'R',
+        nameservers: Array.from({ length: 12 }, (_, k) => `ns-${k}-${'s'.repeat(32)}.example`),
+      })) },
+    })),
+  ];
+  const state = normalizeScheduledMonitorState({ ...emptyScheduledMonitorState(), watchlists });
+  if (undatedDeadline) {
+    const old = required(state.watchlists[0]);
+    old.createdAt = old.updatedAt = new Date(START - SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
+    old.nextRunAt = null;
+  }
+  // Fill the remaining bytes with valid registrar values. Each occurs twice:
+  // in the result and baseline. An odd final byte goes in the name.
+  let remaining = MAX_SCHEDULED_MONITOR_STATIC_BYTES - Buffer.byteLength(JSON.stringify(state));
+  for (const list of state.watchlists.slice(2)) {
+    for (const [index, row] of list.entry.results.entries()) {
+      const extra = Math.min(200, Math.floor(remaining / 2));
+      row.registrarName = 'R'.repeat(1 + extra);
+      required(list.entry.baseline[index]).registrarName = row.registrarName;
+      remaining -= extra * 2;
+    }
+  }
+  required(state.watchlists[0]).name += 'x'.repeat(remaining);
+  const exact = normalizeScheduledMonitorState(state);
+  assert.equal(Buffer.byteLength(JSON.stringify(exact)), MAX_SCHEDULED_MONITOR_STATIC_BYTES);
+  return exact;
+}
+
+test('new schedules reserve status growth and older full stores can still back off and dispatch another list', async () => {
+  for (const full of [fullScheduledState(false), fullScheduledState(true)]) {
+    assert.throws(() => assertScheduledMonitorStaticBudget(full), /storage is full/iu);
+    for (const expired of [false, true]) {
+      const h = await harness();
+      await h.seed(full.watchlists);
+      await h.dispatcher.tick();
+      if (expired) h.advance(SCHEDULED_MONITOR_STALE_RUN_MS);
+      else assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'failed');
+      assert.equal(await h.dispatcher.tick(), 'queued');
+      const saved = await h.repository.read();
+      const first = required(saved.watchlists[0]);
+      assert.deepEqual(first.entry, required(full.watchlists[0]).entry);
+      const elapsed = expired ? SCHEDULED_MONITOR_STALE_RUN_MS : 0;
+      const advertised = required(scheduledMonitorPublicState(saved).watchlists[0]);
+      assert.equal(Date.parse(required(advertised.nextRunAt)), START + elapsed + SCHEDULED_MONITOR_RETRY_DELAY_MS);
+      assert.equal(saved.activeRun?.watchlistId, required(full.watchlists[1]).id);
+      const resting = normalizeScheduledMonitorState({ ...saved, activeRun: null });
+      assert.ok(Buffer.byteLength(JSON.stringify(resting)) <= MAX_SCHEDULED_MONITOR_STATIC_BYTES);
+    }
+  }
+});
+
+test('a full hosted list can reach its last scheduled cycle without expiring during steady progress', async () => {
+  const h = await harness();
+  const domains = Array.from({ length: MAX_SCHEDULED_DOMAINS }, (_, index) => `member-${index}.example`);
+  await h.seed([scheduledWatchlist({ domains })]);
+  await h.dispatcher.tick();
+  // Rehearse the final invocation under the hosted five-minute cadence.
+  const at = (index: number) => START + Math.floor(index / MAX_CYCLE_LOOKUPS) * 5 * 60_000;
+  const cursor = Math.floor((domains.length - 1) / MAX_CYCLE_LOOKUPS) * MAX_CYCLE_LOOKUPS;
+  await h.repository.update(state => {
+    const run = required(state.activeRun);
+    run.cursor = cursor;
+    run.results = run.sources.slice(0, cursor).map((source, index) =>
+      scheduledLookupResult(source, { availability: { state: 'available' }, observedAt: new Date(at(index)).toISOString() }));
+    run.updatedAt = new Date(at(cursor - 1)).toISOString();
+    return { state, result: null };
+  });
+  const checked: string[] = [];
+  let id = 0;
+  const result = await runScheduledMonitorCycle({
+    repository: h.repository, now: () => at(cursor), randomUUID: () => `final-cycle-${String(++id).padStart(8, '0')}`,
+    lookup: async domain => { checked.push(domain); return { availability: { state: 'available' } }; },
+  });
+  assert.equal(result.status, 'complete');
+  assert.deepEqual(checked, domains.slice(cursor));
+  const saved = required((await h.repository.read()).watchlists[0]);
+  assert.equal(saved.lastRunAt, new Date(at(cursor)).toISOString());
+  assert.equal(saved.entry.results.filter(row => row.observedAt).length, domains.length);
+});
+
+test('a delayed continuation cannot revive a run at its lifetime boundary', async () => {
+  const h = await harness();
+  await h.seed([scheduledWatchlist()]);
+  await h.dispatcher.tick();
+  h.advance(SCHEDULED_MONITOR_STALE_RUN_MS);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'superseded');
+  assert.equal(h.lookupCalls.length, 0);
+  const state = await h.repository.read();
+  assert.equal(state.activeRun, null);
+  assert.equal(state.watchlists[0]?.status, 'failed');
+});
+
+test('claiming another member does not reset the inactivity deadline before its result commits', async () => {
+  const h = await harness({
+    lookup: async domain => {
+      if (domain === 'beta.example') h.advance(1_000);
+      return { availability: { state: 'available' } };
+    },
+  });
+  await h.seed([scheduledWatchlist()]);
+  await h.dispatcher.tick();
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'continue');
+  h.advance(SCHEDULED_MONITOR_STALE_RUN_MS - 1_000);
+  assert.equal(await h.dispatcher.continue(required(h.deliveries.at(-1)).message), 'superseded');
+  const saved = await h.repository.read();
+  assert.equal(saved.activeRun, null);
+  assert.equal(saved.watchlists[0]?.status, 'partial');
+});
+
 test('a stale partial run retains prior evidence, backs off, and allows another due list to start', async () => {
   const h = await harness();
   const first = scheduledWatchlist({
@@ -780,7 +958,11 @@ test('a stale partial run retains prior evidence, backs off, and allows another 
       { domain: 'alpha.example' },
       { availability: { state: 'registered' } },
     )];
-    activeRun.updatedAt = new Date(START).toISOString();
+    activeRun.lease = {
+      cursor: 1,
+      token: activeRun.id,
+      expiresAt: new Date(START + SCHEDULED_MONITOR_STALE_RUN_MS + 30_000).toISOString(),
+    };
     return { state, result: null };
   });
   h.advance(SCHEDULED_MONITOR_STALE_RUN_MS);

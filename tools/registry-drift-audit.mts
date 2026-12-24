@@ -307,9 +307,16 @@ function rootZonePublicationCheck(
   rootZoneSetStatus: AuditStatus,
   unavailableDetail: string,
   advanced: (baseline: string, observed: string) => boolean,
+  futurePublication: boolean,
 ): AuditCheck {
   if (observed === null) {
     return Object.freeze({ id, label, status: 'inconclusive', baseline, observed, detail: unavailableDetail });
+  }
+  if (futurePublication) {
+    return Object.freeze({
+      id, label, status: 'drift', baseline, observed,
+      detail: 'The root-zone update time is later than the audit clock. Review the publication metadata and local clock.',
+    });
   }
   if (observed === baseline) {
     return Object.freeze({
@@ -387,8 +394,10 @@ function evaluateRegistryDrift(
   capabilities: readonly RegistryCompatibilityRow[],
   rootZone: SourceObservation<RootZoneObservation>,
   rdapBootstrap: SourceObservation<RdapBootstrapObservation>,
+  auditTimeMs: number,
 ): readonly AuditCheck[] {
   const root = rootZone.value;
+  const futurePublication = root !== null && Date.parse(root.lastUpdatedAt) > auditTimeMs;
   const rdap = rdapBootstrap.value;
   const activeTlds = root ? new Set(root.tlds) : null;
   const rdapSuffixes = rdap ? new Set(rdap.suffixes) : null;
@@ -420,8 +429,10 @@ function evaluateRegistryDrift(
     rootZone.error || 'The root-zone source was unavailable.',
   );
   return Object.freeze([
-    rootZonePublicationCheck('root_zone_version', 'Root-zone version', snapshot.sources.rootZoneVersion, root?.version ?? null, rootZoneSetCheck.status, rootZone.error || 'The root-zone source was unavailable.', rootZoneSerialAdvanced),
-    rootZonePublicationCheck('root_zone_updated_at', 'Root-zone update time', snapshot.sources.rootZoneLastUpdatedAt, root?.lastUpdatedAt ?? null, rootZoneSetCheck.status, rootZone.error || 'The root-zone source was unavailable.', rootZoneTimestampAdvanced),
+    rootZonePublicationCheck('root_zone_version', 'Root-zone version', snapshot.sources.rootZoneVersion, root?.version ?? null,
+      rootZoneSetCheck.status, rootZone.error || 'The root-zone source was unavailable.', rootZoneSerialAdvanced, futurePublication),
+    rootZonePublicationCheck('root_zone_updated_at', 'Root-zone update time', snapshot.sources.rootZoneLastUpdatedAt, root?.lastUpdatedAt ?? null,
+      rootZoneSetCheck.status, rootZone.error || 'The root-zone source was unavailable.', rootZoneTimestampAdvanced, futurePublication),
     rootZoneSetCheck,
     comparisonCheck('active_tld_count', 'Active TLD count', snapshot.counts.activeTlds, root?.tlds.length ?? null, rootZone.error || 'The root-zone source was unavailable.'),
     comparisonCheck('rdap_publication', 'RDAP bootstrap publication', snapshot.sources.rdapBootstrapPublication, rdap?.publication ?? null, rdapBootstrap.error || 'The RDAP bootstrap source was unavailable.'),
@@ -492,11 +503,12 @@ async function runRegistryDriftAudit(options: RegistryDriftAuditOptions = {}) {
     collectSource(rootZoneDefinition, fetchSource, totalDeadline, requestTimeoutMs, parseRootZoneTldList),
     collectSource(rdapBootstrapDefinition, fetchSource, totalDeadline, requestTimeoutMs, parseRdapBootstrap),
   ]);
-  const checks = evaluateRegistryDrift(snapshot, capabilities, rootZone, rdapBootstrap);
+  const generatedAt = (options.now || (() => new Date()))();
+  const checks = evaluateRegistryDrift(snapshot, capabilities, rootZone, rdapBootstrap, generatedAt.getTime());
   return Object.freeze({
     schema: REGISTRY_DRIFT_AUDIT_SCHEMA,
     version: REGISTRY_DRIFT_AUDIT_VERSION,
-    generatedAt: (options.now || (() => new Date()))().toISOString(),
+    generatedAt: generatedAt.toISOString(),
     baseline: Object.freeze({
       verifiedAt: snapshot.verifiedAt,
       rootZoneVersion: snapshot.sources.rootZoneVersion,

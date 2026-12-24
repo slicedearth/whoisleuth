@@ -126,6 +126,42 @@ describe('deployment boundary report', () => {
     assert.equal(JSON.stringify(report).includes('/api/login'), false);
   });
 
+  test('requires an unambiguous anonymous response and no cookies across the session chain', async () => {
+    const cookie = { 'Set-Cookie': 'wrt_session=fixture; Secure; HttpOnly' };
+    const sessions: FixtureRoute[] = [
+      () => json(200, { authenticated: false }, cookie),
+      () => html(302, '', { ...cookie, Location: '/session-check' }),
+      () => new Response('{"authenticated":true,"authenticated":false}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    ];
+    for (const session of sessions) {
+      const fixture = healthyFetch({
+        '/api/session': session,
+        '/session-check': () => json(200, { authenticated: false }),
+        '/api/login': () => json(401, { error: 'Incorrect password' }, cookie),
+      });
+      const report = await runDeploymentSelfCheck('https://console.example', fixture);
+      assert.equal(checkById(report.checks, 'anonymous_session').status, 'fail');
+      assert.equal(checkById(report.checks, 'login_failure').status, 'fail');
+      assert.doesNotMatch(JSON.stringify(report), /wrt_session|session-check/u);
+    }
+  });
+
+  test('requires a completed single redirect to the sign-in route before reporting a workspace redirect', async () => {
+    const workspace = async (route: FixtureRoute, signIn: FixtureRoute = () => html(200, '<title>Sign in</title>')) => {
+      const fixture = healthyFetch({ '/monitor': route, '/login': signIn });
+      const report = await runDeploymentSelfCheck('https://console.example', fixture);
+      assert.ok(report.bounds.requestCount <= 8);
+      return checkById(report.checks, 'protected_workspace_redirect').status;
+    };
+    const toSignIn = () => html(302, '', { Location: '/login' });
+    assert.equal(await workspace(toSignIn), 'pass');
+    assert.equal(await workspace(toSignIn, () => json(200, {})), 'fail');
+    assert.equal(await workspace(() => new Response(null, { status: 304 })), 'fail');
+    assert.equal(await workspace(() => html(302, '', { Location: '/' })), 'fail');
+    assert.equal(await workspace(() => html(302, '')), 'inconclusive');
+    assert.equal(await workspace(() => html(302, '', { Location: '/monitor' })), 'inconclusive');
+  });
+
   test('reports concrete header, cache, auth, and direct-path regressions as failures', async () => {
     const fixture = healthyFetch({
       '/api/session': () => json(200, { authenticated: true }, { 'Cache-Control': 'no-cache', 'X-Frame-Options': 'SAMEORIGIN' }),

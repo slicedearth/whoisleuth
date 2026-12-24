@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readTextCapped, safeFetchDetailed } from '../lib/safe-fetch.mts';
 import { HTTP_BASELINE_CONTENT_SECURITY_POLICY } from '../lib/security-headers.mts';
+import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import { boundedPositiveTimeout as boundedTimeout } from './maintainer-tool-helpers.mts';
 
 type CheckStatus = 'pass' | 'fail' | 'unsupported' | 'inconclusive';
@@ -48,6 +49,7 @@ type ProbeObservation = Readonly<{
   body: string;
   truncated: boolean;
   redirects: number;
+  reachedSignIn?: boolean;
   error: string | null;
 }>;
 type FetchOnce = (url: string, init: RequestInit) => Promise<Response>;
@@ -116,9 +118,14 @@ function normalizeDeploymentOrigin(value: unknown): string {
   return parsed.origin;
 }
 
-function headersRecord(headers: Headers): Readonly<Record<string, string>> {
+function headersRecord(headers: Headers, sawCookie: boolean): Readonly<Record<string, string>> {
   const output: Record<string, string> = {};
-  for (const [name, value] of headers.entries()) output[name.toLowerCase()] = value;
+  for (const name of [...Object.keys(SECURITY_HEADERS), 'strict-transport-security', 'cache-control', 'content-type']) {
+    const value = headers.get(name);
+    if (value !== null) output[name] = value;
+  }
+  // Only presence matters, including on a redirect. Never retain a cookie value.
+  if (sawCookie) output['set-cookie'] = 'present';
   return Object.freeze(output);
 }
 
@@ -149,6 +156,7 @@ async function collectProbe(
 ): Promise<ProbeObservation> {
   let currentUrl = new URL(definition.path, origin).toString();
   let redirects = 0;
+  let sawCookie = false;
   while (true) {
     if (context.requestCount.value >= MAX_SELF_CHECK_REQUESTS) {
       return { id: definition.id, status: null, headers: {}, body: '', truncated: false, redirects, error: 'The fixed request limit was reached.' };
@@ -171,19 +179,21 @@ async function collectProbe(
         redirect: 'manual',
         signal: controller.signal,
       });
-      const location = response.headers.get('location');
-      if (definition.method === 'GET' && REDIRECT_STATUSES.has(response.status) && location && redirects < MAX_SELF_CHECK_REDIRECTS) {
-        const nextUrl = sameOriginRedirect(origin, currentUrl, location);
+      sawCookie ||= response.headers.has('set-cookie');
+      if (definition.method === 'GET' && REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get('location');
+        const nextUrl = location?.trim() && redirects < MAX_SELF_CHECK_REDIRECTS
+          ? sameOriginRedirect(origin, currentUrl, location) : null;
         if (!nextUrl) {
           await response.body?.cancel().catch(() => {});
           return {
             id: definition.id,
             status: response.status,
-            headers: headersRecord(response.headers),
+            headers: headersRecord(response.headers, sawCookie),
             body: '',
             truncated: false,
             redirects,
-            error: 'A redirect left the configured deployment origin or was malformed.',
+            error: 'A redirect was missing its destination, disallowed or beyond the redirect limit.',
           };
         }
         await response.body?.cancel().catch(() => {});
@@ -195,13 +205,14 @@ async function collectProbe(
       return {
         id: definition.id,
         status: response.status,
-        headers: headersRecord(response.headers),
+        headers: headersRecord(response.headers, sawCookie),
         body: captured.text,
         truncated: captured.truncated,
         redirects,
+        reachedSignIn: definition.id === 'workspace' && redirects === 1 && /^\/login\/?$/u.test(new URL(currentUrl).pathname),
         error: null,
       };
-    } catch (error) {
+    } catch {
       return {
         id: definition.id,
         status: null,
@@ -209,7 +220,7 @@ async function collectProbe(
         body: '',
         truncated: false,
         redirects,
-        error: boundedText(error instanceof Error ? error.message : error, 'The request failed.'),
+        error: 'The fixed deployment request could not be completed.',
       };
     } finally {
       clearTimeout(timer);
@@ -220,8 +231,7 @@ async function collectProbe(
 function parseJsonObject(observation: ProbeObservation): Record<string, unknown> | null {
   if (observation.truncated || !observation.body) return null;
   try {
-    const parsed: unknown = JSON.parse(observation.body);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+    return parseBoundedJsonObject(observation.body, { maximumBytes: MAX_SELF_CHECK_RESPONSE_BYTES, label: 'Deployment response' });
   } catch {
     return null;
   }
@@ -268,17 +278,17 @@ function evaluateAnonymousSession(observation: ProbeObservation): SelfCheckResul
   const unavailable = unavailableCheck('anonymous_session', 'Anonymous session state', observation);
   if (unavailable) return unavailable;
   const body = parseJsonObject(observation);
-  const valid = observation.status === 200 && body?.authenticated === false;
+  const valid = observation.status === 200 && body?.authenticated === false && !observation.headers['set-cookie'];
   return valid
-    ? check('anonymous_session', 'Anonymous session state', 'pass', 'The session endpoint reported an unauthenticated state without issuing a session.')
-    : check('anonymous_session', 'Anonymous session state', 'fail', `Expected authenticated=false with HTTP 200; received HTTP ${observation.status ?? 'unknown'}.`, 'Check the canonical session redirect and function response contract.');
+    ? check('anonymous_session', 'Anonymous session state', 'pass', 'The session endpoint reported an unauthenticated state without Set-Cookie.')
+    : check('anonymous_session', 'Anonymous session state', 'fail', `Expected authenticated=false with HTTP 200 and no Set-Cookie; received HTTP ${observation.status ?? 'unknown'}.`, 'Check the canonical session redirect and function response contract.');
 }
 
 function evaluateProtectedWorkspace(observation: ProbeObservation): SelfCheckResult {
   const unavailable = unavailableCheck('protected_workspace_redirect', 'Protected workspace redirect', observation);
   if (unavailable) return unavailable;
-  if (observation.status && observation.status >= 300 && observation.status < 400) {
-    return check('protected_workspace_redirect', 'Protected workspace redirect', 'pass', 'The protected workspace redirected before rendering.');
+  if (observation.reachedSignIn && observation.status === 200 && /^text\/html\b/iu.test(observation.headers['content-type'] || '')) {
+    return check('protected_workspace_redirect', 'Protected workspace redirect', 'pass', 'The workspace redirected to the same-origin sign-in route and received HTML.');
   }
   if (observation.status === 200 && /noindex\s*,?\s*nofollow/iu.test(observation.body)) {
     return check(

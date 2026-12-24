@@ -123,6 +123,10 @@ class FakeTlsSocket extends EventEmitter {
 describe('TLS target normalization and address safety', () => {
   test('normalizes bounded DNS hostnames for SNI while rejecting IPs and invalid labels', () => {
     assert.equal(normalizeTlsHostname('BÜCHER.Example.'), 'xn--bcher-kva.example');
+    assert.equal(normalizeTlsHostname('Example.'), 'example');
+    for (const value of ['example.test/path', 'example.test?x', 'example.test#x', 'example.test\\path']) {
+      assert.equal(normalizeTlsHostname(value), null);
+    }
     assert.equal(normalizeTlsHostname('93.184.216.34'), null);
     assert.equal(normalizeTlsHostname('-bad.example'), null);
     assert.equal(normalizeTlsHostname('bad\n.example'), null);

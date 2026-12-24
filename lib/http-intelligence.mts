@@ -189,9 +189,10 @@ function splitCacheControl(value: string): { directives: string[]; truncated: bo
   }
   directives.push(current.trim());
   return {
-    directives: directives.slice(0, MAX_HTTP_DELIVERY_TOKENS),
+    // Ignore empty list members, but still count them against the parsing budget.
+    directives: directives.slice(0, MAX_HTTP_DELIVERY_TOKENS).filter(Boolean),
     truncated: directives.length > MAX_HTTP_DELIVERY_TOKENS,
-    malformed: quoted || escaped || directives.some((item) => !item),
+    malformed: quoted || escaped,
   };
 }
 

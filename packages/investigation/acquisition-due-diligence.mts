@@ -243,7 +243,8 @@ function transitionDependencies(
   tlsEvidence: UnknownRecord,
 ): AcquisitionReviewItem[] {
   // Each absence depends only on the queries that would have shown the dependency.
-  const complete = (...families: string[]) => sourceComplete(dnsEvidence) && !families.some(family => dnsQueryLimited(dnsEvidence, family));
+  const complete = (...families: string[]) => sourceComplete(dnsEvidence)
+    && !families.some(family => dnsQueryLimited(dnsEvidence, family, dnsRecords));
   const nameserversComplete = complete('ns'), webComplete = complete('a', 'aaaa', 'cname'), mailComplete = complete('mx', 'spf', 'dmarc');
   const nameservers = strings(dnsRecords.ns);
   const addresses = [...strings(dnsRecords.a), ...strings(dnsRecords.aaaa)];

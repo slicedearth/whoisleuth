@@ -411,22 +411,34 @@ test('Lookup analyst question and disclosure controls change presentation withou
   await expect(page.getByRole('heading', { name: 'Checks and disagreements' })).toBeVisible();
   await openLookupOverviewReviews(page);
   const atAGlance = page.locator('.at-a-glance');
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const glanceGeometry = await atAGlance.evaluate((section) => {
-    const intro = section.querySelector('.glance-intro');
+    const controls = section.querySelector('.finding-controls');
+    const heading = controls?.querySelector('.glance-intro');
+    const action = controls?.querySelector('button');
     const note = section.querySelector('.metric-note');
+    if (!controls || !heading || !action || !note) throw new Error('Missing Lookup overview controls.');
+    const range = document.createRange();
+    range.selectNodeContents(heading);
     const sectionBox = section.getBoundingClientRect();
-    const introBox = intro?.getBoundingClientRect();
-    const noteBox = note?.getBoundingClientRect();
+    const headingBox = heading.getBoundingClientRect();
+    const text = range.getBoundingClientRect();
     return {
       sectionClientWidth: section.clientWidth,
       sectionScrollWidth: section.scrollWidth,
-      introWidth: introBox?.width ?? 0,
-      noteRight: noteBox?.right ?? Number.POSITIVE_INFINITY,
+      controlsWidth: controls.getBoundingClientRect().width,
+      headingLines: range.getClientRects().length,
+      textFits: text.width > 0 && text.left >= headingBox.left - 1 && text.right <= headingBox.right + 1,
+      actionGap: action.getBoundingClientRect().left - headingBox.right,
+      noteRight: note.getBoundingClientRect().right,
       sectionRight: sectionBox.right,
     };
   });
   expect(glanceGeometry.sectionScrollWidth).toBeLessThanOrEqual(glanceGeometry.sectionClientWidth + 1);
-  expect(glanceGeometry.introWidth).toBeGreaterThanOrEqual(230);
+  expect(glanceGeometry.controlsWidth).toBeGreaterThanOrEqual(230);
+  expect(glanceGeometry.headingLines).toBe(1);
+  expect(glanceGeometry.textFits).toBe(true);
+  expect(glanceGeometry.actionGap).toBeGreaterThanOrEqual(0);
   expect(glanceGeometry.noteRight).toBeLessThanOrEqual(glanceGeometry.sectionRight + 1);
   const glanceMetrics = atAGlance.locator('.metric-trigger');
   await expect(glanceMetrics).toHaveCount(4);

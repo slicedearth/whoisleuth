@@ -5,7 +5,7 @@ import {
   requireIsoTimestamp,
   requireRecord,
 } from './bounded-contract-normalizers.mts';
-import { normaliseRdata } from './zone-intent-review.mts';
+import { boundedRecordText, normaliseRdata } from './zone-intent-review.mts';
 import { dnsQueryState, normaliseDnsQueryCoverage } from './dns-query-coverage.mts';
 
 export const DOMAIN_CHANGE_INPUT_SCHEMA = 'whoisleuth.domain-change.input';
@@ -61,7 +61,7 @@ function evidenceState(value: unknown, label: string): EvidenceState {
 }
 
 function normaliseValue(type: RecordType, value: unknown, label: string): { value: string; treatment: 'normalised' | 'sha256' } {
-  const raw = text(value, label, 16_384);
+  const raw = boundedRecordText(value, label, 16_384);
   const normalised = normaliseRdata(type, raw, null);
   return {
     value: normalised.value,
@@ -162,8 +162,8 @@ function reviewDnssecAutomation(matrix: ReturnType<typeof recordMatrix>) {
   const cds = byType('CDS');
   const cdnskey = byType('CDNSKEY');
   const csync = byType('CSYNC');
-  const conflicts = automation.filter((row) => row.state === 'different');
-  const partial = automation.some((row) => row.observations.some((observation) => observation.state !== 'observed'));
+  const conflicts = [...new Set(automation.filter(row => row.state === 'different').map(row => row.type))];
+  const partial = automation.some(row => row.state === 'insufficient');
   return Object.freeze({
     state: !automation.length ? 'not_observed' as const
       : conflicts.length ? 'conflict' as const
@@ -172,13 +172,13 @@ function reviewDnssecAutomation(matrix: ReturnType<typeof recordMatrix>) {
     cdsObserved: Boolean(cds),
     cdnskeyObserved: Boolean(cdnskey),
     csyncObserved: Boolean(csync),
-    conflictingTypes: Object.freeze(conflicts.map((row) => row.type)),
+    conflictingTypes: Object.freeze(conflicts),
     detail: !automation.length
       ? 'No CDS, CDNSKEY, or CSYNC record was supplied.'
       : conflicts.length
-        ? `Complete authority observations differ for ${conflicts.map((row) => row.type).join(', ')}.`
+        ? `Complete authority observations differ for ${conflicts.join(', ')}.`
         : partial
-          ? 'Automation records were supplied, but at least one authority observation is partial or unavailable.'
+          ? 'Automation records were supplied without enough complete authority observations.'
           : 'Supplied complete authority observations agree for the observed automation records.',
   });
 }

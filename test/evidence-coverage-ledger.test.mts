@@ -107,6 +107,27 @@ test('builds domain lookup coverage without merging source limitations', () => {
   assert.equal(ledger.entries.find((entry) => entry.id === 'external-archive')?.state, 'not_found');
 });
 
+test('security.txt uses its collection status and preserves incomplete observations', () => {
+  const review = (securityTxt: Record<string, unknown>) => buildLookupEvidenceCoverageLedger({
+    targetType: 'domain', securityTxt: { securityTxtVersion: 1, ...securityTxt },
+  });
+  const base = review({ state: 'present', status: 'success', complete: true });
+  for (const [state, status, complete, truncated, expected] of [
+    ['present', 'success', true, false, 'complete'],
+    ['absent', 'not_found', true, false, 'not_found'],
+    ['stale', 'partial', false, false, 'partial'],
+    ['malformed', 'error', false, false, 'unavailable'],
+    ['partial', 'partial', false, true, 'partial'],
+    ['unsupported', 'unsupported', false, false, 'unsupported'],
+    ['present', 'success', true, true, 'partial'],
+    ['unavailable', undefined, false, false, 'unavailable'],
+  ] as const) {
+    const ledger = review({ state, status, complete, truncated });
+    assert.equal(ledger.entries.find(entry => entry.id === 'security-txt')?.state, expected, state);
+    assert.equal(ledger.limitedCount - base.limitedCount, Number(expected === 'partial' || expected === 'unavailable'), state);
+  }
+});
+
 test('keeps non-domain coverage to applicable sources', () => {
   const ledger = buildLookupEvidenceCoverageLedger({
     targetType: 'ipv4',

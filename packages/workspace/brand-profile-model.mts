@@ -698,9 +698,9 @@ function normalizeOfficialChannels(value: unknown): OfficialChannel[] {
       : null;
     const url = normalizePublicUrl(item.url);
     if (!platform || !url) continue;
-    const key = url.toLowerCase();
-    if (output.has(key)) continue;
-    output.set(key, {
+    // URL parsing already canonicalises the host. Paths and other components can be case-sensitive.
+    if (output.has(url)) continue;
+    output.set(url, {
       platform,
       url,
       handle: boundedText(item.handle),
@@ -908,6 +908,32 @@ export function assertBrandProfileStoreBudget(profiles: unknown): BrandProfileSt
   return store;
 }
 
+function profileIdentityPairs(raw: unknown): [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const item of profileList(raw).slice(0, MAX_PROFILES * 4)) {
+    const value = record(item);
+    const id = normalizeBrandProfileId(value.id);
+    const name = boundedText(value.name, MAX_PROFILE_NAME_LENGTH);
+    if (id && name) pairs.push([id, name.toLowerCase()]);
+  }
+  return pairs;
+}
+
+/** Check exact references even when the profile section itself is deselected. */
+export function conflictingBrandProfileIds(local: unknown, archived: unknown): ReadonlySet<string> {
+  const conflicts = new Set<string>();
+  if (archived === undefined) return conflicts;
+  const names = new Map<string, string>();
+  for (const input of [local, archived]) {
+    assertWorkspaceInputGraph(input, 'Brand Profile document', { maximumBytes: MAX_PROFILE_STORE_BYTES });
+    for (const [id, name] of profileIdentityPairs(input)) {
+      if (names.has(id) && names.get(id) !== name) conflicts.add(id);
+      names.set(id, name);
+    }
+  }
+  return conflicts;
+}
+
 export function mergeBrandProfiles(
   localRaw: unknown,
   importedRaw: unknown,
@@ -940,12 +966,7 @@ export function mergeBrandProfiles(
     }
     idNames.set(id, nameKey);
   };
-  for (const item of profileList(localRaw).slice(0, MAX_PROFILES * 4)) {
-    const value = record(item);
-    const id = normalizeBrandProfileId(value.id);
-    const name = boundedText(value.name, MAX_PROFILE_NAME_LENGTH);
-    if (id && name) retainIdName(id, name);
-  }
+  for (const [id, name] of profileIdentityPairs(localRaw)) retainIdName(id, name);
   for (const profile of local) retainIdName(profile.id, profile.name);
   const byName = new Map(local.map((profile) => [profile.name.toLowerCase(), profile]));
   const input = profileList(importedRaw);

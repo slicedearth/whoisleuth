@@ -330,7 +330,7 @@
           {#if candidate.certificateEvidence}
             {const ct = $derived(candidate.certificateEvidence)}
             <div class="ct-meta">
-              <span class="ct-stat">{ct.certificateCount} distinct certificate{ct.certificateCount === 1 ? '' : 's'}</span>
+              <span class="ct-stat">{ct.certificateCount} certificate observation{ct.certificateCount === 1 ? '' : 's'}</span>
               {#if ct.firstObservedAt}<span class="ct-stat">{CT_DATE_LABELS.firstObserved} <time datetime={ct.firstObservedAt}>{ct.firstObservedAt.slice(0, 10)}</time></span>{/if}
               {#if ct.lastObservedAt}<span class="ct-stat">{CT_DATE_LABELS.lastObserved} <time datetime={ct.lastObservedAt}>{ct.lastObservedAt.slice(0, 10)}</time></span>{/if}{#if ct.validityRange}<span class="ct-stat">{CT_DATE_LABELS.validityRange} <time datetime={ct.validityRange.first}>{ct.validityRange.first.slice(0, 10)}</time>{#if ct.validityRange.last !== ct.validityRange.first} to <time datetime={ct.validityRange.last}>{ct.validityRange.last.slice(0, 10)}</time>{/if} (context only)</span>{/if}
             </div>

@@ -367,6 +367,9 @@ export function buildDnsChangeRehearsal(input: DnsChangeRehearsalInput): DnsChan
     findings.push(finding('dnssec', 'review', 'DNSSEC rotation needs overlap', 'Maintain the required overlap by publishing and validating the new signing material before retiring the previous DS or key according to the chosen rollover method.'));
   } else if (input.dnssecChange === 'disable') {
     findings.push(finding('dnssec', 'review', 'DNSSEC removal order matters', 'Remove the parent DS and allow caches to expire before serving an unsigned zone.'));
+  } else if (changingNameservers && currentDs.length && sameSet(currentDs, proposedDs)) {
+    findings.push(finding('dnssec', 'review', 'Check signing continuity on the new authorities',
+      'Unchanged DS records do not show whether the new authorities serve a matching signed zone. Verify each proposed authority before changing delegation.'));
   } else {
     findings.push(finding('dnssec', 'ready', 'No DNSSEC publication change declared', 'This rehearsal assumes the current DNSSEC relationship remains unchanged.'));
   }

@@ -87,6 +87,9 @@ describe('DNS change rehearsal', () => {
   test('builds a ready local sequence without claiming a successful change', () => {
     const result = buildDnsChangeRehearsal(BASE);
     assert.equal(result.ready, true);
+    assert.equal(result.findings.find(item => item.id === 'dnssec')?.state, 'review');
+    const same = buildDnsChangeRehearsal({ ...BASE, proposedNameservers: BASE.currentNameservers.join('\n') });
+    assert.equal(same.findings.find(item => item.id === 'dnssec')?.state, 'ready');
     assert.deepEqual(result.proposed.nameservers, ['ns3.example.net', 'ns4.example.net']);
     assert.match(result.sequence.join(' '), /submit the parent nameserver change/i);
     assert.match(result.limitations.join(' '), /does not change DNS/i);

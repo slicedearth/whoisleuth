@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
 
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { exactKeys, requireIsoTimestamp, requireRecord } from './bounded-contract-normalizers.mts';
 
 export const ZONE_INTENT_INPUT_SCHEMA = 'whoisleuth.zone-intent.input';
@@ -56,10 +56,10 @@ function domainName(value: unknown, origin: string | null, label: string, mode: 
   const candidate = text === '@'
     ? origin
     : !origin || absolute || mode === 'absolute'
-      ? text
+      ? supplied
       : `${text}.${origin}`;
-  const ascii = domainToASCII(candidate ?? '');
-  if (!ascii || !ascii.includes('.') || ascii.length > 253 || ascii.split('.').some((part) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(part))) {
+  const ascii = normalizeEvidenceDomain(candidate);
+  if (!ascii) {
     throw new TypeError(`${label} must be a valid domain name.`);
   }
   return ascii;
@@ -97,7 +97,7 @@ function txtDigest(value: string): string {
   return `sha256:${createHash('sha256').update(value).digest('hex')}`;
 }
 
-function boundedRecordText(value: unknown, label: string, maximum: number): string {
+export function boundedRecordText(value: unknown, label: string, maximum: number): string {
   if (typeof value !== 'string' || value.length > maximum || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new TypeError(`${label} must be bounded text without control characters.`);
   }
@@ -426,6 +426,8 @@ export function reviewZoneIntent(inputRaw: unknown, generatedAtValue = new Date(
   if (state !== 'observed' && state !== 'partial' && state !== 'unavailable' && state !== 'unsupported') throw new TypeError('observed.state is unsupported.');
   const source = boundedText(observedInput.source, 'observed.source', 120);
   const observedAt = timestamp(observedInput.observedAt, 'observed.observedAt');
+  const generatedAt = timestamp(generatedAtValue, 'generatedAt');
+  if (observedAt > generatedAt) throw new TypeError('The observation is after the review time.');
   if (!Array.isArray(observedInput.records) || observedInput.records.length > MAX_ZONE_RECORDS) throw new TypeError(`observed.records is limited to ${MAX_ZONE_RECORDS} records.`);
   const observed = deduplicate(observedInput.records.map((item, index) => normaliseRecord(item, origin, `observed.records[${index}]`)));
   const desiredGroups = recordGroups(desired);
@@ -466,7 +468,7 @@ export function reviewZoneIntent(inputRaw: unknown, generatedAtValue = new Date(
   return Object.freeze({
     schema: ZONE_INTENT_REVIEW_SCHEMA,
     version: ZONE_INTENT_REVIEW_VERSION,
-    generatedAt: timestamp(generatedAtValue, 'generatedAt'),
+    generatedAt,
     origin,
     desired: Object.freeze({
       records: Object.freeze(desired),

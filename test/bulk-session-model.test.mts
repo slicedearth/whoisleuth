@@ -57,6 +57,21 @@ test('every Bulk source reconciles duplicate states and observation times withou
   }
 });
 
+test('availability changes require conclusive values and the exact source clock', () => {
+  const saved = (id: string, availability: string, observedAt: string | null) => session(id, {
+    results: [result('priority.invalid', { availability, observedAt: id === 'first' ? FIRST : LATER,
+      sourceCoverage: [{ source: 'availability', state: 'complete', observedAt }] })],
+  });
+  const changes = (before: string | null, after: string | null, value = 'available') =>
+    compareBulkSessions(saved('first', 'registered', before), saved('last', value, after))!.rows.flatMap(row => row.changes);
+  assert.deepEqual(changes(FIRST, LATER), ['Registration: registered → available']);
+  assert.deepEqual(changes(null, null), ['Saved availability values: registered vs available (observation order unknown).']);
+  for (const value of ['unknown', 'error', 'other']) assert.deepEqual(changes(FIRST, LATER, value), []);
+  for (const [left, right] of [[LATER, FIRST], [FIRST, FIRST], [FIRST, null], [null, LATER]] as const) {
+    assert.deepEqual(changes(left, right), []);
+  }
+});
+
 test('saved-session text keeps conflicting source states apart from observed field changes', () => {
   const sources = ['availability', 'http', 'tls', 'technology'].map(source => ({ source, state: 'complete' }));
   const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
@@ -714,6 +729,33 @@ describe('saved Bulk sessions', () => {
     assert.equal(bulkSessionSavePreviewIsCurrent(local.slice(1), preview), false);
     assert.equal(prepareBulkSessionSave([], session('new')).removed.length, 0);
   });
+
+  test('compares qualified saved Deep observations and rejects a newer baseline', () => {
+    const saved = (id: string, updatedAt: string, observedAt: string | null, values: Record<string, unknown>) =>
+      session(id, { updatedAt, completedAt: updatedAt, results: [result('priority.invalid', {
+        registrationSource: 'rdap',
+        webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
+        sourceCoverage: ['rdap', 'http', 'dns'].map(source => ({ source, state: 'complete', observedAt })),
+        ...values,
+      })] });
+    const next = { nameservers: ['ns2.priority.invalid'], expiryDate: '2027-01-01T00:00:00.000Z',
+      hasMx: false, hasSpf: false, hasPasswordField: false };
+    const first = saved('first', FIRST, FIRST, {});
+    const last = saved('last', LATER, LATER, next);
+    const comparison = compareBulkSessions(first, last)!;
+    assert.equal(comparison.changed, 1);
+    assert.equal(comparison.unchanged, 0);
+    assert.deepEqual(comparison.rows[0]!.changes.map(change => change.split(':')[0]),
+      ['Nameservers', 'Expiry date', 'MX observed', 'SPF observed', 'Password field flag']);
+    assert.equal(compareBulkSessions(last, first), null);
+    const limited = compareBulkSessions(first, saved('last', LATER, FIRST, next))!;
+    assert.equal(limited.changed, 0);
+    assert.match(limited.limitations.join(' '), /differed but could not be compared/u);
+    const undated = compareBulkSessions(saved('first', FIRST, null, {}), saved('last', LATER, null, next))!;
+    assert.equal(undated.rows[0]!.changes.length, 5);
+    assert.ok(undated.rows[0]!.changes.every(change => change.includes('observation order unknown')));
+  });
+
 
   test('compares compact observations without treating missing rows as domain removal', () => {
     const comparison = compareBulkSessions(

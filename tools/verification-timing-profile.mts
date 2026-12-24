@@ -377,8 +377,9 @@ function parseUnitJunit(filename: string): Map<string, number> {
 
 export function parsePlaywrightTimingData(parsed: unknown): Map<string, number> {
   if (!isRecord(parsed) || !Array.isArray(parsed.suites) || !isRecord(parsed.stats)
+    || (parsed.errors !== undefined && (!Array.isArray(parsed.errors) || parsed.errors.length > 0))
     || Number(parsed.stats.unexpected) !== 0 || Number(parsed.stats.flaky) !== 0 || Number(parsed.stats.skipped) !== 0) {
-    throw new TypeError('Playwright timing candidate must be a complete passing, non-flaky, non-skipped run.');
+    throw new TypeError('Playwright timing candidate must be a complete passing, non-flaky, non-skipped run without run errors.');
   }
   const totals = new Map<string, number>();
   let measuredTests = 0;
@@ -392,7 +393,10 @@ export function parsePlaywrightTimingData(parsed: unknown): Map<string, number> 
         for (const test of spec.tests) {
           if (!isRecord(test) || !Array.isArray(test.results) || test.status !== 'expected') throw new TypeError('Playwright timing test is not an accepted pass.');
           const accepted = test.results.filter((result): result is UnknownRecord => isRecord(result) && result.status === 'passed');
-          if (accepted.length !== 1 || test.results.length !== 1) throw new TypeError('Playwright timing candidate must use no retries or extra attempts.');
+          const retry = accepted[0]?.retry;
+          if (accepted.length !== 1 || test.results.length !== 1 || (retry !== undefined && retry !== 0)) {
+            throw new TypeError('Playwright timing candidate must use no retries or extra attempts.');
+          }
           const duration = accepted[0]?.duration;
           if (!Number.isSafeInteger(duration) || Number(duration) < 0 || Number(duration) > MAX_TIMING_FILE_DURATION_MS) throw new TypeError('Playwright duration is out of bounds.');
           totals.set(file, (totals.get(file) ?? 0) + Math.max(1, Number(duration)));
@@ -427,8 +431,21 @@ function median(values: readonly number[]): number {
     : Math.round(((ordered[middle - 1] as number) + (ordered[middle] as number)) / 2);
 }
 
+/** Different spellings or links to the same report are still only one run. */
+export function assertDistinctUnitReports(filenames: readonly string[]): void {
+  const identities = new Set<string>();
+  for (const filename of filenames) {
+    if (!path.isAbsolute(filename)) throw new TypeError('Timing candidate reports must use explicit absolute paths.');
+    const info = statSync(filename, { bigint: true });
+    const identity = `${info.dev}:${info.ino}`;
+    if (!info.isFile() || identities.has(identity)) throw new TypeError('Unit timing requires distinct regular report files.');
+    identities.add(identity);
+  }
+}
+
 function parseUnitDurationReports(filenames: readonly string[]): Map<string, TimingMeasurement> {
   if (filenames.length !== 3) throw new TypeError('Unit timing updates require exactly three complete duration reports.');
+  assertDistinctUnitReports(filenames);
   const runs = filenames.map((filename) => parseTestDurationData(readBoundedReport(filename)));
   const first = runs[0];
   if (!first) throw new TypeError('Unit timing reports are unavailable.');

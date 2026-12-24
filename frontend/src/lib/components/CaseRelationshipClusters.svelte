@@ -12,10 +12,11 @@
   let labels = $state<Record<string, string>>({});
   let dismissed = $state<string[]>([]);
   let merged = $state<string[][]>([]);
+  let mergedParts = $state<NonNullable<RelationshipClusterAdjustments['mergedParts']>>({});
   let splitCases = $state<Record<string, string[]>>({});
   let selected = $state<string[]>([]);
   let labelStartValues = $state<Record<string, string>>({});
-  const adjustments = $derived<RelationshipClusterAdjustments>({ labels, dismissed, merged, splitCases });
+  const adjustments = $derived<RelationshipClusterAdjustments>({ labels, dismissed, merged, mergedParts, splitCases });
   const reviewed = $derived(applyCaseRelationshipClusterAdjustments(summary, adjustments));
   const visible = $derived(reviewed.clusters.filter((cluster) => !cluster.dismissed));
 
@@ -57,6 +58,7 @@
   }
 
   function splitCase(clusterId: string, caseId: string) {
+    selected = [];
     const current = splitCases[clusterId] ?? [];
     splitCases = {
       ...splitCases,
@@ -69,17 +71,24 @@
   function sourceClusterIdForCase(sourceClusterIds: readonly string[], caseId: string): string {
     return sourceClusterIds.find((id) =>
       summary.clusters.find((cluster) => cluster.id === id)?.cases.some((member) => member.id === caseId))
+      ?? summary.clusters.find(cluster => cluster.cases.some(member => member.id === caseId))?.id
       ?? sourceClusterIds[0]
       ?? '';
   }
 
   function mergeSelected() {
+    const parts = { ...mergedParts };
     const sourceIds = [...new Set(selected.flatMap((id) => {
       const cluster = reviewed.clusters.find((item) => item.id === id);
-      return cluster?.sourceClusterIds ?? [];
+      const source = cluster?.sourceClusterIds[0];
+      if (cluster && source && cluster.sourceClusterIds.length === 1 && source !== id) {
+        parts[id] = { source, members: cluster.cases.map(member => member.id) };
+      }
+      return cluster?.sourceClusterIds.length === 1 ? [cluster.id] : cluster?.sourceClusterIds ?? [];
     }))];
     if (sourceIds.length < 2) return;
-    merged = [...merged, sourceIds];
+    mergedParts = parts;
+    merged = [...merged.filter(group => !group.some(id => sourceIds.includes(id))), sourceIds];
     selected = [];
   }
 
@@ -87,6 +96,7 @@
     labels = {};
     dismissed = [];
     merged = [];
+    mergedParts = {};
     splitCases = {};
     selected = [];
   }
@@ -126,17 +136,18 @@
   {#if visible.length}
     <div class="cluster-grid independent-grid">
       {#each visible as cluster (cluster.id)}
+        {const reviewIds = $derived(cluster.sourceClusterIds.length === 1 ? [cluster.id] : cluster.sourceClusterIds)}
         <article class={{ common: cluster.confidence === 'shared_infrastructure' }}>
           <header>
             <label class="select">
               <input type="checkbox" checked={selected.includes(cluster.id)} onchange={(event) => toggleSelected(cluster.id, event.currentTarget.checked)}>
               <span>Select cluster</span>
             </label>
-            <span class="confidence">{confidenceLabel(cluster.confidence)}</span>
+            <span class="confidence">{cluster.sourceClusterIds.length > 1 ? 'Analyst grouping' : confidenceLabel(cluster.confidence)}</span>
           </header>
           <label class="label-field">
             <span>Analyst label</span>
-            <input value={cluster.label ?? ''} onfocus={() => beginLabelEdit(cluster.sourceClusterIds[0] ?? cluster.id)} oninput={(event) => setLabel(cluster.sourceClusterIds[0] ?? cluster.id, event.currentTarget.value)} onchange={() => commitLabelEdit(cluster.sourceClusterIds[0] ?? cluster.id, cluster.label || `Cluster with ${cluster.cases.length} cases`)} maxlength="80" placeholder="Optional review label">
+            <input value={cluster.label ?? ''} onfocus={() => beginLabelEdit(reviewIds[0] ?? cluster.id)} oninput={(event) => setLabel(reviewIds[0] ?? cluster.id, event.currentTarget.value)} onchange={() => commitLabelEdit(reviewIds[0] ?? cluster.id, cluster.label || `Cluster with ${cluster.cases.length} cases`)} maxlength="80" placeholder="Optional review label">
           </label>
           <dl>
             <div><dt>Cases</dt><dd>{cluster.cases.length}</dd></div>
@@ -163,7 +174,7 @@
           {#if cluster.limitations.length}
             <p class="limitation">{cluster.limitations[0]}</p>
           {/if}
-          <button class="dismiss" type="button" onclick={() => cluster.sourceClusterIds.forEach(toggleDismissed)}>Dismiss from review</button>
+          <button class="dismiss" type="button" onclick={() => reviewIds.forEach(toggleDismissed)}>Dismiss from review</button>
         </article>
       {/each}
     </div>

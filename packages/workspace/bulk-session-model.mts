@@ -7,7 +7,8 @@ import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domai
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { readRegistrationProvenance, type RegistrationProvenance } from '../evidence/registration-nameservers.mts';
+import { canonicalNameservers, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, type RegistrationProvenance } from '../evidence/registration-nameservers.mts';
+import { registryDateIso } from '../evidence/registry-dates.mts';
 import { bulkTechnologyAllowsComparison, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import { RELATIONSHIP_EVIDENCE_VERSION, RELATIONSHIP_SOURCE_PROVENANCE_VERSION, SUPPORTED_RELATIONSHIP_EVIDENCE_VERSIONS } from '../contracts/offline-comparison.mts';
 import { normalizeRelationshipSourceProjection } from '../comparison/relationship-provenance.mts';
@@ -880,10 +881,58 @@ export function areBulkRiskScoresComparable(previous: BulkSessionResult, current
     && previous.riskModelVersion === current.riskModelVersion;
 }
 
+/** Compare only compact values qualified by their own source, collection and observation time. */
+export function bulkRetainedFieldDifferences(previous: BulkSessionResult, current: BulkSessionResult) {
+  const fields = (row: BulkSessionResult) => {
+    const observation = (field: string, family: string, value: string[] | string | boolean | null,
+      source: string | null, state: string, eligible = true) => ({
+      field, family, value, source: source ?? undefined, state,
+      observedAt: row.sourceCoverage.find(item => item.source === source)?.observedAt,
+      eligible: eligible && state === 'complete' && value !== null && row.status === 'complete' && row.scanDepth === 'deep',
+    });
+    const nameservers = registrationFieldSource(row, 'nameservers');
+    const expiry = registrationFieldSource(row, 'expiryDate');
+    const dns = retainedBulkDnsSourceState(row);
+    const http = row.sourceCoverage.find(item => item.source === 'http')?.state ?? 'not_recorded';
+    return [
+      observation('Nameservers', 'registration', canonicalNameservers(row.nameservers), nameservers,
+        nameservers ? compactRegistrationState(row.sourceCoverage, nameservers) : 'not_recorded', row.nameservers.length < MAX_BULK_NAMESERVERS),
+      observation('Expiry date', 'registration', registryDateIso(row.expiryDate), expiry,
+        expiry ? compactRegistrationState(row.sourceCoverage, expiry) : 'not_recorded'),
+      observation('MX observed', 'mail', row.hasMx, 'dns', dns),
+      observation('SPF observed', 'mail', row.hasSpf, 'dns', dns),
+      observation('Password field flag', 'website', row.hasPasswordField, 'http', http,
+        webCollectionAllowsComparison('hasPasswordField', row.webCollectionQuality, row.scanDepth)),
+    ];
+  };
+  const later = fields(current);
+  return fields(previous).flatMap((before, index) => {
+    const after = later[index]!;
+    if (JSON.stringify(before.value) === JSON.stringify(after.value)) return [];
+    const undated = !before.observedAt && !after.observedAt;
+    const ordered = Boolean(before.observedAt && after.observedAt && before.observedAt < after.observedAt);
+    const comparable = Boolean(before.eligible && after.eligible && before.source && before.source === after.source && (undated || ordered));
+    return [{ before, after, comparable, undated }];
+  });
+}
+
 export function areBulkActivitiesComparable(previous: BulkSessionResult, current: BulkSessionResult): boolean {
   return [previous, current].every(row => row.status === 'complete' && row.scanDepth === 'deep'
     && (row.activityStatus === 'active' || row.activityStatus === 'parked')
     && webCollectionAllowsComparison('activityStatus', row.webCollectionQuality, row.scanDepth));
+}
+
+/** Qualify the availability value against its own clock, never the row or session receipt. */
+export function bulkAvailabilityComparison(previous: BulkSessionResult, current: BulkSessionResult) {
+  const before = previous.sourceCoverage.find(source => source.source === 'availability');
+  const after = current.sourceCoverage.find(source => source.source === 'availability');
+  if (previous.scanDepth !== current.scanDepth || before?.state !== 'complete' || after?.state !== 'complete'
+    || [previous, current].some(row => row.status !== 'complete'
+      || !['registered', 'available', 'for_sale', 'expiring'].includes(row.availability))) return 'inconclusive';
+  if (!before.observedAt && !after.observedAt) return 'retained_only';
+  if (!before.observedAt || !after.observedAt || before.observedAt > after.observedAt
+    || (before.observedAt === after.observedAt && previous.availability !== current.availability)) return 'unordered';
+  return 'ordered';
 }
 
 function resultChanges(previous: BulkSessionResult, current: BulkSessionResult): string[] {
@@ -894,7 +943,11 @@ function resultChanges(previous: BulkSessionResult, current: BulkSessionResult):
     && previous.scanDepth === current.scanDepth && [previousSources, currentSources]
       .every(states => states.get(source) === 'complete' || (embedded && !states.has(source)));
   if (previous.status !== current.status) changes.push(`Lookup status: ${previous.status} → ${current.status}`);
-  if (previous.availability !== current.availability && comparable('availability')) changes.push(`Registration: ${previous.availability} → ${current.availability}`);
+  if (previous.availability !== current.availability) {
+    const order = bulkAvailabilityComparison(previous, current);
+    if (order === 'ordered') changes.push(`Registration: ${previous.availability} → ${current.availability}`);
+    if (order === 'retained_only') changes.push(`Saved availability values: ${previous.availability} vs ${current.availability} (observation order unknown).`);
+  }
   if (areBulkRiskScoresComparable(previous, current) && previous.risk !== current.risk) {
     changes.push(`Risk: ${previous.risk ?? 'unavailable'} → ${current.risk ?? 'unavailable'}`);
   }
@@ -932,10 +985,11 @@ export function compareBulkSessions(
 ): BulkSessionComparison | null {
   const baseline = normalizeBulkSession(baselineRaw);
   const current = normalizeBulkSession(currentRaw);
-  if (!baseline || !current || baseline.id === current.id) return null;
+  if (!baseline || !current || baseline.id === current.id || baseline.updatedAt > current.updatedAt) return null;
   const before = new Map(baseline.results.map((result) => [result.domain, result]));
   const after = new Map(current.results.map((result) => [result.domain, result]));
   const rows: BulkSessionComparisonRow[] = [];
+  const withheld = new Set<string>();
   let riskIncomparable = false;
   let added = 0;
   let removed = 0;
@@ -951,8 +1005,16 @@ export function compareBulkSessions(
       rows.push({ domain, changes: ['Absent from the later settled result set.'] });
     } else {
       if (!areBulkRiskScoresComparable(previous, next)) riskIncomparable = true;
-      const changes = resultChanges(previous, next);
-      if (changes.length) rows.push({ domain, changes });
+      const changes: string[] = [];
+      for (const { before, after, comparable, undated } of bulkRetainedFieldDifferences(previous, next)) {
+        if (!comparable) { withheld.add(before.field); continue; }
+        const values = (value: typeof before.value) => Array.isArray(value) ? value.join(', ') : String(value);
+        changes.push(undated
+          ? `Saved ${before.field}: ${values(before.value)} vs ${values(after.value)} (observation order unknown).`
+          : `${before.field}: ${values(before.value)} → ${values(after.value)}`);
+      }
+      changes.push(...resultChanges(previous, next));
+      if (changes.length) rows.push({ domain, changes: changes.slice(0, 20) });
       else unchanged += 1;
     }
   }
@@ -967,10 +1029,12 @@ export function compareBulkSessions(
     limitations: [
       'This compares compact saved observations, not historical provider data or raw source payloads.',
       'A source-state change may reflect collection availability rather than a change to the domain.',
+      'Availability changes require conclusive values and ordered source times. Two undated values can only be compared as saved values.',
       'A missing row means it was not completed in that saved session; it does not establish domain removal.',
       'Registrar text is not compared. Earlier saved rows do not name its source, and a different publication does not establish a registrar change. Missing TLS values are not removals.',
       ...([baseline, current].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated))
         ? ['Truncated technology identifiers are not compared as complete sets.'] : []),
+      ...(withheld.size ? [`Some retained fields differed but could not be compared: ${[...withheld].join(', ')}. Missing values, limited collection, different or unknown sources and uncertain timing do not establish equivalence or removal.`] : []),
       ...(riskIncomparable
         ? ['Risk deltas are omitted unless both rows retain the same ready Brand Profile provenance, scan depth, versioned Risk model and complete web collection for Deep observations.']
         : []),

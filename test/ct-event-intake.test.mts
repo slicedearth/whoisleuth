@@ -43,6 +43,14 @@ describe('certificate event intake', () => {
     assert.deepEqual(buildCtEventFindings(batch([event(1, [...names].reverse())])), result);
   });
 
+  test('rejects URL components in certificate names before wildcard and IDN deduplication', () => {
+    for (const name of ['*.example.test/path', 'example.test?query', 'example.test#fragment', 'example.test\\path']) {
+      assert.throws(() => buildCtEventFindings(batch([event(1, ['example.test', name])])), /valid DNS name/u);
+    }
+    const result = buildCtEventFindings(batch([event(1, ['*.BÜCHER.test.', 'xn--bcher-kva.test'])]));
+    assert.deepEqual(result.findings.map(item => item.domain), ['xn--bcher-kva.test']);
+  });
+
   test('normalises wildcard names into browser-compatible source-qualified findings', () => {
     const document = buildCtEventFindings(batch([
       event(1, ['*.Portal.Example.Test', 'portal.example.test', 'api.example.test']),

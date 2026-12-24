@@ -19,6 +19,21 @@ function snapshot(observer: string, address: string, observationState: 'observed
 }
 
 describe('DNS convergence review', () => {
+  test('preserves quoted TXT spaces for both expectations and observations and rejects incomplete SOA data', () => {
+    const review = (type: string, first: string, second: string) => reviewDnsConvergence({
+      schema: DNS_CONVERGENCE_INPUT_SCHEMA, version: 1, domain: 'example.test',
+      expected: [{ owner: '@', type, values: [first] }],
+      snapshots: [first, second].map((value, index) => ({
+        ...snapshot('Observer ' + index, value), records: [{ owner: '@', type, value }],
+      })),
+    }, NOW);
+    assert.notEqual(review('TXT', '"alpha  beta"', '"alpha beta"').state, 'converged');
+    assert.equal(review('TXT', '"alpha  beta"', '"alpha " " beta"').state, 'converged');
+    const names = 'ns.example.test hostmaster.example.test';
+    assert.throws(() => review('SOA', names, names), /SOA/);
+    assert.equal(review('SOA', names + ' 1 2 3 4 5', names + ' 1 2 3 4 5').state, 'converged');
+  });
+
   test('reports convergence against expected values and projects supplied TTL horizons', () => {
     const review = reviewDnsConvergence({
       schema: DNS_CONVERGENCE_INPUT_SCHEMA,

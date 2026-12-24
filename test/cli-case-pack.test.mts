@@ -12,6 +12,7 @@ import {
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { CASE_REPORT_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
+import { buildCaseReportVerificationProjection } from '../frontend/src/lib/analysis/case-report.ts';
 import { CASE_SCHEMA_VERSION, createCase, updateCase, normalizeCaseStore, caseAudienceExclusions, projectCaseForAudience } from '../frontend/src/lib/analysis/case-model.ts';
 import {
   canonicalArtifactJsonV2,
@@ -82,6 +83,56 @@ describe('CLI case pack', () => {
     assert.ok(pack.packet.redactionManifest.excluded.includes('Brand Profile references'));
     assert.match(pack.integrity.digestSha256, /^sha256:[a-f0-9]{64}$/u);
     assert.doesNotMatch(JSON.stringify(pack), /private analyst note|private recipient|private target|Private branch name/u);
+  });
+
+  test('earlier reports retain their exact registrar comparison without weakening current Unicode evidence', () => {
+    const later = '2026-08-06T03:00:00.000Z';
+    const first = createCase({ domain: 'example.test', evidence: {
+      scanDepth: 'fast', availability: 'registered', registrar: '朝', capturedAt: NOW,
+    } }, NOW);
+    const current = updateCase([first], first.id, { evidence: {
+      scanDepth: 'fast', availability: 'available', registrar: '昼', capturedAt: later,
+    } }, later).record;
+    // The earlier writer kept both observations because availability differed,
+    // but its ASCII comparison key discarded both registrar names.
+    const fingerprints = ['1ycpfi8', '769p7b'];
+    const record = { ...current, evidenceHistory: current.evidenceHistory.map((snapshot, index) => {
+      const fingerprint = fingerprints[index]!;
+      return { ...snapshot, id: `ev-${fingerprint}`, fingerprint };
+    }) };
+    const pack = buildCliCasePack(JSON.stringify({ version: CASE_SCHEMA_VERSION, cases: [record] }), { audience: 'public', reviewed: true }, later);
+    assert.deepEqual(verifyCliCasePack(pack), { caseCount: 1 });
+    assert.deepEqual(pack.packet.reports[0]!.evidenceTimeline[1]!.incomparableReasons, ['collection-quality']);
+    const published = JSON.parse(JSON.stringify(pack));
+    const entry = published.packet.reports[0].evidenceTimeline[1];
+    entry.hasIncomparableChange = false;
+    entry.incomparableReasons = [];
+    assert.deepEqual(verifyCliCasePack(resign(published)), { caseCount: 1 });
+    for (const version of [11, 12, 13, 14, 15]) {
+      const earlier = buildCaseReportVerificationProjection(record, { generatedAt: later }, version);
+      assert.deepEqual(earlier.evidenceTimeline[1], entry, `Case report v${version}`);
+    }
+    entry.changes[0].after = 'unknown';
+    assert.throws(() => verifyCliCasePack(resign(published)), /mismatched Case report projection/iu);
+  });
+
+  test('repeated-state comparisons verify alongside the exact historical last-capture projection', () => {
+    const later = '2026-08-06T03:00:00.000Z';
+    const latest = '2026-08-07T03:00:00.000Z';
+    const first = createCase({ domain: 'again.example', evidence: { scanDepth: 'fast', availability: 'available', capturedAt: NOW } }, NOW);
+    const next = updateCase([first], first.id, { evidence: { scanDepth: 'fast', availability: 'registered', capturedAt: later } }, later).record;
+    const record = updateCase([next], next.id, { evidence: { scanDepth: 'fast', availability: 'available', capturedAt: latest } }, latest).record;
+    const pack = buildCliCasePack(JSON.stringify({ version: CASE_SCHEMA_VERSION, cases: [record] }), { audience: 'internal', reviewed: true }, latest);
+    assert.deepEqual(verifyCliCasePack(pack), { caseCount: 1 });
+    const published = JSON.parse(JSON.stringify(pack));
+    const report = published.packet.reports[0];
+    assert.equal(report.evidenceTimeline[0].isBaseline, false);
+    report.evidenceTimeline[0].isBaseline = true;
+    report.evidenceTimeline[0].changes = null;
+    report.limitations = report.limitations.split(' A repeated snapshot has a first observation')[0];
+    assert.deepEqual(verifyCliCasePack(resign(published)), { caseCount: 1 });
+    report.evidenceTimeline[0].isBaseline = false;
+    assert.throws(() => verifyCliCasePack(resign(published)), /mismatched Case report projection/iu);
   });
 
   test('new reports qualify unobserved nameservers but exact earlier report timelines still verify', () => {

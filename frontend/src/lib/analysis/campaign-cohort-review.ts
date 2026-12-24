@@ -10,6 +10,7 @@ import { latestCaseEvidence } from '../../../../packages/cases/case-evidence-mod
 import { MAX_CASES } from '../../../../packages/contracts/case-portability.mts';
 import { normalizeCaseStore } from '../../../../packages/cases/case-migration-model.mts';
 import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
+import { registrarComparisonKey } from '../../../../packages/evidence/registration-object-scope.mts';
 import { isNonPublicAddressRelationship } from '../../../../packages/comparison/relationship-provenance.mts';
 import type { CaseRecord } from './case-model.ts';
 import type { CasePinCompleteness } from './case-response-model.ts';
@@ -149,7 +150,7 @@ function sourceState(value: unknown): CampaignCohortSourceState {
 }
 
 function registrarKey(value: unknown): string {
-  return text(value, 200).toLowerCase().replace(/[^a-z0-9]+/gu, ' ').trim();
+  return registrarComparisonKey(text(value, 200));
 }
 
 function publicationTime(value: unknown): string | null {

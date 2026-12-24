@@ -190,6 +190,20 @@ describe('campaign cohort review', () => {
     assert.match(review.limitations.join(' '), /assertions are shown separately/u);
   });
 
+  test('a common suffix cannot link distinct non-Latin registrars', () => {
+    const domains = ['first.invalid', 'second.invalid', 'third.invalid'];
+    const registrars = ['示例甲 Ltd', '示例乙 Ltd', '示例甲 LTD'];
+    const cases = domains.reduce<CaseRecord[]>((current, domain, index) =>
+      addCase(current, domain, [PROFILE_ID], {
+        registrar: registrars[index], createdDate: '2026-07-01T00:00:00Z',
+      }).cases, []);
+    const review = buildCampaignCohortReview({
+      domains, cases, profiles: [profile()], relationshipSummary: summary([]), selectedBrandProfileId: PROFILE_ID,
+    });
+    const temporal = review.cohorts.flatMap(item => item.rationales).filter(item => item.kind === 'temporal_cooccurrence');
+    assert.deepEqual(temporal.map(link => link.members.map(item => item.domain)), [['first.invalid', 'third.invalid']]);
+  });
+
   test('uses an unknown compact fallback and excludes dates outside the fixed window', () => {
     let cases: CaseRecord[] = [];
     const first = addCase(cases, 'first.invalid', [PROFILE_ID], {

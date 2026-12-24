@@ -119,6 +119,67 @@ describe('case relationship clusters', () => {
     assert.match(result.clusters[0]?.limitations[0] ?? '', /Exact catalogue match/iu);
   });
 
+  test('splitting a bridge rebuilds only supported connected components, including their exported groups', () => {
+    const edge = (left: string, right: string) => relationship('certificate', left + right, [left + '.invalid', right + '.invalid']);
+    const chain = [edge('a', 'b'), edge('b', 'c'), edge('c', 'd'), edge('d', 'e')];
+    for (const groups of [chain.slice(0, 2), chain]) {
+      const source = buildCaseRelationshipClusters(summary(groups));
+      const before = structuredClone(source);
+      const bridge = groups.length === 2 ? 'b-invalid' : 'c-invalid';
+      const settings = { labels: {}, merged: [], dismissed: [], splitCases: { [source.clusters[0]!.id]: [bridge] } };
+      const reviewed = applyCaseRelationshipClusterAdjustments(source, settings);
+      assert.deepEqual(reviewed.clusters.map(item => item.groups.map(group => group.value)).sort(),
+        groups.length === 2 ? [] : [['ab'], ['de']]);
+      assert.equal(JSON.stringify(buildCaseRelationshipClusterExport(source, settings, NOW)).includes(bridge), false);
+      assert.deepEqual(source, before);
+    }
+  });
+
+  test('a partial group cannot attribute aggregate observations to its remaining members', () => {
+    const source = buildCaseRelationshipClusters(summary([
+      relationship('certificate', 'certificate-a', ['one.invalid', 'two.invalid', 'three.invalid']),
+    ]));
+    const reviewed = applyCaseRelationshipClusterAdjustments(source, {
+      labels: {}, dismissed: [], merged: [], splitCases: { [source.clusters[0]!.id]: ['two-invalid'] },
+    });
+    const retained = reviewed.clusters[0]!;
+    assert.equal(retained.cases.length, 2);
+    assert.equal(retained.groups[0]?.cases.length, 2);
+    assert.equal(retained.firstObservedAt, null);
+    assert.deepEqual(retained.sources, []);
+    assert.equal(retained.complete, false);
+  });
+
+  test('a second split keeps only the selected part in its labelled manual group and export', () => {
+    const source = buildCaseRelationshipClusters(summary([
+      relationship('certificate', 'a', ['one.invalid', 'two.invalid', 'three.invalid', 'four.invalid']),
+      relationship('certificate', 'b', ['five.invalid', 'six.invalid']),
+    ]));
+    const original = source.clusters[0]!;
+    const first = applyCaseRelationshipClusterAdjustments(source, {
+      labels: {}, merged: [], dismissed: [], splitCases: { [original.id]: ['one-invalid'] },
+    });
+    const part = first.clusters[0]!;
+    assert.equal(part.cases.length, 3);
+    const settings = {
+      labels: { [part.id]: 'Reviewed' }, dismissed: [],
+      merged: [[part.id, first.clusters[1]!.id]],
+      mergedParts: { [part.id]: { source: original.id, members: part.cases.map(item => item.id) } },
+      splitCases: { [original.id]: ['one-invalid', 'two-invalid'] },
+    };
+    const reviewed = applyCaseRelationshipClusterAdjustments(source, settings);
+    assert.equal(reviewed.clusters.length, 1);
+    assert.equal(reviewed.clusters[0]?.label, 'Reviewed');
+    assert.deepEqual(reviewed.clusters[0]?.cases.map(item => item.domain),
+      ['five.invalid', 'four.invalid', 'six.invalid', 'three.invalid']);
+    assert.deepEqual(buildCaseRelationshipClusterExport(source, settings, NOW).review, reviewed);
+    const remaining = applyCaseRelationshipClusterAdjustments(source, {
+      ...settings, splitCases: { [original.id]: [...settings.splitCases[original.id]!, 'three-invalid'] },
+    });
+    assert.equal(remaining.clusters[0]?.cases.length, 3);
+    assert.deepEqual(remaining.clusters[0]?.groups.map(group => group.value), ['b']);
+  });
+
   test('applies review-only labels, split, merge, and dismissal controls', () => {
     const source = buildCaseRelationshipClusters(summary([
       relationship('certificate', 'certificate-a', ['one.invalid', 'two.invalid']),
@@ -139,6 +200,8 @@ describe('case relationship clusters', () => {
     assert.equal(reviewed.clusters[0]?.label, 'Reviewed campaign');
     assert.equal(reviewed.clusters[0]?.dismissed, false);
     assert.equal(reviewed.clusters[0]?.cases.length, 3);
+    assert.equal(reviewed.clusters[0]?.groups.length, 1);
+    assert.match(reviewed.clusters[0]?.limitations[0] ?? '', /manually grouped/iu);
     assert.equal(reviewed.clusters[0]?.sourceClusterIds.length, 2);
     assert.equal(source.clusters[0]?.cases.length, 2, 'source evidence remains unchanged');
   });

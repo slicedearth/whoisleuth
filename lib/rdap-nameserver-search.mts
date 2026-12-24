@@ -4,7 +4,7 @@
 // already-scoped set incomplete.
 
 import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
-import { canonicalRdapDomain } from './rdap-validation.mts';
+import { canonicalRdapDomain, validateRdapResponse } from './rdap-validation.mts';
 
 import { admitRdapEndpoint, findRdapBases, uniqueRdapBases } from './rdap-bootstrap.mts';
 import { cached } from './lookup-cache.mts';
@@ -14,7 +14,7 @@ import {
   summarizeRdapTextBlocks,
 } from './rdap-normalization.mts';
 import { rdapAttempt } from './rdap-attempts.mts';
-import { fetchRdapDetailedWithTimeout, type RdapFetch } from './rdap-transport.mts';
+import { fetchRdapDetailedWithTimeout, parseRdapBody, type RdapFetch } from './rdap-transport.mts';
 import { registryServiceAdmissionFor } from './registry-capabilities.mts';
 import type {
   LooseRdapRecord,
@@ -144,7 +144,7 @@ function normalizeMatch(
   const parsed = parseRdap('domain', value);
   if (!parsed) return null;
   const domain = canonicalRdapDomain(parsed.domain);
-  if (!domain || !domainWithinScope(domain, registryScope)) return null;
+  if (!domain || !validateRdapResponse('domain', domain, parsed).valid || !domainWithinScope(domain, registryScope)) return null;
   // Decide presence over the admitted publication, not the display slice.
   // A rejected or uninspected entry can hide a match, not disprove one.
   const names = parsed.nameservers.map(canonicalRdapDomain).filter((name): name is string => name !== null);
@@ -357,7 +357,7 @@ export async function searchRdapNameserverFromBases(
       }
       let data: unknown;
       try {
-        data = JSON.parse(upstream.text);
+        data = parseRdapBody(upstream.text);
       } catch {
         attempts.push(rdapAttempt(selectedEndpoint, 'invalid_json', {
           status: upstream.status,

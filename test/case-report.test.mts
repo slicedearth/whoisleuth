@@ -17,7 +17,7 @@ function snapshot(overrides: Record<string, unknown> = {}) {
   return {
     id: 'ev-abc',
     fingerprint: 'abc123',
-    firstCapturedAt: ISO,
+    firstCapturedAt: overrides.capturedAt ?? ISO,
     capturedAt: ISO,
     source: 'lookup',
     scanDepth: 'deep',

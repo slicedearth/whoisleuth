@@ -1,4 +1,7 @@
-import { normalizeDomain } from '../../../../packages/evidence/domain-name.mts';
+import { normalizeEvidenceDomain } from '../../../../packages/evidence/domain-name.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
+import { validLookupObservationScope } from '../../../../packages/evidence/lookup-target.mts';
+import { MAX_DKIM_SELECTORS } from '../../../../packages/contracts/workspace-portability.mts';
 import { PAGE_FINGERPRINT_PARSERS, PAGE_IDENTITY_VERSION } from './page-baseline.ts';
 import { validPagePublicationMetadata } from '../../../../lib/homepage-metadata-contract.mts';
 import { isRecord as isUnknownRecord } from '../../../../lib/json-record.mts';
@@ -110,18 +113,16 @@ function boundedText(value: unknown, maximum: number, allowEmpty = false): value
     && (allowEmpty || Boolean(value.trim()));
 }
 
-function optionalDomain(value: unknown): boolean {
-  return value === undefined || (
-    boundedText(value, 253)
-    && normalizeDomain(value) === value.trim().toLowerCase().replace(/\.$/u, '')
-  );
-}
-
 function captureDomainMatches(value: JsonRecord, expectedDomain: string): boolean {
-  const expected = normalizeDomain(expectedDomain);
-  const domain = normalizeDomain(value.domain);
-  const inputHostname = normalizeDomain(value.inputHostname);
-  return Boolean(expected && domain && (expected === domain || expected === inputHostname));
+  const host = normalizeEvidenceDomain(expectedDomain);
+  const parent = host && canonicalRegistrableDomain(host);
+  if (!parent || normalizeEvidenceDomain(value.domain) !== parent) return false;
+  // A compact apex response can omit inputHostname. A subdomain needs an exact binding.
+  return (value.inputHostname === undefined ? host === parent : normalizeEvidenceDomain(value.inputHostname) === host)
+    && (value.registrableDomain === undefined || normalizeEvidenceDomain(value.registrableDomain) === parent)
+    && (value.isSubdomain === undefined || value.isSubdomain === (host !== parent))
+    && value.webObservationMode === undefined
+    && validLookupObservationScope(value, { inputHostname: host, registrableDomain: parent });
 }
 
 function optionalHash(value: unknown, expression: RegExp): boolean {
@@ -166,8 +167,6 @@ function parseAvailabilityCaptureResponse(
     || !CAPTURE_STATES.has(value.state as CaptureAvailabilityState)
     || typeof value.confidence !== 'string'
     || !CAPTURE_CONFIDENCE.has(value.confidence as CaptureConfidence)
-    || !optionalDomain(value.inputHostname)
-    || !optionalDomain(value.registrableDomain)
     || !validPageIdentity(value.pageIdentity)
     || !optionalHash(value.faviconHash, SHA256_RE)
     || !optionalHash(value.faviconPHash, PHASH_RE)
@@ -270,30 +269,39 @@ function validExternalDependencies(value: unknown): value is DomainPostureExtern
     ));
 }
 
+type RequestedMailSettings = Pick<DomainPostureHttpResponse, 'mailProtectionProfile' | 'dkimSelectors' | 'retiredDkimSelectors'>;
+
+function sameSelectors(received: readonly string[], requested: readonly string[]): boolean {
+  return received.length === requested.length
+    && new Set(received).size === received.length
+    && requested.every((selector) => received.includes(selector));
+}
+
 function parseDomainPostureHttpResponse(
   value: unknown,
   expectedDomain: string,
+  requested?: RequestedMailSettings,
 ): ClientResponseParseResult<DomainPostureHttpResponse> {
   if (
     !isRecord(value)
     || Object.keys(value).length > MAX_POSTURE_TOP_LEVEL_KEYS
     || !boundedText(value.domain, 253)
-    || normalizeDomain(value.domain) !== normalizeDomain(expectedDomain)
+    || !expectedDomain || normalizeEvidenceDomain(value.domain) !== expectedDomain
     || !boundedText(value.checkedAt, 64)
     || !Number.isFinite(Date.parse(value.checkedAt))
     || !Array.isArray(value.dkimSelectors)
-    || value.dkimSelectors.length > 10
+    || value.dkimSelectors.length > MAX_DKIM_SELECTORS
     || !value.dkimSelectors.every((selector) => boundedText(selector, 253))
     || !Array.isArray(value.retiredDkimSelectors)
-    || value.retiredDkimSelectors.length > 10
+    || value.retiredDkimSelectors.length > MAX_DKIM_SELECTORS
     || !value.retiredDkimSelectors.every((selector) => boundedText(selector, 253))
-    || value.dkimSelectors.length + value.retiredDkimSelectors.length > 10
+    || value.dkimSelectors.length + value.retiredDkimSelectors.length > MAX_DKIM_SELECTORS
     || !['defensive_no_mail', 'parked', 'standard'].includes(String(value.mailProtectionProfile))
     || !isRecord(value.summary)
     || !Array.isArray(value.checks)
     || value.checks.length === 0
     || value.checks.length > MAX_POSTURE_CHECKS
-    || !value.checks.every(check => validPostureCheck(check, normalizeDomain(value.domain)))
+    || !value.checks.every(check => validPostureCheck(check, expectedDomain))
     || !validSpfExpansion(value.spfExpansion)
     || !validDmarcAuthorizations(value.dmarcAuthorizations)
     || !validExternalDependencies(value.externalDependencies)
@@ -308,6 +316,13 @@ function parseDomainPostureHttpResponse(
   for (const check of checks) actual[check.status] += 1;
   if (
     ids.size !== checks.length
+    || (requested && (
+      value.mailProtectionProfile !== requested.mailProtectionProfile
+      || !sameSelectors(value.dkimSelectors, requested.dkimSelectors)
+      || !sameSelectors(value.retiredDkimSelectors, requested.retiredDkimSelectors)
+      || (requested.dkimSelectors.length > 0 && !ids.has('dkim'))
+      || (requested.retiredDkimSelectors.length > 0 && !ids.has('dkim_retired'))
+    ))
     || Object.keys(summary).length !== POSTURE_STATUSES.size
     || [...POSTURE_STATUSES].some((status) => (
       !Number.isInteger(summary[status])

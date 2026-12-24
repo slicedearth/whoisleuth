@@ -36,6 +36,9 @@ During capture, the first interrupt requests owned-output cleanup and exits 130.
 A second interrupt forces emergency exit and may leave incomplete owned output.
 `;
 
+// Argument validation has bounded diagnostics. Runtime errors from the
+// browser and filesystem may include whole URLs, paths and request details.
+let operationFailure: string | null = null;
 try {
   const argv = process.argv.slice(2);
   if (!argv.length || argv.length === 1 && ['--help', '-h'].includes(argv[0]!) || argv.length === 2 && argv[0] === 'compare' && ['--help', '-h'].includes(argv[1]!)) {
@@ -44,6 +47,7 @@ try {
     process.stdout.write(`${manifest.version}\n`);
   } else if (argv[0] === 'compare') {
     const options = parseCaptureCompareArguments(argv.slice(1));
+    operationFailure = 'Comparison failed. Check the selected manifests and original files.';
     const comparison = await compareRenderedCaptures(options.leftManifest, options.rightManifest, undefined, options.masks,
       { ...(options.leftCaptureIndex !== undefined ? { left: options.leftCaptureIndex } : {}), ...(options.rightCaptureIndex !== undefined ? { right: options.rightCaptureIndex } : {}) });
     process.stdout.write(options.output === 'json'
@@ -51,6 +55,7 @@ try {
       : formatRenderedCaptureComparison(comparison));
   } else {
     const options = parseCaptureArguments(argv);
+    operationFailure = 'Capture failed. Check the browser installation, selected input and output directory.';
     const navigationTargets = options.navigationPlanSource ? parseCaptureNavigationPlan(await readBoundedRegularTextFile(options.navigationPlanSource,
       { maximumBytes: MAX_CAPTURE_NAVIGATION_PLAN_BYTES, label: 'Selected navigation plan' })) : undefined;
     const interruption = createCaptureInterruption();
@@ -69,7 +74,8 @@ try {
     process.stdout.write(formatCaptureSuccess(capture.domain, options.outputDirectory));
   }
 } catch (error) {
-  const message = error instanceof Error ? error.message : 'Rendered capture failed.';
+  const message = process.exitCode === 130 ? 'Rendered capture interrupted; owned output cleanup requested.'
+    : operationFailure ?? (error instanceof Error ? error.message : 'Rendered capture failed.');
   process.stderr.write(`Capture error: ${sanitizeCaptureText(message, 500)}\n`);
   if (process.exitCode !== 130) process.exitCode = 2;
 }

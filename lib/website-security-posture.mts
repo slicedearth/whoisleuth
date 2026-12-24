@@ -456,7 +456,7 @@ function dnsFindings(dnsValue: unknown, dnssecValue: unknown): PostureFinding[] 
       && caaPolicy.truncated !== true
       && typeof caaPolicy.status === 'string'
       && ['success', 'not_found'].includes(caaPolicy.status)
-    : statusAvailable(dns, 'dns') && (dnsQueryAnswered(diagnostics.caa) || caaCount > 0 && dnsQueryState(diagnostics.caa) === 'success');
+    : statusAvailable(dns, 'dns') && (dnsQueryAnswered(diagnostics.caa, caaRecords ?? null) || caaCount > 0 && dnsQueryState(diagnostics.caa) === 'success');
   const caaSource = hasEffectivePolicy ? 'DNS effective CAA policy' : 'DNS CAA query';
   const findings: PostureFinding[] = [];
   const dnssec = dnssecState(dnssecValue);

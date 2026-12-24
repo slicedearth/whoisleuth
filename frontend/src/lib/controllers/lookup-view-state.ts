@@ -41,6 +41,7 @@ export function restoreLookupResultState(saved: LookupWorkflowState) {
 export function createLookupWatchlistState(draft?: Readonly<{ name: string; target: string }>) {
   return {
     names: [] as string[],
+    membershipPaused: false,
     sourceState: 'loading' as 'loading' | 'ready' | 'unavailable',
     name: draft?.name ?? '',
     target: draft?.target ?? '',

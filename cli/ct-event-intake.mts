@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { domainToASCII } from 'node:url';
 
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import {
   compareCodeUnits,
   exactKeys,
@@ -58,9 +58,9 @@ function optionalText(value: unknown, label: string, maximum: number): string | 
 }
 
 function domain(value: unknown, label: string): string {
-  const supplied = requireBoundedString(value, label, 255).toLowerCase().replace(/^\*\./u, '').replace(/\.$/u, '');
-  const ascii = domainToASCII(supplied).toLowerCase();
-  if (!ascii || ascii.length > 253 || !ascii.includes('.') || ascii.split('.').some((part) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(part))) {
+  const supplied = requireBoundedString(value, label, 255).toLowerCase().replace(/^\*\./u, '');
+  const ascii = normalizeEvidenceDomain(supplied);
+  if (!ascii) {
     throw new TypeError(`${label} must be a valid DNS name.`);
   }
   return ascii;

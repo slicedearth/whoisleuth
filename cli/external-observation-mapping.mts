@@ -1,5 +1,4 @@
-import { domainToASCII } from 'node:url';
-
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import {
   compareCodeUnits,
   exactKeys,
@@ -62,9 +61,9 @@ function readPath(value: unknown, fieldPath: string): unknown {
 }
 
 function domain(value: unknown, label: string): string {
-  const supplied = requireBoundedString(value, label, 253).trim().toLowerCase().replace(/^\*\./u, '').replace(/\.$/u, '');
-  const ascii = domainToASCII(supplied).toLowerCase();
-  if (!ascii || ascii.length > 253 || !ascii.includes('.') || ascii.split('.').some((part) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(part))) {
+  const supplied = requireBoundedString(value, label, 253).toLowerCase().replace(/^\*\./u, '');
+  const ascii = normalizeEvidenceDomain(supplied);
+  if (!ascii) {
     throw new TypeError(`${label} must resolve to a valid DNS name.`);
   }
   return ascii;

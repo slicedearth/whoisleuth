@@ -1,6 +1,12 @@
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { parseCredentialFreeHttpUrl } from './lookup-target.mts';
 
+/** A company suffix alone must not identify a registrar whose name uses another script. */
+export function registrarComparisonKey(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
 /** Partition an observed hostname from the registration identity already selected by the caller. */
 export function registrationObjectScope(registrableDomain: unknown, observedHostname: unknown) {
   if (typeof registrableDomain !== 'string' || registrableDomain !== registrableDomain.toLowerCase()

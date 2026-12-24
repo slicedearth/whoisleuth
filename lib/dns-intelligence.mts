@@ -7,7 +7,7 @@ import { promises as dns } from 'node:dns';
 import * as net from 'node:net';
 
 import { classifyMxRecords } from './dns-mx.mts';
-import { normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
+import { normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
   collectDnsDelegationHealth,
   skippedDnsDelegationHealth,
@@ -258,19 +258,12 @@ function normalizeCaa(records: unknown): NormalizedRecords<CaaRecord> {
   const byKey = new Map<string, CaaRecord>();
   let discarded = Array.isArray(records) ? 0 : 1;
   for (const record of Array.isArray(records) ? records : []) {
-    const entry = record && typeof record === 'object' ? record as Record<string, unknown> : {};
-    const critical = Number(entry.critical);
-    const nodeTags = ['issue', 'issuewild', 'iodef'].filter((tag) => Object.hasOwn(entry, tag));
-    const hasPair = Object.hasOwn(entry, 'tag') || Object.hasOwn(entry, 'value');
-    const tag = hasPair
-      ? String(entry.tag || '').trim().toLowerCase()
-      : nodeTags.length === 1 ? nodeTags[0]! : '';
-    const rawValue = hasPair ? entry.value : tag ? entry[tag] : undefined;
-    const value = typeof rawValue === 'string' ? rawValue.trim() : '';
-    if (!Number.isInteger(critical) || critical < 0 || critical > 255 || !/^[a-z0-9-]{1,15}$/.test(tag) || !value || value.length > MAX_POLICY_LENGTH || /[\u0000-\u001f\u007f]/.test(value)) {
+    const caa = normalizeResolverCaaRecord(record, MAX_POLICY_LENGTH);
+    if (!caa) {
       discarded += 1;
       continue;
     }
+    const { critical, tag, value } = caa;
     byKey.set(`${critical}:${tag}:${value}`, { critical, tag, value });
   }
   const values = [...byKey.values()].sort((a, b) => a.tag.localeCompare(b.tag) || a.value.localeCompare(b.value) || a.critical - b.critical);

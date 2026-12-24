@@ -102,7 +102,8 @@ export function validateRdapResponse(
     }
     const requested = canonicalRdapDomain(requestedValue);
     const returned = canonicalRdapDomain(parsed.domain);
-    if (!requested || !returned || requested !== returned) {
+    if (!requested || !returned || requested !== returned
+      || (parsed.unicodeDomain != null && canonicalRdapDomain(parsed.unicodeDomain) !== requested)) {
       return { valid: false, detail: 'The response domain did not match the requested domain.' };
     }
     return { valid: true, detail: null };

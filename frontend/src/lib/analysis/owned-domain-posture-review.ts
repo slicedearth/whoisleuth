@@ -13,9 +13,15 @@ import { brandPostureObservationContext, currentDesiredPostureObservation, MAX_D
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { DOMAIN_CONTROL_RECORD_LIST_FIELDS } from '../../../../packages/contracts/domain-control-manifest.mts';
 import { canonicalPostureRecords, domainControlRecordMode, domainControlEvidenceAdmission } from '../../../../packages/evidence/domain-control-runtime.mts';
-import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHECK_RECORDS, postureSourceAdmission, postureTransferRestriction, type DomainPostureProfileContext } from '../../../../packages/evidence/domain-posture-context.mts';
+import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHECK_RECORDS, POSTURE_CHECK_SOURCES, postureSourceAdmission, postureTransferRestriction, type DomainPostureProfileContext } from '../../../../packages/evidence/domain-posture-context.mts';
+import { normalizeEvidenceDomain } from '../../../../packages/evidence/domain-name.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 
 export type DomainPostureAuditResult = { domain: string; report: DomainPostureHttpResponse | null; error: string; context?: DomainPostureProfileContext };
+
+export function canReviewOfficialDomain(domain: string): boolean {
+  return normalizeEvidenceDomain(domain) === domain && canonicalRegistrableDomain(domain) === domain;
+}
 
 export const OFFICIAL_DOMAIN_REVIEW_BATCH_SIZE = 20;
 export function officialDomainReviewBatch(profile: BrandProfile, batchIndex: number): string[] {
@@ -28,6 +34,7 @@ export type DesiredPostureGroup = Readonly<{
   label: string;
   purpose: string;
   checks: readonly DomainPostureCheck[];
+  limited: boolean;
   state: 'action' | 'aligned' | 'review' | 'unavailable';
 }>;
 
@@ -150,10 +157,10 @@ const GROUPS: ReadonlyArray<Readonly<{
   },
 ];
 
-function groupState(checks: readonly DomainPostureCheck[]): DesiredPostureGroup['state'] {
+function groupState(checks: readonly DomainPostureCheck[], limited: boolean): DesiredPostureGroup['state'] {
   if (!checks.length || checks.every((check) => check.status === 'info')) return 'unavailable';
   if (checks.some((check) => check.status === 'danger')) return 'action';
-  if (checks.some((check) => check.status === 'warning' || check.status === 'info')) return 'review';
+  if (limited || checks.some((check) => check.status === 'warning' || check.status === 'info')) return 'review';
   return 'aligned';
 }
 
@@ -578,12 +585,22 @@ export function buildOwnedDomainPostureReview(
     const checks = group[profileName]
       .map((id) => checkById.get(id))
       .filter((check): check is DomainPostureCheck => Boolean(check));
+    const missing = group[profileName].some((id) =>
+      !checkById.has(id)
+      && (id !== 'dkim' || report.dkimSelectors.length > 0)
+      && (id !== 'dkim_retired' || report.retiredDkimSelectors.length > 0));
+    const limited = missing || checks.some((check) => Object.hasOwn(POSTURE_CHECK_SOURCES, check.id) && (
+      postureSourceAdmission(check, report.checkedAt, now) !== null
+      || domainControlEvidenceAdmission(check.sourceContext?.observedAt, now) !== null
+      || (check.status === 'pass' && !canonicalPostureRecords(check.id, check.records)?.length)
+    ));
     return {
       id: group.id,
       label: group.label,
       purpose: group.purpose,
       checks,
-      state: groupState(checks),
+      limited,
+      state: groupState(checks, limited),
     };
   });
   const dependencies = report.externalDependencies.slice(0, 64).map((dependency) => ({

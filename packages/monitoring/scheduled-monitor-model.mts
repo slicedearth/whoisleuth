@@ -33,6 +33,7 @@ export const MAX_SCHEDULED_CHANGES_PER_EVENT = 100;
 export const MAX_SCHEDULED_NAME_LENGTH = 100;
 export const MAX_SCHEDULED_ERROR_LENGTH = 300;
 export const MAX_SCHEDULED_MONITOR_STATIC_BYTES = 896 * 1024;
+export const SCHEDULED_MONITOR_RETRY_DELAY_MS = 60 * 60 * 1000;
 export const MAX_SCHEDULED_PRUNED_HISTORY_EVENTS = 1_000_000;
 export const MAX_SCHEDULED_RECOVERY_COUNT = 1_000_000;
 export const ALLOWED_SCHEDULE_INTERVAL_HOURS: readonly number[] = Object.freeze([6, 12, 24, 168]);
@@ -238,7 +239,10 @@ export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'wr
   const domains = new Set(results.map((record) => record.domain));
   const baseline = normalized.baseline
     .filter((record) => domains.has(record.domain))
-    .slice(0, MAX_SCHEDULED_DOMAINS).map(projectHostedCompactRecord);
+    .slice(0, MAX_SCHEDULED_DOMAINS).map(record => ({
+      ...projectHostedCompactRecord(record),
+      ...(record.registrationAlternates ? { registrationAlternates: record.registrationAlternates } : {}),
+    }));
   const history = normalized.history.slice(-MAX_SCHEDULED_HISTORY_EVENTS).map((event) => {
     const relevantChanges = event.changes.filter((change) => domains.has(change.domain) && change.field !== 'hasExternalPasswordForm');
     const changes = relevantChanges.slice(0, MAX_SCHEDULED_CHANGES_PER_EVENT);
@@ -275,7 +279,8 @@ function normalizeStoredWatchlist(value: unknown): ScheduledWatchlist | null {
   const name = normalizeScheduledWatchlistName(record.name);
   const entry = projectHostedWatchlistEntry(record.entry, 'recover');
   if (!id || !name || !entry) return null;
-  const enabled = record.enabled !== false;
+  // Recovery must not turn missing authority or a recorded pause into a scheduled request.
+  const enabled = record.enabled === true && record.status !== 'paused';
   const intervalHours: ScheduledMonitorIntervalHours = typeof record.intervalHours === 'number'
     && INTERVALS.has(record.intervalHours)
     ? record.intervalHours as ScheduledMonitorIntervalHours
@@ -294,7 +299,7 @@ function normalizeStoredWatchlist(value: unknown): ScheduledWatchlist | null {
     updatedAt: isoOrNull(record.updatedAt) || EPOCH,
     nextRunAt: enabled ? isoOrNull(record.nextRunAt) : null,
     lastRunAt: isoOrNull(record.lastRunAt),
-    status: enabled ? (candidateStatus === 'paused' ? 'idle' : candidateStatus) : 'paused',
+    status: enabled ? candidateStatus : 'paused',
     lastError: boundedError(record.lastError),
     prunedHistoryEvents: boundedCounter(record.prunedHistoryEvents),
     sources: scheduledSources(entry.results),
@@ -364,9 +369,15 @@ function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
+export class ScheduledMonitorCapacityError extends Error {
+  constructor() {
+    super('Scheduled monitoring storage is full. Remove or reduce a scheduled watchlist before saving more.');
+  }
+}
+
 function assertStoreBudget(state: ScheduledMonitorState): ScheduledMonitorState {
   if (byteLength(JSON.stringify(state)) > MAX_SCHEDULED_MONITOR_STORE_BYTES) {
-    throw new Error('Scheduled monitoring storage is full. Remove or reduce a scheduled watchlist before saving more.');
+    throw new ScheduledMonitorCapacityError();
   }
   return state;
 }
@@ -415,11 +426,19 @@ function differsFromCanonical(candidate: unknown, canonical: unknown): boolean {
   }
 }
 
+function staticBytes(state: ScheduledMonitorState): number {
+  // Even an idle schedule must be able to record a failure and its retry deadline.
+  const watchlists = state.watchlists.map(list => list.enabled ? {
+    ...list, status: list.status.length < 'partial'.length ? 'partial' : list.status,
+    nextRunAt: list.nextRunAt ?? list.createdAt,
+  } : list);
+  return byteLength(JSON.stringify({ ...state, watchlists, activeRun: null }));
+}
+
 export function assertScheduledMonitorStaticBudget(value: unknown): ScheduledMonitorState {
   const state = normalizeScheduledMonitorState(value);
-  const staticState = { ...state, activeRun: null };
-  if (byteLength(JSON.stringify(staticState)) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) {
-    throw new Error('Scheduled monitoring storage is full. Remove or reduce a scheduled watchlist before saving more.');
+  if (staticBytes(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) {
+    throw new ScheduledMonitorCapacityError();
   }
   return state;
 }
@@ -441,7 +460,7 @@ export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
   const state = structuredClone(normalizeScheduledMonitorState(record));
   let pruned = 0;
   const affectedWatchlists = new Set<string>();
-  while (byteLength(JSON.stringify(state)) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) {
+  while (staticBytes(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) {
     const candidates = state.watchlists
       .filter((watchlist) => Array.isArray(watchlist?.entry?.history) && watchlist.entry.history.length > 1)
       .sort((left, right) => {
@@ -451,7 +470,7 @@ export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
       });
     const candidate = candidates[0];
     if (!candidate) {
-      throw new Error('Scheduled monitoring storage is full. Remove or reduce a scheduled watchlist before saving more.');
+      throw new ScheduledMonitorCapacityError();
     }
     candidate.entry.history.shift();
     candidate.prunedHistoryEvents = boundedCounter(boundedCounter(candidate.prunedHistoryEvents) + 1);
@@ -463,7 +482,8 @@ export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
       watchlist.revision = nextScheduledMonitorRevision(watchlist.revision);
     }
   }
-  return { state: normalizeScheduledMonitorState(state), pruned };
+  // Include revision growth in the final byte check.
+  return { state: assertScheduledMonitorStaticBudget(state), pruned };
 }
 
 export function emptyScheduledMonitorState(): ScheduledMonitorState {
@@ -606,6 +626,13 @@ export function createScheduledWatchlist({
   return created;
 }
 
+/** Legacy lists may have no room for a retry date. The update is a scheduler
+ * timestamp, never an observation time. New lists have an explicit deadline. */
+export function scheduledNextRunAt(list: ScheduledWatchlist): string | null {
+  if (!list.enabled) return null;
+  return list.nextRunAt ?? new Date(Date.parse(list.updatedAt) + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
+}
+
 export function scheduledMonitorPublicState(value: unknown) {
   const state = normalizeScheduledMonitorState(value);
   return {
@@ -619,7 +646,7 @@ export function scheduledMonitorPublicState(value: unknown) {
       revision: watchlist.revision,
       domainCount: watchlist.sources.length,
       updatedAt: watchlist.updatedAt,
-      nextRunAt: watchlist.nextRunAt,
+      nextRunAt: scheduledNextRunAt(watchlist),
       lastRunAt: watchlist.lastRunAt,
       status: watchlist.status,
       lastError: watchlist.lastError,

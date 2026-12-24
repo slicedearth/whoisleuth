@@ -265,6 +265,10 @@ export function buildCaseReport(
   caseRecord: CaseRecord,
   options: ReportOptions = {},
 ): { json: CaseReportJson; markdown: string } {
+  return renderCaseReport(caseRecord, options, false);
+}
+
+function renderCaseReport(caseRecord: CaseRecord, options: ReportOptions, previousChronology: boolean) {
   const { generatedAt } = options;
   const includeNotes = options.includeNotes === true;
   const now = generatedAt || new Date().toISOString();
@@ -273,7 +277,9 @@ export function buildCaseReport(
   // --- Build JSON report ---
 
   const sharedEvidence = { ...caseRecord, evidenceHistory: caseEvidenceWithoutCollectionReceipts(caseRecord) };
-  const timeline = caseEvidenceTimeline(sharedEvidence.evidenceHistory);
+  const timeline = previousChronology
+    ? publishedCaseEvidenceTimelineForVerification(sharedEvidence.evidenceHistory, 'current')
+    : caseEvidenceTimeline(sharedEvidence.evidenceHistory);
   const timelineEntries = projectReportTimeline(timeline);
   const selection = currentCaseEvidence(sharedEvidence);
   const latest = selection.snapshot;
@@ -361,12 +367,15 @@ export function buildCaseReport(
       })),
     },
     responseLifecycle,
-    limitations: [LIMITATIONS_TEXT, selection.limitation, ...new Set(timeline.map((entry) => entry.orderingLimitation))].filter(Boolean).join(' '),
+    limitations: [LIMITATIONS_TEXT, selection.limitation, ...new Set(timeline.map((entry) => entry.orderingLimitation)),
+      timeline.some(entry => entry.earlierEndpoint)
+        ? 'A repeated snapshot has a first observation before another retained result. Comparisons use the preceding retained endpoint, not an assumption of continuous coverage.'
+        : null].filter(Boolean).join(' '),
   };
 
   // --- Build Markdown ---
 
-  const md = buildMarkdown(json, options.includeAttribution !== false);
+  const md = buildMarkdown(json, options.includeAttribution !== false, timeline);
 
   return { json, markdown: md };
 }
@@ -389,8 +398,9 @@ export function buildCaseReportVerificationProjection(
   caseRecord: CaseRecord,
   options: ReportOptions,
   schemaVersion: number,
+  previousChronology = false,
 ) {
-  const generated = buildCaseReport(caseRecord, options).json;
+  const generated = renderCaseReport(caseRecord, options, previousChronology || schemaVersion !== CASE_REPORT_SCHEMA_VERSION).json;
   if (schemaVersion === CASE_REPORT_SCHEMA_VERSION) return generated;
   if (caseRecord.assertions.some(assertion => assertion.provenance?.publisherValidity !== undefined)) {
     throw new TypeError('Published report formats before version 16 cannot declare publisher validity.');
@@ -425,7 +435,7 @@ export function buildCaseReportVerificationProjection(
  * @param {object} report
  * @returns {string}
  */
-function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): string {
+function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, observations: ReturnType<typeof caseEvidenceTimeline>): string {
   const lines: string[] = [];
 
   // Title
@@ -571,6 +581,10 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
       lines.push('');
 
       // Material changes
+      const earlier = observations[i]?.earlierEndpoint;
+      if (earlier && !observations[i]?.orderingLimitation) {
+        lines.push(`Earlier observation retained in a repeated snapshot: ${escapeMarkdownInline(earlier.at)}`, '');
+      }
       if (entry.changes && entry.changes.length > 0) {
         lines.push('**Material changes from previous observation:**');
         lines.push('');

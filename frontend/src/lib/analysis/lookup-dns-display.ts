@@ -114,7 +114,7 @@ function boundedDnsRecordValue(name: string, value: unknown): string {
 function missingReverseDnsValue(reverseDns: JsonRecord): string {
   const diagnostic = rec(rec(reverseDns.diagnostics).ptr);
   if (reverseDns.status === 'skipped' || diagnostic.status === 'skipped') return 'Not evaluated';
-  if (dnsQueryAnswered(diagnostic)) return 'Not observed';
+  if (dnsQueryAnswered(diagnostic, null)) return 'Not observed';
   if (dnsAnswerLimited(diagnostic) || ['partial', 'error', 'unsupported'].includes(String(reverseDns.status))
     || ['partial', 'error', 'unsupported'].includes(String(diagnostic.status)) || dnsQueryFailed(diagnostic)) {
     return 'Not established (source unavailable or incomplete)';
@@ -195,7 +195,7 @@ export function buildLookupDnsDisplay(input: LookupDnssecSources & {
       if (family.value && (family.outcome !== null || diagnostic.status === 'not_found')) return family.value;
     }
     if (dnsEvidence.status === 'skipped' || diagnostic.status === 'skipped') return 'Not evaluated';
-    if (dnsQueryAnswered(diagnostic)) return 'Not observed';
+    if (dnsQueryAnswered(diagnostic, null)) return 'Not observed';
     if (dnsQueryFailed(diagnostic) || diagnostic.status === 'partial'
       || diagnostic.truncated === true || dnsEvidence.status === 'partial') {
       return 'Not established (partial source)';

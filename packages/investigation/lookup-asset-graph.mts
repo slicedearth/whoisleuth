@@ -428,7 +428,7 @@ export function buildLookupAssetGraph(input: Readonly<{
     label,
     sourceLabel: 'DNS',
     observedAt: isoDate(dnsEvidence.observedAt),
-    completeness: family && dnsQueryLimited(dnsEvidence, family) ? 'partial' as const : dnsCompleteness,
+    completeness: family && dnsQueryLimited(dnsEvidence, family, dnsRecords) ? 'partial' as const : dnsCompleteness,
     limitations: dnsLimits,
     lenses,
     href: '#evidence-dns' as const,

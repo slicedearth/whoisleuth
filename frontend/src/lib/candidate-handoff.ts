@@ -37,7 +37,8 @@ export function saveCandidateHandoff(
   } catch {
     return { saved: false, reason: 'storage_unavailable' };
   }
-  const prepared = serializeCandidateHandoff(source, candidates, generatedCandidates, undefined, token);
+  const coverage = source === 'keyword' || source === 'typosquat' ? generatedCandidates : undefined;
+  const prepared = serializeCandidateHandoff(source, candidates, coverage, undefined, token);
   if (!prepared) return { saved: false, reason: 'too_large' };
   try {
     workspaceSessionStorage().setItem(HANDOFF_KEY, prepared.serialized);

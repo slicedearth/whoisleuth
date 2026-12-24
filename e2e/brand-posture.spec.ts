@@ -140,6 +140,42 @@ test('official-domain review and comparison include later batches without implic
   expect(requested).toEqual(['d20.example']);
 });
 
+for (const activeCount of [9, 10]) {
+  test(`settings review with ${activeCount} active and one retired selector keeps the exact approved scope`, async ({ page }) => {
+    const dkimSelectors = Array.from({ length: activeCount }, (_, i) => `key${i}`);
+    const profile = { ...profileFixture(), officialDomains: ['stored.example', 'portal.stored.example'],
+      dkimSelectors, retiredDkimSelectors: ['old'] };
+    await page.goto('/brands');
+    await migrateLegacyBrowserData(page, {
+      [PROFILES_KEY]: currentBrandProfileBrowserStore([profile]), [ACTIVE_KEY]: profile.id,
+    });
+    const requested: string[][] = [];
+    await page.route('**/api/domain-posture?*', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      requested.push(['q', 'selectors', 'retiredSelectors'].map(key => params.get(key) ?? ''));
+      const report = postureFixture('stored.example');
+      report.dkimSelectors = dkimSelectors;
+      report.retiredDkimSelectors = ['old'];
+      for (const id of ['dkim', 'dkim_retired']) {
+        report.checks.push({ id, label: id, status: 'pass', summary: 'Checked', detail: '', records: [], remediation: '' });
+        report.summary.pass++;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(report) });
+    });
+    await openBrandWorkbench(page, 'posture');
+    await page.getByRole('button', { name: 'Review official domains', exact: true }).click();
+    const status = page.getByRole('status', { name: 'Brand Profile action status' });
+    if (activeCount === 10) {
+      await expect(status).toContainText('No requests sent');
+      expect(requested).toEqual([]);
+    } else {
+      await expect(status).toHaveText('Reviewed 1/2 official domains.');
+      await expect(page.locator('.audit-results')).toContainText('No request was made for this entry');
+      expect(requested).toEqual([['stored.example', dkimSelectors.join(','), 'old']]);
+    }
+  });
+}
+
 test('expected-setting drafts follow the selected profile even for a shared domain', async ({ page }) => {
   const profiles = ['a', 'b'].map((suffix) => ({
     ...profileFixture(), id: `profile-${suffix}`, name: `Profile ${suffix}`,

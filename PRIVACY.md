@@ -77,6 +77,10 @@ The optional decorative source-map cover reduces only the selected fictional
 map to numeric geometry in page memory. It has no labels, export or saved state
 and clears on replacement, stage change or reset. It is not anonymisation.
 
+An explicit mail posture review can query the initial SPF record and up to
+ten more DNS TXT records for reachable include or redirect names. Those
+names are disclosed to the resolver. This is not a sender verification.
+
 ## Standalone local application
 
 The optional local application stores saved collections, recovery drafts and
@@ -130,6 +134,10 @@ outcomes remain readable with unknown collection quality.
 
 Saved Bulk rows and watchlists record whether RDAP, WHOIS or a live DNS answer
 supplied the registrar, nameservers, registration dates and privacy status.
+Watchlist baselines can retain the last comparable value from up to two named
+sources per field, including across incomplete checks. These values are included
+in watchlist exports, workspace backups and deliberately scheduled watchlists.
+Keeping them makes no additional requests.
 Each watchlist member can also keep the time of its own last check. If a Bulk
 response gives no overall time, the saved row keeps the time this browser
 received it, marked as a receipt time. Local storage, watchlist and Bulk
@@ -224,6 +232,9 @@ Brand domain-exclusion previews use entered examples and optionally selected
 Case domains already retained in the current workspace. Inputs and preview
 results stay in page memory. Discover's excluded-candidate disclosure reuses its
 existing transient candidate set; neither view collects or saves new evidence.
+When you continue to Bulk, Lookalikes and Name ideas can include excluded names
+as local coverage context, not as collection targets. Other Discover handoffs
+transfer only selected candidates.
 
 Image comparison and region editing run in page memory. Explicitly retained
 edits are separate PNG files with their own digests, source-file fingerprints
@@ -711,7 +722,7 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection, including each member's check time and registration source, and
+projection, including each member's check time and source-labelled registration baselines, and
 ordinary storage metadata needed to operate it. The configured
 store (the hosting platform's Blob store or a private SQLite file on a
 self-hosted Node installation) receives ciphertext, not the browser workspace

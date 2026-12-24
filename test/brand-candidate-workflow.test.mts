@@ -200,6 +200,13 @@ function watched() {
   return applyCandidateWatchHandoff({}, input, NOW).watchlists;
 }
 
+test('a candidate handoff cannot choose between two saved lists differing only by case', () => {
+  const local = watched();
+  const ambiguous = { ...local, 'example review': local['Example review']! };
+  assert.throws(() => planCandidateWatchHandoff(ambiguous, input), /more than one watchlist/i);
+  assert.throws(() => applyCandidateWatchHandoff(ambiguous, input, NOW), /more than one watchlist/i);
+});
+
 test('a candidate-only watch has provenance but no successful scan, baseline or history', () => {
   const result = watched()['Example review']!;
   assert.equal(result.updatedAt, null);

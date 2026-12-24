@@ -151,6 +151,11 @@ Profile values are your expectations, not live observations. Settings reviews
 show each target with the time and completeness of its DNS and registry sources,
 and filters only change what is displayed, not what is exported.
 
+Use a registrable domain for **Current settings**. The review skips subdomains
+rather than querying the parent instead. Keep active and retired DKIM
+selectors to ten in total. For a website baseline, put the exact hostname
+first in the official domains list, without a URL scheme, path or query.
+
 ### Understand mail and nameserver checks
 
 **SPF.** Collection completeness is reported separately from whether the policy

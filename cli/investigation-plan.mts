@@ -1,4 +1,4 @@
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import type { WorkflowArtifactBinding } from '../packages/contracts/investigation-run.mts';
 import { cliInvocationNetworkEffect } from './command-reference.mts';
@@ -168,16 +168,6 @@ function boundedSubject(value: unknown): string {
   return value.replace(/\s+/gu, ' ').trim();
 }
 
-function normalizedDomain(value: string): string | null {
-  const candidate = domainToASCII(value.toLowerCase().replace(/\.$/u, ''));
-  if (!candidate || candidate.length > 253 || !candidate.includes('.')) return null;
-  return candidate
-    .split('.')
-    .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label))
-    ? candidate
-    : null;
-}
-
 export function buildInvestigationPlan(
   recipeId: InvestigationPlanRecipe,
   subjectValue: unknown,
@@ -188,7 +178,7 @@ export function buildInvestigationPlan(
   const suppliedSubject = boundedSubject(subjectValue);
   const subject =
     recipe.subjectRequirement === 'domain'
-      ? normalizedDomain(suppliedSubject)
+      ? normalizeEvidenceDomain(suppliedSubject.toLowerCase())
       : suppliedSubject.toLowerCase();
   if (!subject) throw new TypeError('This investigation-plan recipe requires one valid domain.');
   const generatedAt = normalizeExplicitIsoTimestamp(generatedAtValue);

@@ -11,11 +11,15 @@ import {
   type CompactWatchlistRecord,
 } from '../workspace/watchlist-history.mts';
 import {
-  assertScheduledMonitorStaticBudget,
+  type ScheduledMonitorActiveRun,
   isScheduledMonitorId,
   nextScheduledMonitorRevision,
+  scheduledNextRunAt,
+  SCHEDULED_MONITOR_RETRY_DELAY_MS,
   pruneScheduledMonitorHistoryToStaticBudget,
   projectHostedCompactRecord,
+  ScheduledMonitorCapacityError,
+  MAX_SCHEDULED_MONITOR_STATIC_BYTES,
   MAX_SCHEDULED_WATCHLISTS,
   type ScheduledMonitorState,
   type ScheduledRunSource,
@@ -37,7 +41,7 @@ export {
 
 export const SCHEDULED_MONITOR_LEASE_MS = 75 * 1000;
 export const SCHEDULED_MONITOR_STALE_RUN_MS = 2 * 60 * 60 * 1000;
-export const SCHEDULED_MONITOR_RETRY_DELAY_MS = 60 * 60 * 1000;
+export { SCHEDULED_MONITOR_RETRY_DELAY_MS };
 export const MAX_SCHEDULED_RESULT_BYTES = 5 * 1024;
 
 const CONCLUSIVE_AVAILABILITY = new Set(['available', 'registered', 'for_sale', 'expiring']);
@@ -70,12 +74,12 @@ interface ScheduledMonitorUpdate<Result> {
 }
 
 type ScheduledMonitorClaimResult =
-  | { status: 'ignored' | 'busy' | 'superseded' }
+  | { status: 'ignored' | 'busy' | 'superseded' | 'expired' }
   | { status: 'resumed'; cursor: number }
   | { status: 'claimed'; source: ScheduledRunSource; token: string };
 
 type ScheduledMonitorCompletionResult =
-  | { status: 'superseded' }
+  | { status: 'superseded' | 'expired' | 'failed' }
   | { status: 'continue'; cursor: number }
   | {
       status: 'complete' | 'partial';
@@ -255,15 +259,28 @@ export function scheduledMonitorContinueDelivery(
 }
 
 function dueTime(record: ScheduledWatchlist): number {
-  const parsed = Date.parse(record.nextRunAt || record.createdAt);
-  return Number.isFinite(parsed) ? parsed : 0;
+  return Date.parse(scheduledNextRunAt(record) ?? '');
+}
+
+function runExpired(run: ScheduledMonitorActiveRun, nowMs: number, staleRunMs: number): boolean {
+  // Only committed members advance this clock. A lease is not progress.
+  const progress = Date.parse(run.cursor ? run.updatedAt : run.startedAt);
+  return !Number.isFinite(progress) || nowMs - progress >= staleRunMs;
+}
+
+function fitFailure(state: ScheduledMonitorState, watchlist: ScheduledWatchlist): void {
+  if (byteLength(state) <= MAX_SCHEDULED_MONITOR_STATIC_BYTES) return;
+  watchlist.lastError = null;
+  // Older stores could fill even the bytes now reserved for a longer status.
+  // Retain the retry deadline and every observation before the status label.
+  if (byteLength(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) watchlist.nextRunAt = null;
+  if (byteLength(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) watchlist.status = 'idle';
 }
 
 /** Select from one state snapshot without claiming a lease or changing evidence. */
 export function selectScheduledMonitorTick(state: ScheduledMonitorState, nowMs: number, staleRunMs: number) {
   const active = state.activeRun;
-  const updatedAt = active ? Date.parse(active.updatedAt) : NaN;
-  const expired = active && (!Number.isFinite(updatedAt) || nowMs - updatedAt >= staleRunMs) ? active : null;
+  const expired = active && runExpired(active, nowMs, staleRunMs) ? active : null;
   const run = expired ? null : active;
   const leaseUntil = run?.lease && Date.parse(run.lease.expiresAt) > nowMs ? run.lease.expiresAt : null;
   const due = state.watchlists.filter(watchlist => watchlist.enabled && watchlist.id !== active?.watchlistId && dueTime(watchlist) <= nowMs)
@@ -364,12 +381,12 @@ export class ScheduledMonitorDispatcher {
           watchlist.nextRunAt = new Date(nowMs + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
         }
         state.activeRun = null;
+        if (watchlist) fitFailure(state, watchlist);
         changed = true;
       } else if (run) {
         if (leaseUntil) return { state, result: { status: 'busy', delivery: null }, changed: false };
         if (run.lease) {
           run.lease = null;
-          run.updatedAt = timestamp;
           changed = true;
         }
         return {
@@ -382,7 +399,8 @@ export class ScheduledMonitorDispatcher {
       const next = due[0];
       if (!next) return { state, result: { status: 'idle', delivery: null }, changed };
 
-      assertScheduledMonitorStaticBudget(state);
+      // Already admitted stores can predate the status reserve.
+      if (byteLength(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) throw new ScheduledMonitorCapacityError();
       const runId = this.newId();
       state.activeRun = {
         id: runId,
@@ -416,7 +434,6 @@ export class ScheduledMonitorDispatcher {
     const message = normalizeScheduledMonitorDelivery(delivery);
     if (!message || message.kind !== 'continue') return 'ignored';
     const nowMs = this.nowMs();
-    const timestamp = new Date(nowMs).toISOString();
     const leaseId = this.newId();
     const reservation = this.#reservation;
     this.#reservation = undefined;
@@ -424,6 +441,9 @@ export class ScheduledMonitorDispatcher {
       const run = state.activeRun;
       if (!run || run.id !== message.runId || message.cursor > run.cursor) {
         return { state, result: { status: 'ignored' }, changed: false };
+      }
+      if (runExpired(run, nowMs, this.staleRunMs)) {
+        return { state, result: { status: 'expired' }, changed: false };
       }
       if (message.cursor < run.cursor) {
         return { state, result: { status: 'resumed', cursor: run.cursor }, changed: false };
@@ -448,10 +468,13 @@ export class ScheduledMonitorDispatcher {
         cursor: run.cursor,
         expiresAt: new Date(nowMs + SCHEDULED_MONITOR_LEASE_MS).toISOString(),
       };
-      run.updatedAt = timestamp;
       return { state, result: { status: 'claimed', source: structuredClone(source), token: leaseId } };
     }, this.signal ? { signal: this.signal } : undefined);
 
+    if (claim.result.status === 'expired') {
+      await this.tick();
+      return 'superseded';
+    }
     if (claim.result.status === 'resumed') {
       await this.publish(scheduledMonitorContinueDelivery(message.runId, claim.result.cursor));
       return 'resumed';
@@ -489,6 +512,9 @@ export class ScheduledMonitorDispatcher {
         || run.cursor !== message.cursor
         || run.lease?.token !== token) {
         return { state, result: { status: 'superseded' }, changed: false };
+      }
+      if (runExpired(run, completedMs, this.staleRunMs)) {
+        return { state, result: { status: 'expired' }, changed: false };
       }
       // Keep a supplied observation time. Otherwise the end of this member's own lookup dates it, never the end of the run.
       const row = { ...result, observedAt: result.observedAt && result.observedAt <= completedAt ? result.observedAt : completedAt };
@@ -528,6 +554,7 @@ export class ScheduledMonitorDispatcher {
       // A run that began before retained members were counted can hold a lower total.
       const limitedCount = Math.max(run.errorCount, appended.retainedMembers);
       const status = limitedCount > 0 ? 'partial' : 'complete';
+      const previous = { ...watchlist };
       watchlist.entry = appended.entry;
       watchlist.lastRunAt = completedAt;
       watchlist.nextRunAt = new Date(completedMs + watchlist.intervalHours * 60 * 60 * 1000).toISOString();
@@ -538,7 +565,20 @@ export class ScheduledMonitorDispatcher {
       watchlist.updatedAt = completedAt;
       watchlist.revision = nextScheduledMonitorRevision(watchlist.revision);
       state.activeRun = null;
-      const boundedState = pruneScheduledMonitorHistoryToStaticBudget(state);
+      let boundedState;
+      try {
+        boundedState = pruneScheduledMonitorHistoryToStaticBudget(state);
+      } catch (error) {
+        if (!(error instanceof ScheduledMonitorCapacityError)) throw error;
+        // Only the candidate was pruned. Commit the failed run and backoff with all previous evidence intact.
+        Object.assign(watchlist, previous);
+        watchlist.status = 'failed';
+        watchlist.updatedAt = completedAt;
+        watchlist.nextRunAt = new Date(completedMs + SCHEDULED_MONITOR_RETRY_DELAY_MS).toISOString();
+        watchlist.lastError = 'The scheduled scan could not fit in storage; prior evidence was retained. Remove or reduce a scheduled watchlist.';
+        fitFailure(state, watchlist);
+        return { state, result: { status: 'failed' } };
+      }
       return {
         state: boundedState.state,
         result: {
@@ -551,12 +591,18 @@ export class ScheduledMonitorDispatcher {
       };
     }, this.signal ? { signal: this.signal } : undefined);
 
+    if (completion.result.status === 'expired') {
+      await this.tick();
+      return 'superseded';
+    }
     if (completion.result.status !== 'superseded' && !this.signal?.aborted) {
-      try { this.onLookupSettled?.(!limited); } catch { /* Progress cannot change a committed outcome. */ }
+      try { this.onLookupSettled?.(!limited && completion.result.status !== 'failed'); } catch { /* Progress cannot change a committed outcome. */ }
     }
     if (completion.result.status === 'continue') {
       if (reserveFollowing) this.#reservation = { runId: message.runId, cursor: completion.result.cursor, token };
       await this.publish(scheduledMonitorContinueDelivery(message.runId, completion.result.cursor));
+    } else if (completion.result.status === 'failed') {
+      await this.publish(scheduledMonitorTickDelivery(), `scheduled-monitor-tick-after-${message.runId}`);
     } else if (completion.result.status === 'complete' || completion.result.status === 'partial') {
       const { status, changes, watchlistId, checkedAt } = completion.result;
       if (changes > 0 && this.onRunCompleted && !this.signal?.aborted) {

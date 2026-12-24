@@ -10,7 +10,7 @@ import {
   searchRdapNameserver,
   searchRdapNameserverFromBases,
 } from '../lib/rdap-nameserver-search.mts';
-import { normalizeRdapNameserverSearchResponse } from '../frontend/src/lib/analysis/rdap-nameserver-search.ts';
+import { normalizeRdapNameserverSearchResponse, rdapSearchTarget } from '../frontend/src/lib/analysis/rdap-nameserver-search.ts';
 import { parseRdap } from '../lib/rdap-normalization.mts';
 import { admitRdapObjectEndpoint, validateRdapResponse } from '../lib/rdap-validation.mts';
 
@@ -670,6 +670,20 @@ describe('registry-scoped RDAP nameserver search', () => {
     assert.equal(complete?.truncated, false);
   });
 
+  test('browser admission matches server hostname and registry suffix normalisation before dispatch', () => {
+    const seed = 'NS.BÜCHER.test.';
+    const scope = '.例子';
+    assert.deepEqual(rdapSearchTarget(seed, scope), {
+      nameserver: normalizeRdapNameserver(seed), registryScope: normalizeRdapRegistryScope(scope),
+    });
+    for (const input of ['https://ns.example.test/', 'user@ns.example.test', 'bad\tname.example.test', 'ns.test?x', 'ns.test#x']) {
+      assert.equal(rdapSearchTarget(input, scope), null);
+    }
+    for (const invalid of ['co.test', 'test?x', 'test/path', 'test#fragment', '@test', 'x'.repeat(64)]) {
+      assert.equal(rdapSearchTarget(seed, invalid), null);
+    }
+  });
+
   test('browser normalization rejects state/domain contradictions and derives partiality', () => {
     const base = {
       schema: 'whoisleuth.rdap-nameserver-search',
@@ -683,6 +697,10 @@ describe('registry-scoped RDAP nameserver search', () => {
       truncated: false,
       omittedInvalid: 0,
     };
+    const empty = { ...base, state: 'no_results', domains: [] };
+    assert.equal(normalizeRdapNameserverSearchResponse(empty, base)?.state, 'no_results');
+    assert.equal(normalizeRdapNameserverSearchResponse(empty, { ...base, nameserver: 'ns2.infra.example' }), null);
+    assert.equal(normalizeRdapNameserverSearchResponse(empty, { ...base, registryScope: 'test' }), null);
     for (const state of ['no_results', 'unsupported', 'rate_limited', 'unavailable']) {
       assert.equal(normalizeRdapNameserverSearchResponse({
         ...base,

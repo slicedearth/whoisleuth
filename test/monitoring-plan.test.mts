@@ -264,6 +264,14 @@ test('state preview uses dispatch and quota rules without touching the saved fil
   assert.equal(execution.code, 0, execution.stderr);
   assert.equal((await h.readState()).scheduler.watchlists[0].nextRunAt, expired.groups[0].nextEligibleAt);
   assert.equal((await preview()).groups[0].status, 'backoff');
+  const legacy = await h.readState();
+  legacy.scheduler.watchlists[0].nextRunAt = null;
+  await writeFile(h.state, JSON.stringify(legacy));
+  const pending = await preview();
+  assert.equal(pending.next.action, 'nothing_due');
+  assert.equal(pending.groups[0].nextEligibleAt, expired.groups[0].nextEligibleAt);
+  h.advance(1);
+  assert.equal((await preview()).next.action, 'start');
   assert.equal(h.calls.length, 3);
 });
 

@@ -16,7 +16,10 @@ domain (the part you register, such as `example.test` rather than
 Use the domain ending in the **TLDs** field, such as `example` in the fictional
 exercises. Generation does not quietly shorten a subdomain or URL to a
 different seed. Each candidate records how it was generated. A custom dictionary
-stays in the current tab, and only the candidates you select continue to Bulk.
+stays in the current tab. Only selected candidates enter the Bulk queue.
+Lookalikes and Name ideas can also pass the generated set within that tab
+to show coverage, including excluded names. Bulk does not scan those names
+unless you select them.
 Without a Brand Profile, **Visual match to seed** names the input a candidate
 resembles. It is a generation cue, not evidence of a connection between sites.
 

@@ -4,7 +4,7 @@
 
 import { createPublicKey } from 'node:crypto';
 import { isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
 
 type TagList = {
   tags: Record<string, string>;
@@ -179,15 +179,17 @@ function parseSpfRecords(records: unknown) {
   }
   const allIndex = terms.findIndex((term) => /^[+?~-]?all$/i.test(term));
   const allTerm = allIndex === -1 ? null : terms[allIndex];
-  const redirectTerm = terms.find((term) => /^redirect=/i.test(term));
+  // RFC 7208 §5.1: all terminates evaluation and disables redirect wherever it occurs.
+  const reachable = allIndex === -1 ? terms : terms.slice(0, allIndex + 1);
+  const redirectTerm = allIndex === -1 ? terms.find((term) => /^redirect=/i.test(term)) : undefined;
   const lookupTermRe = /^[+?~-]?(?:include:|a(?::|\/|$)|mx(?::|\/|$)|ptr(?::|$)|exists:)/i;
-  result.dnsLookupTerms = terms.filter((term) => lookupTermRe.test(term)).length + (redirectTerm ? 1 : 0);
+  result.dnsLookupTerms = reachable.filter((term) => lookupTermRe.test(term)).length + (redirectTerm ? 1 : 0);
   result.redirect = redirectTerm ? redirectTerm.slice(redirectTerm.indexOf('=') + 1) : null;
-  result.includes = terms
+  result.includes = reachable
     .map((term) => term.match(/^[+?~-]?include:(.+)$/i)?.[1] || '')
     .filter(Boolean);
   let includeIndex = 0;
-  result.mechanisms = terms.filter(term => !/^[+?~-]?[a-z][a-z0-9_.-]*=/iu.test(term)).map(term => {
+  result.mechanisms = reachable.filter(term => !/^[+?~-]?[a-z][a-z0-9_.-]*=/iu.test(term)).map(term => {
     const qualifier = (/^[+?~-]/u.test(term) ? term[0] : '+') as '+' | '-' | '~' | '?';
     const body = /^[+?~-]/u.test(term) ? term.slice(1) : term;
     const include = body.match(/^include:(.+)$/iu);
@@ -204,7 +206,7 @@ function parseSpfRecords(records: unknown) {
   if (allTerm) {
     const qualifier = /^[?~-]/.test(allTerm) ? (allTerm[0] ?? '+') : '+';
     result.terminalPolicy = ({ '-': 'fail', '~': 'softfail', '?': 'neutral', '+': 'pass' } as Record<string, string>)[qualifier] || null;
-    if (allIndex !== terms.length - 1) result.issues.push('Terms after the all mechanism are unreachable.');
+    if (terms.slice(allIndex + 1).some(term => !term.includes('='))) result.issues.push('Terms after the all mechanism are unreachable.');
   } else if (result.redirect) {
     result.terminalPolicy = 'redirect';
   } else {
@@ -253,8 +255,8 @@ function parseReportingDestination(value: string): { scheme: 'mailto' | 'https';
       const literal = domain.slice(1, -1);
       return isIP(literal.replace(/^IPv6:/iu, '')) ? { scheme: 'mailto', host: domain } : null;
     }
-    const host = domainToASCII(domain).toLowerCase();
-    if (!host || host.length > 253 || !host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label))) return null;
+    const host = normalizeEvidenceHostname(domain, false);
+    if (!host || domain.endsWith('.')) return null;
     return { scheme: 'mailto', host };
   }
   const authority = /^https:\/\/([^/?#]+)/iu.exec(value)?.[1];
@@ -366,16 +368,21 @@ function parseMtaStsDnsRecords(records: unknown) {
   const parsed = parseTagList(policyRecords[0]);
   result.id = parsed.tags.id || null;
   if (!result.id) result.issues.push('The MTA-STS DNS record has no policy id.');
+  // The generic tag reader folds names. Check the case-sensitive wire fields too.
+  const [version, ...fields] = policyRecords[0]!.split(';').map(field => field.trim());
+  if (version !== 'v=STSv1') result.issues.push('The MTA-STS version must be v=STSv1.');
+  if (result.id && !fields.some(field => /^id=[a-zA-Z0-9]{1,32}$/u.test(field))) {
+    result.issues.push('The id field must contain 1 to 32 ASCII letters or digits.');
+  }
   if (parsed.duplicates.length) result.issues.push(`Duplicate MTA-STS tag${parsed.duplicates.length === 1 ? '' : 's'}: ${parsed.duplicates.join(', ')}.`);
   if (parsed.malformed.length) result.issues.push(`Malformed MTA-STS field${parsed.malformed.length === 1 ? '' : 's'}: ${parsed.malformed.join(', ')}.`);
-  result.valid = Boolean(result.id) && parsed.duplicates.length === 0 && parsed.malformed.length === 0;
+  result.valid = result.issues.length === 0;
   return result;
 }
 
 function parseMtaStsPolicy(text: unknown) {
   const fields: Record<string, string> = {};
   const mx: string[] = [];
-  const duplicates: string[] = [];
   const malformed: string[] = [];
   for (const line of String(text || '').split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -385,21 +392,20 @@ function parseMtaStsPolicy(text: unknown) {
       malformed.push(trimmed);
       continue;
     }
-    const key = trimmed.slice(0, colon).trim().toLowerCase();
+    const key = trimmed.slice(0, colon).trim();
     const value = trimmed.slice(colon + 1).trim();
     if (key === 'mx') mx.push(value.toLowerCase().replace(/\.+$/, ''));
-    else if (Object.prototype.hasOwnProperty.call(fields, key)) duplicates.push(key);
-    else fields[key] = value;
+    // RFC 8461 §3.2 keeps the first occurrence of non-mx fields.
+    else if (!Object.hasOwn(fields, key)) fields[key] = value;
   }
 
-  const mode = (fields.mode || '').toLowerCase();
-  const maxAge = /^\d+$/.test(fields.max_age || '') ? Number(fields.max_age) : null;
+  const mode = fields.mode || '';
+  const maxAge = /^\d{1,10}$/u.test(fields.max_age || '') ? Number(fields.max_age) : null;
   const issues: string[] = [];
   if (fields.version !== 'STSv1') issues.push('The policy version must be STSv1.');
   if (!['enforce', 'testing', 'none'].includes(mode)) issues.push('The policy mode must be enforce, testing, or none.');
-  if (maxAge === null || !Number.isSafeInteger(maxAge)) issues.push('The policy max_age must be a non-negative integer.');
+  if (maxAge === null || maxAge > 31_557_600) issues.push('The policy max_age must be an integer between 0 and 31557600 seconds.');
   if (mode !== 'none' && mx.length === 0) issues.push('An enforcing or testing policy needs at least one mx pattern.');
-  if (duplicates.length) issues.push(`Duplicate MTA-STS policy field${duplicates.length === 1 ? '' : 's'}: ${duplicates.join(', ')}.`);
   if (malformed.length) issues.push(`Malformed MTA-STS policy line${malformed.length === 1 ? '' : 's'}: ${malformed.join(', ')}.`);
 
   return {
@@ -458,7 +464,8 @@ function parseBimiRecords(records: unknown) {
   const parsed = parseTagList(bimiRecords[0]);
   result.logo = parsed.tags.l || null;
   result.authority = parsed.tags.a || null;
-  if (!result.logo) result.issues.push('The BIMI record has no logo location.');
+  const declined = parsed.tags.l === '' && parsed.tags.a === '';
+  if (!result.logo && !declined) result.issues.push('The BIMI record has no logo location.');
   if (result.logo && !/^https:\/\//i.test(result.logo)) result.issues.push('The BIMI logo location must use HTTPS.');
   if (result.authority && !/^https:\/\//i.test(result.authority)) result.issues.push('The BIMI authority evidence location must use HTTPS.');
   if (parsed.duplicates.length) result.issues.push(`Duplicate BIMI tag${parsed.duplicates.length === 1 ? '' : 's'}: ${parsed.duplicates.join(', ')}.`);

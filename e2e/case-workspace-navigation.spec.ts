@@ -1,5 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { openCaseMetadata, openCaseSection } from './console-navigation';
 import { caseRecord, snapshot } from './case-test-fixtures';
 import { productionChunkPath } from './production-build';
@@ -278,7 +278,7 @@ for (const [section, preserveLaterFocus] of [
     const chunk = productionChunkPath('src/lib/components/CaseDetail.svelte');
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route(`**${chunk}`, async route => { await held; await route.continue(); });
+    await page.route(`${ALLOWED_ORIGIN}${chunk}`, async route => { await held; await route.fallback(); });
     try {
       const destination = section === 'response'
         ? '/cases?case=delayed-case&response=1#case-response-preflight-delayed-case'
@@ -295,7 +295,7 @@ for (const [section, preserveLaterFocus] of [
         ? page.locator('#case-response-preflight-delayed-case > summary')
         : page.locator('#case-head-delayed-case');
       await expect(preserveLaterFocus ? laterControl : target).toBeFocused();
-    } finally { release(); await page.unroute(`**${chunk}`); }
+    } finally { release(); await page.unroute(`${ALLOWED_ORIGIN}${chunk}`); }
   });
 }
 

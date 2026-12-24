@@ -429,6 +429,25 @@ test('a marketplace checklist is specific to one listing and does not create an 
   }
 });
 
+test('packet defaults disclose additional exact URLs retained in historical Case data', async ({ page }) => {
+  const now = '2026-06-01T00:00:00.000Z';
+  const incidentTargets = Array.from({ length: 21 }, (_, index) => ({
+    id: `target-${index}`, url: `https://review.example/item/${index}`, state: 'open', createdAt: now, updatedAt: now,
+  }));
+  const record = { ...caseRecord({ id: 'retained-links', domain: 'review.example' }),
+    workflowMetadata: { types: [], incidentTargets, investigationContext: null } };
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [record] },
+  }, { destination: '/monitor' });
+  await openConsoleView(page, 'cases');
+  await page.locator('.case-head', { hasText: record.domain }).click();
+  const workspace = await openCaseResponseWorkspace(page, '', 'advanced', 'Response');
+  const packet = workspace.locator('details', { hasText: 'Prepare a reviewed abuse evidence packet' });
+  await packet.getByText('Prepare a reviewed abuse evidence packet', { exact: true }).click();
+  await expect(packet.getByLabel('Exact abusive HTTP(S) URLs')).toHaveValue(incidentTargets.slice(0, 20).map(target => target.url).join('\n'));
+  await expect(packet.getByText(/Additional URLs retained in this Case: 1\./u)).toBeVisible();
+});
+
 test('a Case keeps its stable reference, controlled types, exact incident links and reporting route together', async ({ page }, testInfo) => {
   test.slow();
   await openCasesView(page);

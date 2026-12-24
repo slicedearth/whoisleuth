@@ -417,6 +417,28 @@ test('does not publish a superseded certificate result after delayed history per
   await expect(page.getByText('a.example.invalid', { exact: true })).toHaveCount(0);
 });
 
+test('registry searches admit hostname-only requests and reject a different response target', async ({ page }) => {
+  await mockRdapNameserverSearch(page);
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/rdap-nameserver-search') requests.push(url.search);
+  });
+  await page.getByRole('tab', { name: 'Nameservers' }).click();
+  const host = page.getByRole('textbox', { name: 'Nameserver hostname' });
+  const search = page.getByRole('button', { name: 'Search registry' });
+  await page.getByRole('textbox', { name: 'Registry suffix' }).fill('.EXAMPLE');
+  await host.fill('https://ns1.infrastructure.example/?dummy=example');
+  await search.click();
+  await expect(page.getByRole('alert')).toContainText('Enter a nameserver hostname');
+  expect(requests).toEqual([]);
+  await host.fill('NS.BÜCHER.test.');
+  await search.click();
+  await expect(page.getByRole('alert')).toContainText('invalid nameserver-search response');
+  expect(requests).toEqual(['?nameserver=ns.xn--bcher-kva.test&scope=example']);
+  await expect(page.locator('.candidate')).toHaveCount(0);
+});
+
 test('registry-scoped nameserver results disclose their lower-bound scope and continue to Bulk', async ({ page }) => {
   await mockRdapNameserverSearch(page);
   await page.getByRole('tab', { name: 'Nameservers' }).click();
@@ -1016,7 +1038,7 @@ test('certificate count and CT observation times render as time elements', async
   await runCtSearch(page);
 
   const exampleCard = page.locator('.candidate', { hasText: 'example.invalid' }).first();
-  await expect(exampleCard.locator('.ct-stat', { hasText: '4 distinct certificates' })).toBeVisible();
+  await expect(exampleCard.locator('.ct-stat', { hasText: '4 certificate observations' })).toBeVisible();
   await expect(exampleCard.locator('time[datetime="2026-01-01T00:00:00.000Z"]')).toHaveText('2026-01-01');
   await expect(exampleCard.locator('time[datetime="2026-06-01T00:00:00.000Z"]')).toHaveText('2026-06-01');
 });
@@ -1161,7 +1183,7 @@ test.describe('CT provenance badge in Bulk results', () => {
     await expect(ctDetails.locator('summary')).toHaveText('Certificate Transparency');
     await ctDetails.locator('summary').click();
     await expect(ctDetails).toContainText('2 observed hostnames');
-    await expect(ctDetails).toContainText('4 distinct certificates');
+    await expect(ctDetails).toContainText('4 certificate observations');
     await expect(ctDetails.locator('time[datetime="2026-06-01T00:00:00.000Z"]')).toBeVisible();
   });
 });
@@ -1489,7 +1511,7 @@ test('a browser storage write failure does not hide valid CT search results', as
 
   await expect(page.locator('.candidate')).toHaveCount(1);
   await expect(page.locator('.candidate strong')).toHaveText(['example.invalid']);
-  await expect(page.locator('.status')).toContainText('Found 1 registrable domain from 4 certificates');
+  await expect(page.locator('.status')).toContainText('Found 1 registrable domain from 4 certificate log rows');
   await expect(page.locator('.ct-history-notice')).toContainText('out of storage space');
 });
 

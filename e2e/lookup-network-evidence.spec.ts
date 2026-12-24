@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { expandLookupFamilies, openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
@@ -71,8 +71,8 @@ test('selected resolver review uses the observed child hostname and leaves the o
   const lookup = { ...base, query: hostname, inputHostname: hostname, isSubdomain: true,
     availability: { ...base.availability, observationHostname: hostname } };
   // The real server keeps this feature off by default; enable only its capability entry here.
-  await page.route('**/api/capabilities', async route => {
-    const response = await route.fetch();
+  await page.route(`${ALLOWED_ORIGIN}/api/capabilities`, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
     const report = await response.json() as { features: Array<{ id: string; status: string; reason?: string }> };
     const resolver = report.features.find(feature => feature.id === 'resolver_comparison');
     expect(resolver?.status).toBe('disabled');

@@ -36,6 +36,16 @@ describe('watchlist history', () => {
     assert.equal(firstEvent(normalized).changeCount, 0);
   });
 
+  test('non-Latin registrar names remain distinct even with a shared company suffix', () => {
+    for (const suffix of ['', ' Ltd']) {
+      const row = { domain: 'brand.example', registrarName: '示例甲' + suffix };
+      const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-08-01T00:00:00Z' });
+      const next = history.appendWatchlistScan(entry, [{ ...row, registrarName: '示例乙' + suffix }],
+        { checkedAt: '2026-08-02T00:00:00Z' });
+      assert.equal(changeByField(next.changes, 'registrarName').before, row.registrarName);
+    }
+  });
+
   test('limited registration answers and placeholder registrars never replace the comparable baseline', () => {
     const domain = 'brand.example';
     const good = { domain, registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };

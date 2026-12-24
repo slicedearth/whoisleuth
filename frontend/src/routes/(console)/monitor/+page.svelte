@@ -34,7 +34,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   } from '#lib/controllers/monitor-route-controller.ts';
   import { buildInvestigationProjection } from '#lib/analysis/investigation-projection.ts';
   import type { ParentDomainCampaignSourceState } from '#lib/analysis/parent-domain-campaign-review.ts';
-  import { deleteWatchlist, exportWatchlists, importWatchlists, loadWatchlists, MAX_WATCHLIST_PORTABLE_BYTES, parseWatchlistExport, restoreHostedWatchlist as restoreHostedWatchlistAtomically, watchlistHistoryDomains, writeWatchlists, type WatchlistEntry, type Watchlists } from '#lib/watchlists.ts';
+  import { deleteWatchlist, exportWatchlists, importWatchlists, loadWatchlists, MAX_WATCHLIST_PORTABLE_BYTES, parseWatchlistExport, restoreHostedWatchlist as restoreHostedWatchlistAtomically, watchlistHistoryDomains, clearWatchlists, type WatchlistEntry, type Watchlists } from '#lib/watchlists.ts';
   import { editCase, loadCases, openCase, type CaseRecord } from '#lib/cases.ts';
   import { casesForDomain } from '../../../../../packages/cases/case-selection.mts';
   import { loadCampaigns, type CampaignRecord } from '#lib/campaigns.ts';
@@ -121,8 +121,21 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     message=saved;
     try{await refresh();}catch{message=`${saved} Refreshing the saved list failed. The committed result is shown; reload to retry the read, not the deletion.`;}
   }
-  async function remove(name:string){if(!confirm(`Delete watchlist "${name}" and its history?`))return;let committed:Watchlists;try{committed=await deleteWatchlist(name);}catch(cause){message=cause instanceof Error?cause.message:'Could not delete watchlist.';return;}await reconcileCommittedWatchlists(committed,`Deleted "${name}".`);}
-  async function clearAll(){if(!names.length||!confirm('Delete every saved watchlist and its history?'))return;try{await writeWatchlists({});}catch(cause){message=cause instanceof Error?cause.message:'Could not clear watchlists.';return;}await reconcileCommittedWatchlists({},'Cleared all watchlists.');}
+  async function remove(name: string) {
+    const reviewed = watchlists[name];
+    if (!reviewed || !confirm(`Delete watchlist "${name}" and its history?`)) return;
+    let committed: Watchlists;
+    try { committed = await deleteWatchlist(name, reviewed); }
+    catch (cause) { message = cause instanceof Error ? cause.message : 'Could not delete watchlist.'; return; }
+    await reconcileCommittedWatchlists(committed, `Deleted "${name}".`);
+  }
+  async function clearAll() {
+    const reviewed = watchlists;
+    if (!names.length || !confirm('Delete every saved watchlist and its history?')) return;
+    try { await clearWatchlists(reviewed); }
+    catch (cause) { message = cause instanceof Error ? cause.message : 'Could not clear watchlists.'; return; }
+    await reconcileCommittedWatchlists({}, 'Cleared all watchlists.');
+  }
   async function downloadWatchlists(){try{await exportWatchlists();}catch(cause){message=cause instanceof Error?cause.message:'Could not export watchlists.';}}
   async function rescan(name:string){const current=watchlists[name];if(!current||current.membershipRecovery)return;const candidates=watchlistActiveDomains(current).map(domain=>({domain,source:name,mutationTypes:current.results.find(record=>record.domain===domain)?.mutationTypes??[]}));const handoffResult=saveCandidateHandoff('watchlist',candidates);if(!handoffResult.saved){message='This browser could not retain the watchlist candidates for Bulk. Check site-storage access and try again.';return;}await goto(`/bulk?source=watchlist&handoff=${handoffResult.token}`);}
   async function importFile(event:Event){const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;try{if(file.size>MAX_WATCHLIST_PORTABLE_BYTES)throw new Error('This watchlist file exceeds the supported import size.');const result=await importWatchlists(parseWatchlistExport(await file.text()));const skipped=result.skipped?`; skipped ${result.skipped} older, same-time, invalid or over-limit watchlist${result.skipped===1?'':'s'}; local watchlists were retained`:'';const saved=`Imported ${result.added} new and ${result.updated} updated watchlists${skipped}.`;try{await refresh();message=saved;}catch{message=`${saved} Refreshing the saved list failed. Reload before another import.`;}}catch(cause){message=cause instanceof Error?cause.message:'Import failed';}finally{input.value='';}}

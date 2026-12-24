@@ -22,6 +22,15 @@ import { buildHttpsSettingsView } from '../frontend/src/lib/analysis/lookup-http
 import type { CompactLookupHttpResponse, JsonObject } from '../frontend/src/lib/analysis/lookup-response.ts';
 import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 
+test('an omitted or empty MX answer contradicts a retained records outcome', () => {
+  for (const records of [{ mx: [] }, {}]) {
+    const dns = { records, diagnostics: { mx: { status: 'success', detail: 'records' } } };
+    assert.equal(dnsMxEvidence(dns).complete, false);
+    assert.equal(dnsQueryLimited(dns, 'mx'), true);
+    assert.equal(dnsMailFlags(dns, { hasMx: false }).hasMx, null);
+  }
+});
+
 test('an error contradicts positive and negative answers only for its own query', () => {
   const success = { status: 'success', detail: 'records' };
   for (const present of [true, false]) {
@@ -42,7 +51,9 @@ test('a status that contradicts its recorded detail is neither an answer nor an 
     assert.equal(readDnsQueryOutcome(query), matches ? detail : 'invalid_response', status + ' ' + detail);
     assert.equal(dnsQueryState(query), matches ? status : 'error');
     assert.equal(dnsQueryAnswered(query), matches);
-    assert.equal(dnsQueryLimited({ diagnostics: { ns: query }, records: { ns: [] } }, 'ns'), !matches);
+    const answers = detail === 'records' ? ['ns.example.test'] : [];
+    assert.equal(dnsQueryLimited({ diagnostics: { ns: query }, records: { ns: answers } }, 'ns'), !matches);
+    if (detail === 'records') assert.equal(dnsQueryLimited({ diagnostics: { ns: query }, records: { ns: [] } }, 'ns'), true);
   }
   // A failure or an omitted query claims no answer, and older or unknown details leave the status as it was.
   for (const [detail] of details) {
@@ -196,7 +207,7 @@ test('every summary of the mail flags needs the query of that family before it r
     }
   };
   const cut = { status: 'success', detail: 'records' };
-  const limited = [{ status: 'success', detail: 'timeout' }, { status: 'not_found', detail: 'timeout' }, { status: 'error', detail: 'server_failure' },
+  const limited = [cut, { status: 'success', detail: 'timeout' }, { status: 'not_found', detail: 'timeout' }, { status: 'error', detail: 'server_failure' },
     { ...cut, complete: false }, { ...cut, truncated: true }, { ...cut, discarded: 1 }];
   for (const [index] of families.entries()) for (const others of [true, false]) {
     const recorded = (own: boolean | null) => families.map((_family, position) => position === index ? own : others);
@@ -217,7 +228,9 @@ test('every summary of the mail flags needs the query of that family before it r
   assert.deepEqual([summary([false, false, false], 0, timeout), summary([false, false, false], 1, timeout)], ['inconclusive', 'no_mail_observed']);
   // A null MX must be the only record, so a cut answer cannot establish or exclude it.
   for (const hasNullMx of [true, false]) {
-    const nullMx = (query?: JsonObject) => dnsMailFlags(query ? { diagnostics: { mx: query } } : {}, { hasMx: false, hasNullMx });
+    const nullMx = (query?: JsonObject) => dnsMailFlags(query ? {
+      diagnostics: { mx: query }, records: { mx: hasNullMx ? [{ priority: 0, exchange: '.' }] : [answers.mx] },
+    } : {}, { hasMx: false, hasNullMx });
     assert.deepEqual(nullMx({ ...cut, discarded: 1 }), { hasMx: null, hasNullMx: null, hasSpf: null, hasDmarc: null });
     assert.deepEqual(nullMx(cut), { hasMx: false, hasNullMx, hasSpf: null, hasDmarc: null });
     assert.deepEqual(nullMx(), nullMx(cut));

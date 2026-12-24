@@ -361,7 +361,9 @@ export function buildLookupEvidenceCoverageLedger(
       id: 'security-txt',
       label: 'security.txt',
       category: 'web',
-      status: securityTxt.state,
+      status: securityTxt.status ?? securityTxt.state,
+      complete: securityTxt.complete,
+      truncated: securityTxt.truncated,
       limitations: stringList(securityTxt.limitations),
     });
   }

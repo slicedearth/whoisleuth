@@ -6,6 +6,7 @@ import {
 import { rdapAttempt, rdapFailure } from './rdap-attempts.mts';
 import {
   fetchRdapDetailedWithTimeout,
+  parseRdapBody,
   RdapBodyAdmissionError,
   type RdapFetch,
 } from './rdap-transport.mts';
@@ -100,7 +101,7 @@ export async function fetchRdapFromBasesWithParser<const T extends string>(
 
       let data: unknown = null;
       try {
-        data = JSON.parse(upstream.text);
+        data = parseRdapBody(upstream.text);
       } catch {
         // RFC 7480 section 5.3 makes the explanatory body optional for a
         // negative answer. URL binding and transport/body bounds still apply.

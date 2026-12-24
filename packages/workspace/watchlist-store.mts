@@ -87,8 +87,15 @@ export function applyReviewedHostedWatchlistRestore(current: WatchlistCollection
     domainMetadata: normalizeWatchDomainMetadata(fresh.previous?.domainMetadata, fresh.snapshot.results.map(record => record.domain)) } }).watchlists;
 }
 
+export function matchingWatchlistName(current: WatchlistCollection, name: string): string | undefined {
+  const key = name.toLowerCase();
+  const matches = Object.keys(current).filter(candidate => candidate.toLowerCase() === key);
+  if (matches.length > 1) throw new TypeError('More than one watchlist has this name. Review the lists separately before making changes.');
+  return matches[0];
+}
+
 export function resolveWatchlistMutationTarget(current: WatchlistCollection, requestedName: string): { name: string; previous: WatchlistEntry | null } {
-  const existingName = Object.keys(current).find(candidate => candidate.toLowerCase() === requestedName.toLowerCase());
+  const existingName = matchingWatchlistName(current, requestedName);
   const previous = existingName ? current[existingName] ?? null : null;
   assertWatchlistEditable(previous);
   if (!previous && Object.keys(current).length >= MAX_WATCHLISTS) throw new Error('Watchlist storage is full. Export and remove a watchlist before saving more.');
@@ -167,7 +174,7 @@ export function applyReviewedWatchlistUpdate(current: WatchlistCollection, revie
     for (const record of entry.results) records.set(record.domain, record);
     const results = [...records.values()];
     entry = normalizeWatchlistEntry({ ...entry, results,
-      baseline: mergeWatchlistBaseline(fresh.previous.baseline, results),
+      baseline: mergeWatchlistBaseline(fresh.previous.baseline, results, fresh.previous.results),
       domainMetadata: fresh.previous.domainMetadata });
   }
   const all = { ...current };
@@ -214,7 +221,7 @@ function defineEntry(
 function assertHistoricalQuality(entry: Record<string, unknown>, version: number | null): void {
   if (version !== null && version < 7 && [entry.results, entry.baseline].some(rows => Array.isArray(rows) && rows.some(value => {
     const row = plainRecord(value);
-    return row && ['observedAt', 'registrationSource', 'registrationFieldSources'].some(key => Object.hasOwn(row, key));
+    return row && ['observedAt', 'registrationSource', 'registrationFieldSources', 'registrationAlternates'].some(key => Object.hasOwn(row, key));
   }))) throw new TypeError('Member check time or registration source requires Watchlist schema 7; historical evidence was not reinterpreted.');
   if (version !== null && version < 6 && Object.hasOwn(entry, 'membershipRecovery')) throw new TypeError('Watchlist membership recovery requires schema 6.');
   if (version !== null && version < 5 && Object.hasOwn(entry, 'domainMetadata')) {
@@ -318,6 +325,8 @@ function losesDatedMember(previous: WatchlistEntry, imported: WatchlistEntry): b
   return previous.results.some(before => {
     const row = incoming.get(before.domain);
     if (!row) return Boolean(before.observedAt);
+    // A different member can make the incoming list newer than a legacy check.
+    if (!before.observedAt && row.observedAt && latest && row.observedAt < latest) return true;
     const order = watchlistMemberOrder(before, row, null, latest);
     if (order !== 'repeated') return order !== 'newer';
     const known = baseline.get(before.domain);
@@ -325,7 +334,11 @@ function losesDatedMember(previous: WatchlistEntry, imported: WatchlistEntry): b
   });
 }
 
-export function mergeWatchlistStores(localRaw: unknown, importedRaw: unknown) {
+export function mergeWatchlistStores(
+  localRaw: unknown,
+  importedRaw: unknown,
+  conflictingProfileIds: ReadonlySet<string> = new Set(),
+) {
   assertWorkspaceInputGraph(localRaw, 'Local watchlist store');
   assertWorkspaceInputGraph(importedRaw, 'Imported watchlist document');
   assertWorkspacePortableVersion(importedRaw, WATCHLIST_SCHEMA_VERSION, 'Imported watchlist document');
@@ -343,6 +356,7 @@ export function mergeWatchlistStores(localRaw: unknown, importedRaw: unknown) {
   let added = 0;
   let updated = 0;
   let skipped = Math.max(0, entries.length - MAX_WATCHLIST_INPUTS);
+  const importedNames = new Set<string>();
   for (const [rawName, rawEntry] of entries.slice(0, MAX_WATCHLIST_INPUTS)) {
     const name = normalizeWatchlistName(rawName);
     const entry = plainRecord(rawEntry);
@@ -350,8 +364,20 @@ export function mergeWatchlistStores(localRaw: unknown, importedRaw: unknown) {
       skipped++;
       continue;
     }
+    const key = name.toLowerCase();
+    const existing = matchingWatchlistName(local, name);
+    if (importedNames.has(key) || (existing !== undefined && existing !== name)) {
+      throw new TypeError('Imported watchlist names must be distinct, including letter case. No lists were changed.');
+    }
+    importedNames.add(key);
     assertHistoricalQuality(entry, importedVersion);
     const normalized = normalizeWatchlistEntry(entry, { recoverLegacyMembership: importedVersion === 5 });
+    if (conflictingProfileIds.size && normalized.domainMetadata.some(item =>
+      item.contexts.some(context => context.brandProfileId !== null && conflictingProfileIds.has(context.brandProfileId))
+      || item.candidate?.matches.some(match => conflictingProfileIds.has(match.brandProfileId))
+    )) {
+      throw new TypeError('Resolve the Brand Profile identifier collision before importing these watchlist references.');
+    }
     if (Object.prototype.hasOwnProperty.call(local, name)) {
       if (normalized.membershipRecovery || local[name]!.membershipRecovery) {
         if (JSON.stringify(normalized) === JSON.stringify(local[name])) { skipped++; continue; }
@@ -367,7 +393,7 @@ export function mergeWatchlistStores(localRaw: unknown, importedRaw: unknown) {
       }
       normalized.domainMetadata = domainMetadata;
       // A newer check without a source is still accepted, but it does not remove the last value that has one.
-      normalized.baseline = retainRegistrationSources(previous.baseline, normalized.baseline);
+      normalized.baseline = retainRegistrationSources(previous.baseline, normalized.baseline, previous.results, normalized.results);
       updated++;
     }
     else if (Object.keys(local).length >= MAX_WATCHLISTS) { skipped++; continue; }

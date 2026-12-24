@@ -10,6 +10,7 @@ import {
   type TestDurationData,
 } from './test-duration-reporter.mts';
 import {
+  assertDistinctUnitReports,
   readVerificationTestInventory,
   readVerificationTimingProfile,
   type VerificationTimingProfile,
@@ -159,7 +160,9 @@ function reportPaths(args: readonly string[]): readonly string[] {
 
 export function main(args = process.argv.slice(2)): number {
   try {
-    const reports = reportPaths(args).map((filename) => parseTestDurationData(readFileSync(filename, 'utf8')));
+    const paths = reportPaths(args);
+    assertDistinctUnitReports(paths);
+    const reports = paths.map((filename) => parseTestDurationData(readFileSync(filename, 'utf8')));
     process.stdout.write(formatTestDurationHealth(buildTestDurationHealth(reports)));
     return 0;
   } catch (error) {

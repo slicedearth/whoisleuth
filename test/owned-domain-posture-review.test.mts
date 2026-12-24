@@ -111,6 +111,22 @@ describe('owned-domain posture review', () => {
     assert.equal(review.attestationCounts.expired, 1);
   });
 
+  test('an aligned group needs all applicable checks and complete source observations', () => {
+    const caa = {
+      id: 'caa', label: 'CAA', status: 'pass' as const, summary: 'Published', detail: '',
+      records: ['0 issue "ca.example.test"'], remediation: '',
+    };
+    const source = postureSource('dns_caa', report.checkedAt);
+    const groupState = (checks: DomainPostureHttpResponse['checks'], id = 'issuance') =>
+      buildOwnedDomainPostureReview(profile, { ...report, checks }, report.checkedAt)
+        .desiredGroups.find((group) => group.id === id)?.state;
+    assert.equal(groupState([{ ...caa, sourceContext: source }]), 'aligned');
+    assert.equal(groupState([{ ...caa, sourceContext: { ...source, state: 'partial', omittedRecords: 1 } }]), 'review');
+    assert.equal(groupState([caa]), 'review');
+    assert.equal(groupState([{ ...caa, id: 'spf' }], 'mail'), 'review');
+    assert.equal(groupState([{ ...caa, id: 'spf', status: 'danger' }], 'mail'), 'action');
+  });
+
   test('labels unavailable dependencies as evidence gaps rather than dangling', () => {
     const review = buildOwnedDomainPostureReview(profile, report);
     assert.equal(review.dependencyCounts.external, 2);

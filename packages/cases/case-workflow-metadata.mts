@@ -202,10 +202,19 @@ export function mergeCaseWorkflowMetadata(local: CaseWorkflowMetadata, incoming:
     if (existing && (existing.url !== target.url || existing.createdAt !== target.createdAt)) throw new TypeError('Imported incident target identity conflicts with retained history. No data was changed.');
     if (!existing || Date.parse(target.updatedAt) > Date.parse(existing.updatedAt)) targets.set(target.id, target);
   }
+  const incidentTargets = [...targets.values()];
+  const active = incidentTargets.filter(target => target.state === 'open');
+  if (active.length > MAX_CASE_INCIDENT_TARGETS) {
+    // Existing over-limit history must remain readable, replayable and resolvable.
+    const retained = new Set(local.incidentTargets.filter(target => target.state === 'open').map(target => target.id));
+    if (active.some(target => !retained.has(target.id))) {
+      throw new RangeError(`Combining these records would exceed ${MAX_CASE_INCIDENT_TARGETS} active incident links. Resolve links or restore separately; no history was removed.`);
+    }
+  }
   const left = local.investigationContext, right = incoming.investigationContext;
   const investigationContext = right && (!left || Date.parse(right.updatedAt) > Date.parse(left.updatedAt)) ? right : left;
   return readCaseWorkflowMetadata({ types: importNewer ? incoming.types : local.types,
-    incidentTargets: [...targets.values()], investigationContext }, domain)!;
+    incidentTargets, investigationContext }, domain)!;
 }
 
 export function caseIncidentTargets(
@@ -216,9 +225,14 @@ export function caseIncidentTargets(
     .filter(target => options.includeResolved || target.state === 'open').map(target => ({ ...target }));
 }
 
-export function caseResponseIncidentUrls(record: CaseRecord): string[] {
+export function caseResponseIncidentUrlDefaults(record: CaseRecord) {
   const urls = new Set(caseIncidentTargets(record).map((target) => target.url));
   const context = caseInvestigationContext(record);
   if (context?.urlRetention === 'exact') urls.add(context.incidentUrl);
-  return [...urls].slice(0, MAX_CASE_INCIDENT_TARGETS);
+  const defaults = [...urls].slice(0, MAX_CASE_INCIDENT_TARGETS);
+  return { urls: defaults, omitted: urls.size - defaults.length };
+}
+
+export function caseResponseIncidentUrls(record: CaseRecord): string[] {
+  return caseResponseIncidentUrlDefaults(record).urls;
 }

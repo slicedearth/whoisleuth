@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   buildBalancedBrowserShardPlan,
   MAX_TIMING_PROVENANCE,
+  parsePlaywrightTimingData,
   verificationTestInventoryFingerprint,
   parseVerificationTimingProfile,
   VERIFICATION_TIMING_PROFILE_PATH,
@@ -13,6 +14,20 @@ import {
 function rawProfile(): Record<string, unknown> {
   return JSON.parse(readFileSync(new URL(`../${VERIFICATION_TIMING_PROFILE_PATH}`, import.meta.url), 'utf8')) as Record<string, unknown>;
 }
+
+test('requires a clean run and an initial pass even when the report shows only one result', () => {
+  const fixture = (retry: number, errors: unknown[]) => ({
+    errors,
+    stats: { expected: 1, unexpected: 0, flaky: 0, skipped: 0 },
+    suites: [{ specs: [{
+      file: 'e2e/example.spec.ts',
+      tests: [{ status: 'expected', results: [{ status: 'passed', duration: 10, retry }] }],
+    }] }],
+  });
+  assert.equal(parsePlaywrightTimingData(fixture(0, [])).get('e2e/example.spec.ts'), 10);
+  assert.throws(() => parsePlaywrightTimingData(fixture(1, [])), /no retries/u);
+  assert.throws(() => parsePlaywrightTimingData(fixture(0, [{ message: 'Fixture teardown failed' }])), /run errors/u);
+});
 
 test('rejects missing, duplicate, unknown, malformed, and unmeasured timing identities', () => {
   const retained = rawProfile();

@@ -6,6 +6,7 @@ import { normalizeOpportunityModelVersion } from '../analysis/opportunity-scorin
 import { normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
 import { latestObservationCohort } from '../evidence/latest-observations.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
+import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { COLLECTION_RECEIPT_CASE_SCHEMA_VERSION, EVIDENCE_FOLLOW_UP_CASE_SCHEMA_VERSION, OBJECT_RESPONSE_CASE_SCHEMA_VERSION, PUBLISHED_V2_3_CASE_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { parseLookupCollectionReceipt, lookupCollectionReceiptIdentity } from '../evidence/lookup-collection-receipt.mts';
@@ -114,10 +115,6 @@ function normalizeMutationList(value: unknown): string[] {
   return [...seen].sort().slice(0, MAX_EVIDENCE_MUTATIONS);
 }
 
-function registrarKey(value: unknown): string {
-  return String(value == null ? '' : value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
 function dayOf(value: unknown): string | null {
   const iso = isoOrNull(value);
   return iso ? iso.slice(0, 10) : null;
@@ -179,6 +176,11 @@ const MATERIAL_FIELD_ORDER: Array<keyof CaseEvidenceMaterial> = [
 // The canonical, comparison-safe value of a material field. Registrar casing,
 // nameserver order, and sub-day timestamps are collapsed so they can never
 // count as a "change"; a non-conclusive availability contributes nothing.
+// Earlier snapshots and their published report timelines used the same ASCII key.
+function earlierRegistrarKey(value: unknown): string {
+  return typeof value === 'string' ? value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : '';
+}
+
 function materialValue(field: keyof CaseEvidenceMaterial, snapshot: CaseEvidenceMaterial, legacyOrder = false): unknown {
   switch (field) {
     case 'availability':
@@ -186,7 +188,7 @@ function materialValue(field: keyof CaseEvidenceMaterial, snapshot: CaseEvidence
         ? snapshot.availability
         : null;
     case 'registrar':
-      return registrarKey(snapshot.registrar) || null;
+      return registrarComparisonKey(snapshot.registrar) || null;
     case 'createdDate':
       return dayOf(snapshot.createdDate);
     case 'expiryDate':
@@ -418,7 +420,14 @@ function buildSnapshot(
       : DEFAULT_EVIDENCE_SOURCE;
 
   const material = canonicalMaterialString(fields);
-  const fingerprint = hashString(legacyOrder ? canonicalMaterialString(fields, true) : material);
+  const ordered = legacyOrder ? canonicalMaterialString(fields, true) : material;
+  let fingerprint = hashString(ordered);
+  // Preserve a matching historical ID, never its lossy key for deduplication.
+  if (fields.registrar && typeof record.fingerprint === 'string' && record.fingerprint !== fingerprint) {
+    const registrar = earlierRegistrarKey(fields.registrar) || null;
+    const previous = hashString(canonicalMaterialString({ ...fields, registrar }, legacyOrder));
+    if (previous === record.fingerprint) fingerprint = previous;
+  }
   const snapshot: CaseEvidenceSnapshot = {
     id: `ev-${fingerprint}`,
     fingerprint,
@@ -579,28 +588,46 @@ export function latestCaseEvidence(
 
 /** Chronological presentation and comparison admission shared by the browser and Case report. */
 export function caseEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined) {
-  return buildEvidenceTimeline(history, 'current');
+  return buildEvidenceTimeline(history, 'current', true);
 }
 
 /** Reproduce published report fields only; not current analyst comparisons. */
-export function publishedCaseEvidenceTimelineForVerification(history: readonly CaseEvidenceSnapshot[], withQuality = false) {
-  return buildEvidenceTimeline(history, withQuality ? 'published' : false);
+export function publishedCaseEvidenceTimelineForVerification(history: readonly CaseEvidenceSnapshot[], withQuality: boolean | 'current' = false) {
+  return buildEvidenceTimeline(history, withQuality === 'current' ? 'current' : withQuality ? 'published' : false);
 }
 
 // Pre-quality reports, then reports with the one-sided nameserver guard, then current comparisons.
 type QualityPolicy = false | 'published' | 'current';
-function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined, enforceCollectionQuality: QualityPolicy) {
+function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null | undefined, enforceCollectionQuality: QualityPolicy, currentTimeline = false) {
+  const registrarKey = currentTimeline ? registrarComparisonKey : earlierRegistrarKey;
   const dated = (history ?? []).map((snapshot) => ({
     snapshot,
     at: normalizeExplicitIsoTimestamp(snapshot.capturedAt),
+    firstEndpoint: false,
   }));
+  // A material repeat can straddle a different observation. Its first time is
+  // an actual comparison point, not another retained checkpoint or a claim of
+  // continuity. Keep one display row and one pin target per retained ID.
+  if (currentTimeline) {
+    const endpoints = dated.flatMap(({ snapshot, at }) => {
+      const first = normalizeExplicitIsoTimestamp(snapshot.firstCapturedAt);
+      if (!first || !at || first >= at) return [];
+      return [{ snapshot, at: first, firstEndpoint: true }];
+    });
+    dated.push(...endpoints);
+  }
   const counts = new Map<string, number>();
   for (const { at } of dated) if (at) counts.set(at, (counts.get(at) ?? 0) + 1);
   const hasUndated = dated.some(({ at }) => at === null);
   dated.sort((a, b) => (a.at === b.at ? 0 : a.at === null ? 1 : b.at === null ? -1 : Date.parse(a.at) - Date.parse(b.at))
     || (a.snapshot.id < b.snapshot.id ? -1 : a.snapshot.id > b.snapshot.id ? 1 : 0));
-  return dated.map(({ snapshot, at }, index) => {
-    const previous = dated[index - 1];
+  // Count ties before folding adjacent repeats. A tied first observation
+  // makes the whole cohort ambiguous, including the following comparison.
+  const points = dated.filter((point, index) => !point.firstEndpoint
+    || counts.get(point.at!) !== 1 || dated[index + 1]?.snapshot !== point.snapshot);
+  return points.flatMap(({ snapshot, at, firstEndpoint }, index) => {
+    if (firstEndpoint) return [];
+    const previous = points[index - 1];
     const isBaseline = index === 0 && !hasUndated && at !== null && counts.get(at) === 1;
     const orderingLimitation = !at || (previous && !previous.at)
       ? 'Capture order is unknown; no temporal change is inferred.'
@@ -608,18 +635,23 @@ function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null |
         ? 'Equal-time snapshots have no unique before-and-after order; no temporal change is inferred.'
         : null;
     const comparable = previous && !orderingLimitation;
-    const changes = comparable ? compareEvidence(previous.snapshot, snapshot, enforceCollectionQuality) : [];
+    const changes = comparable ? compareEvidence(previous.snapshot, snapshot, enforceCollectionQuality, registrarKey) : [];
     const incomparableReasons: Array<ReturnType<typeof caseEvidenceIncomparableReasons>[number] | 'other'> = orderingLimitation
       ? ['other']
-      : comparable ? incomparableReasonsForEvidence(previous.snapshot, snapshot, enforceCollectionQuality) : [];
+      : comparable ? incomparableReasonsForEvidence(previous.snapshot, snapshot, enforceCollectionQuality, registrarKey) : [];
     const collectionContextChanged = Boolean(comparable
       && lookupCollectionReceiptIdentity(previous.snapshot.collectionReceipt) !== lookupCollectionReceiptIdentity(snapshot.collectionReceipt));
     if (comparable && !changes.length && !incomparableReasons.length) {
       const { collectionReceipt: _beforeReceipt, ...before } = previous.snapshot;
       const { collectionReceipt: _afterReceipt, ...after } = snapshot;
+      if (!currentTimeline) {
+        before.registrar = earlierRegistrarKey(before.registrar) || null;
+        after.registrar = earlierRegistrarKey(after.registrar) || null;
+      }
       if (canonicalMaterialString(before) !== canonicalMaterialString(after)) incomparableReasons.push('other');
     }
-    return {
+    return [{
+      ...(comparable && previous?.firstEndpoint && previous.at ? { earlierEndpoint: { snapshot: previous.snapshot, at: previous.at } } : {}),
       snapshot,
       isBaseline,
       hasRepeatedObservation: snapshot.firstCapturedAt !== snapshot.capturedAt,
@@ -628,7 +660,7 @@ function buildEvidenceTimeline(history: readonly CaseEvidenceSnapshot[] | null |
       incomparableReasons,
       orderingLimitation,
       collectionContextChanged,
-    };
+    }];
   });
 }
 
@@ -717,7 +749,9 @@ function valuesMateriallyEqual(
   field: keyof CaseEvidenceMaterial,
   previous: CaseEvidenceSnapshot,
   current: CaseEvidenceSnapshot,
+  registrarKey = registrarComparisonKey,
 ): boolean {
+  if (field === 'registrar') return registrarKey(previous.registrar) === registrarKey(current.registrar);
   return JSON.stringify(materialValue(field, previous)) === JSON.stringify(materialValue(field, current));
 }
 
@@ -725,9 +759,9 @@ function valuesMateriallyEqual(
 // behind each value. Only a source-specific checkpoint can establish a change.
 const PUBLICATION_FIELDS = ['registrar', 'createdDate', 'expiryDate', 'nameservers'] as const;
 
-export function casePublicationDifferences(previous: CaseEvidenceSnapshot, current: CaseEvidenceSnapshot) {
+export function casePublicationDifferences(previous: CaseEvidenceSnapshot, current: CaseEvidenceSnapshot, registrarKey = registrarComparisonKey) {
   return COMPARE_FIELDS.filter(spec => PUBLICATION_FIELDS.some(field => field === spec.field)
-    && !valuesMateriallyEqual(spec.field, previous, current));
+    && !valuesMateriallyEqual(spec.field, previous, current, registrarKey));
 }
 
 export function collectionFieldComparable(field: string, snapshot: CaseEvidenceSnapshot): boolean {
@@ -757,18 +791,19 @@ function incomparableReasonsForEvidence(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
   enforceCollectionQuality: QualityPolicy,
+  registrarKey = registrarComparisonKey,
 ): Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> {
-  if (!previous || !current || previous.fingerprint === current.fingerprint) return [];
+  if (!previous || !current || previous === current) return [];
   const reasons: Array<'observation-context' | 'opportunity-model' | 'scan-depth' | 'risk-model' | 'collection-quality'> = [];
   if (!sameObservationContext(previous, current)) reasons.push('observation-context');
-  const registrationLimited = casePublicationDifferences(previous, current).some(({ field }) =>
+  const registrationLimited = casePublicationDifferences(previous, current, registrarKey).some(({ field }) =>
     enforceCollectionQuality === 'current'
       || (field !== 'nameservers' && (!isPresent(previous[field]) || !isPresent(current[field]))));
   const incompleteWebFields = previous.scanDepth === 'deep' && current.scanDepth === 'deep'
     && (JSON.stringify(previous.webCollectionQuality) !== JSON.stringify(current.webCollectionQuality)
     || COMPARE_FIELDS.some(spec => (spec.modelGate !== 'risk' || riskModelComparable(previous, current))
     && (spec.modelGate !== 'opportunity' || opportunityModelComparable(previous, current))
-    && !valuesMateriallyEqual(spec.field, previous, current)
+    && !valuesMateriallyEqual(spec.field, previous, current, registrarKey)
     && (!collectionFieldComparable(spec.field, previous)
       || (spec.scope === 'page' && previous.httpFinalOrigin !== current.httpFinalOrigin)
       || !collectionFieldComparable(spec.field, current))));
@@ -816,6 +851,7 @@ function compareField(
   spec: CompareFieldSpec,
   before: unknown,
   after: unknown,
+  registrarKey: typeof registrarComparisonKey,
 ): { before: unknown; after: unknown; tone: string } | null {
   switch (spec.type) {
     case 'score': {
@@ -944,6 +980,7 @@ function compareEvidence(
   previous: CaseEvidenceSnapshot | null | undefined,
   current: CaseEvidenceSnapshot | null | undefined,
   enforceCollectionQuality: QualityPolicy,
+  registrarKey = registrarComparisonKey,
 ): EvidenceChange[] {
   if (!previous || !current) return [];
   const bothDeep = previous.scanDepth === 'deep' && current.scanDepth === 'deep';
@@ -966,7 +1003,7 @@ function compareEvidence(
     if (enforceCollectionQuality === 'current' && PUBLICATION_FIELDS.some(field => field === spec.field)) continue;
     if (enforceCollectionQuality && (!collectionFieldComparable(spec.field, previous)
       || !collectionFieldComparable(spec.field, current))) continue;
-    const result = compareField(spec, previous[spec.field], current[spec.field]);
+    const result = compareField(spec, previous[spec.field], current[spec.field], registrarKey);
     if (result) {
       changes.push({ field: spec.field, label: spec.label, before: result.before, after: result.after, tone: result.tone });
       if (changes.length >= MAX_EVIDENCE_CHANGES) break;

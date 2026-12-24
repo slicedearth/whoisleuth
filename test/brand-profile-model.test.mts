@@ -134,6 +134,15 @@ test('field-owned profile updates preserve transaction-current sibling fields', 
   assert.equal(baselined.updatedAt, '2026-07-14T08:04:00.000Z');
 });
 
+test('official channels preserve distinct path case while canonicalising host case', () => {
+  const record = normalizeBrandProfile(profile({ officialChannels: [
+    { platform: 'other', url: 'https://SOCIAL.example/Profile' },
+    { platform: 'other', url: 'https://social.example/Profile' },
+    { platform: 'other', url: 'https://social.example/profile' },
+  ] }));
+  assert.deepEqual(record?.officialChannels.map(item => item.url), ['https://social.example/Profile', 'https://social.example/profile']);
+});
+
 test('normalizes reviewed official channels and rights references without retaining credentials', () => {
   const result = normalizeBrandProfile(profile({
     officialChannels: [

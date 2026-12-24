@@ -170,7 +170,10 @@ Convergence uses one latest observation per observer. If reports at that
 time disagree, the observer cannot establish agreement. The review keeps
 the conflicting reports and does not substitute an older answer. Observations
 dated after the review cannot establish convergence or change readiness.
-Check the source timestamps before repeating the review.
+For each record set, the earliest post-change observation must be at least
+as recent as the last baseline observation. Overlapping windows cannot
+establish a change. A scheduled milestone can be in the future; its actual
+observation, like a preflight or zone observation, cannot.
 
 Domain-control review version 3 keeps renewal reminders separate from observed
 configuration: `due` and `not_due` describe the chosen review date, not DNS or

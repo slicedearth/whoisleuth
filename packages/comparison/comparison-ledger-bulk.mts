@@ -2,9 +2,11 @@ import {
   MAX_BULK_SESSIONS,
   areBulkActivitiesComparable,
   areBulkRiskScoresComparable,
+  bulkAvailabilityComparison,
   compareBulkSessions,
   normalizeBulkSession,
   type BulkSession,
+  bulkRetainedFieldDifferences,
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
@@ -128,6 +130,18 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
     const state = laterState === 'unsupported' ? 'unsupported' : ['error', 'not_found', 'unavailable'].includes(laterState) ? 'unavailable' : 'not_compared';
     return { state, completeness: state === 'not_compared' ? 'partial' : 'unavailable', earlierState, laterState, limitation: 'Both retained family source states must be complete before values are compared.' };
   }
+  if (field.source === 'availability') {
+    const order = bulkAvailabilityComparison(earlier, later);
+    if (order === 'inconclusive' || order === 'unordered') {
+      return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: order === 'inconclusive'
+        ? 'Both saved availability values must be conclusive before comparison.'
+        : 'The availability source times do not establish the selected observation order.' };
+    }
+    if (order === 'retained_only') {
+      return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState,
+        limitation: 'Only saved availability values are compared. Observation order is unknown.' };
+    }
+  }
   if (field.family === 'technology' && [earlier, later].some(row => !bulkTechnologyAllowsComparison(row.comparisonEvidence?.technology, row.webCollectionQuality))) {
     return { state: 'incomplete', completeness: 'partial', earlierState, laterState, limitation: 'Incomplete or truncated technology collection; retained identifiers are not comparable.' };
   }
@@ -148,6 +162,7 @@ function bulkPairCompleteness(earlier: BulkSession, later: BulkSession): Compari
   for (const [domain, left] of before) {
     const right = after.get(domain);
     if (!right || left.scanDepth !== right.scanDepth) return 'partial';
+    if (bulkRetainedFieldDifferences(left, right).some(field => !field.comparable)) return 'partial';
     if (!areBulkRiskScoresComparable(left, right)) return 'partial';
     if (left.riskModelVersion === null || right.riskModelVersion === null || left.riskModelVersion !== right.riskModelVersion
       || left.opportunityModelVersion === null || right.opportunityModelVersion === null || left.opportunityModelVersion !== right.opportunityModelVersion) return 'partial';
@@ -227,6 +242,21 @@ function buildBulkRows(ownerId: string, earlier: BulkSession, later: BulkSession
     const opportunityModelChanged = leftOpportunityVersion !== null
       && rightOpportunityVersion !== null
       && leftOpportunityVersion !== rightOpportunityVersion;
+    for (const { before, after, comparable, undated } of bulkRetainedFieldDifferences(left, right)) {
+      output.add({
+        comparisonId: ownerId, ownerId, entityId: domain, mode: 'temporal',
+        field: before.field, family: before.family,
+        state: comparable ? 'different' : 'not_compared',
+        earlier: bulkSide(earlier, left, before.family, before.value, before.state, before.source),
+        later: bulkSide(later, right, after.family, after.value, after.state, after.source),
+        completeness: comparable ? 'complete' : 'partial',
+        limitations: [
+          'These compact saved observations do not establish removal or the current state of the domain.',
+          ...(!comparable ? ['Comparison requires two complete Deep observations from the same recorded source with usable values and compatible source times.']
+            : undated ? ['Only saved values are compared. Observation order is unknown.'] : []),
+        ],
+      });
+    }
     for (const field of BULK_FIELDS) {
       const beforeValue = field.read(left);
       const afterValue = field.read(right);

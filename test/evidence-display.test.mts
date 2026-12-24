@@ -41,7 +41,7 @@ function deepSnapshot(overrides: Partial<CaseEvidenceSnapshot> = {}): CaseEviden
   return {
     id: 'ev-abc',
     fingerprint: 'abc123',
-    firstCapturedAt: ISO,
+    firstCapturedAt: overrides.capturedAt ?? ISO,
     capturedAt: ISO,
     source: 'lookup',
     inputHostname: null,

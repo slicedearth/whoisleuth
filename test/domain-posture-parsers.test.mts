@@ -39,7 +39,8 @@ describe('SPF', () => {
       { kind: 'include', qualifier: '+', includeIndex: 1 },
       { kind: 'all', qualifier: '-', includeIndex: null },
     ]);
-    assert.equal(parsed.redirect, 'ignored.example.net');
+    assert.equal(parsed.redirect, null);
+    assert.equal(parsed.dnsLookupTerms, 2);
   });
   test('recognizes a strong fail-all policy and counts top-level DNS terms', () => {
     const parsed = parseSpfRecords([['v=spf1 include:_spf.example.net mx -all']]);
@@ -152,6 +153,10 @@ describe('DMARC', () => {
 describe('MTA-STS', () => {
   test('requires one DNS record with an id', () => {
     assert.equal(parseMtaStsDnsRecords(['v=STSv1; id=20260710']).valid, true);
+    for (const invalid of ['v=stsv1; id=foo', 'v=STSv1; id=2026-01-01', 'v=STSv1; id=' + 'x'.repeat(33)]) {
+      assert.equal(parseMtaStsDnsRecords([invalid]).valid, false, invalid);
+    }
+    assert.equal(parseMtaStsDnsRecords(['v=STSv1; id=' + 'A'.repeat(32) + ';']).valid, true);
     assert.equal(parseMtaStsDnsRecords(['v=STSv1']).valid, false);
   });
 
@@ -166,6 +171,12 @@ describe('MTA-STS', () => {
   test('rejects missing mx patterns outside none mode and malformed max_age', () => {
     assert.equal(parseMtaStsPolicy('version: STSv1\nmode: enforce\nmax_age: nope').valid, false);
     assert.equal(parseMtaStsPolicy('version: STSv1\nmode: none\nmax_age: 0').valid, true);
+    const duplicate = parseMtaStsPolicy('version: STSv1\nmode: none\nmax_age: 31557600\nmax_age: 42');
+    assert.equal(duplicate.valid, true);
+    assert.equal(duplicate.maxAge, 31557600);
+    for (const invalid of ['mode: Enforce\nmx: mail.example\nmax_age: 0', 'mode: none\nmax_age: 31557601']) {
+      assert.equal(parseMtaStsPolicy('version: STSv1\n' + invalid).valid, false, invalid);
+    }
   });
 });
 
@@ -178,6 +189,8 @@ describe('TLS-RPT', () => {
       'mailto:reports', 'mailto:@example.test', 'mailto:a..b@example.test', 'mailto:a%0Ab@example.test',
       'mailto:reports@example.test!10m', 'mailto:reports@example.test,', ',mailto:reports@example.test',
       'mailto:reports@example.test?subject', 'mailto:reports@bad_domain.example.test',
+      'mailto:reports@example.test/path', 'mailto:reports@example.test%3Fquery', 'mailto:reports@example.test%23fragment',
+      'mailto:reports@example.test.',
     ]) {
       const parsed = parseTlsRptRecords(['v=TLSRPTv1; rua=' + destination]);
       assert.equal(parsed.valid, false, destination);

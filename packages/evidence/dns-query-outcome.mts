@@ -54,17 +54,23 @@ export function dnsAnswerLimited(value: unknown): boolean {
 }
 
 /** Whether the query itself settled, with all of its records or a negative answer. Only this can support an absence. */
-export function dnsQueryAnswered(value: unknown): boolean {
+export function dnsQueryAnswered(value: unknown, records?: unknown): boolean {
   const state = dnsQueryState(value);
+  // A diagnostic can be inspected alone. When checking a retained answer
+  // pass null for an omitted set, not an invented negative answer.
+  if (records !== undefined) {
+    const present = Array.isArray(records) && records.length > 0;
+    if (present && state === 'not_found' || !present && readDnsQueryOutcome(value) === 'records') return false;
+  }
   return (state === 'success' || state === 'not_found') && !dnsAnswerLimited(value);
 }
 
 /** A legacy aggregate can lack diagnostics, but must not contradict an explicit query limit. */
-export function dnsQueryLimited(dns: unknown, family: string): boolean {
+export function dnsQueryLimited(dns: unknown, family: string, answers: unknown = record(dns).records): boolean {
   const diagnostic = record(record(dns).diagnostics)[family];
   if (diagnostic == null) return false;
-  const values = record(record(dns).records)[family];
-  return !dnsQueryAnswered(diagnostic) || dnsQueryState(diagnostic) === 'not_found' && Array.isArray(values) && values.length > 0;
+  const values = record(answers)[family];
+  return !dnsQueryAnswered(diagnostic, values ?? null);
 }
 
 /** Compact consumers cannot recover per-query errors after they drop the diagnostics. */

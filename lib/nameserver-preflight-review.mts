@@ -62,6 +62,7 @@ function sameSet(left: readonly string[], right: readonly string[]): boolean {
 
 export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = new Date().toISOString()) {
   const input = requireRecord(inputRaw, 'Nameserver preflight input');
+  const generatedAt = timestamp(generatedAtValue, 'generatedAt');
   if (input.schema !== NAMESERVER_PREFLIGHT_INPUT_SCHEMA || input.version !== 1) {
     throw new TypeError(`Nameserver preflight input must use ${NAMESERVER_PREFLIGHT_INPUT_SCHEMA} version 1.`);
   }
@@ -94,11 +95,13 @@ export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = 
     if (observationState === 'unavailable' && (observedAddresses.length || servedNameservers.length || authoritative !== null || soaPrimary !== null || soaSerial !== null)) {
       throw new TypeError(`observations[${index}] cannot contain observed values when unavailable.`);
     }
+    const observedAt = timestamp(item.observedAt, `observations[${index}].observedAt`);
+    if (observedAt > generatedAt) throw new TypeError('The nameserver observation is after the review time.');
     return Object.freeze({
       nameserver,
       state: observationState,
       source: text(item.source, `observations[${index}].source`, 240),
-      observedAt: timestamp(item.observedAt, `observations[${index}].observedAt`),
+      observedAt,
       addresses: observedAddresses,
       authoritative,
       servedNameservers,
@@ -158,7 +161,7 @@ export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = 
   return Object.freeze({
     schema: NAMESERVER_PREFLIGHT_REVIEW_SCHEMA,
     version: NAMESERVER_PREFLIGHT_REVIEW_VERSION,
-    generatedAt: timestamp(generatedAtValue, 'generatedAt'),
+    generatedAt,
     domain,
     state: pass ? 'ready' as const : 'review' as const,
     intendedNameservers,

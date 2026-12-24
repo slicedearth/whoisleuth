@@ -70,6 +70,7 @@
                     <div><strong>{group.label}</strong><span>{group.state}</span></div>
                     <p>{group.purpose}</p>
                     <small>{group.checks.length ? group.checks.map((check) => `${check.label}: ${check.status}`).join(' · ') : 'No compatible check was returned.'}</small>
+                    {#if group.limited}<small>Missing or incomplete evidence prevents alignment.</small>{/if}
                   </article>
                 {/each}
               </div>

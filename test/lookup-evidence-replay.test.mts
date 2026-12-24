@@ -552,7 +552,8 @@ test('WHOIS for the Lookup domain supplies registration facts when RDAP names an
     assert.deepEqual(buildLookupReplayCheckpointFacts(replay).filter(fact => fact.category === 'registration')
       .map(fact => [fact.field, fact.source, fact.completeness]), expected);
   }
-  assert.ok(registration(await capture('example.test', own)).every(fact => fact.source === 'Registry RDAP'));
+  assert.deepEqual(registration(await capture('example.test', own)).map(fact => [fact.id, fact.source]),
+    ['domain', 'registrar', 'created', 'expires', 'nameservers'].map(id => ['registration.' + id, 'Registry RDAP']));
 });
 
 test('a replayed registrar link is complete only when nothing limits the registrar', async () => {

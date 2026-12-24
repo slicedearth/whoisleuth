@@ -5,6 +5,7 @@ import { rdapAttempt } from './rdap-attempts.mts';
 import { MAX_RDAP_ENDPOINT_LENGTH } from './rdap-bootstrap.mts';
 import {
   fetchRdapDetailedWithTimeout,
+  parseRdapBody,
   RdapBodyAdmissionError,
   type RdapFetch,
   type RdapFetchResult,
@@ -209,7 +210,7 @@ export async function fetchRegistrarRdapRecordWithParser(
 
     let data: unknown = null;
     try {
-      data = JSON.parse(upstream.text);
+      data = parseRdapBody(upstream.text);
     } catch {
       // A negative answer may have no explanatory document. It is never a registry decision.
       if (upstream.status !== 404) {

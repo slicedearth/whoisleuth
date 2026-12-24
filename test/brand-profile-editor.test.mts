@@ -252,6 +252,25 @@ test('another record draft is not replaced by a completed save; deletion respect
   assert.equal(editor.state.visible, false);
 });
 
+test('official-site capture admits the first hostname only and canonicalises IDNs before collection', async () => {
+  const { editor } = harness();
+  const seen: string[] = [];
+  const collect = async (domain: string) => { seen.push(domain); return null; };
+  for (const input of [
+    'https://portal.example.test/private?dummy=example#frag', 'example.test/path', 'example.test?value',
+    'person@example.test', 'example.test:80', 'example.test#part', 'ex\tample.test', 'bad..example.test',
+    'x'.repeat(64) + '.example.test', '127.0.0.1',
+  ]) {
+    editor.create(input + '\nother.example.test');
+    await editor.capture(collect);
+  }
+  assert.deepEqual(seen, []);
+  editor.create('  BÜCHER.test. , unrelated.test');
+  await editor.capture(collect);
+  assert.deepEqual(seen, ['xn--bcher-kva.test']);
+  editor.dispose();
+});
+
 test('a capture stays in the form until save, and an inconclusive recapture preserves it', async () => {
   const h = harness();
   h.editor.create('example.test');

@@ -317,6 +317,12 @@ test('RDAP registration remains authoritative and does not invoke the DNS fallba
 });
 
 test('RDAP lifecycle spelling is normalized before availability classification', async () => {
+  for (const statuses of [['not pending delete'], ['pending delete', 'pending restore']]) {
+    const result = await availability('example.test', {
+      fast: true, rdapRecord: { upstreamStatus: 200, parsed: { statuses, nameservers: [] } },
+    });
+    assert.equal(result.state, 'registered');
+  }
   for (const status of ['redemption period', 'Redemption-Period', 'redemptionPeriod', 'pending delete']) {
     const result = await availability('example.test', {
       fast: true,

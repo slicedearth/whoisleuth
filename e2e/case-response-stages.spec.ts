@@ -533,6 +533,12 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await packet.getByRole('button', { name: 'Continue to record delivery', exact: true }).click();
   await expect(actions.getByLabel('Delivery reference', { exact: true })).toHaveValue(/^response-packet-sha256:[a-f0-9]{64}$/u);
   await page.clock.setFixedTime('2026-09-10T10:10:00.000Z');
+  const beforeDelivery = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.actions;
+  await actions.getByLabel(/^Event time/).fill('2026-09-10T09:30');
+  await actions.getByRole('button', { name: 'Mark sent', exact: true }).click();
+  await expect(caseWorkspaceActionStatus(page)).toContainText('Event time cannot precede');
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.actions).toEqual(beforeDelivery);
+  await expect(actions.getByLabel('Delivery reference', { exact: true })).toHaveValue(/^response-packet-sha256:[a-f0-9]{64}$/u);
   await actions.getByLabel(/^Event time/).fill('2026-09-10T10:05:12.345');
   await actions.getByRole('button', { name: 'Mark sent', exact: true }).click();
   await page.clock.setFixedTime('2026-09-10T11:00:00.000Z');

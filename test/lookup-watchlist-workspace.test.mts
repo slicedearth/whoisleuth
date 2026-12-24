@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LookupWatchlistWorkspace } from '../frontend/src/lib/controllers/lookup-watchlist-workspace.ts';
-import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
+import { appendWatchlistScan, normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 
 type Options = ConstructorParameters<typeof LookupWatchlistWorkspace>[0];
 type Saved = Awaited<ReturnType<Options['save']>>;
@@ -65,6 +65,39 @@ test('watchlist context keeps exact-host membership and retains a deliberate nam
   assert.deepEqual(h.workspace.state.names, []);
   h.workspace.reset();
   assert.equal(h.workspace.state.name, '');
+});
+
+test('a delayed link lookup cannot replace a name entered or cleared during the read', async () => {
+  const entry = normalizeWatchlistEntry({ results: [{ domain: 'portal.example.test' }] });
+  for (const draft of ['My choice', '']) {
+    const held = deferred<Awaited<ReturnType<Options['load']>>>();
+    const h = harness({ load: () => held.promise });
+    const reading = h.workspace.refresh();
+    h.workspace.setName(draft);
+    held.resolve({ Existing: entry });
+    await reading;
+    assert.deepEqual(h.workspace.state.names, ['Existing']);
+    assert.equal(h.workspace.state.name, draft);
+  }
+});
+
+test('linked membership includes unobserved candidates without suggesting a multi-domain or paused destination', async () => {
+  const domain = 'portal.example.test';
+  for (const entry of [
+    normalizeWatchlistEntry({ results: [{ domain: 'other.test' }], domainMetadata: [{ domain }] }),
+    normalizeWatchlistEntry({ results: [{ domain }, { domain: 'other.test' }] }),
+  ]) {
+    const h = harness({ load: async () => ({ Mixed: entry }) });
+    await h.workspace.refresh();
+    assert.deepEqual(h.workspace.state.names, ['Mixed']);
+    assert.equal(h.workspace.state.name, 'Monitor · portal.example.test');
+  }
+  const paused = { ...normalizeWatchlistEntry({ results: [{ domain }] }), membershipRecovery: 'legacy_overflow' as const };
+  const h = harness({ load: async () => ({ Paused: paused }) });
+  await h.workspace.refresh();
+  assert.deepEqual(h.workspace.state.names, []);
+  assert.equal(h.workspace.state.membershipPaused, true);
+  assert.equal(h.workspace.state.name, 'Monitor · portal.example.test');
 });
 
 test('only the newest read can publish; reset, context change and disposal invalidate old reads', async () => {

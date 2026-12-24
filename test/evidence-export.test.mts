@@ -495,6 +495,27 @@ describe('lookup evidence export', () => {
     await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(historical)));
   });
 
+  test('uses the correct singular form for one conflict in new exports', async () => {
+    const response = fixtureResponse();
+    const whois = recordValue(recordValue(response.whois).parsed);
+    whois.nameservers = ['other.example'];
+    const build = () => evidence.buildLookupEvidence(response, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    const file = build();
+    const summary = recordValue(recordValue(file.analysis.registryInsights).reconciliation);
+    assert.equal(summary.summary, '1 normalised registry conflict requires source review.');
+    validateLookupEvidenceArtifactStructure(file);
+    const earlier = '1 normalised registry conflict require source review.';
+    await parseLookupEvidenceReplay(JSON.stringify(file));
+    summary.summary = earlier;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(file), /registry insight derivation/u);
+    whois.registrar = 'Other Registrar';
+    const plural = build();
+    const several = recordValue(recordValue(plural.analysis.registryInsights).reconciliation);
+    assert.equal(several.summary, '2 normalised registry conflicts require source review.');
+    several.summary = earlier;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(plural), /registry insight derivation/u);
+  });
+
   test('both readers bind each time qualification to its own source and schema', async () => {
     const response = fixtureResponse();
     const generatedAt = '2026-09-03T12:00:00.000Z';

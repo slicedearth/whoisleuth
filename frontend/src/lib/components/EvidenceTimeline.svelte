@@ -146,6 +146,11 @@
             </span>
           </div>
 
+          {#if entry.earlierEndpoint && !entry.orderingLimitation}
+            <p class="timeline-incomparable-note">Earlier observation retained in a repeated snapshot:
+              <time datetime={entry.earlierEndpoint.at}>{date(entry.earlierEndpoint.at)}</time>
+            </p>
+          {/if}
           {#if entry.changes?.length}
             <ul class="timeline-changes" aria-label="Material changes from previous snapshot">
               {#each entry.changes as change}

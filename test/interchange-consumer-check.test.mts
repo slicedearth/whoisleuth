@@ -229,6 +229,25 @@ test('MISP clocks compare independently by UUID, including unequal, absent, remo
   assert.equal(JSON.stringify(source), original);
 });
 
+test('negative controls require a validation result, not a crashed or empty consumer', () => {
+  for (const control of fixtures.filter(item => item.negative)) {
+    for (const failure of [{ errorType: 'MemoryError' }, { errors: 0 }, {}]) {
+      assert.throws(() => verifyConsumerRoundtrip(control, { id: control.id, valid: false, ...failure }), /explicit rejection/);
+    }
+  }
+});
+
+test('changed attribute values and expiry sightings fail verification regardless of the wall clock', () => {
+  const item = fixture('misp-managed-new');
+  for (const field of ['value', 'expiry']) {
+    const value = structuredClone(item.value);
+    const attribute = attributes(value)[0]!;
+    if (field === 'value') attribute.value = 'different.example';
+    else (attribute.Sighting as Value[])[0]!.date_sighting = String(Date.parse('2026-10-01T00:00:00Z') / 1_000);
+    assert.throws(() => verifyConsumerRoundtrip(item, { id: item.id, valid: true, value }), assert.AssertionError);
+  }
+});
+
 test('hermetic Case projection conserves source provenance through real model serialisation', () => {
   const originals = JSON.stringify(fixtures);
   const reports = fixtures

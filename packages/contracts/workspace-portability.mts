@@ -291,7 +291,7 @@ export const WATCHLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   supportedVersions: WATCHLIST_BROWSER_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'preserve_without_write', migration: 'normalize_to_current', writeSemantics: 'normalized_rewrite',
   byteBudget: MAX_WATCHLIST_READ_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Public version 2 remains readable without inferred collection outcomes. Version 3 retains page and favicon collection quality. Version 7 retains member check times and registration sources, unknown for older rows. Unversioned maps are outside the compatibility boundary.',
+  note: 'Version 2 infers no collection outcomes. Version 3 retains page and favicon quality. Version 7 adds member check times and up to two source-labelled values per registration field, unknown in older rows. Unversioned maps are outside this boundary.',
 });
 export const SHORTLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   id: 'browser.shortlist', kind: 'browser_store', schema: null, currentVersion: SHORTLIST_SCHEMA_VERSION,
@@ -369,7 +369,7 @@ export const WATCHLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   supportedVersions: WATCHLIST_EXPORT_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'reject', migration: 'normalize_to_current', writeSemantics: 'non_destructive_merge',
   byteBudget: MAX_WATCHLIST_PORTABLE_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Versions 2–6 remain readable. Version 6 preserves older membership overflow as paused, exportable records without pruning domains. Version 7 retains member check times and registration sources, unknown for older rows. Brand contexts and incomplete-check baselines remain preserved.',
+  note: 'Versions 2–6 stay readable. Version 6 pauses older membership overflow without pruning domains. Version 7 adds member check times and up to two source-labelled values per registration field. Older rows gain no source. Brand contexts are retained.',
 });
 export const SHORTLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.shortlist', kind: 'export', schema: SHORTLIST_SCHEMA, currentVersion: SHORTLIST_SCHEMA_VERSION,

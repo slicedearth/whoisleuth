@@ -135,6 +135,31 @@ describe('published CLI verification', () => {
       assert.equal(code, 0);
       assert.match(output, /Reviewed candidate bundle: PASS/u);
       assert.equal(fetched, false);
+      const direct = evidence.lockfile.packages['node_modules/direct'];
+      const other = { ...direct, version: '9.0.0', resolved: 'https://registry.npmjs.org/direct/-/direct-9.0.0.tgz' };
+      const nested = `node_modules/${PACKAGE_NAME}/node_modules/direct`;
+      const bridge = 'node_modules/bridge';
+      // The bridge consumes the hoisted copy. Only the nearer copy satisfies the candidate's direct pin.
+      for (const [near, hoisted, matches] of [[direct, other, true], [other, direct, false]] as const) {
+        await writeFile(installed, JSON.stringify({
+          ...evidence,
+          dependencyCount: 3,
+          manifestSha256: { ...evidence.manifestSha256, [nested]: 'c'.repeat(64), [bridge]: 'd'.repeat(64) },
+          lockfile: { ...evidence.lockfile, packages: {
+            ...evidence.lockfile.packages,
+            [nested]: { ...near, dependencies: { bridge: '1.0.0' } },
+            [bridge]: { version: '1.0.0', integrity: direct.integrity,
+              resolved: 'https://registry.npmjs.org/bridge/-/bridge-1.0.0.tgz', dependencies: { direct: hoisted.version } },
+            'node_modules/direct': hoisted,
+          } },
+        }));
+        const checked = verifyRetainedCandidate(VERSION, report, archive, installed);
+        if (matches) assert.equal((await checked).archiveSha256, digest('sha256'));
+        else await assert.rejects(checked, TypeError);
+      }
+      await writeFile(installed, JSON.stringify({ ...evidence, lockfile: { ...evidence.lockfile,
+        packages: { ...evidence.lockfile.packages, 'node_modules/direct': other } } }));
+      await assert.rejects(verifyRetainedCandidate(VERSION, report, archive, installed), TypeError);
       for (const mutation of [
         { ...evidence, archiveSha256: 'c'.repeat(64) },
         { ...evidence, packageVersion: '9.0.0' },

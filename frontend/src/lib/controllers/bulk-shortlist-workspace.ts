@@ -158,14 +158,15 @@ export class BulkShortlistWorkspace {
   }
   async #clear(): Promise<void> {
     const storage = await this.#ready('changing it');
+    const reviewed = this.#state.records;
     if (
       !storage ||
-      !this.#state.records.length ||
+      !reviewed.length ||
       !this.#options.confirm('Remove every domain from the shortlist?')
     )
       return;
     try {
-      await storage.clearShortlist();
+      await storage.clearShortlist(reviewed);
       this.#update({ records: [], status: 'Shortlist cleared.' });
     } catch (cause) {
       this.#update({

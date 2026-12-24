@@ -264,6 +264,15 @@ async function mergeWorkspacePreview(
   const definitions = dataSections
     .map((section) => definitionBySection.get(section.id))
     .filter((definition): definition is AnyLocalDataCollectionDefinition => Boolean(definition));
+  // Read profile identities in the same revision check, even for a watchlist-only restore.
+  // Unselected documents stay unchanged and are not rollback targets.
+  const archivedBrandProfiles = preview.sections.find(section => section.id === 'brandProfiles' && section.status !== 'unsupported')?.data;
+  const guardedDefinitions = [...definitions];
+  if (archivedBrandProfiles !== undefined && selected.has('watchlists') && !selected.has('brandProfiles')) {
+    const profiles = definitionBySection.get('brandProfiles');
+    if (!profiles) throw new Error('Cannot check local Brand Profile identities.');
+    guardedDefinitions.push(profiles);
+  }
   let results: WorkspaceImportSummary[] = [];
   let previousDocuments = new Map<string, unknown>();
   let appliedDocuments = new Map<string, unknown>();
@@ -271,7 +280,7 @@ async function mergeWorkspacePreview(
   let dataApplied = false;
   try {
     if (definitions.length) {
-      results = await (await browserLocalDataProvider()).updateMany(definitions, (documents) => {
+      results = await (await browserLocalDataProvider()).updateMany(guardedDefinitions, (documents) => {
         previousDocuments = new Map(documents);
         const next = new Map(documents);
         const summaries: WorkspaceImportSummary[] = [];
@@ -283,7 +292,7 @@ async function mergeWorkspacePreview(
         if (reviewedRecords && !reviewedRecords.isCurrent(currentBrowserWorkspaceId(), input, dataSections)) {
           throw new WorkspaceRecordReviewChangedError();
         }
-        for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt)) {
+        for (const result of mergeReadyWorkspaceArchiveData(input, dataSections, preview.generatedAt, archivedBrandProfiles)) {
           if (result.id === 'cases' && result.pruned && !reviewedCases) throw new WorkspaceCaseReviewChangedError(true);
           const definition = definitionBySection.get(result.id);
           if (!definition) throw new Error('The selected workspace section has no storage owner.');

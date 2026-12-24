@@ -31,7 +31,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
   const truncatedFields = new Set<string>();
   const expandedStreetFields = new Set<string>();
   const nameservers = new Set<string>();
-  const statuses = new Set<string>();
+  const registryStatuses = new Set<string>();
   let registrarIdentifiers = 0;
 
   source.forEach((hop, hopIndex) => {
@@ -48,6 +48,11 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
     // responses that they'd false-match that IANA hop too, so they're only
     // tried against later, registry-level hops.
     const isRootHop = hopIndex === 0;
+    // The published clock belongs to the registry. Later referrals may
+    // enrich contacts but cannot supply lifecycle facts under that clock.
+    const statuses = hopIndex === 1 ? registryStatuses : new Set<string>();
+    const dates = ['createdDate', 'expiryDate', 'updatedDate'] as const;
+    const priorDates = dates.map(key => fields[key]);
     for (const [key, res] of Object.entries(WHOIS_FIELD_PATTERNS)) {
       // IANA's root hop describes the TLD and its operator, never a contact
       // for the queried registrable domain. Domain contacts therefore come
@@ -107,6 +112,12 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
       statuses,
       truncatedFields,
     });
+    if (hopIndex !== 1) {
+      dates.forEach((key, index) => {
+        if (priorDates[index] !== undefined) fields[key] = priorDates[index];
+        else delete fields[key];
+      });
+    }
   });
 
   // Dedicated legacy-format parsers above populate some fields outside the
@@ -151,7 +162,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
   return {
     ...fields,
     nameservers: [...nameservers],
-    statuses: [...statuses],
+    statuses: [...registryStatuses],
     createdDateIso,
     expiryDateIso,
     updatedDateIso,

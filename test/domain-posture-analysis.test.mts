@@ -28,6 +28,22 @@ function fixtureResolver(fixtures: Record<string, ReturnType<typeof query>>) {
 const distinctOrganisations = async (domain: string) => domain;
 
 describe('bounded SPF expansion', () => {
+  test('allows ten includes after the initial record and no eleventh follow-up', async () => {
+    for (const count of [10, 11]) {
+      const terms = Array.from({ length: count }, (_, index) => 'include:mail' + index + '.example');
+      let calls = 0;
+      const result = await expandSpfPolicy('example.test', query(['v=spf1 ' + terms.join(' ') + ' -all']), async () => {
+        calls++;
+        return query(['v=spf1 -all']);
+      });
+      assert.equal(result.state, count === 10 ? 'complete' : 'partial');
+      assert.equal(result.dnsLookupTerms, count);
+      assert.equal(result.lookupsUsed, 1 + calls);
+      if (count === 10) assert.equal(calls, 10);
+      else assert.ok(calls <= 10);
+    }
+  });
+
   test('recurses through literal include and redirect policies with explicit counts', async () => {
     const resolver = fixtureResolver({
       '_spf.mail.example.net': query(['v=spf1 include:_edge.mail.example.net ~all']),
@@ -96,7 +112,7 @@ describe('bounded SPF expansion', () => {
     );
 
     assert.equal(result.state, 'partial');
-    assert.ok(result.dnsLookupTerms > result.lookupLimit);
+    assert.equal(result.dnsLookupTerms, 12);
     assert.ok(result.issues.some((issue) => /more than 10/u.test(issue)));
   });
 });

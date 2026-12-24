@@ -733,6 +733,17 @@ export function providerOutcomeRequiresObjectScope(outcome: unknown): boolean {
   return outcome === 'provider_reports_resolved' || outcome === 'partially_remediated';
 }
 
+/** New transitions must follow the state they rely on. Imported conflicts remain reviewable. */
+function appendTime(action: CaseActionRecord, value: unknown): string {
+  const occurredAt = optionalIso(value);
+  if (!occurredAt) throw new Error('Enter a valid UTC event time. No action changes were saved.');
+  const previous = action.history.filter(event => event.applied).at(-1)?.occurredAt ?? action.createdAt;
+  if (Date.parse(occurredAt) < Date.parse(previous)) {
+    throw new Error(`Event time cannot precede the last applied action event (${previous}). No action changes were saved.`);
+  }
+  return occurredAt;
+}
+
 export function appendCaseActionTransition(
   current: readonly CaseActionRecord[],
   actionId: string,
@@ -782,7 +793,7 @@ export function appendCaseActionTransition(
   if (packetReceipt && (packetReceipt.recipient !== action.recipient
     || JSON.stringify(packetReceipt.responseObjects) !== JSON.stringify(action.responseObjects ?? []))) throw new TypeError('The delivered packet receipt no longer matches this action recipient or scope.');
   if (action.correction && nextState === 'submitted' && !packetReceipt) throw new TypeError('Record the separately prepared correction packet receipt only after actual delivery.');
-  const occurredAt = optionalIso(item.occurredAt) ?? now;
+  const occurredAt = appendTime(action, item.occurredAt ?? now);
   const event = normalizeActionEvent({
     ...item,
     ...(selectedObjects !== undefined ? { responseObjects: selectedObjects } : action.responseObjects === undefined ? {} : { responseObjects: action.responseObjects }),
@@ -800,11 +811,20 @@ export function appendCaseActionTransition(
     history: [...action.history, event],
     historyOmitted: action.historyOmitted,
   }, now, currentActionNormalizationOptions(validPinIds));
-  return normalizeCaseActions(
+  const result = normalizeCaseActions(
     current.map((candidate) => candidate.id === actionId ? updated : candidate),
     now,
     currentActionNormalizationOptions(validPinIds),
   );
+  const saved = result.find(candidate => candidate.id === actionId);
+  if (saved?.state !== nextState || !saved.history.some(candidate => candidate.id === event.id && candidate.applied)) {
+    throw new Error('The new event could not be applied to the current action history. No action changes were saved.');
+  }
+  const previouslyApplied = new Set(action.history.filter(candidate => candidate.applied).map(candidate => candidate.id));
+  if (saved.history.some(candidate => !candidate.applied && previouslyApplied.has(candidate.id))) {
+    throw new Error('This transition would displace an earlier action event. Enter a more precise event time. No action changes were saved.');
+  }
+  return result;
 }
 
 const ACTION_REVIEW_MATERIAL_FIELDS = [
@@ -859,7 +879,7 @@ export function updateCaseAction(
         id: freshId('action-event'),
         previousState: existing.state,
         nextState: 'drafting',
-        occurredAt: now,
+        occurredAt: appendTime(existing, now),
         sourceClass: 'browser_local',
         provenance: 'material_action_change',
         ...(updated.responseObjects === undefined ? {} : { responseObjects: updated.responseObjects }),
@@ -871,7 +891,7 @@ export function updateCaseAction(
         originActionId: updated.originActionId,
       }],
     }, now, currentActionNormalizationOptions(validPinIds));
-    if (!invalidated) throw new Error('The material action change could not be retained safely.');
+    if (invalidated?.state !== 'drafting') throw new Error('The material action change could not be retained safely.');
     updated = invalidated;
   }
   const interim = current.map((item) => item.id === id ? updated : item);

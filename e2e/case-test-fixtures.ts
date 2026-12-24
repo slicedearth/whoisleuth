@@ -44,12 +44,12 @@ export interface SnapshotOverrides {
  * exact-reference browser action, resolve the admitted collection's IDs. */
 export function snapshot(overrides: SnapshotOverrides = {}) {
   const id = overrides.id ?? 'ev-abc';
+  const capturedAt = overrides.capturedAt ?? '2026-06-01T00:00:00.000Z';
   return {
     id,
     fingerprint: overrides.fingerprint ?? id,
-    firstCapturedAt:
-      overrides.firstCapturedAt ?? '2026-06-01T00:00:00.000Z',
-    capturedAt: overrides.capturedAt ?? '2026-06-01T00:00:00.000Z',
+    firstCapturedAt: overrides.firstCapturedAt ?? capturedAt,
+    capturedAt,
     source: overrides.source ?? 'lookup',
     inputHostname: overrides.inputHostname ?? null,
     scanDepth: overrides.scanDepth ?? 'deep',

@@ -1315,6 +1315,38 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
   expect(activeProfile).toBeNull();
 });
 
+test('a profile conflict blocks dependent Watchlists but not an unrelated restore', async ({ page }) => {
+  const id = 'review-profile';
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile(id, 'Existing profile')]),
+  }, { clearStorage: true, destination: '/dashboard' });
+  const initial = (await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 })).records;
+  const domain = 'watch.example';
+  for (const linked of [true, false]) {
+    const contexts = linked ? [{ brandProfileId: id, priority: 'p1', reason: 'Review', changedAt: NOW }] : [];
+    const archive = await buildWorkspaceArchive({
+      brandProfiles: [profile(id, 'Different profile')],
+      watchlists: { Review: linked ? { results: [], domainMetadata: [{ domain, contexts }] } : watchlistEntry(domain) },
+    }, { generatedAt: NOW });
+    await reviewWorkspaceBackup(page, { name: 'watch-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+    const watchlists = workspaceArchiveSections(page).getByRole('checkbox', { name: /^Watchlists/iu });
+    if (linked) {
+      await expect(watchlists).toBeDisabled();
+      await expect(watchlists).not.toBeChecked();
+      await page.reload();
+      continue;
+    }
+    await expect(watchlists).toBeChecked();
+    for (const checkbox of await workspaceArchivePreview(page).getByRole('checkbox').all()) {
+      if (await checkbox.isChecked()) await checkbox.uncheck();
+    }
+    await watchlists.check();
+    await workspaceArchivePreview(page).getByRole('button', { name: 'Add selected data' }).click();
+    await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+    expect((await readBrowserLocalCollection(page, 'brand_profiles')).records).toEqual(initial);
+  }
+});
+
 test('workspace archive import reports future sections and rolls back an interrupted merge', async ({ page }) => {
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);

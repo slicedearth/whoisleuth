@@ -7,7 +7,7 @@ import {
   buildDomainAssurance,
 } from '../lib/domain-assurance.mts';
 
-const NOW = '2026-08-04T00:00:00.000Z';
+const NOW = '2026-08-05T02:00:00.000Z';
 
 describe('domain assurance', () => {
   test('requires explicit zones for current inputs and rejects reader-only version 1', () => {
@@ -101,6 +101,14 @@ describe('domain assurance', () => {
     assert.deepEqual(document.result.concentrations.map((entry) => entry.provider), ['Mailbox A', 'Registrar A']);
     assert.ok(document.result.unknownDependencies > 0);
     assert.match(document.result.review.reasons.join(' '), /1 recovery readiness check is recorded as not ready/u);
+  });
+
+  test('does not shorten a retirement target by discarding a path or fragment', () => {
+    for (const domain of ['retired.example/archive', 'retired.example#review']) {
+      assert.throws(() => buildDomainAssurance({
+        schema: DOMAIN_ASSURANCE_INPUT_SCHEMA, version: DOMAIN_ASSURANCE_VERSION, kind: 'retirement', domain, checks: {},
+      }, NOW), /valid domain name/u);
+    }
   });
 
   test('keeps unchecked retirement controls distinct from negative checks', () => {

@@ -142,6 +142,11 @@ describe('fixed investigation plans', () => {
     assert.throws(() => parseCliArguments(['workflow-plan', '--list', 'example.test']), CliUsageError);
     assert.throws(() => parseCliArguments(['workflow-plan', '--list', '--explain', 'domain-triage']), CliUsageError);
     assert.throws(() => buildInvestigationPlan('domain-triage', 'not a domain', NOW), /requires one valid domain/iu);
+    for (const value of ['example.test/path', 'example.test?filter', 'example.test#section', 'example.test\\path', '%65xample.test', 'example.test..']) {
+      assert.throws(() => buildInvestigationPlan('domain-triage', value, NOW), /requires one valid domain/iu);
+    }
+    assert.equal(buildInvestigationPlan('domain-triage', 'BÜCHER.test.', NOW).subject, 'xn--bcher-kva.test');
+    assert.equal(buildInvestigationPlan('lookalike-review', 'Example/Brand', NOW).subject, 'example/brand');
     assert.throws(
       () => buildInvestigationPlan('domain-triage', 'example.test', '2026-08-03T05:00:00'),
       /explicit timezone/iu,

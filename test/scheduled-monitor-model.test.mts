@@ -22,6 +22,7 @@ import {
   SCHEDULED_MONITOR_SCHEMA_VERSION,
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import type { ScheduledWatchlist } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
+import { selectScheduledMonitorTick } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 
 const NOW = '2026-07-16T08:00:00.000Z';
 const WATCHLIST_ID = 'watchlist-00000001';
@@ -421,6 +422,20 @@ test('drops runs for disabled watchlists and releases malformed leases without l
   assert.ok(normalized.activeRun);
   assert.equal(normalized.activeRun.lease, null);
   assert.equal(required(normalized.watchlists[0]).status, 'queued');
+
+  const { enabled: _enabled, ...missing } = storedWatchlist;
+  const due = (current: typeof normalized) => selectScheduledMonitorTick(current, Date.parse(NOW), 60_000).due;
+  assert.equal(due(normalizeScheduledMonitorState(state([storedWatchlist]))).length, 1);
+  for (const candidate of [missing, { ...storedWatchlist, status: 'paused' },
+    ...[null, 'false', 'true', 0, 1].map(enabled => ({ ...storedWatchlist, enabled }))]) {
+    const recovered = normalizeScheduledMonitorStateWithRecovery(state([candidate], activeRun));
+    assert.equal(recovered.recovery?.categories.normalisedWatchlists, 1);
+    assert.equal(recovered.state.activeRun, null);
+    const list = required(recovered.state.watchlists[0]);
+    assert.deepEqual([list.enabled, list.status, list.nextRunAt], [false, 'paused', null]);
+    assert.deepEqual(due(recovered.state), []);
+    assert.equal(normalizeScheduledMonitorStateWithRecovery(recovered.state).recovery, null);
+  }
 
   const disabled = { ...storedWatchlist, enabled: false, status: 'paused' };
   const paused = normalizeScheduledMonitorState(state([disabled], activeRun));

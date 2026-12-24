@@ -418,7 +418,7 @@ export function projectBulkDomainComparison(raw: unknown, details: ProjectionDet
     const values = dnsValues(result, family);
     // A full saved Lookup has the same address-family evidence as a browser
     // replay. Aggregate DNS success alone cannot qualify a retained A or AAAA set.
-    const answer = savedLookupDns && (family === 'a' || family === 'aaaa')
+    const answer = collected && savedLookupDns && (family === 'a' || family === 'aaaa')
       ? dnsAddressFamilyEvidence(savedLookupDns, family) : null;
     const reported = !answer ? familyState(family)
       : answer.state === 'success' ? 'complete' : answer.state === 'unknown' ? 'unavailable' : answer.state;

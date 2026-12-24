@@ -328,9 +328,13 @@ export function assertMispPrivacy(value: Value): void {
   }
 }
 
+const REVIEW_AT = '2026-08-04T00:00:00.000Z';
+
 export function verifyConsumerRoundtrip(fixture: ConsumerFixture, result: ConsumerResult) {
   if (fixture.negative) {
     assert.equal(result.valid, false, 'Malformed control must not validate.');
+    assert.ok(!result.errorType && Number.isSafeInteger(result.errors) && result.errors! > 0,
+      'A malformed control requires an explicit rejection, not a consumer failure.');
     return { id: fixture.id, state: 'rejected control' as const };
   }
   assert.equal(
@@ -343,6 +347,7 @@ export function verifyConsumerRoundtrip(fixture: ConsumerFixture, result: Consum
     parseExternalIntelligenceDocument(
       value,
       createHash('sha256').update(JSON.stringify(value)).digest('hex'),
+      { now: REVIEW_AT },
     );
   const before = importPreview(fixture.value),
     after = importPreview(returned);
@@ -352,6 +357,7 @@ export function verifyConsumerRoundtrip(fixture: ConsumerFixture, result: Consum
     'Normalised claims, IDs, clocks and markings changed through the consumer.',
   );
   assert.equal(after.truncated, false);
+  assert.deepEqual(after.exclusions, before.exclusions, 'Exclusion identity or reason changed.');
   if (fixture.format === 'stix') {
     const old = objects(fixture.value),
       next = objects(returned);
@@ -405,6 +411,8 @@ export function verifyConsumerRoundtrip(fixture: ConsumerFixture, result: Consum
       'MISP first_seen or last_seen was not preserved by attribute UUID.');
     for (const source of attributes(fixture.value)) {
       const item = attributes(returned).find((candidate) => candidate.uuid === source.uuid)!;
+      assert.equal(item.value, source.value);
+      assert.deepEqual(item.Sighting ?? [], source.Sighting ?? [], 'MISP sightings changed.');
       assert.equal(item.deleted, source.deleted);
       assert.equal(
         item.comment,
@@ -451,14 +459,14 @@ export function verifyConsumerCaseProjection(value: Value) {
   const imported = parseExternalIntelligenceDocument(
     value,
     createHash('sha256').update(original).digest('hex'),
-    { now: '2026-08-04T00:00:00.000Z' },
+    { now: REVIEW_AT },
   );
-  const record = createCase({ domain: 'candidate.example' }, '2026-08-04T00:00:00.000Z');
+  const record = createCase({ domain: 'candidate.example' }, REVIEW_AT);
   const merged = mergeExternalIntelligenceIntoCase(
     [record],
     record.id,
     imported,
-    '2026-08-04T00:00:00.000Z',
+    REVIEW_AT,
   );
   assert.equal(merged.assertionsAdded, imported.items.length);
   const saved = normalizeCaseStore(JSON.parse(JSON.stringify(merged.cases))).cases[0]!;

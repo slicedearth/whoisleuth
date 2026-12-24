@@ -388,6 +388,11 @@ test('saved Lookup comparison does not mistake omitted or capped answers for a c
   assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-a')?.state, 'unavailable');
   assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-aaaa')?.state, 'different');
   assert.equal(compare(earlier, absent).find(row => row.id === 'dns-a')?.state, 'missing');
+  const failed = JSON.parse(make(next, { a: ['192.0.2.2'], aaaa: ['2001:db8::2'] }));
+  failed.availability.dns.status = 'error';
+  for (const family of ['dns-a', 'dns-aaaa']) {
+    assert.equal(compare(earlier, JSON.stringify(failed)).find(row => row.id === family)?.state, 'unavailable');
+  }
   const cappedLeft = make(NOW, { a: retained, aaaa: ['2001:db8::1'] });
   const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
   const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');

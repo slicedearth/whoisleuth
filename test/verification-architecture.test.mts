@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -264,19 +264,34 @@ describe('verification architecture contracts', () => {
           provenanceId: 'unit-local-provenance-replacement-test',
         },
       );
-      const partial = path.join(directory, 'partial.txt');
+      const alias = path.join(directory, 'report-alias.txt');
+      linkSync(reports[0]!, alias);
+      const repeated = [reports[0]!, reports[0]!, reports[0]!].map(file => `--report=${file}`);
+      assert.throws(() => buildVerificationTimingUpdateCandidate([
+        '--update-candidate', '--lane=unit', ...repeated,
+        '--provenance-id=unit-duplicate-test',
+        '--environment=local-test-environment',
+        '--sample-basis=repeated-report',
+      ]), /distinct regular report files/u);
+      const health = spawnSync(process.execPath, [
+        'tools/test-duration-health.mts', `--report=${reports[0]}`, `--report=${reports[1]}`, `--report=${alias}`,
+      ], {
+        cwd: REPOSITORY_ROOT, env: environmentWithoutV8Coverage(), encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
+      });
+      assert.ifError(health.error);
+      assert.equal(health.status, 2);
+      assert.match(health.stderr, /distinct regular report files/u);
       const partialFiles = unitFiles.slice(0, -1);
-      writeFileSync(partial, createTestDurationReport(
+      const partial = createTestDurationReport(
         partialFiles.map((file) => ({ name: 'catalogue', file: file.file, durationMs: 1, failed: false })),
         20,
         { passed: partialFiles.length, failed: 0, cancelled: 0, skipped: 0, todo: 0, durationMs: partialFiles.length },
-      ));
+      );
+      for (const report of reports) writeFileSync(report, partial);
       assert.throws(() => buildVerificationTimingUpdateCandidate([
         '--update-candidate',
         '--lane=unit',
-        `--report=${partial}`,
-        `--report=${partial}`,
-        `--report=${partial}`,
+        ...reports.map(report => `--report=${report}`),
         '--provenance-id=unit-incomplete-regression-test',
         '--environment=local-test-environment',
         '--sample-basis=incomplete-regression',

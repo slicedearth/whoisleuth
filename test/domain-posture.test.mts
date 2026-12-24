@@ -34,6 +34,25 @@ function byId(report: ReturnType<typeof buildPostureReport>, id: string) {
   return requiredValue(report.checks.find((item) => item.id === id));
 }
 
+test('distinguishes a logo opt-out and reporting-only CAA from enforcement', () => {
+  const input = strongInput();
+  input.bimi = query(['v=BIMI1; l=; a=;']);
+  input.caa = query([{ critical: 0, iodef: 'mailto:security@example.test' }]);
+  const report = buildPostureReport('example.test', input);
+  assert.equal(byId(report, 'bimi').status, 'info');
+  assert.match(byId(report, 'bimi').summary, /declin/i);
+  assert.equal(byId(report, 'caa').status, 'warning');
+  assert.match(byId(report, 'caa').summary, /issuance/i);
+});
+
+test('does not follow redirects or includes made unreachable by all', async () => {
+  const expansion = await expandSpfPolicy('example.test',
+    query(['v=spf1 redirect=other.example -all include:third.example']),
+    async () => assert.fail('An unreachable branch was queried'));
+  assert.equal(expansion.dnsLookupTerms, 0);
+  assert.equal(expansion.branches.length, 1);
+});
+
 test('SPF expansion-to-report conserves qualifiers, ordering and permissive-path caveats', async () => {
   const fixtures: Record<string, ReturnType<typeof query<string>>> = {
     'allow.example.net': query(['v=spf1 +all']),
@@ -357,8 +376,8 @@ describe('buildPostureReport', () => {
 
     input.registry.dsRecordCount = 0;
     const missingDs = byId(buildPostureReport('example.test', input), 'dnssec_delegation_consistency');
-    assert.equal(missingDs.status, 'warning');
-    assert.match(missingDs.detail, /publication differences|incomplete upstream/iu);
+    assert.equal(missingDs.status, 'info');
+    assert.match(missingDs.detail, /keys instead of DS/iu);
 
     input.registry.dsDataTruncated = true;
     assert.equal(byId(buildPostureReport('example.test', input), 'dnssec_delegation_consistency').status, 'info');

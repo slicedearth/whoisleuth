@@ -316,17 +316,18 @@ function extractImportPatch(raw: unknown, importedVersion: number): ImportPatch 
     legacyTimestamps: importedVersion < PUBLISHED_V2_3_CASE_SCHEMA_VERSION,
     sourceVersion: importedVersion,
   };
+  const immutableOptions = { ...timestampOptions, rejectIdentityConflicts: true };
   const rawEvidence = Array.isArray(record.evidenceHistory) ? record.evidenceHistory : [];
   const evidencePins = normalizeCaseEvidencePins(record.evidencePins, normalizedFallback, {
     allowCertificateObservation: importedVersion >= 11,
-    ...timestampOptions,
+    ...immutableOptions,
   });
   const pinIds = new Set(evidencePins.map((item) => item.id));
   const actions = normalizeCaseActions(record.actions, normalizedFallback, { ...timestampOptions, validEvidencePinIds: pinIds });
   const assertions = normalizeCaseAssertions(record.assertions, normalizedFallback, pinIds, timestampOptions);
-  const decisions = normalizeCaseDecisions(record.decisions, normalizedFallback, pinIds, timestampOptions);
+  const decisions = normalizeCaseDecisions(record.decisions, normalizedFallback, pinIds, immutableOptions);
   const manualTrail = normalizeCaseManualTrail(record.manualTrail, normalizedFallback, timestampOptions);
-  const sightings = normalizeCaseSightings(record.sightings, normalizedFallback, pinIds, timestampOptions);
+  const sightings = normalizeCaseSightings(record.sightings, normalizedFallback, pinIds, immutableOptions);
   const observedEffects = normalizeCaseObservedEffectHistory(
     importedVersion >= 13 ? record.observedEffects : undefined,
     normalizedFallback,
@@ -427,18 +428,25 @@ function retainLocalAuthoredRecords<T extends { id: string }>(
   local: readonly T[],
   imported: readonly T[],
   maximum: number,
+  immutableKind?: 'pins' | 'sightings' | 'decisions',
 ): { records: T[]; omitted: number } {
   const records = [...local];
-  const retainedIds = new Set(records.map((item) => item.id));
+  const retained = new Map(records.map(item => [item.id, item]));
   let omitted = 0;
   for (const item of imported) {
-    if (retainedIds.has(item.id)) continue;
+    const previous = retained.get(item.id);
+    if (previous) {
+      if (immutableKind && canonicalArtifactJsonV2(previous) !== canonicalArtifactJsonV2(item)) {
+        throw new TypeError(`One Case identifier refers to different retained ${immutableKind}. Import into a separate workspace instead.`);
+      }
+      continue;
+    }
     if (records.length >= maximum) {
       omitted += 1;
       continue;
     }
     records.push(item);
-    retainedIds.add(item.id);
+    retained.set(item.id, item);
   }
   return { records, omitted };
 }
@@ -512,7 +520,7 @@ function applyImportPatch(
   const fallback = patch.updatedAt || local.updatedAt;
   const noteSelection = retainLocalAuthoredRecords(local.notes, patch.notes, MAX_NOTES_PER_CASE);
   const historySelection = mergeImportedEvidenceHistory(local.evidenceHistory, patch.evidenceHistory, local.domain);
-  const pinSelection = retainLocalAuthoredRecords(local.evidencePins, patch.evidencePins, MAX_CASE_EVIDENCE_PINS);
+  const pinSelection = retainLocalAuthoredRecords(local.evidencePins, patch.evidencePins, MAX_CASE_EVIDENCE_PINS, 'pins');
   const evidencePins = normalizeCaseEvidencePins(pinSelection.records, fallback);
   const checkpointCollectionReceipts = mergeCaseCheckpointReceipts(local, patch, evidencePins);
   const pinIds = new Set(evidencePins.map((item) => item.id));
@@ -525,7 +533,10 @@ function applyImportPatch(
   const linkedBranches = normalizeCaseInvestigationBranches(patch.branches, fallback, branchReferences);
   const branches = mergeCaseInvestigationBranches(localBranches,
     admitUpdates(localBranches, linkedBranches, MAX_CASE_INVESTIGATION_BRANCHES), fallback, branchReferences);
-  const sightingSelection = retainLocalAuthoredRecords(local.sightings, patch.sightings, MAX_CASE_SIGHTINGS);
+  // An earlier import at pin capacity may have retained the record without
+  // its unavailable link. Compare the same retainable projection on replay.
+  const linkedSightings = normalizeCaseSightings(patch.sightings, fallback, pinIds);
+  const sightingSelection = retainLocalAuthoredRecords(local.sightings, linkedSightings, MAX_CASE_SIGHTINGS, 'sightings');
   const sightings = normalizeCaseSightings(sightingSelection.records, fallback, pinIds);
   const sightingIds = new Set(sightings.map((item) => item.id));
   // The normalisers supply chronological histories. Fill free slots newest first
@@ -567,7 +578,8 @@ function applyImportPatch(
     throw new Error('The import would remove a local closure. No changes were saved.');
   }
   const brandProfileReferences = unionCaseBrandProfileIds(local.brandProfileIds, patch.brandProfileIds);
-  const decisionSelection = retainLocalAuthoredRecords(local.decisions, patch.decisions, MAX_CASE_DECISIONS);
+  const linkedDecisions = normalizeCaseDecisions(patch.decisions, fallback, pinIds);
+  const decisionSelection = retainLocalAuthoredRecords(local.decisions, linkedDecisions, MAX_CASE_DECISIONS, 'decisions');
   const decisions = normalizeCaseDecisions(decisionSelection.records, fallback, pinIds);
   const trailSelection = retainLocalAuthoredRecords(local.manualTrail, patch.manualTrail, MAX_CASE_MANUAL_TRAIL_EVENTS);
   const manualTrail = normalizeCaseManualTrail(trailSelection.records, fallback);

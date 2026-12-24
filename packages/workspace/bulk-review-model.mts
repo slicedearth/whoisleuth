@@ -252,11 +252,18 @@ export function upsertBulkReviewPreset(raw: unknown, input: unknown, now = new D
   const candidate = normalizePreset({ ...record(input), updatedAt: now }, now);
   if (!candidate) throw new Error('Enter a name before saving the Bulk review view.');
   const existing = store.presets.find((item) => item.id === candidate.id);
+  if (!existing && store.presets.length >= MAX_BULK_REVIEW_PRESETS) {
+    throw new Error('Bulk saved views are full. Delete a saved view before adding another.');
+  }
   candidate.createdAt = existing?.createdAt ?? candidate.createdAt;
-  return enforceBulkReviewBudget({
+  const next = enforceBulkReviewBudget({
     ...store,
     presets: [candidate, ...store.presets.filter((item) => item.id !== candidate.id)],
   });
+  if (next.rows.length !== store.rows.length || next.presets.length !== store.presets.length + (existing ? 0 : 1)) {
+    throw new Error('This saved view would exceed the storage limit. No local records were removed.');
+  }
+  return next;
 }
 
 export function removeBulkReviewPreset(raw: unknown, presetId: string): BulkReviewStore {
@@ -346,6 +353,7 @@ export function mergeBulkReviewStores(
     if (existing) updated += 1;
     else added += 1;
   }
+  const previousRowCount = rows.size;
   for (const candidate of imported.presets) admit(presets, candidate.id, candidate, MAX_BULK_REVIEW_PRESETS);
   for (const candidate of imported.rows) admit(rows, candidate.domain, candidate, MAX_BULK_REVIEW_ROWS);
 
@@ -359,6 +367,9 @@ export function mergeBulkReviewStores(
     added,
     updated,
     skipped,
-    reason: capacitySkipped ? `${capacitySkipped} imported Bulk review records did not fit the remaining storage capacity. Existing local records are preserved.` : '',
+    reason: [
+      capacitySkipped ? `${capacitySkipped} imported Bulk review records did not fit the remaining storage capacity. Existing local records are preserved.` : '',
+      rows.size > previousRowCount ? 'Imported review marks can restore marks cleared locally. Deselect this section to keep those domains unmarked.' : '',
+    ].filter(Boolean).join(' '),
   };
 }

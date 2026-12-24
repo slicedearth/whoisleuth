@@ -422,10 +422,8 @@ async function resolveDomainRegistration(domain: string, options: RegistrationOp
     source: registrationSource,
   };
 
-  if (statuses.some((status) => {
-    const normalizedStatus = registryStatusToken(status);
-    return normalizedStatus.includes('pendingdelete') || normalizedStatus.includes('redemptionperiod');
-  })) {
+  const lifecycle = new Set(statuses.map(registryStatusToken));
+  if (!lifecycle.has('pendingrestore') && (lifecycle.has('pendingdelete') || lifecycle.has('redemptionperiod'))) {
     return assessment({
       state: 'expiring',
       confidence: 'medium',
