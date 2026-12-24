@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { differenceRuns, hostnameSubstitution } from '../frontend/src/lib/analysis/difference-runs.ts';
+import { fastCheckParameters } from './helpers/fast-check-config.mts';
 
 test('magnification describes one substitution in plain hostnames, not other edits or encodings', () => {
   assert.deepEqual(hostnameSubstitution('shop.example', 'sh0p.example'), { from: 'o', to: '0', position: 3 });
@@ -24,13 +25,13 @@ test('comparison marks separate edits without breaking graphemes or inventing re
   assert.deepEqual(edits('mail.' + 'a'.repeat(300) + '.test', 'mail.x.test'), ['a'.repeat(300)]);
 });
 
-test('both sides reproduce the original strings and agree on shared characters', () => {
-  fc.assert(fc.property(fc.string(), fc.string(), (a, b) => {
+test('both sides reproduce the original strings and agree on shared characters', async () => {
+  await fc.assert(fc.property(fc.string(), fc.string(), (a, b) => {
     const read = (one: string, two: string) => {
       const parts = differenceRuns(one, two);
       assert.equal(parts.map(part => part.text).join(''), one);
       return parts.filter(part => !part.changed).map(part => part.text).join('');
     };
     assert.equal(read(a, b), read(b, a));
-  }));
+  }), fastCheckParameters(100));
 });

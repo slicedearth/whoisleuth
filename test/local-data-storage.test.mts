@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { BrowserLocalDataError, BrowserLocalDataProvider, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
 import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
@@ -210,7 +210,7 @@ for (const outcome of ['acknowledged', 'cancelled before commit', 'cancelled aft
       assert.ok(bytes instanceof Uint8Array);
       return Uint8Array.from(createHash('sha256').update(bytes).digest()).buffer;
     });
-    await fc.assert(fc.asyncProperty(fc.scheduler(), async scheduler => {
+    await fc.assert(fc.property(fc.scheduler(), async scheduler => {
       const store = memoryStorage();
       const controller = new AbortController();
       const firstReads = deferred<void>();

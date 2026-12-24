@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import test from 'node:test';
 import { runCli, type CliDependencies } from '../cli/runner.mts';
 import { buildCliLookupDocument, serializeCliLookupDocument } from '../cli/saved-lookup.mts';
@@ -442,7 +442,7 @@ test('two rechecks are compared row by row by observation time, without letting 
   assert.ok(!Object.hasOwn(verifyDnsChange(gapsPlan(), earlier), 'rowAddresses'));
 });
 
-test('equal, missing or reversed observation times are unordered context, never a resolved blocker', () => {
+test('equal, missing or reversed observation times are unordered context, never a resolved blocker', async () => {
   const { unsampled, unreachableAddress } = dnsChangeGaps(DOMAIN);
   const planned = [NEW_NS, unsampled];
   const v4 = { address: '192.0.2.8', state: 'success', nameservers: planned };
@@ -453,7 +453,7 @@ test('equal, missing or reversed observation times are unordered context, never 
     assert.deepEqual([result.resolvedBlockers, result.changedBlockers], [[], []], `${first} -> ${second}`);
     assert.deepEqual(result.unordered.map(row => [row.address, row.state, row.earlier?.state]), [[unreachableAddress, 'matches', 'not_verified']]);
   }
-  fc.assert(fc.property(fc.integer({ min: 0, max: 86_400_000 }), fc.integer({ min: 0, max: 86_400_000 }), (a, b) => {
+  await fc.assert(fc.property(fc.integer({ min: 0, max: 86_400_000 }), fc.integer({ min: 0, max: 86_400_000 }), (a, b) => {
     const base = Date.parse('2026-08-20T01:00:00.000Z');
     const result = compareDnsChangeRechecks(gapsPlan(), blocked(new Date(base + a).toISOString()), clear(new Date(base + b).toISOString()));
     // Progress is reported exactly when the earlier row is strictly older.
@@ -486,7 +486,7 @@ test('a newer saved Lookup read through the evidence reader never makes an older
   assert.ok([...forward.resolvedBlockers, ...forward.changedBlockers, ...forward.unordered].every(row => !row.source.startsWith('Direct nameserver')));
 });
 
-test('a blocker whose complete answer changes is reported as changed evidence, and a reordered set is not a change', () => {
+test('a blocker whose complete answer changes is reported as changed evidence, and a reordered set is not a change', async () => {
   const { unsampled } = dnsChangeGaps(DOMAIN);
   const recursive = (at: string, ns: readonly string[]) => gapsObservation([], at, { recursiveNs: ns });
   const changed = compareDnsChangeRechecks(gapsPlan(), recursive(EARLY, [OLD_NS]), recursive(LATE, ['ns-other.example', OLD_NS]));
@@ -496,7 +496,7 @@ test('a blocker whose complete answer changes is reported as changed evidence, a
   // Without an established order the same change is context only.
   assert.deepEqual(compareDnsChangeRechecks(gapsPlan(), recursive(LATE, [OLD_NS]), recursive(EARLY, ['ns-other.example'])).unordered.map(row => row.source), ['Recursive resolver']);
   const pool = [OLD_NS, 'ns-other.example', 'ns-third.example', 'ns-fourth.example'];
-  fc.assert(fc.property(fc.shuffledSubarray(pool, { minLength: 1 }), fc.boolean(), (set, alter) => {
+  await fc.assert(fc.property(fc.shuffledSubarray(pool, { minLength: 1 }), fc.boolean(), (set, alter) => {
     const later = alter ? [...set.filter(value => value !== 'ns-third.example'), 'ns-fifth.example'] : [...set].reverse();
     const result = compareDnsChangeRechecks(gapsPlan(), recursive(EARLY, set), recursive(LATE, later));
     // Never a change for the same set in another order; always one for a different complete set. Planned values never appear.

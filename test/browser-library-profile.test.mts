@@ -2,7 +2,7 @@ import { requiredValue } from './value-assertions.mts';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { isAtOrAbove } from 'retire';
 
 import {
@@ -314,7 +314,7 @@ describe('bounded browser-library profile', () => {
   });
 
   test('never throws or echoes arbitrary bounded HTML', async () => {
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.string({ maxLength: 2_000 }),
       async (value) => {
         const marker = `PRIVATE-${value}`;

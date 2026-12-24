@@ -211,9 +211,9 @@ describe('continuous integration workflow', () => {
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     fs.mkdirSync(path.join(root, 'test'));
     for (const [name, source] of [
-      ['ordinary.test.mts', "import fc, {\n property\n} from 'fast-check';"],
-      ['unrelated.test.mts', "// import fc from 'fast-check';\nimport type { Arbitrary } from 'fast-check';"],
-      ['expensive.integration.test.mts', "import fc from 'fast-check';"],
+      ['ordinary.test.mts', "import {\n property\n} from 'fast-check';"],
+      ['unrelated.test.mts', "// import * as fc from 'fast-check';\nimport type { Arbitrary } from 'fast-check';"],
+      ['expensive.integration.test.mts', "import * as fc from 'fast-check';"],
     ]) fs.writeFileSync(path.join(root, 'test', name!), source!);
     assert.deepEqual(await nodePropertyTestFiles(root), ['test/ordinary.test.mts']);
   });
