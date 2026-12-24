@@ -7,10 +7,10 @@ const REGISTRAR_STANDING_CATALOGUE = Object.freeze({
   schema: REGISTRAR_STANDING_CATALOGUE_SCHEMA,
   version: REGISTRAR_STANDING_CATALOGUE_VERSION,
   ...{
-  "generatedAt": "2026-12-20T18:34:39.000Z",
+  "generatedAt": "2026-12-24T04:25:31.833Z",
   "iana": {
     "sourceUrl": "https://www.iana.org/assignments/registrar-ids/registrar-ids-1.csv",
-    "observedAt": "2026-12-20T18:34:39.000Z",
+    "observedAt": "2026-12-24T04:25:31.833Z",
     "normalizedSha256": "dd262085e60059ef9b5e9f7575d817d7c8ca8002ead58b2c47d7db409efe37d2",
     "rows": 4515,
     "counts": {
@@ -22,10 +22,26 @@ const REGISTRAR_STANDING_CATALOGUE = Object.freeze({
   },
   "icann": {
     "sourceUrl": "https://www.icann.org/compliance/notices",
-    "reviewedAt": "2026-12-20T18:34:39.000Z",
+    "reviewedAt": "2026-12-24T04:25:31.833Z",
     "catalogueYear": 2026,
-    "normalizedSha256": "53a85b610a1d2c21c1911f896d8a9a6c1811e31c0f04d6cd5f6f733f90db5cb8",
+    "normalizedSha256": "990bc3eaa4e7f05db87a9557a0e84244b90d10e4080e7cb89a5e01a1230dd1e9",
     "notices": [
+      {
+        "noticeId": "notice-1385",
+        "ianaId": 1923,
+        "type": "breach",
+        "issuedOn": "2026-12-23",
+        "sourceUrl": "https://www.icann.org/uploads/compliance_notice/attachment/1385/hedlund-to-chang-23dec26.pdf",
+        "indexOutcome": null
+      },
+      {
+        "noticeId": "notice-1377",
+        "ianaId": 4029,
+        "type": "breach",
+        "issuedOn": "2026-12-22",
+        "sourceUrl": "https://www.icann.org/uploads/compliance_notice/attachment/1377/hedlund-to-akbar-22dec26.pdf",
+        "indexOutcome": null
+      },
       {
         "noticeId": "notice-1375",
         "ianaId": 3814,
