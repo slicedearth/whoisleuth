@@ -493,6 +493,15 @@ describe('verification architecture contracts', () => {
     );
   });
 
+  test('selects tests by their recorded spelling even on a case-insensitive filesystem', () => {
+    const plan = buildVerificationOwnershipPlan(['PRIVACY.md']);
+    const inventory = new Set(readVerificationTestInventory());
+    assert.ok(plan.focusedUnitChecks.includes('test/privacy-contract.test.mts'));
+    assert.deepEqual(plan.focusedUnitChecks.filter(file => !inventory.has(file)), []);
+    assert.throws(() => assertDeclaredVerificationTest('test/PRIVACY-contract.test.mts', 'unit'), /does not exist/u);
+    assert.throws(() => assertDeclaredVerificationTest('e2e/CASES.spec.ts', 'browser'), /does not exist/u);
+  });
+
   test('source inventory follows Git across root files, assets, additions, deletions and ignored output', () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'verification-source-inventory-'));
     const git = (...args: string[]) => {

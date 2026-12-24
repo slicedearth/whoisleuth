@@ -222,13 +222,18 @@ describe('DNS change rehearsal', () => {
   test('counts omissions and invalid names in both retained nameserver sources', () => {
     const eight = Array.from({ length: 8 }, (_, index) => `ns${index}.example.net`);
     for (const field of ['currentNameservers', 'registryNameservers'] as const) {
-      for (const extra of [[], ['ns8.example.net'], ['ns8.example.net', 'ns9.example.net'], ['invalid_name']]) {
+      for (const [extra, expected] of [
+        [[], null],
+        [['ns8.example.net'], /\b1 omitted\b/u],
+        [['ns8.example.net', 'ns9.example.net'], /\b2 omitted\b/u],
+        [['invalid_name'], /\b1 invalid\b/u],
+      ] as const) {
         const result = buildDnsChangeRehearsal({ ...BASE, [field]: [...eight, ...extra] });
-        assert.equal(result.observed.complete, !extra.length);
-        if (!extra.length) continue;
+        assert.equal(result.observed.complete, expected === null);
+        if (expected === null) continue;
         const finding = result.findings.find(item => item.id === 'current_evidence')!;
         assert.equal(finding.state, 'unknown');
-        assert.match(finding.detail, extra[0] === 'invalid_name' ? /1 invalid/u : new RegExp(extra.length + ' omitted', 'u'));
+        assert.match(finding.detail, expected);
       }
     }
   });
