@@ -1,5 +1,5 @@
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
-import { MAX_CASE_CLAIM_GROUP } from '../packages/cases/case-claim-reproduction.mts';
+import { MAX_CASE_CLAIM_GROUP } from '../packages/contracts/investigation-package-limits.mts';
 import type { CaseClaimSelection, CaseClaimGroupSelection } from '../lib/case-claim-evidence.mts';
 import { CliUsageError } from './errors.mts';
 import { CLI_CASE_OPERATIONS, CLI_INDICATOR_OPERATIONS } from './command-reference.mts';

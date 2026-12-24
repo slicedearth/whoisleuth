@@ -138,7 +138,7 @@
       <h2 id="brand-asset-register-title" tabindex="-1">Brand asset register</h2>
       <p>Review declared profile roles, explicitly associated cases and directly linked retained observations.</p>
     </div>
-    <strong class:numeric={projection.state === 'ready' || projection.state === 'partial'}>{projection.state === 'unavailable' ? 'Unavailable' : projection.state === 'loading' && !projection.rows.length ? 'Loading' : projection.rows.length}</strong>
+    <strong class={{ numeric: projection.state === 'ready' || projection.state === 'partial' }}>{projection.state === 'unavailable' ? 'Unavailable' : projection.state === 'loading' && !projection.rows.length ? 'Loading' : projection.rows.length}</strong>
   </header>
 
   {#if projection.state === 'unavailable'}
@@ -230,7 +230,7 @@
   .register-heading h2:focus{outline:2px solid var(--accent);outline-offset:4px;border-radius:2px}
   .register-heading p:last-child{max-width:78ch;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .register-heading>strong{max-width:40%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
-  .register-heading>strong.numeric{color:var(--accent2);font-size:2rem}
+  .register-heading>strong.numeric{color:var(--text);font-size:2rem}
   .source-alert,.loading-state,.omissions,.empty-state{margin:0;padding:10px 12px;border:1px dotted var(--muted);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--text-sm);line-height:1.5;overflow-wrap:anywhere}
   .omissions{border-color:var(--amber);color:var(--amber)}
   .empty-state h3,.empty-state p{margin:0}.empty-state p{margin-top:5px}

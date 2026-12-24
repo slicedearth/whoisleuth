@@ -281,3 +281,125 @@ Output uses `whoisleuth.internal-containment` version 1 inside the existing
 offline-review envelope. Neither external resolution nor a resolved Case closes
 an open internal request. The handoff performs no assignment, notification,
 blocking, credential change, isolation or other containment action.
+
+## Containment rehearsal
+
+In **Case → Response**, open **Rehearse a proposed containment control**. Select
+retained exact objects as the reported targets, add up to 20 protected
+references (an exact URL or hostname with a short label), then describe one
+literal rule. The `host-url-path-v1` profile supports three layers, each limited
+to what it can see:
+
+| Layer | Sees | Scopes |
+| --- | --- | --- |
+| DNS resolver policy | The queried hostname only | Exactly this host, or the host and every subdomain |
+| Connection host | The requested hostname; not HTTPS paths | Exactly this host, or the host and every subdomain |
+| HTTP URL policy | Scheme, host, port and path | Exact URL, or a path prefix at a real segment boundary |
+
+A path prefix of `/login` matches `/login` and `/login/verify` but not `/login2`;
+a prefix ending in `/` does not match the bare path. Hosts are canonicalised and
+paths are compared case-sensitively after dot-segment resolution; queries are
+never evaluated. HTTPS inputs are tested against a path rule only when you
+declare that the layer can read HTTPS paths.
+
+The result leads with what needs action: protected references the rule matches,
+reported objects it misses and inputs that cannot be tested, followed by the
+intended matches and the references it does not match. Wildcards, regular
+expressions, unknown scopes, unsupported layers, credentials and address
+literals are never interpreted: they are reported as not assessed or cannot be
+tested, never as a miss or a safe result. No result claims enforcement,
+blocking or protection for traffic, paths or hosts you did not select.
+
+For example, on `shared.example` a DNS resolver rule for the exact host matches
+both the reported `/login/verify` page and a protected `/support/help` page. An
+HTTP URL rule with the path prefix `/login` distinguishes the two selected
+paths, without saying anything about other paths on the host.
+
+The result names only the parts the profile admitted: host, scheme and port,
+plus the path if you choose **Include exact paths**; otherwise each path is a
+SHA-256 digest. A query is shown only as "query present". Rejected rule values,
+unreadable references, credentials, queries and fragments are never included,
+in the browser, a download, a retained copy or the command-line output. Digests
+let a later review compare exact paths; they are not anonymisation for short or
+guessable paths. Download the rehearsal, or confirm the review and **Save reviewed
+proposal in Case**: it becomes an ordinary retained Case file with a summary
+pin. A later change is saved as a new proposal; an earlier one is not rewritten.
+
+### Private DNS exposure replay
+
+Inside the rehearsal, **Replay private DNS exposure for a cohort** reads one
+Zeek DNS JSON Lines excerpt (up to 500 rows and 384 KiB) for up to 20 exact
+hostnames from the Case, its exact objects, pinned observations and, if you ask,
+campaigns that include the Case domain. A time window is required. Each
+hostname shows its matching rows, times, question types, response codes and
+whether answer lists were recorded, plus sensor names from the `_system_name`
+log-extension column for those cohort rows only. Exclusions are counted: rows
+outside the window, unreadable rows and rows for unrelated hostnames; for the
+whole excerpt only counts are kept, never another hostname's sensor or times.
+Example rows and tallies are bounded so the result always fits its 96 KiB
+file; anything trimmed is counted and shown as not listed or not kept.
+
+Counts are rows, not people. A hostname with no rows was not seen in the
+examined rows; that is not evidence of no exposure. DNS questions are not page
+visits, sign-ins or compromise, and they never show which URL path was
+requested, so a path rule is shown as **DNS rows cannot verify URL-path impact**.
+The minimised result drops client identifiers, addresses, ports, connection
+identifiers, answer values and unrelated rows, and the file is not retained.
+It enters the rehearsal only after **Use these minimised rows in the rehearsal**.
+
+### Independent outcome review
+
+After saving a reviewed proposal, open **Review a containment outcome
+independently** in the same section, read the retained proposals and select
+one. Only rehearsal files saved with their own review summary are offered; a
+file with the expected name alone is not treated as a reviewed proposal. For
+each reported object, the review keeps three columns apart: what the proposal
+planned, what was reported and what later observations show.
+
+A report is linked to the proposal only when you record the action event with
+the exact object in its scope and cite the proposal's **Local review summary**
+pin as the event's evidence. Recorded deliveries, acknowledgements, containing
+actions (removed, restricted, suspended or delisted, or a provider-reported
+resolution) and other or contrary responses stay separate. Other scoped events
+are shown as context, and events without a recorded object scope are counted
+but not associated. Timing alone never links a report to a proposal, and events
+recorded after the review time are left out of that review and counted separately.
+
+Only a complete observation of the same exact object, with comparable recorded
+recheck conditions, measured after the proposal was retained, after any linked
+containing-action report and no later than the review, counts as independent
+support. It is described as a later change, never as proof of enforcement or of
+what caused it. Earlier or partial observations, those without recorded
+conditions and host-level observations of a URL stay visible but unassessed.
+Other proposals naming the same object are context only. The review and its
+exports exclude observations made or recorded and proposals retained after the review
+time. An earlier proposal and its reviews are never rewritten. An
+acknowledgement never closes the Case, and the review changes no action,
+request, closure or Case status. If the Case or its retained proposals change,
+the loaded list and comparison are withdrawn until you read them again.
+**Save outcome review in Case** retains it as another ordinary Case file.
+
+### Command line
+
+`review-evidence` reads the same evaluator offline:
+
+```json
+{
+  "schema": "whoisleuth.containment-rehearsal.input",
+  "version": 1,
+  "caseExport": { "version": 24, "cases": [] },
+  "caseId": "selected-case-id",
+  "selection": {
+    "reportedObjects": [{ "kind": "page", "identifier": "https://shared.example/login/verify", "incidentTargetId": "target-id" }],
+    "protectedReferences": [{ "label": "Customer support page", "reference": "https://shared.example/support/help" }],
+    "control": { "layer": "http_url", "scope": "path_prefix", "value": "https://shared.example/login", "httpsPathVisibility": "declared" },
+    "exposure": null,
+    "includeExactPaths": false
+  }
+}
+```
+
+Use a supported Case export and exact retained objects. `exposure` may hold a
+downloaded `whoisleuth.dns-exposure-replay` version-1 result. Output uses
+`whoisleuth.containment-rehearsal` version 1 inside the offline-review envelope;
+`--strict-exit` returns 4 unless every selected input is distinguished.

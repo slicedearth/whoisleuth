@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCase, currentCaseEvidence, latestCaseEvidence, caseLookupTarget, caseEvidenceTimeline, type CaseEvidenceSnapshot } from '../packages/cases/case-model.mts';
+import { normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
 import { buildCaseReport } from '../packages/cases/case-report.mts';
 import { buildCaseResponsePacket, buildResponsePacketProfilePreview } from '../packages/cases/case-response-packet.mts';
 import { buildRiskCalibrationDatasetExport } from '../packages/investigation/risk-calibration-export.mts';
@@ -59,6 +60,52 @@ test('timeline retains equal-time snapshots without inventing a before/after or 
   assert.deepEqual(undated.map((entry) => entry.snapshot.id), ['a', 'b']);
   assert.ok(undated.every((entry) => entry.changes === null && entry.hasIncomparableChange));
   assert.deepEqual(caseEvidenceTimeline([{ ...peer, id: 'a' }, { ...first, id: 'Z' }]).map((entry) => entry.snapshot.id), ['Z', 'a']);
+});
+
+test('a tied first capture stays ambiguous even after one or both states recur', () => {
+  for (const both of [false, true]) {
+    const history = normalizeEvidenceHistory([
+      { scanDepth: 'fast', availability: 'available', capturedAt: FIRST },
+      { scanDepth: 'fast', availability: 'registered', capturedAt: FIRST },
+      ...(both ? [{ scanDepth: 'fast', availability: 'registered', capturedAt: LATER }] : []),
+      { scanDepth: 'fast', availability: 'available', capturedAt: NOW },
+    ], { caseDomain: 'temporal.example' });
+    for (const order of [history, [...history].reverse()]) {
+      const rows = caseEvidenceTimeline(order);
+      assert.equal(rows.length, 2);
+      assert.ok(rows.every(row => !row.isBaseline && !row.earlierEndpoint));
+      assert.equal(rows[0]?.changes, null);
+      assert.match(rows[0]?.orderingLimitation ?? '', /Equal-time/);
+      const expected = both ? ['availability'] : undefined;
+      assert.deepEqual(rows[1]?.changes?.map(change => change.field), expected);
+      const report = buildCaseReport({ ...record(), evidenceHistory: order }, { generatedAt: NOW });
+      assert.deepEqual(report.json.evidenceTimeline[1]?.changes?.map(change => change.field), expected);
+    }
+  }
+});
+
+test('a repeated observation surrounding a distinct result retains both comparisons without another checkpoint', () => {
+  const evidenceHistory = normalizeEvidenceHistory([
+    { scanDepth: 'fast', availability: 'available', capturedAt: FIRST },
+    { scanDepth: 'fast', availability: 'registered', capturedAt: LATER },
+    { scanDepth: 'fast', availability: 'available', capturedAt: NOW },
+  ], { caseDomain: 'temporal.example' });
+  assert.equal(evidenceHistory.length, 2);
+  for (const history of [evidenceHistory, [...evidenceHistory].reverse()]) {
+    const rows = caseEvidenceTimeline(history);
+    assert.equal(rows[0]?.isBaseline, false);
+    assert.equal(rows[0]?.earlierEndpoint?.at, FIRST);
+    assert.deepEqual(rows.map(row => row.changes?.map(({ field, before, after }) => [field, before, after])), [
+      [['availability', 'available', 'registered']],
+      [['availability', 'registered', 'available']],
+    ]);
+    assert.equal(deriveTimeline(history)[1]?.earlierEndpoint?.at, FIRST);
+  }
+  const report = buildCaseReport({ ...record(), evidenceHistory }, { generatedAt: NOW });
+  assert.equal(report.json.evidenceTimeline[0]?.changes?.[0]?.before, 'available');
+  assert.match(report.markdown, /Earlier observation retained in a repeated snapshot/u);
+  assert.doesNotMatch(report.markdown, /Baseline:/u);
+  assert.equal(report.json.currentAssessment?.capturedAt, NOW);
 });
 
 test('report and calibration never label ambiguous retained material as no captured evidence', () => {

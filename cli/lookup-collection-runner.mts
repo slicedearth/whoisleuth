@@ -15,10 +15,12 @@ import { formatLookupEvidenceHtml } from './formatters/html.mts';
 import { buildCliLookupDocument } from './formatters/json.mts';
 import { formatLookupEvidenceMarkdown } from './formatters/markdown.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
+import { plainSavedLookup } from './formatters/lookup-reading.mts';
 import { browseLookupOperation } from './lookup-browser.mts';
 import type { LookupCommandArguments, LookupCommandDependencies } from './lookup-command-runner.mts';
 import { writePrivateFile } from './output-file.mts';
 import type { CliProgressEvents } from './progress-events.mts';
+import { lookupStage } from './progress.mts';
 import { readCliRiskProfile } from './risk-policy.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { serializeCliLookupDocument, type UnknownRecord } from './saved-lookup.mts';
@@ -43,12 +45,11 @@ export async function runLookupCollection(
       const text = await context.readInput(args.sourceEdition.path, MAX_RETAINED_SOURCE_EDITION_BYTES, 'Source edition');
       const edition = await admitRetainedSourceData({ text, digest: args.sourceEdition.digest }, undefined, new Date(context.now()));
       dependencies.signal?.throwIfAborted();
-      if (!edition.current || edition.source === 'infrastructure') throw new TypeError();
-      sourceEditions = edition.source === 'sslbl' ? { sslbl: edition.data }
-        : edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
+      if (!edition.current || edition.source === 'infrastructure' || edition.source === 'sslbl') throw new TypeError();
+      sourceEditions = edition.source === 'kev' ? { kev: edition.data } : { registrar: edition.data };
     } catch {
       dependencies.signal?.throwIfAborted();
-      throw new CliUsageError('Could not verify a current Lookup edition from that file and digest. No collection was started.');
+      throw new CliUsageError('Could not verify a current KEV or registrar edition from that file and digest. No collection was started.');
     }
   }
   if (args.sourceCache) {
@@ -58,14 +59,17 @@ export async function runLookupCollection(
     try {
       const { readSourceCache } = await import('./source-cache.mts');
       const text = await context.readInput(args.sourceCache, MAX_CLI_SOURCE_CACHE_BYTES, 'Source edition cache');
-      const { admitted } = await readSourceCache(text, new Date(context.now()));
+      const { admitted } = await readSourceCache(text, new Date(context.now()), 'kev');
       dependencies.signal?.throwIfAborted();
-      if (!admitted) context.writeStderr('No edition has been accepted in this cache; using bundled data.\n');
-      else if (!admitted.current) throw new TypeError();
-      else sourceEditions = admitted.source === 'sslbl' ? { sslbl: admitted.data } : { kev: admitted.data };
+      if (!admitted) {
+        const reason = 'No edition has been accepted in this cache; using bundled data.';
+        if (eventProgress.enabled) eventProgress.emit({ event: 'warning', reason });
+        else context.writeStderr(`${reason}\n`);
+      } else if (!admitted.current || admitted.source !== 'kev') throw new TypeError();
+      else sourceEditions = { kev: admitted.data };
     } catch {
       dependencies.signal?.throwIfAborted();
-      throw new CliUsageError('Could not verify a current Lookup edition from that cache. No collection was started.');
+      throw new CliUsageError('Could not verify a current KEV edition from that cache. Use view for historical certificate files. No collection was started.');
     }
   }
 
@@ -136,16 +140,16 @@ export async function runLookupCollection(
       context.writeStderr('Saved the completed private Lookup JSON. It can contain raw public registry and WHOIS responses plus target and collection context; review it before sharing.\n');
     }
   } else {
+    const pending = new Set(args.deep ? plannedLookupProgressSources(classified) : []);
     const indicator = context.beginProgress(args.deep
-      ? 'Collecting deep Lookup evidence'
+      ? `Collecting deep Lookup evidence · ${pending.size} pending`
       : 'Collecting registration evidence');
-    let settledSources = 0;
     let result: Awaited<ReturnType<typeof collect>>;
     try {
       result = await collect(dependencies.signal, settlement => {
-        settledSources += 1;
+        if (!pending.delete(settlement.source)) return;
         indicator.update(
-          `Collected ${settledSources} source${settledSources === 1 ? '' : 's'} · ${settlement.source.replaceAll('_', ' ')} ${settlement.state}`,
+          `${settlement.source.replaceAll('_', ' ')} ${lookupStage(settlement)} · ${settlement.state} · ${pending.size} pending`,
         );
       });
     } finally {
@@ -166,7 +170,9 @@ export async function runLookupCollection(
         ? formatLookupEvidenceMarkdown(report, { includeAttribution: args.includeAttribution })
         : formatLookupEvidenceHtml(report, { includeAttribution: args.includeAttribution }));
     } else if (args.browse !== true) {
-      context.writeStdout(context.terminal(formatTerminalLookup(document, { detail: args.detail }), args.color));
+      const report = args.reading === 'plain' ? plainSavedLookup(document)
+        : formatTerminalLookup(document, { detail: args.reading === 'linear' ? 'verbose' : args.detail });
+      context.writeStdout(context.terminal(report, args.color));
     }
   }
 

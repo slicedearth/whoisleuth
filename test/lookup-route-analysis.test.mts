@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
+import { REGISTRAR_REPORTING_ROUTE_CATALOGUE } from '../packages/investigation/registrar-reporting-routes.mts';
 import { describe, test } from 'node:test';
 
 import {
   createLookupViewModel,
+  parseLookupHttpResponse,
+  type JsonObject,
   type LookupHttpResponse,
 } from '../lib/lookup-response-contract.mts';
+import { buildLookupKeyFacts, lookupKeyFactProvenance } from '../lib/lookup-key-facts.mts';
+import { caseEvidenceIncomparableReasons, compareCaseEvidence, openOrCreateCase, updateCase } from '../packages/cases/case-model.mts';
 import {
   buildLookupRouteAnalysis,
+  projectLookupSources, projectLookupProfile, projectLookupDecision,
   latestLookupTimestamp,
 } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 import {
@@ -78,6 +84,313 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('Lookup route analysis', () => {
+  test('the Case handoff cannot promote a truncated lifecycle or a repeated decision value', () => {
+    const result = response({ observedAt: '2026-07-01T01:05:00.000Z' });
+    const analyse = () => buildLookupRouteAnalysis({
+      now: '2026-08-01T00:00:00.000Z', result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    });
+    Object.assign(result.availability, { source: 'rdap', createdDate: '2024-01-01' });
+    const parsed = result.rdap.parsed!;
+    Object.assign(parsed, { lifecycle: { expiryDate: '2030-01-01' } });
+    assert.equal(analyse().caseEvidence.createdDate, '2024-01-01T00:00:00.000Z');
+    assert.equal(analyse().caseEvidence.expiryDate, '2030-01-01');
+    Object.assign(parsed, { eventsTruncated: true });
+    const limited = analyse();
+    assert.equal(limited.caseEvidence.createdDate, null);
+    assert.equal(limited.caseEvidence.expiryDate, null);
+    assert.equal(limited.checkpointFacts.find(item => item.field === 'registration.created')?.completeness, 'partial');
+  });
+
+  describe('a Case snapshot keeps registration values only from a publication for its domain', () => {
+    const at = '2026-07-01T01:02:00.000Z';
+    const dates = { createdDate: '2020-01-01T00:00:00.000Z', expiryDate: '2030-01-01T00:00:00.000Z' };
+    type Source = 'rdap' | 'whois';
+    const published = (id: Source, name: string | undefined, registrar = 'Published Registrar', extra: JsonObject = {}): JsonObject => ({
+      ...dates, registrar: id === 'rdap' ? { name: registrar } : registrar,
+      ...(name === undefined ? {} : { [id === 'rdap' ? 'domain' : 'domainName']: name }),
+      ...(id === 'whois' ? { registrationStatus: 'registered', chainStatus: 'complete' } : {}), ...extra });
+    const repeated = (source?: Source): JsonObject => ({ registrar: { name: 'Published Registrar' }, ...dates,
+      createdDateIso: dates.createdDate, expiryDateIso: dates.expiryDate, privacyProtected: true, ...(source ? { source } : {}) });
+    const analyse = (publications: Partial<Record<Source, JsonObject>>, availability: JsonObject = {}, sourceDiagnostics: Partial<Record<Source, JsonObject>> = {}, observedAt = at, registrableDomain = 'example.test') => {
+      const admitted = parseLookupHttpResponse({
+        query: 'portal.example.test', type: 'domain', inputHostname: 'portal.example.test', registrableDomain, generatedAt: '2026-07-03T00:00:00.000Z',
+        rdap: publications.rdap ? { upstreamStatus: 200, fetchedAt: observedAt, parsed: publications.rdap } : { parsed: null },
+        whois: { parsed: publications.whois ?? null, chain: [] },
+        availability: { applicable: true, domain: 'example.test', state: 'registered', confidence: 'high', ...availability },
+        diagnostics: { rdap: publications.rdap ? { status: 'success', fetchedAt: observedAt, ...sourceDiagnostics.rdap } : { status: 'error' },
+          whois: publications.whois ? { status: 'complete', queriedAt: observedAt, ...sourceDiagnostics.whois } : { status: 'skipped' }, availability: { status: 'complete' } },
+      });
+      assert.ok(admitted.ok);
+      return { keyFacts: buildLookupKeyFacts(admitted.value), ...buildLookupRouteAnalysis({ now: '2026-07-04T00:00:00.000Z', result: admitted.value,
+        lookupView: createLookupViewModel(admitted.value), profile: null, task: 'general', completedLookupDepth: 'deep' }) };
+    };
+    const snapshot = (...input: Parameters<typeof analyse>) => analyse(...input).caseEvidence;
+    const registration = ({ registrar, createdDate, expiryDate, privacyProtected }: ReturnType<typeof snapshot>) => [registrar, createdDate, expiryDate, privacyProtected];
+
+    test('a lone publication must name the domain, including where the decision repeats it', () => {
+      for (const id of ['rdap', 'whois'] as const) {
+        for (const decision of [{}, repeated(id), repeated()]) {
+          const matching = snapshot({ [id]: published(id, 'example.test') }, decision);
+          assert.deepEqual(registration(matching), ['Published Registrar', dates.createdDate, dates.expiryDate, decision.privacyProtected ?? null]);
+          assert.deepEqual(snapshot({ [id]: published(id, 'EXAMPLE.TEST.') }, decision), matching);
+          assert.deepEqual(snapshot({ [id]: published(id, 'example.test') }, decision, {}, at, 'EXAMPLE.TEST.'), matching);
+          for (const name of ['other.test', 'portal.example.test', 'https://example.test', undefined]) {
+            const unbound = snapshot({ [id]: published(id, name) }, decision);
+            assert.deepEqual(registration(unbound), [null, null, null, null], `${id} ${name} ${decision.source}`);
+            // The registration decision and scores are not re-evaluated here.
+            assert.deepEqual([unbound.availability, unbound.riskScore, unbound.opportunityScore, unbound.capturedAt],
+              [matching.availability, matching.riskScore, matching.opportunityScore, matching.capturedAt]);
+          }
+        }
+      }
+    });
+
+    test('a matching source or an independent decision value is kept when another publication is not for the domain', () => {
+      const later = { createdDate: '2021-01-01T00:00:00.000Z', expiryDate: '2031-01-01T00:00:00.000Z' };
+      for (const name of ['other.test', undefined]) {
+        for (const [id, other] of [['rdap', 'whois'], ['whois', 'rdap']] as const) {
+          const mixed = snapshot({ [id]: published(id, name), [other]: published(other, 'example.test', 'Matching Registrar', later) }, repeated(id));
+          assert.deepEqual(registration(mixed), ['Matching Registrar', later.createdDate, later.expiryDate, null], `${id} ${name}`);
+        }
+        const independent = snapshot({ rdap: published('rdap', name) }, { registrar: { name: 'Independent Registrar' }, privacyProtected: false });
+        assert.deepEqual(registration(independent), ['Independent Registrar', null, null, false]);
+      }
+      // An older decision whose publication was not retained still describes its own domain.
+      assert.equal(snapshot({ rdap: {} }, repeated('rdap')).registrar, 'Published Registrar');
+    });
+
+    test('dates recovered after a failed WHOIS referral still need a publication for the domain', () => {
+      const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+      const recovered = (name?: string, limit: JsonObject = {}) => snapshot({ whois: published('whois', name, 'Published Registrar', { ...hops, chainStatus: 'partial' }) },
+        repeated('whois'), { whois: { status: 'partial', ...hops, ...limit } });
+      assert.deepEqual(registration(recovered('example.test')), ['Published Registrar', dates.createdDate, dates.expiryDate, true]);
+      for (const name of ['other.test', undefined]) assert.deepEqual(registration(recovered(name)), [null, null, null, null]);
+      for (const limit of [{ complete: false }, { truncated: true }]) assert.equal(recovered('example.test', limit).registrar, null);
+      // RDAP has no such referral, so the same fields do not excuse a partial RDAP answer.
+      assert.equal(snapshot({ rdap: published('rdap', 'example.test', 'Published Registrar', { ...hops, chainStatus: 'partial' }) },
+        repeated('rdap'), { rdap: { status: 'partial', ...hops } }).registrar, null);
+    });
+
+    test('the graph calls a registrar link complete only when nothing limits the registrar', () => {
+      const link = (answer: JsonObject, publication: JsonObject = {}, diagnostic: JsonObject = {}) => {
+        const result = response();
+        Object.assign(result.rdap, answer);
+        Object.assign(result.rdap.parsed!, publication);
+        Object.assign(result.diagnostics!.rdap!, diagnostic);
+        return buildLookupRouteAnalysis({ now: '2026-07-04T00:00:00.000Z', result, lookupView: createLookupViewModel(result), profile: null,
+          task: 'general', completedLookupDepth: 'deep' }).lookupAssetGraph.edges.find(edge => edge.kind === 'registered-via')?.completeness;
+      };
+      const complete = { complete: true };
+      for (const publication of [{}, { entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, { nameserversTruncated: true }]) {
+        assert.equal(link(complete, publication), 'complete', JSON.stringify(publication));
+      }
+      for (const publication of rdapGaps) assert.equal(link(complete, publication), 'partial', JSON.stringify(publication));
+      for (const diagnostic of sourceGaps) assert.equal(link(complete, {}, diagnostic), 'partial', JSON.stringify(diagnostic));
+      assert.equal(link({}), 'unknown');
+    });
+
+    const rdapGaps: JsonObject[] = [{ serverTruncated: true }, { entitiesTruncated: true, truncatedEntityRoles: ['registrar'] }];
+    const whoisGaps: JsonObject[] = [{ fieldsTruncated: ['registrar'] }];
+    const sourceGaps: JsonObject[] = [{ status: 'partial' }, { status: 'error' }, { complete: false }, { truncated: true }];
+
+    test('the headline and key facts use only a publication for the domain and qualify an incomplete value', () => {
+      const shown = (...input: Parameters<typeof analyse>) => {
+        const { keyFacts, lookupSummary } = analyse(...input);
+        const headline = lookupSummary.facts.find(fact => fact.label === 'Registrar')!;
+        const fact = keyFacts.find(item => item.id === 'registration.registrar')!;
+        return [headline.value === '—' ? null : [headline.value, headline.provenance.sources[0], headline.provenance.completeness].join(' · '),
+          fact.value === null ? null : `${fact.value} · ${lookupKeyFactProvenance(fact)}`];
+      };
+      const RDAP = 'RDAP Registrar · Registry RDAP · success', WHOIS = 'WHOIS Registrar · WHOIS · complete';
+      const rdap = (name: string | undefined, extra: JsonObject = {}) => published('rdap', name, 'RDAP Registrar', extra);
+      const whois = (name: string | undefined) => published('whois', name, 'WHOIS Registrar');
+      const decided = (source: Source | undefined, registrar: string) => ({ ...repeated(source), registrar: { name: registrar } });
+      for (const decision of [{}, decided('rdap', 'RDAP Registrar'), decided(undefined, 'RDAP Registrar')]) {
+        const label = JSON.stringify(decision);
+        assert.deepEqual(shown({ rdap: rdap('EXAMPLE.TEST.'), whois: whois('example.test') }, decision), [RDAP, RDAP], label);
+        assert.deepEqual(shown({ rdap: rdap('example.test', { entitiesTruncated: true, truncatedEntityRoles: ['technical'] }) }, decision), [RDAP, RDAP], label);
+        for (const name of ['other.test', undefined]) {
+          assert.deepEqual(shown({ rdap: rdap(name), whois: whois('example.test') }, decision), [WHOIS, WHOIS], `${name} ${label}`);
+        }
+        assert.deepEqual(shown({ rdap: rdap('other.test') }, decision), [null, null], label);
+        // Where nothing names the domain, the value stays visible but not as a complete one.
+        for (const directory of [undefined, whois('other.test'), whois(undefined)]) {
+          assert.deepEqual(shown({ rdap: rdap(undefined), ...(directory ? { whois: directory } : {}) }, decision),
+            [`${RDAP} · incomplete field`, `${RDAP} · incomplete field`], `${directory?.domainName} ${label}`);
+        }
+        assert.deepEqual(shown({ rdap: rdap('other.test'), whois: whois('third.test') }, decision), [null, null], label);
+        for (const [gap, source] of [...rdapGaps.map(gap => [gap, {}] as const), [{}, { complete: false }], [{}, { truncated: true }]] as const) {
+          const limited = `${RDAP} · incomplete field`;
+          assert.deepEqual(shown({ rdap: rdap('example.test', gap), whois: whois('example.test') }, decision, { rdap: source }), [limited, limited], `${JSON.stringify([gap, source])} ${label}`);
+        }
+      }
+      for (const decision of [{}, decided('whois', 'WHOIS Registrar'), decided(undefined, 'WHOIS Registrar')]) {
+        assert.deepEqual(shown({ whois: whois('example.test') }, decision), [WHOIS, WHOIS]);
+        assert.deepEqual(shown({ whois: whois(undefined) }, decision), [`${WHOIS} · incomplete field`, `${WHOIS} · incomplete field`]);
+      }
+      // An older decision whose publication was not retained keeps its value and source.
+      assert.deepEqual(shown({ rdap: {} }, decided('rdap', 'RDAP Registrar')), [RDAP, RDAP]);
+      // A WHOIS decision for another domain gives way to RDAP that names this one.
+      assert.deepEqual(shown({ rdap: rdap('example.test'), whois: whois('other.test') }, decided('whois', 'WHOIS Registrar')), [RDAP, RDAP]);
+      // A decision that came from neither publication keeps its own value and source.
+      for (const name of ['other.test', undefined]) {
+        assert.equal(shown({ rdap: rdap(name) }, { registrar: { name: 'Decision Registrar' }, source: 'dns' })[0],
+          'Decision Registrar · Authoritative DNS delegation · complete');
+      }
+    });
+
+    test('headline dates from a publication that names no domain are not shown as complete', () => {
+      for (const id of ['rdap', 'whois'] as const) {
+        const coverage = (name: string | undefined, decision: JsonObject) => analyse({ [id]: published(id, name) }, decision).lookupSummary.facts
+          .filter(fact => ['Created', 'Expires'].includes(fact.label)).map(fact => [fact.value === '—', /incomplete field/u.test(fact.provenance.completeness)]);
+        for (const decision of [{}, repeated(id)]) {
+          assert.deepEqual(coverage('example.test', decision), [[false, false], [false, false]], id);
+          assert.deepEqual(coverage(undefined, decision), [[false, true], [false, true]], id);
+        }
+      }
+    });
+
+    test('the DNS summary reads DNSSEC from the publication the decision names, and qualifies an incomplete one', () => {
+      const shown = (id: Source, publication: JsonObject | null, diagnostic: JsonObject = {}, source: string = id) => analyse(
+        publication ? { [id]: { dnssec: 'signed', ...publication } } : {}, { ...repeated(), source, dnssec: 'signed' }, { [id]: diagnostic },
+      ).networkDisplay.dnsRows.find(row => row.label === 'DNSSEC')!.value;
+      for (const id of ['rdap', 'whois'] as const) {
+        assert.equal(shown(id, published(id, 'EXAMPLE.TEST.')), 'signed', id);
+        // The decision says signed; the publication is what counts.
+        assert.equal(shown(id, published(id, 'example.test', 'Registrar', { dnssec: 'unsigned' })), 'unsigned', id);
+        assert.equal(shown(id, published(id, 'example.test', 'Registrar', { nameserversTruncated: true })), 'signed', id);
+        for (const publication of [published(id, 'other.test'), published(id, undefined), published(id, 'example.test', 'Registrar', { dnssec: null }), null]) {
+          assert.doesNotMatch(shown(id, publication), /signed/iu, `${id} ${JSON.stringify(publication)}`);
+        }
+        for (const [gap, diagnostic] of [[{ dnssecTruncated: true }, {}], [{ serverTruncated: true }, {}], [{}, { complete: false }], [{}, { truncated: true }], [{}, { status: 'partial' }]]) {
+          assert.match(shown(id, published(id, 'example.test', 'Registrar', gap), diagnostic), /^signed .*incomplete/u, `${id} ${JSON.stringify([gap, diagnostic])}`);
+        }
+        // A decision from neither publication keeps its own value.
+        assert.equal(shown(id, published(id, 'other.test'), {}, 'dns'), 'signed', id);
+      }
+    });
+
+    test('an omission that affects the registrar withholds it, and an unrelated omission does not', () => {
+      const unrelated = { rdap: [{ entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, { nameserversTruncated: true }, { eventsTruncated: true }],
+        whois: [{ fieldsTruncated: ['registrarUrl'] }, { fieldsTruncated: ['nameservers', 'statuses'] }] };
+      for (const [id, gaps] of [['rdap', rdapGaps], ['whois', whoisGaps]] as const) {
+        for (const decision of [{}, repeated(id), repeated()]) {
+          for (const gap of gaps) {
+            const limited = snapshot({ [id]: published(id, 'example.test', 'Published Registrar', gap) }, decision);
+            assert.equal(limited.registrar, null, `${id} ${JSON.stringify(gap)} ${decision.source}`);
+            assert.equal(limited.createdDate, 'serverTruncated' in gap ? null : dates.createdDate);
+            assert.equal(limited.privacyProtected, decision.privacyProtected ?? null);
+          }
+          for (const gap of unrelated[id]) {
+            assert.equal(snapshot({ [id]: published(id, 'example.test', 'Published Registrar', gap) }, decision).registrar, 'Published Registrar', `${id} ${JSON.stringify(gap)}`);
+          }
+        }
+      }
+      // WHOIS does not stand in for the limited registrar, but still supplies the dates RDAP cannot.
+      for (const decision of [{}, repeated('rdap')]) {
+        const both = snapshot({ rdap: published('rdap', 'example.test', 'Published Registrar', { serverTruncated: true }), whois: published('whois', 'example.test', 'WHOIS Registrar') }, decision);
+        assert.deepEqual([both.registrar, both.createdDate], [null, dates.createdDate]);
+      }
+    });
+
+    test('a registrar from an incomplete or failed source is withheld, including where the decision repeats it', () => {
+      for (const id of ['rdap', 'whois'] as const) {
+        for (const gap of sourceGaps) {
+          for (const decision of [{}, repeated(id), repeated()]) {
+            const limited = snapshot({ [id]: published(id, 'example.test', 'Published Registrar', { nameservers: ['ns.example.test'] }) }, decision, { [id]: gap });
+            assert.deepEqual([limited.registrar, limited.nameservers], [null, []], `${id} ${JSON.stringify(gap)} ${decision.source}`);
+          }
+          assert.equal(snapshot({ [id]: published(id, 'example.test') }, { registrar: { name: 'Independent Registrar' } }, { [id]: gap }).registrar, 'Independent Registrar');
+        }
+      }
+      // Matching WHOIS stands in for RDAP that failed, but not for RDAP that answered in part.
+      const whois = published('whois', 'example.test', 'WHOIS Registrar', { nameservers: ['ns.whois.example'] });
+      for (const gap of sourceGaps) {
+        for (const decision of [{}, repeated('rdap'), repeated()]) {
+          const both = snapshot({ rdap: published('rdap', 'example.test', 'Published Registrar', { nameservers: ['ns.rdap.example'] }), whois }, decision, { rdap: gap });
+          assert.deepEqual([both.registrar, both.nameservers], gap.status === 'error' ? ['WHOIS Registrar', ['ns.whois.example']] : [null, []], `${JSON.stringify(gap)} ${decision.source}`);
+        }
+      }
+      assert.equal(snapshot({ rdap: {} }, repeated('rdap'), { rdap: { status: 'error' } }).registrar, null);
+    });
+
+    test('refreshing a Case keeps the complete registrar as context without inferring publisher continuity', () => {
+      const LATER = '2026-07-02T00:00:00.000Z', LAST = '2026-07-03T00:00:00.000Z';
+      const changes = (before: Parameters<typeof compareCaseEvidence>[0], after: Parameters<typeof compareCaseEvidence>[1]) =>
+        compareCaseEvidence(before, after).filter(change => change.field === 'registrar');
+      for (const [id, gaps] of [['rdap', rdapGaps], ['whois', whoisGaps]] as const) {
+        for (const [gap, diagnostic] of [...gaps.map(gap => [gap, {}] as const), ...sourceGaps.map(diagnostic => [{}, diagnostic] as const)]) {
+          for (const repeats of [false, true]) {
+            const capture = (registrar: string, extra: JsonObject, observedAt: string, source: JsonObject = {}) => snapshot({ [id]: published(id, 'example.test', registrar, extra) },
+              repeats ? { ...repeated(id), registrar: { name: registrar } } : {}, { [id]: source }, observedAt);
+            const opened = openOrCreateCase([], { domain: 'example.test', source: 'lookup', evidence: capture('Published Registrar', {}, at) }, at);
+            const limited = updateCase(opened.cases, opened.record.id, { evidence: capture('Changed Registrar', gap, LATER, diagnostic) }, LATER);
+            assert.doesNotMatch(JSON.stringify(limited.record), /Changed Registrar/u);
+            const [first, second] = limited.record.evidenceHistory;
+            assert.deepEqual([first!.registrar, second!.registrar, changes(first!, second!)], ['Published Registrar', null, []]);
+            assert.ok(caseEvidenceIncomparableReasons(first!, second!).includes('collection-quality'));
+            const complete = updateCase(limited.cases, opened.record.id, { evidence: capture('Changed Registrar', {}, LAST) }, LAST);
+            const last = complete.record.evidenceHistory[2]!;
+            assert.equal(last.registrar, 'Changed Registrar');
+            assert.deepEqual(changes(first!, last), []);
+          }
+        }
+      }
+    });
+
+    test('Case nameservers come from the publication that names the domain, never from DNS', () => {
+      const names = { rdap: ['ns.rdap.example'], whois: ['ns.whois.example'] };
+      const nameservers = (rdapName: string | undefined, rdapExtra: JsonObject = {}, whoisExtra: JsonObject = {}, whoisName: string | undefined = 'example.test') => snapshot({
+        rdap: published('rdap', rdapName, 'RDAP Registrar', { nameservers: names.rdap, ...rdapExtra }),
+        whois: published('whois', whoisName, 'WHOIS Registrar', { nameservers: names.whois, ...whoisExtra }),
+      }, { nameservers: ['ns.fallback.example'], dns: { source: 'dns', status: 'success', complete: true, observedAt: at, records: { ns: ['ns.fallback.example'] } } }).nameservers;
+      for (const other of ['other.test', 'portal.example.test', undefined]) {
+        assert.deepEqual(nameservers(other), names.whois, String(other));
+        for (const gap of [{ fieldsTruncated: ['nameservers'] }, { chainStatus: 'partial' }, { nameservers: [] }]) {
+          assert.deepEqual(nameservers(other, {}, gap), [], `${other} ${JSON.stringify(gap)}`);
+        }
+        assert.deepEqual(nameservers(other, {}, {}, 'third.test'), []);
+      }
+      assert.deepEqual(nameservers('EXAMPLE.TEST.'), names.rdap);
+      assert.deepEqual(nameservers('example.test', { nameservers: [] }), names.whois);
+      // An incomplete RDAP list for the domain is not replaced by another source's list.
+      for (const gap of [{ nameserversTruncated: true }, { serverTruncated: true }, { nameservers: ['not a name'] }]) assert.deepEqual(nameservers('example.test', gap), []);
+    });
+
+    test('refreshing a saved Case with an unidentified publication records no value and no change', () => {
+      const LATER = '2026-07-02T00:00:00.000Z';
+      const opened = openOrCreateCase([], { domain: 'example.test', source: 'lookup', evidence: snapshot({ rdap: published('rdap', 'example.test') }, repeated('rdap')) }, at);
+      for (const name of ['other.test', undefined]) {
+        const evidence = snapshot({ rdap: published('rdap', name, 'Foreign Registrar') }, { ...repeated('rdap'), registrar: { name: 'Foreign Registrar' } }, {}, LATER);
+        const { record } = updateCase(opened.cases, opened.record.id, { evidence }, LATER);
+        assert.equal(record.evidenceHistory.length, 2);
+        assert.doesNotMatch(JSON.stringify(record), /Foreign Registrar/u);
+        const [before, after] = record.evidenceHistory;
+        assert.deepEqual([before!.registrar, before!.createdDate, after!.registrar, after!.createdDate], ['Published Registrar', dates.createdDate, null, null]);
+        assert.deepEqual(compareCaseEvidence(before!, after!).filter((change) => ['registrar', 'createdDate', 'expiryDate'].includes(change.field)), []);
+        assert.ok(caseEvidenceIncomparableReasons(before!, after!).includes('collection-quality'));
+      }
+    });
+  });
+
+  test('an off-domain website destination leads back to HTTP without inventing a disagreement', () => {
+    const result = response();
+    Object.assign(result.availability!.http!, { finalUrl: 'https://checkout.example/offer' });
+    const analysis = buildLookupRouteAnalysis({
+      now: '2026-07-01T01:06:00.000Z', result, lookupView: createLookupViewModel(result),
+      profile: null, task: 'general', completedLookupDepth: 'deep',
+    });
+    const action = analysis.lookupReviewActionModel.recommendedNextReviews.rankedItems.find(
+      item => item.id === 'review-website-destination',
+    );
+    assert.ok(action);
+    assert.equal(action.basis, 'decision_fact');
+    assert.deepEqual(action.contributingFactIds, ['lookup-evidence:http']);
+    assert.equal(action.href, '#evidence-http');
+    assert.ok(!analysis.lookupDecisionSupport.entries.some(entry => entry.state === 'conflict' && entry.href === action.href));
+  });
+
   test('Case handoff uses the capture time and only nameservers from a complete registry publication', () => {
     const result = response();
     const analyse = () => buildLookupRouteAnalysis({
@@ -91,6 +404,173 @@ describe('Lookup route analysis', () => {
     assert.equal(analyse().capturedAt, result.observedAt);
     Object.assign(result.rdap?.parsed ?? {}, { nameserversTruncated: true });
     assert.deepEqual(analyse().nameservers, []);
+  });
+
+  test('task and clock changes reuse the source and profile work but not the decision', () => {
+    const result = response();
+    const input = { result, lookupView: createLookupViewModel(result), completedLookupDepth: 'deep', profile: null } as const;
+    const source = projectLookupSources(input);
+    const context = projectLookupProfile(source, input);
+    const first = projectLookupDecision(context, { task: 'general', now: '2026-07-01T02:00:00.000Z' });
+    assert.equal(first.acquisitionDueDiligence, null);
+    const changed = { task: 'acquisition', now: '2026-09-01T02:00:00.000Z', hasReviewedCaseRecipient: true } as const;
+    const later = projectLookupDecision(context, changed);
+    assert.deepEqual(later, buildLookupRouteAnalysis({ ...input, ...changed }));
+    assert.ok(later.acquisitionDueDiligence);
+    assert.strictEqual(first.lookupAssetGraph, later.lookupAssetGraph);
+    assert.strictEqual(first.caseEvidence, later.caseEvidence);
+    assert.strictEqual(first.evidenceCoverage, later.evidenceCoverage);
+    assert.equal(first.lookupSourceRefreshPlan.stale, false);
+    assert.equal(later.lookupSourceRefreshPlan.stale, true);
+    const switched = projectLookupProfile(source, { profile: null, profileSourceState: 'loading' });
+    assert.equal(projectLookupDecision(switched, changed).risk, null);
+    assert.notStrictEqual(switched.analysis.lookupAssetGraph, first.lookupAssetGraph);
+  });
+
+  test('a slow review clock cannot make fresh evidence future-dated or rescue impossible observations', () => {
+    const generatedAt = '2026-07-01T01:05:00.000Z';
+    const analyse = (result: LookupHttpResponse, now: string) => buildLookupRouteAnalysis({
+      now, result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    });
+    const current = response({ generatedAt });
+    const plan = analyse(current, '2026-07-01T01:00:00.000Z').lookupSourceRefreshPlan;
+    assert.equal(plan.ageDays, 0);
+    assert.equal(plan.items.some(row => row.id === 'rdap'), false);
+    assert.equal(analyse(current, '2026-07-02T01:05:00.000Z').lookupSourceRefreshPlan.ageDays, 1);
+    for (const offset of [-300_000, 300_000]) {
+      const receivedAtMs = Date.parse(generatedAt) + offset;
+      const review = (elapsed: number) => buildLookupRouteAnalysis({
+        now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs,
+        result: current, lookupView: createLookupViewModel(current), profile: null, task: 'general', completedLookupDepth: 'deep',
+      });
+      const fresh = review(0), older = review(86_400_000);
+      assert.equal(fresh.lookupSourceRefreshPlan.ageDays, 0);
+      assert.equal(fresh.lookupInvestigationBrief.generatedAt, generatedAt);
+      assert.equal(older.lookupSourceRefreshPlan.ageDays, 1);
+      assert.equal(older.lookupInvestigationBrief.generatedAt, '2026-07-02T01:05:00.000Z');
+    }
+    const invalid = response({ generatedAt, rdap: { ...current.rdap, fetchedAt: '2026-07-01T01:06:00.000Z' } });
+    const later = analyse(invalid, '2026-07-01T02:00:00.000Z');
+    assert.equal(later.lookupObservedAt, generatedAt);
+    assert.equal(later.lookupSourceRefreshPlan.items.find(row => row.id === 'rdap')?.reason, 'limited');
+  });
+
+  test('registry comparisons and checkpoints use the response cutoff, not the first observation or review date', () => {
+    const cutoff = '2026-07-01T01:05:00.000Z';
+    for (const [fetchedAt, eligible] of [[cutoff, true], ['2026-07-01T01:05:00.001Z', false]] as const) {
+      const result = response({ generatedAt: cutoff });
+      const createdDate = '2024-01-01T00:00:00.000Z';
+      Object.assign(result.whois.parsed!, { createdDate });
+      Object.assign(result.rdap, {
+        fetchedAt, registrarRdap: { status: 'success', fetchedAt: cutoff, parsed: { createdDate } },
+      });
+      Object.assign(result.diagnostics.rdap!, { fetchedAt });
+      const analysis = buildLookupRouteAnalysis({
+        result, lookupView: createLookupViewModel(result), now: '2026-07-03T00:00:00.000Z',
+        profile: null, task: 'general', completedLookupDepth: 'deep',
+      });
+      assert.equal(analysis.comparison.fields.find(row => row.label === 'Created')?.status,
+        eligible ? 'equivalent' : 'rdap_incomplete');
+      assert.equal(analysis.registrarPublicationComparison.fields.find(row => row.label === 'Created')?.status,
+        eligible ? 'equivalent' : 'registry_incomplete');
+      const pin = analysis.checkpointFacts.find(row => row.field === 'registration.created');
+      assert.equal(pin?.observedAt, eligible ? fetchedAt : null);
+    }
+  });
+
+  test('equal lifecycle dates do not transfer the chosen source or its time to an ineligible publication', () => {
+    const generatedAt = '2026-07-04T00:00:00.000Z';
+    const fetchedAt = '2026-07-02T00:30:00.000Z', queriedAt = '2026-07-03T01:00:00.000Z';
+    const dates = {
+      createdDateIso: '2024-01-01T00:00:00.000Z', updatedDateIso: '2025-01-01T00:00:00.000Z',
+      expiryDateIso: '2027-01-01T00:00:00.000Z',
+    };
+    for (const clipped of [true, false]) {
+      const result = response({
+        generatedAt,
+        rdap: { fetchedAt, parsed: { domain: 'example.test', lifecycle: dates, eventsTruncated: clipped } },
+        whois: { parsed: { domainName: 'example.test', ...dates }, chain: [] },
+        diagnostics: { rdap: { status: clipped ? 'partial' : 'success', fetchedAt }, whois: { status: 'complete', queriedAt } },
+      });
+      const { lookupSummary } = buildLookupRouteAnalysis({
+        result, lookupView: createLookupViewModel(result), now: generatedAt, profile: null,
+        task: 'general', completedLookupDepth: 'deep',
+      });
+      for (const label of ['Created', 'Expires', 'Updated']) {
+        const fact = lookupSummary.facts.find(row => row.label === label)!;
+        assert.match(fact.value, /202[457]/u);
+        assert.deepEqual(fact.provenance.sources, [clipped ? 'WHOIS' : 'Registry RDAP']);
+        assert.equal(fact.provenance.observedAt, clipped ? '03 July 2026, 01:00:00 UTC' : '02 July 2026, 00:30:00 UTC');
+        assert.equal(fact.provenance.completeness, clipped ? 'complete' : 'success');
+      }
+    }
+  });
+
+  test('the inspector dates each publication, not its discovery hop, the last reply or an unrelated source', () => {
+    const generatedAt = '2026-07-01T01:05:00.000Z';
+    const authority = 'whois.registry.example';
+    const discovery = '2026-07-01T01:01:00.000Z';
+    const queriedAt = '2026-07-01T01:01:02.000Z';
+    const result = response({
+      generatedAt,
+      whois: {
+        parsed: { domainName: 'example.test', authoritativeHop: authority, registrar: 'Example Registrar' },
+        chain: [{ server: 'whois.directory.example', queriedAt: discovery }, { server: authority, queriedAt }],
+      },
+    });
+    Object.assign(result.availability, { source: 'whois', registrar: 'Example Registrar' });
+    const summary = () => buildLookupRouteAnalysis({
+      result, lookupView: createLookupViewModel(result), now: generatedAt, profile: null,
+      task: 'general', completedLookupDepth: 'deep',
+    }).lookupSummary;
+    const reviewed = summary();
+    for (const label of ['Registration', 'Registrar']) {
+      const provenance = reviewed.facts.find(fact => fact.label === label)!.provenance;
+      assert.deepEqual(provenance.sources, ['WHOIS']);
+      assert.equal(provenance.observedAt, '01 July 2026, 01:01:02 UTC');
+    }
+    const whois = reviewed.diagnostics.find(item => item.source === 'whois')!;
+    assert.equal(whois.observedAt, '01 July 2026, 01:01:02 UTC');
+    assert.doesNotMatch(whois.detail, /01:01:00/u);
+    assert.equal(reviewed.facts.find(fact => fact.label === 'Website')!.provenance.observedAt, '01 July 2026, 01:04:00 UTC');
+    Object.assign(result.availability.http!, { observedAt: '2026-07-01T01:05:00.001Z' });
+    assert.equal(summary().facts.find(fact => fact.label === 'Website')!.provenance.observedAt, '—');
+  });
+
+  test('a reporting route is dated by the publication identifying the registrar, not later website evidence', () => {
+    const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE[0]!;
+    const ianaId = String(entry.ianaIds[0]);
+    const result = response({ registrarStanding: { ianaId } });
+    const review = () => buildLookupRouteAnalysis({
+      now: new Date(Date.parse(entry.reviewAfter + 'T00:00:00Z') - 1).toISOString(),
+      result, lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',
+    }).abuseRecipientResolution.recipients.find(item => item.kind === 'registrar')?.observedAt;
+    assert.equal(review(), null);
+    Object.assign(result.whois.parsed!, { registrarIanaId: ianaId });
+    assert.equal(review(), '2026-07-01T01:01:00.000Z');
+    Object.assign(result.rdap.parsed!, { registrarIanaId: ianaId });
+    assert.equal(review(), '2026-07-01T01:02:00.000Z');
+    Object.assign(result.diagnostics.rdap!, { status: 'partial', fetchedAt: null });
+    assert.equal(review(), '2026-07-01T01:01:00.000Z');
+    Object.assign(result.whois.parsed!, { domainName: 'another.test' });
+    assert.equal(review(), null);
+  });
+
+  test('a registration reporting route expires on the Lookup review clock, even with device skew', () => {
+    const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE[0]!;
+    const deadline = Date.parse(entry.reviewAfter + 'T00:00:00Z');
+    for (const offset of [-60_000, 60_000]) {
+      const receivedAtMs = deadline + offset;
+      const result = response({ generatedAt: new Date(deadline - 1).toISOString(),
+        registrarStanding: { ianaId: String(entry.ianaIds[0]) } });
+      const review = (elapsed: number) => buildLookupRouteAnalysis({
+        now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs, result,
+        lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',
+      }).abuseRecipientResolution.recipients;
+      assert.ok(review(0).some(item => item.kind === 'registrar'));
+      assert.ok(!review(1).some(item => item.kind === 'registrar'));
+    }
   });
 
   test('freshness is evaluated against the supplied review clock', () => {

@@ -7,6 +7,25 @@ import {
   bulkLookupRetryDelayMs,
   fetchCompactBulkLookup,
 } from '../frontend/src/lib/analysis/bulk-lookup-controller.ts';
+import { buildBulkDomainComparison, buildBulkDomainComparisonExport } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
+import { BULK_REVIEW_STALE_AFTER_DAYS, buildBulkRetryPlan } from '../frontend/src/lib/analysis/bulk-retry-plan.ts';
+import { fromBulkSessionResult, toBulkSessionResult, type ScanResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
+import { normalizeBulkScanResult } from '../frontend/src/lib/analysis/bulk-scan-normalizer.ts';
+import { bulkCaseInput } from '../frontend/src/lib/controllers/bulk-case-actions.ts';
+import { classifyQuery } from '../lib/classify.mts';
+import { createLookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { buildComparisonLedgerDetails, buildComparisonLedgerIndex } from '../frontend/src/lib/analysis/comparison-ledger.ts';
+import { createCase } from '../packages/cases/case-model.mts';
+import { suppliedObservationTime } from '../packages/evidence/observation.mts';
+import { buildManagedIndicatorRevision } from '../packages/interchange/managed-indicator-set.mts';
+import { buildMispIndicatorExport } from '../packages/interchange/misp-indicator-export.mts';
+import { buildStixIndicatorExport } from '../packages/interchange/stix-indicator-export.mts';
+import { buildBulkReviewManifest } from '../packages/investigation/bulk-review-export.mts';
+import { normalizeBulkSessionResult } from '../packages/workspace/bulk-session-model.mts';
+import {
+  applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, planWatchlistUpdate,
+} from '../packages/workspace/watchlist-store.mts';
 
 function compactResponse(domain = 'example.test') {
   return {
@@ -42,6 +61,22 @@ function response(
 }
 
 describe('Bulk lookup request controller', () => {
+  it('guards direct transport even when called outside the normal queue', async () => {
+    const calls: string[] = [];
+    const fetch = async (url: string) => {
+      calls.push(url);
+      return response(compactResponse());
+    };
+    for (const url of ['https://192.0.2.1/', 'https://intranet/', 'https://synthetic@example.test/', 'ftp://example.test/']) {
+      await assert.rejects(fetchCompactBulkLookup(url + 'restricted?q=value#fragment', 'fast',
+        new AbortController().signal, { fetch }), /valid Bulk target/u);
+    }
+    assert.deepEqual(calls, []);
+    await fetchCompactBulkLookup('https://portal.example.test:8443/restricted?q=value#fragment', 'fast',
+      new AbortController().signal, { fetch });
+    assert.deepEqual(calls, ['/api/lookup?q=example.test&fast=1&compact=1']);
+  });
+
   it('builds the compact request and validates the response contract', async () => {
     const calls: string[] = [];
     const result = await fetchCompactBulkLookup(
@@ -136,5 +171,161 @@ describe('Bulk lookup request controller', () => {
     assert.equal(bulkLookupRetryDelayMs(null, now), BULK_LOOKUP_DEFAULT_RETRY_DELAY_MS);
     assert.equal(bulkLookupRetryDelayMs('999999', now), BULK_LOOKUP_MAX_RETRY_DELAY_MS);
     assert.equal(bulkLookupRetryDelayMs('invalid', now), BULK_LOOKUP_DEFAULT_RETRY_DELAY_MS);
+  });
+});
+
+describe('Live Bulk check times', () => {
+  const [T1, T2, T3, T4] = ['15', '16', '17', '18'].map(day => `2026-07-${day}T08:00:00.000Z`) as [string, string, string, string];
+  type Overrides = Readonly<{ availability?: object; diagnostics?: object; [key: string]: unknown }>;
+  const answer = (domain: string, registrar: string, { availability, diagnostics, ...top }: Overrides = {}) => {
+    const base = compactResponse(domain);
+    return createLookupHttpResponse(domain, classifyQuery(domain), {
+      availability: { ...base.availability, registrar: { name: registrar }, nameservers: ['ns1.example.net'], source: 'rdap', ...availability },
+      diagnostics: { ...base.diagnostics, ...diagnostics },
+      ...top,
+    });
+  };
+  const receive = (body: unknown, receivedAt: string, domain = 'a.example') => fetchCompactBulkLookup(
+    domain, 'fast', new AbortController().signal, { fetch: async () => response(body), now: () => Date.parse(receivedAt) });
+  const normalize = (body: Awaited<ReturnType<typeof receive>>, domain = 'a.example') =>
+    normalizeBulkScanResult(body, { targetDomain: domain, mode: 'fast', profile: null, candidate: null });
+  const live = async (domain: string, registrar: string, receivedAt: string, overrides?: Overrides) =>
+    normalize(await receive(answer(domain, registrar, overrides), receivedAt, domain), domain);
+  const reopen = (row: ScanResult) => fromBulkSessionResult(normalizeBulkSessionResult(JSON.parse(JSON.stringify(toBulkSessionResult(row))))!);
+  type Store = Parameters<typeof planWatchlistUpdate>[0];
+  const save = (current: Store, rows: readonly ScanResult[]) => {
+    const input = rows.map(row => ({ ...row.saved, sourceCoverage: row.sourceCoverage }));
+    const { watchlists, changes } = applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Review', input, 'fast', 'merge'));
+    // Read back what an export and a reload would keep.
+    return { changes, watchlists: mergeWatchlistStores({}, JSON.parse(JSON.stringify(buildWatchlistExport(watchlists, T4)))).watchlists };
+  };
+
+  it('uses the receipt of the final response only when that response gives no overall time', async () => {
+    let clock = Date.parse(T1);
+    const queue = [response({ error: 'Busy' }, 429, { 'Retry-After': '1' }), response(answer('a.example', 'First'))];
+    const retried = await fetchCompactBulkLookup('a.example', 'fast', new AbortController().signal, {
+      fetch: async () => queue.shift()!, wait: async () => { clock = Date.parse(T2); }, now: () => clock,
+    });
+    assert.equal(normalize(retried).saved.observedAt, T2);
+    assert.equal(normalize(retried).saved.observedAtBasis, 'receipt');
+
+    for (const [observedAt, expected] of [
+      [T1, T1], [null, null], ['', null], ['not recorded', null], ['2026-07-15T08:00:00', null],
+    ] as const) {
+      const row = normalize(await receive({ ...answer('a.example', 'First'), observedAt }, T3));
+      assert.equal(row.saved.observedAt, expected, String(observedAt));
+      assert.equal(row.saved.observedAtBasis, undefined, String(observedAt));
+    }
+    // A response cannot supply its own receipt time, and a source's time does not become the time of the row.
+    const supplied = normalize(await receive({ ...answer('a.example', 'First', { diagnostics: { rdap: { status: 'success', fetchedAt: T1 } } }), receivedAt: T1 }, T3));
+    assert.equal(supplied.saved.observedAt, T3);
+    assert.equal(supplied.sourceCoverage.find(item => item.source === 'rdap')?.observedAt, T1);
+    const { isSubdomain: _scope, ...unavailable } = answer('a.example', 'First');
+    assert.equal(normalize(await receive({ ...unavailable, observedAt: null, receivedAt: T1 }, T3)).saved.observedAt, null);
+  });
+
+  it('carries each row time through a saved session into Monitor, where a rescan can update a dated member', async () => {
+    for (const form of [(row: ScanResult) => row, reopen]) {
+      const first = form(await live('a.example', 'First', T1)), other = form(await live('b.example', 'First', T2));
+      const { watchlists } = save({}, [first, other]);
+      assert.deepEqual(watchlists.Review!.results.map(row => [row.domain, row.observedAt]), [['a.example', T1], ['b.example', T2]]);
+
+      const updated = save(watchlists, [form(await live('a.example', 'Second', T3))]);
+      assert.deepEqual(updated.changes.map(change => [change.domain, change.field, change.before, change.after]), [['a.example', 'registrarName', 'First', 'Second']]);
+      assert.deepEqual(updated.watchlists.Review!.results.map(row => row.observedAt), [T3, T2]);
+      // Reopening the first scan later does not make it newer.
+      assert.throws(() => save(updated.watchlists, [reopen(first)]), /newer check/u);
+
+      const undated = await live('a.example', 'Third', T4, { observedAt: null });
+      assert.equal(form(undated).saved.observedAt, null);
+      assert.throws(() => save(updated.watchlists, [form(undated)]), /observation time is unavailable/u);
+      const rescanned = save(updated.watchlists, [form(await live('a.example', 'Third', T4))]);
+      assert.deepEqual(rescanned.changes.map(change => [change.before, change.after]), [['Second', 'Third']]);
+    }
+  });
+
+  it('presents a receipt as an observation nowhere outside this session, and keeps every supplied time', async () => {
+    const view: Parameters<typeof buildBulkReviewManifest>[0]['view'] = { primaryFilter: 'all', mutationFilter: '', signalFilters: [], sourceFilter: '', lifecycleFilter: '', ageFilter: '', mailFilter: '',
+      registrarFilter: '', caseDispositionFilter: '', reviewStateFilter: '', groupBy: '', sortKey: 'risk', sortDirection: -1 };
+    const ready = { sourceState: 'ready', activeProfileId: null, profileUpdatedAt: null, limitation: '' } as const;
+    const session = (id: string, row: ScanResult, startedAt: string, completedAt: string) => ({ id, name: id, mode: 'fast', state: 'complete', inputDigest: `sha256:${'1'.repeat(64)}`,
+      domains: [row.domain], results: [toBulkSessionResult(row)], startedAt, updatedAt: completedAt, completedAt,
+      profileContext: ready });
+    const scored = (row: ScanResult, risk: number): ScanResult => ({ ...row, risk, opportunity: risk, saved: { ...row.saved, riskScore: risk, riskModelVersion: 1, profileContext: ready } });
+    const sourced = { availability: { observedAt: T1 }, diagnostics: { rdap: { status: 'success', fetchedAt: T1 } } };
+    for (const form of [(row: ScanResult) => row, reopen]) for (const [overrides, expected] of [[sourced, null], [{ ...sourced, observedAt: T2 }, T2]] as const) {
+      const row = form(scored(await live('a.example', 'First', T3, overrides), 85));
+      // The session itself still records when the response arrived, and that it is only a receipt.
+      assert.deepEqual([row.saved.observedAt, row.saved.observedAtBasis], expected ? [expected, undefined] : [T3, 'receipt']);
+
+      const { document, content } = await buildBulkReviewManifest({ rows: [toBulkSessionResult(row)], reviewStates: [], view, lookupProfile: 'fast', observedAt: T3, generatedAt: T4 });
+      assert.deepEqual([document.rows[0]!.observedAt, document.observedAt, document.generatedAt], [expected, T3, T4]);
+      assert.equal(document.rows[0]!.sourceCoverage.find(item => item.source === 'rdap')?.observedAt, T1);
+      assert.equal((await verifyOfflineArtifact(content)).checks.contentIntegrity, 'verified');
+
+      const sessions = [session('first', row, T1, T3), session('last', form(scored(await live('a.example', 'First', T4, { ...overrides, availability: { state: 'available', observedAt: T1 }, ...(expected ? { observedAt: T3 } : {}) }), 90)), T3, T4)];
+      const input = { bulkSessions: sessions, bulkPairs: [{ earlierSessionId: 'first', laterSessionId: 'last' }] };
+      const { rows } = buildComparisonLedgerDetails(input, { itemIds: buildComparisonLedgerIndex(input).items.map(item => item.id) });
+      const times = (field: string) => { const found = rows.find(item => item.field === field)!; return [found.earlier.observedAt, found.later.observedAt, found.earlier.retainedAt]; };
+      for (const field of ['Risk score', 'Opportunity score']) assert.deepEqual(times(field), [expected, expected && T3, T3], field);
+      assert.deepEqual(times('Availability'), [T1, T1, T3], 'a source keeps its own time');
+
+      const candidate = { ...row, analystDisposition: 'suspicious' };
+      const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
+      assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
+      const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
+      assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
+      const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [row.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
+      assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+    }
+  });
+
+  it('ages a receipt as a local check when planning a retry, without dating the evidence', async () => {
+    const day = 24 * 60 * 60 * 1000, received = Date.parse(T1);
+    const row = toBulkSessionResult(reopen(await live('a.example', 'First', T1)));
+    const plan = (value: typeof row, now: number) => buildBulkRetryPlan([value], 'fast', now);
+    assert.deepEqual(plan(row, received + (BULK_REVIEW_STALE_AFTER_DAYS - 1) * day).freshness, { current: 1, stale: 0, unknown: 0 });
+    const stale = plan(row, received + BULK_REVIEW_STALE_AFTER_DAYS * day);
+    assert.deepEqual([stale.freshness, stale.rows.map(item => item.reasons.includes('stale'))], [{ current: 0, stale: 1, unknown: 0 }, [true]]);
+    assert.match(stale.limitations.join(' '), /local check, not of an upstream/u);
+    assert.deepEqual(plan({ ...row, observedAt: null }, received).freshness, { current: 0, stale: 0, unknown: 1 });
+  });
+
+  it('does not turn two matching receipt times into one shared observation time', async () => {
+    const received = async (domain: string) => toBulkSessionResult(reopen(await live(domain, 'First', T1)));
+    const supplied = async (domain: string) => toBulkSessionResult(reopen(await live(domain, 'First', T2, { observedAt: T1 })));
+    for (const [left, right, expected] of [
+      [await received('a.example'), await received('b.example'), [null, null]],
+      [await received('a.example'), await supplied('b.example'), [null, T1]],
+      [await supplied('a.example'), await supplied('b.example'), [T1, T1]],
+    ] as const) {
+      assert.deepEqual([left.observedAt, right.observedAt], [T1, T1], 'the times alone cannot tell these cases apart');
+      const times = [left, right].map(suppliedObservationTime);
+      assert.deepEqual(times, expected);
+      const shared = times[0] === times[1] ? times[0]! : null;
+      const { document } = await buildBulkDomainComparisonExport(buildBulkDomainComparison(left, right, shared, { now: Date.parse(T1) }), T4);
+      assert.deepEqual([document.comparison.observedAt, document.comparison.freshness.state], shared ? [T1, 'current'] : [null, 'unknown']);
+    }
+  });
+
+  it('changes no score, registration date, source state or Case time, even when this device runs behind the source', async () => {
+    const body = answer('a.example', 'First', {
+      availability: { createdDate: '2026-07-15T09:00:00.000Z', expiryDate: '2027-07-15T09:00:00.000Z' },
+      diagnostics: { rdap: { status: 'success', fetchedAt: T2 } },
+    });
+    const dated = normalize(await receive(body, T1));
+    const { receivedAt: _receipt, ...unstamped } = await receive(body, T1);
+    const undated = normalize(unstamped as Awaited<ReturnType<typeof receive>>);
+    assert.equal(undated.saved.observedAt, null);
+    assert.ok(dated.registrationCreation && dated.saved.createdDate);
+    const { observedAtBasis: _basis, ...saved } = dated.saved;
+    assert.deepEqual({ ...dated, saved: { ...saved, observedAt: null } }, undated);
+
+    const history = (row: ScanResult) => createCase(bulkCaseInput(row), T4).evidenceHistory.map(item => item.capturedAt);
+    const unanswered = await live('a.example', 'First', T3);
+    for (const form of [(row: ScanResult) => row, reopen]) {
+      assert.deepEqual(history(form(dated)), [T2]);
+      assert.deepEqual(history(form(unanswered)), []);
+    }
   });
 });

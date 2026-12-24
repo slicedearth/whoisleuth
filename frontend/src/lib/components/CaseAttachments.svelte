@@ -9,6 +9,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
   import { trackTransientCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
+  import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import ArtifactPreview from './ArtifactPreview.svelte';
   import CaseImageReview from './CaseImageReview.svelte';
   import CaseImageLineage from './CaseImageLineage.svelte';
@@ -24,6 +25,12 @@
   } = $props();
   let input = $state<HTMLInputElement>();
   let summary = $state<HTMLElement>();
+  export function openFiles(origin: HTMLElement) {
+    const disclosure = summary?.parentElement;
+    if (!summary || !(disclosure instanceof HTMLDetailsElement) || !restoreSubmittedFocus(origin, summary, origin)) return;
+    disclosure.open = true;
+    summary.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
   let source = $state('');
   let observedAt = $state('');
   let pending = $state.raw<readonly SelectedCaseAttachment[]>([]);
@@ -164,7 +171,7 @@
       <section aria-label="Files selected for retention" class="pending-files">
         <h4>{pending.length} selected · not saved</h4>
         {#if sightingsUnavailable}<p class="seen-before" role="status">Could not check saved Cases for identical files.</p>{/if}
-        <ul>{#each pending as item}{@const seen = earlier.get(item.attachment.digestSha256)}<li><span>{item.attachment.fileName} · {item.attachment.byteLength.toLocaleString('en-AU')} bytes</span>{#if seen?.cases.length}<span class="seen-before">Identical file already retained in: {#each seen.cases as sighting, index (sighting.caseId)}{index ? ', ' : ''}<a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseId === record.id ? 'this Case' : sighting.caseTitle ?? sighting.caseDomain}</a>{sighting.latestObservedAt ? ` (observed ${formatEvidenceDate(sighting.latestObservedAt)})` : ''}{/each}{seen.omittedCases ? ` and ${seen.omittedCases} more` : ''}.</span>{/if}<button class="btn" type="button" disabled={mutationBusy || preparing} onclick={() => pending = pending.filter(candidate => candidate !== item)}>Remove {item.attachment.fileName} from selection</button></li>{/each}</ul>
+        <ul>{#each pending as item}{const seen = $derived(earlier.get(item.attachment.digestSha256))}<li><span>{item.attachment.fileName} · {item.attachment.byteLength.toLocaleString('en-AU')} bytes</span>{#if seen?.cases.length}<span class="seen-before">Identical file already retained in: {#each seen.cases as sighting, index (sighting.caseId)}{index ? ', ' : ''}<a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseId === record.id ? 'this Case' : sighting.caseTitle ?? sighting.caseDomain}</a>{sighting.latestObservedAt ? ` (observed ${formatEvidenceDate(sighting.latestObservedAt)})` : ''}{/each}{seen.omittedCases ? ` and ${seen.omittedCases} more` : ''}.</span>{/if}<button class="btn" type="button" disabled={mutationBusy || preparing} onclick={() => pending = pending.filter(candidate => candidate !== item)}>Remove {item.attachment.fileName} from selection</button></li>{/each}</ul>
         <div class="source-fields"><label>Source <input bind:value={source} maxlength="240" disabled={mutationBusy} placeholder="Optional source description"></label><label>Observed at (UTC) <input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={observedAt} disabled={mutationBusy}></label></div>
         <p>An empty observation time remains unknown. Retaining the file does not create a new source observation.</p>
         <button class="primary" type="button" disabled={mutationBusy || preparing} onclick={() => void retain()}>Retain selected files</button>
@@ -207,7 +214,7 @@
             <button class="btn" type="button" aria-label={`Download ${attachment.derivation ? 'derivative' : 'original'} ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onclick={event => void open(attachment, true, event.currentTarget)}>Download {attachment.derivation ? 'derivative' : 'original'}</button>
             <button class="btn" type="button" aria-label={`Remove ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onclick={() => removing = attachment}>Remove</button>
             {#if missing?.attachment.id === attachment.id}
-              {@const label = `Restore matching ${attachment.derivation ? 'derivative' : 'original'}`}
+              {const label = $derived(`Restore matching ${attachment.derivation ? 'derivative' : 'original'}`)}
               <label class="file-select btn">{label}<input type="file" aria-label={`${label} for ${attachment.fileName}`} disabled={mutationBusy || Boolean(loading) || preparing || imageBusy} onchange={restore}></label>
             {/if}
           </div>

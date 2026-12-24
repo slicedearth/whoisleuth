@@ -43,7 +43,7 @@
   <summary class="evidence-summary">
     <span class="evidence-summary-row">
       <span class="evidence-summary-copy">
-        <span class="eyebrow">Local warning-data comparison</span>
+        <span class="eyebrow">Historical certificate archive</span>
         <span class="evidence-summary-title" id="sslbl-title" role="heading" aria-level="4">SSLBL certificate match</span>
         <span class="evidence-summary-detail">{detail}</span>
       </span>
@@ -53,7 +53,7 @@
   <div class="evidence-body">
     <div class="stat-grid">
       <article><small>Comparison state</small><strong>{tokenLabel(status)}</strong></article>
-      <article><small>Exact result</small><strong class:listed>{tokenLabel(verdict)}</strong></article>
+      <article><small>Exact result</small><strong class={{ listed }}>{tokenLabel(verdict)}</strong></article>
       <article><small>Snapshot updated</small><strong>{sourceUpdatedAt || 'Unavailable'}</strong></article>
       <article><small>Snapshot entries</small><strong>{entryCount === null ? 'Unavailable' : entryCount.toLocaleString()}</strong></article>
     </div>
@@ -65,7 +65,7 @@
       </dl>
     {/if}
     <p class="source-note">
-      Source: <a href="https://sslbl.abuse.ch/blacklist/" target="_blank" rel="noopener noreferrer">SSLBL certificate blacklist<span class="sr-only"> (opens in a new tab)</span></a>.
+      Updates ended on 3 December 2026. <a href="https://abuse.ch/blog/sslbl-is-being-retired/" target="_blank" rel="noopener noreferrer">SSLBL retirement notice<span class="sr-only"> (opens in a new tab)</span></a>.
       {#if safeReferenceUrl}<a href={safeReferenceUrl} target="_blank" rel="noopener noreferrer">Review the matching provider record<span class="sr-only"> (opens in a new tab)</span></a>.{/if}
     </p>
     {#if limitations.length}<p class="callout warn">{limitations.join(' ')}</p>{/if}

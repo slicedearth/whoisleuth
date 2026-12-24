@@ -43,7 +43,7 @@ export function exportLookupEvidence(
   if (!projection.document) return `Evidence JSON was not created. ${projection.error || 'Evidence export is unavailable for this result.'}`;
   try {
     const body = serializeLookupEvidence(projection.document, true);
-    download(new Blob([body], { type: 'application/json' }), evidenceFilename(result));
+    download(new Blob([body], { type: 'application/json' }), evidenceFilename(result, Date.parse(projection.document.generatedAt)));
     return '';
   } catch (cause) {
     if (!portableOutputBoundFailure(cause)) throw cause;
@@ -60,8 +60,10 @@ export function exportLookupReadableReport(
   if (!result) return null;
   if (projection.error) return `Readable report was not created. ${projection.error}`;
   try {
-    const body = buildLookupReadableReport(result, options);
-    download(new Blob([body], { type: 'text/markdown;charset=utf-8' }), lookupReadableReportFilename(result));
+    const supplied = Date.parse(options.generatedAt ?? '');
+    const generatedAt = Number.isFinite(supplied) ? supplied : Date.now();
+    const body = buildLookupReadableReport(result, { ...options, generatedAt: new Date(generatedAt).toISOString() });
+    download(new Blob([body], { type: 'text/markdown;charset=utf-8' }), lookupReadableReportFilename(result, generatedAt));
     return null;
   } catch (cause) {
     if (!portableOutputBoundFailure(cause)) throw cause;

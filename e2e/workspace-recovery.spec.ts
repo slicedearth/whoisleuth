@@ -79,9 +79,13 @@ test('encrypted recovery reopens both case-distinct originals byte for byte', { 
   await panel(page).locator(':scope > summary').click();
   const name = 'Reopened recovery';
   const recovery = await start(page, name, true);
-  const select = (zip: string) => recovery.getByLabel('Restore evidence package', { exact: true }).setInputFiles({
-    name: 'evidence.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64'),
-  });
+  const packageInput = recovery.getByLabel('Restore evidence package', { exact: true });
+  const select = async (zip: string) => {
+    await expect(packageInput).toBeEnabled();
+    await packageInput.setInputFiles({
+      name: 'evidence.zip', mimeType: 'application/zip', buffer: Buffer.from(zip, 'base64'),
+    });
+  };
   await select(bundle);
   await expect(recovery.getByRole('alert')).toContainText('No files from this operation were added');
   await select(filesOnly);

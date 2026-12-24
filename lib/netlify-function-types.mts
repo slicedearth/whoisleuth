@@ -7,6 +7,9 @@ type NetlifyFunctionEvent = {
   httpMethod?: string;
   headers?: NetlifyFunctionHeaders | null;
   queryStringParameters?: NetlifyQueryStringParameters | null;
+  rawQuery?: string;
+  rawUrl?: string;
+  multiValueQueryStringParameters?: Readonly<Record<string, readonly string[] | undefined>> | null;
   body?: string | null;
   isBase64Encoded?: boolean;
 };

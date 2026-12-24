@@ -50,18 +50,18 @@
 
 <DataVisualization {id} {eyebrow} {title} {description} {metric} {metricLabel} compact>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the bounded chart is keyboard reachable -->
-  <div class:replace-on-mobile={fallbackMode === 'mobile'} class="visual-frame" role="img" tabindex="0" aria-label={visualLabel} use:horizontalKeyboardScroll>
+  <div class={['visual-frame', { 'replace-on-mobile': fallbackMode === 'mobile' }]} role="img" tabindex="0" aria-label={visualLabel} {@attach horizontalKeyboardScroll}>
     {@render visual()}
   </div>
   <ul class="visual-legend" aria-label={legendLabel}>
     {#each boundedLegend as item (`${item.colour}-${item.label}`)}
       <li>
-        <span class={`legend-mark token-${item.colour} shape-${item.shape ?? 'circle'}`} class:dashed={item.dashed} aria-hidden="true"></span>
+        <span class={[`legend-mark token-${item.colour} shape-${item.shape ?? 'circle'}`, { dashed: item.dashed }]} aria-hidden="true"></span>
         <span>{item.label}</span>
       </li>
     {/each}
   </ul>
-  <div class:mobile-only={fallbackMode === 'mobile'} class="visual-fallback">
+  <div class={['visual-fallback', { 'mobile-only': fallbackMode === 'mobile' }]}>
     {@render fallback()}
   </div>
   {#if note}<p class="visual-note">{note}</p>{/if}
@@ -70,8 +70,8 @@
 <style>
   .visual-frame{min-width:0;max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}
   .visual-frame:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .visual-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin:9px 0 0;padding:0;list-style:none}
-  .visual-legend li{display:flex;align-items:center;gap:6px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  .visual-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;padding:0 2px;list-style:none}
+  .visual-legend li{display:flex;align-items:center;min-width:0;gap:8px;color:var(--muted);font:620 var(--type-caption-size)/1.35 var(--font-heading);overflow-wrap:anywhere}
   .legend-mark{--legend-colour:var(--muted);display:inline-block;width:10px;height:10px;flex:0 0 auto;border:2px solid var(--legend-colour);border-radius:50%;background:var(--panel)}
   .legend-mark.shape-square{border-radius:2px}
   .legend-mark.shape-diamond{border-radius:1px;transform:rotate(45deg)}

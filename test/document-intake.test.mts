@@ -125,3 +125,33 @@ test('selected inputs share worker and CLI results, cancellation and binary inpu
   await assert.rejects(pending, /cancelled/u);
   await assert.rejects(reviewSelectedInput(new Uint8Array(MAX_MESSAGE_INTAKE_BYTES + 1), 'pdf', NOW), /16 MiB/u);
 });
+
+test('each placement on a cropped, rotated PDF has its own inert link comparison', async () => {
+  for (const layout of ['repeat','skew'] as const) {
+    const reply = await runMessageIntakeOperation({kind:'pdf',file:new Blob([selectedPdfFixture(false, [], layout).slice()]),reviewedAt:NOW});
+    assert.ok(reply.kind === 'review' && reply.pageMap);
+    const map = reply.pageMap;
+    assert.doesNotMatch(JSON.stringify(map), /private-value|mailto|\/other|adjacent/);
+    if (layout === 'skew') {
+      assert.equal(map.partial, true);
+      assert.equal(map.rows.length,1);
+      continue;
+    }
+    assert.deepEqual(map.rows.map(row => row.basis).sort(), [
+      'Different origins','No overlapping link mapped','Not comparable','Same exact URL','Same origin, different URL',
+    ], JSON.stringify(map));
+    assert.equal(new Set(map.rows.map(row => JSON.stringify(row.area))).size,3);
+    assert.equal(map.rows[0]?.aspect,780/580);
+    assert.ok(!Object.hasOwn(reply.result, 'pageMap'));
+  }
+});
+
+test('annotation appearances stay out of the placement map and unreadable image positions remain partial', async () => {
+  for (const layout of ['appearance', 'form', 'clip', 'oversized'] as const) {
+    const file = new Blob([selectedPdfFixture(false, [], layout).slice()]);
+    const reply = await runMessageIntakeOperation({ kind: 'pdf', file, reviewedAt: NOW });
+    assert.ok(reply.kind === 'review' && reply.pageMap, layout);
+    assert.equal(reply.pageMap.rows.length, 0, layout);
+    assert.equal(reply.pageMap.partial, layout !== 'appearance', layout);
+  }
+});

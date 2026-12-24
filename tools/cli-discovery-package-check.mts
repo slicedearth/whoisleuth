@@ -8,9 +8,14 @@ import { selectedDkimExample } from '../fixtures/dkim-verification-example.mts';
 /** Installed discovery, help and planning checks; no collection is performed. */
 export async function checkInstalledCliDiscovery(temporaryRoot: string, packageVersion: string, run: RunInstalledCli): Promise<void> {
   const help = await run(['--help'], 'help');
-  if (!help.startsWith('WHOISleuth CLI\n')
+  if (!help.startsWith(`WHOISleuth CLI ${packageVersion} · help · offline\n`)
     || !help.includes('Fast lookup is the default; deep collection')
-    || !help.includes('eligible interactive terminal opens a bounded launcher')) {
+    || !help.includes('Run whoisleuth alone in a terminal for the launcher')
+    || !help.includes('asks before collecting')
+    || !help.includes('Network commands and bare targets collect without a confirmation prompt.')
+    || !/^  lookup\s+[^\n]+\[network unless --plan\]$/mu.test(help)
+    || !/^  doctor\s+[^\n]+\[offline unless --network\]$/mu.test(help)
+    || !help.includes('For registry-scaffold, --profile selects a fixture; --config is not accepted.')) {
     throw new TypeError('Installed CLI help contract failed.');
   }
   const zeroArgumentHelp = await run([], 'zero-argument redirected help');
@@ -109,7 +114,8 @@ export async function checkInstalledCliDiscovery(temporaryRoot: string, packageV
   }
   const invalidSourceCache = path.join(temporaryRoot, 'source-cache.json');
   await writeFile(invalidSourceCache, '{}\n', { mode: 0o600 });
-  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['sources', 'sync', 'kev', invalidSourceCache], 'source sync invalid cache rejected', 2, /existing file.*not a valid source cache/u);
+  await run(['sources', 'sync', 'sslbl', invalidSourceCache], 'retired source sync refused', 4, /historical only.*no file was changed/iu);
   await run(['lookup', 'example.test', '--deep', '--source-cache', invalidSourceCache], 'Lookup invalid source cache rejected', 2, /No collection was started/u);
   if (await readFile(invalidSourceCache, 'utf8') !== '{}\n') throw new TypeError('Installed source sync overwrote a file it did not own.');
   const mailHeaderFixture = path.join(temporaryRoot, 'message.eml');

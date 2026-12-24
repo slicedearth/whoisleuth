@@ -3,7 +3,8 @@
 // can return only the domains it serves, and registry result caps can make that
 // already-scoped set incomplete.
 
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
+import { canonicalRdapDomain, validateRdapResponse } from './rdap-validation.mts';
 
 import { admitRdapEndpoint, findRdapBases, uniqueRdapBases } from './rdap-bootstrap.mts';
 import { cached } from './lookup-cache.mts';
@@ -13,7 +14,7 @@ import {
   summarizeRdapTextBlocks,
 } from './rdap-normalization.mts';
 import { rdapAttempt } from './rdap-attempts.mts';
-import { fetchRdapDetailedWithTimeout, type RdapFetch } from './rdap-transport.mts';
+import { fetchRdapDetailedWithTimeout, parseRdapBody, type RdapFetch } from './rdap-transport.mts';
 import { registryServiceAdmissionFor } from './registry-capabilities.mts';
 import type {
   LooseRdapRecord,
@@ -104,12 +105,8 @@ export function normalizeRdapNameserver(value: unknown): string {
   if (typeof value !== 'string' || value.length > 1_024 || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new RdapNameserverSearchInputError('Enter a valid nameserver hostname.');
   }
-  const trimmed = value.trim().replace(/\.+$/u, '');
-  const ascii = domainToASCII(trimmed).toLowerCase();
-  if (!ascii
-    || ascii.length > 253
-    || !ascii.includes('.')
-    || !ascii.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label))) {
+  const ascii = canonicalRdapDomain(value.trim());
+  if (!ascii) {
     throw new RdapNameserverSearchInputError('Enter a valid nameserver hostname.');
   }
   return ascii;
@@ -119,24 +116,11 @@ export function normalizeRdapRegistryScope(value: unknown): string {
   if (typeof value !== 'string' || value.length > 128 || /[\u0000-\u001f\u007f]/u.test(value)) {
     throw new RdapNameserverSearchInputError('Enter one registry suffix, such as com.');
   }
-  const trimmed = value.trim().toLowerCase().replace(/^\./u, '').replace(/\.$/u, '');
-  const ascii = domainToASCII(trimmed).toLowerCase();
-  if (!ascii
-    || ascii.includes('.')
-    || ascii.length > 63
-    || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(ascii)) {
+  const ascii = normalizeEvidenceHostname(value.trim().replace(/^\./u, ''), false);
+  if (!ascii || ascii.includes('.')) {
     throw new RdapNameserverSearchInputError('Enter one registry suffix, such as com.');
   }
   return ascii;
-}
-
-function canonicalDomain(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > 1_024) return null;
-  const ascii = domainToASCII(value.trim().replace(/\.+$/u, '')).toLowerCase();
-  if (!ascii || ascii.length > 253) return null;
-  return ascii.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label))
-    ? ascii
-    : null;
 }
 
 function domainWithinScope(domain: string, scope: string): boolean {
@@ -159,14 +143,14 @@ function normalizeMatch(
     && normalizedObjectClass(source.objectClassName) !== 'domain') return null;
   const parsed = parseRdap('domain', value);
   if (!parsed) return null;
-  const domain = canonicalDomain(parsed.domain);
-  if (!domain || !domainWithinScope(domain, registryScope)) return null;
-  const publishedNameservers = parsed.nameservers
-    .map(canonicalDomain)
-    .filter((entry): entry is string => entry !== null)
-    .slice(0, 12);
-  const localNameserverPartial = publishedNameservers.length < Math.min(parsed.nameservers.length, 12)
-    || parsed.nameservers.length > 12;
+  const domain = canonicalRdapDomain(parsed.domain);
+  if (!domain || !validateRdapResponse('domain', domain, parsed).valid || !domainWithinScope(domain, registryScope)) return null;
+  // Decide presence over the admitted publication, not the display slice.
+  // A rejected or uninspected entry can hide a match, not disprove one.
+  const names = parsed.nameservers.map(canonicalRdapDomain).filter((name): name is string => name !== null);
+  const incomplete = parsed.nameserversTruncated || parsed.serverTruncated || names.length !== parsed.nameservers.length;
+  const observed = names.includes(nameserver);
+  const publishedNameservers = names.slice(0, 12);
   const suppliedKnownFieldRejected = [
     ['ldhName', 253],
     ['unicodeName', 253],
@@ -184,13 +168,11 @@ function normalizeMatch(
     handle: typeof parsed.handle === 'string' ? parsed.handle.slice(0, 300) : null,
     statuses: parsed.statuses.slice(0, 12),
     nameservers: publishedNameservers,
-    nameserverObserved: publishedNameservers.length
-      ? publishedNameservers.includes(nameserver)
-      : null,
+    nameserverObserved: observed ? true : incomplete || !names.length ? null : false,
     createdDate: parsed.lifecycle.createdDateIso,
     expiryDate: parsed.lifecycle.expiryDateIso,
     updatedDate: parsed.lifecycle.updatedDateIso,
-    partial: parsed.nameserversTruncated
+    partial: incomplete
       || parsed.nameserverAddressesTruncated
       || parsed.statusesTruncated
       || parsed.statuses.length > 12
@@ -203,9 +185,8 @@ function normalizeMatch(
       || parsed.linksTruncated
       || parsed.noticesTruncated
       || parsed.remarksTruncated
-      || parsed.serverTruncated
       || suppliedKnownFieldRejected
-      || localNameserverPartial,
+      || names.length > publishedNameservers.length,
   };
 }
 
@@ -376,7 +357,7 @@ export async function searchRdapNameserverFromBases(
       }
       let data: unknown;
       try {
-        data = JSON.parse(upstream.text);
+        data = parseRdapBody(upstream.text);
       } catch {
         attempts.push(rdapAttempt(selectedEndpoint, 'invalid_json', {
           status: upstream.status,

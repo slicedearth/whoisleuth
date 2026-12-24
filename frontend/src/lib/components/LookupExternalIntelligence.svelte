@@ -50,9 +50,9 @@
     </p>
   {/if}
   {#each providers as provider}
-    {@const providerIdentity = record(provider.provider)}
-    {@const providerObservation = record(provider.observation)}
-    {@const findings = Array.isArray(provider.findings) ? provider.findings.map(record) : []}
+    {const providerIdentity = $derived(record(provider.provider))}
+    {const providerObservation = $derived(record(provider.observation))}
+    {const findings = $derived(Array.isArray(provider.findings) ? provider.findings.map(record) : [])}
     <article>
       <div class="threat-source"><strong>{showValue(providerIdentity.label)}</strong><span class="chip {providerChipClass(provider.state)}">{showValue(provider.state)}</span></div>
       {#if provider.detail}<p>{showValue(provider.detail)}</p>{/if}

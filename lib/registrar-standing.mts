@@ -105,8 +105,15 @@ function complianceHealth(catalogue: Catalogue, now: Date): RegistrarStandingSou
     ? sourceHealth(catalogue.icann.reviewedAt, now) : 'stale';
 }
 
-function validatedCatalogue(value: unknown, now: Date): Catalogue | null {
+type IndexedCatalogue = { catalogue: Catalogue; index: ReadonlyMap<number, RegistrarAccreditationState> };
+// Only private immutable snapshots and the built-in edition identify a cached
+// index. A caller's mutable input must pass validation on every admission.
+const admitted = new WeakMap<object, IndexedCatalogue>();
+
+function validatedCatalogue(value: unknown, now: Date): IndexedCatalogue | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const cached = admitted.get(value);
+  if (cached) return Date.parse(cached.catalogue.generatedAt) > now.getTime() + REGISTRAR_STANDING_MAX_FUTURE_SKEW_MS ? null : cached;
   const root = value as Record<string, unknown>;
   if (!exactKeys(root, ['schema', 'version', 'generatedAt', 'iana', 'icann'])
     || root.schema !== REGISTRAR_STANDING_CATALOGUE_SCHEMA
@@ -156,12 +163,12 @@ function validatedCatalogue(value: unknown, now: Date): Catalogue | null {
   if (statusEntries.length !== iana.rows) return null;
   let previousId = 0;
   const statusCounts = { Accredited: 0, Reserved: 0, Terminated: 0 };
-  const registrarIds = new Set<number>();
+  const index = new Map<number, RegistrarAccreditationState>();
   for (const entry of statusEntries) {
     const match = /^([1-9]\d{0,7}):([ART])$/u.exec(entry);
     if (!match || Number(match[1]) <= previousId) return null;
     previousId = Number(match[1]);
-    registrarIds.add(previousId);
+    index.set(previousId, STATUS_BY_CODE[match[2] as keyof typeof STATUS_BY_CODE]);
     if (match[2] === 'A') statusCounts.Accredited += 1;
     else if (match[2] === 'R') statusCounts.Reserved += 1;
     else statusCounts.Terminated += 1;
@@ -181,7 +188,7 @@ function validatedCatalogue(value: unknown, now: Date): Catalogue | null {
       || !Number.isInteger(notice.ianaId)
       || Number(notice.ianaId) < 1
       || Number(notice.ianaId) > 99_999_999
-      || !registrarIds.has(Number(notice.ianaId))
+      || !index.has(Number(notice.ianaId))
       || !['breach', 'suspension', 'termination', 'non_renewal'].includes(String(notice.type))
       || !validDate(notice.issuedOn)
       || Number(notice.issuedOn.slice(0, 4)) !== Number(icann.catalogueYear)
@@ -198,28 +205,23 @@ function validatedCatalogue(value: unknown, now: Date): Catalogue | null {
     noticeIds.add(notice.noticeId);
     previousNotice = { issuedOn: notice.issuedOn, noticeId: notice.noticeId };
   }
-  return value as Catalogue;
+  const source = value as Catalogue;
+  const catalogue = Object.freeze({
+    ...source,
+    iana: Object.freeze({ ...source.iana, counts: Object.freeze({ ...source.iana.counts }) }),
+    icann: Object.freeze({ ...source.icann, notices: Object.freeze(source.icann.notices.map(notice => Object.freeze({ ...notice }))) }),
+  });
+  const edition = { catalogue, index };
+  admitted.set(catalogue, edition);
+  if (value === REGISTRAR_STANDING_CATALOGUE) admitted.set(value, edition);
+  return edition;
 }
 
 export function admitRegistrarStandingCatalogue(value: unknown, now: Date): Catalogue {
   if (!Number.isFinite(now.getTime())) throw new TypeError('Registrar catalogue time is invalid.');
-  const catalogue = validatedCatalogue(value, now);
-  if (!catalogue) throw new TypeError('Invalid registrar standing catalogue.');
-  return Object.freeze({
-    ...catalogue,
-    iana: Object.freeze({ ...catalogue.iana, counts: Object.freeze({ ...catalogue.iana.counts }) }),
-    icann: Object.freeze({ ...catalogue.icann, notices: Object.freeze(catalogue.icann.notices.map(notice => Object.freeze({ ...notice }))) }),
-  });
-}
-
-function accreditationMap(catalogue: Catalogue): Map<string, RegistrarAccreditationState> {
-  const result = new Map<string, RegistrarAccreditationState>();
-  for (const encoded of catalogue.iana.encodedStatuses.split(',')) {
-    const [id, code] = encoded.split(':');
-    const status = STATUS_BY_CODE[code as keyof typeof STATUS_BY_CODE];
-    if (id && status) result.set(id, status);
-  }
-  return result;
+  const edition = validatedCatalogue(value, now);
+  if (!edition) throw new TypeError('Invalid registrar standing catalogue.');
+  return edition.catalogue;
 }
 
 function projectedActions(catalogue: Catalogue, ianaId: string): Readonly<{
@@ -242,12 +244,13 @@ function projectedActions(catalogue: Catalogue, ianaId: string): Readonly<{
 export function buildRegistrarStanding(options: BuildRegistrarStandingOptions): RegistrarStanding {
   const now = options.now ?? new Date();
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('Registrar standing time must be valid.');
-  const catalogue = validatedCatalogue(options.catalogue ?? REGISTRAR_STANDING_CATALOGUE, now);
+  const edition = validatedCatalogue(options.catalogue ?? REGISTRAR_STANDING_CATALOGUE, now);
+  const catalogue = edition?.catalogue;
   const ianaId = normalizedRegistrarIanaId(options.registrarIanaId);
   const ianaHealth = catalogue ? sourceHealth(catalogue.iana.observedAt, now) : 'unavailable';
   const icannHealth = catalogue ? complianceHealth(catalogue, now) : 'unavailable';
-  const accreditation = catalogue && ianaId
-    ? accreditationMap(catalogue).get(ianaId) ?? 'unknown'
+  const accreditation = edition && ianaId
+    ? edition.index.get(Number(ianaId)) ?? 'unknown'
     : 'unknown';
   const projected = catalogue && ianaId
     ? projectedActions(catalogue, ianaId)
@@ -308,7 +311,7 @@ export function buildRegistrarStanding(options: BuildRegistrarStandingOptions): 
 
 export function registrarStandingCatalogueHealth(now = new Date(), value: unknown = REGISTRAR_STANDING_CATALOGUE) {
   if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new TypeError('Registrar standing health time must be valid.');
-  const catalogue = validatedCatalogue(value, now);
+  const catalogue = validatedCatalogue(value, now)?.catalogue;
   if (!catalogue) return Object.freeze({
     state: 'unavailable' as const,
     sourceObservedAt: null,

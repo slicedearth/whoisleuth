@@ -14,6 +14,7 @@ import {
   registrarStandingOfficialSourceUrl,
 } from './registrar-standing-catalogue-contract.mts';
 import { defineSchemaCompatibility } from '../packages/contracts/schema-compatibility.mts';
+import { registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 
 export const REGISTRAR_STANDING_SCHEMA = 'whoisleuth.registrar-standing';
 export const REGISTRAR_STANDING_VERSION = 1;
@@ -137,9 +138,53 @@ export function registrarIanaIds(...publications: readonly unknown[]): readonly 
   return Object.freeze([...identifiers].sort((left, right) => Number(left) - Number(right)));
 }
 
-export function resolveRegistrarIanaId(...publications: readonly unknown[]): string | null {
+// Saved documents and portable evidence historically bound standing to the
+// scalar alone. Keep that binding for verification, not for a new decision.
+export function retainedRegistrarIanaId(...publications: readonly unknown[]): string | null {
   const identifiers = registrarIanaIds(...publications);
   return identifiers.length === 1 ? identifiers[0] ?? null : null;
+}
+
+/** A historical scalar binding is not evidence about a different domain. */
+export function scopedRegistrarIanaId(domain: unknown, rdap: unknown, whois: unknown) {
+  const id = resolveRegistrarIanaId(rdap, whois);
+  if (!id) return null;
+  return isJsonObject(rdap) && registrationPublicationMatchesDomain(rdap.domain, domain) && resolveRegistrarIanaId(rdap) === id
+    || isJsonObject(whois) && registrationPublicationMatchesDomain(whois.domainName, domain) && resolveRegistrarIanaId(whois) === id
+    ? id : null;
+}
+
+export function resolveRegistrarIanaId(...publications: readonly unknown[]): string | null {
+  const identifiers = new Set(registrarIanaIds(...publications));
+  for (const publication of publications) {
+    if (!isJsonObject(publication)) continue;
+    if (publication.registrarIanaId != null && !normalizedRegistrarIanaId(publication.registrarIanaId)) return null;
+    const fields = publication.fieldsTruncated;
+    const omitted = publication.truncatedEntityRoles;
+    if (publication.serverTruncated === true || publication.entitiesTruncated === true
+      || publication.truncated === true || publication.chainStatus === 'partial'
+      || Array.isArray(omitted) && (omitted.length > 11 || omitted.includes('registrar'))
+      || Array.isArray(fields) && (fields.length > 64 || fields.includes('registrarIanaId'))) return null;
+    const roles = isJsonObject(publication.entitiesByRole) ? publication.entitiesByRole.registrar : undefined;
+    if (roles != null && (!Array.isArray(roles) || roles.length > 5)) return null;
+    // Portable publications omit the role inventory; check their retained
+    // registrar too, including older files with a first-match scalar.
+    const registrars = Array.isArray(roles) ? [...roles] : [];
+    if (isJsonObject(publication.registrar)) registrars.push(publication.registrar);
+    for (const entity of registrars) {
+      if (!isJsonObject(entity) || entity.truncated === true) return null;
+      if (entity.publicIds == null) continue;
+      if (!Array.isArray(entity.publicIds) || entity.publicIds.length > 20) return null;
+      for (const item of entity.publicIds) {
+        if (!isJsonObject(item) || typeof item.type !== 'string') return null;
+        if (!/^iana registrar id$/iu.test(item.type)) continue;
+        const id = normalizedRegistrarIanaId(item.identifier);
+        if (!id) return null;
+        identifiers.add(id);
+      }
+    }
+  }
+  return identifiers.size === 1 ? [...identifiers][0] ?? null : null;
 }
 
 function exactKeys(value: JsonObject, keys: readonly string[]): boolean {

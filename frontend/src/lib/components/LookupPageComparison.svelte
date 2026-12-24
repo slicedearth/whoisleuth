@@ -36,7 +36,7 @@
   <section class="page-comparison evidence-card card" aria-labelledby={headingId}>
     <header class="section-head">
       <div><p class="eyebrow">{eyebrow}</p><h4 id={headingId}>{title}</h4></div>
-      <span class:partial={comparison.partial}>{comparison.partial ? 'Partial evidence' : 'Comparable captures'}</span>
+      <span class={{ partial: comparison.partial }}>{comparison.partial ? 'Partial evidence' : 'Comparable captures'}</span>
     </header>
     {#if context}<p class="comparison-context">{context}</p>{:else}<p class="comparison-context">Comparing this capture with the bounded baseline for <strong>{comparison.referenceDomain}</strong>, observed <time datetime={comparison.referenceObservedAt}>{comparison.referenceObservedLabel}</time>.</p>{/if}
     <div class="page-comparison-grid">

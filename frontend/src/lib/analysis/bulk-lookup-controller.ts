@@ -8,8 +8,11 @@ import {
   STANDARD_JSON_RESPONSE_BYTES,
 } from '../bounded-json-response.ts';
 import { scanBoundedJson } from '../../../../packages/analysis/bounded-json.mts';
+import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name.mts';
+import { bulkLookupTarget } from './utils.ts';
 
 export type BulkLookupMode = 'deep' | 'fast';
+export class BulkUsageLimitError extends Error {}
 
 type BulkLookupFetch = (
   input: string,
@@ -72,10 +75,13 @@ export async function fetchCompactBulkLookup(
     now?: () => number;
   }> = {},
 ): Promise<CompactLookupHttpResponse> {
+  // Direct compact lookups may name a hostname. Never encode URL input as q.
+  const target = isValidAsciiHostname(domain) ? domain : bulkLookupTarget(domain);
+  if (!target) throw new TypeError('Enter a valid Bulk target or an HTTP(S) URL with a registrable domain and no credentials.');
   const fetcher = options.fetch ?? fetch;
   const wait = options.wait ?? waitForBulkLookupRetry;
   const now = options.now ?? Date.now;
-  const url = `/api/lookup?q=${encodeURIComponent(domain)}&fast=${mode === 'fast' ? '1' : '0'}&compact=1`;
+  const url = `/api/lookup?q=${encodeURIComponent(target)}&fast=${mode === 'fast' ? '1' : '0'}&compact=1`;
   const request = () => requestJsonCapped(url, { signal }, {
     maximumBytes: STANDARD_JSON_RESPONSE_BYTES,
     timeoutMs: BULK_LOOKUP_REQUEST_TIMEOUT_MS,
@@ -83,18 +89,21 @@ export async function fetchCompactBulkLookup(
     fetchImpl: (input, init) => fetcher(String(input), { signal: init?.signal ?? signal }),
   });
   let result = await request();
-  for (
-    let attempt = 0;
-    result.response.status === 429 && attempt < BULK_LOOKUP_RETRY_ATTEMPTS;
-    attempt += 1
-  ) {
+  for (let attempt = 0; result.response.status === 429; attempt++) {
+    const { body } = result;
+    if (body && typeof body === 'object' && 'errorCode' in body && body.errorCode === 'NETWORK_USAGE_LIMITED') {
+      throw new BulkUsageLimitError(lookupHttpErrorMessage(body, 429));
+    }
+    if (attempt >= BULK_LOOKUP_RETRY_ATTEMPTS) break;
     const delayMs = bulkLookupRetryDelayMs(result.response.headers.get('Retry-After'), now());
     await wait(delayMs, signal);
     result = await request();
   }
   const { response, body } = result;
   if (!response.ok) throw new Error(lookupHttpErrorMessage(body, response.status));
-  const parsed = parseCompactLookupHttpResponse(body, domain);
+  const parsed = parseCompactLookupHttpResponse(body, target);
   if (!parsed.ok) throw new Error(parsed.error);
-  return parsed.value;
+  // Receipt is the earliest point at which this client can vouch for a check. It stays apart from the response, so it
+  // cannot date or limit a source's own evidence, and it never stands in for a time that the response gives or rules out.
+  return { ...parsed.value, receivedAt: parsed.value.observedAt === undefined ? new Date(now()).toISOString() : null };
 }

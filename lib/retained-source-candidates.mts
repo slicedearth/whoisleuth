@@ -12,10 +12,9 @@ import { registrarStandingCatalogueHealth } from './registrar-standing.mts';
 import { buildCommonInfrastructureSnapshot, DEFAULT_UPSTREAM_COMMIT, OfficialRangeMismatchError, SOURCE_DEFINITIONS } from './common-infrastructure-source.mts';
 import { COMMON_INFRASTRUCTURE_SNAPSHOT } from '../packages/relationships/common-infrastructure.mts';
 import { commonInfrastructureHealth } from '../packages/relationships/common-infrastructure-health.mts';
-import type { ReviewSourceId } from '../packages/contracts/retained-source-edition.mts';
+import type { ReviewSourceId, EditionReview } from '../packages/contracts/retained-source-edition.mts';
 import { admitRetainedSourceData, prepareRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import { fetchSourcePublisher, SourcePublisherUnavailable } from './retained-source-refresh.mts';
-import type { EditionReview } from './retained-source-channel.mts';
 
 export async function observeReviewCandidate(
   source: ReviewSourceId,

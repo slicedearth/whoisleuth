@@ -85,8 +85,9 @@ describe('case relationship graph projection', () => {
       && graph.nodes.some((node) => node.id === edge.relationshipId)));
   });
 
-  test('keeps coordinates inside the fixed responsive viewBox', () => {
+  test('keeps sparse graphs compact with all nodes inside the responsive viewBox', () => {
     const graph = buildCaseRelationshipGraph(fixture());
+    assert.ok(graph.height < 200);
     for (const node of graph.nodes) {
       assert.ok(node.x >= 0 && node.y >= 0);
       assert.ok(node.x + node.width <= graph.width);

@@ -106,9 +106,10 @@
 </script>
 
 <div
-  class="deferred-surface"
-  class:reserved={loadState === 'loading' && placeholder !== 'none'}
-  class:workspace-placeholder={loadState === 'loading' && placeholder === 'workspace'}
+  class={['deferred-surface', {
+    reserved: loadState === 'loading' && placeholder !== 'none',
+    'workspace-placeholder': loadState === 'loading' && placeholder === 'workspace',
+  }]}
   data-deferred-state={loadState}
   data-deferred-placeholder={loadState === 'loading' ? placeholder : undefined}
   aria-busy={loadState === 'loading'}
@@ -140,10 +141,22 @@
   .placeholder-shape span{display:block;width:min(100%,560px);height:12px;border-radius:4px;background:color-mix(in srgb,var(--border) 68%,transparent)}
   .placeholder-shape span:nth-child(2){width:min(72%,420px)}
   .placeholder-shape span:nth-child(3){width:min(44%,260px)}
+  .workspace-placeholder .placeholder-shape { grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px }
+  .workspace-placeholder .placeholder-shape span:first-child { grid-column:1/-1;width:min(52%,18rem);height:1.25rem }
+  .workspace-placeholder .placeholder-shape span:not(:first-child) {
+    width:100%;height:5rem;border:1px solid var(--border);border-radius:var(--radius-sm);
+    background:linear-gradient(var(--border),var(--border)) 12px 16px / 46% 8px no-repeat,
+               linear-gradient(var(--border),var(--border)) 12px 40px / 70% 12px no-repeat;
+  }
+  @media (max-width:480px) { .workspace-placeholder .placeholder-shape { grid-template-columns:minmax(0,1fr) } }
   .reserved>.deferred-state{position:absolute;right:12px;bottom:12px;left:12px}
-  .deferred-state{margin:0;padding:12px;border-left:2px solid var(--accent);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .deferred-state.unavailable{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;border-left-color:var(--muted);border-left-style:dotted}
-  .deferred-state.unavailable p{min-width:0;margin:0}
+  .deferred-state{margin:0;padding:12px;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--type-supporting-size);line-height:1.5}
+  .deferred-state.unavailable{display:grid;min-width:0;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 12px;border:1px dashed var(--border-strong)}
+  .deferred-state.unavailable p{min-width:0;margin:0;color:var(--text);font-weight:650}
+  @media(prefers-reduced-motion:no-preference){
+    :global(:root:not([data-effects="minimal"])) .placeholder-shape{animation:arrive .2s var(--ease-out)}
+  }
+  @keyframes arrive{from{opacity:.4}to{opacity:1}}
   .deferred-state.unavailable small{min-width:0;grid-column:1;color:var(--muted);overflow-wrap:anywhere}
   .deferred-state.unavailable button{grid-column:2;grid-row:1/3}
   .deferred-state button{flex:0 0 auto}

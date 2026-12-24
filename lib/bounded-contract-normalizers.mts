@@ -2,8 +2,7 @@
 // not infer missing values and keep every string, object, enum, and counter
 // bounded before a provider or connector result reaches its public model.
 
-import { domainToASCII } from 'node:url';
-
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { isRecord } from './json-record.mts';
 
@@ -99,11 +98,8 @@ export function requireIsoTimestamp(value: unknown, label: string): string {
 }
 
 export function requireDomainName(value: unknown, label: string, noun = 'domain name'): string {
-  const supplied = requireBoundedString(value, label, 253).toLowerCase().replace(/\.$/u, '');
-  const ascii = domainToASCII(supplied);
-  if (!ascii || !ascii.includes('.') || ascii.length > 253 || ascii.split('.').some((part) => (
-    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(part)
-  ))) {
+  const ascii = normalizeEvidenceDomain(requireBoundedString(value, label, 253).toLowerCase());
+  if (!ascii) {
     throw new TypeError(`${label} must be a valid ${noun}.`);
   }
   return ascii;

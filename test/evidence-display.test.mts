@@ -41,7 +41,7 @@ function deepSnapshot(overrides: Partial<CaseEvidenceSnapshot> = {}): CaseEviden
   return {
     id: 'ev-abc',
     fingerprint: 'abc123',
-    firstCapturedAt: ISO,
+    firstCapturedAt: overrides.capturedAt ?? ISO,
     capturedAt: ISO,
     source: 'lookup',
     inputHostname: null,
@@ -144,8 +144,9 @@ describe('formatSnapshotValue', () => {
     assert.equal(display.formatSnapshotValue('httpSecurityHeaders', ['content-security-policy', 'hsts']), 'Content Security Policy, HSTS');
   });
 
-  test('returns "None" for empty arrays', () => {
-    assert.equal(display.formatSnapshotValue('nameservers', []), 'None');
+  test('an unobserved nameserver set is distinct from an empty observed set', () => {
+    assert.equal(display.formatSnapshotValue('nameservers', []), 'Not observed');
+    assert.equal(display.formatSnapshotValue('httpSecurityHeaders', []), 'None');
   });
 
   test('formats factor arrays with label and signed points', () => {
@@ -324,6 +325,22 @@ describe('formatChangeEntry', () => {
 });
 
 describe('deriveTimeline', () => {
+  test('nameserver gaps qualify both directions, including when the registrar changed', () => {
+    for (const snapshot of [fastSnapshot, deepSnapshot]) {
+      for (const earlier of [true, false]) {
+        const nameservers = ['ns.store.example'];
+        const before = snapshot({nameservers:earlier ? [] : nameservers});
+        const after = snapshot({capturedAt:LATER, fingerprint:'after', registrar:'New registrar', nameservers:earlier ? nameservers : []});
+        const item = requiredValue(display.deriveTimeline([before, after])[0]);
+        assert.match(item.nameserverLimitation ?? '', earlier ? /Earlier nameserver/u : /Later nameserver/u);
+        assert.ok(!item.changes?.length);
+        assert.equal(item.publications?.find(row => row.field === 'registrar')?.later, 'New registrar');
+        const previousChange = {field:'nameservers', label:'Nameservers', tone:'warn', before:before.nameservers, after:after.nameservers};
+        assert.equal(display.formatChangeEntry(previousChange).kind, 'not comparable');
+        assert.match(display.recheckComparisonSummary([previousChange]).comparisonSummary, /Not observed/u);
+      }
+    }
+  });
   test('returns empty array for empty or non-array input', () => {
     assert.deepEqual(display.deriveTimeline([]), []);
     assert.deepEqual(display.deriveTimeline(null), []);
@@ -389,7 +406,8 @@ describe('deriveTimeline', () => {
     const before = deepSnapshot({ id: 'first', fingerprint: 'first', inputHostname: 'login.example.test', riskScore: 80, hasPasswordField: true, registrar: 'Old registrar' });
     const after = deepSnapshot({ id: 'second', fingerprint: 'second', inputHostname: 'www.example.test', riskScore: 10, hasPasswordField: false, registrar: 'New registrar', capturedAt: LATER });
     const entry = requiredValue(display.deriveTimeline([before, after])[0]);
-    assert.deepEqual(entry.changes?.map((change) => change.field), ['registrar']);
+    assert.ok(!entry.changes?.length);
+    assert.equal(entry.publications?.[0]?.earlier, 'Old registrar');
     assert.ok(entry.incomparableReasons.includes('observation-context'));
   });
 
@@ -434,14 +452,14 @@ describe('deriveTimeline', () => {
   });
 
   test('identifies score-model incomparability without hiding other material changes', () => {
-    const older = deepSnapshot({ capturedAt: ISO, fingerprint: 'legacy', riskModelVersion: null, riskScore: 90, registrar: 'Old Registrar' });
-    const newer = deepSnapshot({ capturedAt: LATER, fingerprint: 'current', riskModelVersion: 1, riskScore: 42, registrar: 'New Registrar' });
+    const older = deepSnapshot({ capturedAt: ISO, fingerprint: 'legacy', riskModelVersion: null, riskScore: 90, hasMx: false });
+    const newer = deepSnapshot({ capturedAt: LATER, fingerprint: 'current', riskModelVersion: 1, riskScore: 42, hasMx: true });
     const entry = requiredValue(display.deriveTimeline([older, newer])[0]);
     assert.equal(entry.hasIncomparableChange, true);
     assert.deepEqual(entry.incomparableReasons, ['risk-model']);
     const changes = requiredValue(entry.changes);
     assert.equal(changes.some((change) => change.field === 'riskScore'), false);
-    assert.equal(changes.some((change) => change.field === 'registrar'), true);
+    assert.equal(changes.some((change) => change.field === 'hasMx'), true);
   });
 
   test('does not flag incomparable when fingerprints match (identical material)', () => {

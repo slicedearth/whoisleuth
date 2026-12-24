@@ -1,5 +1,7 @@
 import {
+  INVALID_LOOKUP_RESPONSE_MESSAGE,
   lookupHttpErrorMessage,
+  matchesLookupTarget,
   MAX_LOOKUP_RESPONSE_CONTAINER_ITEMS,
   parseLookupHttpResponse,
   type LookupHttpResponse,
@@ -69,13 +71,15 @@ async function requestLookup(
 
   try {
     if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    const targets = new URL(url, 'https://localhost').searchParams.getAll('q');
+    const target = targets.length === 1 ? targets[0] : undefined;
     const response = await fetchImpl(url, {
       signal: controller.signal,
       ...(options.onProgress || options.selectedUrl ? { headers: {
         ...(options.onProgress ? { Accept: `${LOOKUP_PROGRESS_CONTENT_TYPE}, application/json` } : {}),
         ...(options.selectedUrl ? { 'Content-Type': 'application/json' } : {}),
       } } : {}),
-      ...(options.selectedUrl ? { method: 'POST', body: JSON.stringify({ url: prepareSelectedLookupUrl(options.selectedUrl) }) } : {}),
+      ...(options.selectedUrl ? { method: 'POST', body: JSON.stringify({ url: prepareSelectedLookupUrl(options.selectedUrl, target) }) } : {}),
     });
     if (controller.signal.aborted) {
       await response.body?.cancel(controller.signal.reason).catch(() => {});
@@ -113,11 +117,11 @@ async function requestLookup(
       };
     }
     const parsed = parseLookupHttpResponse(body);
-    if (!parsed.ok) {
+    if (!parsed.ok || !target || !matchesLookupTarget(parsed.value, target, Boolean(options.selectedUrl))) {
       return {
         ok: false,
         kind: 'invalid_response',
-        message: parsed.error,
+        message: parsed.ok ? INVALID_LOOKUP_RESPONSE_MESSAGE : parsed.error,
       };
     }
     return { ok: true, value: parsed.value };

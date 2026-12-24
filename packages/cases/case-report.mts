@@ -9,6 +9,7 @@
 // registry/web responses, contacts, cookies, screenshots, and authentication
 // data. Reports contain only the normalized case record.
 
+import { claimSharingMarkings } from '../interchange/sharing-policy.mts';
 import { caseEvidenceTimeline, caseEvidenceWithoutCollectionReceipts, compareCaseEvidence, currentCaseEvidence, publishedCaseEvidenceTimelineForVerification } from './case-evidence-model.mts';
 import type { CaseEvidenceSnapshot, CaseRecord, EvidenceFactor } from './case-model.mts';
 import { httpSecurityHeaderLabel } from './http-summary.mts';
@@ -264,6 +265,10 @@ export function buildCaseReport(
   caseRecord: CaseRecord,
   options: ReportOptions = {},
 ): { json: CaseReportJson; markdown: string } {
+  return renderCaseReport(caseRecord, options, false);
+}
+
+function renderCaseReport(caseRecord: CaseRecord, options: ReportOptions, previousChronology: boolean) {
   const { generatedAt } = options;
   const includeNotes = options.includeNotes === true;
   const now = generatedAt || new Date().toISOString();
@@ -272,7 +277,9 @@ export function buildCaseReport(
   // --- Build JSON report ---
 
   const sharedEvidence = { ...caseRecord, evidenceHistory: caseEvidenceWithoutCollectionReceipts(caseRecord) };
-  const timeline = caseEvidenceTimeline(sharedEvidence.evidenceHistory);
+  const timeline = previousChronology
+    ? publishedCaseEvidenceTimelineForVerification(sharedEvidence.evidenceHistory, 'current')
+    : caseEvidenceTimeline(sharedEvidence.evidenceHistory);
   const timelineEntries = projectReportTimeline(timeline);
   const selection = currentCaseEvidence(sharedEvidence);
   const latest = selection.snapshot;
@@ -333,7 +340,7 @@ export function buildCaseReport(
           provenance: {
             ...item.provenance,
             labels: [...item.provenance.labels],
-            markings: [...item.provenance.markings],
+            markings: claimSharingMarkings(item.provenance),
           },
         } : {}),
       })),
@@ -360,12 +367,15 @@ export function buildCaseReport(
       })),
     },
     responseLifecycle,
-    limitations: [LIMITATIONS_TEXT, selection.limitation, ...new Set(timeline.map((entry) => entry.orderingLimitation))].filter(Boolean).join(' '),
+    limitations: [LIMITATIONS_TEXT, selection.limitation, ...new Set(timeline.map((entry) => entry.orderingLimitation)),
+      timeline.some(entry => entry.earlierEndpoint)
+        ? 'A repeated snapshot has a first observation before another retained result. Comparisons use the preceding retained endpoint, not an assumption of continuous coverage.'
+        : null].filter(Boolean).join(' '),
   };
 
   // --- Build Markdown ---
 
-  const md = buildMarkdown(json, options.includeAttribution !== false);
+  const md = buildMarkdown(json, options.includeAttribution !== false, timeline);
 
   return { json, markdown: md };
 }
@@ -379,20 +389,26 @@ function projectReportTimeline(timeline: ReturnType<typeof caseEvidenceTimeline>
   }));
 }
 
-/** Expected strict reader projection; historical disclosure wording is immutable. */
+/** Exact earlier timeline for quality-aware reports, for verification only. */
+export function publishedQualityTimeline(record: CaseRecord) {
+  return projectReportTimeline(publishedCaseEvidenceTimelineForVerification(caseEvidenceWithoutCollectionReceipts(record), true));
+}
+
 export function buildCaseReportVerificationProjection(
   caseRecord: CaseRecord,
   options: ReportOptions,
   schemaVersion: number,
+  previousChronology = false,
 ) {
-  const generated = buildCaseReport(caseRecord, options).json;
+  const generated = renderCaseReport(caseRecord, options, previousChronology || schemaVersion !== CASE_REPORT_SCHEMA_VERSION).json;
   if (schemaVersion === CASE_REPORT_SCHEMA_VERSION) return generated;
   if (caseRecord.assertions.some(assertion => assertion.provenance?.publisherValidity !== undefined)) {
     throw new TypeError('Published report formats before version 16 cannot declare publisher validity.');
   }
-  if (schemaVersion === DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
-  if (schemaVersion === OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
-  if (schemaVersion === EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION) return { ...generated, schemaVersion };
+  if ([DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION, OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION,
+    EVIDENCE_FOLLOW_UP_CASE_REPORT_SCHEMA_VERSION].includes(schemaVersion)) {
+    return { ...generated, schemaVersion, evidenceTimeline: publishedQualityTimeline(caseRecord) };
+  }
   if (caseRecord.evidenceHistory.some(snapshot => snapshot.webCollectionQuality !== undefined)) {
     throw new TypeError('Published report formats cannot declare newer collection-quality fields.');
   }
@@ -419,7 +435,7 @@ export function buildCaseReportVerificationProjection(
  * @param {object} report
  * @returns {string}
  */
-function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): string {
+function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, observations: ReturnType<typeof caseEvidenceTimeline>): string {
   const lines: string[] = [];
 
   // Title
@@ -565,6 +581,10 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
       lines.push('');
 
       // Material changes
+      const earlier = observations[i]?.earlierEndpoint;
+      if (earlier && !observations[i]?.orderingLimitation) {
+        lines.push(`Earlier observation retained in a repeated snapshot: ${escapeMarkdownInline(earlier.at)}`, '');
+      }
       if (entry.changes && entry.changes.length > 0) {
         lines.push('**Material changes from previous observation:**');
         lines.push('');
@@ -581,7 +601,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
         if (reasons.includes('risk-model')) lines.push('> Risk scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
         if (reasons.includes('opportunity-model')) lines.push('> Opportunity scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
         if (reasons.includes('scan-depth')) lines.push('> Capture depths differ, so unevaluated deep signals are not treated as additions or removals.');
-        if (reasons.includes('collection-quality')) lines.push('> Missing or incomplete observations prevent comparison of affected registration, page, favicon or score fields.');
+        if (reasons.includes('collection-quality')) lines.push('> Some observations are incomplete or lack comparable sources. Compact registration values do not identify their publisher; compare same-source checkpoints to verify a change.');
         if (reasons.length === 0 || reasons.includes('other')) lines.push('> The observations differ materially, but no reliable field-level comparison is available.');
         lines.push('');
       }
@@ -762,7 +782,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean): str
     if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}`);
     if (review.limitations.length) lines.push(`  Limitations: ${escapeMarkdownInline(review.limitations.join('; '))}`);
   }
-  if (response.observedEffects.omitted) lines.push(`- Earlier independent reviews omitted by bound: ${response.observedEffects.omitted}`);
+  if (response.observedEffects.omitted) lines.push(`- Independent reviews not retained: ${response.observedEffects.omitted}`);
   if (!response.closures.records.length) lines.push('- No deliberate analyst closure recorded.');
   for (const closure of response.closures.records) {
     lines.push(`- **Closure · ${escapeMarkdownInline(closure.reason.replaceAll('_', ' '))}** (${escapeMarkdownInline(closure.createdAt)}): ${escapeMarkdownInline(closure.summary)}`);

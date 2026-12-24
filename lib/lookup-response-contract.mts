@@ -7,6 +7,9 @@
 // stay separately attributed and additive; their own normalizers remain the
 // authority for source-specific fields.
 
+import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
+import { boundLookupClocks } from './lookup-collection-times.mts';
+import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_CATEGORIES,
@@ -28,8 +31,10 @@ import {
   normalizeExplicitIsoTimestamp,
 } from '../packages/evidence/observation.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
+import { canonicalIpAddress } from '../packages/contracts/ip-address.mts';
 import { canonicalRegistrableDomain } from '../packages/analysis/registrable-domain.mts';
-import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
+import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
+import { lookupRangeContains, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import {
@@ -53,6 +58,7 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import {
+  registrarStandingObservedBy,
   resolveRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
@@ -143,6 +149,7 @@ type CompactBulkComparisonEvidence = {
   };
 };
 type CompactLookupHttpResponse = JsonObject & {
+  readonly whoisDates?: Readonly<{ domainName: string; createdDateIso: string | null; expiryDateIso: string | null }>;
   readonly query?: string;
   readonly type?: 'domain';
   readonly inputHostname?: string;
@@ -164,6 +171,7 @@ type CompactLookupHttpResponse = JsonObject & {
 };
 
 type LookupViewModel = {
+  readonly registrableDomain: string | null;
   readonly availability: JsonObject;
   readonly rdap: JsonObject;
   readonly registrarRdap: JsonObject;
@@ -544,7 +552,7 @@ function validObservationFields(value: unknown): value is JsonObject {
   if (!isJsonObject(value)) return false;
   return optionalBoundedText(value.status, 40)
     && optionalBoundedText(value.source, 40)
-    && optionalBoundedText(value.observedAt, 64)
+    && (value.observedAt === null || optionalBoundedText(value.observedAt, 64))
     && (value.scanMode === undefined || value.scanMode === null
       || typeof value.scanMode === 'string' && ['fast', 'deep'].includes(value.scanMode))
     && (value.durationMs === undefined || value.durationMs === null
@@ -825,6 +833,7 @@ function validRegistrationEvidence(value: LookupHttpResponse): boolean {
     || whoisDiagnostics?.status === 'complete' && !isJsonObject(whois.parsed)) return false;
   if (rdap.parsed !== undefined && rdap.parsed !== null && !validRdapParsed(rdap.parsed)) return false;
   if (whois.parsed !== undefined && whois.parsed !== null && !validWhoisParsed(whois.parsed)) return false;
+  if (!validLookupRegistrationTimes(value)) return false;
   const registrar = rdap.registrarRdap;
   return registrar === undefined || registrar === null || validSourceStatus(registrar)
     && (registrar.parsed === undefined || registrar.parsed === null || validRdapParsed(registrar.parsed));
@@ -900,6 +909,29 @@ function validAvailabilityScalars(value: JsonObject): boolean {
     && (value.hasDmarc === undefined || value.hasDmarc === null || typeof value.hasDmarc === 'boolean')
     && (value.hasExternalPasswordForm === undefined || value.hasExternalPasswordForm === null || typeof value.hasExternalPasswordForm === 'boolean')
     && validOptionalStringArray(value.mxHosts, MAX_LOOKUP_DNS_RECORDS_PER_TYPE, 253);
+}
+
+/** A registration domain is not the requested host. Compare the actual collection identities, never a redacted page path. */
+export function matchesLookupTarget(response: LookupHttpResponse, target: string, selectedPage: boolean): boolean {
+  if ((response.availability.webObservationMode === 'selected_url') !== selectedPage) return false;
+  if (response.type === 'domain') {
+    const hostname = normalizedDomain(target);
+    return hostname !== null && hostname === normalizedDomain(response.query)
+      && (response.inputHostname === undefined || normalizedDomain(response.inputHostname) === hostname);
+  }
+  if (selectedPage || response.inputHostname != null || response.registrableDomain != null
+    || response.availability.domain != null || response.availability.observationHostname != null) return false;
+  const parsed = record(response.rdap.parsed);
+  if ([parsed.startAddress, parsed.endAddress, parsed.startAutnum, parsed.endAutnum].some(value => value != null)
+    && !lookupRangeContains(response.type, target, parsed)) return false;
+  if (response.type === 'asn') {
+    const expected = /^(?:AS)?(\d+)$/iu.exec(target);
+    const actual = /^(?:AS)?(\d+)$/iu.exec(response.query);
+    return !!expected && !!actual && Number(expected[1]) <= 0xffffffff && Number(expected[1]) === Number(actual[1]);
+  }
+  const address = canonicalIpAddress(target);
+  return address !== null && (response.type === 'ipv6') === address.includes(':')
+    && address === canonicalIpAddress(response.query);
 }
 
 function validLookupDomainIdentity(value: JsonObject): boolean {
@@ -1055,6 +1087,8 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
     || !isJsonObject(value.whois)
     || !isJsonObject(value.availability)
     || !isJsonObject(value.diagnostics)
+    || (value.generatedAt !== undefined && !normalizeExplicitIsoTimestamp(value.generatedAt))
+    || (value.generatedAt === undefined && value.diagnostics.clockIssues !== undefined)
     || !optionalBoundedText(value.inputHostname, MAX_LOOKUP_RESPONSE_HOST_LENGTH)
     || !optionalBoundedText(value.registrableDomain, MAX_LOOKUP_RESPONSE_HOST_LENGTH)
     || (value.isSubdomain !== undefined && typeof value.isSubdomain !== 'boolean')
@@ -1073,6 +1107,9 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   } catch { return invalidLookupResponse(); }
   if (lookupResponse.registrarStanding !== undefined
     && (!validRegistrarStanding(lookupResponse.registrarStanding)
+      || (lookupResponse.generatedAt !== undefined && !registrarStandingObservedBy(
+        lookupResponse.registrarStanding, normalizeExplicitIsoTimestamp(lookupResponse.generatedAt),
+      ))
       || lookupResponse.registrarStanding.ianaId !== resolveRegistrarIanaId(
         lookupResponse.rdap.parsed,
         lookupResponse.whois.parsed,
@@ -1089,7 +1126,11 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   if (!validNormalizedNetworkEvidence(lookupResponse)
     || !validPageEvidence(lookupResponse)) return invalidLookupResponse();
 
-  return { ok: true, value: lookupResponse };
+  try {
+    return { ok: true, value: boundLookupClocks(lookupResponse, 'retained') as LookupHttpResponse };
+  } catch {
+    return invalidLookupResponse();
+  }
 }
 
 /** Validate the domain portion shared by the HTTP envelope and locally restored Bulk rows. */
@@ -1105,6 +1146,23 @@ function validCompactLookupAvailability(availability: unknown, expectedRegistrab
   return !(isJsonObject(page) && Object.hasOwn(page, 'publicationMetadata'))
     && (http === undefined || http === null || validNormalizedHttpEvidence(http))
     && !(isJsonObject(http) && isJsonObject(http.response) && Object.hasOwn(http.response, 'deliveryMetadata'));
+}
+
+function validCompactWhoisDates(value: unknown, domain: string, availability: unknown, diagnostics: JsonObject): boolean {
+  const whois = record(diagnostics.whois);
+  const queriedAt = normalizeExplicitIsoTimestamp(whois.queriedAt);
+  if (!isJsonObject(value) || Object.keys(value).length !== 3 || value.domainName !== domain
+    || !isJsonObject(availability) || availability.source !== 'rdap'
+    || !['registered', 'expiring', 'for_sale'].includes(String(availability.state))
+    || record(diagnostics.availability).status !== 'complete' || record(diagnostics.rdap).status !== 'partial'
+    || whois.status !== 'complete' || whois.complete === false || whois.truncated === true
+    || whois.failedHop != null || whois.conflictingHop != null || !queriedAt) return false;
+  const { createdDateIso, expiryDateIso } = value;
+  return (createdDateIso !== null || expiryDateIso !== null)
+    && (createdDateIso === null || typeof createdDateIso === 'string'
+      && normalizeExplicitIsoTimestamp(createdDateIso) === createdDateIso && createdDateIso <= queriedAt)
+    && (expiryDateIso === null || typeof expiryDateIso === 'string'
+      && normalizeExplicitIsoTimestamp(expiryDateIso) === expiryDateIso);
 }
 
 function parseCompactLookupHttpResponse(
@@ -1146,6 +1204,7 @@ function parseCompactLookupHttpResponse(
     || !isJsonObject(diagnostics.availability)
     || typeof diagnostics.availability.status !== 'string'
     || !COMPACT_AVAILABILITY_DIAGNOSTIC_STATES.has(diagnostics.availability.status)
+    || (value.whoisDates !== undefined && !validCompactWhoisDates(value.whoisDates, expectedRegistrableDomain, availability, diagnostics))
   ) {
     return invalidCompactLookupResponse();
   }
@@ -1220,22 +1279,26 @@ function createLookupHttpResponse(
   classified: LookupClassifiedQuery,
   result: Record<string, unknown>,
 ): Record<string, unknown> {
-  return {
+  return boundLookupClocks({
     ...result,
     query,
     type: classified.type,
     inputHostname: classified.inputHostname,
     registrableDomain: classified.registrableDomain,
     isSubdomain: classified.isSubdomain,
-  };
+  }, 'collected');
 }
 
 function createLookupViewModel(response: LookupHttpResponse | null): LookupViewModel {
-  const availability = record(response?.availability);
+  const raw = record(response?.availability);
+  const tlsEvidence = record(scopedLookupTls(raw, String(response?.registrableDomain ?? raw.domain ?? '')));
+  const availability = raw.tls && raw.tls !== tlsEvidence ? { ...raw, tls: tlsEvidence } : raw;
   const rdap = record(response?.rdap);
-  const registrarRdap = record(rdap.registrarRdap);
   const whois = record(response?.whois);
   const diagnostics = record(response?.diagnostics);
+  const publication = record(rdap.registrarRdap);
+  const registrarRdap = registrationClockRejected('rdap', record(record(diagnostics.rdap).registrar))
+    ? { ...publication, fetchedAt: null } : publication;
   const reverseDns = record(response?.reverseDns);
   const observedNetworkContext = record(response?.networkContext);
   const registryInsights = record(response?.registryInsights);
@@ -1267,14 +1330,16 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const dnsEvidence = record(availability.dns);
   const httpEvidence = record(availability.http);
   const httpResponse = record(httpEvidence.response);
-  const tlsEvidence = record(availability.tls);
   const tlsCertificate = record(tlsEvidence.certificate);
   const pageIdentity = record(availability.pageIdentity);
   const pageOpenGraph = record(pageIdentity.openGraph);
   const pageResources = record(pageIdentity.resources);
   const securityPosture = record(availability.securityPosture);
 
+  const registrableDomain = response?.type === 'domain' ? response.registrableDomain ?? availability.domain : null;
+
   return {
+    registrableDomain: typeof registrableDomain === 'string' ? registrableDomain : null,
     availability,
     rdap,
     registrarRdap,

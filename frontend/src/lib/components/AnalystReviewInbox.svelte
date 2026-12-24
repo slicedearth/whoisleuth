@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { onDestroy, tick, type ComponentProps } from 'svelte';
   import { currentBrowserWorkspaceId } from '#lib/browser-workspace-context.ts';
   import { restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
@@ -19,7 +20,7 @@
     ANALYST_REVIEW_EVIDENCE_FAMILIES,
     ANALYST_REVIEW_KINDS,
     ANALYST_REVIEW_QUEUE_OPTIONS,
-    analystReviewMatchesQueue,
+    analystReviewQueues,
     filterAnalystReviewItems,
     type AnalystReviewAge,
     type AnalystReviewDismissalReason,
@@ -61,6 +62,9 @@
   let nextActionFilter = $state<AnalystReviewNextAction | ''>('');
   let evidenceFamilyFilter = $state<AnalystReviewEvidenceFamily | ''>('');
   let lifecycleFilter = $state<AnalystReviewLifecycleState | ''>('');
+  const activeFilterCount = $derived([
+    kindFilter, sourceFilter, ageFilter, caseFilter.trim(), priorityFilter, nextActionFilter, evidenceFamilyFilter, lifecycleFilter,
+  ].filter(Boolean).length);
   let page = $state(1);
   let expandedId = $state<string | null | undefined>(undefined);
   let reviewDrafts = $state<ReviewFormDraft[]>([]);
@@ -74,16 +78,13 @@
   const scopedItems = $derived(focusedCaseId ? inbox.items.filter(item => item.caseId === focusedCaseId) : inbox.items);
   const sourceOptions = $derived([...new Set(inbox.items.flatMap((item) => item.sourceIds))].sort());
   const evidenceFamilyOptions = $derived([...new Set(inbox.items.map((item) => item.evidenceFamily))].sort());
-  const queueCounts = $derived(Object.fromEntries(ANALYST_REVIEW_QUEUE_OPTIONS.map((option) => [
-    option.value,
-    scopedItems.filter((item) => analystReviewMatchesQueue(item, option.value, now)).length,
-  ])) as Record<AnalystReviewQueue, number>);
-  const filteredByQueue = $derived(scopedItems.filter((item) => {
-    if (selectedSubjectKey) return item.subjectKey === selectedSubjectKey;
-    if (attentionOnly) return analystReviewNeedsAttention(item.lifecycle);
-    if (!analystReviewMatchesQueue(item, queue, now)) return false;
-    return !kindFilter || item.kind === kindFilter;
-  }));
+  const queues = $derived(analystReviewQueues(scopedItems, now));
+  const filteredByQueue = $derived.by(() => {
+    if (selectedSubjectKey) return scopedItems.filter(item => item.subjectKey === selectedSubjectKey);
+    if (attentionOnly) return scopedItems.filter(item => analystReviewNeedsAttention(item.lifecycle));
+    const items = queues[queue];
+    return kindFilter ? items.filter(item => item.kind === kindFilter) : items;
+  });
   const filtered = $derived(selectedSubjectKey ? filteredByQueue : filterAnalystReviewItems(filteredByQueue, {
     ...(sourceFilter ? { source: sourceFilter } : {}),
     ...(ageFilter ? { age: ageFilter } : {}),
@@ -191,12 +192,29 @@
     return { briefing, message: 'Review position restored against current results. No decision or collection was replayed.' };
   };
 
-  async function reviewMutation(item: AnalystReviewItem, operation: () => void | Promise<void>) {
+  const nextUnresolved = $derived(filtered.findIndex((item, index) =>
+    index > currentIndex && analystReviewNeedsAttention(item.lifecycle)));
+  const currentIndex = $derived(filtered.findIndex(item => item.id === expanded));
+
+  async function reviewMutation(item: AnalystReviewItem, operation: () => void | Promise<void>, advance = false) {
+    const next = advance && currentIndex >= 0 ? filtered[currentIndex + 1] : null;
+    const scope = filterKey;
+    const workspace = currentBrowserWorkspaceId();
+    let saved = false;
     const origin = inboxElement?.contains(document.activeElement) ? document.activeElement : null;
+    let leftForm = false;
+    const moved = (event: FocusEvent) => { if (event.target !== origin) leftForm = true; };
+    if (next) document.addEventListener('focusin', moved);
     expandedId = item.id;
-    try { await operation(); }
+    try { await operation(); saved = true; }
     finally {
       await tick();
+      document.removeEventListener('focusin', moved);
+      if (!disposed && !leftForm && saved && next && scope === filterKey && workspace === currentBrowserWorkspaceId()
+          && expanded === item.id && origin && (document.activeElement === origin || document.activeElement === document.body)) {
+        const destination = filtered.findIndex(candidate => candidate.id === next.id && candidate.subjectKey === next.subjectKey);
+        if (destination >= 0) await focusReview(destination);
+      }
       if (origin && !origin.isConnected) restoreSubmittedFocus(origin, inboxElement?.querySelector<HTMLElement>('#review-inbox-title'), inboxElement);
     }
   }
@@ -212,19 +230,20 @@
 
 <section class="review-inbox card" aria-label="Review inbox" bind:this={inboxElement}>
   {#if emptyInbox}
-    <div class="empty-start">
+    <div class="empty-start empty-state">
+      <InvestigationSketch scene="inbox" />
       <h2 id="review-inbox-title" tabindex="-1">No retained review items</h2>
-      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a></div>
+      <p>Start a Lookup or open a Case to review the evidence behind a finding.</p>
+      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a><a href="/demo#case-practice">Practise with fictional evidence</a></div>
     </div>
   {/if}
-  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if reviewDrafts.length}
     <details class="current-drafts" bind:open={showDrafts}>
       <summary bind:this={draftsSummary}>Unfinished review forms ({reviewDrafts.length})</summary>
       {#if showDrafts}
         <p class="notice">Discarding here clears the form for this visit. Save the current position again to replace any checkpoint copy.</p>
         <ol>{#each reviewDrafts as draft, index (draft.id)}
-          {@const label = inbox.items.find(item => item.id === draft.id)?.title ?? 'Review no longer in the current inbox'}
+          {const label = $derived(inbox.items.find(item => item.id === draft.id)?.title ?? 'Review no longer in the current inbox')}
           <li><strong>{label}</strong><p>{draft.rationale || 'No rationale entered.'}</p>
             {#if draft.uncertain}<p>This decision may already have been saved. Check its current state; discarding the form does not cancel or undo a write.</p>{/if}
             <button type="button" class="btn" aria-label={`Discard ${draft.uncertain ? 'uncertain ' : ''}draft ${index + 1}: ${label}`} onclick={event => void discardDraft(draft.id, event.currentTarget)}>{draft.uncertain ? 'Discard uncertain draft' : 'Discard draft'}</button>
@@ -234,7 +253,7 @@
     </details>
   {/if}
   {#if inbox.items.length || inbox.truncated}
-  <div class="inbox-heading">
+  <div class={['inbox-heading', { 'has-context': Boolean(focusedCaseId || selectedSubjectKey) }]}>
     <div>
       <h2 id="review-inbox-title" tabindex="-1">Retained review items</h2>
       {#if focusedCaseId}<p>Associated with the selected Case.</p>{/if}
@@ -253,10 +272,21 @@
       {#if attentionOnly}<p role="status">Attention needed · {filteredByQueue.length} {filteredByQueue.length === 1 ? 'item' : 'items'}</p>{/if}
     </div>
   {/if}
+  <div class="queue-settings">
   <div class="filters" role="group" aria-label="Review queue">
+    <select aria-label="Choose review queue" value={attentionOnly ? '' : queue}
+      onchange={event => {
+        const selected = ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === event.currentTarget.value);
+        if (selected) setQueue(selected.value);
+      }}>
+      {#if attentionOnly}<option value="" disabled>Attention needed ({filteredByQueue.length})</option>{/if}
+      {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
+        <option value={option.value}>{option.label} ({queues[option.value].length})</option>
+      {/each}
+    </select>
     {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
-      <button type="button" class:active={!attentionOnly && queue === option.value} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
-        {option.label} <span>{queueCounts[option.value]}</span>
+      <button type="button" class={{ active: !attentionOnly && queue === option.value }} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
+        {option.label} <span>{queues[option.value].length}</span>
       </button>
     {/each}
   </div>
@@ -264,7 +294,7 @@
     <p class="notice">Current evidence, provider, review-time and decision dependencies. Items can also appear in Needs action.</p>
   {/if}
   <details class="advanced-filters">
-    <summary>Advanced filters</summary>
+    <summary>Advanced filters{activeFilterCount ? ' · ' + activeFilterCount + ' active' : ''}</summary>
     <div class="detail-filters responsive-grid" role="group" aria-label="Advanced review filters">
       <label class="field">Item type
         <select bind:value={kindFilter} onchange={() => { page = 1; }}>
@@ -312,17 +342,19 @@
       <button type="button" class="btn reset" onclick={resetDetailFilters}>Reset advanced filters</button>
     </div>
   </details>
+  </div>
   {/if}
 
+  {#if !selectedSubjectKey}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
   {#if visible.length}
     <AnalystWorkbench label="Review items" selected={currentItem?.id ?? null} detailTitle="Review detail" onclose={() => expandedId = null}>
       {#snippet queue()}
         <ol class="review-queue">
           {#each visible as item (item.id)}
-            <li class:inspected={expanded === item.id}>
+            <li class={{ inspected: expanded === item.id }}>
               <strong>{item.title}</strong>
+              <span>{item.nextAction.replaceAll('_', ' ')} · {item.lifecycle.state.replaceAll('_', ' ')}</span>
               <span>{item.evidenceFamily.replaceAll('_', ' ')} · {item.completeness}</span>
-              <span>{item.lifecycle.state.replaceAll('_', ' ')} · {item.nextAction.replaceAll('_', ' ')}</span>
               <button class="btn" type="button" aria-label={`Inspect review: ${item.title}`} aria-controls={`review-detail-${encodeURIComponent(item.id)}`} aria-pressed={expanded === item.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => expandedId = item.id)} onkeydown={event => openRetainedPeek(event, () => expandedId = item.id)}>Inspect</button>
             </li>
           {/each}
@@ -341,8 +373,9 @@
             ondraft={draft => { reviewDrafts = [...reviewDrafts.filter(current => current.id !== item.id), ...(draft ? [draft] : [])]; }}
             {...((currentPage - 1) * PAGE_SIZE + index > 0 ? { onprevious: () => void focusReview((currentPage - 1) * PAGE_SIZE + index - 1) } : {})}
             {...((currentPage - 1) * PAGE_SIZE + index + 1 < filtered.length ? { onnext: () => void focusReview((currentPage - 1) * PAGE_SIZE + index + 1) } : {})}
+            {...(expanded === item.id && nextUnresolved >= 0 ? { onskip: () => void focusReview(nextUnresolved) } : {})}
             {...(ondismiss ? { ondismiss: (current, reason) => reviewMutation(current, () => ondismiss?.(current, reason)) } : {})}
-            {...(onreview ? { onreview: (current, input) => reviewMutation(current, () => onreview?.(current, input)) } : {})}
+            {...(onreview ? { onreview: (current, input, advance) => reviewMutation(current, () => onreview?.(current, input), advance) } : {})}
             onopen={(event) => retainCaseReturn(event, item)} />
         </li>
       {/each}
@@ -376,7 +409,7 @@
 <style>
   .review-inbox{padding:var(--card-pad)}
   .current-drafts{margin-block:12px}.current-drafts li{overflow-wrap:anywhere;margin-block:12px}.current-drafts p{white-space:pre-wrap}
-  .empty-start{max-width:70ch;margin:0 0 20px}
+  .empty-start{display:grid;justify-items:start;gap:8px;margin:0 0 20px}
   .empty-start h2{font-size:var(--text-lg)}
   .review-scope{margin-top:16px;padding-top:10px;border-top:1px solid var(--border)}
   .review-scope summary{cursor:pointer;font-size:var(--text-sm)}
@@ -384,14 +417,18 @@
   .inbox-heading h2,.inbox-heading p{margin:0}
   .inbox-heading h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
   .inbox-heading>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
-  .inbox-heading>strong{color:var(--accent2);font:750 2rem var(--mono)}
+  .inbox-heading>strong{color:var(--text);font:650 1.4rem var(--font-heading);font-variant-numeric:tabular-nums}
   .filter-context{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;color:var(--muted);font-size:var(--text-sm)}
   .filter-context p{margin:0}
-  .filters{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0}
-  .filters button{display:flex;gap:7px;align-items:center;min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:650 var(--text-xs) var(--mono)}
+  .filters select{display:none}
+  .filters{display:flex;flex-wrap:wrap;gap:5px;margin:14px 0}
+  .filters button{display:flex;gap:7px;align-items:center;min-height:36px;padding:3px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .filters button.active{border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .08);color:var(--interface-accent)}
-  .filters button span{padding:1px 6px;border-radius:99px;background:var(--border);color:var(--text);font-size:var(--text-2xs)}
-  .advanced-filters{margin:-8px 0 18px}.advanced-filters>summary{width:max-content;cursor:pointer;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
+  .filters button span{color:var(--muted);font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
+  .queue-settings{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin-bottom:12px}
+  .advanced-filters{min-width:0}
+  .advanced-filters[open]{flex-basis:100%}
+  .queue-settings .filters{margin:4px 0;flex:1 1 auto;min-width:0}.advanced-filters>summary{width:fit-content;min-height:44px;align-content:center;cursor:pointer;color:var(--muted);font:650 var(--text-xs) var(--font-heading)}
   .detail-filters{--grid-min:13rem;align-items:end;margin-top:12px}
   .detail-filters select,.detail-filters input{min-width:0}
   .detail-filters .reset:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -399,12 +436,21 @@
   .items{display:grid;gap:0;margin:0;padding:0;list-style:none}
   .items>li{min-width:0}
   .review-queue { display: grid; list-style: none; margin: 0; padding: 0; }
-  .review-queue li { display: grid; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .review-queue li { display: grid; gap: .25rem; padding: .75rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .review-queue li.inspected { background:var(--selection-surface); box-shadow:inset 3px 0 var(--interface-accent); }
+  .review-queue li:focus-within:not(.inspected) { background:var(--control-hover); }
   .review-queue span { color: var(--muted); font-size: var(--text-xs); }
   .review-queue button { justify-self: start; min-height: 44px; }
   .selected-review{margin:14px 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5;overflow-wrap:anywhere}
   .empty,.warning,.limitations{color:var(--muted);font-size:var(--text-sm)}
   .warning{color:var(--amber)}
   .limitations{margin:18px 0 0;padding-left:20px}
-  @media(max-width:640px){.filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}.inbox-heading>strong{font-size:1.6rem}}
+  @media(max-width:640px){
+    .filters{display:block}
+    .inbox-heading:not(.has-context):not(:focus-within){position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+    .queue-settings{gap:2px 10px;margin-bottom:6px}
+    .filters button{display:none}
+    .filters select{display:block;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
+    .filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}
+  }
 </style>

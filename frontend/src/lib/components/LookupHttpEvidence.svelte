@@ -63,7 +63,7 @@
       <details class="http-detail disclosure"><summary>Connection attempts</summary><ul>{#each attempts as attempt}<li><strong>{attempt.url}</strong><span>{attempt.detail}</span></li>{/each}</ul></details>
     {/if}
     {#if metadata.length}
-      <details class="http-detail disclosure"><summary>Selected response metadata</summary><dl>{#each metadata as row}<dt>{row.label}</dt><dd class:http-hash={row.hash}>{row.value}</dd>{/each}</dl></details>
+      <details class="http-detail disclosure"><summary>Selected response metadata</summary><dl>{#each metadata as row}<dt>{row.label}</dt><dd class={{ 'http-hash': row.hash }}>{row.value}</dd>{/each}</dl></details>
     {/if}
     {#if deliveryMetadata}<LookupMetadataDisclosure label="Observed HTTP delivery metadata" metadata={deliveryMetadata} />{/if}
     {#if limitations.length}

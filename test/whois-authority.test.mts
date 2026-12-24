@@ -12,6 +12,10 @@ import { analyzeWhoisChainAuthority, parseWhoisChain } from '../lib/whois.mts';
 import { requiredValue } from './value-assertions.mts';
 import { whoisCollectionStatus } from '../lib/whois-authority.mts';
 import { MAX_WHOIS_BYTES } from '../lib/whois-transport.mts';
+import { resolveRegistrarIanaId } from '../lib/registrar-standing-contract.mts';
+import { resolveDomainRegistration } from '../lib/domain-registration.mts';
+import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { computeRiskScore } from '../packages/analysis/risk-scoring.mts';
 
 const IANA = 'whois.iana.org';
 const REGISTRY = 'whois.verisign-grs.com';
@@ -49,6 +53,62 @@ const registrarError = { server: REGISTRAR, error: 'connect ETIMEDOUT' };
 const registrarRateLimited = { server: REGISTRAR, response: 'WHOIS LIMIT EXCEEDED - please try again later.\n' };
 
 describe('analyzeWhoisChainAuthority', () => {
+  test('failed replies qualify the chain but never contribute registration fields', async () => {
+    const body = [
+      'Domain Name: EXAMPLE.COM',
+      'Domain Status: pendingDelete',
+      'Name Server: ns.unconfirmed.example',
+      'Registrant Email: unconfirmed@example.test',
+      'Registrar IANA ID: 1234',
+    ].join('\n');
+    const registry = parseWhoisChain([ianaHop, registryPositive], 'example.com');
+    for (const hop of [
+      { ...registrarError, response: body },
+      { ...registrarRateLimited, response: registrarRateLimited.response + body },
+      { ...registrarRateLimited, response: body + '\n' + registrarRateLimited.response },
+    ]) {
+      const whoisChain = [ianaHop, registryPositive, hop];
+      const parsed = parseWhoisChain(whoisChain, 'example.com');
+      assert.deepEqual(parsed, { ...registry, chainStatus: 'partial', failedHop: REGISTRAR });
+      const { registration } = await resolveDomainRegistration('example.com', {
+        rdapRecord: null, dnsDelegation: null, whoisChain,
+      }, networkFeaturePolicy());
+      assert.ok('nameservers' in registration);
+      assert.deepEqual(registration.nameservers, registry.nameservers);
+      assert.deepEqual(registration.statuses, registry.statuses);
+    }
+  });
+
+  test('a failed referral cannot erase registry dates or manufacture a risk change', async t => {
+    const queriedAt = '2026-08-02T00:00:00.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(queriedAt) });
+    const reply = registryPositive.response.replace('1995-08-14', '2026-07-20').replace('2026-08-13', '2027-08-13');
+    const domain = 'example.com';
+    async function review(last: { server: string; error?: string; response?: string }, response = reply, at = queriedAt) {
+      const whoisChain = [{ ...ianaHop, queriedAt }, { server: REGISTRY, response, queriedAt: at }, { ...last, queriedAt }];
+      const { registration } = await resolveDomainRegistration(domain, {
+        rdapRecord: null, dnsDelegation: null, whoisChain,
+      }, networkFeaturePolicy());
+      assert.ok('createdDate' in registration, 'the registry established registration');
+      return {
+        status: parseWhoisChain(whoisChain, domain).chainStatus,
+        dates: [registration.createdDate, registration.expiryDate, registration.domainAgeDays],
+        risk: computeRiskScore({ ...registration, faviconMatch: true, hasPasswordField: true }),
+      };
+    }
+    const complete = await review(registrarThick);
+    assert.equal(complete.status, 'complete');
+    assert.equal(complete.dates[2], 12);
+    assert.ok(complete.dates[1]);
+    for (const failure of [registrarError, registrarRateLimited]) {
+      assert.deepEqual(await review(failure), { ...complete, status: 'partial' });
+    }
+    assert.deepEqual((await review(registrarNoMatch)).dates, [null, null, null]);
+    assert.deepEqual((await review(registrarError, reply, '2026-08-03T00:00:00Z')).dates, [null, null, null]);
+    const noDates = reply.split('\n').filter(line => !line.includes('Date:')).join('\n');
+    assert.deepEqual((await review({ ...registrarError, response: reply }, noDates)).dates, [null, null, null]);
+  });
+
   test('requires affirmative target-bound discovery before reporting no WHOIS service', () => {
     const record = 'domain: TEST\norganisation: Example Registry\nwhois: \nstatus: ACTIVE\nsource: IANA\n';
     const hop = { server: IANA, response: record };
@@ -91,23 +151,53 @@ describe('analyzeWhoisChainAuthority', () => {
     assert.equal(whoisCollectionStatus([policy, registryPositive]), 'error');
   });
   test('binds echoed positive and negative registry objects to the requested domain', () => {
+    const root = { ...ianaHop, response: ianaHop.response.replace('COM', 'TEST') };
     for (const response of [
       'Domain Name: OTHER.TEST\nRegistrar: Example Registrar',
+      'Domain Name: example.test/path\nRegistrar: Example Registrar',
+      'Domain Name: example.test?query\nRegistrar: Example Registrar',
       'No match for "other.test".',
       'Domain name:\n    other.test\nRelevant dates:\n    Registered: 2020-01-01\nRegistration status:\n    Registered',
       '[Domain Name] OTHER.TEST\n[Registrant] Example',
       'Domain Name: EXAMPLE.TEST\nDomain Name: OTHER.TEST\nRegistrar: Example',
     ]) {
-      const chain = [ianaHop, { server: REGISTRY, response }];
+      const chain = [root, { server: REGISTRY, response }];
       assert.equal(analyzeWhoisChainAuthority(chain, 'example.test').registrationStatus, 'inconclusive', response);
       assert.equal(analyzeWhoisChainAuthority(chain, 'example.test').notFound, false);
       assert.equal(parseWhoisChain(chain, 'example.test').registrar, undefined);
     }
     for (const response of ['No match for "EXAMPLE.TEST".', 'Domain Name: example.test\nStatus: available', 'No data found']) {
-      assert.equal(analyzeWhoisChainAuthority([ianaHop, { server: REGISTRY, response }], 'example.test').registrationStatus, 'not_found', response);
+      assert.equal(analyzeWhoisChainAuthority([root, { server: REGISTRY, response }], 'example.test').registrationStatus, 'not_found', response);
+      assert.equal(analyzeWhoisChainAuthority([ianaHop, { server: REGISTRY, response }], 'example.test').registrationStatus, 'inconclusive');
     }
-    const idn = [ianaHop, { server: REGISTRY, response: 'Domain Name: bücher.test (xn--bcher-kva.test)\nRegistrar: Example' }];
+    const idn = [root, { server: REGISTRY, response: 'Domain Name: bücher.test (xn--bcher-kva.test)\nRegistrar: Example' }];
     assert.equal(analyzeWhoisChainAuthority(idn, 'XN--BCHER-KVA.TEST.').registrationStatus, 'registered');
+  });
+
+  test('a negative line cannot override alternate publication fields', () => {
+    for (const detail of ['Registrar IANA ID: 1234', 'Expiry Date: 2028-01-01', 'paid-till: 2028-01-01']) {
+      const registry = { server: REGISTRY, response: ['Domain Name: example.com', detail, 'No data found'].join('\n') };
+      const parsed = parseWhoisChain([ianaHop, registry], 'example.com');
+      assert.equal(parsed.registrationStatus, 'inconclusive');
+      assert.equal(parsed.conflictingHop, REGISTRY);
+    }
+  });
+
+  test('only the registry supplies lifecycle dates and statuses at the registry observation time', async () => {
+    const registry = { server: REGISTRY, response: 'Domain Name: example.com' };
+    const referral = { server: REGISTRAR, response: 'Domain Name: example.com\nDomain Status: pendingDelete\nExpiry Date: 2029-01-01' };
+    const whoisChain = [ianaHop, registry, referral].map((hop, index) => ({
+      ...hop, queriedAt: new Date(Date.UTC(2026, 4, 1, 0, 0, index)).toISOString(),
+    }));
+    const parsed = parseWhoisChain(whoisChain, 'example.com');
+    assert.equal(parsed.expiryDateIso, null);
+    assert.deepEqual(parsed.statuses, []);
+    const result = await resolveDomainRegistration('example.com', {
+      rdapRecord: null, whoisChain, dnsDelegation: null,
+    }, networkFeaturePolicy({}));
+    assert.equal(result.registration.state, 'registered');
+    assert.equal(Reflect.get(result.registration, 'expiresInDays'), null);
+    assert.equal(parseWhoisChain([ianaHop, registry, { server: REGISTRAR, response: 'Domain Name: other.test' }], 'example.com').chainStatus, 'partial');
   });
 
   test('thin registry + registrar chain reads as registered', () => {
@@ -302,6 +392,21 @@ describe('analyzeWhoisChainAuthority', () => {
 });
 
 describe('parseWhoisChain wires the authority result through', () => {
+  test('retains a longer published registrar ID only for display and rejects competing values', () => {
+    const parse = (...ids: string[]) => parseWhoisChain([ianaHop, {
+      server: REGISTRY, response: ['Domain Name: example.test', ...ids.map(id => 'Registrar IANA ID: ' + id)].join('\n'),
+    }]);
+    const raw = '900000002';
+    const repeated = parse(raw, raw);
+    assert.equal(repeated.registrarIanaId, raw);
+    assert.equal(resolveRegistrarIanaId(repeated), null);
+    for (const ids of [[raw, '2'], ['2', raw], ['1'.repeat(301)]]) {
+      const conflicting = parse(...ids);
+      assert.equal(conflicting.registrarIanaId, undefined);
+      assert.ok(conflicting.fieldsTruncated.includes('registrarIanaId'));
+    }
+  });
+
   test('normalizes malformed imported hops before authority analysis', () => {
     const parsed = parseWhoisChain([
       null,

@@ -27,7 +27,8 @@ export const MAX_RELATIONSHIP_GRAPH_HIDDEN = 12;
 export const MAX_RELATIONSHIP_GRAPH_GROUP_CASES = 8;
 
 const VIEWBOX_WIDTH = 900;
-const MINIMUM_VIEWBOX_HEIGHT = 640;
+const PREFERRED_NODE_GAP = 40;
+const PREFERRED_HEIGHT_LIMIT = 640;
 const NODE_TOP = 24;
 const NODE_GAP = 8;
 const CASE_X = 30;
@@ -165,10 +166,11 @@ function label(value: unknown): string {
 
 function graphHeight(caseCount: number, relationshipCount: number): number {
   const count = Math.max(caseCount, relationshipCount);
-  const required = (NODE_TOP * 2)
-    + (count * NODE_HEIGHT)
-    + (Math.max(0, count - 1) * NODE_GAP);
-  return Math.max(MINIMUM_VIEWBOX_HEIGHT, required);
+  const gaps = Math.max(0, count - 1);
+  const content = (NODE_TOP * 2) + (count * NODE_HEIGHT);
+  // Keep small graphs compact, then tighten the gaps before extending the canvas.
+  const preferred = Math.min(content + gaps * PREFERRED_NODE_GAP, PREFERRED_HEIGHT_LIMIT);
+  return Math.max(preferred, content + gaps * NODE_GAP);
 }
 
 function yPosition(index: number, count: number, height: number): number {

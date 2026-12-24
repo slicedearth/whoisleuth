@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { domainToASCII } from 'node:url';
 
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
 import {
   canonicalArtifactJsonFor,
 } from '../packages/evidence/artifact-integrity.mts';
@@ -196,11 +196,7 @@ function timestamp(value: unknown, legacy = false): string | null {
 }
 
 function domain(value: unknown): string | null {
-  const text = boundedText(value, 253)?.toLowerCase().replace(/\.$/u, '');
-  if (!text) return null;
-  const ascii = domainToASCII(text);
-  if (!ascii || ascii.length > 253 || ascii.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u.test(label))) return null;
-  return ascii;
+  return normalizeEvidenceHostname(boundedText(value, 253)?.toLowerCase(), false) || null;
 }
 
 function hostnameList(value: readonly unknown[]): string[] {

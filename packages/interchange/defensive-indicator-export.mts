@@ -3,7 +3,7 @@
 
 import { caseDispositionSupportsDefensiveResponse } from '../cases/case-record-decisions.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { suppliedObservationTime } from '../evidence/observation.mts';
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { array, exact, text } from '../evidence/artifact-structure.mts';
 import {
@@ -84,7 +84,7 @@ function riskScore(record: Record<string, unknown>): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-/** Source metadata shared by interchange writers; export time is not evidence time. */
+/** Source metadata shared by interchange writers; neither the export time nor a response receipt is evidence time. */
 export function defensiveIndicatorProvenance(value: unknown) {
   const source = plainRecord(value) ?? {};
   const saved = plainRecord(source.saved) ?? {};
@@ -95,7 +95,7 @@ export function defensiveIndicatorProvenance(value: unknown) {
     riskScore: score === null ? null : Math.max(0, Math.min(100, Math.round(score))),
     riskModelVersion: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 && version <= 1_000 ? version : null,
     scanDepth: depth === 'fast' || depth === 'deep' ? depth : 'unknown',
-    observedAt: normalizeExplicitIsoTimestamp(source.observedAt) || normalizeExplicitIsoTimestamp(saved.observedAt),
+    observedAt: suppliedObservationTime(source) || suppliedObservationTime(saved),
   });
 }
 

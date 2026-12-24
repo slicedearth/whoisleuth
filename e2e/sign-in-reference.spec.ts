@@ -98,6 +98,14 @@ test('reported sign-in links are compared with an independently entered referenc
     await expect(panel.getByRole('listitem').filter({ hasText: field })).toHaveCount(1);
   }
   await expect(panel).toContainText('not redirect-URI validation');
+  const uri = panel.getByLabel('Exact registered return URI (optional)');
+  await uri.fill('https://app.example/Callback?local=secret');
+  await compare.click();
+  await expect(panel).toContainText('Registered URI · Different: path, query');
+  await expect(panel).not.toContainText('local=secret');
+  await uri.fill('https://app.example/callback');
+  await compare.click();
+  await expect(panel).toContainText('Registered URI · Exact match');
   // Expected scopes are compared as exact tokens beside the headline, which they never change.
   await expect(panel.getByRole('region', { name: 'Scopes compared' })).toHaveCount(0);
   await expectedReturn.fill('https://app.example');

@@ -12,6 +12,7 @@ export type PublicGuideStep = {
 
 export type PublicGuideGoal = {
   id: string;
+  scene: 'search' | 'message' | 'compare' | 'timeline';
   title: string;
   summary: string;
   requirements: string;
@@ -41,6 +42,7 @@ export type GuideFaq = {
 export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   Object.freeze({
     id: 'inspect-one-domain',
+    scene: 'search',
     title: 'Investigate a domain',
     summary: 'Check registration first, then review DNS, certificate and website context.',
     requirements: 'Console access and a domain to investigate. Choose collection explicitly in Lookup.',
@@ -53,6 +55,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'review-a-message',
+    scene: 'message',
     title: 'Review a suspicious message',
     summary: 'Inspect supplied text or a message file locally. Compare displayed links with their destinations before choosing any lookup.',
     requirements: 'Console access and text or a selected file. Open Review a message, link or selected file in Lookup; review does not open its links.',
@@ -65,6 +68,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'find-brand-lookalikes',
+    scene: 'compare',
     title: 'Examine a brand candidate',
     summary: 'For brand lookalikes, compare the candidate with the official identity, review its source and decide which evidence needs a closer look.',
     requirements: 'Console access, a brand profile and a candidate. Discover can help prepare a shortlist; similarity is a lead, not a verdict.',
@@ -78,6 +82,7 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
   }),
   Object.freeze({
     id: 'track-important-findings',
+    scene: 'timeline',
     title: 'Continue a saved case',
     summary: 'Reopen retained evidence, review changes and decide the next follow-up without losing the earlier record.',
     requirements: 'Console access and the browser or local-application filesystem workspace containing the case, or a compatible backup to import. Unlock first if the browser workspace is encrypted.',
@@ -94,7 +99,7 @@ export const toolGuides: readonly GuideEntry[] = Object.freeze([
   Object.freeze({ id: 'lookup', name: 'Lookup', useWhen: 'You have one domain, IP address or ASN to investigate, or supplied material to review locally.', input: 'Enter a target and choose Fast or Deep, or open Review a message, link or selected file for offline intake. Optional security.txt and external intelligence sources run only when selected.', result: 'At a glance summarises source completeness and disagreements before the detailed evidence. Partial and unavailable sources remain visible.', next: 'Choose a Focus and retain useful facts. Reopen an acquisition review JSON to inspect earlier manual fields, then explicitly accept and reconfirm them against current evidence. Risk aids triage; Opportunity describes readiness, not price or availability.' }),
   Object.freeze({ id: 'brands', name: 'Brands', useWhen: 'You want a reviewed baseline for an official brand or owned domains.', input: 'Add official domains, product names, preferred domain endings, trusted infrastructure and any reviewed defensive-mail or domain-control context.', result: 'The browser-local profile supports candidate comparison, posture and owned-domain controls. Time-bounded keyword campaigns retain positive and negative literals, pause state, review windows and revision history.', next: 'Review the baseline, then select a campaign or manual selectors for an explicit candidate review. Saving a campaign does not query feeds, retain candidates or start monitoring.' }),
   Object.freeze({ id: 'discover', name: 'Discover', useWhen: 'You want possible lookalikes, names from public certificate logs or a registry-scoped nameserver search.', input: 'Choose a brand profile or enter a focused keyword. Select a preset or exact mutation families; the separate Nameservers action accepts one hostname and one registry suffix.', result: 'Every candidate keeps its source and limits. Internationalised names show both DNS-safe ASCII and readable Unicode forms.', next: 'Review the cues, then send a focused shortlist to Bulk.' }),
-  Object.freeze({ id: 'bulk', name: 'Bulk', useWhen: 'You need to compare several candidate domains consistently.', input: 'Paste domains or accept a Discover shortlist. A job accepts up to 500 Fast or 50 Deep targets, with explicit request pacing.', result: 'Bulk presents per-domain source states, Risk triage, relationships and two-domain comparison. Bulk Deep is compact and does not contain every single-domain field.', next: 'Act on an explicit selection, or open the strongest and most uncertain leads in Lookup.' }),
+  Object.freeze({ id: 'bulk', name: 'Bulk', useWhen: 'You need to compare several candidate domains consistently.', input: 'Paste domains or accept a Discover shortlist. In Bulk or a Lookup list, put each HTTP(S) URL on its own line or quote its CSV field. Bulk scans only the registrable domain. Use Lookup for individual IP addresses and ASNs. A job accepts up to 500 Fast or 50 Deep targets, with explicit request pacing.', result: 'Bulk presents per-domain source states, Risk triage, relationships and two-domain comparison. Bulk Deep is compact and does not contain every single-domain field.', next: 'Act on an explicit selection, or open the strongest and most uncertain leads in Lookup.' }),
   Object.freeze({ id: 'cases', name: 'Cases', useWhen: 'You want to retain evidence, document a decision or prepare a response.', input: 'Open a case from Lookup, Bulk or a domain entered on the Cases page. Import JSON restores retained cases.', result: 'Each case holds evidence, retained files, assessment, action history and closure review. Compare retained text or PNGs and declare source-linked registration boundaries without replacing earlier evidence.', next: 'Record a decision, print the case, or prepare a manually submitted response. For internal containment, select existing next-step assertions and linked pins, choose the audience and review the exact disclosure before export.' }),
   Object.freeze({ id: 'monitor', name: 'Review inbox', useWhen: 'You need to review a change, an evidence gap or a due follow-up.', input: 'Review Items come from retained cases, watchlists and other saved evidence.', result: 'The inbox groups work requiring review. Waiting on explains current evidence, provider, review-time and decision dependencies without hiding work from Needs action. Evidence gaps keep unavailable and partial sources visible. Monitoring has watchlists, timelines, certificates and custom rules.', next: 'Open the underlying record to review evidence, record a decision or prepare a response. Collection, response submission and control changes remain separate actions.' }),
 ]);
@@ -115,67 +120,7 @@ export const resultStates: readonly GuideDefinition[] = Object.freeze([
   Object.freeze({ term: 'Inconclusive', definition: 'The available evidence cannot support a reliable yes or no answer.' }),
 ]);
 
-export const glossaryTerms: readonly GuideDefinition[] = Object.freeze([
-  Object.freeze({ term: 'ASN', definition: 'An Autonomous System Number identifies a network that announces groups of IP addresses.' }),
-  Object.freeze({ term: 'Authoritative evidence', definition: 'Evidence from the source responsible for a decision in its scope, such as a registry response used to assess domain existence.' }),
-  Object.freeze({ term: 'Authoritative nameserver', definition: 'A nameserver that publishes DNS records for a zone. A failed direct query can reflect reachability or collection limits and does not prove that a record is absent.' }),
-  Object.freeze({ term: 'BIMI', definition: 'A DNS-published brand indicator for participating mail systems. Its presence does not authenticate a message or establish that a sender is trustworthy.' }),
-  Object.freeze({ term: 'Browser-library advisory match', definition: 'A passive match between an already-observed script indicator and a pinned local advisory catalogue. It is a review lead, not proof that a component is reachable, vulnerable in context, or exploitable.' }),
-  Object.freeze({ term: 'Browser-local', definition: 'Saved data remains in this browser profile unless you deliberately export or configure a hosted feature.' }),
-  Object.freeze({ term: 'CAA', definition: 'A DNS record that states which certificate authorities may issue certificates for a domain.' }),
-  Object.freeze({ term: 'Case', definition: 'An analyst record in the selected local workspace containing compact collected evidence, notes, evidence pins, decisions, reviewed actions, status and observation history.' }),
-  Object.freeze({ term: 'Certificate Transparency', definition: 'Public logs of issued TLS certificates. A log timestamp records certificate observation, not website activation or maliciousness.' }),
-  Object.freeze({ term: 'Confusable', definition: 'A character or label that can look similar to another, including internationalised domain characters.' }),
-  Object.freeze({ term: 'Console', definition: 'The complete signed-in area containing the Dashboard, investigation tools, and reference pages.' }),
-  Object.freeze({ term: 'Credential collection surface', definition: 'Input-purpose counts and declared destinations associated with individual forms in captured HTML. Unknown associations remain explicit; the forms are not submitted.' }),
-  Object.freeze({ term: 'DANE', definition: 'A method for using DNSSEC-protected TLSA records to authenticate a service certificate or public key. Only validated DNSSEC supports a DANE authentication claim.' }),
-  Object.freeze({ term: 'Dashboard', definition: 'The signed-in starting page for Investigate, Respond and Assure work.' }),
-  Object.freeze({ term: 'Deep lookup', definition: 'A broader lookup that can add WHOIS, DNS, website, TLS, platform indicators, observed network context and optional enrichment checks to RDAP.' }),
-  Object.freeze({ term: 'DKIM', definition: 'A mail authentication method that lets a domain sign outgoing messages.' }),
-  Object.freeze({ term: 'DMARC', definition: 'A mail policy that builds on SPF and DKIM and can tell receivers how to handle failures.' }),
-  Object.freeze({ term: 'DNS', definition: 'The system that maps domain names to addresses and other records such as mail servers and nameservers.' }),
-  Object.freeze({ term: 'DNSSEC', definition: 'Cryptographic DNS signatures that help resolvers verify that answers have not been altered.' }),
-  Object.freeze({ term: 'EPP status', definition: 'A registry lifecycle or control status such as redemption period, pending delete, hold, or transfer prohibited. It describes a point-in-time registration condition and does not guarantee deletion, release timing, eligibility, or acquisition success.' }),
-  Object.freeze({ term: 'Evidence checkpoint', definition: 'An analyst-selected set of normalised domain facts retained in a case with source, time, completeness, truncation, schema and limitations. Later comparisons keep unavailable, conflicting, incomparable, missing and not-recorded states distinct from a material change.' }),
-  Object.freeze({ term: 'Fast lookup', definition: 'A lower-request lookup intended for quick triage. It keeps the authoritative RDAP path and omits deeper collection.' }),
-  Object.freeze({ term: 'Favicon', definition: 'A small website icon. Exact or similar icons can be a useful lead, but do not prove common ownership.' }),
-  Object.freeze({ term: 'Glue record', definition: 'An address published with a nameserver delegation when resolvers need that address to reach an in-bailiwick nameserver.' }),
-  Object.freeze({ term: 'Hosted monitoring', definition: 'An optional scheduled service that stores compact encrypted watchlist evidence outside the browser.' }),
-  Object.freeze({ term: 'HTTPS service binding', definition: 'A DNS HTTPS record that can publish service priority, alternate targets, protocol support, ports, and address hints. WHOISleuth reports the publication but does not follow it or connect to its targets.' }),
-  Object.freeze({ term: 'IDN and Punycode', definition: 'Internationalised domain names can contain non-ASCII characters. Punycode is the DNS-safe ASCII form beginning with xn--. Review both forms together.' }),
-  Object.freeze({ term: 'IP address', definition: 'A numeric network address used by an internet-connected host.' }),
-  Object.freeze({ term: 'MTA-STS', definition: 'An HTTPS-published policy that can tell sending mail servers to require trusted TLS when delivering mail to the domain\'s listed MX hosts.' }),
-  Object.freeze({ term: 'MX', definition: 'A DNS record that identifies the servers expected to receive email for a domain.' }),
-  Object.freeze({ term: 'Nameserver', definition: 'A DNS server responsible for publishing records for a domain.' }),
-  Object.freeze({ term: 'Observed network context', definition: 'Registration details for one public IP address observed during a deep lookup. Shared infrastructure means it may not identify the origin host.' }),
-  Object.freeze({ term: 'Opportunity score', definition: 'An explainable prioritisation aid for apparently available generated candidates. It is not a valuation or purchase recommendation.' }),
-  Object.freeze({ term: 'Page identity', definition: 'Bounded static page characteristics such as titles, forms, resource hosts, tracking identifiers, and fingerprints used for comparison.' }),
-  Object.freeze({ term: 'Page role and behaviour profile', definition: 'Fixed heuristic role labels and static client-side behaviour indicators derived from an already-captured page. Referenced scripts are not fetched or executed, and the profile does not prove purpose, vulnerability, tracking, or maliciousness.' }),
-  Object.freeze({ term: 'Passive security posture', definition: 'Review signals derived from already-collected HTTP, page, TLS, DNSSEC, and CAA evidence. They are not confirmed vulnerabilities.' }),
-  Object.freeze({ term: 'Provenance', definition: 'The source, collection time, method, completeness, and limitations attached to an observation or derived finding.' }),
-  Object.freeze({ term: 'PTR', definition: 'A reverse-DNS record that can publish a hostname for an IP address. It is operator-provided routing context, not proof of hosting control or ownership.' }),
-  Object.freeze({ term: 'RDAP', definition: 'A structured registration-data protocol used by registries and some registrars.' }),
-  Object.freeze({ term: 'Registrant', definition: 'The person or organisation recorded as holding the domain registration. Public data may be redacted or privacy-protected.' }),
-  Object.freeze({ term: 'Registrar', definition: 'The company through which a registrant manages a domain registration.' }),
-  Object.freeze({ term: 'Registration disclosure', definition: 'How a point-in-time RDAP or WHOIS publication presents registrant fields: public, privacy proxy, redacted, withheld, absent in a complete response, or unavailable. It does not infer identity or reachability.' }),
-  Object.freeze({ term: 'Registry', definition: 'The operator responsible for the registration database for a domain ending.' }),
-  Object.freeze({ term: 'Retained relationship observation', definition: 'A bounded relationship pivot that an analyst explicitly saves from a Bulk result. It keeps normalised evidence and provenance, not the complete scan or raw lookup responses.' }),
-  Object.freeze({ term: 'Risk score', definition: 'An explainable prioritisation aid based on observed signals. It is not a verdict of maliciousness.' }),
-  Object.freeze({ term: 'SAN', definition: 'A certificate Subject Alternative Name listing a hostname or other identity covered by that certificate.' }),
-  Object.freeze({ term: 'security.txt', definition: 'An optional website file that can publish security contacts and policies. Its presence does not authorise testing or prove that a contact is monitored.' }),
-  Object.freeze({ term: 'SOA', definition: 'A DNS Start of Authority record containing a zone primary nameserver and maintenance timing values.' }),
-  Object.freeze({ term: 'SPF', definition: 'A DNS-based mail policy that lists systems allowed to send mail for a domain.' }),
-  Object.freeze({ term: 'Structured identity metadata', definition: 'Publisher-declared JSON-LD reduced to curated schema types, labels, origins, and sameAs hostnames. It is a review clue, not verified identity or ownership.' }),
-  Object.freeze({ term: 'Technology indicator', definition: 'A curated, evidence-backed hint about software or delivery services derived from captured headers, metadata, resources, or static HTML.' }),
-  Object.freeze({ term: 'TLS certificate', definition: 'A certificate used to authenticate an encrypted connection. Its presence does not prove that a website is safe or active.' }),
-  Object.freeze({ term: 'TLS-RPT', definition: 'A DNS record that publishes where aggregate reports about SMTP TLS delivery failures may be sent.' }),
-  Object.freeze({ term: 'TLSA', definition: 'A DNS record associating a service and port with a certificate or public key. Without validated DNSSEC it remains observed publication data rather than a validated DANE match.' }),
-  Object.freeze({ term: 'Unicode confusable', definition: 'A Unicode character or label that resembles another string. Similarity is a review lead, not proof of impersonation, ownership, activity, or harm.' }),
-  Object.freeze({ term: 'Watchlist', definition: 'A saved set of domains whose compact evidence can be compared across later checks.' }),
-  Object.freeze({ term: 'Website profile snapshot', definition: 'An analyst-saved compact record of curated technology, posture, identity-digest, source-health, completeness and, when available, normalised observed leaf-certificate evidence from a completed Deep Lookup. A difference or shared fingerprint is a review lead, not proof of compromise or common control.' }),
-  Object.freeze({ term: 'WHOIS', definition: 'A text-based registration-data service whose format and availability vary between registries.' }),
-  Object.freeze({ term: 'Workspace archive', definition: 'A versioned local backup that combines supported browser-saved records. Dashboard recommends a passphrase-encrypted download, while a separately labelled unencrypted download remains available for compatibility. It is a file format, not a separate area of the interface.' }),
-]);
+export { glossaryTerms } from './glossary.ts';
 
 const lookupEvidenceVersionLabel = SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS.length > 1
   && SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS.every((version, index, versions) => index === 0 || version === versions[index - 1]! + 1)

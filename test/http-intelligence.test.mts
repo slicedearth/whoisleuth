@@ -327,6 +327,18 @@ describe('buildHttpObservation', () => {
     assert.equal(validHttpDeliveryMetadata(delivery), true);
   });
 
+  test('ignores empty cache list members, without accepting sentinel expiry values as dates', () => {
+    const read = (expires?: string) => buildHttpObservation({
+      response: new Response('', { headers: { 'cache-control': ', no-store, , max-age=0,', ...(expires ? { expires } : {}) } }),
+      requestedUrl: 'https://example.test/', finalUrl: 'https://example.test/', hops: [],
+    }, { observedAt: OBSERVED_AT }).response.deliveryMetadata.cachePolicy;
+    const policy = read();
+    assert.equal(policy.noStore, true);
+    assert.equal(policy.maxAgeSeconds, 0);
+    assert.equal(policy.status, 'observed');
+    for (const value of ['0', '-1']) assert.deepEqual(read(value).expires, { present: true, valid: false });
+  });
+
   test('withholds all Cache-Control semantics when its directive bound is exceeded', () => {
     const delivery = buildHttpObservation({
       response: new Response('', {

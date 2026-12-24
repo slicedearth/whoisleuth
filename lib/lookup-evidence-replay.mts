@@ -1,3 +1,5 @@
+import { recoveryPublication, type RecoveryPublication } from './registration-recovery.mts';
+import { compareRegistrySources } from './registry-comparison.mts';
 import {
   assertLookupEvidencePortableTree,
   LOOKUP_EVIDENCE_PORTABLE_MAX_BYTES,
@@ -20,7 +22,8 @@ import {
 import { lookupInspectedPageOrigin, lookupObservationHostname, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   registrarStandingObservedBy,
-  resolveRegistrarIanaId,
+  scopedRegistrarIanaId,
+  retainedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -38,18 +41,26 @@ import {
   validPagePublicationMetadata,
 } from './homepage-metadata-contract.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { LOOKUP_TLS_PORT } from '../packages/analysis/lookup-network-evidence-bounds.mts';
+import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
 import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
-import { lookupEvidenceJsonText } from '../packages/contracts/lookup-evidence.mts';
+import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
+import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
+import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
+import { clockIssueSummary, portableLookupObservations } from './lookup-observation-times.mts';
 import { describeRegistryExpiryEvents } from '../packages/evidence/registry-expiry-events.mts';
-import { normalizeDomain } from '../packages/evidence/domain-name.mts';
+import { normalizeDomain, normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts';
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
-import { completePublishedNameservers, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import {
+  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationSourceState, whoisPublicationLeads,
+} from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
 import type { DnsChangeObservation } from '../packages/investigation/dns-change-verification.mts';
@@ -98,6 +109,7 @@ export type LookupEvidenceReplay = Readonly<{
    */
   registrationCreation?: Readonly<{ createdAt: string; source: string }>;
   /** Requested only by the temporary Brand portfolio review, never an export field. */
+  recoveryPublication?: RecoveryPublication;
   registrationExpiry?: Readonly<{ domain: string; observedAt: string | null; sourceState: string;
     events: ReturnType<typeof describeRegistryExpiryEvents> }>;
   /** Requested only by offline DNS change verification, never an export field. */
@@ -108,6 +120,7 @@ export type LookupEvidenceReplay = Readonly<{
   addressObservations?: Readonly<{ a: LookupAddressObservation; aaaa: LookupAddressObservation }>;
   /** Requested for a selected claim check; the leaf certificate SHA-256 with its hostname and source time. */
   tlsLeafObservation?: LookupTlsLeafObservation;
+  deploymentSample?: ReturnType<typeof lookupDeploymentSample>;
   /**
    * Requested by the selected-reference page comparison: the validated page fingerprints for the observed host and
    * the external-form cue, which is null when an incomplete page collection cannot establish its absence.
@@ -119,6 +132,10 @@ export type LookupEvidenceReplay = Readonly<{
   confidence: string;
   /** Complete registry publication from the source selected for the nameserver fact; not a display value. */
   publishedNameservers?: readonly string[];
+  /** Requested with the nameserver set: RDAP did not name this domain, so WHOIS supplied the registration facts. */
+  rdapPassedOver?: true;
+  /** Local comparison only. Never return the unclipped text or put these keys in the CLI view. */
+  comparisonKeys?: Readonly<Record<string, string>>;
   /** Requested by the browser Case handoff; contains only facts with the snapshot's source time. */
   caseEvidence?: Readonly<Record<string, unknown>>;
   sources: readonly LookupEvidenceReplaySource[];
@@ -143,6 +160,8 @@ type SourceDescriptor = Readonly<{
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignorable_Code_Point}/gu;
 const MAX_SOURCES = 16;
 const MAX_FACTS = 20;
+export const REPLAY_FACT_PREVIEW = 300;
+const MAX_COMPARISON_TEXT = 8_192;
 const MAX_LIMITATIONS = 24;
 const SHA256_RE = /^[a-f0-9]{64}$/u;
 const RDAP_STATES = new Set(['success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled']);
@@ -207,9 +226,25 @@ function timestamp(value: unknown): string | null {
   return normalizeExplicitIsoTimestamp(value);
 }
 
+/** A destination alias is supplied separately; never infer a port or SNI from the plan. */
+export function lookupDeploymentSample(input: unknown, domain: string, saved: string) {
+  const availability = record(input);
+  const tls = record(availability.tls);
+  const subject = availability.domain === undefined || availability.domain === domain
+    ? lookupObservationHostname({ ...availability, domain: availability.domain ?? domain }) : null;
+  const leaf = claimObservationAtExport(lookupTlsLeafObservation(availability, domain), saved);
+  return {
+    hostname: subject,
+    sni: typeof tls.sniHost === 'string' && tls.sniHost.length <= 253 ? tls.sniHost : null,
+    port: tls.port === LOOKUP_TLS_PORT ? tls.port : null,
+    observedAt: leaf.source === 'tls' ? leaf.observedAt : null,
+    fingerprint: leaf.complete ? leaf.fingerprintSha256 : null,
+  };
+}
+
 function claimObservationAtExport<T extends Readonly<{ observedAt: string | null; complete: boolean }>>(observation: T, exportedAt: string): T {
   return observation.observedAt && Date.parse(observation.observedAt) <= Date.parse(exportedAt)
-    ? observation : { ...observation, complete: false };
+    ? observation : { ...observation, observedAt: null, complete: false };
 }
 
 function stringList(value: unknown, count = 8, maximum = 300): string[] {
@@ -260,20 +295,10 @@ function source(descriptor: SourceDescriptor): LookupEvidenceReplaySource {
     id: descriptor.id,
     label: descriptor.label,
     state,
-    complete: typeof value.complete === 'boolean' ? value.complete : null,
+    complete: value.truncated === true ? false : typeof value.complete === 'boolean' ? value.complete : null,
     observedAt,
     limitations: stringList(value.limitations),
   };
-}
-
-function factValue(value: unknown): string {
-  let normalized = '';
-  if (Array.isArray(value)) normalized = stringList(value, 12, 160).join(', ');
-  else if (value && typeof value === 'object') {
-    const item = record(value);
-    normalized = text(item.name ?? item.org ?? item.handle ?? item.value, 300);
-  } else normalized = text(value, 300);
-  return normalized;
 }
 
 function replayFact(
@@ -323,7 +348,7 @@ function buildLookupReplayCaseEvidence(
   if (!capturedAt) return null;
   const value = (id: string) => {
     const fact = replayFact(replay, id);
-    return fact && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
+    return fact && fact.sourceComplete !== false && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
   };
   const pageValue = (id: string) => replay.pageResponseOrigin ? value(id) : undefined;
   const availabilityAt = (availabilitySource === 'rdap' || availabilitySource === 'whois') && observedAt(availabilitySource) === capturedAt;
@@ -359,50 +384,15 @@ function buildLookupReplayCaseEvidence(
     || snapshot.httpEvidenceStatus ? snapshot : null;
 }
 
-function addFact(
-  output: LookupEvidenceReplayFact[],
-  id: string,
-  label: string,
-  candidates: readonly Readonly<{ value: unknown; sourceId: string }>[],
-  sources: ReadonlyMap<string, LookupEvidenceReplaySource>,
-): void {
-  if (output.length >= MAX_FACTS) return;
-  for (const candidate of candidates) {
-    const value = factValue(candidate.value);
-    const source = sources.get(candidate.sourceId);
-    if (!value || !source) continue;
-    output.push({
-      id,
-      label,
-      value,
-      sourceId: source.id,
-      source: source.label,
-      sourceState: source.state,
-      sourceComplete: source.complete,
-    });
-    return;
-  }
-}
-
-function lifecycleValue(parsed: JsonRecord, key: string): unknown {
-  const lifecycle = record(parsed.lifecycle);
-  const aliases = key === 'created'
-    ? ['createdIso', 'createdDateIso', 'created', 'createdDate']
-    : ['expiresIso', 'expiryDateIso', 'expires', 'expiryDate'];
-  for (const alias of aliases) {
-    if (lifecycle[alias] !== undefined && lifecycle[alias] !== null) return lifecycle[alias];
-    if (parsed[alias] !== undefined && parsed[alias] !== null) return parsed[alias];
-  }
-  return null;
-}
-
-function comparisonContradictions(value: unknown, label: string): string[] {
+function comparisonContradictions(value: unknown, label: string, current?: ReturnType<typeof compareRegistrySources>) {
   const comparison = record(value);
   const fields = Array.isArray(comparison.fields) ? comparison.fields.slice(0, 24) : [];
   return fields.flatMap((item) => {
     const field = record(item);
     if (text(field.status, 64) !== 'conflict') return [];
     const fieldLabel = text(field.label, 120) || 'Registration field';
+    if (current && ['Created', 'Expires', 'Last updated'].includes(fieldLabel)
+      && !current.fields.some(item => item.label === fieldLabel && item.status === 'conflict')) return [];
     return [`${label}: ${fieldLabel} differs between the compared publications.`];
   });
 }
@@ -418,7 +408,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeRecovery?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includeDeployment?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -477,12 +467,16 @@ export async function parseLookupEvidenceReplay(
 
   const query = record(document.query);
   const diagnostics = record(document.diagnostics);
-  const sources = record(document.sources);
   const analysis = record(document.analysis);
   if (record(analysis.registryInsights).version !== lookupEvidenceRegistryInsightsVersion(schemaVersion)) {
     throw new Error('Lookup evidence registry interpretation does not match its schema version.');
   }
-  const availability = record(analysis.availability);
+  const clocks = portableLookupObservations(schemaVersion, {
+    sources: record(document.sources), diagnostics, availability: record(analysis.availability),
+  }, analysis.registrarStanding, exportedAt);
+  if (!clocks) throw new Error('Lookup evidence observation times contradict the export or its diagnostics.');
+  const { sources, issues } = clocks;
+  const availability = record(clocks.availability);
   if (((availability.observationHostname !== undefined || availability.webObservationMode !== undefined) && schemaVersion < HOSTNAME_SCOPED_LOOKUP_EVIDENCE_SCHEMA_VERSION)
     || !validLookupObservationScope(availability, query)) {
     throw new Error('Lookup evidence observation hostname does not match its collection contract.');
@@ -503,16 +497,26 @@ export async function parseLookupEvidenceReplay(
   const whoisPublicationAvailable = ['complete', 'partial'].includes(whoisDiagnosticState);
   const retainedRdapParsed = record(rdap.parsed);
   const retainedWhoisParsed = record(whois.parsed);
-  const rdapParsed = rdapPublicationAvailable ? retainedRdapParsed : {};
-  const whoisParsed = whoisPublicationAvailable ? retainedWhoisParsed : {};
-  if ((rdapDiagnosticState === 'success' && Object.keys(rdapParsed).length === 0)
+  const rdapParsed = rdapPublicationAvailable ? publishedRegistration(record(diagnostics.rdap), rdap) : {};
+  const whoisParsed = whoisPublicationAvailable ? publishedRegistration(record(diagnostics.whois), whois) : {};
+  if ((rdapDiagnosticState === 'success' && Object.keys(retainedRdapParsed).length === 0)
     || (!rdapPublicationAvailable && Object.keys(retainedRdapParsed).length > 0)) {
     throw new Error('Lookup evidence RDAP publication state is inconsistent with its retained data.');
   }
-  if ((whoisDiagnosticState === 'complete' && Object.keys(whoisParsed).length === 0)
+  if ((whoisDiagnosticState === 'complete' && Object.keys(retainedWhoisParsed).length === 0)
     || (!whoisPublicationAvailable && Object.keys(retainedWhoisParsed).length > 0)) {
     throw new Error('Lookup evidence WHOIS publication state is inconsistent with its retained data.');
   }
+  for (const clock of [rdap.fetchedAt, whois.queriedAt]) {
+    if (clock != null && !timestamp(clock)) throw new Error('Registration timestamp is invalid or lacks an explicit timezone.');
+  }
+  if (!validPortableRegistrationTimes(schemaVersion, diagnostics, sources, exportedAt)) {
+    throw new Error('Lookup evidence registration observation times contradict their diagnostics.');
+  }
+  const times = {
+    rdap: replayRegistrationTime('rdap', rdap, record(diagnostics.rdap), exportedAt),
+    whois: replayRegistrationTime('whois', whois, record(diagnostics.whois), exportedAt),
+  };
   const replayRdap = schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION
     ? rdapSourceState === 'error'
       ? { status: rdapDiagnosticState, error: rdap.error, attempts: rdap.attempts }
@@ -521,12 +525,13 @@ export async function parseLookupEvidenceReplay(
           endpoint: rdap.endpoint,
           transportSecurity: rdap.transportSecurity,
           httpStatus: rdap.httpStatus,
-          fetchedAt: rdap.fetchedAt,
+          fetchedAt: times.rdap.observedAt,
           attempts: rdap.attempts,
           parsed: rdapPublicationAvailable ? rdap.parsed ?? null : null,
         }
     : {
         ...rdap,
+        fetchedAt: times.rdap.observedAt,
         status: rdapDiagnosticState,
         parsed: rdapPublicationAvailable ? rdap.parsed ?? null : null,
         raw: rdapPublicationAvailable ? rdap.raw ?? null : null,
@@ -536,7 +541,7 @@ export async function parseLookupEvidenceReplay(
       ? { status: whoisDiagnosticState, error: whois.error }
       : {
           status: whoisDiagnosticState,
-          queriedAt: whois.queriedAt,
+          queriedAt: times.whois.observedAt,
           authoritativeHop: whois.authoritativeHop,
           failedHop: whois.failedHop,
           conflictingHop: whois.conflictingHop,
@@ -545,13 +550,19 @@ export async function parseLookupEvidenceReplay(
         }
     : {
         ...whois,
+        queriedAt: times.whois.observedAt,
         status: whoisDiagnosticState,
         parsed: whoisPublicationAvailable ? whois.parsed ?? null : null,
         chain: whoisPublicationAvailable && Array.isArray(whois.chain) ? whois.chain : [],
       };
+  const registrationStates = {
+    rdap: registrationSourceState(record(diagnostics.rdap), replayRdap),
+    whois: registrationSourceState(record(diagnostics.whois), replayWhois),
+  };
   const dns = record(availability.dns);
   const http = record(availability.http);
-  const tls = record(availability.tls);
+  const handshake = record(availability.tls);
+  const tls: JsonRecord = query.type === 'domain' ? record(scopedLookupTls(availability, String(query.registrableDomain))) : handshake;
   const pageIdentity = record(availability.pageIdentity);
   const httpResponse = record(http.response);
   const pagePublicationValue = pageIdentity.publicationMetadata;
@@ -587,20 +598,21 @@ export async function parseLookupEvidenceReplay(
     && !validRegistrarStanding(registrarStandingValue)) {
     throw new Error('Lookup evidence registrar standing is malformed or unsupported.');
   }
-  const registrarStanding = validRegistrarStanding(registrarStandingValue) ? registrarStandingValue : null;
+  let registrarStanding = validRegistrarStanding(registrarStandingValue) ? registrarStandingValue : null;
   if (registrarStanding && !registrarStandingObservedBy(registrarStanding, exportedAt)) {
     throw new Error('Lookup evidence registrar standing was observed after the export time.');
   }
   if (registrarStanding
-    && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
+    && registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)) {
     throw new Error('Lookup evidence registrar standing does not match its retained registration sources.');
   }
+  if (registrarStanding && registrarStanding.ianaId !== scopedRegistrarIanaId(query.registrableDomain, rdapParsed, whoisParsed)) registrarStanding = null;
   const registrarAccreditation = registrarStanding ? registrarStanding.accreditation : null;
   const registrarCompliance = registrarStanding ? registrarStanding.compliance : null;
   const sourceDescriptors: SourceDescriptor[] = [
     { id: 'submitted-query', label: 'Submitted query', value: { state: 'provided', complete: true, observedAt: exportedAt } },
-    { id: 'rdap', label: 'Registry RDAP', value: replayRdap, fallbackObservedAt: record(diagnostics.rdap).fetchedAt },
-    { id: 'whois', label: 'WHOIS', value: replayWhois, fallbackObservedAt: record(diagnostics.whois).queriedAt },
+    { id: 'rdap', label: 'Registry RDAP', value: replayRdap, fallbackObservedAt: times.rdap.observedAt },
+    { id: 'whois', label: 'WHOIS', value: replayWhois, fallbackObservedAt: times.whois.observedAt },
     { id: 'reverse-dns', label: 'Reverse DNS', value: sources.reverseDns },
     { id: 'network-context', label: 'Observed network context', value: sources.network },
     { id: 'dns', label: 'DNS', value: dns },
@@ -637,16 +649,40 @@ export async function parseLookupEvidenceReplay(
     }] : []),
   ];
   const registryNames = { rdap: rdapParsed.domain, whois: whoisParsed.domainName };
+  // An unmatched publication stays visible as incomplete when WHOIS cannot lead instead.
+  const namesDomain = (id: keyof typeof registryNames) => registrationPublicationMatchesDomain(registryNames[id], query.registrableDomain);
+  const registrationIds: readonly (keyof typeof registryNames)[] = query.type === 'domain'
+    && whoisPublicationLeads(query.registrableDomain, registryNames.rdap, registryNames.whois)
+    ? ['whois', 'rdap'] : ['rdap', 'whois'];
+  // Source context only. A name that is unreadable, or another spelling of this domain, is not repeated.
+  const identityNotes = (id: string, label: string, state: string) => {
+    if (query.type !== 'domain' || (id !== 'rdap' && id !== 'whois')
+      || !['success', 'complete', 'partial'].includes(state) || namesDomain(id)) return [];
+    const named = normalizeEvidenceDomain(registryNames[id]);
+    const different = named && named !== normalizeEvidenceDomain(query.registrableDomain);
+    return [`The retained ${label} publication does not identify the Lookup registration domain.${different ? ` It names ${named}.` : ''}`];
+  };
   const replaySources = sourceDescriptors
     .map(source)
     .map((item) => {
-      if (query.type !== 'domain' || (item.id !== 'rdap' && item.id !== 'whois')
-        || !['success', 'complete', 'partial'].includes(item.state)
-        || registrationPublicationMatchesDomain(registryNames[item.id], query.registrableDomain)) return item;
-      return { ...item, complete: false, limitations: [
-        'The retained publication does not identify the Lookup registration domain.',
-        ...item.limitations,
-      ].slice(0, 8) };
+      if (Object.hasOwn(issues, item.id)) {
+        return { ...item, complete: false, observedAt: null, limitations: [
+          ...clockIssueSummary({ [item.id]: issues[item.id as keyof typeof issues] }), ...item.limitations,
+        ].slice(0, 8) };
+      }
+      const unmatched = identityNotes(item.id, item.label, item.state);
+      const clock = item.id === 'rdap' || item.id === 'whois' ? times[item.id] : null;
+      if (clock?.ambiguous || clock?.afterExport) {
+        return { ...item, complete: false, observedAt: null, limitations: [
+          clock.afterExport
+            ? 'The reported time is later than the export. It cannot date the publication.'
+            : 'This earlier export does not establish a consistent observation time. It cannot date the publication.',
+          ...unmatched, ...item.limitations,
+        ].slice(0, 8) };
+      }
+      const limited = item.id === 'rdap' && registrationStates.rdap !== rdapDiagnosticState
+        || item.id === 'whois' && registrationStates.whois !== whoisDiagnosticState;
+      return unmatched.length || limited ? { ...item, complete: false, limitations: [...unmatched, ...item.limitations].slice(0, 8) } : item;
     })
     .slice(0, MAX_SOURCES);
   if (schemaVersion >= PRIVACY_MINIMIZED_LOOKUP_EVIDENCE_SCHEMA_VERSION) {
@@ -659,10 +695,19 @@ export async function parseLookupEvidenceReplay(
     );
   }
   const replaySourcesById = new Map(replaySources.map((item) => [item.id, item]));
-  const registrationCreation = selectRegistrationCreation((['rdap', 'whois'] as const).flatMap((id) => {
+  const registrationNotes: string[] = [];
+  const dateCandidates = (field: RegistrationDateField) => registrationIds.map((id) => {
     const item = replaySourcesById.get(id);
-    const value = lifecycleValue(id === 'rdap' ? rdapParsed : whoisParsed, 'created');
-    return item && value !== null ? [{ source: item.label, value: String(value), sourceState: item.state, complete: item.complete }] : [];
+    const date = registrationDate(id === 'rdap' ? rdapParsed : whoisParsed, field, item?.observedAt, exportedAt);
+    if (field === 'createdDate' && date.dateOnlyOrderUnknown && item && namesDomain(id)) {
+      registrationNotes.push(`${item.label} creation date ${date.value}: ${DATE_ONLY_ORDER_UNKNOWN}`);
+    }
+    return [id, date.value, date.complete] as const;
+  });
+  const created = dateCandidates('createdDate');
+  const registrationCreation = selectRegistrationCreation(created.flatMap(([id, value, complete]) => {
+    const item = replaySourcesById.get(id);
+    return item && complete ? [{ source: item.label, value, sourceState: item.state, complete: item.complete }] : [];
   }));
   const webCollection = normalizeWebCollectionQuality(availability.webCollectionQuality);
   const pageComparable = (factId: string) => lookupEvidenceReplayPageFactComparable(
@@ -672,69 +717,95 @@ export async function parseLookupEvidenceReplay(
   const pageCue = (factId: string, value: unknown) => (value === false && !pageComparable(factId) ? null : value);
 
   const facts: LookupEvidenceReplayFact[] = [];
+  const comparisonKeys: Record<string, string> = {};
+  const fullValues = new Map<string, string>();
+  function addFact(id: string, label: string, ...candidates: (readonly [sourceId: string, value: unknown, complete?: boolean])[]) {
+    if (facts.length >= MAX_FACTS) return;
+    for (const [sourceId, raw, complete] of candidates) {
+      const source = replaySourcesById.get(sourceId);
+      if (!source) continue;
+      const item = record(raw);
+      const scalar = raw && typeof raw === 'object' ? item.name ?? item.org ?? item.handle ?? item.value : raw;
+      const value = Array.isArray(raw) ? stringList(raw, 12, 160).join(', ') : text(scalar, REPLAY_FACT_PREVIEW);
+      if (!value) continue;
+      if ((id === 'website.final-url' || value.length === REPLAY_FACT_PREVIEW)
+        && typeof scalar === 'string' && scalar.length <= MAX_COMPARISON_TEXT) {
+        const full = text(scalar, MAX_COMPARISON_TEXT);
+        if (id === 'website.final-url') {
+          try { fullValues.set(id, new URL(full).href); } catch { /* Incomplete comparison. */ }
+        } else fullValues.set(id, full);
+      }
+      facts.push({ id, label, value, sourceId, source: source.label, sourceState: source.state,
+        sourceComplete: complete === false ? false : source.complete });
+      return;
+    }
+  }
   for (const family of ['a', 'aaaa'] as const) {
     const evidence = dnsAddressFamilyEvidence(dns, family);
     if (evidence.value) facts.push({
       id: `dns.${family}`, label: `${family.toUpperCase()} address result`, value: evidence.value,
-      sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: evidence.complete,
+      sourceId: 'dns', source: 'DNS', sourceState: evidence.state, sourceComplete: !issues.dns && evidence.complete,
     });
   }
-  addFact(facts, 'registration.domain', 'Domain', [
-    { value: rdapParsed.domain, sourceId: 'rdap' },
-    { value: whoisParsed.domain ?? whoisParsed.domainName, sourceId: 'whois' },
-    { value: query.registrableDomain ?? query.submitted, sourceId: 'submitted-query' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.registrar', 'Registrar', [
-    { value: rdapParsed.registrar, sourceId: 'rdap' },
-    { value: whoisParsed.registrar, sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.created', 'Created', [
-    { value: lifecycleValue(rdapParsed, 'created'), sourceId: 'rdap' },
-    { value: lifecycleValue(whoisParsed, 'created'), sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.expires', 'Expires', [
-    { value: lifecycleValue(rdapParsed, 'expires'), sourceId: 'rdap' },
-    { value: lifecycleValue(whoisParsed, 'expires'), sourceId: 'whois' },
-  ], replaySourcesById);
-  addFact(facts, 'registration.nameservers', 'Nameservers', [
-    { value: rdapParsed.nameservers, sourceId: 'rdap' },
-    { value: whoisParsed.nameservers, sourceId: 'whois' },
-    { value: availability.nameservers, sourceId: 'dns' },
-  ], replaySourcesById);
+  const registrationCandidates = (rdapValue: unknown, whoisValue: unknown) => registrationIds
+    .map((id) => [id, id === 'rdap' ? rdapValue : whoisValue] as const);
+  addFact('registration.domain', 'Domain',
+    ...registrationCandidates(rdapParsed.domain, whoisParsed.domainName),
+    // Earlier exports may carry only this key, which never qualifies the publication.
+    ['whois', whoisParsed.domain, false],
+    ['submitted-query', query.registrableDomain ?? query.submitted]);
+  addFact('registration.registrar', 'Registrar', ...registrationIds.map((id) => {
+    const publication = id === 'rdap' ? rdapParsed : whoisParsed;
+    return [id, hasMultipleRegistrars(publication) ? null : publication.registrar, !publishedValueLimited(publication, 'registrar')] as const;
+  }));
+  addFact('registration.created', 'Created', ...created);
+  addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
+  addFact('registration.nameservers', 'Nameservers',
+    ...registrationCandidates(rdapParsed.nameservers, whoisParsed.nameservers),
+    ['dns', availability.nameservers]);
   const nameserverFact = facts.find(fact => fact.id === 'registration.nameservers');
   const nameserverSource = nameserverFact?.sourceId;
   const nameserverPublication = nameserverSource === 'rdap' ? rdapParsed : nameserverSource === 'whois' ? whoisParsed : null;
   const nameserverHealth = nameserverSource ? replaySourcesById.get(nameserverSource) : undefined;
-  const publishedNameservers = (options.includePublishedNameservers || options.includeCasePageContext)
+  const includePinContext = options.includePublishedNameservers || options.includeCasePageContext;
+  const rdapPassedOver = includePinContext && registrationIds[0] === 'whois' && Object.keys(rdapParsed).length > 0;
+  const publishedNameservers = includePinContext
     && query.type === 'domain' && nameserverPublication && nameserverHealth
     ? completePublishedNameservers(nameserverPublication, nameserverHealth, query.registrableDomain,
         nameserverSource === 'rdap' ? rdapParsed.domain : whoisParsed.domainName) : null;
   if (registrarStanding && registrarAccreditation && registrarCompliance) {
-    addFact(facts, 'registration.registrar-accreditation', 'Registrar accreditation', [{
-      value: registrarAccreditation.state,
-      sourceId: 'registrar-accreditation',
-    }], replaySourcesById);
-    addFact(facts, 'registration.registrar-compliance', 'Registrar compliance context', [{
-      value: registrarStanding.assessment.label,
-      sourceId: 'registrar-compliance',
-    }], replaySourcesById);
+    addFact('registration.registrar-accreditation', 'Registrar accreditation', ['registrar-accreditation', registrarAccreditation.state]);
+    addFact('registration.registrar-compliance', 'Registrar compliance context', ['registrar-compliance', registrarStanding.assessment.label]);
   }
-  addFact(facts, 'website.activity', 'Website activity', [{ value: availability.activityStatus, sourceId: 'http' }], replaySourcesById);
-  addFact(facts, 'website.final-url', 'Final website URL', [{ value: http.finalUrl ?? record(http.response).finalUrl, sourceId: 'http' }], replaySourcesById);
-  addFact(facts, 'tls.connected-address', 'Connected address', [{ value: tls.connectedAddress, sourceId: 'tls' }], replaySourcesById);
-  addFact(facts, 'tls.certificate-fingerprint', 'Certificate fingerprint', [{ value: record(tls.certificate).fingerprintSha256, sourceId: 'tls' }], replaySourcesById);
-  addFact(facts, 'page.title', 'Page title', [{ value: pageIdentity.title ?? availability.pageTitle, sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.password-field', 'Password field', [{ value: pageCue('page.password-field', availability.hasPasswordField), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.external-form-action', 'External form action', [{ value: pageCue('page.external-form-action', availability.hasExternalFormAction), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.external-password-form', 'Password form declares external destination', [{ value: pageCue('page.external-password-form', availability.hasExternalPasswordForm), sourceId: 'page-identity' }], replaySourcesById);
-  addFact(facts, 'page.phishing-language', 'Phishing-language cue', [{ value: availability.phishingLanguageMatch, sourceId: 'page-identity' }], replaySourcesById);
+  addFact('website.activity', 'Website activity', ['http', availability.activityStatus]);
+  addFact('website.final-url', 'Final website URL', ['http', http.finalUrl ?? record(http.response).finalUrl]);
+  addFact('tls.connected-address', 'Connected address', ['tls', tls.connectedAddress]);
+  addFact('tls.certificate-fingerprint', 'Certificate fingerprint', ['tls', record(tls.certificate).fingerprintSha256]);
+  addFact('page.title', 'Page title', ['page-identity', pageIdentity.title ?? availability.pageTitle]);
+  addFact('page.password-field', 'Password field', ['page-identity', pageCue('page.password-field', availability.hasPasswordField)]);
+  addFact('page.external-form-action', 'External form action', ['page-identity', pageCue('page.external-form-action', availability.hasExternalFormAction)]);
+  addFact('page.external-password-form', 'Password form declares external destination', ['page-identity', pageCue('page.external-password-form', availability.hasExternalPasswordForm)]);
+  addFact('page.phishing-language', 'Phishing-language cue', ['page-identity', availability.phishingLanguageMatch]);
   const technologyFindings = Array.isArray(technology.findings)
-    ? technology.findings.slice(0, 12).map((item) => record(item).name)
+    ? technology.findings.slice(0, MAX_TECHNOLOGY_FINDINGS).map((item) => record(item).name)
     : [];
-  addFact(facts, 'technology.detected', 'Detected technology', [{ value: technologyFindings, sourceId: 'technology' }], replaySourcesById);
+  addFact('technology.detected', 'Detected technology', ['technology', technologyFindings]);
+  if (technologyFindings.length && Array.isArray(technology.findings)
+    && technology.findings.length <= MAX_TECHNOLOGY_FINDINGS
+    && technologyFindings.every(name => typeof name === 'string' && name.length <= 160 && name.trim())) {
+    fullValues.set('technology.detected', JSON.stringify(technologyFindings.map(name => text(name, 160)).sort()));
+  }
+  for (const [id, full] of fullValues) comparisonKeys[id] = await sha256ArtifactBytes(new TextEncoder().encode(full));
 
+  // Derive current conflicts from the publications, not supplied conclusions.
+  // Earlier exports retain their original interpretation except for unsupported date conflicts.
+  const current = compareRegistrySources(rdapPublicationAvailable ? rdapParsed : null, whoisPublicationAvailable ? whoisParsed : null, {
+    rdapStatus: registrationStates.rdap, whoisStatus: registrationStates.whois,
+    rdapFetchedAt: times.rdap.observedAt, whoisQueriedAt: times.whois.observedAt, generatedAt: document.generatedAt,
+  });
+  const comparison = schemaVersion >= RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION ? current : analysis.registryComparison;
   const contradictions = unique([
-    ...comparisonContradictions(analysis.registryComparison, 'Registry RDAP and WHOIS'),
+    ...comparisonContradictions(comparison, 'Registry RDAP and WHOIS', current),
     ...comparisonContradictions(analysis.registrarPublicationComparison, 'Registry and registrar RDAP'),
   ], 16);
   const unknowns = unique(replaySources.flatMap((item) => (
@@ -756,6 +827,7 @@ export async function parseLookupEvidenceReplay(
     registrationDomain: query.registrableDomain,
     observedAt: exportedAt,
     rdapEvidence: replayRdap,
+    rdapDiagnostic: diagnostics.rdap,
     rdapParsed,
     dnsEvidence: dns,
     dnsRecords: dns.records,
@@ -778,6 +850,8 @@ export async function parseLookupEvidenceReplay(
     structuredDataIdentity,
   });
   const limitations = unique([
+    ...clockIssueSummary(issues),
+    ...registrationNotes,
     ...replaySources.flatMap((item) => item.limitations),
     ...stringList(availability.limitations, 12),
     ...(pageComparable('page.password-field') ? [] : [webCollection
@@ -788,17 +862,23 @@ export async function parseLookupEvidenceReplay(
     'Missing or unsupported evidence remains unavailable and is not evidence of absence, safety, or equivalence.',
   ], MAX_LIMITATIONS);
 
+  const registryDiagnostic = {
+    ...record(diagnostics.rdap),
+    fetchedAt: times.rdap.observedAt,
+  };
+  const recovery = options.includeRecovery && query.type === 'domain' && typeof query.registrableDomain === 'string'
+    ? recoveryPublication(query.registrableDomain, replayRdap, registryDiagnostic, exportedAt) : null;
   const expiryDomain = options.includeRegistrationExpiry && query.type === 'domain' ? normalizeDomain(query.registrableDomain) : null;
   const matchingExpiryPublication = expiryDomain && registrationPublicationMatchesDomain(rdapParsed.domain, expiryDomain);
   const registrationExpiry = expiryDomain ? {
     domain: expiryDomain, sourceState: rdapSourceState,
-    observedAt: matchingExpiryPublication ? timestamp(rdap.fetchedAt) ?? timestamp(record(diagnostics.rdap).fetchedAt) : null,
+    observedAt: matchingExpiryPublication ? times.rdap.observedAt : null,
     events: describeRegistryExpiryEvents(matchingExpiryPublication ? rdapParsed : null,
-      rdapSourceState === 'success' && Boolean(matchingExpiryPublication)),
+      registrationStates.rdap === 'success' && Boolean(matchingExpiryPublication)),
   } : null;
   const dnsChangeObservation = options.includeDnsChangeObservation && query.type === 'domain'
     ? (await import('../packages/investigation/dns-change-verification.mts')).projectDnsChangeObservation({
-        domain: query.registrableDomain, availability, rdap: replayRdap, rdapDiagnostic: diagnostics.rdap, exportedAt,
+        domain: query.registrableDomain, availability, rdap: replayRdap, rdapDiagnostic: registryDiagnostic, exportedAt,
       })
     : null;
 
@@ -835,11 +915,14 @@ export async function parseLookupEvidenceReplay(
     ...(availability.webObservationMode === 'selected_url' ? { webObservationMode: 'selected_url' as const } : {}),
     ...(webCollection ? { webCollection } : {}),
     ...(registrationCreation ? { registrationCreation } : {}),
+    ...(recovery ? { recoveryPublication: recovery } : {}),
     ...(registrationExpiry ? { registrationExpiry } : {}),
     ...(dnsChangeObservation ? { dnsChangeObservation } : {}),
     ...(mxObservation ? { mxObservation } : {}),
     ...(addressObservations ? { addressObservations } : {}),
     ...(tlsLeafObservation ? { tlsLeafObservation } : {}),
+    ...(options.includeDeployment && query.type === 'domain' && typeof query.registrableDomain === 'string'
+      ? { deploymentSample: lookupDeploymentSample(availability, query.registrableDomain, exportedAt) } : {}),
     ...(pageComparisonMaterial ? { pageComparisonMaterial } : {}),
     ...(pageResponseOrigin ? { pageResponseOrigin } : {}),
     ...(pageHttp ? { pageResponseSummary: {
@@ -856,6 +939,8 @@ export async function parseLookupEvidenceReplay(
     availability: text(availability.state, 64).replaceAll('_', ' ') || 'unknown',
     confidence: text(availability.confidence, 64).replaceAll('_', ' ') || 'not reported',
     ...(publishedNameservers ? { publishedNameservers } : {}),
+    ...(rdapPassedOver ? { rdapPassedOver } : {}),
+    ...(fullValues.size ? { comparisonKeys } : {}),
     sources: replaySources,
     facts,
     contradictions,

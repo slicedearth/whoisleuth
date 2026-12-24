@@ -187,11 +187,14 @@ test('case compare browses the same grouped changes offline, without values unle
   assert.match(masked.stdout, /Issuance details:/u);
   assert.match(masked.stdout, /changed · generatedAt/u);
   assert.doesNotMatch(masked.stdout, /baseline: "|comparison: "/u);
+  assert.doesNotMatch(masked.stdout, /\^/u);
   assert.ok(masked.stdout.endsWith('\u001b[?25h\u001b[?1049l'));
   assert.equal(masked.raw, false);
   const revealed = await invoke([...argv, '--show-values'], '4q');
   assert.equal(revealed.code, EXIT_CODES.SUCCESS, revealed.stderr);
   assert.match(revealed.stdout, /baseline: "2026-08-22T00:00:00\.000Z"/u);
+  assert.match(revealed.stdout, /baseline: .* │ .*comparison:/u);
+  assert.match(revealed.stdout, /\^+.* │ .*\^+/u);
   const mismatch = await invoke([...argv, '--receipt-digest', 'f'.repeat(64)], 'q');
   assert.equal(mismatch.code, EXIT_CODES.PARTIAL_FAILURE);
   assert.match(mismatch.stdout, /canonical digest\s+differs\. Nothing was compared/u);

@@ -54,7 +54,7 @@
           {#if item.error}
             <p class="error">{item.error}</p>
           {:else if item.report}
-            {@const review = buildOwnedDomainPostureReview(active, item.report, new Date($reviewClock).toISOString(), item.context)}
+            {const review = $derived(buildOwnedDomainPostureReview(active, item.report, new Date($reviewClock).toISOString(), item.context))}
             <p class="counts">{item.report.summary.danger || 0} action · {item.report.summary.warning || 0} review · {item.report.summary.pass || 0} pass</p>
             <ul class="limitation" aria-label={`Evidence limits for ${item.domain}`}>
               {#each review.limitations as limitation (limitation.id)}<li>{limitation.text}</li>{/each}
@@ -70,6 +70,7 @@
                     <div><strong>{group.label}</strong><span>{group.state}</span></div>
                     <p>{group.purpose}</p>
                     <small>{group.checks.length ? group.checks.map((check) => `${check.label}: ${check.status}`).join(' · ') : 'No compatible check was returned.'}</small>
+                    {#if group.limited}<small>Missing or incomplete evidence prevents alignment.</small>{/if}
                   </article>
                 {/each}
               </div>
@@ -83,7 +84,7 @@
                 {#if review.baseline}<button class="btn compact" onclick={() => retainObservation(item.report!)}>Retain this observation</button>{/if}
               </header>
               {#if review.baseline}
-                {@const visibleComparisons = filterPostureComparisons(review.baselineComparisons, comparisonFilter, review.baseline)}
+                {const visibleComparisons = $derived(filterPostureComparisons(review.baselineComparisons, comparisonFilter, review.baseline))}
                 <label class="comparison-filter">Show fields for {item.domain}
                   <select bind:value={comparisonFilter}>{#each Object.entries(POSTURE_COMPARISON_FILTERS) as [value, label]}<option {value}>{label}</option>{/each}</select>
                 </label>
@@ -128,7 +129,7 @@
                   {#if check.detail}<p>{check.detail}</p>{/if}
                   {#if check.id === 'dmarc_inheritance'}
                     {#if check.dmarcPolicyContext}
-                      {@const policy = check.dmarcPolicyContext}
+                      {const policy = $derived(check.dmarcPolicyContext)}
                       <section class="policy-scope" aria-label="DMARC policy scope"><dl>
                         <div><dt>Discovery</dt><dd>{policy.complete ? 'Complete bounded walk' : 'Incomplete; policy undetermined'}</dd></div>
                         <div><dt>Policy relation</dt><dd>{policy.relation === 'undetermined' ? 'Not determined' : policy.relation === 'exact' ? 'Exact queried name' : 'Inherited from an ancestor'}</dd></div>
@@ -199,7 +200,7 @@
                       <strong class="wrap">{dependency.target}</strong>
                       <span>{dependency.kind.replaceAll('_', ' ')} · {dependency.scope.replaceAll('_', ' ')}</span>
                       <p>{dependency.source}</p>
-                      <small class:needs-evidence={dependency.review === 'needs_evidence'}>{dependency.review.replaceAll('_', ' ')}</small>
+                      <small class={{ 'needs-evidence': dependency.review === 'needs_evidence' }}>{dependency.review.replaceAll('_', ' ')}</small>
                     </article>
                   {/each}
                 </div>

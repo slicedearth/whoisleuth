@@ -338,6 +338,24 @@ export function normalizeResolverMxRecord(value: unknown): Readonly<{ priority: 
   return completeMxRecord(value, true);
 }
 
+const CAA_PROPERTIES = /^(?:issue|issuewild|iodef|issuevmc|issuemail|contactemail|contactphone)$/u;
+
+/** Native resolver records use the property tag as a key; retained records use tag and value. */
+export function normalizeResolverCaaRecord(input: unknown, maximum = MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const record = input as Record<string, unknown>;
+  const critical = recordInteger(record.critical, MAX_DOMAIN_CONTROL_CAA_FLAGS);
+  if (critical === null || (record.type !== undefined && record.type !== 'CAA')) return null;
+  const keys = Object.keys(record).filter(key => key !== 'critical' && key !== 'type');
+  const pair = keys.length === 2 && keys.includes('tag') && keys.includes('value');
+  const key = pair ? record.tag : keys.length === 1 ? keys[0] : null;
+  if (typeof key !== 'string' || !/^[a-zA-Z0-9]{1,15}$/u.test(key)) return null;
+  if (!pair && !CAA_PROPERTIES.test(key.toLowerCase())) return null;
+  const raw = pair ? record.value : record[key];
+  if (typeof raw !== 'string' || raw.length > maximum || !raw.trim() || /[\u0000-\u001f\u007f]/u.test(raw)) return null;
+  return { critical, tag: key.toLowerCase(), value: raw.trim() };
+}
+
 function caaValue(value: unknown, tag: string): string {
   const candidate = recordText(value, MAX_DOMAIN_CONTROL_CAA_VALUE_LENGTH)
     .replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/u, '$1$2').trim();
@@ -347,6 +365,7 @@ function caaValue(value: unknown, tag: string): string {
     const normalizedIssuer = issuer.trim().toLowerCase().replace(/\.$/u, '');
     return [normalizedIssuer, ...parameters.map((parameter) => parameter.trim())].join('; ');
   }
+  if (tag !== 'iodef') return candidate;
   const scheme = /^([a-z][a-z0-9+.-]*):(.*)$/isu.exec(candidate);
   if (!scheme) return candidate;
   const normalizedScheme = scheme[1]!.toLowerCase();
@@ -377,15 +396,16 @@ export function canonicalCaaRecord(value: unknown): string {
     const flags = canonicalIntegerAlias(item, ['critical', 'flags'], MAX_DOMAIN_CONTROL_CAA_FLAGS, 'Domain control CAA flags', 0);
     const tag = recordText(item.tag, MAX_DOMAIN_CONTROL_CAA_TAG_LENGTH).toLowerCase();
     const payload = caaValue(item.value, tag);
-    return flags !== null && /^(?:issue|issuewild|iodef)$/u.test(tag) && payload
+    return flags !== null && CAA_PROPERTIES.test(tag) && payload
       ? `${flags} ${tag} ${payload}`
       : '';
   }
   const candidate = recordText(value, MAX_DOMAIN_CONTROL_CAA_PRESENTATION_LENGTH);
-  const match = /^(\d{1,3})\s+(issue|issuewild|iodef)\s+(.+)$/iu.exec(candidate);
+  const match = /^(\d{1,3})\s+([a-zA-Z0-9]{1,15})\s+(.+)$/u.exec(candidate);
   if (!match) return '';
   const flags = recordInteger(match[1], MAX_DOMAIN_CONTROL_CAA_FLAGS);
   const tag = match[2]?.toLowerCase() ?? '';
+  if (!CAA_PROPERTIES.test(tag)) return '';
   const payload = caaValue(match[3], tag);
   return flags !== null && payload ? `${flags} ${tag} ${payload}` : '';
 }

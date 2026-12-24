@@ -145,6 +145,15 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
     await filter.fill(domain);
     await page.getByRole('button', { name: 'Select filtered (1)' }).click();
   }
+  const layout = page.getByRole('group', { name: 'Candidate layout' });
+  const list = layout.getByRole('button', { name: 'List', exact: true });
+  await list.press('Enter');
+  await expect(list).toBeFocused();
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.candidate-list.dense input:checked')).toHaveCount(1);
+  await expect(filter).toHaveValue(unobserved);
+  await layout.getByRole('button', { name: 'Cards' }).press('Enter');
+  await expect(page.locator('.candidate input:checked')).toHaveCount(1);
   const seedMatch = page.locator('.candidate').getByText('Visual match to seed: exampleshop.example', { exact: true });
   await expect(seedMatch).toBeVisible();
   await expect(page.locator('.candidate .reference-matches')).toHaveCount(0);
@@ -408,6 +417,28 @@ test('does not publish a superseded certificate result after delayed history per
   await expect(page.getByText('a.example.invalid', { exact: true })).toHaveCount(0);
 });
 
+test('registry searches admit hostname-only requests and reject a different response target', async ({ page }) => {
+  await mockRdapNameserverSearch(page);
+  const requests: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/rdap-nameserver-search') requests.push(url.search);
+  });
+  await page.getByRole('tab', { name: 'Nameservers' }).click();
+  const host = page.getByRole('textbox', { name: 'Nameserver hostname' });
+  const search = page.getByRole('button', { name: 'Search registry' });
+  await page.getByRole('textbox', { name: 'Registry suffix' }).fill('.EXAMPLE');
+  await host.fill('https://ns1.infrastructure.example/?dummy=example');
+  await search.click();
+  await expect(page.getByRole('alert')).toContainText('Enter a nameserver hostname');
+  expect(requests).toEqual([]);
+  await host.fill('NS.BÜCHER.test.');
+  await search.click();
+  await expect(page.getByRole('alert')).toContainText('invalid nameserver-search response');
+  expect(requests).toEqual(['?nameserver=ns.xn--bcher-kva.test&scope=example']);
+  await expect(page.locator('.candidate')).toHaveCount(0);
+});
+
 test('registry-scoped nameserver results disclose their lower-bound scope and continue to Bulk', async ({ page }) => {
   await mockRdapNameserverSearch(page);
   await page.getByRole('tab', { name: 'Nameservers' }).click();
@@ -522,7 +553,8 @@ test('lookalike generation discloses its limits and paginates every retained can
   await page.getByRole('button', { name: 'Generate candidates' }).click();
 
   await expect(page.getByRole('heading', { name: '0 selected of 2000' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue to Bulk with 0' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Continue to Bulk/u })).toHaveCount(0);
+  await page.getByText('Filters and sort', { exact: true }).click();
   await expect(page.locator('.status')).toContainText('Generation limits were reached');
   await expect(page.locator('.candidate')).toHaveCount(100);
   await expect(page.getByRole('status').filter({ hasText: 'Showing 1–100 of 2000 matching candidates' })).toBeVisible();
@@ -718,6 +750,13 @@ test('candidate filters remain contained at mobile width', async ({ page }) => {
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
 
+  await expect(page.locator('#discover-candidates-title')).toBeFocused();
+  const first = page.locator('.candidate').first();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await expect(first.getByRole('checkbox')).toBeEnabled();
+  await expect(first.locator('label small')).toHaveText(/\S/u);
+  const controls = page.locator('.view-options > summary');
+  await controls.press('Enter');
   await expect(page.getByRole('combobox', { name: 'Show candidate scope' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Candidate sort' })).toBeVisible();
@@ -847,6 +886,7 @@ test('custom family mode generates only the analyst-selected mutation families',
     has: page.locator('strong', { hasText: /^acmetest\.test$/ }),
   })).toContainText('TLD embedded in label');
   await expect(page.locator('.candidate strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
+  await page.locator('.view-options > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' }).locator('option')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
 });
@@ -857,8 +897,10 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('scope.invalid');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await page.locator('.view-options:not([open]) > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })
     .locator('option[value="unicode_homoglyph_depth_2"]')).toHaveCount(0);
+  await page.locator('.view-options[open] > summary').click();
 
   await page.getByRole('button', { name: /^Custom families\b/u }).click();
   const advanced = page.getByRole('checkbox', { name: /Advanced two-character Unicode confusable/u });
@@ -874,6 +916,7 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
   expect(count).toBeGreaterThan(0);
   await expect(page.locator('.status')).toContainText(`generated ${count} label variants`);
   await expect(page.locator('.status')).toContainText(/excluded [1-9]\d* cross-script or invalid combinations by policy/u);
+  await page.locator('.view-options:not([open]) > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' })
     .locator('option[value="unicode_homoglyph_depth_2"]'))
     .toHaveText(`Advanced two-character Unicode confusable (${count})`);
@@ -995,7 +1038,7 @@ test('certificate count and CT observation times render as time elements', async
   await runCtSearch(page);
 
   const exampleCard = page.locator('.candidate', { hasText: 'example.invalid' }).first();
-  await expect(exampleCard.locator('.ct-stat', { hasText: '4 distinct certificates' })).toBeVisible();
+  await expect(exampleCard.locator('.ct-stat', { hasText: '4 certificate observations' })).toBeVisible();
   await expect(exampleCard.locator('time[datetime="2026-01-01T00:00:00.000Z"]')).toHaveText('2026-01-01');
   await expect(exampleCard.locator('time[datetime="2026-06-01T00:00:00.000Z"]')).toHaveText('2026-06-01');
 });
@@ -1140,7 +1183,7 @@ test.describe('CT provenance badge in Bulk results', () => {
     await expect(ctDetails.locator('summary')).toHaveText('Certificate Transparency');
     await ctDetails.locator('summary').click();
     await expect(ctDetails).toContainText('2 observed hostnames');
-    await expect(ctDetails).toContainText('4 distinct certificates');
+    await expect(ctDetails).toContainText('4 certificate observations');
     await expect(ctDetails.locator('time[datetime="2026-06-01T00:00:00.000Z"]')).toBeVisible();
   });
 });
@@ -1189,11 +1232,12 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
   const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
   const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
-  const riskDetails = earlier.locator('details.risk-detail');
+  const riskDetails = page.getByRole('region', { name: 'Risk explanation for example.invalid' });
   const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
   await expect(openLookup).toBeVisible();
   await expect(more).toHaveAttribute('aria-expanded', 'false');
-  await expect.poll(riskWidthRatio).toBeLessThan(0.6);
+  await expect(risk).toHaveAttribute('aria-expanded', 'false');
+  await expect(riskDetails).toHaveCount(0);
   await more.click();
   await risk.click();
   await expect(riskDetails).toContainText('No profile applied to this scan');
@@ -1203,12 +1247,16 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   const shortlist = page.getByRole('region', { name: 'Results', exact: true }).getByRole('button', { name: /^Shortlist \(1\)/u });
   await expect(shortlist).toBeVisible();
   await openLookup.press('Enter');
+  await expect(returnLink).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => returnLink.evaluate(link =>
+    link.getBoundingClientRect().top >= document.querySelector('.shell .site-header')!.getBoundingClientRect().bottom)).toBe(true);
   await returnLink.press('Enter');
-  await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
+  await expect(page.locator('.results-table tbody tr[id]')).toHaveCount(2);
   await expect(openLookup).toBeFocused();
   await expect(openLookup).toBeInViewport();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  await expect(riskDetails).toHaveAttribute('open', '');
+  await expect(risk).toHaveAttribute('aria-expanded', 'true');
+  await expect(riskDetails).toBeVisible();
   await expect.poll(riskWidthRatio).toBeGreaterThan(0.8);
   await expect(page.locator('#domains')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit inputs', exact: true })).toBeVisible();
@@ -1463,7 +1511,7 @@ test('a browser storage write failure does not hide valid CT search results', as
 
   await expect(page.locator('.candidate')).toHaveCount(1);
   await expect(page.locator('.candidate strong')).toHaveText(['example.invalid']);
-  await expect(page.locator('.status')).toContainText('Found 1 registrable domain from 4 certificates');
+  await expect(page.locator('.status')).toContainText('Found 1 registrable domain from 4 certificate log rows');
   await expect(page.locator('.ct-history-notice')).toContainText('out of storage space');
 });
 

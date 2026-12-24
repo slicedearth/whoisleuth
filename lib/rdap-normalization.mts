@@ -3,6 +3,7 @@
 import net from 'node:net';
 
 import { registryDateIso } from './registry-dates.mts';
+import { resolveRegistrarIanaId } from './registrar-standing-contract.mts';
 import {
   MAX_RDAP_STATUSES,
   MAX_RDAP_REDACTIONS,
@@ -532,13 +533,6 @@ function normalizeDomainVariants(value: unknown) {
   return { variants, variantsTruncated: truncated };
 }
 
-function publicId(entity: LooseRecord | null | undefined, typePattern: RegExp): string | null {
-  const match = entity && Array.isArray(entity.publicIds)
-    ? entity.publicIds.find((item) => typePattern.test(String(item.type || '')))
-    : null;
-  return match ? match.identifier : null;
-}
-
 function textWouldTruncate(value: unknown, maxLength: number): boolean {
   if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) return false;
   return value.replace(/\s+/g, ' ').trim().length > maxLength;
@@ -878,7 +872,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
 
   if (type === 'domain') {
     const { entitiesByRole, entitiesTruncated, truncatedEntityRoles, ...contactRepresentation } = entityInventory(data.entities);
-    const registrarEntity = entitiesByRole.registrar && entitiesByRole.registrar[0];
+    const registrarEntity = entitiesByRole.registrar?.length === 1 ? entitiesByRole.registrar[0] : null;
     let nameserverAddressesTruncated = false;
     let invalidNameservers = 0;
     const nameserverDetails = Array.isArray(data.nameservers)
@@ -983,7 +977,7 @@ function parseRdapObject(type: string, data: LooseRecord): NormalizedRdapRecord 
           || invalidDsData > 0),
       ),
       ...variantInfo,
-      registrarIanaId: publicId(registrarEntity, /iana registrar id/i),
+      registrarIanaId: resolveRegistrarIanaId({ entitiesByRole, entitiesTruncated, serverTruncated: common.serverTruncated }),
       entitiesByRole,
       entitiesTruncated,
       ...contactRepresentation,

@@ -12,6 +12,85 @@ test.use({ allowExpectedBulkLookup400Noise: true });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/bulk');
+  // A storage fixture may replace this document immediately. Let the console
+  // finish mounting first so navigation cannot interrupt route styles.
+  await expect(page.getByRole('heading', { name: 'Bulk', level: 1, exact: true })).toBeVisible();
+});
+
+test('collapsed filters keep the meaning of each missing value and remove only the selected filter', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 860 });
+  const domains = ['one.example', 'two.example'];
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    expect(domains).toContain(domain);
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await runBulkScan(page, domains);
+  await selectBulkResultView(page, 'List');
+  await openBulkFilters(page);
+  await page.getByRole('combobox', { name: 'Registration age', exact: true }).selectOption('unknown');
+  await page.getByRole('combobox', { name: 'Mail posture', exact: true }).selectOption('unknown');
+  await page.getByRole('button', { name: 'Password field', exact: true }).click();
+  await page.getByRole('button', { name: /^Filters and result actions\b/u }).click();
+  const active = page.getByRole('group', { name: 'Active result filters' });
+  const age = active.getByRole('button', { name: 'Remove filter: Registration age: Not observed' });
+  const mail = active.getByRole('button', { name: 'Remove filter: Mail: Incomplete evidence' });
+  await expect(age).toBeVisible();
+  await expect(mail).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await active.getByRole('button', { name: 'Remove filter: Password field' }).click();
+  await expect(age).toBeFocused();
+  await age.press('Enter');
+  await expect(mail).toBeFocused();
+  await expect(age).toHaveCount(0);
+  await mail.press('Enter');
+  await expect(page.locator('#bulk-results-title')).toBeFocused();
+});
+
+test('a reviewed rescan shows a changed registration and explains only the retained row', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 860 });
+  const unavailable = 'unavailablewithalongnamethatneedstowraponanarrowdisplay.example';
+  const domains = ['released.example', unavailable];
+  let rescan = false;
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    if (rescan && domain === domains[1]) return route.fulfill({ status: 400, json: { error: 'Invalid query' } });
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: rescan ? 'available' : 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: rescan ? 'not_found' : 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await runBulkScan(page, domains);
+  await selectBulkResultView(page, 'List');
+  const released = page.locator('.results-table tbody tr[id]').filter({ hasText: 'released.example' });
+  await expect(released).toContainText(/registered/i);
+  await openBulkFilters(page);
+  await page.getByRole('button', { name: 'Select matched' }).click();
+  await page.getByRole('region', { name: '2 selected in the filtered set' })
+    .getByRole('button', { name: 'Actions', exact: true }).click();
+  rescan = true;
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Deep rescan selected' }).click();
+  const summary = page.locator('summary').filter({ hasText: 'Why results were kept (1)' });
+  await summary.press('Enter');
+  const details = page.locator('details').filter({ has: summary });
+  await expect(details.locator('li')).toHaveCount(1);
+  await expect(details.locator('li')).toContainText(`${unavailable}: The retry failed`);
+  await expect(released).toContainText(/\bavailable\b/i);
+  for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 840 });
+    await useTheme(page, theme);
+    await expect(details.locator('li')).toBeVisible();
+    expect((await boundingBox(summary)).height).toBeGreaterThanOrEqual(44);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await details.screenshot({ path: testInfo.outputPath(`bulk-retry-${width}-${theme}.png`) });
+  }
+  rescan = false;
+  await runBulkScan(page, ['another.example']);
+  await expect(summary).toHaveCount(0);
 });
 
 test('retries only the confirmed Fast rows and rejects an oversized Deep selection before confirmation', async ({ page }) => {
@@ -198,7 +277,7 @@ test('results become labelled stacked cards at mobile width, with compact and fu
   await expect(page.getByLabel('Desktop result sort').locator('option[value="opportunity"]')).toHaveCount(0);
   await expect(page.locator('.cockpit').getByText('Opportunity', { exact: true })).toHaveCount(0);
 
-  const collapsedLabels = ['Website', 'Registrar', 'Mutation', 'Actions'];
+  const collapsedLabels = ['Website', 'Registrar', 'Mutation'];
   for (const label of collapsedLabels) {
     const collapsedCell = row.locator(`td[data-label="${label}"]`);
     await expect(collapsedCell).toHaveCount(1);
@@ -214,7 +293,8 @@ test('results become labelled stacked cards at mobile width, with compact and fu
     expect(await pseudoContent(cell, '::before')).toContain(label);
   }
   await expect(openLookup).toBeVisible();
-  await expect(row.locator('td[data-label="Actions"]')).toBeHidden();
+  await expect(row.locator('td[data-label="Actions"]')).toHaveCount(0);
+  await expect(row.locator('[data-open-lookup]')).toHaveCount(1);
 
   await expectNoHorizontalOverflow(page);
 });
@@ -272,16 +352,17 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
   }));
 
   await runBulkScan(page, ['xn--smple-4ve.example']);
-  const row = page.locator('.results-table tbody tr');
+  const row = page.locator('.results-table tbody tr[id]');
   await expect(row.getByText('Unicode: sаmple.example', { exact: true })).toBeVisible();
   await expect(row.getByText('Mixed writing scripts', { exact: true })).toBeVisible();
   await expect(row.getByText('Official-domain skeleton match', { exact: true })).toBeVisible();
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Lower');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
-  await expect(riskCell).toContainText('26/100');
-  await expect(riskCell).toContainText(/IDN skeleton matches an official Brand Profile domain/u);
+  await riskCell.getByRole('button', { name: /Risk factors/u }).click();
+  const breakdown = page.getByRole('region', { name: /Risk explanation for/u });
+  await expect(breakdown).toContainText('26/100');
+  await expect(breakdown).toContainText(/IDN skeleton matches an official Brand Profile domain/u);
 
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'IDN / confusable' }).click();
@@ -297,10 +378,6 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: 'a'.repeat(64), officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-13T00:00:00.000Z', updatedAt: '2026-07-13T00:00:00.000Z',
   };
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
-    'whois-rdap-active-brand-profile-v1': profile.id,
-  });
   const handoffToken = '0123456789abcdef0123456789abcdef';
   await page.evaluate((token) => {
     sessionStorage.setItem('whoisleuth:candidate-handoff:v2', JSON.stringify({
@@ -311,7 +388,10 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
       candidates: [{ domain: 'candidate.example', source: 'official.example', mutationTypes: ['dictionary'] }],
     }));
   }, handoffToken);
-  await page.goto(`/bulk?source=typosquat&handoff=${handoffToken}`);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
+    'whois-rdap-active-brand-profile-v1': profile.id,
+  }, { destination: `/bulk?source=typosquat&handoff=${handoffToken}` });
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
@@ -327,14 +407,15 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   }));
 
   await runBulkScan(page, ['candidate.example']);
-  const row = page.locator('.results-table tbody tr');
+  const row = page.locator('.results-table tbody tr[id]');
   const riskCell = row.locator('td[data-label="Risk"]');
   await expect(riskCell).toContainText('Elevated');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
-  await riskCell.locator('summary[aria-label*="Risk factors"]').click();
-  await expect(riskCell).toContainText('79/100');
-  await expect(riskCell).toContainText('Profile applied to this scan');
-  await expect(riskCell).toContainText(/Corroborating context across 3 independent evidence families/u);
+  await riskCell.getByRole('button', { name: /Risk factors/u }).click();
+  const breakdown = page.getByRole('region', { name: /Risk explanation for/u });
+  await expect(breakdown).toContainText('79/100');
+  await expect(breakdown).toContainText('Profile applied to this scan');
+  await expect(breakdown).toContainText(/Corroborating context across 3 independent evidence families/u);
 
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'high risk' }).click();
@@ -636,10 +717,6 @@ test('candidate handoff presents profile-listed actions, limitations, and export
     trademarkOwner: '', trademarkRegistration: '', officialFaviconHash: '', officialFaviconPHash: '', pageBaseline: null,
     createdAt: '2026-07-16T00:00:00.000Z', updatedAt: '2026-07-16T00:00:00.000Z',
   };
-  await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
-    'whois-rdap-active-brand-profile-v1': profile.id,
-  }, { destination: '/bulk' });
   const handoffToken = 'fedcba9876543210fedcba9876543210';
   await page.evaluate((token) => {
     sessionStorage.setItem('whoisleuth:candidate-handoff:v2', JSON.stringify({
@@ -653,7 +730,10 @@ test('candidate handoff presents profile-listed actions, limitations, and export
       ],
     }));
   }, handoffToken);
-  await page.goto(`/bulk?source=typosquat&handoff=${handoffToken}`);
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
+    'whois-rdap-active-brand-profile-v1': profile.id,
+  }, { destination: `/bulk?source=typosquat&handoff=${handoffToken}` });
   await page.route('**/api/lookup?*', async (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') || '';
     await route.fulfill({

@@ -1,6 +1,7 @@
 import type { CaseRecord } from './case-model.ts';
 import type { BulkTriageRow } from './bulk-triage.ts';
 import type { ScanResult } from './bulk-result-model.ts';
+import { bulkSourceName, classifyBulkSourceCoverage, type BulkSourceCoverageClass } from './bulk-source-coverage.ts';
 import { RISK_MODEL_VERSION } from './scoring.ts';
 import { outreachAction } from '../drafts.ts';
 import { webCollectionScoreLimitation } from '../../../../packages/evidence/collection-quality.mts';
@@ -82,6 +83,7 @@ export type BulkResultDisplayRow = Readonly<{
   error: string;
   availability: string;
   confidence: string;
+  coverage: BulkSourceCoverageClass;
   risk: BulkRiskPresentation;
   highRisk: boolean;
   opportunity: number | null;
@@ -117,7 +119,7 @@ function riskModelVersion(row: ScanResult): number | null {
 function coverageLabel(row: ScanResult): string {
   return [...row.sourceCoverage]
     .sort((left, right) => left.source.localeCompare(right.source) || left.state.localeCompare(right.state))
-    .map((item) => `${item.source} ${item.state.replaceAll('_', ' ')}`)
+    .map((item) => `${bulkSourceName(item.source)} ${item.state.replaceAll('_', ' ')}`)
     .join(' · ') || 'Source states not recorded';
 }
 
@@ -204,17 +206,17 @@ function riskBand(score: number): Readonly<{ band: Exclude<BulkRiskBand, 'inconc
   if (score >= 70) return {
     band: 'elevated',
     label: 'Elevated',
-    summary: 'Elevated Risk triage priority. Review the attributed factors; this is not a maliciousness determination.',
+    summary: 'Review this result first. A high score alone doesn’t establish malicious activity.',
   };
   if (score >= 40) return {
     band: 'review',
     label: 'Review',
-    summary: 'Risk triage indicates review priority. The band is a heuristic, not a finding.',
+    summary: 'Review the factors behind this score before deciding what to do.',
   };
   return {
     band: 'lower',
     label: 'Lower',
-    summary: 'Lower Risk triage is neutral. It does not establish safety, legitimacy, ownership, or absence of concern.',
+    summary: 'Lower review priority. A low score doesn’t establish that a domain is safe.',
   };
 }
 
@@ -357,7 +359,7 @@ function websiteDisplayLabel(row: ScanResult): string {
   if (activity !== '—' && !activity.startsWith('— · ')) return activity;
   const page = row.saved.webCollectionQuality?.page;
   const label = row.status === 'error' ? 'No website result retained'
-    : row.saved.scanDepth === 'fast' || page === 'not_collected' ? 'Website not collected'
+    : row.saved.scanDepth === 'fast' || page === 'not_collected' ? 'Not collected'
     : page === 'partial' ? 'Website evidence incomplete'
     : page === 'unavailable' ? 'Website evidence unavailable'
     : 'Website status unknown';
@@ -413,6 +415,7 @@ export function buildBulkResultDisplayRows(input: {
       error: row.error,
       availability: row.availability,
       confidence: row.confidence,
+      coverage: classifyBulkSourceCoverage(row.domain, row.sourceCoverage),
       risk: buildBulkRiskPresentation(row, riskComparison),
       highRisk: (comparableBulkRiskScore(row, riskComparison) ?? -1) >= 70 && !row.trusted,
       opportunity: row.opportunity,

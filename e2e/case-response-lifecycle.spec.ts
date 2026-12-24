@@ -216,7 +216,7 @@ test('Quick and Advanced Case Response presentations keep one record and focus t
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
   await openCaseSection(page, 'Summary');
   const start = workspace.getByRole('region', { name: 'Start this Case', exact: true });
-  await start.getByRole('button', { name: 'Open observation', exact: true }).click();
+  await start.getByRole('button', { name: 'Record an observation', exact: true }).click();
   const quickObservation = workspace.getByRole('region', { name: 'Case observations', exact: true });
   await expect(quickObservation.getByRole('button', { name: 'Pin evidence', exact: true })).toBeVisible();
   await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
@@ -1032,6 +1032,10 @@ test('append-only response review, exact authorisation, independent verification
   const restoredWorkspace=await openCaseResponseWorkspace(page);
   await openCaseSection(page, 'Summary');
   await expect(restoredWorkspace.getByRole('group', { name: 'Retained Case records' })).toContainText('1 pin');
-  await expect(restoredWorkspace).toContainText('Registrar response path');
-  await expect(restoredWorkspace).toContainText('registrar report · acknowledged');
+  await openCaseSection(page, 'Assessment');
+  await branch.getByText('Group evidence and decisions into investigation branches', { exact: true }).click();
+  await expect(branch.getByText('Registrar response path', { exact: true })).toBeVisible();
+  await openCaseSection(page, 'Response');
+  await action.getByText('Track append-only response actions', { exact: true }).click();
+  await expect(action.getByText('registrar report · acknowledged', { exact: true })).toBeVisible();
 });

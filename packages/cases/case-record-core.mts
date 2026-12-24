@@ -8,7 +8,6 @@ import {
   DEFAULT_SOURCE,
   DEFAULT_STATUS,
   EVIDENCE_SOURCES,
-  MAX_DOMAIN_LENGTH,
   MAX_NOTES_PER_CASE,
   MAX_NOTE_LENGTH,
   MAX_TAGS_PER_CASE,
@@ -18,6 +17,7 @@ import {
   type CaseSource,
   type CaseStatus,
 } from './case-record-contracts.mts';
+import { normalizeEvidenceDomain } from '../evidence/domain-name.mts';
 import {
   dispositionLabel,
   isValidDisposition,
@@ -74,11 +74,6 @@ export const REGISTERED_LIKE = new Set([
 // URL/DOM/query-string-safe id shape. UUIDs satisfy this; anything else is
 // treated as untrusted and deterministically repaired.
 const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-// Unicode U-labels can be substantially longer than their canonical A-label
-// representation (for example, decomposed combining sequences). Keep the raw
-// work bound finite, then enforce DNS' 253/63-byte limits on the URL parser's
-// canonical ASCII hostname below.
-export const MAX_EVIDENCE_DOMAIN_INPUT_LENGTH = 1024;
 
 export function objectRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -126,34 +121,7 @@ export function deterministicId(domain: string): string {
   return `c-${hashString(domain)}`;
 }
 
-export { normalizeDomain } from '../evidence/domain-name.mts';
-
-/**
- * Canonicalizes a hostname supplied as source evidence without applying the
- * analyst-input conveniences in normalizeDomain. URI syntax, credentials,
- * ports, paths, queries, fragments, separators, whitespace, and controls make
- * the observation invalid rather than being silently discarded.
- */
-export function normalizeEvidenceDomain(value: unknown): string {
-  if (typeof value !== 'string' || !value || value !== value.trim()) return '';
-  if (value.length > MAX_EVIDENCE_DOMAIN_INPUT_LENGTH) return '';
-  if (/[\s\x00-\x1f\x7f%@/:?#\\]/u.test(value)) return '';
-  const withoutRootDot = value.endsWith('.') ? value.slice(0, -1) : value;
-  if (!withoutRootDot || withoutRootDot.endsWith('.')) return '';
-  let hostname = '';
-  try {
-    hostname = new URL(`http://${withoutRootDot}`).hostname.toLowerCase();
-  } catch {
-    return '';
-  }
-  if (!hostname || hostname.length > MAX_DOMAIN_LENGTH || hostname !== hostname.replace(/\.$/u, '')) return '';
-  const labels = hostname.split('.');
-  if (labels.length < 2) return '';
-  const labelPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
-  if (labels.some((label) => !label || label.length > 63 || !labelPattern.test(label))) return '';
-  if (/^[0-9]+$/u.test(labels.at(-1) ?? '')) return '';
-  return hostname;
-}
+export { MAX_EVIDENCE_DOMAIN_INPUT_LENGTH, normalizeDomain, normalizeEvidenceDomain } from '../evidence/domain-name.mts';
 
 /**
  * Retains an exact submitted hostname only when it is strict evidence input

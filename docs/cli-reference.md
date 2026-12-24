@@ -3,7 +3,7 @@
 The WHOISleuth CLI runs locally. Installed `whoisleuth <command> --help`,
 `whoisleuth commands` and `whoisleuth manual` are the exact grammar, option and
 command authorities for that installed version. The public
-[CLI reference](https://www.whoisleuth.com/cli) provides a searchable view generated
+[CLI reference](https://www.whoisleuth.com/cli/commands) provides a searchable view generated
 from the same registry.
 
 This page records the common interfaces and the boundaries that matter across
@@ -32,13 +32,20 @@ installation and updates. The CLI runs locally without a hosted account.
 whoisleuth --help
 whoisleuth commands --common
 whoisleuth commands --group investigate --mode network
+whoisleuth commands --find "compare saved lookups"
+whoisleuth commands --find --browse --mode offline
 whoisleuth lookup --help
 whoisleuth lookup example.test --deep --plan --json
 ```
 
 The command index groups work under Investigate, Respond, Assure and Utilities.
-Filters combine by intersection. `commands --json` emits the versioned local
-catalogue without reading evidence or running the selected commands.
+Filters combine by intersection. `--find` takes one argument of up to 160
+characters with one to eight space-separated terms. Matching ignores case.
+Terms starting with `--` match complete option names; other terms match parts
+of the command name, group, summary, description, collection scope, format,
+schema, artefact or option names. All terms must match. `commands --json`
+emits the filtered versioned catalogue without reading evidence, repeating
+search text or running the listed commands.
 
 An eligible domain, reserved documentation domain, IP address or ASN can occupy
 command position as Lookup shorthand. Use explicit `lookup` where input needs
@@ -65,7 +72,8 @@ address. The CLI does not inherit hosted login, provider configuration or
 hosted operation limits.
 
 `lookup --plan` classifies a target and lists intended source families and
-disclosures without collecting. Fast is the Lookup default. Deep adds the
+disclosures without collecting. Fast is the Lookup default. It can check DNS
+delegation if RDAP provides no usable domain record. Deep adds the
 applicable registration, DNS, HTTP, TLS, page, technology and network context.
 Optional browser providers are not implicit CLI actions.
 
@@ -155,6 +163,8 @@ quality on stderr. Missing/ineligible evidence is not zero risk and does not
 implicitly select another failure policy. See the
 [automation examples and limits](cli.md#formats-and-exit-behaviour).
 
+### Exit codes
+
 | Code | Meaning |
 | ---: | --- |
 | 0 | The command completed; individual sources can still be partial. |
@@ -173,18 +183,39 @@ an invalid import is not treated as an empty document.
 
 `inspect-archive` reads current workspace archive v10 and exact versions 5–9. It
 reports section metadata and digest-only search results unless `--reveal` is
-explicitly selected. Search compares standalone target identities, not URLs,
-and skips known notes, contact and raw-data fields. Revealed values use the
-same canonical identity as the match.
+explicitly selected. Supply a hostname or IP address, not a URL, to
+`--search`. An invalid target fails even without `--require-match`. A valid
+search with no matches succeeds by default. Search skips known notes,
+contact and raw-data fields.
+Revealed values use the same canonical identity as the match. With
+`--require-match`, a search stopped at a limit is inconclusive, not a
+confirmed non-match. A mismatch against `--expect-content-digest` means the
+archive content differs from the expected copy.
 
 `export` reads supported saved Lookup versions 1–3 and writes current Lookup
-evidence schema 31. Supported schemas 27–30 and exact v1 schema 26 remain
-readable. Versions 27–31 exclude raw registration payloads, expanded
+evidence schema 33. Supported schemas 27–32 and exact v1 schema 26 remain
+readable. Versions 27–33 exclude raw registration payloads, expanded
 contacts, credentials, complete query-bearing URLs and provider payloads;
 Schemas 28 and later also retain the bounded registrar-standing projection.
 Schema 29 identifies the hostname used for DNS, TLS and web observations,
 separately from the registrable domain used by registration sources. Older
 evidence retains its original collection scope.
+Schema 33 records a separate time check for registry RDAP, registrar RDAP
+and WHOIS. A later export cannot restore a time rejected at collection,
+even for a reply with no body. An older file can still be read when a
+partial source and its diagnostic disagree about the observation time;
+that time cannot establish when a change happened. If a valid source
+time is ahead of the exporting device's clock, the report explains the
+discrepancy without using that time to order observations. This applies
+to saved Lookups as well as older responses without a capture time.
+The same limits apply to DNS, network, TLS, web and local comparison
+observations. Look for clock notes in the report or `diagnostics.clockIssues`
+in JSON. A late accreditation or compliance review withholds the combined
+registrar assessment, not the other evidence. If the clock moves backwards
+during collection, affected registration sources remain partial.
+Schema 32 identifies the lifecycle source. When pending deletion accompanies
+redemption or pending restoration, follow the registrar recovery guidance.
+These statuses cannot establish an exact drop time.
 Schema 31 retains WHOIS registration classification separately from collection
 completion. Lifecycle interpretation requires positive registration evidence;
 a completed negative or inconclusive WHOIS reply does not establish registration
@@ -229,6 +260,11 @@ private contents. Encrypted workspace guidance uses a separate passphrase file,
 never a passphrase in command history. JSON output and `--quiet` are unchanged.
 
 ### Signer trust
+
+If `verify-signature` rejects a trusted key, check which public key you
+selected. A failed signature check is different: the signature could not
+be verified against the supplied contents and embedded key. Neither
+failure prints the key, the document or a verification report.
 
 Use `verify-signature package.json --trust-store-file trust.json --json` to
 check an explicitly selected fingerprint policy offline. The result contains

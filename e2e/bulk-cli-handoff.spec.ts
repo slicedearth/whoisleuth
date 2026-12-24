@@ -109,6 +109,8 @@ test('filters, groups, and selected-only actions use compact observed evidence',
     { source: 'availability', state: 'complete', observedAt: '2026-07-20T00:05:00.000Z' },
   ]));
   expect(manifestContent.rows[0].sourceCoverage[0].observedAt).not.toBe(manifestContent.generatedAt);
+  // The response gave no overall time. When the browser received it is not an observation time.
+  expect(manifestContent.rows[0].observedAt).toBeNull();
   expect(manifestContent.rows[0].profileContext).toEqual({
     sourceState: 'ready',
     activeProfileId: null,

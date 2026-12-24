@@ -44,16 +44,40 @@
       tabindex={view === tab.view ? 0 : -1} onpointerenter={() => preloadView(tab.view)} onfocus={() => preloadView(tab.view)}
       onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
       <span class="tab-label">{tab.label}</span>
-      <span class="tab-count" aria-hidden="true">{counts[tab.view] ?? '—'}</span>
-      <span class="sr-only">{counts[tab.view] === null ? countStates[tab.view] === 'loading' ? 'count loading' : 'count unavailable' : `${counts[tab.view]} saved`}</span>
+      {#if counts[tab.view] !== null}
+        <span class="tab-count" aria-hidden="true">{counts[tab.view]}</span>
+        <span class="sr-only">{counts[tab.view]} saved</span>
+      {:else if countStates[tab.view] === 'unavailable'}
+        <span class="tab-count" aria-hidden="true">N/A</span>
+        <span class="sr-only">count unavailable</span>
+      {:else if tab.view === view && countStates[tab.view] === 'loading'}
+        <span class="tab-count" aria-hidden="true"><span class="count-pending" title="Loading count"></span></span>
+        <span class="sr-only">count loading</span>
+      {/if}
     </button>
   {/each}
 </div>
 
 <style>
   .monitor-views{margin-block:0 16px}
-  button{position:relative;max-inline-size:100%;text-align:start}
+  .monitor-views button{max-inline-size:100%;text-align:start}
   .tab-label{min-width:0;overflow-wrap:anywhere}
-  .tab-count{flex:none;min-inline-size:calc(4ch + 14px);padding:1px 7px;border-radius:99px;background:var(--border);color:var(--text);font-size:var(--text-2xs);font-variant-numeric:tabular-nums;text-align:center}
-  @media(max-width:760px){button{padding-inline:10px}}
+  .count-pending{display:inline-block;vertical-align:middle;width:1em;height:1em;border:2px dotted currentColor;border-radius:50%}
+  @media(prefers-reduced-motion:no-preference){:global(:root:not([data-effects="minimal"])) .count-pending{animation:pending 1.2s ease-in-out infinite alternate}}
+  @keyframes pending{to{opacity:.55}}
+  .tab-count{min-inline-size:1.6em;padding-inline:4px;border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font-size:var(--text-xs);font-variant-numeric:tabular-nums;text-align:center;line-height:1.55}
+  @media(max-width:700px){
+    .monitor-views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+    .monitor-views button{justify-content:flex-start;gap:6px;padding:7px 6px;font-size:var(--text-xs)}
+    .tab-count{font-size:var(--text-2xs)}
+    .monitor-views:has(> :nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}
+    .monitor-views:has(> :nth-child(3):last-child) button{
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:center;
+      gap:3px;
+      padding:7px 3px;
+      text-align:center;
+    }
+  }
 </style>

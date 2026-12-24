@@ -110,6 +110,18 @@ describe('cross-case relationships', () => {
     });
   });
 
+  test('validates an observed service hostname against its owning Case before grouping', () => {
+    const saved = (observationHostname: string) => snapshot({
+      observationHostname, nameservers: ['ns.shared.invalid'],
+    });
+    const summary = buildCaseRelationships([
+      caseRecord('case-a', 'a.invalid', [saved('login.a.invalid')]),
+      caseRecord('case-b', 'b.invalid', [saved('b.invalid')]),
+      caseRecord('case-c', 'c.invalid', [saved('notc.invalid')]),
+    ]);
+    assert.deepEqual(summary.groups.map(group => group.cases.map(item => item.id)), [['case-a', 'case-b']]);
+  });
+
   test('groups exact normalized nameserver sets independent of input order and casing', () => {
     const result = buildCaseRelationships([
       caseRecord('case-a', 'A.INVALID', [snapshot({ nameservers: ['NS2.SHARED.INVALID.', 'ns1.shared.invalid'] })]),
@@ -181,6 +193,27 @@ describe('cross-case relationships', () => {
       caseRecord('case-b', 'b.invalid', [snapshot({ nameservers: ['ns.new.invalid'] })]),
     ]);
     assert.equal(requiredValue(result.groups[0]).value, 'ns.new.invalid');
+  });
+
+  test('tied or undated latest evidence never decides a pivot and uncovered Cases remain in the workspace count', () => {
+    const shared = snapshot({ nameservers: ['ns.shared.invalid'] });
+    const one = caseRecord('case-a', 'a.invalid', [shared]);
+    const two = caseRecord('case-b', 'b.invalid', [shared]);
+    const empty = caseRecord('case-c', 'c.invalid', []);
+    for (const capturedAt of [CAPTURED, 'unknown']) {
+      const conflicting = snapshot({ capturedAt, nameservers: ['ns.other.invalid'] });
+      for (const history of [[shared, conflicting], [conflicting, shared]]) {
+        const ambiguous = caseRecord('case-d', 'd.invalid', history);
+        const summary = buildCaseRelationships([one, two, empty, ambiguous]);
+        assert.equal(summary.truncated, true);
+        const group = requiredValue(summary.groups[0]);
+        assert.deepEqual(group.cases.map(item => item.id), ['case-a', 'case-b']);
+        assert.equal(group.workspaceCaseCount, 4);
+        assert.equal(group.localFrequencyPercent, 100);
+        assert.match(group.commonalityExplanation ?? '', /Coverage: 2 of 4 workspace cases/);
+        assert.deepEqual(buildCaseRelationships([one, ambiguous]).groups, []);
+      }
+    }
   });
 
   test('revalidates malformed case ids, domains, and snapshots at the comparison boundary', () => {
@@ -487,6 +520,30 @@ describe('projection-backed cross-case relationships', () => {
     assert.equal(relationship.localOccurrenceCount, 2);
     assert.equal(relationship.workspaceCaseCount, 11);
     assert.doesNotMatch(relationship.commonalityExplanation || '', /rare on the internet/i);
+  });
+
+  test('HTTP commonality counts observed origins, not unrelated Fast cases, in both summaries', () => {
+    const observed = (host: string, origin: string) => caseRecord(`case-${host}`, `${host}.invalid`, [
+      snapshot({ inputHostname: `${host}.invalid`, observationHostname: `${host}.invalid`, source: 'lookup',
+        httpSummaryVersion: 1, httpEvidenceStatus: 'success', httpResponseStatus: 200, httpFinalOrigin: origin }),
+    ]);
+    const shared = [observed('alpha', 'https://shared.invalid'), observed('beta', 'https://shared.invalid')];
+    const fast = Array.from({ length: 9 }, (_, i) => caseRecord(`case-fast-${i}`, `fast-${i}.invalid`, [
+      snapshot({ source: 'lookup', scanDepth: 'fast', nameservers: ['ns.other.invalid'] }),
+    ]));
+    for (const cases of [shared, [...shared, ...fast], [...shared, ...fast, observed('gamma', 'https://other.invalid')]]) {
+      const projected = buildInvestigationProjection({ cases: { version: CASE_SCHEMA_VERSION, cases } }, { generatedAt: CAPTURED });
+      for (const summary of [buildCaseRelationships(cases), buildInvestigationCaseRelationships(projected)]) {
+        const group = requiredValue(summary.groups.find(item => item.type === 'http_final_origin'));
+        const eligible = cases.length === 12 ? 3 : 2;
+        assert.equal(group.workspaceCaseCount, cases.length);
+        assert.equal(group.localOccurrenceCount, 2);
+        assert.equal(group.localFrequencyPercent, eligible === 3 ? 66.7 : 100);
+        assert.equal(group.commonality, eligible === 3 ? 'widespread' : 'limited_sample');
+        assert.ok(group.commonalityExplanation?.includes(`2 of ${eligible} comparable local cases`));
+        assert.ok(group.commonalityExplanation?.includes(`Coverage: ${eligible} of ${cases.length} workspace cases`));
+      }
+    }
   });
 
   test('marks a group and summary partial when referenced provenance is unavailable', () => {

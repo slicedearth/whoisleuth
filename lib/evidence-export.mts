@@ -17,29 +17,29 @@ import { compareRdapPublications, compareRegistrySources } from './registry-comp
 import { buildRegistryInsights } from './registry-insights.mts';
 import { buildPortableGeneratorMetadata } from '../packages/analysis/portable-generator.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
-import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
+import { registrationDate } from '../packages/evidence/registry-dates.mts';
+import { registrationObservationClocks } from './lookup-key-facts.mts';
+import { qualifyLookupObservations, registrationClockForReport, retainedClockIssues, type ClockIssues } from './lookup-observation-times.mts';
 import {
   LOOKUP_EVIDENCE_SCHEMA, LOOKUP_EVIDENCE_SCHEMA_VERSION,
   AUTHORITY_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION,
 } from '../packages/contracts/lookup-evidence.mts';
 export * from '../packages/contracts/lookup-evidence.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
-import { PORTABLE_REGISTRATION_NAMESERVER_LIMIT } from '../packages/evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, PORTABLE_REGISTRATION_NAMESERVER_LIMIT, publishedRegistration, publishedValueLimited, registrationSource, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import { validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
 import {
   REGISTRAR_STANDING_SCHEMA,
   REGISTRAR_STANDING_VERSION,
   registrarIanaIds,
-  registrarStandingObservedBy,
   resolveRegistrarIanaId,
+  scopedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 
 type LookupEvidenceOptions = { generatedAt?: string; idnAnalysis?: unknown; applicationVersion?: unknown };
 
-const REGISTRAR_RDAP_STATUSES = new Set([
-  'success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled',
-]);
 const LOOKUP_QUERY_TYPES = new Set(['domain', 'ipv4', 'ipv6', 'asn']);
 const RDAP_SOURCE_STATUSES = new Set([
   'success', 'partial', 'error', 'unsupported', 'not_found', 'skipped', 'disabled',
@@ -105,6 +105,16 @@ function boundedStringList(value: unknown, count: number, length: number): strin
     .slice(0, count)
     .map((item) => boundedString(item, length))
     .filter((item): item is string => item !== null))];
+}
+
+function projectPublicationList(output: UnknownRecord, source: UnknownRecord, key: string, count: number, length: number) {
+  if (!Object.hasOwn(source, key)) return;
+  const values = source[key];
+  output[key] = boundedStringList(values, count, length);
+  if ((key === 'nameservers' || key === 'statuses')
+    && (!Array.isArray(values) || values.length > count || values.some(item => !boundedString(item, length)))) {
+    output[`${key}Truncated`] = true;
+  }
 }
 
 function boundedHostname(value: unknown): string | null {
@@ -399,21 +409,52 @@ function registryAccessDiagnostics(value: unknown) {
   };
 }
 
-function registrarRdapDiagnostics(value: unknown) {
+type RegistrationClocks = ReturnType<typeof registrationObservationClocks>;
+type PublicationBoundary = { capturedAt: unknown; exportedAt: string };
+
+// An export may be generated long after collection. Neither a later save
+// nor a later export can rehabilitate a clock the collector withheld.
+function portableTime(diagnostic: UnknownRecord, clock: unknown, boundary: PublicationBoundary) {
+  const value = registrationClockForReport(diagnostic, clock);
+  const time = qualifyPublishedTime(value, boundary.capturedAt, boundary.exportedAt);
+  // A valid source time can still be ahead of the exporting device's clock.
+  // Only a publication can carry that discrepancy as context.
+  if (time.timeStatus === 'after_export') {
+    if (['success', 'complete', 'partial', 'not_found'].includes(String(diagnostic.status))) {
+      return { observedAt: null, qualification: { timeStatus: 'after_export', reportedAt: time.reportedAt } } as const;
+    }
+    return { observedAt: null, qualification: { timeStatus: 'rejected' } } as const;
+  }
+  const { timeStatus, observedAt } = time;
+  const legacy = timeStatus === 'accepted' && diagnostic.timeStatus !== 'accepted';
+  return { observedAt, qualification: { timeStatus: legacy ? 'legacy' : timeStatus } } as const;
+}
+
+function portableRegistrationStatus(status: unknown, allowed: ReadonlySet<string>, time: ReturnType<typeof portableTime>) {
+  const { timeStatus } = time.qualification;
+  if ((timeStatus === 'rejected' || timeStatus === 'after_export')
+    && (status === 'success' || status === 'complete' || status === 'not_found')) return 'partial';
+  return sourceStatus(status, allowed, 'error');
+}
+
+function registrarRdapDiagnostics(value: unknown, answer: UnknownRecord | null, clock: unknown, boundary: PublicationBoundary) {
   const source = recordOrNull(value);
   if (!source) return null;
   const endpoint = boundedEndpoint(source.endpoint);
+  const time = portableTime(source, clock, boundary);
   return {
-    status: sourceStatus(source.status, REGISTRAR_RDAP_STATUSES, 'error'),
+    status: portableRegistrationStatus(registrationSourceState(source, answer ?? {}), RDAP_SOURCE_STATUSES, time),
     endpoint,
     transportSecurity: endpoint ? endpoint.startsWith('https:') ? 'https' : 'http' : null,
     httpStatus: boundedHttpStatus(source.httpStatus),
-    fetchedAt: boundedTimestamp(source.fetchedAt),
+    fetchedAt: time.observedAt,
+    ...time.qualification,
     attempt: source.attempt === null || source.attempt === undefined ? null : rdapAttempt(source.attempt),
   };
 }
 
-function lookupDiagnostics(value: unknown) {
+function lookupDiagnostics(value: unknown, rdapRecord: UnknownRecord | null, whoisRecord: UnknownRecord | null,
+  clocks: RegistrationClocks, generatedAt: string) {
   const source = recordOrNull(value) || {};
   const rdap = recordOrNull(source.rdap) || {};
   const whois = recordOrNull(source.whois) || {};
@@ -429,25 +470,35 @@ function lookupDiagnostics(value: unknown) {
   const version = boundedInteger(source.version, 10);
   const timing = lookupTimingDiagnostics(source.timing);
   const registryAccess = registryAccessDiagnostics(source.registryAccess);
-  const registrar = registrarRdapDiagnostics(rdap.registrar);
+  const boundary = { capturedAt: clocks.generatedAt, exportedAt: generatedAt };
+  const registryTime = portableTime(rdap, clocks.rdapFetchedAt, boundary);
+  const directoryTime = portableTime(whois, clocks.whoisQueriedAt, boundary);
+  const publication = recordOrNull(rdapRecord?.registrarRdap);
+  const registrar = registrarRdapDiagnostics(
+    rdap.registrar ?? (publication ? { status: publication.status } : null), publication, clocks.registrarFetchedAt, boundary,
+  );
+  // Portable registration diagnostics carry a status, not a separate
+  // completeness bit. Do not drop an explicit negative on the way to replay.
   return {
     ...(version === null ? {} : { version }),
     ...(timing ? { timing } : {}),
     ...(registryAccess ? { registryAccess } : {}),
     rdap: {
-      status: sourceStatus(rdap.status, RDAP_SOURCE_STATUSES, 'error'),
+      status: portableRegistrationStatus(registrationSourceState(rdap, rdapRecord ?? {}), RDAP_SOURCE_STATUSES, registryTime),
       errorCode: boundedString(rdap.errorCode, 80),
       endpoint: rdapEndpoint,
       transportSecurity: rdapEndpoint ? rdapEndpoint.startsWith('https:') ? 'https' : 'http' : null,
       httpStatus: boundedHttpStatus(rdap.httpStatus),
-      fetchedAt: boundedTimestamp(rdap.fetchedAt),
+      fetchedAt: registryTime.observedAt,
+      ...registryTime.qualification,
       attempts: boundedRdapAttempts(rdap.attempts, 16),
       ...(registrar ? { registrar } : {}),
     },
     whois: {
-      status: sourceStatus(whois.status, WHOIS_SOURCE_STATUSES, 'error'),
+      status: portableRegistrationStatus(registrationSourceState(whois, whoisRecord ?? {}), WHOIS_SOURCE_STATUSES, directoryTime),
       errorCode: boundedString(whois.errorCode, 80),
-      queriedAt: boundedTimestamp(whois.queriedAt),
+      queriedAt: directoryTime.observedAt,
+      ...directoryTime.qualification,
       authoritativeHop: boundedHostname(whois.authoritativeHop),
       failedHop: boundedHostname(whois.failedHop),
       conflictingHop: boundedHostname(whois.conflictingHop),
@@ -787,6 +838,18 @@ function projectedKnownScalarRecord(
   return output;
 }
 
+// Carry only negative qualifications, not contact inventories or raw field lists.
+function retainPublicationLimits(input: UnknownRecord, output: UnknownRecord) {
+  if (input.complete === false || input.truncated === true || input.serverTruncated === true) {
+    if (!output.serverTruncated || input.complete === false) output.complete = false;
+  }
+  for (const field of ['registrar', 'dnssec', 'statuses', 'nameservers'] as const) {
+    if (input[`${field}Truncated`] === true || publishedValueLimited(input, field) && !publishedValueLimited(output, field)) {
+      output[`${field}Truncated`] = true;
+    }
+  }
+}
+
 /**
  * Positive portable projection for normalized RDAP. Contact entities, vCards,
  * entity inventories, arbitrary links/notices/remarks, and raw payloads never
@@ -797,12 +860,18 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
   const source = recordOrNull(value);
   if (!source) return null;
   const output = projectedKnownScalarRecord(source, LOOKUP_RDAP_PORTABLE_SCALARS) || {};
+  if (hasMultipleRegistrars(source)) output.registrarAmbiguous = true;
+  const withheldRegistrar = source.entitiesByRole && output.registrarIanaId && !resolveRegistrarIanaId(source);
+  if (withheldRegistrar) output.registrarIanaId = null;
   for (const [key, [count, length]] of Object.entries(LOOKUP_RDAP_PORTABLE_STRING_LISTS)) {
-    if (Object.hasOwn(source, key)) output[key] = boundedStringList(source[key], count, length);
+    projectPublicationList(output, source, key, count, length);
   }
+  retainPublicationLimits(source, output);
   if (Object.hasOwn(source, 'events')) {
-    output.events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
+    const events = projectKnownArray(source.events, LOOKUP_RDAP_EVENT_SCALARS, 100)
       .filter((event) => typeof event.action === 'string' || typeof event.date === 'string');
+    output.events = events;
+    if (!Array.isArray(source.events) || events.length !== source.events.length) output.eventsTruncated = true;
   }
   if (Object.hasOwn(source, 'lifecycle')) {
     output.lifecycle = projectedKnownScalarRecord(source.lifecycle, LOOKUP_RDAP_LIFECYCLE_SCALARS);
@@ -862,7 +931,7 @@ export function projectLookupEvidenceRdapPublication(value: unknown): UnknownRec
         .filter((publicId) => typeof publicId.type === 'string'
           && typeof publicId.identifier === 'string');
     }
-    output.registrar = registrar;
+    output.registrar = withheldRegistrar || output.registrarAmbiguous ? null : registrar;
   }
   output.contactsExcluded = true;
   return output;
@@ -885,8 +954,9 @@ export function projectLookupEvidenceWhoisPublication(value: unknown, schemaVers
     ['nameservers', PORTABLE_REGISTRATION_NAMESERVER_LIMIT, 253],
     ['fieldsTruncated', 64, 80],
   ] as const) {
-    if (Object.hasOwn(input, key)) output[key] = boundedStringList(input[key], count, length);
+    projectPublicationList(output, input, key, count, length);
   }
+  retainPublicationLimits(input, output);
   output.contactsExcluded = true;
   return output;
 }
@@ -983,6 +1053,7 @@ function rdapSource(rdap: unknown, diagnostics: UnknownRecord | null) {
     error: boundedSourceError(source.error ?? diagnostics?.errorCode, 'RDAP source reported an error.'),
     attempts,
   };
+  const parsed = recordOrNull(source.parsed);
   const hasPublication = status === 'success' || status === 'partial';
   const endpoint = boundedEndpoint(source.rdapServer ?? diagnostics?.endpoint);
   return {
@@ -990,9 +1061,9 @@ function rdapSource(rdap: unknown, diagnostics: UnknownRecord | null) {
     endpoint,
     transportSecurity: endpoint ? endpoint.startsWith('https:') ? 'https' : 'http' : null,
     httpStatus: boundedHttpStatus(source.upstreamStatus ?? diagnostics?.httpStatus),
-    fetchedAt: boundedTimestamp(source.fetchedAt ?? diagnostics?.fetchedAt),
+    fetchedAt: boundedTimestamp(diagnostics?.fetchedAt),
     attempts,
-    parsed: hasPublication ? projectLookupEvidenceRdapPublication(source.parsed) : null,
+    parsed: hasPublication && parsed ? publishedRegistration(diagnostics ?? {}, source) : null,
   };
 }
 
@@ -1006,47 +1077,49 @@ function whoisSource(whois: unknown, diagnostics: UnknownRecord | null) {
   const parsed = recordOrNull(source.parsed);
   const hasPublication = status === 'complete' || status === 'partial';
   const chain = hasPublication ? boundedWhoisChain(source.chain) : [];
-  const firstHop = recordOrNull(chain[0]);
   return {
     status,
-    queriedAt: boundedTimestamp(firstHop?.queriedAt ?? diagnostics?.queriedAt),
+    queriedAt: boundedTimestamp(diagnostics?.queriedAt),
     authoritativeHop: boundedHostname(parsed?.authoritativeHop ?? diagnostics?.authoritativeHop),
     failedHop: boundedHostname(parsed?.failedHop ?? diagnostics?.failedHop),
     conflictingHop: boundedHostname(parsed?.conflictingHop ?? diagnostics?.conflictingHop),
-    parsed: hasPublication ? projectLookupEvidenceWhoisPublication(parsed) : null,
+    parsed: hasPublication && parsed ? publishedRegistration(diagnostics ?? {}, source) : null,
     chain,
   };
 }
 
-function registrarPublicationComparison(body: UnknownRecord, registryParsed: UnknownRecord | null) {
+const REGISTRATION_DATES = ['createdDate', 'expiryDate', 'updatedDate'] as const;
+
+function registrarPublicationComparison(body: UnknownRecord, registryParsed: UnknownRecord | null,
+  diagnostics: ReturnType<typeof lookupDiagnostics>['rdap'], clocks: RegistrationClocks) {
   const rdap = recordOrNull(body.rdap);
   const registrar = recordOrNull(rdap?.registrarRdap);
-  const diagnostics = recordOrNull(body.diagnostics);
-  const rdapDiagnostics = recordOrNull(diagnostics?.rdap);
-  const registrarDiagnostics = recordOrNull(rdapDiagnostics?.registrar);
-  if (!registrar && !registrarDiagnostics) return null;
-
-  const reportedStatus = registrar?.status ?? registrarDiagnostics?.status;
-  const parsed = ['success', 'partial'].includes(String(reportedStatus))
-    ? projectLookupEvidenceRdapPublication(registrar?.parsed)
-    : null;
-  const registrarStatus = typeof reportedStatus === 'string' && REGISTRAR_RDAP_STATUSES.has(reportedStatus)
-    ? (reportedStatus === 'success' && !parsed ? 'partial' : reportedStatus)
-    : 'error';
+  if (!diagnostics.registrar) return null;
+  const reportedStatus = diagnostics.registrar.status;
+  const original = recordOrNull(registrar?.parsed);
+  const rawDiagnostic = recordOrNull(recordOrNull(recordOrNull(body.diagnostics)?.rdap)?.registrar);
+  const parsed = original && ['success', 'partial'].includes(String(reportedStatus))
+    ? projectLookupEvidenceRdapPublication(publishedRegistration(rawDiagnostic ?? {}, registrar ?? {})) : null;
+  // The registrar publication is not exported. Carry per-date eligibility
+  // into the comparison without copying any rejected source values into it.
+  if (parsed && original) for (const field of REGISTRATION_DATES) {
+    if (!registrationDate(original, field, clocks.registrarFetchedAt, clocks.generatedAt).complete) parsed[field + 'Truncated'] = true;
+  }
+  const registrarStatus = reportedStatus === 'success' && !parsed ? 'partial' : reportedStatus;
   return compareRdapPublications(registryParsed, parsed, {
-    registryStatus: rdapDiagnostics?.status,
-    registrarStatus,
+    ...clocks, registryStatus: diagnostics.status, registrarStatus, registryFetchedAt: clocks.rdapFetchedAt,
   });
 }
 
-function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, generatedAt: string) {
+function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisParsed: unknown, boundary: PublicationBoundary,
+  originalId: string | null, domain: unknown, issues: ClockIssues) {
   if (value === undefined || value === null) return null;
   if (!validRegistrarStanding(value)) throw new TypeError('Lookup registrar standing is malformed or unsupported.');
-  if (!registrarStandingObservedBy(value, generatedAt)) {
-    throw new TypeError('Lookup registrar standing was observed after the evidence export time.');
-  }
   const retainedIanaIds = registrarIanaIds(rdapParsed, whoisParsed);
   const retainedIanaId = resolveRegistrarIanaId(rdapParsed, whoisParsed);
+  // Full role inventories are deliberately excluded. Losing the conflicting
+  // entity must not turn an unknown assessment into a claim on a single ID.
+  if (value.ianaId === null && originalId === null && retainedIanaIds.length > 0) return null;
   // A partial/error source can leave a valid response-level interpretation
   // whose identifying publication is deliberately omitted from the portable
   // export. Do not create an orphaned claim in that case. A contradictory
@@ -1057,6 +1130,16 @@ function projectRegistrarStanding(value: unknown, rdapParsed: unknown, whoisPars
   }
   if (value.ianaId !== retainedIanaId) {
     throw new TypeError('Lookup registrar standing does not match the retained registration sources.');
+  }
+  if (value.ianaId !== scopedRegistrarIanaId(domain, rdapParsed, whoisParsed)) return null;
+  // The assessment is derived from both catalogues; withholding one source
+  // while presenting the combined conclusion would misstate its basis.
+  const latest = [value.accreditation.observedAt, value.compliance.reviewedAt].filter(time => time !== null).sort().at(-1);
+  const clock = qualifyPublishedTime(latest, boundary.capturedAt, boundary.exportedAt);
+  if (clock.timeStatus === 'rejected' || clock.timeStatus === 'after_export') {
+    issues['registrar-standing'] = clock.timeStatus === 'after_export'
+      ? { timeStatus: 'after_export', reportedAt: clock.reportedAt } : { timeStatus: 'rejected' };
+    return null;
   }
   return {
     schema: REGISTRAR_STANDING_SCHEMA,
@@ -1084,7 +1167,8 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   const rdap = recordOrNull(body.rdap);
   const whois = recordOrNull(body.whois);
   const diagnostics = recordOrNull(body.diagnostics);
-  const projectedDiagnostics = lookupDiagnostics(diagnostics);
+  const originalClocks = registrationObservationClocks(body);
+  const projectedDiagnostics = lookupDiagnostics(diagnostics, rdap, whois, originalClocks, generatedAt);
   const rdapDiagnostics = recordOrNull(projectedDiagnostics.rdap);
   const whoisDiagnostics = recordOrNull(projectedDiagnostics.whois);
   const projectedRdap = projectLookupEvidenceRdapSourcePublication(
@@ -1099,39 +1183,49 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
   if (!projectedWhois) {
     throw new TypeError('Lookup evidence cannot publish complete WHOIS without normalised publication data.');
   }
-  const projectedRdapRecord = recordOrNull(projectedRdap) || {};
-  const projectedWhoisRecord = recordOrNull(projectedWhois) || {};
-  const rdapParsed = ['success', 'partial'].includes(String(projectedRdapRecord.status))
-    ? recordOrNull(projectedRdapRecord.parsed)
-    : null;
-  const whoisParsed = ['complete', 'partial'].includes(String(projectedWhoisRecord.status))
-    ? recordOrNull(projectedWhoisRecord.parsed)
-    : null;
+  const rdapParsed = recordOrNull(projectedRdap.parsed);
+  const whoisParsed = recordOrNull(projectedWhois.parsed);
+  // Re-exporting an older capture must not erase a negative qualification
+  // (for example, a dropped invalid ISO companion) or move its time limit.
+  const capturedAt = originalClocks.generatedAt ?? generatedAt;
+  function qualify(id: 'rdap' | 'whois', original: UnknownRecord | null, portable: UnknownRecord) {
+    const output = recordOrNull(portable.parsed);
+    if (!output || !original || !recordOrNull(original.parsed)) return;
+    const diagnostic = recordOrNull(diagnostics?.[id]) ?? {};
+    if (registrationSource(diagnostic, original).complete === false) output.complete = false;
+    const input = publishedRegistration(projectedDiagnostics[id], original);
+    const clock = id === 'rdap' ? originalClocks.rdapFetchedAt : originalClocks.whoisQueriedAt;
+    const time = portable[id === 'rdap' ? 'fetchedAt' : 'queriedAt'];
+    if (REGISTRATION_DATES.some(field =>
+      !registrationDate(input, field, clock, capturedAt).complete
+      && registrationDate(output, field, time, generatedAt).complete)) {
+      portable.status = projectedDiagnostics[id].status = 'partial';
+    }
+  }
+  qualify('rdap', rdap, projectedRdap);
+  qualify('whois', whois, projectedWhois);
   // Rebuild the pure interpretation from bounded source fields instead of
   // trusting a supplied derived object. This adds no collection or network
   // work and lets saved or fast responses carry current source-health-aware
   // interpretation in a deliberate analyst-created export.
-  const registryInsights = buildRegistryInsights({
-    rdapParsed,
+  const clocks = {
+    generatedAt,
     rdapStatus: rdapDiagnostics?.status,
-    rdapFetchedAt: projectedRdapRecord.fetchedAt,
-    whoisParsed,
+    rdapFetchedAt: projectedRdap.fetchedAt,
     whoisStatus: whoisDiagnostics?.status,
-    whoisQueriedAt: projectedWhoisRecord.queriedAt,
-  });
+    whoisQueriedAt: projectedWhois.queriedAt,
+  };
+  const registryInsights = buildRegistryInsights({ ...clocks, rdapParsed, whoisParsed });
   const query = projectLookupEvidenceQuery(body);
   const availabilityAnalysis = projectLookupEvidenceAvailability(body.availability);
   if (!validLookupObservationScope(recordOrNull(body.availability) ?? {}, query)) {
     throw new TypeError('Lookup evidence observation hostname must match its submitted registration context.');
   }
   const idn = projectedKnownRecord(idnAnalysis, LOOKUP_IDN_ANALYSIS_KEYS);
-  const evidence = {
-    schema: LOOKUP_EVIDENCE_SCHEMA,
-    schemaVersion: LOOKUP_EVIDENCE_SCHEMA_VERSION,
-    generatedAt,
-    application: buildPortableGeneratorMetadata(applicationVersion),
-    query,
+  const boundary = { capturedAt: originalClocks.generatedAt, exportedAt: generatedAt, portable: true };
+  const layers = qualifyLookupObservations({
     diagnostics: projectedDiagnostics,
+    availability: availabilityAnalysis,
     sources: {
       rdap: projectedRdap,
       whois: projectedWhois,
@@ -1140,18 +1234,30 @@ export function buildLookupEvidence(response: unknown, options: LookupEvidenceOp
       securityTxt: securityTxtSource(body.securityTxt),
       sslbl: sslblSource(body.sslbl),
     },
+  }, boundary);
+  const clockIssues = { ...retainedClockIssues(diagnostics?.clockIssues, layers), ...layers.issues };
+  const registrarStanding = projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, boundary,
+    resolveRegistrarIanaId(rdap?.parsed, whois?.parsed), query.registrableDomain, clockIssues);
+  if (body.registrarStanding == null && recordOrNull(recordOrNull(diagnostics?.clockIssues)?.['registrar-standing'])?.timeStatus === 'rejected') {
+    clockIssues['registrar-standing'] = { timeStatus: 'rejected' };
+  }
+  const evidence = {
+    schema: LOOKUP_EVIDENCE_SCHEMA,
+    schemaVersion: LOOKUP_EVIDENCE_SCHEMA_VERSION,
+    generatedAt,
+    application: buildPortableGeneratorMetadata(applicationVersion),
+    query,
+    diagnostics: { ...layers.diagnostics, ...(Object.keys(clockIssues).length ? { clockIssues } : {}) },
+    sources: layers.sources,
     analysis: {
-      availability: availabilityAnalysis,
+      availability: layers.availability,
       idn,
       registryInsights: projectLookupEvidenceRegistryInsights(registryInsights),
-      registryComparison: projectLookupEvidencePrivacySafeTree(compareRegistrySources(rdapParsed, whoisParsed, {
-        rdapStatus: rdapDiagnostics?.status,
-        whoisStatus: whoisDiagnostics?.status,
-      })),
+      registryComparison: projectLookupEvidencePrivacySafeTree(compareRegistrySources(rdapParsed, whoisParsed, clocks)),
       registrarPublicationComparison: projectLookupEvidencePrivacySafeTree(
-        registrarPublicationComparison(body, rdapParsed),
+        registrarPublicationComparison(body, rdapParsed, projectedDiagnostics.rdap, { ...originalClocks, generatedAt: capturedAt }),
       ),
-      registrarStanding: projectRegistrarStanding(body.registrarStanding, rdapParsed, whoisParsed, generatedAt),
+      registrarStanding,
     },
   };
   assertLookupEvidencePortableTree(evidence);

@@ -1,26 +1,23 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
-import { afterEach, describe, test } from 'node:test';
+import { inputPipe } from './helpers/input-pipe.mts';
+import { afterEach, describe, test, type TestContext } from 'node:test';
 
 import { reviewLocalMmdb } from '../cli/local-mmdb-review.mts';
 
-const execFileAsync = promisify(execFile);
 const directories: string[] = [];
 
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function namedPipe(): Promise<string> {
+async function namedPipe(t: TestContext): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-file-boundary-'));
   directories.push(directory);
-  const filename = path.join(directory, 'input.pipe');
-  await execFileAsync('mkfifo', [filename]);
-  return filename;
+  return inputPipe(t, directory);
 }
 
 async function runTool(script: string, args: readonly string[]): Promise<{
@@ -55,8 +52,8 @@ async function runTool(script: string, args: readonly string[]): Promise<{
 }
 
 describe('maintainer tool file boundaries', () => {
-  test('rejects non-regular technology inputs without blocking', { timeout: 30_000 }, async () => {
-    const pipe = await namedPipe();
+  test('rejects non-regular technology inputs without blocking', { timeout: 30_000 }, async t => {
+    const pipe = await namedPipe(t);
     const review = await runTool('tools/technology-example-review.mts', [
       pipe,
       '--id=official-example-20260808',
@@ -79,8 +76,8 @@ describe('maintainer tool file boundaries', () => {
     assert.match(verify.stderr, /regular file/iu);
   });
 
-  test('rejects non-regular catalogue sources without blocking', { timeout: 30_000 }, async () => {
-    const pipe = await namedPipe();
+  test('rejects non-regular catalogue sources without blocking', { timeout: 30_000 }, async t => {
+    const pipe = await namedPipe(t);
     const commands = [
       ['tools/cisa-kev-catalog.mts', ['--source', pipe, '--check']],
       ['tools/retire-browser-catalog.mts', ['--source', pipe, '--check']],
@@ -94,8 +91,8 @@ describe('maintainer tool file boundaries', () => {
     }
   });
 
-  test('rejects a non-regular local MMDB without blocking', { timeout: 30_000 }, async () => {
-    const pipe = await namedPipe();
+  test('rejects a non-regular local MMDB without blocking', { timeout: 30_000 }, async t => {
+    const pipe = await namedPipe(t);
     await assert.rejects(reviewLocalMmdb({
       address: '192.0.2.1',
       sourceLabel: 'Local fixture',
@@ -104,8 +101,8 @@ describe('maintainer tool file boundaries', () => {
     }, pipe), /must be a file/iu);
   });
 
-  test('summarises an unavailable non-regular browser result without blocking', { timeout: 30_000 }, async () => {
-    const pipe = await namedPipe();
+  test('summarises an unavailable non-regular browser result without blocking', { timeout: 30_000 }, async t => {
+    const pipe = await namedPipe(t);
     const result = await runTool('tools/playwright-results-summary.mts', [pipe]);
     assert.equal(result.timedOut, false);
     assert.equal(result.code, 0);

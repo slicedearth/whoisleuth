@@ -18,7 +18,7 @@
 <details class="mimicry-review card">
   <summary>
     <span>Brand mimicry review</span>
-    <span class:attention={review.items.some((item) => item.state === 'relationship')}>
+    <span class={{ attention: review.items.some((item) => item.state === 'relationship') }}>
       {review.label}{review.partial ? ' · partial' : ''}
     </span>
   </summary>
@@ -26,7 +26,7 @@
     <p class="intro">Review official-site relationships and page context as separate observations. No aggregate mimicry or maliciousness score is produced.</p>
     <div class="cue-grid">
       {#each review.items as item}
-        <article class:relationship={item.state === 'relationship'} class:unavailable={item.state === 'unavailable'}>
+        <article class={{ relationship: item.state === 'relationship', unavailable: item.state === 'unavailable' }}>
           <header><span>{item.label}</span><strong>{stateLabel(item.state)}</strong></header>
           <p>{item.detail}</p>
           {#if item.sharedValues.length}<p class="shared-values">Shared: {item.sharedValues.join(', ')}</p>{/if}

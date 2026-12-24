@@ -1,4 +1,5 @@
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
+import { CliUsageError } from './errors.mts';
 import { type CliHelpGroup, type CompletionShell } from './command-reference.mts';
 import { terminalOptions, jsonOutput, singleInputAction, type TerminalOptions } from './argument-values.mts';
 import type { RetainedSourceId } from '../packages/contracts/retained-source-edition.mts';
@@ -11,6 +12,8 @@ type CommandsArguments = {
   action: 'commands';
   output: 'terminal' | 'json';
   common: boolean;
+  find: string | null;
+  explain?: string;
   group: CliHelpGroup | null;
   mode: 'offline' | 'network' | null;
 } & TerminalOptions;
@@ -62,6 +65,15 @@ type LookalikeCalibrateArguments = {
   output: 'terminal' | 'json';
 } & TerminalOptions;
 
+function commandSearch(value: string | null): string | null {
+  if (value === null) return null;
+  const query = value.trim();
+  if (!query || query.length > 160 || query.split(/\s+/u).length > 8) {
+    throw new CliUsageError('Use 1 to 8 search terms (up to 160 characters). Try "whoisleuth commands --find --browse".');
+  }
+  return query;
+}
+
 export const SUPPORT_ARGUMENT_PARSERS = Object.freeze({
   completion: (parsed: ParsedCommandArguments<CompletionArguments['action']>): CompletionArguments => ({
     action: 'completion',
@@ -77,6 +89,8 @@ export const SUPPORT_ARGUMENT_PARSERS = Object.freeze({
     action: 'commands',
     output: jsonOutput(parsed),
     common: parsed.hasOption('--common'),
+    find: commandSearch(parsed.optionValue('--find')),
+    ...(parsed.hasOption('--explain') ? { explain: parsed.optionValue('--explain')! } : {}),
     group: parsed.optionValue('--group') as CliHelpGroup | null,
     mode: parsed.optionValue('--mode') as 'offline' | 'network' | null,
     ...terminalOptions(parsed),

@@ -367,6 +367,21 @@ test('workspace lifecycle idle lock is opt-in, responds to activity and persists
   await page.goto('/dashboard'); const row = await createEncrypted(page, 'Idle lock fixture'); await unlock(page, row.name);
   const choice = page.getByRole('combobox', { name: 'Auto-lock', exact: true }); await expect(choice).toHaveValue('0');
   await page.clock.install(); await choice.selectOption('5');
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === 'workspaces') {
+        IDBObjectStore.prototype.getAll = original;
+        throw new Error('Directory read interrupted');
+      }
+      return original.apply(this, args);
+    };
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(indicator(page)).toHaveText('Unavailable');
+  await expect(choice).toHaveValue('5');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(indicator(page)).toHaveText(row.name);
   await page.clock.fastForward(240_000); await page.keyboard.press('Shift');
   await page.clock.fastForward(240_000); await expect(indicator(page)).toHaveText(row.name);
   await page.clock.fastForward(60_000);

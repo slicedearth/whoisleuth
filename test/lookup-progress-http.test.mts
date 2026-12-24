@@ -88,7 +88,8 @@ test('buffered adapters are accepted without a second request and selected-page 
       assert.equal(init?.method, 'POST');
       assert.equal(new Headers(init?.headers).get('content-type'), 'application/json');
       assert.equal(init?.body, JSON.stringify({ url: 'https://example.test/review?case=example' }));
-      return Response.json(RESULT);
+      return Response.json({ ...RESULT, availability: { ...RESULT.availability, webObservationMode: 'selected_url',
+        observationHostname: 'example.test', http: { requestUrl: 'https://example.test/review' } } });
     },
   });
   assert.equal(result.ok, true); assert.equal(calls, 1);
@@ -125,6 +126,13 @@ test('a failed producer and an invalid final result never emit a final response'
   }
 });
 
+test('a valid stream for a different host cannot finish the submitted Lookup', async () => {
+  const result = await requestLookup('/api/lookup?q=login.example.test', {
+    fetchImpl: async () => new Response(frames().map(encodeLookupProgressEvent).join(''), { headers }),
+  });
+  assert.equal(!result.ok && result.kind, 'invalid_response');
+});
+
 test('a presentation callback cannot invalidate a valid stream', async () => {
   const result = await requestLookup('/api/lookup?q=example.test', {
     fetchImpl: async () => new Response(frames().map(encodeLookupProgressEvent).join(''), { headers }),
@@ -137,20 +145,20 @@ test('the progress envelope preserves the exact ordinary response depth boundary
   let nested: unknown = 'leaf';
   for (let index = 2; index < MAX_BOUNDED_JSON_DEPTH; index++) nested = { value: nested };
   const exact = { ...RESULT, rdap: { nested } };
-  const buffered = await requestLookup('/api/lookup', { fetchImpl: async () => Response.json(exact) });
+  const buffered = await requestLookup('/api/lookup?q=example.test', { fetchImpl: async () => Response.json(exact) });
   assert.equal(buffered.ok, true, 'the independent buffered boundary must admit the fixture');
   const content = [...frames().slice(0, -1), createLookupProgressFinal(3, SOURCES, exact)].map(encodeLookupProgressEvent).join('');
-  const streamed = await requestLookup('/api/lookup', { fetchImpl: async () => new Response(content, { headers }) });
+  const streamed = await requestLookup('/api/lookup?q=example.test', { fetchImpl: async () => new Response(content, { headers }) });
   assert.deepEqual(streamed, buffered);
   const excess = { ...exact, rdap: { nested: { value: nested } } };
   const rejected = [...frames().slice(0, -1), createLookupProgressFinal(3, SOURCES, excess)].map(encodeLookupProgressEvent).join('');
-  const outcome = await requestLookup('/api/lookup', { fetchImpl: async () => new Response(rejected, { headers }) });
+  const outcome = await requestLookup('/api/lookup?q=example.test', { fetchImpl: async () => new Response(rejected, { headers }) });
   assert.equal(outcome.ok, false); if (!outcome.ok) assert.equal(outcome.kind, 'invalid_response');
 });
 
 test('a stalled stream respects the existing browser deadline and cancels its body', async () => {
   let cancelled = false;
-  const result = await requestLookup('/api/lookup', { timeoutMs: 10,
+  const result = await requestLookup('/api/lookup?q=example.test', { timeoutMs: 10,
     fetchImpl: async () => new Response(new ReadableStream({
       start(controller) { controller.enqueue(new TextEncoder().encode(encodeLookupProgressEvent(createLookupProgressStart('deep', SOURCES)))); },
       cancel() { cancelled = true; },

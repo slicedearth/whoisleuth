@@ -1,7 +1,7 @@
 // Marker-gated WHOIS registry dialect parsing. Ambiguous aliases stay scoped
 // to complete response signatures and share the generic parser's bounds.
 
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 
 import { hasNicKgRegistrationEvidence } from './whois-authority.mts';
 import {
@@ -170,10 +170,16 @@ function applyWhoisDialects(
         const parenthesized = boundedLine.match(/\(([a-z0-9.-]{1,253})\)[ \t]*$/i)?.[1] || '';
         const leadingAscii = boundedLine.match(/^([a-z0-9.-]{1,253})(?:[ \t]|$)/i)?.[1] || '';
         const unicodeDomain = boundedLine.replace(/[ \t]+\([^\r\n()]{1,253}\)[ \t]*$/, '').trim();
-        const domain = [parenthesized, leadingAscii, domainToASCII(unicodeDomain)]
+        const fallback = unicodeDomain.endsWith('.') ? '' : normalizeEvidenceDomain(unicodeDomain);
+        const domain = [parenthesized, leadingAscii, fallback]
           .find((candidate) => WHOIS_DOMAIN_RE.test(candidate));
         const bounded = boundedWhoisValue(domain, whoisFieldLimit('domainName'));
         if (bounded.value) fields.domainName = bounded.value;
+        else if (/[\\/?#%]/u.test(unicodeDomain)
+          && fields.domainName === boundedWhoisValue(rawDomainLine, whoisFieldLimit('domainName')).value) {
+          // Do not fall back to the same unqualified generic field or discard another hop's value.
+          delete fields.domainName;
+        }
         if (bounded.truncated) truncatedFields.add('domainName');
       }
       for (const match of text.matchAll(/^[ \t]*registration status[ \t]*:[ \t]*([^\r\n]+)/gim)) {

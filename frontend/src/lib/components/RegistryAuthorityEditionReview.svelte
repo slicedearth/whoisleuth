@@ -118,7 +118,7 @@
       {#if result.unreviewed}<p>{result.unreviewed} rows could not be compared, including notices with multiple gaining registrars.</p>{/if}
     {:else if result.kind === 'metrica'}
       {#if result.days.length}
-        {@const latest = result.days[0]!}
+        {const latest = $derived(result.days[0]!)}
         <p>{latest.day} · {latest.reportedPhishing} domains reported for phishing · {latest.reportedAbuse} reported for any covered abuse · {latest.delegations} delegations observed.</p>
         {#if result.days.length > 1}
           <details><summary>Earlier dates in this file ({result.days.length - 1})</summary>

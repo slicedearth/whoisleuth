@@ -2,7 +2,7 @@
 
 import { createRequire } from 'node:module';
 import EXIT_CODES from '../cli/exit-codes.mts';
-import { metaActionDefinition, staticCliHelp } from '../cli/command-reference.mts';
+import { CLI_META_ACTION_BY_ID } from '../packages/contracts/cli-grammar.mts';
 import { presentTerminalOutput, terminalPresentation } from '../cli/terminal-presentation.mts';
 
 let closeActiveOutput: (() => void) | undefined;
@@ -18,8 +18,9 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 const argv = process.argv.slice(2);
-const help = staticCliHelp(argv);
-if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0] ?? '')) {
+const versionOnly = argv.length === 1 && CLI_META_ACTION_BY_ID.version.aliases.includes(argv[0] ?? '');
+const help = versionOnly ? null : (await import('../cli/command-reference.mts')).staticCliHelp(argv);
+if (versionOnly) {
   const require = createRequire(import.meta.url);
   const metadata = require('../package.json') as { version?: unknown };
   if (typeof metadata.version !== 'string' || !metadata.version) {
@@ -45,7 +46,7 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
       onConfigRead: path => { configurationInput = path; },
     });
   } catch (error) {
-    process.stderr.write(`Usage error: ${errorsModule.boundedCliErrorMessage(error, 'Invalid CLI profile')}\n`);
+    process.stderr.write(errorsModule.formatCliProblem('Usage error', error, 'Invalid CLI profile'));
     process.exitCode = EXIT_CODES.USAGE;
     profileResolutionFailed = true;
     resolvedArgv = [];
@@ -88,7 +89,7 @@ if (argv.length === 1 && metaActionDefinition('version').aliases.includes(argv[0
     }
     process.exitCode = code;
   }).catch((error: unknown) => {
-    process.stderr.write(`Internal CLI error: ${errorsModule.boundedCliErrorMessage(error)}\n`);
+    process.stderr.write(errorsModule.formatCliProblem('Internal CLI error', error, 'Unexpected command failure'));
     process.exitCode = 70;
   }).finally(() => {
     closeActiveOutput = undefined;

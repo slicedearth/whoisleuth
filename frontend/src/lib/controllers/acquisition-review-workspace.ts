@@ -86,7 +86,7 @@ export function createAcquisitionReviewWorkspace(
     isReconfirmed() {
       return confirmation !== null && confirmation === intentIdentity();
     },
-    async prepareDownload() {
+    async prepareDownload(generatedAt?: string) {
       const identity = intentIdentity();
       // JSON-owned bounded review fields detach Svelte proxies and freeze intent
       // before the digest await, without replacing current Lookup evidence.
@@ -103,6 +103,7 @@ export function createAcquisitionReviewWorkspace(
         );
       const exported = await buildAcquisitionDecisionPacket({
         ...snapshot.draft,
+        generatedAt,
         target: snapshot.context.target,
         synthetic: snapshot.context.synthetic,
         evidenceObservedAt: snapshot.context.observedAt,

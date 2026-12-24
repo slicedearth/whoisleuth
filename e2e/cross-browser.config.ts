@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import base from '../playwright.config.ts';
 import { PLAYWRIGHT_FUNCTIONAL_PROJECT } from '../tools/playwright-execution-contract.mts';
+import { CROSS_BROWSER_DEVICES } from '../tools/playwright-browser-requirements.mts';
 
 const functional = base.projects?.find(project => project.name === PLAYWRIGHT_FUNCTIONAL_PROJECT);
 if (!functional) throw new Error('Cross-browser checks require the ordinary functional configuration.');
@@ -33,7 +34,8 @@ export default defineConfig({
   testDir: __dirname,
   projects: [
     ...base.projects!.filter(project => functional.dependencies?.includes(project.name ?? '')),
-    ...(['Desktop Firefox', 'Desktop Safari'] as const).map(device => ({
+    // The launcher derives its Firefox and WebKit requirements from the same devices.
+    ...CROSS_BROWSER_DEVICES.map(device => ({
       ...functional,
       name: devices[device].defaultBrowserType,
       testMatch: specifications,

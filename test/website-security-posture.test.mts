@@ -90,6 +90,15 @@ function byId(
 }
 
 describe('passive website security posture', () => {
+  test('a cut direct CAA answer keeps its records but leaves the review partial, unless a complete policy walk replaces it', () => {
+    const cut = dns({ diagnostics: { caa: { status: 'success', detail: 'records', truncated: false, discarded: 1 } } });
+    const walk = { source: 'dns', status: 'success', complete: true, truncated: false, policyVersion: 1, records: cut.records.caa };
+    for (const [evidence, status] of [[dns(), 'success'], [cut, 'partial'], [{ ...cut, caaPolicy: walk }, 'success']] as const) {
+      const result = analyze({ dns: evidence });
+      assert.deepEqual([byId(result, 'caa_observed').state, result.status, result.complete], ['observed', status, status === 'success']);
+    }
+  });
+
   test('counts missing controls as review findings without treating absence itself as adverse', () => {
     const result = analyze({
       http: http({ response: { status: 200, securityHeaders: {} } }),

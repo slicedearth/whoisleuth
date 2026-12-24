@@ -91,7 +91,7 @@
     <div class="retained-observations">
       <h3>Retained observation sources</h3>
       {#each matrix.rows.filter((row) => row.observationId) as row (row.domain)}
-        {@const baseline = active.desiredPostureBaselines.find((item) => item.domain === row.domain)}
+        {const baseline = $derived(active.desiredPostureBaselines.find((item) => item.domain === row.domain))}
         <details id={row.observationId ?? undefined}>
           <summary><span class="observation-heading"><span>{row.domain}</span><strong>{row.observationAt ? date(row.observationAt) : 'No unique latest observation'}</strong></span></summary>
           <p>Expected settings updated {row.baselineUpdatedAt ? date(row.baselineUpdatedAt) : 'at an unavailable time'}.</p>

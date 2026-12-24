@@ -8,7 +8,7 @@ import {
 export type JsonRecord = JsonObject;
 
 export type SourceStatus = {
-  status?: string;
+  status?: string | undefined;
   errorCode?: string | null;
   endpoint?: string | null;
   transportSecurity?: string | null;

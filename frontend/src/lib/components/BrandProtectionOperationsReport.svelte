@@ -12,6 +12,7 @@
   } from '#lib/analysis/brand-protection-operations-report.ts';
   import OperationsContributors from './OperationsContributors.svelte';
   import OperationsCaseScope from './OperationsCaseScope.svelte';
+  import { followUpCohort } from '#lib/analysis/follow-up-cohort.ts';
   import CaseRecipientHistory from './CaseRecipientHistory.svelte';
 
   let {
@@ -22,9 +23,13 @@
     sourceState: OperationsReportSourceState;
   } = $props();
 
+  let horizon = $state(24), showFollowUps = $state(false);
   let audience = $state<'analyst' | 'operations' | 'executive'>('analyst');
   let window = $state<OperationsReportWindow>('30d');
   let reviewNow = $state(new Date().toISOString());
+  const cohort = $derived(sourceState === 'ready' && showFollowUps && Number.isInteger(horizon) && horizon>=1 && horizon<=8760
+    ? followUpCohort(records,operationsReportWindowBounds(window, reviewNow),horizon) : null);
+
   let message = $state('');
   const review = $derived(buildBrandProtectionOperationsReview(records, { sourceState, window, now: reviewNow }));
   const report = $derived(review.report);
@@ -92,8 +97,8 @@
 
     {#if audience === 'analyst'}
       <div class="metric-grid" role="group" aria-label="Analyst follow-up counts">
-        <article class:attention={counts.overdue > 0}><strong>{counts.overdue}</strong><span>Overdue</span><small>Non-terminal actions with a past due date</small></article>
-        <article class:attention={counts.followUpDue > 0}><strong>{counts.followUpDue}</strong><span>Follow-up due</span><small>Non-terminal actions with a reached follow-up date</small></article>
+        <article class={{ attention: counts.overdue > 0 }}><strong>{counts.overdue}</strong><span>Overdue</span><small>Non-terminal actions with a past due date</small></article>
+        <article class={{ attention: counts.followUpDue > 0 }}><strong>{counts.followUpDue}</strong><span>Follow-up due</span><small>Non-terminal actions with a reached follow-up date</small></article>
         <article><strong>{counts.readyForReview}</strong><span>Ready for review</span><small>Readiness is distinct from review or authorisation</small></article>
         <article><strong>{counts.submitted}</strong><span>Submitted</span><small>State explicitly recorded as submitted</small></article>
       </div>
@@ -147,6 +152,23 @@
     <ul class="limitations">{#each report.limitations as limitation}<li>{limitation}</li>{/each}</ul>
   </details>
   {#if message}<p class="message" role="status">{message}</p>{/if}
+  {#if sourceState === 'ready' && audience === 'analyst'}
+    <details bind:open={showFollowUps}>
+      <summary>What did later checks show?</summary>
+      <p>One entry per exact object in each Case, measured from its first recorded submission in this window. Provider replies do not count as observations.</p>
+      <label>Minimum hours after submission <input type="number" min="1" max="8760" step="1" bind:value={horizon} /></label>
+      <button type="button" class="btn" onclick={() => {horizon=24;}}>24 hours</button>
+      <button type="button" class="btn" onclick={() => {horizon=168;}}>7 days</button>
+      {#if cohort}
+        {const n = $derived(cohort.counts)}
+        <p>This is the latest check at or after {horizon} hours and before the report closes, not a reading at exactly {horizon} hours.</p>
+        <p role="status">Not reproduced at latest comparable check: {n.notReproduced} of {cohort.due} due. {cohort.unresolved} of those due remain unresolved.</p>
+        <p>Eligible: {cohort.eligible} · not yet due: {n.pending} · later observed: {n.observed} · reappeared: {n.returned}.</p>
+        <p>No recheck: {n.missing} · early only: {n.early} · inconclusive: {n.unobservable}. Submissions without exact scope: {cohort.unscoped}.</p>
+        <p>Check missing observations before interpreting the counts. These snapshots do not establish continuous removal or its cause.</p>
+      {:else}<p>Enter a whole number from 1 to 8,760 hours.</p>{/if}
+    </details>
+  {/if}
   {#if sourceState === 'ready'}<CaseRecipientHistory {records} window={operationsReportWindowBounds(window, reviewNow)} windowLabel={windowLabel()} />{/if}
 </section>
 

@@ -215,6 +215,40 @@ export async function expectFocusedResultsVisible(page: Page, results: Locator, 
   await expect(firstResult).toBeInViewport({ ratio: 1 });
 }
 
+// Bounds alone miss a visually lopsided mark. Sample the painted union in
+// StatusMark's 16-unit drawing space. Ignore the common circular frame and
+// sample each distinct drawing just once, even in a long evidence table.
+export async function statusMarkWeights(scope: Locator) {
+  return scope.locator('svg.status-mark:visible .ink').evaluateAll(groups => {
+    const measured = new Set<string>();
+    return groups.flatMap(group => {
+      const shapes = [...group.querySelectorAll<SVGGeometryElement>('path,circle')].map(shape => {
+        const style = getComputedStyle(shape);
+        return { shape, fill: style.fill !== 'none', stroke: style.stroke !== 'none', width: style.strokeWidth };
+      });
+      const key = shapes.map(({ shape, fill, stroke, width }) =>
+        [shape.outerHTML, fill, stroke, width].join(':')).join('|');
+      if (measured.has(key)) return [];
+      measured.add(key);
+      let count = 0;
+      let totalX = 0;
+      let totalY = 0;
+      for (let y = 0.25; y < 16; y += 0.5) {
+        for (let x = 0.25; x < 16; x += 0.5) {
+          const point = new DOMPoint(x, y);
+          if (!shapes.some(({ shape, fill, stroke }) =>
+            (fill && shape.isPointInFill(point)) || (stroke && shape.isPointInStroke(point)))) continue;
+          count++;
+          totalX += x;
+          totalY += y;
+        }
+      }
+      return [{ name: group.closest('svg')?.getAttribute('data-icon'),
+        offset: count ? Math.hypot(totalX / count - 8, totalY / count - 8) : null }];
+    });
+  });
+}
+
 export async function expectCentredStatusMarks(scope: Locator) {
   const marks = scope.locator('svg.status-mark:visible');
   await expect(marks.first()).toBeVisible();
@@ -224,11 +258,34 @@ export async function expectCentredStatusMarks(scope: Locator) {
     const matrix = ink?.getScreenCTM();
     if (!bounds || !matrix || (bounds.width === 0 && bounds.height === 0)) return null;
     const glyph = new DOMPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2).matrixTransform(matrix);
-    const box = element.getBoundingClientRect();
+    // In a chart, compare the painted glyph with the actual node behind it.
+    // Some engines include the offset from the parent SVG origin in a nested SVG's bounds.
+    const frame = element.matches('.agreement-glyph') ? element.parentElement?.querySelector('.agreement-marker') : element;
+    if (!frame) return null;
+    const box = frame.getBoundingClientRect();
     return { name: element.getAttribute('data-icon'), offsetX: Math.abs(glyph.x - (box.left + box.width / 2)),
       offsetY: Math.abs(glyph.y - (box.top + box.height / 2)) };
   }));
   expect(geometry.filter(value => !value || value.offsetX > 0.6 || value.offsetY > 0.6)).toEqual([]);
+  const weights = await statusMarkWeights(scope);
+  expect(weights.length).toBeGreaterThan(0);
+  // Allow for asymmetry (a question mark, for example), up to 10% of the frame.
+  expect(weights.filter(mark => mark.offset === null || mark.offset > 1.6)).toEqual([]);
+}
+
+export async function expectOptionTextFits(select: Locator, options: 'selected' | 'all' = 'selected') {
+  await expect(select).toBeVisible();
+  const fit = await select.evaluate(async (element: HTMLSelectElement, mode) => {
+    await document.fonts.ready;
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+    const width = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const labels = Array.from(mode === 'all' ? element.options : element.selectedOptions, option => option.label);
+    return { count: labels.length, clipped: labels.filter(label => context.measureText(label).width > width) };
+  }, options);
+  expect(fit.count).toBeGreaterThan(0);
+  expect(fit.clipped).toEqual([]);
 }
 
 export async function expectNoHorizontalOverflow(page: Page) {
@@ -271,7 +328,7 @@ export async function openLookupOptionalSources(page: Page): Promise<void> {
 }
 
 export async function openLookupOverviewReviews(page: Page): Promise<void> {
-  const overview = page.getByRole('region', { name: 'Evidence overview', exact: true });
+  const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
   const summary = overview.getByText('Observations and next reviews', { exact: true });
   const details = summary.locator('..');
   await expect(summary).toBeVisible();

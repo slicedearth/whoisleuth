@@ -1,11 +1,12 @@
+import { CLI_META_ACTIONS, CLI_META_ACTION_BY_ID } from '../packages/contracts/cli-grammar.mts';
 import { INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
-import type { CliOptionValueKind, CliOptionOccurrence, CliOptionScope, CliPositionalValueKind, CliPositionalInputSource, CliMetaActionId, CliMetaAction, CliOptionIntegerRange, CliOptionSpec, CliPositionalSpec, CliGrammarConstraint, CliCommandGrammar } from '../packages/contracts/cli-grammar.mts';
+import type { CliOptionValueKind, CliOptionOccurrence, CliOptionScope, CliPositionalValueKind, CliPositionalInputSource, CliMetaActionId, CliOptionIntegerRange, CliOptionSpec, CliPositionalSpec, CliGrammarConstraint, CliCommandGrammar } from '../packages/contracts/cli-grammar.mts';
 import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../packages/analysis/project-metadata.mts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS, WORKSPACE_ARCHIVE_VERSION } from '../packages/contracts/case-portability.mts';
 import { type CliCommand, type CliHelpGroup } from '../packages/contracts/cli-command-semantics.mts';
-import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy.mts';
-import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/investigation/investigation-manifest.mts';
+import { CLI_FAIL_POLICIES_BY_COMMAND, type CliFailPolicyCommand } from './fail-policy-options.mts';
+import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../packages/contracts/investigation-package-limits.mts';
 import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
 import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
@@ -86,60 +87,27 @@ type CliCommandDefinition = Readonly<{
 const CLI_CASE_OPERATIONS = ['show', 'compare', 'open', 'note', 'pin', 'link', 'withdraw-link', 'assess', 'recheck', 'incident-link', 'action', 'action-event', 'recheck-question', 'close-object'] as const;
 const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact'] as const;
 
-const CLI_META_ACTIONS: readonly CliMetaAction[] = Object.freeze([
-  Object.freeze({
-    id: 'help',
-    aliases: Object.freeze(['--help', '-h']),
-    scope: 'root_or_command',
-    precedence: 'before_command_grammar',
-    bypassesOrdinaryRequirements: true,
-    acceptsAdditionalArguments: false,
-  }),
-  Object.freeze({
-    id: 'version',
-    aliases: Object.freeze(['--version', '-V']),
-    scope: 'root_only',
-    precedence: 'before_command_grammar',
-    bypassesOrdinaryRequirements: true,
-    acceptsAdditionalArguments: false,
-  }),
-]);
-const CLI_META_ACTION_BY_ID = Object.freeze(Object.fromEntries(
-  CLI_META_ACTIONS.map((action) => [action.id, action]),
-)) as Readonly<Record<CliMetaActionId, CliMetaAction>>;
-
 // Human-facing command reference kept separate from command execution so
 // additions do not expand the already broad runtime controller.
 
-const HELP_INTRO = `WHOISleuth CLI
-Domain investigation from your terminal.
+const HELP_INTRO = `Quick start (no requests):
+  whoisleuth lookup example.test --plan
+  whoisleuth lookup --help
+  whoisleuth commands --find "compare saved lookups"
 
-Quick start:
-  whoisleuth
-  whoisleuth example.test
-  whoisleuth lookup example.test --deep
-  cat domains.txt | whoisleuth bulk --jsonl
+Network commands and bare targets collect without a confirmation prompt.
+Fast lookup is the default; deep collection may disclose the target to more sources.
+--plan shows sources and limits offline where supported.
 `;
 
 const HELP_FOOTER = `
-Run "whoisleuth <command> --help" for focused usage and an example.
-With no arguments, an eligible interactive terminal opens a bounded launcher;
-redirected or unsupported terminals continue to print this help. No request
-starts until a Lookup plan is shown and the analyst confirms collection.
-Use --json or --jsonl where supported for machine-readable stdout.
-Use --output <file> for atomic private file output and --force to replace it.
-Use -- before positional filenames that begin with a hyphen; ./ also makes a
-filename unambiguous, for example: whoisleuth verify-artifact -- ./-evidence.json.
-Use --palette auto, light, or dark after the command to select a fixed terminal
-colour palette; --no-color, NO_COLOR, and redirected output still suppress ANSI.
-Use --config <file> and --profile <name> for explicit versioned safe defaults.
-Registry scaffold is the exception: its --profile selects a fixture capability
-profile and --config is rejected, so bootstrap defaults cannot alter fixtures.
-An ICANN-recognised public domain, reserved documentation domain, IP, or ASN
-may replace "lookup"; URL-like or ambiguous input requires the explicit
-command. Both forms use the same Lookup options.
-Diagnostics are written to stderr. Fast lookup is the default; deep collection
-must be requested explicitly and can disclose a target to additional sources.
+More: whoisleuth commands · whoisleuth <command> --help
+Flags: whoisleuth commands --explain --browse
+Run whoisleuth alone in a terminal for the launcher. It shows a plan and
+asks before collecting. Choose b to preview a command without running it.
+
+Defaults: --config <file> with optional --profile <name>.
+For registry-scaffold, --profile selects a fixture; --config is not accepted.
 
 Copyright 2026 slicedearth. Licensed under AGPL-3.0-only.
 Source and licence: ${WHOISLEUTH_SOURCE_REPOSITORY_URL}
@@ -260,6 +228,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--quiet': flag('Suppress ordinary terminal presentation.', 'idempotent'),
   '--no-color': flag('Suppress ANSI colour in terminal output.', 'idempotent'),
   '--common': flag('Show only commands marked as common.'),
+  '--find': text('Find a task, format or exact option such as --browse. Quote multiple words to require all of them.', true),
   '--group': enumeration('Filter commands by task group.', ['investigate', 'respond', 'assure', 'utilities']),
   '--mode': enumeration('Filter commands by offline or network collection mode.', ['offline', 'network']),
   '--workflow': text('Label the workflow recorded in the evidence manifest.', true),
@@ -277,14 +246,16 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--summary': flag('Show a concise terminal result.'),
   '--verbose': flag('Show the detailed terminal result.'),
   '--browse': flag('Open the interactive terminal evidence browser.'),
+  '--plain': flag('Print a compact text summary for pipelines without colour, wrapping or progress. Use --json for a versioned document.'),
+  '--linear': flag('Read the report in order, without columns, colour, moving progress or screen redraws.'),
   '--interactive': flag('Prompt for missing supported inputs on an interactive terminal.'),
   '--save-lookup': file('After a normal evidence-browser close, save the completed private Lookup JSON to a new file.'),
   '--strict-exit': flag('Use the command’s strict outcome policy when deciding the exit status.'),
   '--brand-profile': file('Read a local Brand Profile export for danger-policy comparisons; no additional requests or profile retention.'),
   '--brand-id': text('Select an exact profile ID when --brand-profile contains multiple profiles.'),
-  '--source-edition': file('Apply a reviewed local edition to a Deep Lookup, or recheck a saved Deep Lookup against SSLBL.'),
+  '--source-edition': file('Apply a reviewed KEV or registrar edition to a Deep Lookup, or recheck a saved Deep Lookup against a historical SSLBL edition.'),
   '--source-digest': text('Verify the edition against its separately obtained sha256: digest.'),
-  '--source-cache': file('Read an SSLBL or KEV cache for a Deep Lookup, or SSLBL for offline certificate review; never refresh it.'),
+  '--source-cache': file('Read a KEV cache for a Deep Lookup, or an existing SSLBL cache for offline historical review; never refresh it.'),
   '--fail-on': optionDefinition('policy_list', 'Return a failure-policy exit status for the selected comma-separated outcomes.', {
     values: (command) => CLI_FAIL_POLICIES_BY_COMMAND[command as CliFailPolicyCommand] ?? [],
   }),
@@ -331,6 +302,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--mail-profile': enumeration('Choose the expected mail posture for the review.', ['standard', 'defensive-no-mail', 'parked'], 'standard'),
   '--sarif': flag('Write the posture review as SARIF.'),
   '--owned-domain': flag('Declare that the reviewed domain is owned by the analyst.'),
+  '--include-identifiers': flag('Include observation hostnames and retained leaf SHA-1 fingerprints, which are omitted by default.'),
   '--include-inherited-dns': flag('Explicitly review inherited DMARC, reporting boundaries and parent-delegation evidence.'),
   '--trust-anchor': file('Read the analyst-selected DNSSEC trust anchor.'),
   '--owned-or-authorized': flag('Acknowledge ownership or permission for this active collection.'),
@@ -475,6 +447,15 @@ function grammarConstraints(
     ...(commandOptions.includes('--browse') && commonOptions.includes('--output')
       ? [constraint({ kind: 'mutually_exclusive', options: ['--browse', '--output'] })]
       : []),
+    ...(commandOptions.includes('--plain') && commandOptions.includes('--linear')
+      ? [
+          constraint({ kind: 'mutually_exclusive', options: ['--plain', '--linear'] }),
+          ...['--plain', '--linear'].map(option => constraint({
+            kind: 'excludes_all', option,
+            excludedOptions: [...machineOutputOptions, ...commandOptions.filter(item =>
+              ['--browse', '--summary', '--verbose', '--quiet', '--events', '--recover-output'].includes(item))],
+          })),
+        ] : []),
     ...commandConstraints,
   ]);
 }

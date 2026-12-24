@@ -25,7 +25,7 @@ function lookup(domain = 'example.test', generatedAt = observedAt) {
   return {
     schema: 'whoisleuth.cli.lookup', version: 1, generatedAt, mode: 'deep', type: 'domain', query: domain, registrableDomain: domain,
     diagnostics: { rdap: { status: 'success', observedAt: generatedAt }, whois: { status: 'partial', observedAt: generatedAt } },
-    rdap: { parsed: { registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], dnssec: 'signed', nameservers: ['ns1.example.test'] } },
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], dnssec: 'signed', nameservers: ['ns1.example.test'] } },
     whois: { parsed: { nameservers: ['ns1.example.test'] } },
     availability: {
       dns: {
@@ -157,6 +157,63 @@ describe('CLI domain-control observations', () => {
     assert.equal(observation.fields.find((item) => item.id === 'caa_policy')?.state, 'observed');
   });
 
+  test('a DNS query whose status contradicts its detail is not observed in a saved Lookup or its control review', () => {
+    const families = { ns: 'delegated_nameservers', mx: 'mail_exchangers', caa: 'caa_policy' } as const;
+    const settled = { status: 'success', discarded: 0, truncated: false };
+    const read = (diagnostics: Record<string, unknown>, records: Record<string, unknown[]> = {}) => {
+      const value = lookup();
+      Object.assign(value.availability.dns, { diagnostics });
+      Object.assign(value.availability.dns.records, records);
+      const document = parseSavedLookupDocument(JSON.stringify(value));
+      const direct = domainControlObservationFromSavedLookup(document);
+      const report = buildCliDomainControlReview(JSON.stringify({ schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+        manifest: manifest(), lookups: [document] }), observedAt);
+      assert.deepEqual(report.observations[0]?.fields, direct.fields);
+      return { report, field: (id: string) => direct.fields.find(item => item.id === id)! };
+    };
+    const controls = read({ ns: { ...settled, detail: 'records' }, mx: { ...settled, detail: 'records' }, caa: settled });
+    for (const id of Object.values(families)) assert.equal(controls.field(id).state, 'observed', id);
+    assert.equal(controls.report.review.state, 'aligned');
+    for (const [family, id] of Object.entries(families)) {
+      assert.equal(read({ [family]: { ...settled, detail: 'records' } }, { [family]: [] }).field(id).state, 'partial');
+    }
+    for (const detail of ['timeout', 'name_not_found']) {
+      const all = read(Object.fromEntries(Object.keys(families).map(family => [family, { ...settled, detail }])));
+      for (const id of Object.values(families)) {
+        assert.deepEqual([all.field(id).state, all.field(id).values], ['partial', controls.field(id).values], id + ' ' + detail);
+      }
+      assert.notEqual(all.report.review.state, 'aligned', detail);
+      for (const [family, id] of Object.entries(families)) {
+        const one = read({ ns: settled, mx: settled, caa: settled, [family]: { ...settled, detail } });
+        for (const other of Object.values(families)) assert.equal(one.field(other).state, other === id ? 'partial' : 'observed', other + ' beside ' + id);
+      }
+    }
+    // A complete negative answer is still an observation. One recorded with a timeout is not.
+    const absent = (detail?: string) => read({ mx: { ...settled, status: 'not_found', ...(detail ? { detail } : {}) } }, { mx: [] }).field('mail_exchangers').state;
+    assert.deepEqual([absent('no_data'), absent(), absent('timeout')], ['observed', 'observed', 'partial']);
+    // A cut answer keeps its values as context, but cannot settle them or an absence.
+    for (const limit of [{ complete: false }, { truncated: true }, { discarded: 1 }]) for (const [family, id] of Object.entries(families)) {
+      const cut = { ...settled, detail: 'records', ...limit };
+      assert.deepEqual([read({ [family]: cut }).field(id).state, read({ [family]: cut }).field(id).values], ['partial', controls.field(id).values], id);
+      assert.equal(read({ [family]: cut }, { [family]: [] }).field(id).state, 'partial', id);
+    }
+  });
+
+  test('TLS history rejects a different handshake host and conflicting public keys', () => {
+    const fields = (extra: Record<string, unknown>) => {
+      const value = lookup();
+      Object.assign(value.availability.tls, extra);
+      return domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(value))).fields;
+    };
+    for (const field of fields({ sniHost: 'other.test' }).filter(field => field.source === 'TLS')) {
+      assert.equal(field.state, 'partial');
+      assert.deepEqual(field.values, []);
+    }
+    const conflict = fields({ sniHost: 'example.test', spkiSha256: 'c'.repeat(64) });
+    assert.equal(conflict.find(field => field.id === 'tls_public_key')?.state, 'partial');
+    assert.equal(conflict.find(field => field.id === 'tls_certificate')?.state, 'observed');
+  });
+
   test('maps separately attributed bounded lookup evidence without raw payloads', () => {
     const document = parseSavedLookupDocument(JSON.stringify(lookup()));
     const observation = domainControlObservationFromSavedLookup(document);
@@ -193,6 +250,16 @@ describe('CLI domain-control observations', () => {
       '"numericExtension":1.7976931348623157e308,"registrar":',
     );
     assert.doesNotThrow(() => parseSavedLookupDocument(finite));
+  });
+
+  test('uses the published issuer organisation when the common name is absent', () => {
+    const item = lookup();
+    Object.assign(item.availability.tls.certificate, { issuer: { organizations: ['Example Issuer'] } });
+    const result = buildCliDomainControlReview(JSON.stringify({
+      schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+      manifest: manifest(), lookups: [item],
+    }), observedAt);
+    assert.equal(result.review.domains[0]?.comparisons.find(row => row.field === 'tlsIssuer')?.state, 'aligned');
   });
 
   test('uses only the newest supplied lookup per domain for desired-state review', () => {
@@ -263,6 +330,140 @@ describe('CLI domain-control observations', () => {
       () => buildCliDomainControlReview(input, observedAt),
       /Domain-control review input contains a duplicate object key/u,
     );
+  });
+
+  test('a publication for another domain or an incomplete one cannot establish a registration change', () => {
+    const later = '2026-08-06T01:02:03.000Z';
+    const observe = (at: string, registrar: string, rdap: object, whois?: object) => {
+      const source = lookup('example.test', at);
+      Object.assign(source.rdap.parsed, { registrar: { name: registrar }, dnssec: registrar === 'First Registrar' ? 'signed' : 'unsigned', nameservers: [`ns.${registrar.split(' ')[0]!.toLowerCase()}.example`], ...rdap });
+      if (whois) {
+        source.diagnostics.whois.status = 'complete';
+        Object.assign(source.whois, { parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar', nameservers: ['ns.whois.example'], ...whois } });
+      }
+      return domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(source)));
+    };
+    const changed = (...observations: ReturnType<typeof observe>[]) => buildDomainControlFlightRecorder({
+      schema: DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_SCHEMA, version: DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION, observations, approvedWindows: [],
+    }, later).events.filter(event => event.kind === 'observed_change').map(event => event.field).sort();
+    const own = { domain: 'example.test' }, other = { domain: 'other.test' };
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', own), observe(later, 'Next Registrar', own)), ['registrar', 'registry_dnssec', 'registry_nameservers']);
+    for (const [before, after] of [[other, other], [own, other], [own, { ...own, serverTruncated: true }]] as const) {
+      for (const whois of [undefined, {}]) {
+        assert.deepEqual(changed(observe(observedAt, 'First Registrar', before, whois), observe(later, 'Next Registrar', after, whois)), [], JSON.stringify([before, after, whois]));
+      }
+    }
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', own), observe(later, 'Next Registrar', { ...own, truncatedEntityRoles: ['registrar'] })), ['registry_dnssec', 'registry_nameservers']);
+    // WHOIS that names the domain can still report its own change.
+    assert.deepEqual(changed(observe(observedAt, 'First Registrar', other, {}), observe(later, 'Next Registrar', other, { registrar: 'New WHOIS Registrar' })), ['registrar']);
+    const registrar = observe(observedAt, 'First Registrar', other, {}).fields.find(field => field.id === 'registrar');
+    assert.deepEqual([registrar?.source, registrar?.state, registrar?.values], ['WHOIS', 'observed', ['WHOIS Registrar']]);
+  });
+
+  test('a limited registration answer establishes no change, alignment or drift, even when its diagnostic reports success', () => {
+    const later = '2026-08-06T01:02:03.000Z';
+    type Key = 'rdap' | 'whois';
+    const LIMITS = [{ complete: false }, { truncated: true }, { status: 'partial' }, { status: 'error' }, { error: 'The answer was cut short.' }];
+    const documentAt = (version: number, at: string, changed: boolean, key: Key, limit: object) => {
+      const source = lookup('example.test', at);
+      const publication = { registrar: changed ? 'Next Registrar' : 'First Registrar', statuses: [changed ? 'ok' : 'clientTransferProhibited'],
+        dnssec: changed ? 'unsigned' : 'signed', nameservers: [changed ? 'ns2.example.test' : 'ns1.example.test'] };
+      // Only one source publishes, so no complete answer from the other can support a conclusion.
+      const other = { observedAt: at, status: 'unavailable' };
+      if (key === 'rdap') {
+        Object.assign(source.rdap.parsed, publication);
+        Object.assign(source, { version, whois: { parsed: null }, diagnostics: { ...source.diagnostics, whois: other } });
+      } else {
+        Object.assign(source, { version, rdap: { parsed: null }, whois: { parsed: { domainName: 'example.test', ...publication } },
+          diagnostics: { rdap: other, whois: { status: 'complete', observedAt: at } } });
+      }
+      Object.assign(source[key], limit);
+      return parseSavedLookupDocument(JSON.stringify(source));
+    };
+    const fields = { rdap: ['registrar', 'registrar_lock', 'registry_dnssec', 'registry_nameservers'], whois: ['registrar', 'registrar_lock', 'whois_nameservers'] };
+    const review = (document: ReturnType<typeof documentAt>) => {
+      // Registration alone answers the nameserver comparison when delegation was not collected.
+      const { comparisons } = buildCliDomainControlReview(JSON.stringify({ schema: CLI_DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: CLI_DOMAIN_CONTROL_REVIEW_VERSION,
+        manifest: manifest(), lookups: [{ ...document, availability: {} }] }), later).review.domains[0]!;
+      return ['registrarLock', 'nameservers'].map(field => comparisons.find(item => item.field === field)?.state);
+    };
+    for (const version of [1, 2, 3]) {
+      for (const key of ['rdap', 'whois'] as const) {
+        const changes = (before: object, after: object) => buildDomainControlFlightRecorder({
+          schema: DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_SCHEMA, version: DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION, approvedWindows: [],
+          observations: [documentAt(version, observedAt, false, key, before), documentAt(version, later, true, key, after)].map(document => domainControlObservationFromSavedLookup(document)),
+        }, later).events.filter(event => event.kind === 'observed_change' && fields[key].includes(event.field)).map(event => event.field).sort();
+        const label = `v${version} ${key}`;
+        assert.deepEqual(changes({}, {}), fields[key], label);
+        assert.deepEqual(changes({ status: 'success', complete: true, truncated: false, error: null }, { status: 'complete' }), fields[key], label);
+        // The manifest compares nameservers with registry RDAP or delegation, not WHOIS alone.
+        assert.deepEqual([false, true].map(changed => review(documentAt(version, observedAt, changed, key, {}))),
+          key === 'rdap' ? [['aligned', 'aligned'], ['drift', 'drift']] : [['aligned', 'unavailable'], ['drift', 'unavailable']], label);
+        for (const limit of LIMITS) {
+          const limited = `${label} ${JSON.stringify(limit)}`;
+          assert.deepEqual(changes(limit, {}), [], limited);
+          assert.deepEqual(changes({}, limit), [], limited);
+          for (const changed of [false, true]) {
+            const states = review(documentAt(version, observedAt, changed, key, limit));
+            assert.equal(states.some(state => state === 'aligned' || state === 'drift'), false, `${limited} ${states}`);
+          }
+        }
+      }
+    }
+  });
+
+  test('WHOIS supplies the registrar and lock when RDAP is limited, whichever record holds the limit', () => {
+    const later = '2026-08-06T01:02:03.000Z';
+    const observe = (version: number, at: string, answer: object, diagnostic: object, whois = {}) => {
+      const source = lookup('example.test', at);
+      Object.assign(source, { version, whois: { parsed: { domainName: 'example.test', registrar: 'WHOIS Registrar', statuses: ['ok'], nameservers: ['ns2.example.test'], ...whois } } });
+      source.diagnostics.whois.status = 'complete';
+      Object.assign(source.rdap, answer);
+      Object.assign(source.diagnostics.rdap, diagnostic);
+      return domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(source)));
+    };
+    const registration = (item: ReturnType<typeof observe>) => ['registrar', 'registrar_lock', 'registry_dnssec', 'registry_nameservers', 'whois_nameservers']
+      .map(id => { const { source, state, values } = item.fields.find(field => field.id === id)!; return [source, state, ...values]; });
+    const changed = (...observations: ReturnType<typeof observe>[]) => buildDomainControlFlightRecorder({
+      schema: DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_SCHEMA, version: DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION, approvedWindows: [], observations,
+    }, later).events.filter(event => event.kind === 'observed_change').map(event => event.field);
+    // DNSSEC and the registry nameservers are RDAP's own fields, and WHOIS nameservers are always reported separately.
+    const whoisNameservers = ['WHOIS', 'observed', 'ns2.example.test'];
+    const complete = [['Registry RDAP', 'observed', 'Example Registrar'], ['Registry RDAP', 'observed', 'required'],
+      ['Registry RDAP', 'observed', 'signed'], ['Registry RDAP', 'observed', 'ns1.example.test'], whoisNameservers];
+    const limited = (state: string) => [['WHOIS', 'observed', 'WHOIS Registrar'], ['WHOIS', 'observed', 'not_required'],
+      ['Registry RDAP', state, 'signed'], ['Registry RDAP', state, 'ns1.example.test'], whoisNameservers];
+    for (const version of [1, 2, 3]) {
+      const before = observe(version, observedAt, {}, {});
+      assert.deepEqual(registration(before), complete);
+      for (const [limit, state] of [[{ complete: false }, 'partial'], [{ truncated: true }, 'partial'], [{ status: 'partial' }, 'partial'], [{ status: 'error' }, 'unavailable']] as const) {
+        for (const [answer, diagnostic] of [[limit, {}], [{}, limit], [limit, limit]] as const) {
+          const label = `v${version} ${JSON.stringify([answer, diagnostic])}`;
+          assert.deepEqual(registration(observe(version, observedAt, answer, diagnostic)), limited(state), label);
+          // A different source is not a change of registrar, but WHOIS can still report its own.
+          assert.deepEqual(changed(before, observe(version, later, answer, diagnostic)), [], label);
+          assert.deepEqual(changed(observe(version, observedAt, answer, diagnostic), observe(version, later, answer, diagnostic, { registrar: 'Next WHOIS Registrar' })), ['registrar'], label);
+        }
+      }
+    }
+  });
+
+  test('a current Lookup must name its domain, while older saved Lookups without a name are still read', () => {
+    const REGISTRATION = ['registrar', 'registrar_lock', 'registry_dnssec', 'registry_nameservers', 'whois_nameservers'];
+    const states = (version: number, domain: string | undefined) => {
+      const source = lookup();
+      source.diagnostics.whois.status = 'complete';
+      Object.assign(source, { version });
+      Object.assign(source.rdap.parsed, { domain });
+      Object.assign(source.whois.parsed, { domainName: domain });
+      const { fields } = domainControlObservationFromSavedLookup(parseSavedLookupDocument(JSON.stringify(source)));
+      return [...new Set(REGISTRATION.map(id => fields.find(field => field.id === id)?.state))];
+    };
+    for (const version of [1, 2, 3]) {
+      assert.deepEqual(states(version, 'EXAMPLE.TEST.'), ['observed'], String(version));
+      assert.deepEqual(states(version, 'other.test'), ['partial'], String(version));
+      assert.deepEqual(states(version, undefined), [version === 3 ? 'partial' : 'observed'], String(version));
+    }
   });
 
   test('rejects over-nested embedded evidence with a stable bounded-input error', () => {

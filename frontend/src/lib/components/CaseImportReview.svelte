@@ -117,6 +117,9 @@
     {#if preview.brandProfileReferencesOmitted || preview.authoredHistoryOmitted || preview.evidenceHistoryOmitted}
       <p>Not included in the merge: {preview.brandProfileReferencesOmitted} Brand references, {preview.authoredHistoryOmitted} authored-history records and {preview.evidenceHistoryOmitted} imported evidence snapshots.</p>
     {/if}
+    {#if preview.actionsOmitted || preview.branchesOmitted}
+      <p>Of the omitted history, response actions: {preview.actionsOmitted}; investigation branches: {preview.branchesOmitted}. Saved records take priority.</p>
+    {/if}
     {#if preview.pruned}
       <p><strong>Storage limit:</strong> merging will omit {preview.pruned} older evidence {preview.pruned === 1 ? 'snapshot' : 'snapshots'} to fit.</p>
       <details>

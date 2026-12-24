@@ -16,5 +16,6 @@ playwright-results.json
 playwright-results/
 test-coverage.lcov
 playwright/.auth/
+playwright/visual-baselines/
 test-results/
 blob-report/

@@ -33,7 +33,7 @@
         {#each result.sharedContext as group (group.label)}<p>{group.label}: {group.pinIds.map(label).join(', ')}.</p>{/each}
         <ul>
           {#each result.statements as item (`${item.kind}-${item.id}`)}
-            <li class:attention={item.standing === 'dependent_support_only' || item.standing === 'shared_context_only' || item.standing === 'no_support_remains'}>
+            <li class={{ attention: item.standing === 'dependent_support_only' || item.standing === 'shared_context_only' || item.standing === 'no_support_remains' }}>
               <strong>{item.kind === 'decision' ? 'Decision' : 'Assertion'}: {item.statement}</strong>
               <span>{finding(item)}{item.remaining.contradicts.length ? ` ${plural(item.remaining.contradicts.length, 'contradicting pin')} remain.` : ''}{item.remaining.unresolved.length ? ` ${plural(item.remaining.unresolved.length, 'unclassified citation')} remain.` : ''}</span>
             </li>

@@ -1,3 +1,4 @@
+import metadata from '../package.json' with { type: 'json' };
 import { INVESTIGATION_PLAN_RECIPES, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
 import type {
   CliOptionValueKind,
@@ -41,8 +42,14 @@ import {
   type CliCommandSeed,
 } from './command-definition.mts';
 import { COMMAND_SEEDS } from './command-seeds.mts';
+import { LOOKUP_BOUNDARY, LOOKUP_OPTION_GROUPS } from './collection-command-definitions.mts';
 
 const COMMAND_ORDER = Object.freeze(Object.keys(CLI_COMMAND_SEMANTICS)) as readonly CliCommand[];
+export const VERSION = metadata.version;
+
+export function offlineHeader(topic: string): string {
+  return `WHOISleuth CLI ${VERSION} · ${topic} · offline`;
+}
 
 function commandOptionDefinition(command: CliCommand, option: CliOption): CliOptionDefinition {
   return COMMAND_SEEDS[command].optionOverrides?.[option] ?? CLI_OPTION_DEFINITIONS[option];
@@ -150,6 +157,7 @@ function generatedCommandUsage(
   options: readonly CliOptionSpec[],
   positionals: readonly CliPositionalSpec[],
   constraints: readonly CliGrammarConstraint[],
+  groupedHelp = false,
 ): string {
   const commandOptions = options.filter((option) => option.scope === 'command');
   const required = new Set(constraints
@@ -163,13 +171,23 @@ function generatedCommandUsage(
   const renderedGroups = mutuallyExclusive.map((group) => `[${group.map((option) => (
     optionUsage(commandOptions.find((candidate) => candidate.option === option)!)
   )).join('|')}]`);
-  const renderedOptions = commandOptions
-    .filter((option) => !grouped.has(option.option))
-    .map((option) => {
-      const rendered = optionUsage(option);
-      return required.has(option.option) ? rendered : `[${rendered}]`;
+  const individual = commandOptions.filter(option => !grouped.has(option.option));
+  const renderedOptions = individual.map(option => {
+    const rendered = optionUsage(option);
+    return required.has(option.option) ? rendered : `[${rendered}]`;
+  });
+  const lead = ['whoisleuth', command, ...positionals.map(positionalUsage)].join(' ');
+  if (groupedHelp && command === 'lookup') {
+    const fragments = new Map<string, string>();
+    mutuallyExclusive.forEach((group, index) => {
+      const first = commandOptions.find(candidate => group.includes(candidate.option))!;
+      fragments.set(first.option, renderedGroups[index]!);
     });
-  return ['whoisleuth', command, ...positionals.map(positionalUsage), ...renderedGroups, ...renderedOptions].join(' ');
+    individual.forEach((option, index) => fragments.set(option.option, renderedOptions[index]!));
+    return [lead, ...LOOKUP_OPTION_GROUPS.map(group => group.map(flag => fragments.get(flag)).filter(Boolean).join(' '))]
+      .join('\n    ');
+  }
+  return [lead, ...renderedGroups, ...renderedOptions].join(' ');
 }
 
 const CLI_COMMAND_REGISTRY: readonly CliCommandDefinition[] = Object.freeze(
@@ -315,17 +333,24 @@ const HELP_GROUP_LABELS: Readonly<Record<CliHelpGroup, string>> = Object.freeze(
   utilities: 'Utilities',
 });
 
-function renderRootHelpCommands(): string {
-  return (Object.keys(HELP_COMMANDS_BY_GROUP) as CliHelpGroup[]).map((group) => {
-    const lines = HELP_COMMANDS_BY_GROUP[group].map((command) => {
-      const definition = commandDefinition(command);
-      return `  ${command.padEnd(20, ' ')} ${definition.help.summary}.`;
+export function commandPurpose(command: CliCommand): string {
+  const definition = commandDefinition(command);
+  return definition.execution.networkEffect === 'offline' ? definition.help.summary.replace(/ offline$/u, '') : definition.help.summary;
+}
+
+export function groupedCommandList(selected: ReadonlySet<CliCommand>, style: 'help' | 'catalogue'): string {
+  return CLI_HELP_GROUP_ORDER.flatMap(group => {
+    const lines = HELP_COMMANDS_BY_GROUP[group].filter(command => selected.has(command)).map(command => {
+      const purpose = commandPurpose(command);
+      const label = `[${commandNetworkLabel(command)}]`;
+      return style === 'help' ? `  ${command.padEnd(16)} ${purpose} ${label}` : `${command} ${label}\n  ${purpose}.`;
     });
-    return `${HELP_GROUP_LABELS[group]}:\n${lines.join('\n')}`;
+    return lines.length ? [`${HELP_GROUP_LABELS[group]}:\n${lines.join('\n')}`] : [];
   }).join('\n\n');
 }
 
-const HELP = `${HELP_INTRO}\n${renderRootHelpCommands()}\n${HELP_FOOTER}`;
+const common = new Set(CLI_COMMANDS.filter(command => commandDefinition(command).documentation.common));
+const HELP = `${offlineHeader('help')}\n\n${HELP_INTRO}\n${groupedCommandList(common, 'help')}\n${HELP_FOOTER}`;
 
 function commandOwnsOption(command: CliCommand, option: string): boolean {
   return commandDefinition(command).grammar.options.some((candidate) => candidate.option === option);
@@ -353,17 +378,59 @@ function cliInvocationNetworkEffect(
   throw new Error(`Conditional network effect is not implemented for ${command}.`);
 }
 
+/** Keep the catalogue's broad filter separate from what a command does by default. */
+export function commandNetworkLabel(command: CliCommand): string {
+  switch (commandDefinition(command).execution.networkEffect) {
+    case 'offline': return 'offline';
+    case 'always_network': return 'network';
+    case 'conditional_network':
+      if (command === 'doctor') return 'offline unless --network';
+      return cliInvocationNetworkEffect(command, []) === 'network'
+        ? 'network unless --plan' : 'offline unless --approve-network';
+  }
+}
+
+function helpParagraphs(text: string, indent = '  '): string {
+  return text.replace(/\. (?=[A-Z]|--)/gu, '.\n' + indent);
+}
+
+function lookupBoundaryHelp(): string {
+  const details = LOOKUP_BOUNDARY;
+  const section = (heading: string, ...paragraphs: string[]) =>
+    heading + ':\n    ' + paragraphs.map(text => helpParagraphs(text, '    ')).join('\n    ');
+  return [
+    helpParagraphs(details.defaults),
+    section('Sends', 'Live Lookup sends the normalised target to RDAP. Fast may also send the registrable domain to DNS resolvers when RDAP has no usable record.', details.sends),
+    section('Never sends', details.plan, 'Local --brand-profile: ' + details.profile),
+    section('Retains', details.retains, details.save),
+    section('Interactive review', details.browse),
+    section('Failure policies', details.review),
+  ].join('\n\n  ');
+}
+
 function commandHelp(command: CliCommand): string {
   const detail = COMMAND_DETAILS[command];
   const collection = COMMAND_COLLECTION[command];
-  const values = commandDefinition(command).grammar.options.filter(expandedOptionValues)
+  const { grammar } = commandDefinition(command);
+  const values = grammar.options.filter(expandedOptionValues)
     .map(option => `\n${option.option} values:\n${option.values.map(value => `  ${value}`).join('\n')}\n`).join('');
-  const options = commandOptionHelp(command).map(option => {
+  const help = commandOptionHelp(command);
+  const renderOptions = (scope: CliOptionScope) => help.filter(option => option.scope === scope).map(option => {
     const range = option.ranges.map(item => `${item.whenOptionPresent ? `With ${item.whenOptionPresent}: ` : 'Range: '}${item.minimum}–${item.maximum}.`).join(' ');
     const policies = option.option === '--fail-on' ? ` Values: ${option.values.join(', ')}.` : '';
     return `  ${option.usage}\n    ${option.description}${option.defaultDescription ? ` Default: ${option.defaultDescription}.` : ''}${option.repeatable ? ' May be repeated.' : ''}${range ? ` ${range}` : ''}${policies}`;
   }).join('\n');
-  return `WHOISleuth ${command}\n${detail.description}\n\nExample:\n  ${detail.example}\n\nUsage:\n  ${COMMAND_USAGE[command]}\n\nOptions:\n${options}\n\nCollection:\n  ${collection.mode === 'offline' ? 'Offline' : 'Network'}: ${collection.scope}\n\nBoundary:\n  ${detail.boundary}\n${values}\nRun "whoisleuth --help" to see the grouped command list.\n`;
+  const options = renderOptions('command');
+  return [
+    `${offlineHeader(command + ' help')}\n${helpParagraphs(detail.description)}`,
+    `Example:\n  ${detail.example}`,
+    `Collection:\n  ${commandNetworkLabel(command).replace(/^./u, first => first.toUpperCase())}: ${collection.scope}`,
+    `Usage:\n  ${command === 'lookup' ? generatedCommandUsage(command, grammar.options, grammar.positionals, grammar.constraints, true) : COMMAND_USAGE[command]}`,
+    ...(options ? [`Command options:\n${options}`] : []),
+    `Boundary:\n  ${command === 'lookup' ? lookupBoundaryHelp() : helpParagraphs(detail.boundary)}`,
+    `Common options:\n${renderOptions('common')}${values ? '\n' + values.trimEnd() : ''}`,
+    'Run "whoisleuth --help" to see the grouped command list.\n',
+  ].join('\n\n');
 }
 
 /** Resolve the exact help forms that need no configuration or command execution. */

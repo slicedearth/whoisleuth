@@ -89,8 +89,8 @@
   </div>
   <p role="status">{busy ? 'Updating review position…' : message}</p>
   {#if resumed}
-    {@const checkpoint = resumed.checkpoint}
-    {@const briefing = resumed.briefing}
+    {const checkpoint = $derived(resumed.checkpoint)}
+    {const briefing = $derived(resumed.briefing)}
     <section class="resume-briefing" aria-label="Return-to-work briefing">
       <p class="section-label">Return-to-work briefing</p>
       <p>Results when you resumed the checkpoint saved {formatEvidenceDate(checkpoint.updatedAt)}.</p>
@@ -111,10 +111,11 @@
 </details>
 
 <style>
-  .review-session{margin-block:12px;min-width:0}
+  .review-session{margin-block:4px;min-width:0}
   .question{display:grid;gap:6px;max-width:52rem;min-width:0}.question input{min-width:0;width:100%}
-  summary{min-height:44px;overflow-wrap:anywhere}
-  .checkpoint-state{display:inline-block;margin-inline-start:8px;color:var(--muted);font:400 var(--text-sm)/1.5 var(--font-sans)}
+  summary{min-height:44px;align-content:center;overflow-wrap:anywhere}
+  .review-session>summary{font:650 var(--text-xs)/1.5 var(--font-sans)}
+  .checkpoint-state{display:inline-block;margin-inline-start:8px;color:var(--muted);font:400 var(--text-xs)/1.5 var(--font-sans)}
   .checkpoint-preview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-block:16px}
   .checkpoint-preview section{min-width:0;line-height:1.6;overflow-wrap:anywhere}
   /* Named regions inside the disclosure; visual labels rather than headings so the page outline does not skip levels. */

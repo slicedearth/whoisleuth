@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
-import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls } from './console-navigation';
+import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls, openTabFavourites } from './console-navigation';
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
 import { caseRecord, createCase, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
@@ -14,7 +14,7 @@ test('navigation readiness includes loaded, usable destinations rather than only
   const chunk = productionChunkPath('src/lib/console-command-navigation.ts');
   let release = () => {};
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route(`**${chunk}`, async route => { await pending; await route.continue(); });
+  await page.route(`${ALLOWED_ORIGIN}${chunk}`, async route => { await pending; await route.fallback(); });
   try {
     await page.goto('/dashboard');
     await expect(page.getByRole('button', { name: 'Search console navigation', exact: true })).toBeEnabled();
@@ -79,7 +79,8 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
   await context.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });
   await seedWork(page);
   const recent = page.getByRole('region', { name: 'Recent Cases', exact: true });
-  await expect(recent).toContainText('review.example');
+  const due = page.getByRole('list', { name: 'Items needing attention' });
+  await expect(due).toContainText('review.example');
   const peer = await context.newPage();
   try {
     await peer.goto('/cases');
@@ -89,7 +90,7 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     // Chromium automation keeps every page focused; deliver the reactivation
     // event explicitly without reloading, altering storage or invoking app code.
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(recent).toContainText('second-review.example');
+    await expect(due).toContainText('second-review.example');
     await expect(page).toHaveURL('/dashboard');
     await failNextBrowserLocalCollectionRead(page, 'cases');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -98,9 +99,9 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     await expect(recent).toContainText('Cases could not be read');
     await expect(page.getByRole('heading', { name: 'Get started', exact: true })).toHaveCount(0);
     await retry.click();
-    await expect(recent).toContainText('second-review.example');
+    await expect(due).toContainText('second-review.example');
     await expect(retry).toHaveCount(0);
-    await expect(recent.getByRole('heading', { name: 'Recent Cases', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Saved work', exact: true })).toBeFocused();
     await failNextBrowserLocalCollectionRead(page, 'cases');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(retry).toBeEnabled();
@@ -132,7 +133,7 @@ async function seedWork(page: import('@playwright/test').Page) {
   }, { clearStorage: true, destination: '/dashboard' });
 }
 
-test('a returning Dashboard with work due leads with that work, and investigation stays one step below', async ({ page }) => {
+test('a returning Dashboard with work due leads with due work and places investigation alongside it on wide screens', async ({ page }) => {
   await seedWork(page);
   const items = page.getByRole('list', { name: 'Items needing attention' });
   const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
@@ -149,6 +150,11 @@ test('a returning Dashboard with work due leads with that work, and investigatio
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await expectNoHorizontalOverflow(page);
+      const listBox = await items.boundingBox();
+      const inputBox = await target.boundingBox();
+      expect(listBox && inputBox).toBeTruthy();
+      if (width === 390) expect(inputBox!.y).toBeGreaterThanOrEqual(listBox!.y + listBox!.height);
+      else expect(inputBox!.x).toBeGreaterThanOrEqual(listBox!.x + listBox!.width);
     }
   }
   await target.fill('new-target.example');
@@ -165,6 +171,12 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   const attention = page.getByRole('region', { name: 'Attention needed', exact: true }).first();
   await expect(attention.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')).toHaveCount(3);
   await expect(attention).toContainText('6 retained review items');
+  const featured = attention.getByRole('link', { name: /^Open Case for /u });
+  const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
+  await expect(featured).toHaveCount(3);
+  await expect(otherCases).toHaveCount(3);
+  expect(await featured.or(otherCases).evaluateAll(links => links.map(link => link.getAttribute('href')).sort()))
+    .toEqual(Array.from({ length: 6 }, (_, index) => `/cases?case=saved-case-${index}`));
   const search = page.getByRole('button', { name: 'Search saved work', exact: true });
   await expect(search).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeInViewport({ ratio: 1 });
@@ -177,6 +189,15 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   await expect(result.getByRole('link', { name: 'Open case', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(search).toBeFocused();
+
+  const notes = attention.getByRole('link', { name: /^Saved notes for / });
+  await expect(notes).toHaveCount(3);
+  const target = await notes.first().getAttribute('href');
+  expect(target).toMatch(/#case-saved-notes-saved-case-\d$/);
+  await notes.first().press('Enter');
+  await expect(page).toHaveURL(new URL(target!, page.url()).href);
+  await expect(page.getByRole('heading', { name: 'Saved notes', exact: true })).toBeFocused();
+  await expect(page.getByText('Saved review note.', { exact: true })).toBeInViewport();
 });
 
 test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {
@@ -208,7 +229,12 @@ test('Dashboard opens its exact attention set and retains a direct recent Case d
   await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Attention needed' })).toBeVisible();
   await page.goBack();
-  await page.getByRole('region', { name: 'Recent Cases' }).getByRole('link', { name: /review\.example/ }).click();
+  const direct = items.getByRole('link', { name: /^Open Case for review\.example/u });
+  await expect(direct).toHaveAttribute('href', '/cases?case=navigation-case');
+  const savedWork = page.getByRole('region', { name: 'Saved work', exact: true });
+  await expect(savedWork).toContainText('All saved Cases are listed under');
+  await expect(savedWork).not.toContainText('review.example');
+  await direct.click();
   await expect(page).toHaveURL('/cases?case=navigation-case');
   await expect(page.locator('#case-head-navigation-case')).toBeVisible();
   expect(collectionRequests).toEqual([]);
@@ -233,7 +259,9 @@ test('held checkpoint reads cannot restore cleared references or cross an actual
     await page.getByRole('button', { name: `Pin checkpoint ${checkpoint} for comparison`, exact: true }).click();
     await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(indicator(page)).toHaveText('Default');
-    await expect(page.locator('.recent-cases')).toContainText('retained-checkpoint.example');
+    const retained = page.getByRole('list', { name: 'Items needing attention' })
+      .getByRole('link', { name: 'Open Case for retained-checkpoint.example', exact: true });
+    await expect(retained).toHaveAttribute('href', `/cases?case=${caseId}`);
     let entered!: () => void, release!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -524,11 +552,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   const open = async () => {
     const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
     if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-    const summary = sidebar.getByText('Favourites in this tab', { exact: true });
-    if (await summary.locator('..').getAttribute('open') === null) await summary.click();
-    const favourites = sidebar.getByRole('region', { name: 'Favourites in this tab', exact: true });
-    await expect(favourites.getByRole('button', { name: 'Add destination favourite', exact: true })).toBeEnabled();
-    return favourites;
+    return openTabFavourites(page);
   };
   let favourites = await open();
   await expect(favourites.getByRole('button', { name: 'Add selected Case favourite', exact: true })).toBeEnabled();

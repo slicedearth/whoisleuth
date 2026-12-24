@@ -268,7 +268,7 @@ export async function compilePackageSources(
   stagingRoot: string,
   sourceRoot: string,
   entrySources: readonly string[],
-  options: Readonly<{ compilerRoot?: string; dependencyRoot?: string }> = {},
+  options: Readonly<{ compilerRoot?: string; dependencyRoot?: string; removeComments?: boolean }> = {},
 ): Promise<void> {
   const compilerRoot = options.compilerRoot ?? repositoryRoot;
   const dependencyRoot = options.dependencyRoot ?? repositoryRoot;
@@ -286,7 +286,10 @@ export async function compilePackageSources(
   }
   const configurationPath = path.join(temporaryRoot, 'tsconfig.cli-package.json');
   const configuration = {
-    compilerOptions: packageCompilerOptions(dependencyRoot, sourceRoot, stagingRoot),
+    compilerOptions: {
+      ...packageCompilerOptions(dependencyRoot, sourceRoot, stagingRoot),
+      removeComments: options.removeComments ?? false,
+    },
     files: entrySources
       .filter((source) => COMPILABLE_SOURCE_PATTERN.test(source))
       .map((source) => path.join(sourceRoot, source)),

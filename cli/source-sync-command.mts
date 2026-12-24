@@ -18,6 +18,10 @@ export async function runSourceSync(
 ): Promise<number> {
   context.setFailureLabel('Source sync');
   const { source, destinationFile } = args;
+  if (source === 'sslbl') {
+    context.writeStderr('SSLBL is historical only. No request was made and no file was changed. Use view with an existing cache for offline review.\n');
+    return EXIT_CODES.PARTIAL_FAILURE;
+  }
   if (!destinationFile || destinationFile === '-') throw new CliUsageError('Select one local source edition output file, not standard input.');
   const now = new Date(context.now());
   const parent = dependencies.signal;

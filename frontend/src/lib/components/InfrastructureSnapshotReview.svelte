@@ -42,7 +42,7 @@
     </ol>
     <Pagination currentPage={response.page} pageCount={response.pageCount} setPage={value => page = value} ariaLabel="Infrastructure snapshot pages" />
     {#each response.selected as retained (retained.identity)}
-      {@const snapshot = retained.observation}
+      {const snapshot = $derived(retained.observation)}
       <section aria-label={`Exact snapshot ${snapshot.id}`}>
         <h5>{snapshot.id} · {snapshot.target}</h5>
         <p>{snapshot.coverage.state} · {snapshot.coverage.detail} · {snapshot.scope.selection.replaceAll('_', ' ')}. These counts describe selected evidence, not all infrastructure belonging to an organisation.</p>

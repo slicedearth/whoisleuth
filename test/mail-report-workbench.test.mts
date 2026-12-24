@@ -240,6 +240,14 @@ test('compares TLS session denominators separately for matching domain and polic
 });
 
 describe('local aggregate mail report parsing', () => {
+  test('accepts a pass disposition independently of the mechanism results', async () => {
+    const xml = DMARC_XML.replace('<disposition>none', '<disposition>pass');
+    const [report] = await parseMailReportFiles('aggregate.xml', encoder.encode(xml));
+    assert.ok(report?.kind === 'dmarc');
+    assert.equal(report.records[0]?.disposition, 'pass');
+    assert.equal(report.totalMessages, 15);
+  });
+
   test('parses bounded DMARC XML without expanding document entities', async () => {
     const [report] = await parseMailReportFiles('aggregate.xml', encoder.encode(DMARC_XML));
     assert.equal(report?.kind, 'dmarc');

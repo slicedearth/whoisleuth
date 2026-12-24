@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import { caseNumber, caseTypeRecords } from '../../../../packages/cases/case-workflow-metadata.mts';
   import {
@@ -42,7 +43,7 @@
 <section class="case-list" aria-label="Saved Cases">
   <label class="cover-choice"><input type="checkbox" bind:checked={covers}>Preview Case covers</label>
   {#each records as record (record.id)}
-    <article class="case card" class:cover={covers} class:inspected={inspectedId === record.id}>
+    <article class={['case card', { cover: covers, inspected: inspectedId === record.id }]}>
       {#if tagMode && toggleTagCase}
         <label class="calibration-select"><input type="checkbox" aria-label={`Select Case ${caseNumber(record.id)} for tag changes`}
           checked={tagCaseIds.includes(record.id)} disabled={tagSelectionDisabled || (tagCaseIds.length >= MAX_CASE_BATCH_MUTATIONS && !tagCaseIds.includes(record.id))}
@@ -58,12 +59,12 @@
         if (handlesLocalLink(event)) { event.preventDefault(); selectCase(record); }
       }}>
         {#if covers}<span class="cover-icon" aria-hidden="true"><IntelligenceIcon name="case" size={28} /></span>{/if}
-        <span class="case-domain"><strong>{record.title || record.domain}</strong>{#if record.title}<small>{record.domain}</small>{/if}<small title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}{record.notes.length ? ` · ${record.notes.length} note${record.notes.length === 1 ? '' : 's'}` : ''}</small></span>
+        <span class="case-domain"><strong>{#if record.title}{record.title}{:else}<DomainReading name={record.domain} />{/if}</strong>{#if record.title}<small><DomainReading name={record.domain} /></small>{/if}<small title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}{record.notes.length ? ` · ${record.notes.length} note${record.notes.length === 1 ? '' : 's'}` : ''}</small></span>
         <span class="badges"><span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span><span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span></span>
         <time class="updated" datetime={record.updatedAt}>{formatDate(record.updatedAt)}</time>
       </a>
       {#if covers}
-        {@const review = latestRetainedCaseReview(record)}
+        {const review = $derived(latestRetainedCaseReview(record))}
         <div class="cover-context">
           <code>{caseNumber(record.id)}</code>
           <p>Retained domain: <span>{record.domain}</span></p>
@@ -107,31 +108,50 @@
 </AnalystWorkbench>
 
 <style>
-  .case-list { container: case-list / inline-size; display: grid; gap: 8px; }
+  .case-list { container: case-list / inline-size; display: grid; gap: 4px; }
   .cover-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--text-xs); }
   .cover-choice input { width: 18px; height: 18px; }
   .cover .case-head { grid-template-columns: auto minmax(0, 1fr) auto auto; }
   .cover-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--panel-raised); }
-  .cover-context { padding: 0 16px 16px; overflow-wrap: anywhere; }
+  .cover-context { padding: 0 var(--review-row-inset) 16px; overflow-wrap: anywhere; }
   .cover-context p { margin: 8px 0; font-size: var(--text-xs); }
   .cover-context small { color: var(--muted); }
   .cover-limitations { font-size: var(--text-xs); color: var(--muted); }
   .cover-limitations summary { min-height: 44px; align-content: center; cursor: pointer; }
   .cover-limitations ul { padding-inline-start: 20px; }
   .case { min-width: 0; padding: 0; }
-  .peek { margin: 0 1rem 1rem; }
+  .case:not(.cover,.inspected){border-color:transparent;border-bottom-color:var(--border);border-radius:0;background:transparent}
+  .case.inspected{border-inline-start:3px solid var(--interface-accent)}
+  .case-head:focus-visible{outline-offset:-3px}
+  .case-domain strong{color:var(--interface-accent)}
+  .case:not(.cover) .case-head{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px 18px}
+  .case:not(.cover) .case-domain{grid-row:1 / span 2}
+  .case:not(.cover) .badges{align-self:end}
+  .case:not(.cover) .updated{align-self:start;grid-column:2}
+  .case:not(.cover) .badges .badge:first-child{background:none;border-color:transparent;padding-inline:0 5px;color:var(--muted)}
+  @container case-list (max-width: 650px) {
+    .case:not(.cover) .case-head{grid-template-columns:minmax(0,1fr);gap:6px}
+    .case:not(.cover) .case-domain,.case:not(.cover) .updated{grid-area:auto}
+  }
+  .peek { margin: 0 var(--review-row-inset) .5rem; }
+  .case:not(.cover) { display:flex;flex-wrap:wrap;align-items:center;box-shadow:none }
+  .case:not(.cover) .case-head { flex-basis:100%;min-width:0;padding-bottom:4px }
+  .case:not(.cover) .peek { border:0;background:none;padding:0;min-height:44px;color:var(--accent);text-decoration:underline;text-underline-offset:.2em }
+  .case:not(.cover) .tag-row { flex:1 1 12rem;min-width:0;padding-block:4px 8px }
+  .case:not(.cover) .tag { border:0;background:var(--panel-raised) }
+  .updated { font-variant-numeric:tabular-nums }
   .peek-pin { padding-block: .75rem; border-bottom: 1px solid var(--border); }
-  .case-head { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; align-items: center; padding: 16px; color: var(--text); text-decoration: none; border-radius: inherit; }
+  .case-head { display: grid; grid-template-columns: minmax(0,1fr) minmax(14rem,auto) 12rem; gap: 12px; align-items: center; padding: var(--review-row-padding); color: var(--text); text-decoration: none; border-radius: inherit; }
   .case-head:hover { background: var(--panel-raised); }
   .case-head:hover strong { color: var(--accent); }
-  .case-domain { display: grid; gap: 6px; min-width: 0; }
-  .case-domain strong { overflow-wrap: anywhere; font: 700 var(--text-md) var(--mono); }
+  .case-domain { display: grid; gap: 3px; min-width: 0; }
+  .case-domain strong { overflow-wrap: anywhere; font: 670 var(--text-md) var(--font-heading); }
   .case-domain small, .updated, .count { color: var(--muted); font-size: var(--text-xs); }
   .badges, .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tag-row { padding: 0 16px 12px; }
+  .tag-row { padding: 0 var(--review-row-inset) 12px; }
   .tag { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-  .calibration-select { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; color: var(--muted); font-size: var(--text-xs); }
+  .calibration-select { display: flex; align-items: center; gap: 8px; padding: 12px var(--review-row-inset) 0; color: var(--muted); font-size: var(--text-xs); }
   .calibration-select input { width: 18px; height: 18px; }
   @container case-list (max-width: 900px) { .case-head { grid-template-columns: minmax(0,1fr) auto; } .cover .case-head { grid-template-columns: auto minmax(0,1fr); } .updated, .cover .badges { grid-column: 1/-1; } }
-  @container case-list (max-width: 540px) { .case-head { grid-template-columns: minmax(0,1fr); gap: 10px; } }
+  @container case-list (max-width: 540px) { .case-head { grid-template-columns: minmax(0,1fr); gap: 7px; } }
 </style>

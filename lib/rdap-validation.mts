@@ -1,13 +1,11 @@
 import { isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 
 import { admitRdapEndpoint, ipv4ToLong, ipv6ToBigInt } from './rdap-bootstrap.mts';
 import type { NormalizedRdapRecord } from './rdap-types.mts';
 
 export function canonicalRdapDomain(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const ascii = domainToASCII(value.trim().replace(/\.+$/, ''));
-  return ascii ? ascii.toLowerCase() : null;
+  return normalizeEvidenceDomain(value) || null;
 }
 
 function decodedTerminalPathParts(value: string): readonly [string, string] | null {
@@ -104,7 +102,8 @@ export function validateRdapResponse(
     }
     const requested = canonicalRdapDomain(requestedValue);
     const returned = canonicalRdapDomain(parsed.domain);
-    if (!requested || !returned || requested !== returned) {
+    if (!requested || !returned || requested !== returned
+      || (parsed.unicodeDomain != null && canonicalRdapDomain(parsed.unicodeDomain) !== requested)) {
       return { valid: false, detail: 'The response domain did not match the requested domain.' };
     }
     return { valid: true, detail: null };

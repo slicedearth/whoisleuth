@@ -5,13 +5,32 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { linuxVerificationEnvironment, linuxVerificationImageReference, linuxVerificationImages, linuxVerificationRunArguments, parseLinuxVerificationArguments } from '../tools/linux-verification.mts';
+import { linuxVerificationEnvironment, linuxVerificationImageReference, linuxVerificationImages, linuxVerificationRunArguments, localDockerEnvironment, parseLinuxVerificationArguments } from '../tools/linux-verification.mts';
 import { CI_COMMAND_GROUPS, criticalBrowserInstallArguments } from '../tools/ci-verification.mts';
 import { REDIS_VERIFICATION_IMAGE } from '../tools/redis-verification.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('isolated Linux verification', () => {
+  test('refuses unsupported selectors and resolves only local engines before execution', async () => {
+    for (const flag of ['--review', '--iteration', '--reuse-build']) {
+      await assert.rejects(parseLinuxVerificationArguments(['--focused', flag, 'test/linux-verification.test.mts']));
+    }
+    let inspections = 0;
+    const remote = (_command: string, args: readonly string[]) => {
+      inspections++;
+      assert.deepEqual(args.slice(0, 2), ['context', 'inspect']);
+      return 'ssh://engine.example';
+    };
+    assert.throws(() => localDockerEnvironment({ DOCKER_HOST: 'tcp://engine.example:2375' }, remote), /local Docker/);
+    assert.equal(inspections, 0);
+    assert.throws(() => localDockerEnvironment({}, remote), /local Docker/);
+    assert.equal(inspections, 1);
+    for (const endpoint of ['unix:///var/run/docker.sock', 'npipe:////./pipe/docker_engine']) {
+      assert.deepEqual(localDockerEnvironment({ DOCKER_CONTEXT: 'desktop' }, () => endpoint), { DOCKER_HOST: endpoint });
+    }
+  });
+
   test('requires an explicit execution scope and shares focused-path and CI-group validation', async () => {
     for (const args of [[], ['--help']]) assert.equal((await parseLinuxVerificationArguments(args)).mode, 'help');
     assert.equal((await parseLinuxVerificationArguments(['--build-image'])).mode, 'build-image');
@@ -157,8 +176,14 @@ describe('isolated Linux verification', () => {
       const invoke = (args: readonly string[], failOn = '') => {
         rmSync(path.join(temporary, 'checkout'), { recursive: true, force: true });
         writeFileSync(log, '');
-        const result = spawnSync('sh', [filename, ...args], { cwd: temporary, encoding: 'utf8', env: {
-          PATH: `${temporary}${path.delimiter}${process.env.PATH}`, LOG: log, FAIL_ON: failOn,
+        // Resolve paths in the shell's namespace. Never fall through to a
+        // real clone or install command if a fixture is missing.
+        const result = spawnSync('sh', ['-s', '--', ...args], { cwd: temporary, encoding: 'utf8', input: [
+          'export PATH="$PWD:$PATH" LOG="$PWD/calls"',
+          '[ "$(command -v git)" = "$PWD/git" ] && [ "$(command -v npm)" = "$PWD/npm" ] || exit 125',
+          readFileSync(filename, 'utf8'),
+        ].join('\n'), env: {
+          ...process.env, FAIL_ON: failOn,
           WHOISLEUTH_VERIFY_REVISION: 'b'.repeat(40), WHOISLEUTH_VERIFY_BASE: 'c'.repeat(40),
         } });
         const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => line.split('\0').slice(0, -1));

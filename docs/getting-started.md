@@ -1,4 +1,7 @@
-# Getting started
+# Development setup
+
+To use the installed CLI without a checkout, start with the
+[quick start](../README.md#quick-start) or the [CLI guide](cli.md).
 
 This guide covers a local checkout, development server, verification and the
 first-party CLI. See [operations and deployment](operations.md) for hosted
@@ -61,11 +64,14 @@ node --env-file=.env.local server.mts
 npm run dev
 ```
 
-Open the frontend URL and sign in with the development password. Vite forwards
-`/api` requests to `http://localhost:3000`; starting Vite alone cannot provide
-sign-in or collection. If port 3000 is occupied, stop the conflicting service
-or use the filesystem-local application below. Starting either server does not
-start an investigation; collection begins when you request it in the Console.
+Open the frontend URL and sign in with the development password. Starting
+either server does not start an investigation.
+
+| Symptom | What to check |
+|---|---|
+| Public pages open, but the console can’t connect | Keep both terminals running. Vite forwards `/api` requests to `http://localhost:3000`. |
+| Port 3000 is busy | Identify what is using it. If you need that service, try the [filesystem-local application](#filesystem-local-application). |
+| The server starts but won’t accept the development password | Check that the server loaded the intended `.env.local`. Restart it after changing settings. Keep passwords out of logs. |
 
 ### Production build on the Express host
 
@@ -89,7 +95,8 @@ passwords, session secrets, provider credentials or production configuration.
 For the Console with a filesystem workspace, see the separate
 [local application](../packages/local-application/README.md). Build the frontend,
 then run `npm run local:app -- --workspace ../review-workspace --init --offline`.
-Choose a folder outside the checkout for real work. This mode uses a private
+The example keeps the workspace one level above the checkout. Use a private
+folder outside the checkout for your own records. This mode uses a private
 launch link rather than the hosting password and does not use IndexedDB for
 saved collections. `npm run local:package:check` verifies an installed package
 against the current production build. For an existing workspace, run
@@ -281,6 +288,16 @@ npm run test:e2e
 npx playwright test e2e/public-guide.spec.ts --workers=1 --retries=0
 ```
 
+Before starting any server, the suite and shard runners check the pinned
+browsers their selected lanes use: the managed Chromium headless shell for
+every lane, full Chromium only when `e2e/native-tab-boundary.spec.ts` is
+selected, and Firefox and WebKit only for the critical cross-browser lane. Each
+needs Playwright's completion marker and its resolved executable. A missing
+browser stops the run with its engine, revision and install command;
+nothing is downloaded, substituted or skipped. The production server serves
+its fixed pages relative to the build root, so a checkout inside a hidden
+directory can run the built suite directly.
+
 The suite uses deterministic fixtures and must not contact live registries,
 domains, resolvers or providers. Browser routing and a separately preloaded
 server transport guard enforce this. An unexpected collector request fails
@@ -331,6 +348,44 @@ records any omitted files or subtrees; interrupted reports may be incomplete.
 Remove the directory after reviewing it. Successful suites remove their entire
 temporary workspace. A cleanup error is reported as a failure and leaves the
 workspace for manual inspection.
+
+### Compare the rendered interface locally
+
+Use the same machine, installed browser and fonts for both runs. Build the
+version you trust first. The opt-in suite uses the normal fixture sign-in
+and blocks external requests. It captures small regions of the page, not
+whole scrolling documents.
+
+```sh
+npx --no-install playwright test --config=e2e/visual.config.ts --update-snapshots=missing
+```
+
+Inspect the images in `playwright/visual-baselines`. The optional suite
+also writes self-contained control galleries to the test output. Open each
+`gallery.html` before the next run. It pairs synthetic, signed-in examples with
+reading checks on public and private controls. No gallery is served by the app.
+
+The 125%, 150% and 200% profiles combine a reduced desktop viewport and
+corresponding pixel scale. These measure effective layout and rasterisation,
+not physical display settings or browser chrome. The large-text cases add a
+separate text increase. The shortcut, file comparison and findings tasks
+attach their key counts, pointer clicks and scroll distances as JSON. Each
+measurement starts at a ready control, not at page load. These are keyboard
+interaction budgets, not elapsed-time benchmarks or user research.
+
+After a change, run
+the comparison **without** updating those images:
+
+```sh
+npx --no-install playwright test --config=e2e/visual.config.ts
+node --test test/cli-lookup-browser.test.mts
+```
+
+The browser checks cover narrow and wide layouts, light, dark and forced
+colours. The terminal checks compare complete frames at 40 and 100 columns.
+Inspect the expected, actual and difference images before replacing a
+reference. The local images are ignored by Git. They complement, rather than
+replace, the portable accessibility, geometry and workflow tests.
 
 ## Maintainer checks
 

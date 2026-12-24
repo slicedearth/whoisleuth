@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -110,7 +110,8 @@ completion_function="\${completion_registration#* -F }"
 completion_function="\${completion_function%% *}"
 declare -F "$completion_function" >/dev/null || exit 7
 ${invocations}`;
-  const child = spawnSync(unitTestExecutablePath('bash'), ['--noprofile', '--norc', '-c', harness], {
+  const child = spawnSync(unitTestExecutablePath('bash'), ['--noprofile', '--norc'], {
+    input: harness,
     ...shellCompletionBatchProcessOptions(cases.length),
     cwd: repositoryRoot,
     env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath },
@@ -148,7 +149,8 @@ compadd() {
 ${script}
 typeset -f "$completion_function" >/dev/null || exit 7
 ${invocations}`;
-  const child = spawnSync(unitTestExecutablePath('zsh'), ['-f', '-c', harness], {
+  const child = spawnSync(unitTestExecutablePath('zsh'), ['-f'], {
+    input: harness,
     ...shellCompletionBatchProcessOptions(cases.length),
     cwd: repositoryRoot,
     env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath },
@@ -177,7 +179,11 @@ ${script}
 ${invocations}`;
   const directory = mkdtempSync(join(tmpdir(), 'whoisleuth-fish-completion-'));
   try {
-    const child = spawnSync(unitTestExecutablePath('fish'), ['--no-config', '--private', '-c', harness], {
+    // Older Fish versions reject socket-backed stdin. A private script also
+    // keeps the whole batch out of the command-line argument limit.
+    const file = join(directory, 'completion.fish');
+    writeFileSync(file, harness, { flag: 'wx', mode: 0o600 });
+    const child = spawnSync(unitTestExecutablePath('fish'), ['--no-config', '--private', file], {
       ...shellCompletionBatchProcessOptions(lines.length),
       cwd: repositoryRoot,
       env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath,
@@ -229,17 +235,26 @@ $results = foreach ($lineValue in $lines) {
   }
 }
 $results | ConvertTo-Json -Compress -Depth 4 -AsArray`;
-  const child = spawnSync(unitTestExecutablePath('pwsh'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', invocation], {
-    ...shellCompletionBatchProcessOptions(lines.length),
-    cwd: repositoryRoot,
-    input: JSON.stringify(lines),
-    env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath },
-  });
-  assertSuccessfulShellProcess(child, 'PowerShell completion batch');
-  const results = parsePowerShellResults(child.stdout, lines);
-  return (line) => {
-    const result = results.get(line);
-    assert.ok(result, `PowerShell completion input was not included in the prepared batch: ${line}`);
-    return result;
-  };
+  // The generated completion alone can exceed the native command-line limit.
+  // PowerShell already consumes standard input for the JSON cases.
+  const directory = mkdtempSync(join(tmpdir(), 'whoisleuth-completion-'));
+  try {
+    const file = join(directory, 'completion.ps1');
+    writeFileSync(file, invocation, { flag: 'wx', mode: 0o600 });
+    const child = spawnSync(unitTestExecutablePath('pwsh'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', file], {
+      ...shellCompletionBatchProcessOptions(lines.length),
+      cwd: repositoryRoot,
+      input: JSON.stringify(lines),
+      env: { ...process.env, WHOISLEUTH_TEST_NODE: process.execPath },
+    });
+    assertSuccessfulShellProcess(child, 'PowerShell completion batch');
+    const results = parsePowerShellResults(child.stdout, lines);
+    return (line) => {
+      const result = results.get(line);
+      assert.ok(result, `PowerShell completion input was not included in the prepared batch: ${line}`);
+      return result;
+    };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }

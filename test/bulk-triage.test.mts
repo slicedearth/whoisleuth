@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { mailLabels } from '../frontend/src/lib/analysis/bulk-filter-labels.ts';
 import {
   buildBulkTriageGroups,
   bulkAdvancedFilterOptions,
@@ -36,6 +37,15 @@ function row(domain: string, overrides: Partial<BulkTriageRow> = {}): BulkTriage
 }
 
 describe('Bulk triage filters and grouping', () => {
+  test('both authentication filters disclose and require observed MX', () => {
+    for (const mail of ['authenticated', 'auth_gap'] as const) {
+      assert.match(mailLabels[mail], /\bMX\b/);
+      for (const hasMx of [true, false, null]) {
+        const entry = row('mail.example', { hasMx, hasDmarc: mail === 'authenticated' });
+        assert.equal(matchesBulkAdvancedFilters(entry, { ...CLEAR_FILTERS, mail }, NOW), hasMx === true);
+      }
+    }
+  });
   test('keeps source limitations, unrecorded coverage, age, mail, and case states explicit', () => {
     const limited = row('limited.invalid', {
       sourceCoverage: [{ source: 'rdap', state: 'partial' }],

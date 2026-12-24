@@ -9,7 +9,7 @@
   import ReviewLifecycleControls from './ReviewLifecycleControls.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
 
-  let { item, now, expanded, onexpand, oncollapse, onprevious, onnext, onreview, ondismiss, onopen, restoredDraft, ondraft, draftCapacityReached = false }: {
+  let { item, now, expanded, onexpand, oncollapse, onprevious, onnext, onskip, onreview, ondismiss, onopen, restoredDraft, ondraft, draftCapacityReached = false }: {
     item: AnalystReviewInboxItem;
     now: string;
     expanded: boolean;
@@ -17,6 +17,7 @@
     oncollapse: () => void;
     onprevious?: () => void;
     onnext?: () => void;
+    onskip?: () => void;
     onreview?: ComponentProps<typeof ReviewLifecycleControls>['onreview'];
     restoredDraft?: ComponentProps<typeof ReviewLifecycleControls>['restoredDraft'];
     ondraft?: ComponentProps<typeof ReviewLifecycleControls>['ondraft'];
@@ -57,7 +58,7 @@
   }
 </script>
 
-<details class="review-item" class:urgent={item.priority === 'urgent'} class:high={item.priority === 'high'} open={expanded}
+<details class={['review-item', { urgent: item.priority === 'urgent', high: item.priority === 'high' }]} open={expanded}
   ontoggle={(event) => {
     // Native toggle events can arrive after a page change removed this item.
     if (!event.currentTarget.isConnected) return;
@@ -66,36 +67,40 @@
   }}>
   <summary>
     <h3>{item.title}</h3>
-    <span class="summary-meta">{item.priority} priority · {item.nextAction.replaceAll('_', ' ')} · review {item.lifecycle.state.replaceAll('_', ' ')}</span>
+    <span class="summary-meta">{item.priority} priority · {item.lifecycle.state.replaceAll('_', ' ')}</span>
   </summary>
   {#if expanded || prepared}
   <div class="item-body">
-    {#if onprevious || onnext}
-      <nav class="review-navigation" aria-label={`Adjacent reviews for ${item.title}`}>
-        <button type="button" class="btn" disabled={!onprevious} onclick={onprevious}>Previous item</button>
-        <button type="button" class="btn" disabled={!onnext} onclick={onnext}>Next item</button>
-      </nav>
-    {/if}
     <p>{item.detail}</p>
+
+    <div class="item-actions">
+      <a class="btn" href={item.href} onclick={onopen}>Review</a>
+      {#if item.retryHref}<a class="btn secondary" href={item.retryHref}>Refresh evidence</a>{/if}
+    </div>
     <dl class="item-facts">
       <div><dt>Source</dt><dd>{item.source}</dd></div>
       <div><dt>{timeLabel}</dt><dd><EvidenceTimestamp value={item.observedAt} label={`${timeLabel} for ${item.title}`} unavailable="at an unknown time" /></dd></div>
       <div><dt>Evidence</dt><dd>{item.evidenceFamily.replaceAll('_', ' ')} · {item.completeness} · {item.age}</dd></div>
       <div><dt>Item type</dt><dd>{item.kind.replaceAll('_', ' ')}</dd></div>
-      {#if item.dueAt}<div class:overdue={Date.parse(item.dueAt) <= Date.parse(now)}><dt>Due</dt><dd><EvidenceTimestamp value={item.dueAt} label={`due time for ${item.title}`} /></dd></div>{/if}
+      {#if item.dueAt}<div class={{ overdue: Date.parse(item.dueAt) <= Date.parse(now) }}><dt>Due</dt><dd><EvidenceTimestamp value={item.dueAt} label={`due time for ${item.title}`} /></dd></div>{/if}
     </dl>
-    <p class="reason">{item.rankingReason}</p>
-    <p class="reason">{ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === membership.queue)?.label}: {membership.reason}</p>
+    <details class="queue-reason"><summary>Why this is in the queue</summary>
+      <p>{ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === membership.queue)?.label}: {membership.reason}</p>
+      <p>{item.rankingReason}</p>
+    </details>
     {#if waiting.length}
       <div class="waiting-on" role="group" aria-label="Waiting on">
         <strong>Waiting on</strong>
         <ul>{#each waiting as dependency}<li><strong>{waitingLabels[dependency.kind]}</strong> · {dependency.reason}</li>{/each}</ul>
       </div>
     {/if}
-    <div class="item-actions">
-      <a class="btn" href={item.href} onclick={onopen}>Review</a>
-      {#if item.retryHref}<a class="btn secondary" href={item.retryHref}>Refresh evidence</a>{/if}
-    </div>
+    {#if onprevious || onnext}
+      <nav class="review-navigation" aria-label={`Adjacent reviews for ${item.title}`}>
+        <button type="button" class="btn" disabled={!onprevious} onclick={onprevious}>Previous item</button>
+        <button type="button" class="btn" disabled={!onnext} onclick={onnext}>Next item</button>
+        {#if onskip}<button type="button" class="btn" data-console-action="unresolved" onclick={onskip}>Skip to next unresolved</button>{/if}
+      </nav>
+    {/if}
     {#if ondismiss && item.dismissalTarget}
       <form class="dismissal" bind:this={form} aria-label={`Dismiss evidence gap for ${item.title}`} onsubmit={(event) => { event.preventDefault(); void dismiss(); }}>
         <label class="field">Dismissal reason
@@ -108,7 +113,7 @@
         {#if message}<p bind:this={statusElement} tabindex="-1" role="status">{message}</p>{/if}
       </form>
     {/if}
-    <ReviewLifecycleControls {item} lifecycle={item.lifecycle} {draftCapacityReached} {...(onreview ? { onreview } : {})} {...(restoredDraft ? { restoredDraft } : {})} {...(ondraft ? { ondraft } : {})} />
+    <ReviewLifecycleControls {item} canAdvance={!!onnext} lifecycle={item.lifecycle} {draftCapacityReached} {...(onreview ? { onreview } : {})} {...(restoredDraft ? { restoredDraft } : {})} {...(ondraft ? { ondraft } : {})} />
   </div>
   {/if}
 </details>
@@ -122,12 +127,13 @@
   .summary-meta{display:block;margin-top:4px;color:var(--muted);font-size:var(--text-xs)}
   .item-body{min-width:0;padding:0 14px 16px;overflow-wrap:anywhere}
   .item-body>p{margin:8px 0;color:var(--text);font-size:var(--text-sm);line-height:1.5}
-  .item-body>.reason{color:var(--muted);font-size:var(--text-xs)}
+  .queue-reason{color:var(--muted);font-size:var(--text-xs)}
+  .queue-reason>summary{padding-block:8px;cursor:pointer;min-height:40px}
   .waiting-on{margin-block:12px;font-size:var(--text-sm);line-height:1.5}.waiting-on ul{margin-block:6px;padding-inline-start:20px}
   .item-facts{display:grid;gap:5px;margin:12px 0;font-size:var(--text-xs);line-height:1.5}
   .item-facts>div{display:grid;grid-template-columns:6rem minmax(0,1fr);gap:8px;align-items:baseline}
   dt{color:var(--muted)}dd{margin:0;min-width:0}.overdue dt{color:var(--danger)}
-  .review-navigation,.item-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.review-navigation{justify-content:flex-end;margin-block:0 10px}
+  .review-navigation,.item-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.item-actions{margin-block:var(--space-3)}.review-navigation{justify-content:flex-end;margin-block:12px}
   button,select{min-width:0}button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .dismissal{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:12px;font-size:var(--text-xs)}.dismissal label{min-width:0;flex:1 1 15rem}.dismissal p{flex-basis:100%;margin:0;color:var(--muted)}
   @media(max-width:640px){summary,button,select{min-height:44px}.item-facts>div{grid-template-columns:minmax(0,1fr);gap:0}.item-actions .btn{flex:1 1 auto}.item-body{padding-inline:12px}}

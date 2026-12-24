@@ -22,7 +22,7 @@
   import { casePacketApprovalState, type PacketApprovalTarget } from '#lib/analysis/case-packet-approval.ts';
   import { createCasePacketReviewSession, type CasePacketReviewState } from '#lib/controllers/case-packet-review.ts';
   import { caseInvestigationContext } from '../../../../packages/cases/case-incident-context.mts';
-  import { caseResponseIncidentUrls } from '../../../../packages/cases/case-workflow-metadata.mts';
+  import { caseResponseIncidentUrlDefaults } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseTypeSummary } from '../../../../packages/cases/case-type-presentation.mts';
   import type { CaseRecord } from '../cases.ts';
   import {
@@ -42,10 +42,8 @@
     type ResponsePacketProfileId,
     type ResponseReadinessState,
   } from '#lib/analysis/case-response-packet.ts';
-  import {
-    CASE_RESPONSE_STAGE_DEFINITIONS,
-    type CaseResponseStage,
-  } from '#lib/analysis/case-response-stage.ts';
+  import { handoffStage } from '#lib/analysis/case-handoff-stage.ts';
+  import type { CaseResponseStage } from '#lib/analysis/case-response-stage.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
   import { responseRouteFreshness } from '../../../../packages/cases/response-route-freshness.mts';
 
@@ -228,6 +226,7 @@
   const packetReviewIsCurrent = $derived(Boolean(reviewState.digest) && reviewState.signature === packetMaterialSignature());
   const selectedPacketAction = $derived(record.actions.find((action) => action.id === packetActionId) ?? null);
   const investigationContext = $derived(caseInvestigationContext(record));
+  const incidentDefaults = $derived(caseResponseIncidentUrlDefaults(record));
   const packetConfirmationsComplete = $derived(RESPONSE_AUTHORISATION_CONFIRMATION_IDS.every((id) => reviewState.confirmations[id]));
   const packetApproval = $derived(casePacketApprovalState({
     preflight: packetPreflight,
@@ -238,13 +237,7 @@
     confirmed: Boolean(reviewState.confirmedAt),
     interrupted: reviewState.interrupted,
   }));
-  const stage = $derived<CaseResponseStage>({
-    id: 'evidence_handoff',
-    ...CASE_RESPONSE_STAGE_DEFINITIONS.evidence_handoff,
-    status: packetApproval.stageStatus,
-    summary: `${packetPreflight.counts.pass} preflight pass, ${packetPreflight.counts.caution} caution, and ${packetPreflight.counts.block} block.`,
-    nextRequirement: packetApproval.message,
-  });
+  const stage = $derived(handoffStage(packetPreflight, packetApproval));
 
   $effect(() => onstagechange(stage));
   $effect(() => {
@@ -263,8 +256,7 @@
       if (!packetEvidenceEdited) packetSelectedEvidenceIds = latestDecision?.evidencePinIds.filter((id) => retainedIds.has(id)) ?? [];
       if (!packetActionEdited) packetActionId = record.actions.length === 1 ? record.actions[0]?.id ?? '' : '';
     }
-    const retainedIncidentUrls = caseResponseIncidentUrls(record);
-    if (!packetUrlsEdited) packetUrls = retainedIncidentUrls.join('\n');
+    if (!packetUrlsEdited) packetUrls = incidentDefaults.urls.join('\n');
     if (!packetCategoryEdited) packetCategory = caseTypeSummary(record).slice(0, 80);
     defaultsAppliedRecordId = record.id;
   });
@@ -612,6 +604,9 @@
           </section>
           <div class="two-columns"><label class="field">Abuse category<input bind:value={packetCategory} oninput={() => packetCategoryEdited = true} maxlength="80" required placeholder="Credential phishing"></label><label class="field">Affected party<input bind:value={packetAffectedParty} maxlength="200" required></label><label class="field">Observed at<input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={packetObservedAt} required></label></div>
           <label class="field">Exact abusive HTTP(S) URLs <small>one per line</small><textarea bind:value={packetUrls} oninput={() => packetUrlsEdited = true} maxlength="42000" rows="3" required></textarea></label>
+          {#if incidentDefaults.omitted}
+            <p class="notice">The packet defaults include {incidentDefaults.urls.length} exact URLs. Additional URLs retained in this Case: {incidentDefaults.omitted}. Review which URLs belong in this packet.</p>
+          {/if}
           {#if investigationContext?.urlRetention === 'origin_only'}<p class="notice">This Case retained only the Incident origin. Review and paste the exact URL deliberately if it belongs in this packet.</p>{/if}
           <label class="field">Observed harm<textarea bind:value={packetHarm} maxlength="2000" rows="3" required></textarea></label>
         </section>
@@ -683,7 +678,7 @@
           <section id={`packet-readiness-matrix-${record.id}`} class="readiness-matrix" tabindex="-1" aria-labelledby={`readiness-title-${record.id}`}>
             <div><strong id={`readiness-title-${record.id}`}>Profile-specific readiness matrix</strong><span>{packetReadiness.counts.complete} complete · {packetReadiness.counts.partial} partial · {packetReadiness.counts.stale} stale · {packetReadiness.counts.unavailable} unavailable · {packetReadiness.counts.not_provided} not provided</span></div>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
-            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0" use:horizontalKeyboardScroll>
+            <div class="table-wrap" role="region" aria-label="Response-packet readiness table" tabindex="0" {@attach horizontalKeyboardScroll}>
               <table>
                 <thead><tr><th scope="col">Review input</th><th scope="col">State</th><th scope="col">Detail and limitations</th></tr></thead>
                 <tbody>{#each packetReadiness.rows as row}
@@ -697,7 +692,7 @@
       {/if}
       {#if packetWizardStep === 2}
         <section id={`packet-wizard-step-${record.id}-6`} class="wizard-panel authorisation" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-6`}>
-          <header><div><p class="eyebrow">Bind current material</p><h4 id={`packet-wizard-title-${record.id}-6`}>Exact-input digest review</h4></div><span class:attention={!packetReviewIsCurrent}>{packetReviewIsCurrent ? 'current review' : reviewState.digest ? 'review stale' : 'not reviewed'}</span></header>
+          <header><div><p class="eyebrow">Bind current material</p><h4 id={`packet-wizard-title-${record.id}-6`}>Exact-input digest review</h4></div><span class={{ attention: !packetReviewIsCurrent }}>{packetReviewIsCurrent ? 'current review' : reviewState.digest ? 'review stale' : 'not reviewed'}</span></header>
           <p>Review the selected evidence, action-bound recipient scope, provenance, privacy and redactions, readiness, freshness, contradictions, and limitations. Then bind these exact current inputs to a response-packet v{CASE_RESPONSE_PACKET_VERSION} review digest.</p>
           <button class="btn" type="button" onclick={() => void reviewSession.review()} disabled={packetBusy || !packetPreflight.canExport}>Review and bind exact inputs</button>
           {#if reviewState.digest}<code>{reviewState.digest}</code>{/if}
@@ -706,7 +701,7 @@
       {/if}
       {#if packetWizardStep === 2}
         <section id={`packet-wizard-step-${record.id}-7`} class="wizard-panel authorisation" tabindex="-1" aria-labelledby={`authorisation-title-${record.id}`}>
-          <header><div><p class="eyebrow">Explicit decision</p><h4 id={`authorisation-title-${record.id}`}>Authorise exact bound inputs</h4></div><span class:attention={!packetApproval.authorised}>{packetApproval.authorised ? 'authorised inputs' : 'draft · authorisation incomplete'}</span></header>
+          <header><div><p class="eyebrow">Explicit decision</p><h4 id={`authorisation-title-${record.id}`}>Authorise exact bound inputs</h4></div><span class={{ attention: !packetApproval.authorised }}>{packetApproval.authorised ? 'authorised inputs' : 'draft · authorisation incomplete'}</span></header>
           {#if !packetReviewIsCurrent}<p class="history-warning">The exact current inputs do not have a current digest. Bind the current inputs above before confirming authorisation.</p>{/if}
           <fieldset class="confirmations" disabled={!packetReviewIsCurrent}><legend>Explicit confirmations</legend>{#each RESPONSE_AUTHORISATION_CONFIRMATION_IDS as id}<label class="choice"><input type="checkbox" checked={reviewState.confirmations[id]} onchange={(event) => reviewSession.confirm(id, event.currentTarget.checked)}><span>{id === 'selectedEvidence' ? 'I reviewed the exact selected evidence.' : id === 'recipientScope' ? 'I reviewed the recipient and scope.' : id === 'privacyRedactions' ? 'I reviewed privacy and redactions.' : id === 'analystAuthority' ? 'I confirm analyst authority for this scope.' : 'I reviewed evidence freshness and retained cautions.'}</span></label>{/each}</fieldset>
           <button class="btn" type="button" onclick={() => void reviewSession.authorise()} disabled={packetBusy || !packetApproval.canAuthorise}>Authorise exact bound inputs</button>

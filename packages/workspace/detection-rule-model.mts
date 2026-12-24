@@ -409,7 +409,7 @@ export function previewDetectionRule(
   });
 }
 
-export function mergeDetectionRules(localRaw: unknown, importedRaw: unknown) {
+export function mergeDetectionRules(localRaw: unknown, importedRaw: unknown, conflicts: 'keep' | 'replace' = 'keep') {
   assertWorkspaceInputGraph(localRaw, 'Local detection-rule store');
   assertWorkspaceInputGraph(importedRaw, 'Imported detection-rule document');
   assertWorkspacePortableVersion(importedRaw, DETECTION_RULE_SCHEMA_VERSION, 'Imported detection-rule document');
@@ -433,6 +433,8 @@ export function mergeDetectionRules(localRaw: unknown, importedRaw: unknown) {
   }
   let added = 0;
   let updated = 0;
+  let rulesKept = 0;
+  const incoming = new Map<string, DetectionRule>();
   let skipped = Math.max(0, importedList.length - MAX_RULE_INPUT_RECORDS);
   for (const item of importedList.slice(0, MAX_RULE_INPUT_RECORDS)) {
     let rule: NormalizedDetectionRule;
@@ -444,11 +446,25 @@ export function mergeDetectionRules(localRaw: unknown, importedRaw: unknown) {
     }
     if (!rule.id) { skipped++; continue; }
     const storedRule = { ...rule, id: rule.id };
-    if (byId.has(rule.id)) { byId.set(rule.id, storedRule); updated++; }
+    const prior = incoming.get(rule.id);
+    if (prior) {
+      if (JSON.stringify(prior) !== JSON.stringify(storedRule)) {
+        throw new Error('The import contains different custom rules with the same ID. Resolve the duplicates before importing.');
+      }
+      skipped++;
+      continue;
+    }
+    incoming.set(rule.id, storedRule);
+    const existing = byId.get(rule.id);
+    if (existing && conflicts !== 'replace' && JSON.stringify(existing) !== JSON.stringify(storedRule)) {
+      rulesKept++;
+      continue;
+    }
+    if (existing) { byId.set(rule.id, storedRule); updated++; }
     else if (byId.size < MAX_DETECTION_RULES) { byId.set(rule.id, storedRule); added++; }
     else skipped++;
   }
-  return { rules: [...byId.values()], added, updated, skipped };
+  return { rules: [...byId.values()], added, updated, skipped, rulesKept };
 }
 
 function byteLength(value: string): number {

@@ -1,4 +1,4 @@
-import { MAX_DOMAIN_INPUT_BYTES, parseDomainInput } from '../analysis/utils.ts';
+import { MAX_DOMAIN_INPUT_BYTES, parseDomainInput, previewBulkTargets } from '../analysis/utils.ts';
 import { createDraftRevision } from './submitted-draft.ts';
 
 type DomainFile = Pick<File, 'name' | 'size' | 'text'>;
@@ -24,10 +24,14 @@ export class BulkDomainImport {
       if (!current()) return;
       const parsed = parseDomainInput(text);
       if (parsed.tooLarge) throw new Error('The domain-list file exceeds the bounded row or cell limit.');
+      if (parsed.error) throw new Error(parsed.error);
       if (!parsed.entries.length) throw new Error('No domain entries were found in that file.');
+      const { targets, rejected } = previewBulkTargets(parsed.entries);
+      if (rejected) throw new Error('The file contains an invalid target. Use plain targets or HTTP(S) URLs with a registrable domain and without credentials.');
+      const duplicates = parsed.duplicates + parsed.entries.length - targets.length;
       this.#publish({
-        input: parsed.entries.join('\n'),
-        status: `Loaded ${parsed.entries.length} unique entries from ${file.name}${parsed.usedHeader ? ' using its domain column' : ''}${parsed.duplicates ? `; removed ${parsed.duplicates} duplicate${parsed.duplicates === 1 ? '' : 's'}` : ''}.`,
+        input: targets.join('\n'),
+        status: `Loaded ${targets.length} unique entries from ${file.name}${parsed.usedHeader ? ' using its domain column' : ''}${duplicates ? `; removed ${duplicates} duplicate${duplicates === 1 ? '' : 's'}` : ''}.`,
       });
     } catch (cause) {
       if (current()) this.#publish({ status: cause instanceof Error ? cause.message : 'Could not import the domain list.' });

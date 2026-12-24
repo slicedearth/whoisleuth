@@ -13,10 +13,39 @@ import { normalizeWebsiteProfileSnapshot } from '../frontend/src/lib/analysis/we
 import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { emptyAnalystReviewStateStore, setAnalystReviewDecision } from '../packages/monitoring/analyst-review-state.mts';
 import { normalizeCaseAssertions } from '../packages/cases/case-response-model.mts';
+import { inTimelinePeriod, timelinePeriods } from '../frontend/src/lib/analysis/timeline-periods.ts';
 
 const OBSERVED_AT = '2026-07-20T00:00:00.000Z';
 const STORED_AT = '2026-07-21T00:00:00.000Z';
 const ALL_FILTERS = { entity: '', caseId: '', source: '', area: '', freshness: 'all', eventType: 'all', time: 'all' } as const;
+
+test('timeline periods span consecutive UTC dates, preserve ties and isolate unknown times', () => {
+  const values = ['2026-12-30T01:00:00+01:00', '2026-12-31T23:59:59.999Z', '2027-01-01T00:00:00Z',
+    '2027-01-01T00:00:00Z', '2027-01-09T00:00:00Z', null, '2027-02-30T00:00:00Z', '2027-01-09T00:00:00'];
+  const { bars, undated } = timelinePeriods(values);
+  assert.equal(undated, 3);
+  assert.deepEqual(bars.map(bar => bar.count), [2, 2, 0, 0, 0, 1]);
+  assert.equal(bars[0]?.period.start, Date.parse('2026-12-30T00:00:00Z'));
+  assert.equal(bars.at(-1)?.period.end, Date.parse('2027-01-10T00:00:00Z'));
+  for (const [index, bar] of bars.entries()) {
+    if (index > 0) assert.equal(bars[index - 1]?.period.end, bar.period.start);
+    assert.equal(values.filter(value => inTimelinePeriod(value, bar.period)).length, bar.count);
+  }
+  assert.equal(values.filter(value => inTimelinePeriod(value, 'undated')).length, undated);
+});
+
+test('timeline periods use hours within one UTC date and invent no dates for missing observations', () => {
+  const times = ['2026-06-01T23:59:59Z', '2026-06-01T00:01:00Z', '2026-06-01T04:00:00Z'];
+  const { bars } = timelinePeriods(times);
+  assert.deepEqual(bars.map(bar => bar.count), [1, 1, 0, 0, 0, 1]);
+  assert.match(bars[0]!.period.label, /00:00–03:59/u);
+  assert.match(bars.at(-1)!.period.label, /20:00–23:59/u);
+  const burst = timelinePeriods(['2026-06-01T00:01:00Z', '2026-06-01T00:01:04Z']);
+  assert.deepEqual(burst.bars.map(bar => bar.count), [1, 0, 0, 0, 1]);
+  assert.match(burst.bars.at(-1)!.period.label, /00:01:04$/u);
+  assert.deepEqual(timelinePeriods([null, '']), { bars: [], undated: 2 });
+  assert.deepEqual(timelinePeriods([]), { bars: [], undated: 0 });
+});
 
 test('review activity retains every admitted decision, all current Case associations and separate event clocks', () => {
   const record = createCase({ domain: 'review-history.example' }, OBSERVED_AT);
@@ -222,6 +251,21 @@ test('the timeline retains the complete supported Case history and counts nested
   assert.equal(undated.items[0]?.freshness, 'unknown');
   assert.equal(undated.truncated, false);
   assert.deepEqual(undated.omissions, []);
+});
+
+test('website timeline qualifies historical full sets and relevant source failures without rewriting their flags', () => {
+  const create = (id: string, count: number, source: string, state: string) => normalizeWebsiteProfileSnapshot({
+    id, domain: 'timeline.example', observedAt: OBSERVED_AT, savedAt: STORED_AT, complete: true, truncated: false,
+    sources: [{ source, state }], technologies: Array.from({ length: count }, (_, i) => ({ id: `tech-${i}`, name: `Technology ${i}` })),
+  })!;
+  const websiteSnapshots = [
+    create('full', 40, 'http', 'success'), create('limited', 39, 'http', 'partial'), create('control', 39, 'whois', 'partial'),
+  ];
+  const timeline = buildRetainedEvidenceTimeline({ websiteSnapshots });
+  assert.deepEqual(Object.fromEntries(timeline.items.map(item => [item.id, item.completeness])), {
+    'website:full': 'partial', 'website:limited': 'partial', 'website:control': 'complete',
+  });
+  assert.ok(websiteSnapshots.every(snapshot => snapshot.complete && !snapshot.truncated));
 });
 
 test('retained evidence timeline keeps observation, storage, source, and owner context separate', () => {

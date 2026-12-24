@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from './InvestigationSketch.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { INVESTIGATION_ENTITY_LABELS as typeLabels } from '../../../../packages/investigation/investigation-entity.mts';
   import { onMount, tick } from 'svelte';
@@ -117,7 +118,7 @@
         <span class="type-badge">{typeLabels[result.entityType]}</span>
         <h3>{result.label}</h3>
       </div>
-      <span class:partial={evidenceState(result) !== 'Complete'} class="evidence-state">{evidenceState(result)}</span>
+      <span class={['evidence-state', { partial: evidenceState(result) !== 'Complete' }]}>{evidenceState(result)}</span>
     </div>
     <dl>
       <div><dt>{fieldLabels[result.matchedField]}</dt><dd>{result.matchedValue}</dd></div>
@@ -145,7 +146,7 @@
   </article>
 {/snippet}
 
-<section class="investigation-search card" class:compact aria-labelledby={`${instanceId}-title`}>
+<section class={['investigation-search card', { compact }]} aria-labelledby={`${instanceId}-title`}>
   <div class="search-intro">
     <div>
       <p class="eyebrow">Find saved work</p>
@@ -210,7 +211,8 @@
       <summary>{selectedFile ? 'Recent records in this file' : 'Recent saved work'}</summary>
       {#if !index && !loadError}<p>Preparing recent saved work.</p>
       {:else if loadError || index?.state !== 'ready'}<p>Recent saved work is unavailable. Open search details for the reported limitation.</p>
-      {:else if !recentResults.length}<p>No recent items are present in this search index.</p>
+      {:else if !recentResults.length}
+        <div class="empty-state inline"><InvestigationSketch scene="search" /><p>No recent items in this index. Search by hostname or Case title to find older work.</p></div>
       {:else}
         <p>Most recently observed items in the current bounded local index.</p>
         <ol class="result-list independent-grid" aria-label="Recent local investigation work">
@@ -233,7 +235,7 @@
     {:else if pending}
       <p class="result-status" role="status">Searching saved work…</p>
     {:else if response && response.state !== 'idle'}
-      <p class:error={response.state === 'invalid'} class="result-status" role="status" aria-live="polite">{response.detail}</p>
+      <p class={['result-status', { error: response.state === 'invalid' }]} role="status" aria-live="polite">{response.detail}</p>
     {/if}
 
     {#if response?.state === 'results'}

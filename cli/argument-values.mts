@@ -4,16 +4,17 @@ import {
   parseCliFailPolicies,
   type CliFailPolicy,
   type CliFailPolicyCommand,
-} from './fail-policy.mts';
+} from './fail-policy-options.mts';
 import { PRESENTATION_OPTIONS, type CliCommandSeed, type CliOption } from './command-definition.mts';
 
-type TerminalOptions = { quiet: boolean; color: boolean };
+type TerminalOptions = { quiet: boolean; color: boolean; reading?: 'plain' | 'linear' };
 type LookupDetail = 'summary' | 'standard' | 'verbose';
 type CliPalette = 'auto' | 'light' | 'dark';
 type FileOutputOptions = { destination?: string; force?: true; recoverOutput?: true; palette?: CliPalette };
 
 function terminalOptions(parsed: ParsedCommandArguments): TerminalOptions {
-  return { quiet: parsed.hasOption('--quiet'), color: !parsed.hasOption('--no-color') };
+  const reading = parsed.hasOption('--plain') ? 'plain' : parsed.hasOption('--linear') ? 'linear' : null;
+  return { quiet: parsed.hasOption('--quiet'), color: !reading && !parsed.hasOption('--no-color'), ...(reading ? { reading } : {}) };
 }
 
 function jsonOutput(parsed: ParsedCommandArguments): 'terminal' | 'json' {

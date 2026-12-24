@@ -1,3 +1,5 @@
+import { exampleRollout } from '../frontend/src/lib/analysis/certificate-rollout-example.ts';
+import { rolloutSample } from '../test/rollout-sample.mts';
 import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -137,6 +139,42 @@ test('official-domain review and comparison include later batches without implic
   }
   expect(requested).toEqual(['d20.example']);
 });
+
+for (const activeCount of [9, 10]) {
+  test(`settings review with ${activeCount} active and one retired selector keeps the exact approved scope`, async ({ page }) => {
+    const dkimSelectors = Array.from({ length: activeCount }, (_, i) => `key${i}`);
+    const profile = { ...profileFixture(), officialDomains: ['stored.example', 'portal.stored.example'],
+      dkimSelectors, retiredDkimSelectors: ['old'] };
+    await page.goto('/brands');
+    await migrateLegacyBrowserData(page, {
+      [PROFILES_KEY]: currentBrandProfileBrowserStore([profile]), [ACTIVE_KEY]: profile.id,
+    });
+    const requested: string[][] = [];
+    await page.route('**/api/domain-posture?*', async route => {
+      const params = new URL(route.request().url()).searchParams;
+      requested.push(['q', 'selectors', 'retiredSelectors'].map(key => params.get(key) ?? ''));
+      const report = postureFixture('stored.example');
+      report.dkimSelectors = dkimSelectors;
+      report.retiredDkimSelectors = ['old'];
+      for (const id of ['dkim', 'dkim_retired']) {
+        report.checks.push({ id, label: id, status: 'pass', summary: 'Checked', detail: '', records: [], remediation: '' });
+        report.summary.pass++;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(report) });
+    });
+    await openBrandWorkbench(page, 'posture');
+    await page.getByRole('button', { name: 'Review official domains', exact: true }).click();
+    const status = page.getByRole('status', { name: 'Brand Profile action status' });
+    if (activeCount === 10) {
+      await expect(status).toContainText('No requests sent');
+      expect(requested).toEqual([]);
+    } else {
+      await expect(status).toHaveText('Reviewed 1/2 official domains.');
+      await expect(page.locator('.audit-results')).toContainText('No request was made for this entry');
+      expect(requested).toEqual([['stored.example', dkimSelectors.join(','), 'old']]);
+    }
+  });
+}
 
 test('expected-setting drafts follow the selected profile even for a shared domain', async ({ page }) => {
   const profiles = ['a', 'b'].map((suffix) => ({
@@ -799,6 +837,25 @@ test('retained certificate events replay reviewed expectations without mobile ov
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expectCentredStatusMarks(certificateSummary);
+  await replay.getByText('Did the new certificate reach each destination?').click();
+  await replay.getByRole('button', { name: 'Try a fictional example' }).click();
+  await expect(replay.getByRole('heading', { name: 'Mixed rollout' })).toBeVisible();
+  await expect(replay).toContainText('east-1 · Previous leaf still served');
+  await expect(replay).toContainText('east-3 · Not sampled');
+  const local = (input: unknown) => ({name:'sample.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(input))});
+  await replay.getByLabel(/^Certificate rollout · JSON/u).setInputFiles(local(exampleRollout));
+  const file = replay.getByLabel(/^Saved Lookup ·/u);
+  const retained = local(rolloutSample(exampleRollout.intended));
+  await file.setInputFiles(retained);
+  await expect(replay).toContainText('east-1 · New leaf seen');
+  const destination = replay.getByRole('combobox', { name: 'Destination', exact: true });
+  await destination.selectOption('east-2');
+  await expect(destination).toHaveValue('east-2');
+  await file.setInputFiles(retained);
+  await expect(replay).toContainText('already assigned');
+  await expect(replay).toContainText('east-2 · Not sampled');
+  await replay.getByRole('button', {name:/Remove sample/u}).click();
+  await expect(replay).toContainText('east-1 · Not sampled');
   await expectNoHorizontalOverflow(page);
 });
 

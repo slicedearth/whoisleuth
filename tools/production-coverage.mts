@@ -99,6 +99,7 @@ export const PRODUCTION_COVERAGE_EXCLUSIONS: readonly CoverageExclusion[] = Obje
   Object.freeze({ source: 'frontend/src/routes/(public)/resources/[slug]/+page.ts', category: 'framework_entry', owner: 'e2e/public-guide.spec.ts' }),
   Object.freeze({ source: 'frontend/src/routes/+layout.ts', category: 'framework_entry', owner: 'frontend/src/routes/+layout.svelte' }),
   Object.freeze({ source: 'lib/local-application-worker.mts', category: 'executable_entry', owner: 'test/local-application-host.test.mts' }),
+  Object.freeze({ source: 'packages/browser-companion/browser.d.ts', category: 'type_only', owner: 'packages/browser-companion/background.js' }),
 ]);
 
 export const PRODUCTION_COVERAGE_POLICY: CoveragePolicy = Object.freeze({

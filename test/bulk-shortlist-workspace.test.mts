@@ -42,7 +42,8 @@ function harness(overrides: Partial<Storage> = {}) {
       };
     },
     restoreShortlistSelection: async () => [],
-    clearShortlist: async () => {
+    clearShortlist: async (reviewed) => {
+      assert.deepEqual(reviewed, [record]);
       clears++;
     },
     exportShortlist: async () => {

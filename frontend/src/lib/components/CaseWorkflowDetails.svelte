@@ -293,7 +293,7 @@
       <div class="route-groups">
         {#each routeGroups as group (JSON.stringify([record.id, group.key, group.targets]))}
           <article>
-            <header><strong>{group.label}</strong><span class:found={group.resolution.state === 'found'} class:stale={group.resolution.state === 'stale'}>{group.resolution.state}</span></header>
+            <header><strong>{group.label}</strong><span class={{ found: group.resolution.state === 'found', stale: group.resolution.state === 'stale' }}>{group.resolution.state}</span></header>
             <ul class="matched-targets">{#each group.targets as target}<li>{target}</li>{/each}</ul>
             <p>{group.resolution.limitation}</p>
             {#each group.resolution.routes as route (route.id)}

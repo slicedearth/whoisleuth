@@ -11,6 +11,8 @@ import {
   sslblSnapshotHealth,
   type SslblSnapshotHealth,
 } from '../lib/sslbl-intelligence.mts';
+import { verifySslblArchive } from './sslbl-snapshot.mts';
+import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 import { buildCatalogStatus } from './cisa-kev-catalog-status.mts';
 import { buildRegistryFixtureFreshnessReport } from './registry-fixture-freshness.mts';
 import { buildReviewedAccuracyStatus } from './reviewed-accuracy-status.mts';
@@ -42,7 +44,7 @@ type SourceHealthEntry = Readonly<{
   strictCommand: string;
 }>;
 type SourceHealthBuilders = Readonly<{
-  sslbl: (now: Date) => ReturnType<typeof sslblSnapshotHealth>;
+  sslbl: (now: Date) => SslblSnapshotHealth | ReturnType<typeof archiveHealth>;
   kev: (now: Date) => ReturnType<typeof buildCatalogStatus>;
   registryFixtures: (now: Date) => ReturnType<typeof buildRegistryFixtureFreshnessReport>;
   reviewedAccuracy: (now: Date) => ReturnType<typeof buildReviewedAccuracyStatus>;
@@ -80,7 +82,7 @@ const STATES = Object.freeze([
 ] satisfies readonly SourceHealthState[]);
 
 const DEFAULT_BUILDERS: SourceHealthBuilders = Object.freeze({
-  sslbl: (now) => sslblSnapshotHealth({ now }),
+  sslbl: (now) => archiveHealth(SSLBL_CERTIFICATE_SNAPSHOT, now),
   kev: (now) => buildCatalogStatus(now),
   registryFixtures: (now) => buildRegistryFixtureFreshnessReport({ now: () => now }),
   reviewedAccuracy: (now) => buildReviewedAccuracyStatus(now),
@@ -143,7 +145,15 @@ function maximumFinite(values: readonly (number | null | undefined)[]): number |
   return finite.length ? Math.max(...finite) : null;
 }
 
-export function formatSslblSnapshotHealth(health: SslblSnapshotHealth): string {
+function archiveHealth(snapshot: unknown, now?: string | number | Date) {
+  const validated = verifySslblArchive(snapshot);
+  const health = sslblSnapshotHealth({ snapshot: validated, ...(now === undefined ? {} : { now }) });
+  const invalid = health.state === 'invalid' || Date.parse(validated.generatedAt) > new Date(now ?? Date.now()).getTime();
+  return invalid ? { ...health, state: 'invalid' as const, detail: 'The certificate archive has future provenance.' }
+    : { ...health, state: 'historical' as const, detail: 'Final SSLBL publication verified locally. No further updates are expected.' };
+}
+
+export function formatSslblSnapshotHealth(health: SslblSnapshotHealth | ReturnType<typeof archiveHealth>): string {
   return [
     'WHOISleuth SSLBL snapshot health',
     `State: ${health.state}`,
@@ -165,16 +175,13 @@ export function sslblStatusMain(
     if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) {
       throw new TypeError('Usage: npm run sslbl:status -- [--json]');
     }
-    const health = sslblSnapshotHealth({
-      ...(options.snapshot !== undefined ? { snapshot: options.snapshot } : {}),
-      ...(options.now !== undefined ? { now: options.now } : {}),
-    });
+    const health = archiveHealth(options.snapshot === undefined ? SSLBL_CERTIFICATE_SNAPSHOT : options.snapshot, options.now);
     (options.stdout ?? process.stdout).write(
       args[0] === '--json'
         ? `${JSON.stringify(health, null, 2)}\n`
         : formatSslblSnapshotHealth(health),
     );
-    return health.state === 'current' ? 0 : health.state === 'stale' ? 1 : 2;
+    return health.state === 'historical' ? 0 : 2;
   } catch (error) {
     (options.stderr ?? process.stderr).write(
       `${error instanceof Error ? error.message : 'SSLBL snapshot health check failed.'}\n`,
@@ -210,26 +217,20 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
         limitation: 'A verified unchanged provider range retains its publisher date. The separate digest-bound verification date controls its review age.',
         action: 'Check official cloud ranges, the retained edge list and official edge ranges before refreshing the snapshot.', strictCommand: 'npm run common-infrastructure:check' });
     }),
-    observedEntry('sslbl_certificate_snapshot', 'SSL certificate intelligence snapshot', 'retained_dataset', 'npm run sslbl:status', async () => {
+    observedEntry('sslbl_certificate_snapshot', 'Historical SSL certificate archive', 'retained_dataset', 'npm run sslbl:status', async () => {
       const health = await builders.sslbl(now);
-      const state: SourceHealthState = health.state === 'current'
-        ? 'current'
-        : health.state === 'stale'
-          ? 'stale'
-          : health.state === 'expired'
-            ? 'unavailable'
-            : 'malformed';
+      const state = health.state === 'historical' ? 'limited' : 'malformed';
       return entry({
         id: 'sslbl_certificate_snapshot',
-        label: 'SSL certificate intelligence snapshot',
+        label: 'Historical SSL certificate archive',
         kind: 'retained_dataset',
         state,
         sourceObservedAt: health.sourceUpdatedAt,
         ageDays: health.ageSeconds === null ? null : Math.floor(health.ageSeconds / 86_400),
         itemCount: health.entryCount,
         detail: health.detail,
-        limitation: 'This is an offline retained snapshot. A match is a review lead; a miss is inconclusive when the snapshot is stale or unavailable.',
-        action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Review the separately authorised snapshot refresh procedure.',
+        limitation: 'An exact match is historical context only. A miss is inconclusive.',
+        action: state === 'limited' ? 'No refresh is available.' : 'Check the retained archive against its pinned publication.',
         strictCommand: 'npm run sslbl:status',
       });
     }),
@@ -253,12 +254,12 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
     }),
     observedEntry('registry_fixtures', 'Registry compatibility fixtures', 'retained_dataset', 'npm run registry:fixtures', async () => {
       const report = await builders.registryFixtures(now);
-      const counts = report.summary.fileStates;
-      const state: SourceHealthState = counts.changed > 0
+      const { fileStates: counts, profileStates: profiles } = report.summary;
+      const state: SourceHealthState = counts.changed + profiles.changed > 0
         ? 'malformed'
-        : counts.inconclusive > 0
+        : counts.inconclusive + profiles.inconclusive > 0
           ? 'unavailable'
-          : counts.stale > 0
+          : counts.stale + profiles.stale > 0
             ? 'stale'
             : 'current';
       return entry({
@@ -269,9 +270,10 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
         sourceObservedAt: latestDate(report.files.map((file) => file.verifiedAt)),
         ageDays: maximumFinite(report.files.map((file) => file.ageDays)),
         itemCount: report.summary.files,
-        detail: `${counts.current} current, ${counts.stale} stale, ${counts.changed} changed and ${counts.inconclusive} unavailable fixture files; ${report.summary.profiles} mapped profiles.`,
+        detail: `Fixture files: ${counts.current} current, ${counts.stale} stale, ${counts.changed} changed, ${counts.inconclusive} unavailable. `
+          + `Profiles: ${profiles.current} current, ${profiles.stale} stale, ${profiles.changed} changed, ${profiles.inconclusive} unavailable.`,
         limitation: report.policy.interpretation,
-        action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Inspect changed, stale or unreadable fixtures before updating provenance.',
+        action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Review fixture files and profile mappings before updating provenance.',
         strictCommand: 'npm run registry:fixtures',
       });
     }),

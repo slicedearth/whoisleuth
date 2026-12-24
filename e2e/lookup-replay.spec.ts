@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -98,6 +99,17 @@ test('a Static CT checkpoint and hash tiles are reviewed in the console with the
   }
   expect(requests).toBe(0);
 });
+
+async function selectReplayFile(replay: Locator, slot: 'primary' | 'comparison', name: string, buffer: Buffer) {
+  const input = slot === 'primary'
+    ? replay.getByLabel('Choose evidence JSON', { exact: true })
+    : replay.getByRole('region', { name: 'Compare another capture', exact: true })
+        .getByLabel('Choose second evidence JSON', { exact: true });
+  // The first capture can render before the saved Case refresh releases the picker.
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({ name, mimeType: 'application/json', buffer });
+  return input;
+}
 
 function replayEvidence(target = 'legacy.example.test', registrar = 'Example Registrar'): Record<string, unknown> {
   return buildLookupEvidence({
@@ -218,17 +230,12 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   const requestBaseline = lookupRequests;
   const replay = page.locator('details.replay');
   await replay.locator(':scope > summary').click();
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'lookup.json', mimeType: 'application/json',
-    buffer: readFileSync(resolve(process.cwd(), 'test/fixtures/cli-lookup-v1.json')),
-  });
+  await selectReplayFile(replay, 'primary', 'lookup.json',
+    readFileSync(resolve(process.cwd(), 'test/fixtures/cli-lookup-v1.json')));
   await expect(replay.getByRole('alert')).toContainText('whoisleuth export');
   await expect(replay.locator('.lookup-evidence-reading')).toHaveCount(0);
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'lookup-evidence-current.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(replayEvidence())),
-  });
+  await selectReplayFile(replay, 'primary', 'lookup-evidence-current.json',
+    Buffer.from(JSON.stringify(replayEvidence())));
 
   await expect(replay.getByText(/Loaded lookup-evidence-current\.json locally/u)).toBeVisible();
   await expect(replay.getByText('Retained normalised facts', { exact: true })).toBeVisible();
@@ -256,20 +263,14 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   await expect(retainedMetadata).not.toContainText('private-header-value');
   expect(lookupRequests).toBe(requestBaseline);
 
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'lookup-evidence-v26.json',
-    mimeType: 'application/json',
-    buffer: readFileSync(resolve(process.cwd(), 'test/fixtures/lookup-evidence-v26.json')),
-  });
+  await selectReplayFile(replay, 'primary', 'lookup-evidence-v26.json',
+    readFileSync(resolve(process.cwd(), 'test/fixtures/lookup-evidence-v26.json')));
   await expect(replay.getByText(/Loaded lookup-evidence-v26\.json locally/u)).toBeVisible();
   await expect(replay.getByRole('region', { name: 'Retained homepage metadata' })).toHaveCount(0);
   expect(lookupRequests).toBe(requestBaseline);
 
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'lookup-evidence-v27.json',
-    mimeType: 'application/json',
-    buffer: readFileSync(resolve(process.cwd(), 'test/fixtures/lookup-evidence-v27.json')),
-  });
+  await selectReplayFile(replay, 'primary', 'lookup-evidence-v27.json',
+    readFileSync(resolve(process.cwd(), 'test/fixtures/lookup-evidence-v27.json')));
   await expect(replay.getByText(/Loaded lookup-evidence-v27\.json locally/u)).toBeVisible();
   const registrarFact = replay.locator('.lookup-evidence-reading dl > div', {
     has: page.locator('dt', { hasText: /^Registrar$/u }),
@@ -281,11 +282,7 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
 
   const comparisonEvidence = structuredClone(replayEvidence('example.test'));
   (comparisonEvidence.application as Record<string, unknown>).version = '1.35.0';
-  await replay.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
-    name: 'lookup-evidence-comparison.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(comparisonEvidence)),
-  });
+  await selectReplayFile(replay, 'comparison', 'lookup-evidence-comparison.json', Buffer.from(JSON.stringify(comparisonEvidence)));
   await expect(replay.getByText(/Compared lookup-evidence-comparison\.json locally/u)).toBeVisible();
   // Each side is labelled with its file, export time and digest, in the order chosen.
   const sides = replay.getByRole('definition').filter({ hasText: 'sha256:' });
@@ -318,9 +315,7 @@ test('offline replay checks selected bytes and labels both copies independently'
     name: 'marked.json', mimeType: 'application/json', buffer: marked,
   });
   await expect(replay.getByRole('status').filter({ hasText: 'verified its checksum' })).toBeVisible();
-  await replay.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
-    name: 'plain.json', mimeType: 'application/json', buffer: plain,
-  });
+  await selectReplayFile(replay, 'comparison', 'plain.json', plain);
   const sides = replay.getByRole('definition').filter({ hasText: 'sha256:' });
   await expect(sides).toHaveCount(2);
   await expect(sides.filter({ hasText: 'marked.json' })).toContainText(`sha256:${digest(marked).slice(0, 12)}`);
@@ -398,11 +393,9 @@ test('a replay comparison fits its disclosure at 320px with enlarged text', asyn
     name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar A'))),
   });
   const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
-  const second = comparison.getByLabel('Choose second evidence JSON', { exact: true });
   const name = 'secondcapturewithalongretainedfilename.json';
-  await second.setInputFiles({
-    name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar B'))),
-  });
+  const second = await selectReplayFile(replay, 'comparison', name,
+    Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar B'))));
   await expect(comparison.getByRole('definition').filter({ hasText: name })).toBeVisible();
   const picker = second.locator('..');
 
@@ -438,9 +431,8 @@ test('replacing a replay capture clears the completed comparison', async ({ page
     name: 'primary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar A'))),
   });
   const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
-  await comparison.getByLabel('Choose second evidence JSON', { exact: true }).setInputFiles({
-    name: 'comparison.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar B'))),
-  });
+  await selectReplayFile(replay, 'comparison', 'comparison.json',
+    Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar B'))));
   await expect(comparison.getByRole('status')).toContainText('comparison.json');
   await expect(comparison.getByRole('definition').filter({ hasText: 'comparison.json' })).toBeVisible();
 
@@ -494,12 +486,8 @@ test('a delayed replay comparison cannot rebind to a replacement primary capture
     };
   });
   const comparison = replay.getByRole('region', { name: 'Compare another capture', exact: true });
-  const comparisonInput = comparison.getByLabel('Choose second evidence JSON', { exact: true });
-  await comparisonInput.setInputFiles({
-    name: 'comparison-b.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar B'))),
-  });
+  await selectReplayFile(replay, 'comparison', 'comparison-b.json',
+    Buffer.from(JSON.stringify(replayEvidence('primary-a.example.test', 'Registrar B'))));
   await expect(replay.getByText('Reading second evidence…', { exact: true })).toBeVisible();
   await expect(comparison.locator('input[type="file"]')).toHaveValue('');
   await expect.poll(() => page.evaluate(() => typeof Reflect.get(window, '__deliverReplayComparison'))).toBe('function');
@@ -583,18 +571,10 @@ test('offline replay announces malformed files as errors and incomplete success 
   const incomplete = replayEvidence();
   (incomplete.diagnostics as Record<string, Record<string, unknown>>).rdap!.status = 'partial';
   (incomplete.sources as Record<string, Record<string, unknown>>).rdap!.status = 'partial';
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'lookup-evidence-incomplete.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(incomplete)),
-  });
+  await selectReplayFile(replay, 'primary', 'lookup-evidence-incomplete.json', Buffer.from(JSON.stringify(incomplete)));
   await expect(replay.locator('.source-grid article', { hasText: 'Registry RDAP' }).locator('.chip')).toHaveClass(/warn/u);
 
-  await replay.locator('input[type="file"]').first().setInputFiles({
-    name: 'not-json.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from('{not json'),
-  });
+  await selectReplayFile(replay, 'primary', 'not-json.json', Buffer.from('{not json'));
   const alert = replay.locator('.replay-status.status-error');
   await expect(alert).toHaveAttribute('role', 'alert');
   await expect(alert).toContainText('not valid JSON');

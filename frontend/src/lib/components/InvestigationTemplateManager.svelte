@@ -306,7 +306,7 @@
     <div class="toolbar">
       <button id="new-investigation-template" class="btn" type="button" onclick={beginNew} disabled={loadState !== 'ready'}>New template</button>
       <button class="btn" type="button" onclick={download} disabled={loadState !== 'ready' || !templates.length}>Export</button>
-      <label class="btn file-btn" class:disabled={loadState !== 'ready' || saving || refreshRequired} aria-disabled={loadState !== 'ready' || saving || refreshRequired}>Import<input type="file" accept="application/json,.json" onchange={importFile} disabled={loadState !== 'ready' || saving || refreshRequired}></label>
+      <label class={['btn file-btn', { disabled: loadState !== 'ready' || saving || refreshRequired }]} aria-disabled={loadState !== 'ready' || saving || refreshRequired}>Import<input type="file" accept="application/json,.json" onchange={importFile} disabled={loadState !== 'ready' || saving || refreshRequired}></label>
     </div>
     {/if}
   </header>

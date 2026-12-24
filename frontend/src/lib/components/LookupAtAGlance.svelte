@@ -1,7 +1,6 @@
 <script lang="ts">
-  import type { DecisionFact } from '../../../../packages/evidence/decision-fact.mts';
   import {
-    buildLookupAtAGlanceModel,
+    type LookupAtAGlanceModel,
     type LookupAtAGlanceGroupId,
     type LookupAtAGlanceItem,
   } from '#lib/analysis/lookup-at-a-glance-model.ts';
@@ -9,17 +8,19 @@
   import type { LookupPresentedReviewAction, LookupReviewActionModel } from '#lib/analysis/lookup-review-action-model.ts';
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
+  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import StatusMark from './StatusMark.svelte';
 
   let {
     reviewActions,
-    lookupDecisionFacts,
+    glance,
     signals,
     readiness,
     omittedComparisons = { conflicts: 0, uncertainties: 0 },
   }: {
     reviewActions: LookupReviewActionModel;
-    lookupDecisionFacts: readonly DecisionFact[];
+    glance: LookupAtAGlanceModel;
     signals: readonly LookupSummarySignal[];
     readiness: LookupClaimReadiness;
     omittedComparisons?: Readonly<{ conflicts: number; uncertainties: number }> | undefined;
@@ -34,7 +35,6 @@
   const nextReviews = $derived(reviewActions.recommendedNextReviews);
   const furtherReviews = $derived(nextReviews.rankedItems.slice(nextReviews.displayedCount));
   let allReviewsOpen = $state(false);
-  const glance = $derived(buildLookupAtAGlanceModel(lookupDecisionFacts));
   const openQuestions = $derived(lookupQuestionsNeedingEvidence(readiness));
   const metricGroups = $derived(glance.groups);
   const factsById = $derived(new Map(glance.items.map((item) => [item.factId, item])));
@@ -43,6 +43,67 @@
     metricGroups.find((metric) => metric.id === selectedMetricId) ?? null,
   );
   const descriptionId = $props.id();
+
+  // One existing unresolved question to check first: the existing ranking's
+  // highest-priority disagreement, otherwise the first open question in its
+  // existing order. Nothing is shown when neither exists.
+  const GENERIC_STATUS = /^(?:|complete|not found|not supplied|partial|skipped|unavailable|unknown|unsupported)$/iu;
+  type CheckFirst = Readonly<{
+    kind: 'conflict' | 'requirement';
+    question: string;
+    sourceLabel: string;
+    stateLabel: string;
+    detail: string;
+    href: `#${string}`;
+    more: number;
+  }>;
+  const checkFirst = $derived.by((): CheckFirst | null => {
+    const conflict = nextReviews.rankedItems.find((item) => item.id === 'review-priority-conflict' && item.basis === 'decision_fact');
+    if (conflict) {
+      const fact = conflict.contributingFactIds.map((id) => factsById.get(id)).find((item) => item !== undefined);
+      return {
+        kind: 'conflict',
+        question: fact?.label ?? conflict.label,
+        sourceLabel: 'Compare the sources',
+        stateLabel: 'Conflicting results',
+        detail: fact?.detail || conflict.reason,
+        href: fact?.destination ?? conflict.href,
+        more: openQuestions.length,
+      };
+    }
+    const question = openQuestions.find((item) => item.requirements.length > 0);
+    const requirement = question?.requirements[0];
+    if (!question || !requirement) return null;
+    const limitation = requirement.limitations[0] ?? '';
+    return {
+      kind: 'requirement',
+      question: question.question,
+      sourceLabel: requirement.label,
+      stateLabel: requirementStateLabel(requirement),
+      // Generic ledger status words only repeat the state label.
+      detail: GENERIC_STATUS.test(limitation) ? '' : limitation,
+      href: requirement.href,
+      more: openQuestions.length - 1,
+    };
+  });
+
+  let findings = $state(false);
+  let questionsPanel = $state<HTMLDetailsElement>();
+  let reviewsPanel = $state<HTMLDetailsElement>();
+  let previousPanels = { questions:false, reviews:false, metric:null as LookupAtAGlanceGroupId | null };
+  let questionId = $state('');
+  const questionIndex = $derived(Math.max(0, openQuestions.findIndex(question => question.id === questionId)));
+
+  function showFindings() {
+    if (!findings) {
+      previousPanels = { questions:!!questionsPanel?.open, reviews:!!reviewsPanel?.open, metric:selectedMetricId };
+      selectedMetricId = metricGroups.find(group => group.id === 'disagreements' && group.count)?.id
+        ?? metricGroups.find(group => group.id === 'unresolved' && group.count)?.id ?? null;
+    } else selectedMetricId = previousPanels.metric;
+    findings = !findings;
+    if (questionsPanel) questionsPanel.open = findings || previousPanels.questions;
+    if (reviewsPanel) reviewsPanel.open = findings || previousPanels.reviews;
+  }
 
   function toggleMetric(metricId: LookupAtAGlanceGroupId): void {
     selectedMetricId = selectedMetricId === metricId ? null : metricId;
@@ -107,7 +168,7 @@
         <summary>Evidence and sources<span class="sr-only"> for {nextAction.label}</span></summary>
         <ul class="metric-items">
           {#each nextAction.contributingFactIds as factId (factId)}
-            {@const item = factsById.get(factId)}
+            {const item = $derived(factsById.get(factId))}
             <li class="metric-item" data-fact-id={factId}>
               {#if item}{@render factDetail(item)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
             </li>
@@ -122,16 +183,29 @@
 
 <section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
-    <div class="glance-intro">
-      <h4 id="lookup-at-a-glance-title">Evidence overview</h4>
-      <p>Review source coverage and disagreements before recording an assessment.</p>
+    <div class="finding-controls">
+      <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
+      <button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
+        {findings ? 'Restore overview' : 'Focus on findings'}
+      </button>
     </div>
+    {#if checkFirst}
+      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
+        <h5 id={`${descriptionId}-check-first`}>Check first</h5>
+        <p class="check-first-question">{checkFirst.question}</p>
+        <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
+          <strong>{checkFirst.sourceLabel}</strong>
+          <span class="state-label">{checkFirst.stateLabel}</span>
+        </a>
+        {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
+        <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
+      </section>
+    {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
-      {#each metricGroups as metric (metric.id)}
+      {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
         <button
           type="button"
-          class={`metric-trigger tone-${metric.presentation.tone}`}
-          class:selected={selectedMetricId === metric.id}
+          class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
           data-metric-id={metric.id}
           data-tone={metric.presentation.tone}
           data-count={metric.count}
@@ -143,15 +217,16 @@
           onclick={() => toggleMetric(metric.id)}
         >
           <span class="metric-value">
-            <StatusMark name={metric.presentation.icon} size={16} circled className="metric-icon" />
+            <StatusMark name={metric.presentation.icon} size={18} className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
-          <span class="metric-action">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
+          <span class="metric-action" aria-hidden="true"><DisclosureToggleIcon expanded={selectedMetricId === metric.id} /></span>
+            <span class="sr-only">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
         </button>
         <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
       {/each}
-      <p class="metric-note">Complete and limited describe evidence coverage; neither state establishes safety.</p>
+      <p class="metric-note">{findings ? 'Showing findings first. Restore overview to see all coverage counts.' : 'Complete and limited describe evidence coverage; neither state establishes safety.'}</p>
     </div>
   </header>
 
@@ -191,15 +266,23 @@
   {/if}
 
   {#if openQuestions.length}
-    <details class="open-questions">
+    <details class="open-questions" bind:this={questionsPanel}>
       <summary>Questions needing evidence ({openQuestions.length})</summary>
-      <ul>
-        {#each openQuestions as question (question.id)}
+      {#if openQuestions.length > 1}
+        <nav class="question-nav" aria-label="Unresolved questions">
+          <button type="button" class="btn small" aria-label="Previous question" onclick={() => questionId = openQuestions[(questionIndex + openQuestions.length - 1) % openQuestions.length]!.id}>Previous</button>
+          <span>{questionIndex + 1} of {openQuestions.length}</span>
+          <button type="button" class="btn small" data-console-action="questions" aria-label="Next question" onclick={() => questionId = openQuestions[(questionIndex + 1) % openQuestions.length]!.id}>Next</button>
+          <button type="button" class="text-link" aria-pressed={!questionId} onclick={() => questionId = ''}>Show all</button>
+        </nav>
+      {/if}
+      <ul aria-live="polite">
+        {#each openQuestions.filter((_, index) => !questionId || index === questionIndex) as question (question.id)}
           <li>
             <strong>{question.question}</strong>
             {#if question.requirements.length}
               <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirement.state.replaceAll('_', ' ')}</span></li>
+                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement)}</span></li>
               {/each}</ul>
             {:else}<a href={question.href} data-lookup-question-source>Review the conflicting or limited sources</a>{/if}
           </li>
@@ -208,7 +291,7 @@
     </details>
   {/if}
 
-  <details class="glance-details">
+  <details class="glance-details" bind:this={reviewsPanel}>
     <summary>Observations and next reviews</summary>
     {@render overviewReviews()}
   </details>
@@ -270,32 +353,46 @@
 {/snippet}
 
 <style>
+  .finding-controls,.question-nav { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between }
+  .finding-controls button,.question-nav button { font-size:var(--text-xs); min-height:40px }
+  .question-nav { justify-content:start; font-size:var(--text-xs); margin-block:8px }
+  @media print { .finding-controls button,.question-nav { display:none } }
+  .check-first { display: grid; gap: 3px; min-width: 0; }
+  .check-first h5 { margin: 0; font-size: var(--text-xs); color:var(--muted); }
+  .check-first .check-first-question { font:650 var(--text-md)/1.35 var(--font-heading); }
+  .check-first .check-first-more { font-size:var(--text-xs); }
+  .check-first p { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
+  .check-first-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 44px; align-content: center; min-width: 0; overflow-wrap: anywhere; }
+  .check-first-link strong { color: var(--accent); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 3px; }
+  .check-first-link .state-label { color: var(--text); font-size: var(--text-xs); font-weight: 600; text-decoration: none; }
+  .check-first-detail, .check-first-more { color: var(--muted); }
   .open-questions { border-block-start: 1px solid var(--border); }
   .open-questions summary { min-height: 44px; padding-block: 12px; cursor: pointer; font-weight: 650; font-size: var(--text-sm); }
   .open-questions ul { display: grid; gap: 12px; padding-inline-start: 20px; font-size: var(--text-sm); }
   .open-questions ul ul { gap: 8px; margin-top: 8px; }
   .open-questions li { min-width: 0; overflow-wrap: anywhere; }
   .open-questions span { color: var(--muted); }
-  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border-strong)}
+  .at-a-glance{container-type:inline-size;min-width:0;padding:var(--card-pad);border-color:var(--border)}
   .glance-details{margin-block-start:8px;border-block-start:1px solid var(--border)}
   .glance-details>summary{min-height:44px;align-content:center;color:var(--accent);font:600 var(--text-sm) var(--font-heading);overflow-wrap:anywhere}
-  .glance-header{display:grid;grid-template-columns:minmax(240px,.7fr) minmax(0,2fr);align-items:start;gap:12px 18px}
-  .glance-intro{min-width:0}
-  h4{margin:0;font:700 var(--text-lg) var(--font-heading)}
-  .glance-intro p{max-width:60ch;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  .glance-header{display:grid;grid-template-columns:minmax(0,.9fr) minmax(445px,1.3fr);align-items:start;gap:12px 24px;margin-bottom:12px}
+  .glance-header:has(.check-first) .finding-controls{grid-column:1/-1}
+  .glance-header:has(.check-first) .metrics{padding-left:20px;border-left:1px solid var(--border)}
+  h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
   .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
   .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
-  .metric-trigger.selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,var(--panel-raised))}
+  .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .metric-action{color:var(--accent);font-size:var(--text-2xs)}
+  .metric-action{display:grid;place-items:center;justify-self:center;color:var(--muted)}
+  .metric-trigger:is(:hover,:focus-visible,.selected) .metric-action{color:var(--interface-accent)}
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
-  .metric-label{min-width:0;overflow-wrap:break-word}
-  .metric-value>strong{color:var(--text);font:700 var(--text-sm) var(--mono)}
-  .metrics .tone-caution .metric-value>strong,.metrics .tone-caution :global(.metric-icon){color:var(--amber)}
-  .metrics .tone-conflict .metric-value>strong,.metrics .tone-conflict :global(.metric-icon){color:var(--danger)}
+  .metric-label{font-weight:560;min-width:0;overflow-wrap:break-word}
+  .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
+  .metrics .tone-caution:not([data-count="0"]) .metric-value>strong,.metrics .tone-caution:not([data-count="0"]) :global(.metric-icon){color:var(--amber)}
+  .metrics .tone-conflict:not([data-count="0"]) .metric-value>strong,.metrics .tone-conflict:not([data-count="0"]) :global(.metric-icon){color:var(--danger)}
   .metric-detail{min-width:0;margin-top:10px;padding:12px 0;border-top:1px solid var(--border-strong)}
-  .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--mono)}
+  .metric-detail>header>strong{color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .metric-detail p{margin:6px 0 0;color:var(--muted);font:var(--text-xs) var(--font-sans);line-height:1.5}
   .metric-items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px 24px;margin:8px 0 0;padding:0;list-style:none}
   .metric-item{min-width:0;padding:10px 0;border-top:1px solid var(--border)}
@@ -344,16 +441,22 @@
   .empty{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   @container(max-width:760px){
     .glance-header{grid-template-columns:minmax(0,1fr)}
+    .glance-header:has(.check-first) .metrics{padding:0;border:0}
+    .check-first{padding-bottom:10px;border-bottom:1px solid var(--border)}
     .metric-note{text-align:left}
   }
   @container(max-width:420px){
-    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:5px}
+    .glance-header{gap:var(--space-2);margin-bottom:var(--space-2)}
+    .check-first{padding-bottom:var(--space-2)}
+    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
+    .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}
     .metric-action{grid-area:action}
   }
   @container(max-width:280px){
     .metric-trigger{padding-inline:5px}
+    .metric-label{font-size:var(--text-2xs)}
   }
   @container(max-width:240px){
     .metrics{grid-template-columns:minmax(0,1fr)}

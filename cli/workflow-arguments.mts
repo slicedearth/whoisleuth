@@ -5,10 +5,10 @@ import type {
   RunnableInvestigationPlanRecipe,
 } from './investigation-plan.mts';
 import type { WorkflowArtifactBinding } from '../packages/contracts/investigation-run.mts';
-import { type CliFailPolicy } from './fail-policy.mts';
+import type { CliFailPolicy } from './fail-policy-options.mts';
 import { commandDefaultNumber } from './command-reference.mts';
 import { WORKFLOW_COMMAND_DEFINITIONS } from './workflow-command-definitions.mts';
-import { parseDomainFeedSelectors } from './domain-feed.mts';
+import { normalizeDomainFeedSelection, type DomainFeedSelection } from '../packages/monitoring/domain-feed-selection.mts';
 import {
   terminalOptions,
   jsonOutput,
@@ -34,6 +34,20 @@ function parseMonitorTickArguments(parsed: ParsedCommandArguments<MonitorTickArg
     approveNetwork: parsed.hasOption('--approve-network'), previewState: parsed.hasOption('--preview-state'), output: jsonOutput(parsed),
     ...(parsed.hasOption('--events') ? { events: true as const } : {}), ...terminalOptions(parsed) };
 }
+
+function parseDomainFeedSelectors(values: readonly string[]): DomainFeedSelection {
+  const hosts: string[] = [], terms: string[] = [], negativeTerms: string[] = [];
+  for (const value of values) {
+    if (value.startsWith('host:')) hosts.push(value.slice(5));
+    else if (value.startsWith('term:')) terms.push(value.slice(5));
+    else if (value.startsWith('exclude:')) negativeTerms.push(value.slice(8));
+    else throw new CliUsageError('--select requires host:<plain-hostname>, term:<literal-text> or exclude:<literal-text>.');
+  }
+  const selection = normalizeDomainFeedSelection({ hosts, terms, ...(negativeTerms.length ? { negativeTerms } : {}) });
+  if (!selection.hosts.length && !selection.terms.length) throw new CliUsageError('Select at least one exact host or literal term.');
+  return selection;
+}
+
 type DomainFeedArguments = { action: 'domain-feed'; operation: 'review' | 'watch-input'; feedId: string; source: string; contextSource: string | null;
   selection: ReturnType<typeof parseDomainFeedSelectors>; output: 'terminal' | 'json' } & TerminalOptions;
 function parseDomainFeedArguments(parsed: ParsedCommandArguments<DomainFeedArguments['action']>): DomainFeedArguments {

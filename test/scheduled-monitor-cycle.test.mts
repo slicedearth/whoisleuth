@@ -20,6 +20,7 @@ import type {
 import type { ScheduledMonitorCycleOptions } from '../lib/scheduled-monitor-cycle.mts';
 import type { VersionedTextStore } from '../lib/scheduled-monitor-repository.mts';
 import type { ScheduledMonitorLookupOptions } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { SCHEDULED_MONITOR_LEASE_MS } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
 
 const START = Date.parse('2026-07-16T10:00:00.000Z');
 
@@ -41,7 +42,7 @@ class MemoryVersionedTextStore implements VersionedTextStore {
 
 function fixtureEntry(domains: readonly string[]) {
   return {
-    updatedAt: new Date(START).toISOString(),
+    updatedAt: new Date(START - 60_000).toISOString(),
     results: domains.map((domain) => ({
       domain,
       scanDepth: 'fast',
@@ -118,6 +119,7 @@ test('an idle scheduled cycle performs one bounded control delivery and no looku
 
 test('a cycle starts at most two fast compact lookups and leaves durable progress resumable', async () => {
   const h = await harness(['alpha.invalid', 'beta.invalid', 'gamma.invalid']);
+  const initialVersion = Number((await h.repository.snapshot()).version);
   const first = await runScheduledMonitorCycle(h.options);
   assert.deepEqual(first, {
     status: 'deferred',
@@ -135,6 +137,9 @@ test('a cycle starts at most two fast compact lookups and leaves durable progres
   let state = await h.repository.read();
   assert.ok(state.activeRun);
   assert.equal(state.activeRun.cursor, 2);
+  assert.equal(state.activeRun.lease, null);
+  // Start, first claim and two completions, without a separate second claim.
+  assert.equal(Number((await h.repository.snapshot()).version) - initialVersion, 4);
   const initialWatchlist = state.watchlists[0];
   assert.ok(initialWatchlist);
   assert.equal(initialWatchlist.entry.results[0]?.availability, 'available');
@@ -152,6 +157,48 @@ test('a cycle starts at most two fast compact lookups and leaves durable progres
     'registered',
     'registered',
   ]);
+});
+
+test('a stopped cycle leaves its second lookup exclusively reserved until expiry', async () => {
+  const h = await harness(['alpha.invalid', 'beta.invalid']);
+  const abort = new AbortController();
+  const first = await runScheduledMonitorCycle({
+    ...h.options, signal: abort.signal, onLookupSettled: () => abort.abort(),
+  });
+  assert.equal(first.stopReason, 'cancelled');
+  const run = (await h.repository.read()).activeRun;
+  assert.equal(run?.cursor, 1);
+  assert.equal(run?.lease?.cursor, 1);
+  h.advance(SCHEDULED_MONITOR_LEASE_MS - 1);
+  assert.equal((await runScheduledMonitorCycle(h.options)).lookupDeliveries, 0);
+  h.advance(1);
+  assert.equal((await runScheduledMonitorCycle(h.options)).status, 'complete');
+  assert.deepEqual(h.lookupCalls.map(call => call.domain), ['alpha.invalid', 'beta.invalid']);
+});
+
+test('a watchlist removed between the two lookups invalidates the reservation', async () => {
+  const h = await harness(['alpha.invalid', 'beta.invalid']);
+  const read = h.repository.rawStore.read.bind(h.repository.rawStore);
+  let remove = false;
+  h.repository.rawStore.read = async (...args) => {
+    if (remove) {
+      remove = false;
+      await h.repository.update(() => ({ state: emptyScheduledMonitorState(), result: null }));
+    }
+    return read(...args);
+  };
+  await runScheduledMonitorCycle({ ...h.options, onLookupSettled: () => { remove = true; } });
+  assert.deepEqual(h.lookupCalls.map(call => call.domain), ['alpha.invalid']);
+  assert.deepEqual(await h.repository.read(), emptyScheduledMonitorState());
+});
+
+test('a single remaining lookup slot leaves the next cursor immediately available', async () => {
+  const h = await harness(['alpha.invalid', 'beta.invalid']);
+  const first = await runScheduledMonitorCycle({ ...h.options, lookupLimit: 1 });
+  assert.equal(first.lookupDeliveries, 1);
+  assert.equal((await h.repository.read()).activeRun?.lease, null);
+  assert.equal((await runScheduledMonitorCycle(h.options)).status, 'complete');
+  assert.deepEqual(h.lookupCalls.map(call => call.domain), ['alpha.invalid', 'beta.invalid']);
 });
 
 test('a late lookup result cannot advance the cursor or erase an earlier completed observation', async () => {

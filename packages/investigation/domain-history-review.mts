@@ -1,7 +1,7 @@
 import type { CaseRecord } from '../cases/case-record-contracts.mts';
 import { MAX_BOUNDED_JSON_CONTAINER_ITEMS, parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { caseEvidenceFieldScope, caseEvidenceIncomparableReasons, compareCaseEvidence } from '../cases/case-evidence-model.mts';
+import { caseEvidenceFieldScope, caseEvidenceTimeline, casePublicationDifferences } from '../cases/case-evidence-model.mts';
 import { domainTransitionReview } from './domain-transition-review.mts';
 import { MAX_CASE_EVIDENCE_PINS, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { array, domain, enumeration, exact, iso, text } from '../evidence/artifact-structure.mts';
@@ -100,39 +100,50 @@ export function reviewDomainHistory(record: CaseRecord, declarations: unknown, r
   array(record.evidenceHistory, 'Case evidence history', MAX_EVIDENCE_SNAPSHOTS_PER_CASE);
   array(record.evidencePins, 'Case evidence pins', MAX_CASE_EVIDENCE_PINS);
   if (declared.registrationBoundaries.some(row => row.snapshotIds.some(id => record.evidenceHistory.filter(item => item.id === id).length !== 1) || row.evidencePinIds.some(id => record.evidencePins.filter(item => item.id === id).length !== 1))) throw new TypeError('A declared registration boundary refers to evidence not uniquely retained in this Case.');
-  const snapshots = [...record.evidenceHistory].sort((a, b) => Date.parse(a.capturedAt) - Date.parse(b.capturedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const snapshots = record.evidenceHistory;
+  const timeline = caseEvidenceTimeline(snapshots);
   const observations: ContextObservation[] = [];
   let orderedPairs = 0;
   let limitedPairs = 0;
   const prompts = new Set<string>();
-  for (let index = 1; index < snapshots.length; index++) {
-    const before = snapshots[index - 1]!, after = snapshots[index]!;
-    if (before.capturedAt === after.capturedAt) {
-      observations.push({ label: 'Concurrent snapshot observations', state: 'unknown', detail: 'These records have the same observation time; their ordering is not a change sequence.', source: `${before.id} / ${after.id}`, observedAt: after.capturedAt, hostname: record.domain });
+  for (let index = 0; index < timeline.length; index++) {
+    const { snapshot: after, orderingLimitation, changes, incomparableReasons: reasons, earlierEndpoint } = timeline[index]!;
+    const before = earlierEndpoint?.snapshot ?? timeline[index - 1]?.snapshot;
+    if (!before) continue;
+    if (orderingLimitation) {
+      limitedPairs++;
+      observations.push({ label: 'Snapshot order', state: 'unknown', detail: orderingLimitation,
+        source: `${before.id} / ${after.id}`, observedAt: normalizeExplicitIsoTimestamp(after.capturedAt), hostname: record.domain });
       continue;
     }
     orderedPairs++;
-    const reasons = caseEvidenceIncomparableReasons(before, after);
     if (reasons.length) {
       limitedPairs++;
       observations.push({ label: 'Comparison coverage', state: 'partial',
         detail: `Some fields are not comparable: ${reasons.map(reason => ({
           'observation-context': 'different hostname or selected-page context',
           'scan-depth': 'different collection depth',
-          'collection-quality': 'missing registration values or incomplete page/favicon collection',
+          'collection-quality': 'missing registration values or publisher attribution, or incomplete page/favicon collection',
           'risk-model': 'different or unknown risk model',
           'opportunity-model': 'different or unknown opportunity model',
+          other: 'other differences outside the compared fields',
         })[reason]).join('; ')}. These gaps do not establish activation, disappearance or resolution.`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,
-        hostname: after.observationHostname ?? record.domain });
+        hostname: reasons.length === 1 && reasons[0] === 'collection-quality' && casePublicationDifferences(before, after).length
+          ? record.domain : after.observationHostname ?? record.domain });
     }
-    for (const change of compareCaseEvidence(before, after)) {
+    const publications = casePublicationDifferences(before, after).map(({ field, label }) => ({
+      field, label, before: before[field], after: after[field],
+    }));
+    for (const change of [...(changes ?? []), ...publications]) {
       const category = family(change.field); if (!category) continue;
-      const prompt = domainTransitionReview(change.field, change.before, change.after);
+      const contextual = !('tone' in change);
+      const prompt = contextual ? null : domainTransitionReview(change.field, change.before, change.after);
       if (prompt) prompts.add(prompt);
-      const windows = declared.expectedChanges.filter(row => row.family === category && Date.parse(row.start) <= Date.parse(after.capturedAt) && Date.parse(row.end) >= Date.parse(before.capturedAt));
-      observations.push({ label: `${category} · ${change.label}`, state: 'changed',
-        detail: `${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}${windows.length ? ` · Overlaps ${windows.length} analyst-declared expected-change window(s); not automatically approved.` : ''}`,
+      const windows = declared.expectedChanges.filter(row => row.family === category && Date.parse(row.start) <= Date.parse(after.capturedAt)
+        && Date.parse(row.end) >= Date.parse(earlierEndpoint?.at ?? before.capturedAt));
+      observations.push({ label: `${category} · ${change.label}`, state: contextual ? 'partial' : 'changed',
+        detail: `${contextual ? 'Reported values only; publisher identity is unavailable. ' : ''}${JSON.stringify(change.before)} → ${JSON.stringify(change.after)}${windows.length ? ` · Overlaps ${windows.length} analyst-declared expected-change window(s); not automatically approved.` : ''}`,
         source: `${before.source} ${before.id} → ${after.source} ${after.id}`, observedAt: after.capturedAt,
         hostname: caseEvidenceFieldScope(change.field) === 'registration' ? record.domain : after.observationHostname ?? null });
     }

@@ -46,7 +46,7 @@
   }
 </script>
 
-<details class="identity"><summary>Account and device recovery</summary><div class="body">
+<div class="body">
   <p>Select the reported actions to review relevant recovery follow-ups.</p>
   <fieldset disabled={mutationBusy || saving}><legend>Reported actions</legend>{#each IDENTITY_ACTIONS as action}<label><input type="checkbox" checked={selected.includes(action.id)} onchange={event => { draft.changed(); selected = event.currentTarget.checked ? [...selected, action.id] : selected.filter(id => id !== action.id); saved = ''; }}>{action.label}</label>{/each}</fieldset>
   {#if review.nextSteps.length}
@@ -69,6 +69,6 @@
   <CaseContainmentHandoff {record} {mutationBusy} {persistOperation} />
   <details><summary>About this review</summary><p>Recommendations and open requests are not assignments, completed recovery or independent account results. Selections stay in page memory; deliberate recording adds an analyst assertion with unresolved evidence relationships. Keep credentials and personal account identifiers out of this tool.</p><p>Use the existing action editor for assignment and tracking, and outcome tracking for independent effects. The containment handoff exports only deliberately selected retained requests and supporting pins after audience review. Response packets omit follow-up statements; original files require explicit selection.</p></details>
   <p role="status">{saved}</p>
-</div></details>
+</div>
 
-<style>.identity{border-block:1px solid var(--border);padding-block:12px;min-width:0}summary{cursor:pointer;padding-block:6px;min-height:32px}.body{display:grid;gap:12px;padding-top:12px;min-width:0}p{margin:0;max-width:85ch}p,li,label,small{font-size:var(--text-xs);line-height:1.6;overflow-wrap:anywhere}small{display:block;color:var(--muted)}fieldset{border:0;padding:0;margin:0}legend{font-size:var(--text-sm);font-weight:600;margin-bottom:6px}label{display:flex;align-items:center;gap:8px;min-height:36px}input{flex:none}ol{display:grid;gap:12px;padding-left:22px;margin:0}button{justify-self:start;white-space:normal;max-width:100%}[role=status]:empty{display:none}</style>
+<style>summary{cursor:pointer;padding-block:6px;min-height:32px}.body{display:grid;gap:12px;padding-top:12px;min-width:0}p{margin:0;max-width:85ch}p,li,label,small{font-size:var(--text-xs);line-height:1.6;overflow-wrap:anywhere}small{display:block;color:var(--muted)}fieldset{border:0;padding:0;margin:0}legend{font-size:var(--text-sm);font-weight:600;margin-bottom:6px}label{display:flex;align-items:center;gap:8px;min-height:36px}input{flex:none}ol{display:grid;gap:12px;padding-left:22px;margin:0}button{justify-self:start;white-space:normal;max-width:100%}[role=status]:empty{display:none}</style>

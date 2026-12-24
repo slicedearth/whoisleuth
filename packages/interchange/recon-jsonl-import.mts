@@ -6,9 +6,8 @@ import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import {
   EXTERNAL_FINDINGS_SCHEMA, EXTERNAL_FINDINGS_VERSION, MAX_EXTERNAL_FINDINGS_IMPORT_BYTES,
   MAX_EXTERNAL_FINDINGS, MAX_EXTERNAL_FINDINGS_PER_DOMAIN, MAX_EXTERNAL_FINDING_DOMAINS,
-  parseExternalFindingsDocument, type ExternalFinding, type ExternalFindingsDocument,
+  parseExternalFindingsDocument, type ExternalFinding, type ExternalFindingsDocument, type ExternalFindingConversionReport,
 } from './external-findings-import.mts';
-import type { ExternalFindingConversionReport } from './external-findings-converters.mts';
 import { RECON_JSONL_FORMATS } from '../contracts/external-observation-interchange.mts';
 
 export { RECON_JSONL_FORMATS };

@@ -1,5 +1,5 @@
 import {
-  BrowserLocalDataError, assertLocalDataManifest, encodedByteLimit, verifyStoredRecord,
+  BrowserLocalDataError, plaintextJsonCodec, assertLocalDataManifest, encodedByteLimit, verifyStoredRecord,
   type AnyLocalDataCollectionDefinition, type LocalDataCollectionDefinition, type BrowserLocalDataCodec,
   type BrowserLocalStoredRecord, type BrowserLocalCollectionManifest, type CapturedLocalDataCollection,
 } from './browser-local-data-content.ts';
@@ -54,42 +54,80 @@ function transactionComplete(transaction: IDBTransaction, label: string, timeout
   return completion;
 }
 
-function readBoundedStoredRecords<T>(
-  index: IDBIndex,
+// Limit materialisation before the per-record and cumulative byte checks.
+// Only ask for the next page once every record in this one has passed.
+const RECORD_PAGE_SIZE = 16;
+
+async function readBoundedStoredRecords<T>(
+  store: IDBObjectStore,
   definition: LocalDataCollectionDefinition<T>,
+  manifest: BrowserLocalCollectionManifest,
   codec: BrowserLocalDataCodec,
   timeoutMs: number,
 ): Promise<BrowserLocalStoredRecord[]> {
   const label = `Reading ${definition.label}`;
-  return withDeadline(label, new Promise<BrowserLocalStoredRecord[]>((resolve, reject) => {
-    const records: BrowserLocalStoredRecord[] = [];
-    const lookupKeys = new Set<string>();
-    const maximumEncodedBytes = encodedByteLimit(codec, definition.maximumBytes * 2, definition.maximumRecords);
-    let retainedBytes = 0;
-    const request = index.openCursor(definition.id);
-    request.onerror = () => reject(request.error || new BrowserLocalDataError('LOCAL_DATA_REQUEST_FAILED', `${label} failed.`));
-    request.onsuccess = () => {
-      try {
-        const cursor = request.result;
-        if (!cursor) {
-          resolve(records);
-          return;
-        }
-        if (records.length >= definition.maximumRecords) {
-          throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} exceeds its bounded record count.`);
-        }
-        const record = cursor.value as BrowserLocalStoredRecord;
-        verifyStoredRecord(record, definition, codec.id, lookupKeys, Math.min(encodedByteLimit(codec, definition.maximumBytes, 1), maximumEncodedBytes - retainedBytes));
-        retainedBytes += record.payloadBytes;
-        records.push(record);
-        cursor.continue();
-      } catch (cause) {
-        reject(cause);
+  // Use the collection index to include rows with a missing or invalid ordinal.
+  const count = await requestResult(store.index(RECORD_COLLECTION_INDEX).count(definition.id), label, timeoutMs);
+  if (count > definition.maximumRecords) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} exceeds its bounded record count.`);
+  }
+  if (count !== manifest.recordCount) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} record count does not match its manifest.`);
+  }
+
+  const records: BrowserLocalStoredRecord[] = [];
+  const lookupKeys = new Set<string>();
+  const recordLimit = encodedByteLimit(codec, definition.maximumBytes, 1);
+  let remaining = encodedByteLimit(codec, definition.maximumBytes * 2, definition.maximumRecords);
+  while (records.length < count) {
+    const size = Math.min(RECORD_PAGE_SIZE, count - records.length);
+    const range = IDBKeyRange.bound([definition.id, records.length], [definition.id, records.length + size - 1]);
+    const request = store.index(RECORD_ORDER_INDEX).getAll(range, size) as IDBRequest<BrowserLocalStoredRecord[]>;
+    const page = await requestResult(request, label, timeoutMs);
+    if (page.length !== size) {
+      throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} contains an incomplete record sequence.`);
+    }
+    for (const record of page) {
+      verifyStoredRecord(record, definition, codec.id, lookupKeys, Math.min(recordLimit, remaining));
+      if (record.ordinal !== records.length) {
+        throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} contains an invalid stored record order.`);
       }
-    };
-  }), timeoutMs);
+      remaining -= record.payloadBytes;
+      records.push(record);
+    }
+  }
+  return records;
 }
 
+// A manifest checked in this transaction identifies the whole collection
+// previously decoded and digest-verified by the coordinator. Never optimise
+// creation, upgrades, encrypted content, added or removed keys, or an
+// arbitrary permutation. Editing a Case can move it to the front.
+export function changedPlaintextRecords(
+  prior: CapturedLocalDataCollection | undefined, next: CapturedLocalDataCollection,
+) {
+  if (!prior || prior.manifest.codec !== plaintextJsonCodec.id || next.manifest.codec !== plaintextJsonCodec.id
+    || prior.manifest.schemaVersion !== next.manifest.schemaVersion || next.manifest.source !== 'application'
+    || prior.manifest.collection !== next.manifest.collection || prior.manifest.recordCount !== prior.records.length
+    || next.manifest.recordCount !== next.records.length || prior.records.length !== next.records.length) return null;
+
+  const ordered = new Map(prior.records.map(record => [record.ordinal, record]));
+  if (!next.records.length) return null;
+  const moved = prior.records.find(record => record.lookupKey === next.records[0]!.lookupKey);
+  if (!moved || moved.ordinal >= next.records.length) return null;
+  const writes: BrowserLocalStoredRecord[] = [];
+  for (const [index, item] of next.records.entries()) {
+    const from = index === 0 ? moved.ordinal : index <= moved.ordinal ? index - 1 : index;
+    const old = ordered.get(from);
+    if (!old || item.ordinal !== index || old.lookupKey !== item.lookupKey || item.codec !== old.codec
+      || old.collection !== item.collection || item.collection !== next.manifest.collection) return null;
+    if (from !== index || item.payload !== old.payload || item.payloadBytes !== old.payloadBytes) writes.push(item);
+  }
+  // Free the old slot first, then move predecessors towards it from the end.
+  // There is no transient duplicate in the unique (collection, ordinal) index.
+  if (moved.ordinal > 0) writes.reverse();
+  return { remove: moved.ordinal > 0 ? moved.key : null, writes };
+}
 
 /** IndexedDB transaction I/O. Domain updates, migration and retries stay in the provider. */
 export class IndexedDbLocalDataStorage implements LocalDataStorage {
@@ -141,7 +179,7 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
     const done = transactionComplete(transaction, `Reading ${label}`, this.timeoutMs);
     let captured: CapturedLocalDataCollection[];
     try {
-      captured = await Promise.all(definitions.map(async (definition) => {
+      captured = await withDeadline(`Reading ${label}`, Promise.all(definitions.map(async (definition) => {
         const manifest = await requestResult(
           transaction.objectStore(LOCAL_DATA_MANIFEST_STORE).get(definition.id) as IDBRequest<BrowserLocalCollectionManifest | undefined>,
           `Reading the ${definition.label} manifest`,
@@ -153,13 +191,14 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
           throw new BrowserLocalDataError('LOCAL_DATA_LOCKED', `${definition.label} uses ${manifest.codec} and cannot be opened with the active local-data codec.`);
         }
         const records = await readBoundedStoredRecords(
-          transaction.objectStore(LOCAL_DATA_RECORD_STORE).index(RECORD_COLLECTION_INDEX),
+          transaction.objectStore(LOCAL_DATA_RECORD_STORE),
           definition,
+          manifest,
           this.codec,
           this.timeoutMs,
         );
         return { manifest, records };
-      }));
+      })), this.timeoutMs);
       await done;
     } catch (cause) {
       try { transaction.abort(); } catch { /* the transaction may already be terminal */ }
@@ -196,7 +235,7 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
     }
   }
 
-  async commit(change: LocalDataStorageCommit): Promise<void> {
+  async commit(change: LocalDataStorageCommit, verified: readonly CapturedLocalDataCollection[] = []): Promise<void> {
     this.#assertWritable();
     const database = await this.#database();
     const creating = [...change.expected].filter(([, manifest]) => manifest === null).map(([collection]) => collection);
@@ -227,9 +266,14 @@ export class IndexedDbLocalDataStorage implements LocalDataStorage {
         }
       }
       this.#assertWritable();
-      for (const { manifest, records: values } of change.collections) {
-        records.delete(IDBKeyRange.bound([manifest.collection], [manifest.collection, []]));
-        for (const record of values) records.put(record);
+      for (const next of change.collections) {
+        const { manifest } = next;
+        const expected = change.expected.get(manifest.collection);
+        const prior = this.codec === plaintextJsonCodec ? verified.find(item => item.manifest === expected) : undefined;
+        const delta = changedPlaintextRecords(prior, next);
+        if (!delta) records.delete(IDBKeyRange.bound([manifest.collection], [manifest.collection, []]));
+        else if (delta.remove) records.delete(delta.remove);
+        for (const record of delta?.writes ?? next.records) records.put(record);
         manifests.put(manifest);
       }
       for (const binary of change.binaries) {

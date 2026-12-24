@@ -17,6 +17,18 @@ async function fetchFixture<const T extends string>(
 }
 
 describe('RDAP endpoint failover', () => {
+  test('conflicting object identities cannot pre-empt a consistent internationalised response', async () => {
+    const name = 'xn--bcher-kva.test';
+    const bodies = [
+      '{"ldhName":"other.test","ldhName":"xn--bcher-kva.test"}',
+      JSON.stringify({ ldhName: name, unicodeName: 'other.test' }),
+      JSON.stringify({ ldhName: name, unicodeName: 'bücher.test' }),
+    ];
+    const record = await fetchFixture('domain', name, ['https://one.test', 'https://two.test', 'https://three.test'],
+      async () => ({ status: 200, ok: true, text: bodies.shift()! }));
+    assert.deepEqual(record.attempts.map(row => row.outcome), ['invalid_json', 'invalid_response', 'success']);
+    assert.equal(record.parsed?.domain, name);
+  });
   test('accepts bound 404 answers independently of their optional explanatory body', async () => {
     for (const body of ['', '<html>Not found</html>', '{', '{"errorCode":404}']) {
       const record = await fetchFixture('domain', 'example.test', ['https://rdap.example.test'], async () => ({

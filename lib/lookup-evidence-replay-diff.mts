@@ -1,4 +1,4 @@
-import { lookupEvidenceReplayPageFactComparable, type LookupEvidenceReplay } from './lookup-evidence-replay.mts';
+import { lookupEvidenceReplayPageFactComparable, REPLAY_FACT_PREVIEW, type LookupEvidenceReplay } from './lookup-evidence-replay.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 
 export const LOOKUP_EVIDENCE_REPLAY_DIFF_VERSION = 1;
@@ -56,25 +56,10 @@ const CASE_INSENSITIVE_FACTS = new Set([
   'page.external-form-action',
 ]);
 
-function sameUrl(left: unknown, right: unknown): boolean {
-  try {
-    const before = new URL(String(left ?? '').trim());
-    const after = new URL(String(right ?? '').trim());
-    return before.protocol.toLowerCase() === after.protocol.toLowerCase()
-      && before.hostname.toLowerCase() === after.hostname.toLowerCase()
-      && before.port === after.port
-      && before.username === after.username
-      && before.password === after.password
-      && before.pathname === after.pathname
-      && before.search === after.search
-      && before.hash === after.hash;
-  } catch {
-    return sameExactText(left, right);
+function sameFactValue(id: string, left: string, right: string): boolean {
+  if (id === 'website.final-url') {
+    try { return new URL(left).href === new URL(right).href; } catch { return sameExactText(left, right); }
   }
-}
-
-function sameFactValue(id: string, left: unknown, right: unknown): boolean {
-  if (id === 'website.final-url') return sameUrl(left, right);
   return CASE_INSENSITIVE_FACTS.has(id)
     ? sameCanonicalText(left, right)
     : sameExactText(left, right);
@@ -87,23 +72,17 @@ function nameserverComparisonValue(values: readonly string[], other: ReadonlySet
   return ordered.length > 12 ? `${shown} (+${ordered.length - 12} more)` : shown;
 }
 
-function explicitlyCompleteSourceState(state: string, complete: boolean | null): boolean {
-  return sourceEligibility({ state, complete }, { requireExplicitComplete: true }).eligible;
-}
-
-function factSourceExplicitlyComplete(
+function factSourceEligible(
   fact: LookupEvidenceReplay['facts'][number] | undefined,
-  fallbackFact: LookupEvidenceReplay['facts'][number] | undefined,
+  other: LookupEvidenceReplay['facts'][number] | undefined,
   replay: LookupEvidenceReplay,
+  address: boolean,
 ): boolean {
-  const factId = fact?.id ?? fallbackFact?.id;
-  if (factId && !lookupEvidenceReplayPageFactComparable(replay, factId)) return false;
-  if (fact) return (fact.id === 'dns.a' || fact.id === 'dns.aaaa') && fact.sourceState === 'not_found'
-    ? fact.sourceComplete === true : explicitlyCompleteSourceState(fact.sourceState, fact.sourceComplete);
-  if (!fallbackFact) return false;
-  if (fallbackFact.id === 'dns.a' || fallbackFact.id === 'dns.aaaa') return false;
-  const source = replay.sources.find((item) => item.id === fallbackFact.sourceId);
-  return Boolean(source && explicitlyCompleteSourceState(source.state, source.complete));
+  if (address && !fact) return false;
+  if (address && fact?.sourceState === 'not_found') return fact.sourceComplete === true;
+  const source = fact ? { state: fact.sourceState, complete: fact.sourceComplete }
+    : replay.sources.find(item => item.id === other?.sourceId);
+  return sourceEligibility(source, { requireExplicitComplete: address || !fact || !other }).eligible;
 }
 
 type ReplayMetadataKey = 'pagePublicationMetadata' | 'httpDeliveryMetadata';
@@ -223,24 +202,23 @@ export function buildLookupEvidenceReplayDiff(
       });
       continue;
     }
-    const sourcesExplicitlyComplete = factSourceExplicitlyComplete(before, after, left)
-      && factSourceExplicitlyComplete(after, before, right);
-    const unchanged = before && after && sameFactValue(id, before.value, after.value);
+    const dnsFamily = id === 'dns.a' || id === 'dns.aaaa';
+    const incompleteSource = !factSourceEligible(before, after, left, dnsFamily)
+      || !factSourceEligible(after, before, right, dnsFamily);
+    const firstKey = left.comparisonKeys?.[id], secondKey = right.comparisonKeys?.[id];
+    const previewOnly = (value?: string, key?: string) => value && !key
+      && (value.length >= REPLAY_FACT_PREVIEW || id === 'technology.detected');
+    const incompletePreview = !dnsFamily && (previewOnly(before?.value, firstKey) || previewOnly(after?.value, secondKey));
+    const unchanged = before && after && (firstKey && secondKey
+      ? firstKey === secondKey : sameFactValue(id, before.value, after.value));
     const sourceChanged = Boolean(before && after && before.sourceId !== after.sourceId);
     const scopeChanged = [before?.sourceId, after?.sourceId].some((source) => source && (
       observationTargetChanged && HOSTNAME_SCOPED_SOURCES.has(source)
       || selectedPageContext(left, right) && WEB_SCOPED_SOURCES.has(source)));
-    const incompleteDnsFamily = (id === 'dns.a' || id === 'dns.aaaa') && !sourcesExplicitlyComplete;
     const incompletePage = !lookupEvidenceReplayPageFactComparable(left, id) || !lookupEvidenceReplayPageFactComparable(right, id);
-    const incompletePublication = id.startsWith('registration.') && [before, after].some(fact => fact
-      && !sourceEligibility({ state: fact.sourceState, complete: fact.sourceComplete }).eligible);
-    const kind = sourceChanged || scopeChanged || incompleteDnsFamily || incompletePage || incompletePublication
+    const kind = sourceChanged || scopeChanged || incompletePage || incompleteSource || incompletePreview
       ? 'collection_quality_difference'
-      : unchanged
-      ? 'unchanged'
-      : (!before || !after) && !sourcesExplicitlyComplete
-        ? 'collection_quality_difference'
-        : 'observed_change';
+      : unchanged ? 'unchanged' : 'observed_change';
     rows.push({
       id: `fact:${id}`,
       label,
@@ -248,19 +226,20 @@ export function buildLookupEvidenceReplayDiff(
       left: before?.value ?? 'not recorded',
       right: after?.value ?? 'not recorded',
       explanation: kind === 'observed_change'
-        ? 'The bounded normalised value differs between two retained observations.'
+        ? before?.value === after?.value ? 'The full retained values differ beyond the displayed preview.'
+          : 'The bounded normalised value differs between two retained observations.'
         : kind === 'collection_quality_difference'
           ? scopeChanged
             ? 'The hostname differs or a selected URL has no retained complete target identity; this is not reported as change at one target.'
             : sourceChanged
             ? 'The retained source attribution changed, so the values are not represented as a target change even when they differ.'
-            : incompleteDnsFamily
+            : dnsFamily
               ? 'The DNS family outcome is unknown or incomplete on at least one side; this is not evidence of address removal.'
               : incompletePage
                 ? 'Page collection was incomplete or unavailable on at least one side, so this page result is not represented as a target change.'
-              : incompletePublication
-                ? 'At least one registration publication did not establish this fact conclusively.'
-              : 'One observation lacks this fact without explicitly complete positive source evidence on both sides; this is a collection or provenance difference, not observed removal.'
+              : incompletePreview
+                ? 'A display preview cannot establish whether the complete values match.'
+              : 'At least one source did not establish this fact conclusively; no observed removal is inferred.'
           : 'The bounded normalised value is unchanged.',
     });
   }

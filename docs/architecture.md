@@ -376,7 +376,11 @@ batches separately. The provider remains the atomic-write owner; replacement
 does not add a second persistence coordinator or rewrite the source in place.
 
 The provider captures bounded records and manifests in one readonly
-transaction. Larger standard plaintext collections are then decoded,
+transaction. IndexedDB counts all rows in each collection against the manifest
+before fetching that collection in pages of at most 16 records. The separate
+order index must yield every expected ordinal. Each page passes the existing
+record and cumulative byte checks before another is requested. Larger
+standard plaintext collections are then decoded,
 digest-checked and reconstructed in a one-shot same-origin worker using the
 same collection definitions as the local decoder. Small collections, custom
 codecs and contexts without workers use that decoder locally. Verification

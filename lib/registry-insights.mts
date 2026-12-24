@@ -6,12 +6,13 @@
 // contact data or a registration condition is absent.
 
 import { compareRegistrySources } from './registry-comparison.mts';
+import { hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
 import { inspectRdapCapabilities } from './rdap-capabilities.mts';
 import { isRecord, recordOrEmpty } from './json-record.mts';
 import { MAX_RDAP_REDACTIONS, MAX_RDAP_STATUSES } from './rdap-types.mts';
 import { MAX_WHOIS_STATUSES } from './whois-contracts.mts';
 import {
-  LEGACY_REGISTRY_INSIGHTS_VERSION, REGISTRY_INSIGHTS_VERSION,
+  LEGACY_REGISTRY_INSIGHTS_VERSION, REGISTRY_INSIGHTS_VERSION, RESTORATION_AWARE_REGISTRY_INSIGHTS_VERSION,
   isSupportedRegistryInsightsVersion, type RegistryInsightsVersion,
 } from '../packages/contracts/registry-insights.mts';
 export { REGISTRY_INSIGHTS_VERSION } from '../packages/contracts/registry-insights.mts';
@@ -191,13 +192,16 @@ function disclosure(
   };
 }
 
-function lifecycle(statuses: readonly string[], evidenceState: PublicationState) {
+function lifecycle(statuses: readonly string[], evidenceState: PublicationState,
+  version: RegistryInsightsVersion, source: string | null) {
   const rawStatuses = statuses.slice(0, MAX_REGISTRY_INSIGHT_STATUSES);
   const normalized = statuses.map(normalizedStatus);
   const has = (value: string) => normalized.includes(value);
   const observedState = (value: string): boolean | null => has(value) ? true : evidenceState === 'complete' ? false : null;
   const pendingDelete = observedState('pendingdelete');
   const redemption = observedState('redemptionperiod');
+  const pendingRestore = observedState('pendingrestore');
+  const restorationAware = version >= RESTORATION_AWARE_REGISTRY_INSIGHTS_VERSION;
   const pendingTransfer = observedState('pendingtransfer');
   const serverHold = observedState('serverhold');
   const clientHold = observedState('clienthold');
@@ -207,7 +211,31 @@ function lifecycle(statuses: readonly string[], evidenceState: PublicationState)
   let stage = 'unknown';
   let label = 'Lifecycle unavailable';
   let acquisitionPath = ['Obtain a qualifying registry or WHOIS publication before interpreting lifecycle or lock state.'];
-  if (pendingDelete === true) {
+  // A registry may publish pendingDelete alongside a grace period or restore request.
+  // Earlier evidence formats must continue to verify with the original precedence.
+  if (restorationAware && redemption && pendingRestore) {
+    stage = 'restore_conflict';
+    label = 'Conflicting restoration statuses';
+    acquisitionPath = ['Ask the sponsoring registrar whether the restore request is still pending or the registration has returned to redemption.'];
+  } else if (restorationAware && pendingRestore) {
+    stage = 'pending_restore';
+    label = 'Restoration pending';
+    acquisitionPath = [
+      'Confirm with the sponsoring registrar whether any supporting information is still required.',
+      'Recheck the registry record. A request can return to redemption before restoration is complete.',
+    ];
+  } else if (restorationAware && redemption) {
+    stage = 'redemption';
+    label = 'Redemption period';
+    acquisitionPath = [
+      'Contact the sponsoring registrar promptly about restoration options and deadlines.',
+      'Recheck for a pending restoration or a change to pending delete alone.',
+    ];
+  } else if (restorationAware && pendingDelete && evidenceState !== 'complete') {
+    stage = 'delete_unqualified';
+    label = 'Pending delete · partial publication';
+    acquisitionPath = ['Check the full registry status list for redemption or a pending restoration before acting.'];
+  } else if (pendingDelete === true) {
     stage = 'pending_delete';
     label = 'Pending delete';
     acquisitionPath = [
@@ -241,6 +269,7 @@ function lifecycle(statuses: readonly string[], evidenceState: PublicationState)
     stage,
     label,
     rawStatuses,
+    ...(restorationAware ? { source, pendingRestore } : {}),
     redemption,
     pendingDelete,
     pendingTransfer,
@@ -318,6 +347,7 @@ function contactRoute(
 }
 
 export function buildRegistryInsights(input: {
+  generatedAt?: unknown;
   rdapParsed?: unknown;
   rdapStatus?: unknown;
   rdapFetchedAt?: unknown;
@@ -327,13 +357,17 @@ export function buildRegistryInsights(input: {
   registrarRdapParsed?: unknown;
   registrarRdapStatus?: unknown;
   registrarRdapFetchedAt?: unknown;
-}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion }> = {}) {
+}, options: Readonly<{ rdapCapabilityCatalogReviewedAt?: string; version?: RegistryInsightsVersion; legacyComparison?: boolean }> = {}) {
   const version = options.version ?? REGISTRY_INSIGHTS_VERSION;
   if (!isSupportedRegistryInsightsVersion(version)) throw new TypeError('Unsupported registry insight version.');
   const rdap = record(input.rdapParsed);
   const whois = record(input.whoisParsed);
   const registrarRdap = record(input.registrarRdapParsed);
   const comparison = compareRegistrySources(rdap, whois, {
+    legacyComparison: options.legacyComparison === true,
+    rdapFetchedAt: input.rdapFetchedAt,
+    whoisQueriedAt: input.whoisQueriedAt,
+    generatedAt: input.generatedAt,
     rdapStatus: input.rdapStatus,
     whoisStatus: input.whoisStatus,
   });
@@ -363,9 +397,9 @@ export function buildRegistryInsights(input: {
       statusInventory(registrarRdap.statuses, MAX_RDAP_STATUSES)),
   ];
   const lifecycleCandidates = [
-    { statuses: rdapStatuses.values, state: publications[0]!.state },
+    { source: 'registry_rdap', statuses: rdapStatuses.values, state: publications[0]!.state },
     {
-      statuses: whoisStatuses.values,
+      source: 'whois', statuses: whoisStatuses.values,
       // A completed response describes collection, not positive registration.
       // Preserve the old derivation only when verifying a historical export.
       state: version === LEGACY_REGISTRY_INSIGHTS_VERSION || whois.registrationStatus === 'registered'
@@ -375,12 +409,12 @@ export function buildRegistryInsights(input: {
   ].filter((candidate) => candidate.state !== 'unavailable');
   const lifecycleSource = lifecycleCandidates.find((candidate) => candidate.statuses.length)
     ?? lifecycleCandidates[0]
-    ?? { statuses: [], state: 'unavailable' as const };
+    ?? { source: null, statuses: [], state: 'unavailable' as const };
   const routes = [
     ...contactRoute('registry', rdap.abuse, 'Registry RDAP abuse entity'),
-    ...contactRoute('registrar', rdap.registrar, 'Registry RDAP registrar entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(rdap) ? null : rdap.registrar, 'Registry RDAP registrar entity'),
     ...contactRoute('registrar', registrarRdap.abuse, 'Registrar RDAP abuse entity'),
-    ...contactRoute('registrar', registrarRdap.registrar, 'Registrar RDAP registrar entity'),
+    ...contactRoute('registrar', hasMultipleRegistrars(registrarRdap) ? null : registrarRdap.registrar, 'Registrar RDAP registrar entity'),
     ...contactRoute('registrar', { email: whois.abuseEmail, phone: whois.abusePhone }, 'WHOIS registrar abuse fields'),
   ];
   const uniqueRoutes = new Map<string, typeof routes[number]>();
@@ -397,7 +431,7 @@ export function buildRegistryInsights(input: {
       whois: disclosure('whois', input.whoisParsed, input.whoisStatus),
       limitation: 'Disclosure state describes what each point-in-time source published. It does not infer the identity, intent, reachability, or legal status of a registrant.',
     },
-    lifecycle: lifecycle(lifecycleSource.statuses, lifecycleSource.state),
+    lifecycle: lifecycle(lifecycleSource.statuses, lifecycleSource.state, version, lifecycleSource.source),
     reconciliation: {
       state: reconciliationState,
       conflictCount,
@@ -406,7 +440,7 @@ export function buildRegistryInsights(input: {
       redactedCount,
       unavailableCount,
       summary: conflictCount
-        ? `${conflictCount} normalised registry conflict${conflictCount === 1 ? '' : 's'} require source review.`
+        ? `${conflictCount} normalised registry ${conflictCount === 1 ? 'conflict' : 'conflicts'} require${conflictCount === 1 && !options.legacyComparison ? 's' : ''} source review.`
         : unavailableCount
           ? 'The comparison is partial because at least one publication was unavailable or incomplete.'
           : sourceOnlyCount || redactedCount

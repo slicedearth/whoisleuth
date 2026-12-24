@@ -73,6 +73,31 @@ test('section and deep evidence links establish scroll ownership before opening 
   assert.equal(h.navigation.allVisible(), true);
 });
 
+test('replacing a result detaches its evidence links before the next view handles clicks', async (context) => {
+  const { navigation, events } = harness();
+  class Link extends EventTarget {
+    closest() { return this; }
+    getAttribute() { return '#evidence-page-identity'; }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Element');
+  Object.defineProperty(globalThis, 'Element', { configurable: true, value: Link });
+  context.after(() => {
+    if (original) Object.defineProperty(globalThis, 'Element', original);
+    else Reflect.deleteProperty(globalThis, 'Element');
+  });
+
+  const link = new Link();
+  const click = () => link.dispatchEvent(Object.assign(new Event('click', { cancelable: true }), { button: 0 }));
+  const detach = navigation.links(link as unknown as HTMLElement);
+  assert.equal(click(), false, 'the mounted result handles the link');
+  await Promise.resolve();
+  assert.ok(events.length > 0);
+  detach();
+  events.length = 0;
+  assert.equal(click(), true, 'the old result no longer intercepts clicks');
+  assert.deepEqual(events, []);
+});
+
 test('section controls read current expansion and delegate every navigation phase to one owner', async () => {
   const h = harness();
   const controls = h.navigation.controls('registry');

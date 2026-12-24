@@ -80,8 +80,27 @@
         {#each result.files as state, index}{#if state !== 'reviewed'}<li>{files[index]?.name}: {state}</li>{/if}{/each}
       </ul>
     {/if}
+    <details>
+      <summary>Where did the supplier’s instructions change?</summary>
+      <p>{result.conversation.first ? 'First comparable change by stated date: ' + result.conversation.first : 'No change established between directly linked copies.'}</p>
+      <p>Reply headers and dates are claims. Compare only direct replies from the same stated sender. Quoted history is not an original. Confirm changes using a known route.</p>
+      {#if result.conversation.clipped}<p>More than 96 parts. Select fewer files for this check.</p>{/if}
+      <ol>
+        {#each result.conversation.rows as row}
+          <li>
+            <strong>File {row.file+1} · {row.attached ? 'attached message ' + row.part : 'separate original'} · {row.time ?? 'Undated'}</strong>
+            <p>{row.status}{row.quoted ? ' · quoted text left out' : ''}</p>
+            {#if row.parents.length}
+              <p>Reply header points to {row.parents.map(item => 'file ' + (item.file+1) + (item.attached ? ', part ' + item.part : '')).join('; ')}</p>
+              <p>Reply route: {row.route} · payment instructions: {row.payment}</p>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+      <p>Payment comparison uses labelled bank details in one plain-text body. Multipart or incomplete instructions remain unresolved.</p>
+    </details>
     {#each result.groups as group (group.digest)}
-      {@const representative = group.entries.find(entry => entry.originalFile) ?? group.entries[0]}
+      {const representative = $derived(group.entries.find(entry => entry.originalFile) ?? group.entries[0])}
       <details>
         <summary>Same message bytes in {group.entries.length} selected files</summary>
         <ul>{#each group.entries as entry (entry.file)}

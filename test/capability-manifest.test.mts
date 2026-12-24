@@ -283,6 +283,15 @@ describe('canonical capability manifest', () => {
     assert.deepEqual(CAPABILITY_MANIFEST.cliOperations.map((item) => item.command), [...CLI_COMMANDS]);
     assert.equal(CAPABILITY_MANIFEST.cliOperations.length, CLI_COMMANDS.length);
 
+    // Conditional commands are network-capable, even if their default run stays offline.
+    const conditional = new Map<string, string>([
+      ['doctor', 'Offline unless --network'],
+      ['monitor-tick', 'Offline unless --approve-network'],
+      ['workflow-run', 'Offline unless --approve-network'],
+      ['lookup', 'Network unless --plan'],
+      ['bulk', 'Network unless --plan'],
+      ['discover-scan', 'Network unless --plan'],
+    ]);
     for (const command of CLI_COMMANDS) {
       const operation = cliOperationForCommand(command);
       assert.ok(operation);
@@ -290,10 +299,8 @@ describe('canonical capability manifest', () => {
       assert.equal(operation.collectionMode, COMMAND_COLLECTION[command].mode);
       assert.equal(operation.capabilityFamilyId, CLI_CAPABILITY_BINDINGS[command]);
       assert.equal(operation.capabilityFamilyId, CLI_COMMAND_SEMANTICS[command].capabilityFamilyId);
-      assert.match(
-        commandHelp(command),
-        operation.collectionMode === 'offline' ? /Collection:\n  Offline:/u : /Collection:\n  Network:/u,
-      );
+      const label = operation.collectionMode === 'offline' ? 'Offline' : conditional.get(command) ?? 'Network';
+      assert.ok(commandHelp(command).includes(`Collection:\n  ${label}: ${COMMAND_COLLECTION[command].scope}\n`), command);
       if (operation.collectionMode === 'offline') {
         assert.equal(operation.networkMode, 'none');
         assert.deepEqual(operation.planes, ['local_cli_offline']);

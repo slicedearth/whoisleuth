@@ -8,6 +8,7 @@ import {
 import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.mts';
 import type { LookupWorkflowState } from '../console-workflow-state.ts';
 import { createLookupResultState, restoreLookupResultState } from './lookup-view-state.ts';
+import { retainedListInput } from '../analysis/utils.ts';
 
 export function createLookupSessionState() {
   return {
@@ -117,9 +118,11 @@ export class LookupSession {
     const { request, observation, error } = this.state;
     return {
       ...request,
+      query: retainedListInput(request.query, 'lookup'),
       completedTarget: observation.target,
       completedIncidentUrl: observation.incidentUrl,
       completedLookupDepth: observation.depth,
+      ...(observation.receivedAtMs === null ? {} : { receivedAtMs: observation.receivedAtMs }),
       error,
       result: observation.response,
     };

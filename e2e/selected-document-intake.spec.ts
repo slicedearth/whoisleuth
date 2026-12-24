@@ -60,7 +60,7 @@ async function openOfflineIntake(page: Page) {
   return { intake, collectionCount: () => collections };
 }
 
-async function reviewDocument(intake: Locator, document: typeof selectedDocuments[number]) {
+async function reviewDocument(intake: Locator, document: typeof selectedDocuments[number], occurrences = 1) {
   await intake.getByLabel('Input type').selectOption(document.kind);
   await intake.getByLabel('Select a file', { exact: true }).setInputFiles({
     name: `selected.${document.kind === 'qr' ? 'png' : document.kind}`,
@@ -70,8 +70,24 @@ async function reviewDocument(intake: Locator, document: typeof selectedDocument
   await intake.getByRole('button', { name: 'Review locally', exact: true }).click();
   await expect(intake.getByRole('heading', { name: 'Extracted destinations' })).toBeFocused();
   await expect(intake.getByRole('button', { name: 'Remove file', exact: true })).toHaveAccessibleDescription('Select a file');
-  await expect(intake.getByRole('button', { name: `Use ${document.hostname} in Lookup`, exact: true })).toBeVisible();
+  const destinations = intake.getByRole('button', { name: `Use ${document.hostname} in Lookup`, exact: true });
+  await expect(destinations).toHaveCount(occurrences);
+  for (const destination of await destinations.all()) await expect(destination).toBeVisible();
 }
+
+test('reused QR graphics have separate private scan and click comparisons', async ({ page }) => {
+  const { intake, collectionCount } = await openOfflineIntake(page);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await reviewDocument(intake, { kind: 'pdf', bytes: () => selectedPdfFixture(false, [], 'repeat'), hostname: 'document-qr.example' }, 3);
+  const review = intake.getByRole('region', { name: 'Scan versus click' });
+  const difference = review.getByRole('row', { name: /Same origin, different URL/u });
+  await difference.getByRole('button').press('Enter');
+  await expect(review.getByRole('img')).toHaveAccessibleName(/Same origin, different URL/u);
+  await expect(review.getByRole('row', { name: /Same exact URL/u })).toBeVisible();
+  await expect(review).not.toContainText('private-value');
+  await expectNoHorizontalOverflow(page);
+  expect(collectionCount()).toBe(0);
+});
 
 test('document and HTTP-archive intake share offline navigation, provenance and minimised downloads', async ({ page }) => {
   const { intake, collectionCount } = await openOfflineIntake(page);

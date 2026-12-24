@@ -15,6 +15,16 @@ type ConsoleView = 'cases' | 'inbox' | 'campaigns' | 'relationships' | 'timeline
 export function consoleWorkspaceIdentity(page: Page) {
   return page.getByRole('note', { name: 'Active workspace', exact: true }).locator('strong');
 }
+
+export async function openTabFavourites(page: Page) {
+  const sidebar = page.locator('#console-navigation');
+  const disclosure = sidebar.locator('details').filter({ has: page.locator('summary', { hasText: /^Favourites in this tab$/u }) });
+  if (await disclosure.getAttribute('open') === null) await disclosure.locator(':scope > summary').click();
+  const favourites = sidebar.getByRole('region', { name: 'Favourites in this tab', exact: true });
+  await expect(favourites.getByRole('button', { name: 'Add destination favourite', exact: true })).toBeEnabled();
+  return favourites;
+}
+
 const monitoringViews = new Set<ConsoleView>(['timeline', 'certificates', 'watchlists', 'rules']);
 const viewLabels = { inbox: 'Inbox', campaigns: 'Campaigns', relationships: 'Relationships', timeline: 'Timeline', certificates: 'Certificates', watchlists: 'Watchlists', rules: 'Custom rules' } as const;
 

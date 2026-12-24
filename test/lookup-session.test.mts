@@ -32,12 +32,18 @@ test('Lookup navigation restores request options and evidence without retaining 
   assert.equal(h.state.task, 'owned');
   assert.equal(h.state.visualView, 'timeline');
   assert.equal(h.state.urlReady, true);
+  assert.equal(h.state.observation.receivedAtMs, null);
+  const receipt = Date.parse('2026-09-12T03:14:15.000Z');
+  h.state.observation.receivedAtMs = receipt;
   h.state.collectSelectedUrl = true;
   h.state.observation.expandedSections.push('web-evidence');
   const restored = harness();
   restored.session.restore(h.session.snapshot(), 'general', new URL('https://console.test/lookup'));
   assert.equal(restored.state.collectSelectedUrl, false);
+  assert.equal(restored.state.observation.receivedAtMs, receipt);
   assert.deepEqual(restored.state.observation.expandedSections, []);
+  restored.session.clearCompleted();
+  assert.equal(restored.state.observation.receivedAtMs, null);
   assert.deepEqual(createLookupSessionState().request.query, '');
 });
 

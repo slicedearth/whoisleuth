@@ -78,7 +78,7 @@
         <div class="plan-list">
           {#each coverage.plan.slice(0, 20) as row}
             <article>
-              <span class:high={row.priority === 'P1'} class="priority">{row.priority}</span>
+              <span class={['priority', { high: row.priority === 'P1' }]}>{row.priority}</span>
               <div><strong>{row.domain}</strong><span>{row.actionLabel} · {statusLabel(row.status)}{row.profileListed ? ' · Profile-listed' : ''}</span><small>{row.rationale}</small></div>
               <button class="btn small" onclick={() => loadDomains([row.domain])}>Load</button>
             </article>
@@ -91,10 +91,10 @@
 {/if}
 
 {#snippet ProfileListingChart(groups: CoverageGroup[], label: string)}
-  {@const chart = profileListingChart(groups)}
+  {const chart = $derived(profileListingChart(groups))}
   {#if chart.groups.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable chart must be keyboard reachable -->
-    <div class="coverage-chart" role="img" tabindex="0" aria-label={`${label}. Registration outcomes form each stacked bar; the overlapping profile-listed count is shown separately. Exact counts are in the following table.`} use:horizontalKeyboardScroll>
+    <div class="coverage-chart" role="img" tabindex="0" aria-label={`${label}. Registration outcomes form each stacked bar; the overlapping profile-listed count is shown separately. Exact counts are in the following table.`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`} aria-hidden="true">
         {#each chart.groups as group}
           <text x="8" y={group.y + 13}>{group.label}</text>

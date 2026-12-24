@@ -5,6 +5,7 @@ import { rdapAttempt } from './rdap-attempts.mts';
 import { MAX_RDAP_ENDPOINT_LENGTH } from './rdap-bootstrap.mts';
 import {
   fetchRdapDetailedWithTimeout,
+  parseRdapBody,
   RdapBodyAdmissionError,
   type RdapFetch,
   type RdapFetchResult,
@@ -207,26 +208,30 @@ export async function fetchRegistrarRdapRecordWithParser(
       });
     }
 
-    let data: unknown;
+    let data: unknown = null;
     try {
-      data = JSON.parse(upstream.text);
+      data = parseRdapBody(upstream.text);
     } catch {
-      throw registrarRdapError(selectedEndpoint, 'invalid_json', {
-        status: upstream.status,
-        detail: 'The registrar endpoint returned invalid JSON.',
-      });
+      // A negative answer may have no explanatory document. It is never a registry decision.
+      if (upstream.status !== 404) {
+        throw registrarRdapError(selectedEndpoint, 'invalid_json', {
+          status: upstream.status,
+          detail: 'The registrar endpoint returned invalid JSON.',
+        });
+      }
     }
 
     const fetchedAt = new Date().toISOString();
     if (upstream.status === 404) {
       const attempt = rdapAttempt(selectedEndpoint, 'not_found', {
         status: upstream.status,
-        detail: 'The registrar endpoint reported no matching object.',
+        detail: `The registrar endpoint returned HTTP 404.${data === null ? ' No usable JSON explanation was supplied.' : ''}`,
         selected: true,
       });
       return {
         status: 'not_found',
-        detail: 'The registrar RDAP service reported no matching object.',
+        detail: data === null ? 'The registrar RDAP service returned HTTP 404 without usable JSON.'
+          : 'The registrar RDAP service reported no matching object.',
         endpoint: selectedEndpoint,
         transportSecurity: 'https',
         upstreamStatus: upstream.status,

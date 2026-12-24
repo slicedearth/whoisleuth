@@ -1,4 +1,5 @@
 <script lang="ts">
+  import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import AnalystWorkbench from './AnalystWorkbench.svelte';
   import { activateRetainedControl, openRetainedPeek } from '#lib/controllers/retained-peek-key.ts';
@@ -357,7 +358,7 @@
   {#if !rows.length}<p
       >No candidate provenance retained. In Discover, explicitly select domains and choose “Retain
       selected for Brand review”, or import a supported Brand Profile export.</p
-    ><a href="/discover">Open Discover</a>{/if}
+    ><a class="text-link" href="/discover">Open Discover</a>{/if}
   <AnalystWorkbench label="Brand candidate review" selected={inspected} detailTitle={inspectedRow?.candidate.domain ?? ''} onclose={() => inspected = null}>
     {#snippet queue()}
       <div class="queue-controls">
@@ -368,7 +369,7 @@
       <p>{visible.length} matching filters · {rows.length} retained · {chosen.length} selected across all filters.</p>
       <div class="candidate-queue">
         {#each pageRows as row (row.candidate.domain)}
-          <article class:inspected={inspected === row.candidate.domain}>
+          <article class={{ inspected: inspected === row.candidate.domain }}>
             <label><input type="checkbox" checked={selected.has(row.candidate.domain)} onchange={(event) => toggle(row.candidate.domain, event.currentTarget.checked)} disabled={busy || disabled || !ready} /> <strong>{row.candidate.domain}</strong></label>
             <span>{row.status.replaceAll('_', ' ')}</span>
             <button class="btn small" type="button" aria-label={`Inspect ${row.candidate.domain}`} aria-pressed={inspected === row.candidate.domain} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => inspected = row.candidate.domain)} onkeydown={event => openRetainedPeek(event, () => inspected = row.candidate.domain)}>Inspect</button>
@@ -382,7 +383,7 @@
           <summary>Explainable pattern groups ({groups.length}{allGroups.length > groups.length ? ` of ${allGroups.length}` : ''})</summary>
           {#if allGroups.length > groups.length}<p>Showing the first {groups.length} groups. Narrow the candidate filters to review other groups; every candidate remains reachable in the queue.</p>{/if}
           {#each groups as key (JSON.stringify([active.id, key]))}
-            {@const contributors = visible.filter(row => row.matches.some(match => match.ruleKey === key))}
+            {const contributors = $derived(visible.filter(row => row.matches.some(match => match.ruleKey === key)))}
             <BrandPatternGroup members={contributors} ruleKey={key} reason={contributors[0]?.matches.find(match => match.ruleKey === key)?.reason ?? 'Retained matching rule'} {inspected} oninspect={domain => inspected = domain} />
           {/each}
         </details>
@@ -391,6 +392,9 @@
     {#snippet children()}
       {#if inspectedRow}
         <CopyButton value={inspectedRow.candidate.domain} label="Copy domain" />
+        {#if active.officialDomains.length === 1}
+          <HostnameSubstitution identifyReference before={active.officialDomains[0]!} after={inspectedRow.candidate.domain} />
+        {/if}
         <h4>Review context</h4>
         <p>{inspectedRow.lifecycle.reason}</p>
         {#if inspectedRow.trackedIn.length}<p>Tracked for this Brand in: {inspectedRow.trackedIn.join(', ')}.</p>{/if}
@@ -419,7 +423,7 @@
           {#each reasonSources as row (row.item.subjectKey)}<option value={row.item.subjectKey}>{row.candidate.domain}</option>{/each}
         </select></label>
         {#if reasonSourceRow?.lifecycle.decision}
-          {@const previous = reasonSourceRow.lifecycle.decision}
+          {const previous = $derived(reasonSourceRow.lifecycle.decision)}
           <p>Saved for <strong>{reasonSourceRow.candidate.domain}</strong> on {formatEvidenceDate(previous.reviewedAt)}.</p>
           <p class="saved-reason">{previous.rationale}</p>
           {#if previous.rationale.length > MAX_CANDIDATE_TEXT}<p>This reason is longer than the current {MAX_CANDIDATE_TEXT}-character limit and is shown in full here.</p>{/if}

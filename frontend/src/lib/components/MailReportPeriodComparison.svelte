@@ -94,8 +94,8 @@
           {#each comparison.rows.slice((currentPage - 1) * pageSize, currentPage * pageSize) as row (row.id)}
             <li><strong>{row.label}</strong><dl><div><dt>Earlier</dt><dd>{outcome(row.earlier)}</dd></div><div><dt>Later</dt><dd>{outcome(row.later)}</dd></div></dl>
               {#if row.failureTypes}
-                {@const types = row.failureTypes}
-                {@const shortenedCount = types.shortened.earlier.length + types.shortened.later.length}
+                {const types = $derived(row.failureTypes)}
+                {const shortenedCount = $derived(types.shortened.earlier.length + types.shortened.later.length)}
                 <details class="types">
                   <summary>Failure types<span class="sr-only">{' '}for {row.label}</span> · {types.types.length} listed{shortenedCount ? ` · ${shortenedCount} not compared` : ''}</summary>
                   <p>Counts come from each report's failure details, not its summary totals. They are shown as reported, are not added together as distinct sessions and need not match the failed-session total. The policies are matched by domain and type only; the published policy can differ between periods, and a failure type does not establish a cause.</p>

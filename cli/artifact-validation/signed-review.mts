@@ -37,6 +37,7 @@ import { normalizeDomainControlManifestDocument } from '../../packages/evidence/
 import {
   DOMAIN_CHANGE_PACKET_SCHEMA,
   DOMAIN_CHANGE_PACKET_REVIEW_VERSIONS,
+  reversedChangeWindow,
 } from '../../lib/domain-change-packet.mts';
 import { DOMAIN_CHANGE_REVIEW_SCHEMA } from '../../lib/domain-change-review.mts';
 import { DOMAIN_CONTROL_MANIFEST_SCHEMA } from '../../packages/contracts/domain-control-manifest.mts';
@@ -527,6 +528,11 @@ function expectedDomainChangeSummary(
     if (left.state !== 'complete' || right.state !== 'complete') {
       if (queryCoverage) reasons.push(`Comparison evidence is incomplete for ${owner} ${type}.`);
       continue;
+    } else if (queryCoverage && reversedChangeWindow(
+      beforeRows.get(key)!.observations as { observedAt: string }[],
+      afterRows.get(key)!.observations as { observedAt: string }[],
+    )) {
+      reasons.push(`Post-change evidence predates the baseline for ${owner} ${type}.`);
     } else if (!sameValues(left.values, right.values)) {
       changed.push({ owner: owner ?? '', type: type ?? '', beforeValues: left.values, afterValues: right.values });
     }
@@ -564,6 +570,10 @@ function validateDomainChangePacket(value: UnknownRecord): void {
   const post = validateDomainChangeReview(evidence.postChange, 'Domain change packet post-change review', reviewVersion);
   const assurance = validatePlannedAssurance(evidence.assurance, 'Domain change packet assurance');
   const assuranceResult = assurance.result as UnknownRecord;
+  if (reviewVersion >= 3 && (assuranceResult.milestones as UnknownRecord[]).some(item =>
+    typeof item.observedAt === 'string' && Date.parse(item.observedAt) > Date.parse(String(root.generatedAt)))) {
+    fail('Domain change packet milestone time');
+  }
   if (pre.generatedAt !== root.generatedAt || post.generatedAt !== root.generatedAt || assurance.generatedAt !== root.generatedAt
     || pre.domain !== root.domain || post.domain !== root.domain || assuranceResult.domain !== root.domain
     || pre.state !== summary.preChangeState || post.state !== summary.postChangeState

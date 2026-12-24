@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../../../../packages/evidence/registration-nameservers.mts';
   import {
     boundedTechnologyText,
     dateTimeAttribute,
@@ -116,7 +117,7 @@
   <dt>Domain</dt><dd>{show(parsed.domain)}</dd>
   <dt>Unicode name</dt><dd>{show(parsed.unicodeDomain)}</dd>
   <dt>Registry ID</dt><dd>{show(parsed.handle)}</dd>
-  <dt>Registrar</dt><dd>{show(parsed.registrar)}</dd>
+  <dt>Registrar</dt><dd>{hasMultipleRegistrars(parsed) ? AMBIGUOUS_REGISTRAR : show(parsed.registrar)}</dd>
   <dt>Registrar ID</dt><dd>{show(parsed.registrarIanaId)}</dd>
   <dt>DNSSEC</dt><dd>{show(parsed.dnssec)}</dd>
   <dt>DS records</dt><dd>{dsText() || '—'}{parsed.dsDataTruncated ? ' (capped)' : ''}</dd>

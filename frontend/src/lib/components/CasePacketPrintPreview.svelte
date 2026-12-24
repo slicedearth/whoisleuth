@@ -74,7 +74,7 @@
   {#if value}<time datetime={value}>{value.replace('T', ' ').replace(/Z$/u, ' UTC')}</time>{:else}<span>Time unavailable</span>{/if}
 {/snippet}
 
-<dialog class="packet-print" data-print-surface class:print-approved={printing} bind:this={dialog} aria-labelledby="packet-report-title">
+<dialog class={['packet-print', { 'print-approved': printing }]} data-print-surface bind:this={dialog} aria-labelledby="packet-report-title">
   <p class="print-guard">Use “Print or save PDF” in the report to check the prepared packet before printing.</p>
   <article class="report-content">
     <header>

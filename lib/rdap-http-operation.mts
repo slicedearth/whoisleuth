@@ -13,7 +13,7 @@ export function prepareRdapHttpOperation(input: string) {
     },
     response(record: Awaited<ReturnType<typeof fetchRdapRecord>>) {
       return record
-        ? { status: 200, body: { ...identity, ...record } }
+        ? { status: 200, body: { ...identity, ...record, generatedAt: new Date().toISOString() } }
         : { status: 404, body: rdapUnavailableResponse(type, value) };
     },
   };

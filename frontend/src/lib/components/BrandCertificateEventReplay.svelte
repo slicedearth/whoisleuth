@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CertificateRollout from './CertificateRollout.svelte';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { buildBrandCertificateEventReplay, type CertificateEventReplayState } from '#lib/analysis/brand-certificate-event-replay.ts';
@@ -36,6 +37,7 @@
     </div>
     <span class="count">{replay.retainedEventCount} retained event{replay.retainedEventCount === 1 ? '' : 's'}</span>
   </header>
+  <CertificateRollout />
 
   {#if unavailable}<p class="notice">Saved cases could not be read, so retained certificate-event comparisons are unavailable. No missing event is treated as alignment.</p>{/if}
   {#if replay.truncated}<p class="notice">Only the newest {replay.retainedEventCount} bounded event groups are shown.</p>{/if}
@@ -53,7 +55,11 @@
                 <summary>
                   <DisclosureToggleIcon />
                   <span class="event-summary"><strong>{date(event.observedAt)}</strong><small>Certificate …{event.certificateSha256.slice(-12)} · {event.names.length}/{event.dnsNameCount} retained names</small></span>
-                  <span class:review={event.state === 'review'} class:indeterminate={event.state === 'indeterminate'} class:aligned={event.state === 'aligned'} class="state">{stateLabel(event.state)}</span>
+                  <span class={['state', {
+                    review: event.state === 'review',
+                    indeterminate: event.state === 'indeterminate',
+                    aligned: event.state === 'aligned',
+                  }]}>{stateLabel(event.state)}</span>
                 </summary>
                 <div class="event-detail">
                   <dl>

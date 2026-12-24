@@ -1,12 +1,16 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
   import CopyButton from '#lib/components/CopyButton.svelte';
+  import CommandTokens from '#lib/components/CommandTokens.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PublicTerminalDemo from '#lib/components/PublicTerminalDemo.svelte';
   import { PUBLIC_CLI_GUIDANCE } from '#lib/generated/public-cli-guidance.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
+  import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
+  import { publicExampleReadings } from '#lib/analysis/public-example-readings.ts';
   import { PUBLIC_EXAMPLE_LOADERS, type PublicExampleOutput } from '#lib/generated/public-examples.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { loadDeferredModule } from '#lib/deferred-module.ts';
@@ -31,16 +35,17 @@
   });
 
   const pageSections = [
-    { href: '#start', label: 'Get started' },
-    { href: '#tasks', label: 'Common tasks' },
-    { href: '#terminal', label: 'Terminal browser' },
+    { href: '#start', label: 'Run the CLI locally' },
+    { href: '#tasks', label: 'Start with what you need to do' },
+    { href: '#task-examples', label: 'From the browser to the terminal' },
+    { href: '#terminal', label: 'Explore evidence in your terminal' },
     { href: '#commands', label: 'Command reference' },
-    { href: '#browser-handoff', label: 'Browser and CLI handoffs' },
-    { href: '#choose-mode', label: 'Choose how to run' },
-    { href: '#capture-companion', label: 'Capture companion' },
-    { href: '#local-application', label: 'Local application' },
-    { href: '#behaviour', label: 'CLI behaviour' },
-    { href: '#more', label: 'More documentation' },
+    { href: '#browser-handoff', label: 'Move reviewed work without uploading it' },
+    { href: '#choose-mode', label: 'Choose how to run WHOISleuth' },
+    { href: '#capture-companion', label: 'Optional rendered capture' },
+    { href: '#local-application', label: 'Console with a filesystem workspace' },
+    { href: '#behaviour', label: 'Requests, files and exit codes' },
+    { href: '#more', label: 'Examples, evidence rules and request policy' },
   ] as const;
 
   const jobDefinitions = [
@@ -77,6 +82,27 @@
     { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare'), samples: ['earlier', 'later'] },
     { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan'), samples: [] },
   ] as const;
+  const walkthroughs = ([
+    {
+      id: 'lookup-preflight', title: 'Plan a Deep Lookup', guide: '/resources#tool-lookup',
+      browser: 'In Lookup, choose a domain and review the Deep sources before collection.',
+      input: 'Use the reserved example domain. Keep --plan to inspect the disclosures without collecting.',
+    },
+    {
+      id: 'case-handoff', title: 'Review a public Case copy', guide: '/resources#tool-cases',
+      browser: 'In Cases, preview a public copy and check each field for disclosure.',
+      input: 'Start with a fictional Cases export named synthetic-cases.json. Only use --reviewed after checking it.',
+    },
+    {
+      id: 'claim-check-package', title: 'Check a mail claim', guide: '/examples#mail-claim',
+      browser: 'In the package reviewer, compare the Case’s MX hosts with the original Lookup.',
+      input: 'Download the example ZIP. Keep it zipped. In the download folder, run the command and choose 1 at each prompt.',
+    },
+  ] as const).map(task => {
+    const sample = PUBLIC_EXAMPLES_INDEX.examples.find(example => example.id === task.id);
+    if (!sample) throw new Error(`Missing CLI walkthrough example: ${task.id}`);
+    return { ...task, sample, reading: publicExampleReadings[task.id], command: commandId(sample.command) };
+  });
   const sampleDownloads = new AbortController();
   let downloading = $state(false), sampleError = $state(''), sampleStatus = $state('');
   onDestroy(() => sampleDownloads.abort());
@@ -117,24 +143,33 @@
   summary={['Collect domain evidence and review saved investigations from your terminal.']}
   sections={pageSections}
 >
-<section class="cli-section quick-tasks" aria-labelledby="quick-tasks-title">
+<section id="quick-tasks" class="cli-section quick-tasks" aria-labelledby="quick-tasks-title">
   <h2 id="quick-tasks-title" class="sr-only">Quick tasks</h2>
-  <p class="quick-task-links"><a href="/cli/commands">All commands</a><a href="#start">Installation steps</a></p>
+  <p class="quick-task-links">
+    <a href="#start">Installation steps</a>
+    <a href="#terminal">Try the terminal preview</a>
+    <a href="/cli/commands">All commands</a>
+  </p>
   <ul>
     {#each quickTasks as task (task.id)}
       <li>
-        <header><h3>{task.label}</h3><CopyButton value={task.command} description={`Copy ${task.label} command`} /></header>
+        <header><InvestigationSketch scene={task.id === 'inspect' ? 'terminal' : task.id === 'compare' ? 'records' : 'connections'} /><h3>{task.label}</h3></header>
+        <CopyButton manualText={CommandTokens} value={task.command} description={`Copy ${task.label} command`} />
         <dl><div><dt>In</dt><dd>{task.input}</dd></div><div><dt>Out</dt><dd>{task.output}</dd></div><div><dt>Requests</dt><dd>{task.requests}</dd></div></dl>
         {#if task.samples.length}
           <div class="sample-downloads" role="group" aria-label={`Fictional inputs for ${task.label}`}>
             <span>{task.samples.length === 1 ? 'Fictional sample:' : 'Fictional samples:'}</span>
             {#each task.samples as sample}
-              {@const label = sample === 'earlier' ? 'Earlier JSON' : 'Later JSON'}
-              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download sample for ${task.label}`} onclick={() => void downloadSample(sample)}>{label}</button>
+              {const label = $derived(sample === 'earlier' ? 'Earlier JSON' : 'Later JSON')}
+              {const filename = $derived(PUBLIC_CLI_LOOKUP_SAMPLES[sample].filename)}
+              <button class="btn small" type="button" aria-disabled={downloading} aria-label={`${label} — download ${filename} for ${task.label}`} onclick={() => void downloadSample(sample)}><IntelligenceIcon name="download" size={15} />{filename}</button>
             {/each}
           </div>
         {:else if task.id === 'plan'}
-          <a href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
+          <div class="sample-downloads">
+            <span>Fictional output:</span>
+            <a class="text-link" href="/examples#example-lookup-preflight">Read a fictional lookup plan</a>
+          </div>
         {/if}
         <CopyableCommand command={task.command} compact showCopy={false} />
       </li>
@@ -148,13 +183,13 @@
   <div class="section-intro"><h2 id="start-title">Run the CLI locally</h2><p>Node.js 24 or later. If Windows blocks a script launcher, use <code>npm.cmd</code> or <code>whoisleuth.cmd</code> for these examples. Save UTF-8 files with <code>--output</code> where supported, not PowerShell redirection.</p></div>
   <ol class="start-steps">
     <li>
-      <span>1</span><div><h3>Run help without a global install</h3><CopyableCommand command={PUBLIC_CLI_GUIDANCE.runOnce[0]} label="run-once help command" /></div>
+      <span aria-hidden="true">01</span><div><h3>Run help without a global install</h3><CopyableCommand command={PUBLIC_CLI_GUIDANCE.runOnce[0]} label="run-once help command" /></div>
     </li>
     <li>
-      <span>2</span><div><h3>Install and check the CLI</h3><CopyableCommand command={PUBLIC_CLI_GUIDANCE.install[0]} label="installation command" /><CopyableCommand command={PUBLIC_CLI_GUIDANCE.install[1]} label="runtime check command" compact /></div>
+      <span aria-hidden="true">02</span><div><h3>Install and check the CLI</h3><CopyableCommand command={PUBLIC_CLI_GUIDANCE.install[0]} label="installation command" /><CopyableCommand command={PUBLIC_CLI_GUIDANCE.install[1]} label="runtime check command" compact /></div>
     </li>
     <li>
-      <span>3</span><div><h3>Inspect a request before running it</h3><p>Show planned sources and limits without starting collection.</p><CopyableCommand command={PUBLIC_CLI_GUIDANCE.runOnce[1]} label="lookup plan command" /></div>
+      <span aria-hidden="true">03</span><div><h3>Inspect a request before running it</h3><p>Show planned sources and limits without starting collection.</p><CopyableCommand command={PUBLIC_CLI_GUIDANCE.runOnce[1]} label="lookup plan command" /></div>
     </li>
   </ol>
   <p>Choosing between the browser and terminal? <a href="#choose-mode">Compare ways to run WHOISleuth</a>.</p>
@@ -175,6 +210,29 @@
       </section>
     {/each}
   </div>
+</section>
+
+<section class="cli-section" id="task-examples" aria-labelledby="task-examples-title">
+  <div class="section-intro">
+    <h2 id="task-examples-title">From the browser to the terminal</h2>
+    <p>Follow a task through both tools. The commands shown here run offline. Opening an example uses fictional data and runs no command.</p>
+  </div>
+  {#each walkthroughs as task}
+    <details class="walkthrough compact-disclosure">
+      <summary>{task.title}</summary>
+      <dl>
+        <div><dt>Browser</dt><dd>{task.browser} <a href={task.guide}>Read the browser steps</a></dd></div>
+        <div><dt>Terminal</dt><dd>{task.input}
+          <CopyableCommand command={task.sample.command} label={`${task.title} walkthrough command`} compact />
+          <a href={`/cli/commands#command-${task.command}`}>{task.command} reference</a>
+        </dd></div>
+        <div><dt>Output</dt><dd><samp>{task.reading.cue}</samp> {task.reading.meaning}
+          <a href={`/examples#example-${task.id}`}>See {task.sample.title}</a>
+        </dd></div>
+        <div><dt>Next step</dt><dd>{task.reading.next}</dd></div>
+      </dl>
+    </details>
+  {/each}
 </section>
 
 <section class="cli-section" id="terminal" aria-labelledby="terminal-title">
@@ -261,6 +319,7 @@
 <section class="cli-section" id="more" aria-labelledby="more-title">
   <div class="section-intro"><p class="eyebrow">More documentation</p><h2 id="more-title">Examples, evidence rules and request policy</h2></div>
   <nav class="more-links" aria-label="CLI documentation links">
+    <a href="/examples#mail-claim"><strong>Check a Case claim</strong><span>Try one fictional evidence ZIP in the terminal and console.</span></a>
     <a href="/examples"><strong>Example output</strong><span>Inspect fictional command and export output.</span></a>
     <a href="/methodology"><strong>Evidence methodology</strong><span>Review provenance and interpretation rules.</span></a>
     <a href="/request-policy"><strong>Request policy</strong><span>Understand network and automation boundaries.</span></a>
@@ -279,24 +338,52 @@
 </PublicReferenceDocument>
 
 <style>
-  .quick-tasks ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:10px;margin:0;padding:0;list-style:none}
-  .quick-tasks li{display:flex;flex-direction:column;gap:8px;min-width:0;padding:16px;border:1px solid var(--border);border-radius:var(--radius-sm)}
-  .quick-tasks h3{margin:0;font:700 var(--text-sm)/1.35 var(--font-sans)}
-  .quick-tasks li header{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
-  .quick-tasks li header :global(button){min-height:44px}
+  .quick-tasks{container-type:inline-size}
+  .quick-tasks ul{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin:0;padding:0;list-style:none}
+  .quick-tasks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;min-width:0;padding:12px 0 0;border-top:1px solid var(--border)}
+  .quick-tasks li header > :global(svg){width:clamp(3.25rem,5vw,4.5rem);flex:none}
+  .quick-tasks h3{margin:0 auto 0 0;font:680 var(--text-md)/1.35 var(--font-sans)}
+  .quick-tasks li header{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+  .quick-tasks li>:global(.copy-control){align-self:center;justify-self:end}
+  .quick-tasks li>:global(.copy-control button){min-height:44px}
+  .quick-tasks li:has(:global(.copy-fallback))>:global(.copyable-command){display:none}
+  .quick-tasks li>:global(.copy-control:has(.copy-fallback)),.quick-tasks dl,.sample-downloads,.quick-tasks li>:global(.copyable-command){grid-column:1/-1}
   .quick-tasks p,.quick-tasks dl{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .quick-tasks dl{display:grid;gap:2px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
-  .quick-tasks dt{flex:none;min-width:4.6rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
+  .quick-tasks dl{display:grid;gap:6px;padding-block:4px}.quick-tasks dl div{display:flex;gap:6px;min-width:0}
+  .quick-tasks dt{flex:none;min-width:5rem;color:var(--text);font-weight:650}.quick-tasks dd{margin:0;min-width:0;overflow-wrap:anywhere}
   .sample-downloads{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;font-size:var(--text-xs);color:var(--muted)}
-  .sample-downloads button{min-height:40px}
-  .quick-tasks li > :global(.copyable-command){margin-block-start:auto}
+  .sample-downloads .text-link{display:inline-flex;align-items:center;min-height:44px}
+  .sample-downloads button{min-height:44px;gap:4px;padding-inline:6px;font:600 var(--text-xs)/1.4 var(--mono)}
+  .sample-downloads:has(button + button) span{flex-basis:100%}
+  @container (min-width:45rem){
+    .quick-tasks ul{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .quick-tasks li{grid-row:span 4;grid-template-rows:subgrid}
+    .quick-tasks li header > :global(svg){width:clamp(2.5rem,5cqi,4rem)}
+    .quick-tasks li>:global(.copyable-command){grid-row:4}
+    .quick-tasks li:has(:global(.copy-fallback)) header{grid-column:1/-1}
+    .quick-tasks li>:global(.copy-control:has(.copy-fallback)){grid-row:4;grid-column:1/-1;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-sm)}
+    .quick-tasks dl,.sample-downloads{align-content:start}
+    .sample-downloads span{flex-basis:100%}
+  }
   .quick-tasks .quick-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:0 16px;margin-bottom:10px}
-  .quick-task-links a{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
-  .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:22px}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--mono);letter-spacing:-.04em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
-  .start-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.start-steps>li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:18px 0;border-top:1px solid var(--border)}.start-steps>li:last-child{border-bottom:1px solid var(--border)}.start-steps>li>span{display:grid;width:27px;height:27px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:750 var(--text-xs) var(--mono)}.start-steps h3{margin:2px 0 12px;font:700 var(--text-md) var(--mono)}.start-steps p{margin:0 0 13px;color:var(--muted);font-size:var(--text-sm);line-height:1.55}.start-steps :global(.copyable-command)+:global(.copyable-command){margin-top:7px}.update-instructions{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.update-instructions summary{padding:14px 16px;font:700 var(--text-xs) var(--mono)}.update-instructions>div{display:grid;gap:7px;padding:0 14px 14px}
+  .quick-task-links a{display:inline-flex;text-decoration:underline;text-underline-offset:.2em;align-items:center;min-height:44px;font-weight:650}
+  .cli-section{padding:36px 0;border-top:1px solid var(--border);scroll-margin-top:74px}.cli-section:first-child{padding-top:0;border-top:none}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:.3rem 0 .65rem;font:700 clamp(1.5rem,3vw,2.25rem) var(--font-heading);letter-spacing:var(--title-tracking)}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
+  .start-steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.start-steps>li{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding:18px 0;border-top:1px solid var(--border)}.start-steps>li:last-child{border-bottom:1px solid var(--border)}
+  .start-steps>li>span{display:flex;flex-direction:column;gap:12px;align-items:center;color:var(--interface-accent);font:550 clamp(1.2rem,2.4vw,1.65rem)/1 var(--font-heading);font-variant-numeric:tabular-nums}
+  .start-steps>li:not(:last-child)>span::after{content:'';flex:1;min-height:1.5rem;border-inline-start:1px solid var(--border-strong)}
+  .start-steps h3{margin:2px 0 12px;font:680 var(--text-md)/1.4 var(--font-sans)}.start-steps p{margin:0 0 13px;color:var(--muted);font-size:var(--text-sm);line-height:1.55}.start-steps :global(.copyable-command)+:global(.copyable-command){margin-top:7px}.update-instructions{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.update-instructions summary{padding:14px 16px;font:700 var(--text-xs) var(--mono)}.update-instructions>div{display:grid;gap:7px;padding:0 14px 14px}
   .start-notes{grid-template-columns:minmax(0,1fr) minmax(260px,.6fr);gap:10px;margin-top:14px}.start-notes>p{margin:0;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--text-xs);line-height:1.55}.start-notes>p code{color:var(--accent)}.update-instructions{margin:0}
   .task-groups{display:grid;gap:10px}.task-groups>section{display:grid;grid-template-columns:minmax(160px,.35fr) minmax(0,.65fr);gap:22px;padding:20px 0;border-top:1px solid var(--border)}.task-groups header h3{margin:0;color:var(--accent);font:750 var(--text-md) var(--mono)}.task-groups header p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.task-groups ul{display:grid;gap:12px;margin:0;padding:0;list-style:none}.task-groups li{display:grid;gap:7px}.task-groups li strong{font:700 var(--text-xs) var(--mono)}
   .handoff-recipes{display:grid;gap:24px}
+  .walkthrough{border-top:1px solid var(--border)}
+  .walkthrough summary{padding-block:15px;font-weight:650}
+  .walkthrough dl{display:grid;gap:18px;margin:0 0 24px;font-size:var(--text-sm)}
+  .walkthrough dl div{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:4px 16px}
+  .walkthrough dd{margin:0;min-width:0;max-width:65ch;overflow-wrap:anywhere}
+  .walkthrough dt{color:var(--muted);font-weight:600}
+  .walkthrough :global(.copyable-command){margin:8px 0}
+  .walkthrough samp{display:block;margin:8px 0;font-family:var(--mono);white-space:pre-wrap}
+  @media(max-width:640px){.walkthrough dl div{grid-template-columns:minmax(0,1fr)}}
   .handoff-recipes article{display:flex;min-width:0;flex-direction:column;padding:20px 0;border-top:1px solid var(--border)}
   .handoff-recipes header{display:grid;grid-template-columns:26px minmax(0,1fr);gap:9px;align-items:start}
   .handoff-recipes header>span{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:700 var(--text-xs) var(--mono)}
@@ -315,7 +402,7 @@
   #choose-mode>p{max-width:85ch;line-height:1.6;color:var(--muted);font-size:var(--text-sm)}
   .boundary-list p{margin:0;padding:14px 0;border-bottom:1px solid var(--border);color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   .exit-codes{margin-top:34px}
-  .exit-codes h3{margin:0 0 12px;font:700 var(--text-md) var(--mono)}
+  .exit-codes h3{margin:0 0 12px;font:700 var(--text-md) var(--font-heading)}
   .exit-codes table{width:100%;border:1px solid var(--border);border-spacing:0;border-radius:var(--radius-sm);overflow:hidden}
   .exit-codes tr:first-child>*{border-top:0}
   .exit-codes th,.exit-codes td{padding:11px 13px;border-top:1px solid var(--border);text-align:left}
@@ -324,20 +411,20 @@
   .exit-codes>p{margin:11px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .additional-behaviour{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:28px}
   .additional-behaviour details{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  .additional-behaviour summary{padding:14px;font:700 var(--text-xs) var(--mono)}
+  .additional-behaviour summary{padding:14px;font:700 var(--text-xs) var(--font-heading)}
   .additional-behaviour ul{margin:0;padding:0 18px 16px 34px}
   .additional-behaviour li{color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .additional-behaviour li+li{margin-top:7px}
   .more-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
   .more-links a{display:grid;gap:6px;padding:16px 0;border-bottom:1px solid var(--border)}
   .more-links a:hover,.more-links a:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
-  .more-links strong{color:var(--accent);font:700 var(--text-sm) var(--mono)}
+  .more-links strong{color:var(--accent);font:700 var(--text-sm) var(--font-heading)}
   .more-links span{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .package-verification{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-top:20px;padding:20px;border-left:3px solid var(--interface-accent);background:var(--panel)}
-  .package-verification h3{margin:0;font:700 var(--text-sm) var(--mono)}
+  .package-verification h3{margin:0;font:700 var(--text-sm) var(--font-heading)}
   .package-verification p{max-width:65ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .package-verification nav{display:flex;flex:0 0 auto;align-items:flex-end;flex-direction:column;gap:6px}
-  .package-verification a{color:var(--accent);font:700 var(--text-xs) var(--mono)}
+  .package-verification a{color:var(--accent);font:700 var(--text-xs) var(--font-heading)}
   .package-verification nav a{display:inline-flex;align-items:center;min-height:32px;padding:4px 2px}
   @media(max-width:900px){.task-groups>section{grid-template-columns:1fr}.start-notes{grid-template-columns:1fr}.operation-modes{grid-template-columns:1fr}}
   @media(max-width:720px){.cli-section{padding:30px 0;scroll-margin-top:20px}.additional-behaviour,.more-links{grid-template-columns:1fr}.package-verification{align-items:flex-start;flex-direction:column;gap:12px}}

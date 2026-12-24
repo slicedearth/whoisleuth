@@ -608,7 +608,8 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
           height: control.getBoundingClientRect().height,
         })),
       }));
-      expect(geometry.controls).toHaveLength(5);
+      await expect(form.getByRole('button', { name: 'Save and review next', exact: true })).toBeVisible();
+      expect(geometry.controls).toHaveLength(6);
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
       for (const control of geometry.controls) {
         expect(control.left).toBeGreaterThanOrEqual(-1);
@@ -859,7 +860,7 @@ test('the central certificate inbox keeps CT, live TLS, CAA, certificate digest,
   }, { destination: '/brands' });
 
   const brandReview = page.getByRole('region', { name: 'Brand review inbox' });
-  const centralInboxLink = brandReview.getByRole('link', { name: 'Open central certificate inbox' });
+  const centralInboxLink = brandReview.getByRole('link', { name: 'Review certificates for this profile' });
   await expect(centralInboxLink).toHaveAttribute('href', '/monitor?view=certificates&profile=certificate-operations-profile');
   await centralInboxLink.click();
   await expect(page).toHaveURL(/\/monitor\?view=certificates&profile=certificate-operations-profile$/u);

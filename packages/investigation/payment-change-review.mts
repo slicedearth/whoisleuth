@@ -51,12 +51,12 @@ function collectField() {
 }
 function first(position: Position, line: number): Position { return { ...position, line }; }
 
-async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, reviewedAt: string, pdfWorker?: PDFWorker) {
-  assertMessageBytes(bytes);
+function instructions() {
+  let clipped = false;
   const fields = { payment: collectField(), replyTo: collectField(), callback: collectField() };
-  let incompleteText = false, remaining = MAX_DOCUMENT_TEXT_BYTES;
+  let remaining = MAX_DOCUMENT_TEXT_BYTES;
   function observe(value: string, origin: Position) {
-    if (value.length > remaining) { incompleteText = true; return; }
+    if (value.length > remaining) { clipped = true; return; }
     remaining -= value.length;
     const routing = collectField(), account = collectField();
     let line = 0;
@@ -99,6 +99,20 @@ async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, rev
     }
   }
   const position = (part: Position['part'], page: number | null = null): Position => ({ part, page, line: null });
+  return { fields, observe, position, clipped: () => clipped };
+}
+
+/** One unquoted plain-text body, never a joined thread or multipart text. */
+export function plainPaymentInstruction(body: string) {
+  const input = instructions();
+  input.observe(body, input.position('plain'));
+  return input.fields.payment.finish(input.clipped()).value ?? null;
+}
+
+async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, reviewedAt: string, pdfWorker?: PDFWorker) {
+  assertMessageBytes(bytes);
+  const { fields, observe, position, clipped } = instructions();
+  let incompleteText = false;
   try {
     if (kind === 'text') observe(new TextDecoder('utf-8', { fatal: true }).decode(bytes), position('text'));
     else if (kind === 'pdf') {
@@ -123,7 +137,7 @@ async function readPaymentInput(bytes: Uint8Array, kind: PaymentInputFormat, rev
     };
   }
   return {
-    payment: fields.payment.finish(incompleteText), callback: fields.callback.finish(incompleteText), replyTo: fields.replyTo.finish(),
+    payment: fields.payment.finish(incompleteText || clipped()), callback: fields.callback.finish(incompleteText || clipped()), replyTo: fields.replyTo.finish(),
   };
 }
 

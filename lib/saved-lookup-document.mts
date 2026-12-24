@@ -11,6 +11,8 @@ import {
   scanBoundedJson,
 } from '../packages/analysis/bounded-json.mts';
 import { utf8ByteLength } from '../packages/analysis/bounded-text.mts';
+import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
+import { boundLookupClocks } from './lookup-collection-times.mts';
 import { classifyDomainQuery } from '../packages/analysis/domain-query.mts';
 import {
   CLI_LOOKUP_SCHEMA as SAVED_LOOKUP_SCHEMA,
@@ -33,6 +35,8 @@ import { validHttpDeliveryMetadata, validPagePublicationMetadata } from './homep
 import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
+  retainedRegistrarIanaId,
+  scopedRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 
@@ -370,6 +374,9 @@ function assertLookupEnvelope(document: UnknownRecord, label: string, admission:
   const whoisDiagnostics = objectOrNull(diagnostics?.whois);
   const rdapStatus = requiredStatus(rdapDiagnostics?.status, RDAP_STATUSES, 'diagnostics.rdap.status');
   const whoisStatus = requiredStatus(whoisDiagnostics?.status, WHOIS_STATUSES, 'diagnostics.whois.status');
+  if (!validLookupRegistrationTimes(document)) {
+    throw new TypeError(`${label} registration observation times contradict their diagnostics.`);
+  }
   const rdap = objectOrNull(document.rdap);
   const whois = objectOrNull(document.whois);
   const availability = objectOrNull(document.availability);
@@ -421,7 +428,8 @@ function assertLookupEnvelope(document: UnknownRecord, label: string, admission:
   }
   if (document.version >= HOMEPAGE_CLI_LOOKUP_VERSION
     && validRegistrarStanding(registrarStanding)
-    && registrarStanding.ianaId !== resolveRegistrarIanaId(rdapParsed, whoisParsed)) {
+    && registrarStanding.ianaId !== retainedRegistrarIanaId(rdapParsed, whoisParsed)
+    && !(registrarStanding.ianaId === null && resolveRegistrarIanaId(rdapParsed, whoisParsed) === null)) {
     throw new TypeError(`${label} registrar standing does not match its retained registration sources.`);
   }
   return generatedAt;
@@ -435,10 +443,16 @@ function normalizeSavedLookupDocument(
   value: unknown,
   label: string,
   admission: SavedLookupAdmission,
+  origin: 'collected' | 'retained' = 'retained',
 ): CliLookupDocument {
-  const snapshot = copyBoundedSavedLookupJson(value, label, admission.readContainer);
-  const document = objectOrNull(snapshot.value);
+  let snapshot = copyBoundedSavedLookupJson(value, label, admission.readContainer);
+  let document = objectOrNull(snapshot.value);
   if (!document) throw new TypeError(`${label} must be one JSON object.`);
+  const bounded = boundLookupClocks(document, origin);
+  if (bounded !== document) {
+    snapshot = copyBoundedSavedLookupJson(bounded, label, admission.readContainer);
+    document = snapshot.value as UnknownRecord;
+  }
   const generatedAt = assertLookupEnvelope(document, label, admission);
   const generatedAtByteDelta = jsonStringBytes(generatedAt)
     - jsonStringBytes(document.generatedAt as string);
@@ -448,6 +462,9 @@ function normalizeSavedLookupDocument(
   }
   const normalized: UnknownRecord = {};
   for (const [key, item] of Object.entries(document)) {
+    if (key === 'registrarStanding' && validRegistrarStanding(item)
+      && item.ianaId !== scopedRegistrarIanaId(document.registrableDomain,
+        objectOrNull(document.rdap)?.parsed, objectOrNull(document.whois)?.parsed)) continue;
     normalized[key] = key === 'generatedAt' ? generatedAt : item;
   }
   return Object.freeze(normalized) as CliLookupDocument;

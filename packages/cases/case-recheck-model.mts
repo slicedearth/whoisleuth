@@ -216,7 +216,7 @@ export function caseRecheckComparisonBlockers(
       if (sameObservation || unknownObservationTime || nonLaterObservation) {
         blockers.push('later_observation_needed');
       }
-      if (baseline.observationHostname && baseline.observationHostname !== context.targetHostname)
+      if ((context.responseObject || baseline.observationHostname) && baseline.observationHostname !== context.targetHostname)
         blockers.push('baseline_target_mismatch');
       const differentField = Boolean(baseline.field) && current.field !== baseline.field;
       const differentSource = baseline.source !== current.source;

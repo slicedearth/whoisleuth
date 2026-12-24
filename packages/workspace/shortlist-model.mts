@@ -117,8 +117,11 @@ export function normalizeShortlistRecord(
   if (!value) return null;
   const compact = compactWatchlistResults([value])[0];
   if (!compact) return null;
-  // Shortlist's published schema does not retain the newer local watch evidence.
-  const { hasExternalPasswordForm: _localWatchEvidence, ...shortlistCompact } = compact;
+  // Shortlist's published schema does not retain the newer local watch evidence, or a watch row's check time and sources.
+  const {
+    hasExternalPasswordForm: _localWatchEvidence, observedAt: _checked, registrationSource: _source, registrationFieldSources: _fieldSources,
+    ...shortlistCompact
+  } = compact;
   const riskScore = score(value.riskScore);
   return {
     ...shortlistCompact,

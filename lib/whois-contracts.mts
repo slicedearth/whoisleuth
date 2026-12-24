@@ -1,6 +1,9 @@
 // Stable normalized WHOIS contracts. Parsing and transport remain separate so
 // consumers can depend on the record shape without importing network code.
 
+import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../packages/contracts/domain-name.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+
 export const MAX_WHOIS_STATUSES = 100;
 export const MAX_WHOIS_QUERY_HOPS = 6;
 // A stopped referral remains evidence even when no further request is issued.
@@ -43,6 +46,43 @@ export type WhoisAuthority = {
   conflictingHop: string | null;
   chainStatus: 'complete' | 'partial';
 };
+
+function whoisServerName(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > MAX_DOMAIN_NAME_LENGTH + 1) return null;
+  const name = value.endsWith('.') ? value.slice(0, -1) : value;
+  return isValidAsciiHostname(name) ? name.toLowerCase() : null;
+}
+
+/** Only the registry identified by the discovery referral can date its
+ * publication. Never use the time of a subsequent registrar query. */
+export function whoisPublicationTime(
+  chain: unknown, authoritativeHop: unknown, mode: 'retained' | 'live',
+): string | null {
+  if (!Array.isArray(chain)) return null;
+  const first = chain[0]?.queriedAt;
+  const discovery = normalizeExplicitIsoTimestamp(first);
+  // A non-null invalid clock keeps registrationDate from treating a broken
+  // sequence as a missing (and therefore unrestricted) observation time.
+  if (first != null && !discovery) return '';
+  const registry = chain[1];
+  if (!whoisServerName(authoritativeHop) || registry?.server !== authoritativeHop
+    || registry.error != null || registry.queriedAt == null) {
+    // A discovery timestamp can constrain older retained records, but cannot
+    // stand in for a missing registry timestamp during collection.
+    return mode === 'live' && authoritativeHop != null ? null : discovery;
+  }
+  const publication = normalizeExplicitIsoTimestamp(registry.queriedAt);
+  if (!publication || (discovery && publication < discovery)) return '';
+  return publication;
+}
+
+/** The registration decision and its compact diagnostics must agree about
+ * which server answered and which distinct referral failed. */
+export function hasFailedWhoisReferral(source: Readonly<Record<string, unknown>>): boolean {
+  const registry = whoisServerName(source.authoritativeHop);
+  const failed = whoisServerName(source.failedHop);
+  return source.conflictingHop === null && registry !== null && failed !== null && registry !== failed;
+}
 
 export type ParsedWhoisRecord = Record<string, unknown> & Partial<{
   domainName: string;

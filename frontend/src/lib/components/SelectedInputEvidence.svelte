@@ -101,7 +101,7 @@
 </script>
 
 {#if report.documentReview}
-  {@const document = report.documentReview}
+  {const document = $derived(report.documentReview)}
   <section class="input-evidence" aria-label="Document extraction coverage">
     <svelte:element this={headingTag} class="heading">Document extraction</svelte:element>
     <p>{document.state}{document.pageCount !== null ? ` · Pages reviewed: ${document.reviewedPages} of ${document.pageCount}` : ' · Source parts, not rendered page layout'}</p>
@@ -151,7 +151,7 @@
         {#if harRedirects.declarations.length}
           <ul>
             {#each harRedirects.declarations as item (item.sequence)}
-              {@const candidate = item.laterMatch === 'later_exact_request' && item.laterSequence !== null && retainedSequences.has(item.laterSequence) ? item.laterSequence : null}
+              {const candidate = $derived(item.laterMatch === 'later_exact_request' && item.laterSequence !== null && retainedSequences.has(item.laterSequence) ? item.laterSequence : null)}
               <li>
                 <p>#{item.sequence} · status {item.status} · declared destination origin <code>{item.destinationOrigin}</code>. {#if item.laterMatch === 'later_exact_request'}Request #{item.laterSequence} {LATER[item.laterMatch]}.{:else}{LATER[item.laterMatch]}.{/if}</p>
                 {#if retainedSequences.has(item.sequence) || candidate !== null}
@@ -199,8 +199,8 @@
     {:else if !entries.length}<p>No retained request record matches this view.{report.harReview.invalidEntries ? ` ${report.harReview.invalidEntries} invalid ${report.harReview.invalidEntries === 1 ? 'entry was' : 'entries were'} omitted from the archive and cannot be checked.` : ''}{waterfall.omittedEntries ? ` ${waterfall.omittedEntries} records outside the display bound are not checked.` : ''}</p>{/if}
     <ol class="request-records" aria-label="HTTP request records">
       {#each entries as row (row.entry.sequence)}
-        {@const entry = row.entry}
-        {@const maximumPhase = Math.max(0, ...HAR_TIMING_PHASES.map(phase => entry.timings[phase] ?? 0))}
+        {const entry = $derived(row.entry)}
+        {const maximumPhase = $derived(Math.max(0, ...HAR_TIMING_PHASES.map(phase => entry.timings[phase] ?? 0)))}
         <li id={`${uid}-request-${entry.sequence}`} tabindex="-1">
           <strong>#{entry.sequence} · {entry.method} · {entry.origin ?? 'Origin unavailable'}</strong>
           {#if jump?.sequence === entry.sequence}

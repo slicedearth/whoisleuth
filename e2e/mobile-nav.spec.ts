@@ -4,8 +4,11 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 
 const VIEWPORTS = [
   { label: '320x640', width: 320, height: 640 },
+  { label: '368x720', width: 368, height: 720 },
   { label: '390x568', width: 390, height: 568 },
   { label: '390x844', width: 390, height: 844 },
+  { label: '416x844', width: 416, height: 844 },
+  { label: '430x844', width: 430, height: 844 },
   { label: '600x844', width: 600, height: 844 },
   { label: '601x844', width: 601, height: 844 },
 ];
@@ -25,11 +28,7 @@ for (const viewport of VIEWPORTS) {
     test('header keeps sign out accessible while the drawer opens without overflow', async ({ page, browserName }, testInfo) => {
       await page.goto('/lookup');
 
-      // Exactly one visible WHOISleuth logo/title (the header's, not the
-      // drawer's - aside .brand is display:none below 900px) so there's only
-      // ever one cursor treatment on screen at once. Wait for the
-      // authenticated shell before counting so this assertion cannot race the
-      // client-side session check after navigation.
+      // Wait for the authenticated shell before checking the single wordmark.
       await expect(page.locator('.shell > header strong', { hasText: 'WHOISleuth' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'WHOISleuth Dashboard' })).toHaveAttribute('href', '/dashboard');
       const headerWordmark = page.locator('.shell > header > a strong');
@@ -55,6 +54,29 @@ for (const viewport of VIEWPORTS) {
         await expect(header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true })).toBeVisible();
         await expect(context.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
         await expect(homepage).toBeVisible();
+        const workspace = context.getByRole('note', { name: 'Active workspace', exact: true });
+        await expect(workspace).toContainText('Default');
+        const [name, home, settings, references] = await Promise.all([
+          boundingBox(workspace.getByRole('link')), boundingBox(homepage),
+          boundingBox(context.getByText('Storage and display', { exact: true })),
+          boundingBox(page.getByText('Tab references', { exact: true })),
+        ]);
+        for (const [left, right] of [[name, home], [settings, references]] as const) {
+          expect(left.height).toBeGreaterThanOrEqual(44);
+          expect(right.height).toBeGreaterThanOrEqual(44);
+          expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+          expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThanOrEqual(1);
+        }
+        if (viewport.width >= 416) {
+          expect(Math.abs(settings.y + settings.height / 2 - home.y - home.height / 2)).toBeLessThanOrEqual(1);
+          expect(home.x + home.width + 10).toBeLessThanOrEqual(settings.x);
+          expect(settings.x + settings.width + 10).toBeLessThanOrEqual(references.x);
+          for (const box of [home, settings, references]) expect(box.height).toBeLessThanOrEqual(48);
+          expect((await boundingBox(context)).height).toBeLessThanOrEqual(56);
+        } else {
+          expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);
+        }
+        expect((await boundingBox(context)).height).toBeLessThanOrEqual(96);
         await expect(header.getByRole('button', { name: 'Search console navigation', exact: true })).toBeVisible();
         await expect(signOutButton).toBeVisible();
         await expect(header.getByRole('button', { name: 'Toggle navigation', exact: true })).toBeVisible();
@@ -206,13 +228,62 @@ test('the 320px header separates the wordmark and keeps sign out readable with e
   }
 });
 
-test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page }) => {
+test('switching themes keeps the desktop wordmark and navigation in the same place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/dashboard');
+  const header = page.getByRole('banner');
+  const logo = header.getByRole('link', { name: 'WHOISleuth Dashboard Domain intelligence console', exact: true });
+  const navigation = page.locator('#console-navigation');
+  const geometry = async () => {
+    await expect(logo).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const [mark, rail, bar] = await Promise.all([boundingBox(logo), boundingBox(navigation), boundingBox(header)]);
+    expect(rail.y).toBeCloseTo(bar.y + bar.height);
+    return { mark, rail, bar };
+  };
+  await useTheme(page, 'light');
+  const light = await geometry();
+  await useTheme(page, 'dark');
+  expect(await geometry()).toEqual(light);
+});
+
+test('the workspace bar stays aligned across layouts and the theme control fits above the fold', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  const starts: number[] = [];
+  for (const route of ['/dashboard', '/discover', '/lookup', '/brands']) {
+    await page.goto(route);
+    const identity = page.locator('.workspace-identity');
+    await expect(identity).toBeVisible();
+    starts.push((await boundingBox(identity)).x);
+    const sidebar = page.locator('#console-navigation');
+    await expect(sidebar.getByRole('button', { name: /^Colour theme,/u })).toBeInViewport({ ratio: 1 });
+    await expect(sidebar.getByRole('link', { name: /^Resources/u })).toBeInViewport({ ratio: 1 });
+    expect(await sidebar.evaluate(node => node.scrollTop)).toBe(0);
+  }
+  expect(Math.max(...starts) - Math.min(...starts)).toBeLessThan(1);
+});
+
+test('the desktop header keeps sign out reachable while the sidebar scrolls independently', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('/lookup');
 
   const sidebar = page.locator('#console-navigation');
   await expect(sidebar).toBeVisible();
   await expect(sidebar).toHaveCSS('overflow-y', 'auto');
+  const theme = sidebar.getByRole('button', { name: /^Colour theme,/u });
+  await expect(theme).toBeInViewport({ ratio: 1 });
+  await theme.press('Enter');
+  await expect(sidebar.getByRole('option', { name: 'Light theme' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(theme).toBeFocused();
+  const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
+  await page.keyboard.press(`${tabModifier}Shift+Tab`);
+  const lastLink = sidebar.getByRole('link', { name: /^Resources/u });
+  await expect(lastLink).toBeFocused();
+  await expect.poll(async () => {
+    const link = await boundingBox(lastLink);
+    return (await boundingBox(sidebar.locator('.session'))).y - (link.y + link.height);
+  }).toBeGreaterThanOrEqual(-1);
   expect(await sidebar.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
     await sidebar.evaluate((element) => element.clientHeight),
   );

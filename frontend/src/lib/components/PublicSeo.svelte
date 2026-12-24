@@ -9,7 +9,7 @@
     website = false,
     structuredData = null,
     imagePath = '/social-preview.png',
-    imageAlt = 'WHOISleuth evidence topology connecting a domain to separately attributed intelligence sources',
+    imageAlt = 'WHOISleuth evidence map linking a domain to registry, DNS, HTTP, TLS, page and network sources',
   }: {
     title: string;
     description: string;

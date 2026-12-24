@@ -8,7 +8,10 @@ Use the repository's supported Node 24 runtime with its built-in SQLite support 
 
 Generate a random bearer token locally, for example with `node -e 'console.log(require("node:crypto").randomBytes(32).toString("base64url"))'`. Keep the token in protected runtime configuration, never source control, browser settings, URLs or access logs. Accepted tokens contain 43–128 base64url characters; token equality is checked using a constant-time comparison.
 
-Create an ignored, mode-0600 environment file outside the public checkout with these service settings, replacing the placeholders:
+On Windows, prepare the cache directory **before** starting the service or
+running the offline qualification. Follow the [private storage requirements](operations.md#portable-single-host-operation).
+
+Create a private environment file outside the public checkout (mode `0600` on Unix, accessible only to the service account on Windows) with these service settings, replacing the placeholders:
 
 ```dotenv
 WHOISLEUTH_DOMAIN_FEED_SERVICE_TOKEN=replace-me
@@ -44,6 +47,8 @@ The service URL must be a fixed root origin with no credentials, query or fragme
 An optional access gateway can use `WHOISLEUTH_DOMAIN_FEED_ACCESS_CLIENT_ID` and `WHOISLEUTH_DOMAIN_FEED_ACCESS_CLIENT_SECRET` as a complete pair. They become server-to-service headers only. Do not put these values in public/frontend environment variables. Source-feed refresh requests do not receive service credentials or analyst selections.
 
 The browser sends an explicit query to its own authenticated `POST /api/domain-feed` endpoint. Existing login, same-origin admission, rate and bounded-search concurrency checks apply in both server adapters. The endpoint accepts `{ "operation": "status" }` or `{ "operation": "query", "feedIds": ["tif-mini"], "selection": { "hosts": ["exact.example"], "terms": ["brand"] } }`. Only selected literal terms, canonical exact hosts and feed IDs reach the service. Brand profile identifiers, login cookies and target scan options do not. Local Brand context is applied after reply validation. A status request checks configuration/cache health; it does not download source data.
+
+Status and query requests share the `certificate_search` concurrency limit with Certificate Transparency and web archive history: two per session and four per runtime instance. The [request limits](operations.md#request-limits-and-operation-admission) also apply.
 
 When disabled or incompletely configured, status returns `enabled: false` without a request and queries report disconnected. The ordinary Lookup, Bulk and monitoring paths do not contact this service. Never enable it merely to remove a disconnected message.
 

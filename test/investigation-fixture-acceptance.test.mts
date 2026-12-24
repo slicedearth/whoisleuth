@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
-import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/investigation-portability.mts';
+import { INVESTIGATION_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/investigation-portability-lifecycle.mts';
 import { sha256ArtifactDigestV2 } from '../packages/evidence/artifact-integrity.mts';
 import { buildBulkReviewManifest } from '../packages/investigation/bulk-review-export.mts';
 

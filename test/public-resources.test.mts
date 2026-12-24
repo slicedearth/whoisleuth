@@ -21,6 +21,7 @@ function allStrings(value: unknown): string[] {
 test('public resources expose a bounded unique set of useful investigation topics', () => {
   const referenceHosts = new Set([
     'certificate.transparency.dev',
+    'www.asic.gov.au',
     'www.icann.org',
     'www.iana.org',
     'www.rfc-editor.org',
@@ -41,12 +42,14 @@ test('public resources expose a bounded unique set of useful investigation topic
   for (const resource of PUBLIC_RESOURCES) {
     assert.match(resource.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
     assert.ok(resource.summary.length > 0);
+    const practice = resource.steps.filter(step => step.exercise);
+    assert.equal(practice.length, 1, `${resource.slug} needs an exercise attached to a step`);
+    assert.match(practice[0]!.exercise!.question, /\?$/u);
+    assert.ok(practice[0]!.exercise!.answer.trim());
     for (const section of ['steps', 'evidence', 'questions'] as const) {
       assert.ok(resource[section].length > 0, `${resource.slug}: ${section} must contain useful content`);
     }
-    const maximumReferences = resource.slug === 'reporting-and-takedown-guidance' ? 11 : 3;
-    assert.ok(resource.references.length >= 2 && resource.references.length <= maximumReferences);
-    if (resource.slug === 'reporting-and-takedown-guidance') assert.equal(resource.references.length, 11);
+    assert.ok(resource.references.length >= 2 && resource.references.length <= 16, resource.slug);
     assert.equal(new Set(resource.references.map((reference) => reference.href)).size, resource.references.length);
     assert.ok(`${resource.seoTitle} | WHOISleuth`.length <= 60);
     assert.doesNotMatch(resource.seoTitle, /WHOISleuth|\|/u);
@@ -101,7 +104,8 @@ test('the sitemap and social preview remain aligned with the public resource con
   const previewSource = readFileSync(join(repositoryRoot, 'frontend', 'static', 'social-preview.svg'), 'utf8');
   assert.equal(existsSync(join(repositoryRoot, 'docs', 'assets', 'social-preview.svg')), false);
   assert.match(previewSource, /<svg[^>]+width="1280" height="640"[^>]+viewBox="0 0 1280 640"/u);
-  assert.match(previewSource, />EVIDENCE TOPOLOGY</u);
+  assert.match(previewSource, /<title>WHOISleuth evidence map preview<\/title>/u);
+  assert.match(previewSource, />EVIDENCE MAP</u);
   assert.match(previewSource, />LOOKUP TARGET</u);
   assert.doesNotMatch(previewSource, /<(?:script|foreignObject)\b|(?:href|xlink:href)="https?:\/\//iu);
 

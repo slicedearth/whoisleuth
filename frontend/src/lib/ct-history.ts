@@ -1,8 +1,10 @@
+import { reviewedDeletion } from './local-mutation-outcome.ts';
 import {
   deleteCtHistoryEntry,
   emptyCtHistoryStore,
   enforceCtHistoryBudget,
   recordCtHistorySearch,
+  type CtHistoryEntry,
   type CtHistoryStore,
 } from './analysis/ct-history.ts';
 import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
@@ -23,18 +25,29 @@ export async function saveCtHistorySearch(query: string, domains: string[], opti
   return updateBrowserLocalData('ct_history', (current) => {
     const result = recordCtHistorySearch(current, query, domains, options) as { store: CtHistoryStore; comparison: CtHistoryComparison };
     const store = boundedCtHistory(result.store);
+    const retained = new Set(store.entries.map(entry => entry.query));
+    if (!retained.has(result.comparison.query) || current.entries.some(entry => !retained.has(entry.query))) {
+      throw new Error('Certificate search history is full. Remove a saved search before saving another.');
+    }
     return { document: store, result: { ...result, store } };
   });
 }
 
-export async function removeCtHistory(query: string): Promise<CtHistoryStore> {
+export async function removeCtHistory(expected: CtHistoryEntry): Promise<CtHistoryStore> {
+  const { query } = expected;
+  const verify = reviewedDeletion(expected, 'certificate search history');
   return updateBrowserLocalData('ct_history', (current) => {
+    verify(current.entries.find((entry) => entry.query === query));
     const store = boundedCtHistory(deleteCtHistoryEntry(current, query) as CtHistoryStore);
     return { document: store, result: store };
   });
 }
 
-export async function clearCtHistory(): Promise<CtHistoryStore> {
-  const store = emptyCtHistoryStore() as CtHistoryStore;
-  return updateBrowserLocalData('ct_history', () => ({ document: store, result: store }));
+export async function clearCtHistory(expected: CtHistoryStore): Promise<CtHistoryStore> {
+  const verify = reviewedDeletion(expected, 'certificate history collection');
+  return updateBrowserLocalData('ct_history', (current) => {
+    verify(current);
+    const store = emptyCtHistoryStore();
+    return { document: store, result: store };
+  });
 }

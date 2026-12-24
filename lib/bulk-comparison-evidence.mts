@@ -3,6 +3,8 @@
 // attributed; this projection retains only stable identifiers and source
 // health needed for analyst-controlled comparisons.
 
+import { lookupTlsScope, tlsPublicKeyDigest } from '../packages/evidence/lookup-tls-observation.mts';
+
 type UnknownRecord = Record<string, unknown>;
 type ComparisonState = 'error' | 'not_found' | 'partial' | 'success' | 'unavailable';
 
@@ -12,7 +14,6 @@ export const MAX_BULK_TLS_ISSUER_LENGTH = 240;
 
 const CONTROL_RE = /[\u0000-\u001f\u007f]/u;
 const TECHNOLOGY_ID_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/u;
-const SHA256_RE = /^[a-f0-9]{64}$/iu;
 const STATES = new Set<ComparisonState>(['error', 'not_found', 'partial', 'success', 'unavailable']);
 
 function record(value: unknown): UnknownRecord {
@@ -70,11 +71,11 @@ export function buildBulkComparisonEvidence(availabilityValue: unknown) {
     ? technologyIds(technology.findings)
     : { ids: [], truncated: false };
   const tls = record(availability.tls);
-  const tlsState = state(tls.status);
-  const tlsUsable = ['success', 'partial'].includes(tlsState);
+  const scoped = tls.sniHost === undefined || lookupTlsScope(availability, String(availability.domain ?? '')).matches;
+  const status = state(tls.status);
+  const tlsState = status === 'success' && (!scoped || tls.complete === false || tls.truncated === true) ? 'partial' : status;
+  const tlsUsable = scoped && ['success', 'partial'].includes(tlsState);
   const certificate = record(tls.certificate);
-  const publicKey = record(certificate.publicKey);
-  const spki = boundedText(publicKey.fingerprintSha256, 64);
   return {
     version: BULK_COMPARISON_EVIDENCE_VERSION,
     technology: {
@@ -85,7 +86,7 @@ export function buildBulkComparisonEvidence(availabilityValue: unknown) {
     tls: {
       state: tlsState,
       issuerLabel: tlsUsable ? tlsIssuerLabel(certificate.issuer) : null,
-      spkiSha256: tlsUsable && SHA256_RE.test(spki) ? spki.toLowerCase() : null,
+      spkiSha256: tlsUsable ? tlsPublicKeyDigest(tls) : null,
     },
   };
 }

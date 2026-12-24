@@ -1,3 +1,4 @@
+import type { PageMap } from './analysis/pdf-placements.ts';
 import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import type { MessageIntakeRequest, MessageIntakeResponse, PaymentReviewRequest, PaymentReviewResponse,
   DkimReviewRequest, DkimReviewResponse, MessageBatchRequest, MessageBatchResponse, ArcStructureRequest, ArcStructureResponse } from './message-intake-worker-model.ts';
@@ -10,7 +11,7 @@ import { readHarRedirectProjection, type HarRedirectProjection } from '../../../
 import type { MessageIntakeResult } from '../../../packages/contracts/message-intake.mts';
 
 /** The reviewed result, with a HAR's transient redirect projection kept beside it rather than inside its report. */
-export type MessageIntakeReview = MessageIntakeResult & Readonly<{ harRedirects?: HarRedirectProjection }>;
+export type MessageIntakeReview = MessageIntakeResult & Readonly<{ harRedirects?: HarRedirectProjection; pageMap?: PageMap }>;
 
 const createWorker = () => new Worker(new URL('./workers/message-intake.worker.ts', import.meta.url), { type: 'module', name: 'message-intake' });
 
@@ -27,6 +28,18 @@ export function runMessageIntakeWorker(request: MessageIntakeRequest, signal?: A
         || reply.result.targets.length !== reply.result.report.links.length) throw new Error('This input could not be reviewed. Check its format, size and nesting; PNGs must be still images. Nothing was saved.');
       validateIntakeExtensions(reply.result.report);
       validatePhoneReview(reply.result);
+      if (reply.pageMap !== undefined) {
+        const map = reply.pageMap;
+        const valid = (box: number[]) => Array.isArray(box) && box.length === 4 &&
+          box.every(n => Number.isFinite(n) && n >= 0 && n <= 1) && box[0]! < box[2]! && box[1]! < box[3]!;
+        if (request.kind !== 'pdf' || !map || typeof map.partial !== 'boolean' || !Array.isArray(map.rows) ||
+          map.rows.length > 96 || !map.rows.every(row => Number.isInteger(row.page) && row.page > 0 &&
+            Number.isFinite(row.aspect) && row.aspect > 0 && row.aspect <= 20 && valid(row.area) &&
+            (row.overlay === null || valid(row.overlay)) && [row.scan,row.click,row.basis].every(v => typeof v === 'string' && v.length <= 300))) {
+          throw new Error('The PDF placement summary could not be read.');
+        }
+        return {...reply.result,pageMap:map};
+      }
       if (reply.harRedirects === undefined) return reply.result;
       const harRedirects = request.kind === 'har' ? readHarRedirectProjection(reply.harRedirects) : null;
       if (!harRedirects) throw new Error('This input could not be reviewed. Check its format, size and nesting; PNGs must be still images. Nothing was saved.');

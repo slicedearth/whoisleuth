@@ -1,0 +1,148 @@
+<script lang="ts">
+  import HostnameSubstitution from '#lib/components/HostnameSubstitution.svelte';
+  import DomainReading from '#lib/components/DomainReading.svelte';
+  import { publicLinkParts } from '#lib/analysis/public-link-inspector.ts';
+  import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
+  import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
+
+  // One parsed review, shown the same way for a visitor's input and for the worked example.
+  let { intake, displayedSupplied, idPrefix, labelPrefix = '', nested = false, copy }: {
+    intake: LinkIntake;
+    /** Whether displayed text was supplied for the one link in this review. */
+    displayedSupplied: boolean;
+    /** Keeps element IDs unique when two reviews are on the page. */
+    idPrefix: string;
+    /** Prefixes control names, such as "example", so each copy button is unambiguous. */
+    labelPrefix?: string;
+    /** Renders link headings one level down when the review sits under its own heading. */
+    nested?: boolean;
+    copy: (value: string) => void;
+  } = $props();
+
+  const targets = $derived(new Map(intake.targets.map(target => [target.id, target])));
+  let pathOpen = $state<Record<string, boolean>>({});
+  let urlOpen = $state<Record<string, boolean>>({});
+  const position = $derived(new Map(intake.links.map((link, index) => [link.id, index + 1])));
+  const topLevel = $derived(intake.links.filter(link => !link.parentId));
+  const inside = (id: string) => intake.links.filter(link => link.parentId === id);
+  const named = (index: number) => `${labelPrefix ? `${labelPrefix} ` : ''}link ${index}`;
+  const embeddedCount = $derived(intake.links.length - topLevel.length);
+  const summaryLabel = $derived(labelPrefix ? `${labelPrefix.charAt(0).toUpperCase()}${labelPrefix.slice(1)} summary` : 'Summary');
+  const EMBEDDED_CAVEAT = 'An address inside a link is part of its text, not evidence of a redirect. No address was opened.';
+  const heading = (index: number) => { const name = named(index); return name.charAt(0).toUpperCase() + name.slice(1); };
+</script>
+
+{#if topLevel.length === 1}
+  {const link = $derived(topLevel[0]!)}
+  {const embedded = $derived(inside(link.id))}
+  <div class="summary" role="group" aria-label={summaryLabel}>
+    {#if link.displayedHostname}
+      <p class="comparison"><strong>{link.displayedDestination === 'same_host' ? 'Hostnames match' : 'Hostnames differ'}</strong>
+        {#if link.displayedDestination !== 'same_host'}<span>Highlights show which characters differ, where available.</span>{/if}
+      </p>
+    {/if}
+    {#if link.displayedHostname}<HostnameSubstitution before={link.displayedHostname} after={link.hostname} />{/if}
+    <dl>
+      {#if displayedSupplied}
+        <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
+      {/if}
+      <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.displayedHostname ? null : link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
+      <div class={{ embedded: embedded.length > 0 }}><dt>Addresses written inside it</dt><dd>
+        {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}</li>{/each}</ul><p>{EMBEDDED_CAVEAT}</p>
+        {:else}None found{/if}
+      </dd></div>
+    </dl>
+    {#if link.displayedHostname}
+      <p>This compares names only. It isn’t a safety or ownership check.</p>
+    {/if}
+  </div>
+{:else if topLevel.length > 1}
+  <div class="summary" role="group" aria-label={summaryLabel}>
+    <p>In the reviewed text: {topLevel.length} links, with {embeddedCount === 0 ? 'no addresses' : embeddedCount === 1 ? '1 address' : `${embeddedCount} addresses`} written inside them. Each link and the link it was found in are listed below.</p>
+    {#if embeddedCount}<p>{EMBEDDED_CAVEAT}</p>{/if}
+  </div>
+{/if}
+{#each intake.links as link, index (link.id)}
+  {const target = $derived(targets.get(link.id))}
+  {const parts = $derived(publicLinkParts(link, target))}
+  {const children = $derived(inside(link.id))}
+  {const parent = $derived(link.parentId ? position.get(link.parentId) : undefined)}
+  <article class={{ embedded: Boolean(link.parentId) }} aria-labelledby={`${idPrefix}-${link.id}`}>
+    <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
+    <div class="parts" role="group" aria-label={`Address parts for ${named(index + 1)}`}>
+      <details>
+        <summary>Protocol<code>{parts ? `${parts.protocol}//` : 'Unavailable'}</code></summary>
+        <p>The link requests this protocol. No connection was made or checked.</p>
+      </details>
+      <details class="host">
+        <summary>Hostname<code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code></summary>
+        <p>The full site name, including any subdomains. It may differ from the name in the message.</p>
+      </details>
+      <details>
+        <summary>Registrable domain<code>{link.registrationDomain ?? 'Unavailable'}</code></summary>
+        <p>The part of the hostname that can be registered. This doesn’t identify the operator or confirm registration.</p>
+      </details>
+      <details bind:open={pathOpen[link.id]}>
+        <summary>Path<code>{parts?.pathLabel ?? 'Unavailable'}</code></summary>
+        <p>The location on the site, without the query or fragment. It may contain private details.</p>
+        {#if pathOpen[link.id] && parts}<code dir="ltr">{parts.path}</code>{/if}
+      </details>
+      {#if children.length}
+        <details class="inside">
+          <summary>Embedded addresses
+            {#each children as child (child.id)}
+              <code>{child.hostname} · {named(position.get(child.id) ?? 0)}</code>
+            {/each}
+          </summary>
+          <p>These names came from addresses written in parameters of this link. They don’t establish where a visit would lead.</p>
+        </details>
+      {/if}
+    </div>
+    <button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button>
+    {#if link.displayedHostname || (displayedSupplied && !link.parentId) || parent}
+    <dl>
+      {#if link.displayedHostname}<div><dt>Displayed hostname</dt><dd><code>{link.displayedHostname}</code> · {link.displayedDestination === 'same_host' ? 'Same hostname' : 'Different hostname'}</dd></div>{/if}
+      {#if displayedSupplied && !link.parentId && !link.displayedHostname}<div><dt>Displayed text</dt><dd>No site name could be read from this text.</dd></div>{/if}
+      {#if parent}<div><dt>Found inside</dt><dd>{heading(parent)}</dd></div>{/if}
+    </dl>
+    {/if}
+    {#if parts && target}<details bind:open={urlOpen[link.id]}>
+      <summary>Reveal parsed URL for {named(index + 1)}</summary>
+      <p>This is the address as the inspector read it. It may differ from what you pasted and may contain private details.</p>
+      <pre>{urlOpen[link.id] ? target.exactUrl : ''}</pre>
+      <button type="button" class="btn small" onclick={() => copy(target.exactUrl)} aria-label={`Copy parsed URL for ${named(index + 1)}`}>Copy parsed URL</button>
+    </details>{:else}<p>Parsed URL unavailable.</p>{/if}
+    {#if link.authorisation}<details><summary>Sign-in settings in the link</summary><AuthorisationLinkFacts review={link.authorisation} /></details>{/if}
+  </article>
+{/each}
+
+<style>
+  .summary{display:grid;gap:10px;margin-block:14px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .summary dl{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:14px}
+  .summary dl>div{grid-template-columns:minmax(0,1fr);align-content:start;gap:4px;overflow-wrap:anywhere}
+  .summary dl>div:last-child{grid-column:1/-1}
+  .summary dt{font-size:var(--text-sm)}
+  .summary dd>code{font:650 clamp(1.06rem,2.2vw,1.4rem)/1.5 var(--mono)}
+  .summary dl>div:not(:last-child){background:var(--panel-raised);border-radius:var(--radius-sm);padding:10px 12px}
+  .summary .comparison{display:flex;align-items:baseline;gap:4px 14px;flex-wrap:wrap;font-size:var(--text-sm)}
+  .comparison strong{font-size:var(--text-md);color:var(--text)}
+  .summary p{margin:0}.summary ul{margin:0;padding:0;list-style:none}
+  .summary dd p{margin-top:6px}
+  .summary dd p,.summary>p:not(.comparison){font-size:var(--text-sm);color:var(--muted)}
+  article{border-top:1px solid var(--border);padding-block:18px}
+  .embedded{margin-inline-start:8px;padding-inline-start:14px;border-inline-start:2px solid var(--border-strong)}
+  article.embedded{margin-block:0 18px;border-top:none;padding-block:8px}
+  .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
+  dt{color:var(--muted)}dd{margin:0;min-width:0}
+  .parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:6px;margin-block:10px;align-items:start}
+  .parts details{min-width:0;margin:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .parts .host{background:var(--selection-surface)}
+  .parts summary{padding:10px 12px;color:var(--interface-accent);font:650 var(--text-sm)/1.4 var(--font-sans)}
+  .parts code{display:block;margin-top:6px;color:var(--text);font:650 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .parts details>code{margin:0 12px 10px}
+  .parts p{margin:0 12px 12px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
+  .parts .inside{grid-column:1/-1;margin-inline-start:14px;border-inline-start:3px solid var(--border-strong)}
+  article>dl{margin-top:12px}
+  details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+  @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}}
+</style>

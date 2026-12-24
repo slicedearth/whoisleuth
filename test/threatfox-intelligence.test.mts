@@ -279,6 +279,13 @@ describe('malware-IOC lookup', () => {
     await first;
   });
 
+  test('does not turn a negative status with retained records into an empty observation', async () => {
+    const adapter = fixtureAdapter(async () => jsonResponse({
+      query_status: 'no_result', data: [{ id: '1', ioc: 'example.test', ioc_type: 'domain' }],
+    }));
+    assert.equal((await adapter.lookupDomain('example.test', { env: ENABLED_ENV })).state, 'error');
+  });
+
   test('returns a stable validation error for non-domain input', async () => {
     const adapter = fixtureAdapter(async () => jsonResponse({ query_status: 'no_result' }));
     await assert.rejects(adapter.lookupDomain('192.0.2.1', { env: ENABLED_ENV }), /valid registrable domain/);

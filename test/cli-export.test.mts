@@ -354,6 +354,43 @@ describe('lookup evidence export conversion', () => {
     assert.throws(() => validateLookupEvidenceArtifactStructure(malformed), /web collection quality|availability analysis/u);
   });
 
+  test('a slow export clock does not turn accepted saved observations into collector rejections', async () => {
+    const source = savedLookup();
+    const registryAt = source.rdap.fetchedAt;
+    const registrarAt = '2026-07-14T07:59:52.000Z';
+    const authorityAt = source.whois.chain[0]!.queriedAt;
+    source.whois.chain.unshift({ server: 'directory.example.test', queriedAt: '2026-07-14T07:59:48.000Z', response: '' });
+    Object.assign(source.rdap.registrarRdap, { fetchedAt: registrarAt });
+    Object.assign(source.diagnostics.rdap, { fetchedAt: registryAt, timeStatus: 'accepted' });
+    Object.assign(source.diagnostics.rdap.registrar, { fetchedAt: registrarAt, timeStatus: 'accepted' });
+    Object.assign(source.diagnostics.whois, { queriedAt: authorityAt, timeStatus: 'accepted' });
+    const exportedAt = '2026-07-14T07:59:49.999Z';
+    const file = buildCliEvidenceExport(JSON.stringify(source), await evidenceModule(), exportedAt);
+    assert.equal(file.generatedAt, exportedAt);
+    const markdown = formatLookupEvidenceMarkdown(file, { includeAttribution: false });
+    const html = formatLookupEvidenceHtml(file);
+    assert.ok(!markdown.includes('### Registrar RDAP\n'), 'a diagnostic does not supply a registrar publication');
+    const diagnostics = recordValue(file.diagnostics);
+    const registry = recordValue(diagnostics.rdap);
+    for (const [row, key, reportedAt] of [
+      [registry, 'fetchedAt', registryAt],
+      [recordValue(registry.registrar), 'fetchedAt', registrarAt],
+      [recordValue(diagnostics.whois), 'queriedAt', authorityAt],
+    ] as const) {
+      assert.equal(row.timeStatus, 'after_export');
+      assert.equal(row.reportedAt, reportedAt);
+      assert.equal(row[key], null);
+      assert.equal(row.status, 'partial');
+      const context = reportedAt + ' (later than the export clock; not used for chronology)';
+      assert.ok(markdown.includes(escapeMarkdownValue(context)), reportedAt);
+      assert.ok(html.includes(context), reportedAt);
+    }
+    const comparison = recordValue(recordValue(file.analysis).registrarPublicationComparison);
+    const created = arrayValue(comparison.fields).map(recordValue).find(row => row.label === 'Created');
+    assert.equal(created?.registryState, 'incomplete');
+    assert.equal(created?.registrarState, 'incomplete');
+  });
+
   test('converts current saved Lookup metadata while keeping version 1 readable', async () => {
     const shared = await evidenceModule();
     const legacy = savedLookup();
@@ -561,6 +598,8 @@ describe('lookup evidence Markdown rendering', () => {
     assert.match(markdown, /## Registry interpretation/);
     assert.match(markdown, /Registry RDAP disclosure/);
     assert.match(markdown, /## Registry-source comparison/);
+    assert.match(markdown, /- \*\*Domain:\*\* Equivalent\n  - \*\*RDAP:\*\* [^\n]+\n  - \*\*WHOIS:\*\* /u);
+    assert.match(markdown, /Source status describes collection, not safety\./u);
     assert.match(markdown, /## Registry \/ registrar RDAP comparison/);
     assert.match(markdown, /Registry RDAP/);
     assert.match(markdown, /registrar RDAP/);
@@ -674,6 +713,33 @@ describe('lookup evidence Markdown rendering', () => {
 });
 
 describe('lookup evidence HTML rendering', () => {
+  test('labels source outcomes and comparison differences in text and by printable border style', async () => {
+    const report = buildCliEvidenceExport(JSON.stringify(savedLookup()), await evidenceModule());
+    const comparison = recordValue(recordValue(report.analysis).registryComparison);
+    const fields = arrayValue(comparison.fields);
+    recordValue(fields[0]).status = 'conflict';
+    recordValue(fields[1]).status = 'rdap_incomplete';
+    recordValue(fields[2]).status = 'success"><img src=x>';
+    recordValue(recordValue(recordValue(report.sources).rdap).parsed).registrar = { name: 'Complete' };
+    const html = formatLookupEvidenceHtml(report);
+    assert.ok(html.includes('Source status describes collection, not safety.'));
+    assert.ok(html.includes('<div data-state="reported"><dt>Source status</dt><dd>Success</dd>'));
+    assert.ok(html.includes('<div><dt>Registrar</dt><dd>Complete</dd>'));
+    assert.ok(html.includes('<div data-literal><dt>Generated</dt>'));
+    assert.match(html, /<dt>Project<\/dt><dd>https:\/\/[^/]+\/<wbr>/u);
+    assert.doesNotMatch(html, /<div data-literal><dt>[^<]+<\/dt><dd>Not reported<\/dd>/u);
+    assert.ok(html.includes('<span data-state="attention">Conflict</span>'));
+    assert.ok(html.includes('<span data-state="limited">Rdap Incomplete</span>'));
+    assert.match(html, /<span data-state="neutral">Success&quot;&gt;&lt;Img Src=X&gt;<\/span>/u);
+    assert.doesNotMatch(html, /<img|<script/iu);
+    assert.ok(html.includes('tabindex="0" role="region" aria-label="Normalised registry publication comparison"'));
+    for (const edge of ['solid', 'dashed', 'double', 'dotted']) assert.ok(html.includes('--edge:' + edge));
+    const print = html.split('@media print')[1]!.split('</style>')[0]!;
+    assert.match(print, /overflow:visible/u);
+    assert.match(print, /table\{min-width:0\}/u);
+    assert.match(print, /thead\{display:table-header-group\}/u);
+  });
+
   test('renders a self-contained semantic and printable report without active content', async () => {
     const result = buildCliEvidenceExport(
       JSON.stringify(savedLookup()),
@@ -686,6 +752,11 @@ describe('lookup evidence HTML rendering', () => {
     assert.match(html, /default-src 'none'/);
     assert.match(html, /<style>[\s\S]*@media print/);
     assert.match(html, /<main>[\s\S]*<h2>Registry sources<\/h2>/);
+    const index = html.match(/<ol>(.*?)<\/ol>/u)?.[1] ?? '';
+    const items = [...index.matchAll(/<li>(.*?)<\/li>/gu)].map(item => item[1]);
+    assert.ok(items.length >= 7);
+    assert.deepEqual(items, [...html.matchAll(/<h2>(.*?)<\/h2>/gu)].map(item => item[1]));
+    assert.ok(!items.includes('Registrar standing'));
     assert.match(html, /<table>[\s\S]*Normalised registry publication comparison/);
     assert.match(html, /Normalised registry and registrar RDAP publication comparison/);
     assert.match(html, /Observed network registration/);
@@ -726,7 +797,10 @@ describe('lookup evidence HTML rendering', () => {
     };
     const html = formatLookupEvidenceHtml(report);
     assert.match(html, /<h2>Registrar standing<\/h2>/u);
+    assert.ok(html.includes('<li>Registrar standing</li><li>Registry interpretation</li>'));
     assert.match(html, /<dt>IANA source health<\/dt><dd>Stale<\/dd>/u);
+    assert.ok(html.includes('<div data-state="limited"><dt>IANA source health</dt><dd>Stale</dd>'));
+    assert.ok(html.includes('<div data-state="neutral"><dt>ICANN source health</dt><dd>Unavailable</dd>'));
     assert.match(html, /<dt>ICANN source health<\/dt><dd>Unavailable<\/dd>/u);
     assert.match(html, /<h2>Registry interpretation<\/h2>/u);
     assert.match(html, /<dt>Registry RDAP disclosure<\/dt><dd>Unavailable<\/dd>/u);
@@ -947,7 +1021,8 @@ describe('evidence export CLI runner', () => {
       loadEvidenceExport: async () => { throw new Error(`module failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Evidence export failed: module failed /);
+    assert.match(stderr.value(), /^Evidence export failed: .*Diagnostic details withheld\. Next: Run "whoisleuth export --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: module failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

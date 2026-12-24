@@ -7,6 +7,7 @@
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
   import LookupEvidenceSection from './LookupEvidenceSection.svelte';
   import WebsiteSnapshotManager from '#lib/components/WebsiteSnapshotManager.svelte';
+  import type { WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import {
     boundedTechnologyText,
@@ -35,6 +36,7 @@
     view,
     surfaces,
     analysis,
+    getExportTime,
     serviceDependencyReview,
     profile,
     loading,
@@ -49,24 +51,27 @@
     setServiceDependencyScope,
     setServiceDependencyFalsePositives,
     sourceCheckpoint,
+    missingSource,
   }: {
     result: LookupHttpResponse | null;
     view: LookupView;
     surfaces: LookupWebSurfaces;
     analysis: LookupAnalysis;
+    getExportTime: () => string;
     serviceDependencyReview: ServiceDependencyReview | null;
     profile: BrandProfile | null;
     loading: boolean;
     expanded: boolean;
     serviceDependencyScope: string;
     serviceDependencyFalsePositives: string;
-    buildSnapshot: () => unknown;
+    buildSnapshot: () => WebsiteProfileSnapshot;
     onpreload: () => void;
     onshow: () => void | Promise<void>;
     onhide: () => void | Promise<void>;
     onready: () => void | Promise<void>;
     setServiceDependencyScope: (value: string) => void;
     setServiceDependencyFalsePositives: (value: string) => void;
+    missingSource?: Snippet;
     sourceCheckpoint?: Snippet<[CheckpointFact['category'], string]>;
   } = $props();
 
@@ -127,6 +132,7 @@
     {onhide}
   />
   {#if expanded}
+    {@render missingSource?.()}
     {#if surfaces.network.visible}
       <div class="evidence-component" id="evidence-network"
         ><DeferredSurface
@@ -160,11 +166,11 @@
     {#if sslbl.sslblVersion === 1 && sslbl.verdict === 'listed'}
       <aside class="sslbl-review-lead" aria-labelledby="sslbl-review-lead-title">
         <div>
-          <p class="eyebrow">Certificate review lead</p>
+          <p class="eyebrow">Historical certificate match</p>
           <h4 id="sslbl-review-lead-title"
             >The observed leaf certificate matched the local SSLBL snapshot</h4
           >
-          <p>This attributed warning data supports review and does not change Risk scoring.</p>
+          <p>This historical match does not establish current activity and does not change Risk scoring.</p>
         </div>
         <a class="button secondary" href="#evidence-sslbl">Review certificate evidence</a>
       </aside>
@@ -208,6 +214,7 @@
             truncated: Boolean(dnsEvidence.truncated),
             delegation: networkDisplay.dnsDelegation,
             rehearsalEvidence: dnsRehearsalEvidence,
+            getExportTime,
             domain: caseDomain,
             observationHostname: lookupObservationHostname(availability) ?? '',
             allowRehearsal: result?.type === 'domain',
@@ -377,7 +384,7 @@
     {/if}
 
     {#if surfaces.credentials.visible}
-      {@const credentialSurface = pageDisplay.credentialSurface}
+      {const credentialSurface = $derived(pageDisplay.credentialSurface)}
       <div class="evidence-component" id="evidence-credential-surface"
         ><DeferredSurface
           load={surfaces.credentials.load}
@@ -444,7 +451,8 @@
           props={{
             status: statusLabel(show(technologyProfile.status)),
             complete: Boolean(technologyProfile.complete),
-            observedAt: technologyProfile.observedAt,
+            observedAt: analysis.evidenceObservedAtById.technology,
+            reviewTime: analysis.reviewTime,
             findings: pageDisplay.technologyFindings,
             authoritativeNameservers: Array.isArray(availability.nameservers)
               ? availability.nameservers
@@ -457,7 +465,7 @@
               browserLibraryProfile.profileVersion === 2,
             libraryStatus: statusLabel(show(browserLibraryProfile.status)),
             libraryComplete: Boolean(browserLibraryProfile.complete),
-            libraryObservedAt: browserLibraryProfile.observedAt,
+            libraryObservedAt: analysis.libraryObservedAt,
             libraryCatalog: boundedTechnologyText(
               (browserLibraryProfile.catalog as JsonRecord)?.version,
               80,
@@ -530,6 +538,7 @@
     {#if result?.type === 'domain'}
       <WebsiteSnapshotManager
         domain={observationHostname}
+        hasObservationTime={Boolean(analysis.websiteObservedAt)}
         canSave={!loading &&
           lookupEvidenceDepth === 'deep' &&
           Boolean(caseDomain) &&

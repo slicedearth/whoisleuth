@@ -9,49 +9,47 @@ import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 
 const COLLECTION_CEILINGS = `${bulkQueryLimit('fast')} fast or ${bulkQueryLimit('deep')} deep`;
 const CONCURRENCY_CEILINGS = `${bulkConcurrencyLimit('fast')} fast or ${bulkConcurrencyLimit('deep')} deep`;
-const FAILURE_POLICY_BOUNDARY = 'Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict. The profile is not sent to collectors, retained in checkpoints or copied into output.';
+const FAILURE_REVIEW = 'Failure policies evaluate all collected and restored results before output filtering. For danger review, explicitly select --deep and --brand-profile; use --brand-id to select one profile from a multi-profile export. The current canonical Risk model compares collected evidence with that local reference; Fast, missing or ineligible evidence cannot establish a threshold match. The heuristic review threshold is not a maliciousness or safety verdict.';
+const PROFILE_PRIVACY = 'The profile is not sent to collectors, retained in checkpoints or copied into output.';
+const FAILURE_POLICY_BOUNDARY = FAILURE_REVIEW + ' ' + PROFILE_PRIVACY;
+
+// Keep the published catalogue wording and order. Help can group these same
+// disclosures by purpose without parsing prose or maintaining a second copy.
+export const LOOKUP_BOUNDARY = Object.freeze({
+  defaults: 'Fast is the default. An ICANN-recognised public domain, reserved documentation domain, IP, or ASN may occupy command position as shorthand; it delegates to this same parser and URL-like input requires the explicit lookup command.',
+  sends: 'Deep mode adds bounded WHOIS, DNS, HTTP, TLS, technology, posture, and network context where applicable. --deep --exact-url explicitly sends the input URL path and query to the website, without its fragment; ordinary URL input sends only the hostname.',
+  plan: '--plan remains offline and omits the selected URL.',
+  retains: 'Retained paths and page-derived text require review before sharing. A full Deep homepage observation can derive fixed publication and delivery/cache summaries from the same response without retaining raw metadata values or making another request.',
+  browse: '--browse opens before collection, shows aggregate Fast progress or independently settled planned Deep sources, and then navigates allowlisted retained fields in the completed document. Press ? for help and / to search rendered panel text only. Closing during collection cancels without a partial document.',
+  save: '--save-lookup writes the exact completed private JSON only after a normal browser close; it can contain normalised evidence omitted from panels and refuses an existing path.',
+  review: FAILURE_REVIEW,
+  profile: PROFILE_PRIVACY,
+});
+
+export const LOOKUP_OPTION_GROUPS = [
+  ['--json', '--junit', '--markdown', '--html', '--no-attribution'],
+  ['--fast', '--deep', '--exact-url', '--observer', '--vantage', '--plan'],
+  ['--summary', '--verbose', '--browse', '--plain', '--linear'],
+  ['--save-lookup', '--recover-output'],
+  ['--strict-exit', '--fail-on'],
+  ['--brand-profile', '--brand-id'],
+  ['--source-edition', '--source-digest', '--source-cache'],
+  ['--events', '--quiet', '--no-color'],
+] as const;
 
 export const COLLECTION_COMMAND_DEFINITIONS = Object.freeze({
   lookup: commandSeed({
     reference: {
       description: 'Collect registration evidence for one domain, IP, or ASN.',
-      example: 'whoisleuth lookup example.test --deep --browse',
-      boundary:
-        'Fast is the default. An ICANN-recognised public domain, reserved documentation domain, IP, or ASN may occupy command position as shorthand; it delegates to this same parser and URL-like input requires the explicit lookup command. Deep mode adds bounded WHOIS, DNS, HTTP, TLS, technology, posture, and network context where applicable. --deep --exact-url explicitly sends the input URL path and query to the website, without its fragment; ordinary URL input sends only the hostname. --plan remains offline and omits the selected URL. Retained paths and page-derived text require review before sharing. A full Deep homepage observation can derive fixed publication and delivery/cache summaries from the same response without retaining raw metadata values or making another request. --browse opens before collection, shows aggregate Fast progress or independently settled planned Deep sources, and then navigates allowlisted retained fields in the completed document. Press ? for help and / to search rendered panel text only. Closing during collection cancels without a partial document. --save-lookup writes the exact completed private JSON only after a normal browser close; it can contain normalised evidence omitted from panels and refuses an existing path. ' + FAILURE_POLICY_BOUNDARY,
+      example: 'whoisleuth lookup example.test --plan',
+      boundary: Object.values(LOOKUP_BOUNDARY).join(' '),
     },
     collection: {
       scope:
         'Accepts one target. Fast is the default; deep collection must be selected explicitly.',
     },
     summary: 'Collect one domain, IP, or ASN',
-    options: [
-      '--json',
-      '--junit',
-      '--markdown',
-      '--html',
-      '--no-attribution',
-      '--fast',
-      '--deep',
-      '--exact-url',
-      '--observer',
-      '--vantage',
-      '--plan',
-      '--summary',
-      '--verbose',
-      '--browse',
-      '--save-lookup',
-      '--recover-output',
-      '--strict-exit',
-      '--fail-on',
-      '--brand-profile',
-      '--brand-id',
-      '--source-edition',
-      '--source-digest',
-      '--source-cache',
-      '--events',
-      '--quiet',
-      '--no-color',
-    ],
+    options: LOOKUP_OPTION_GROUPS.flat(),
     positionals: Object.freeze([
       positional('target', 'text', 0, 1, [], 'argv_or_stdin', ['--browse']),
     ]),

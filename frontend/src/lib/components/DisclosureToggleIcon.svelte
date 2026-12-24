@@ -3,13 +3,11 @@
   let { expanded }: { expanded?: boolean } = $props();
 </script>
 
-{#if expanded === undefined}
-  <span class="native-toggle"><StatusMark name="plus" size={17} circled /></span>
-{:else}
-  <StatusMark name={expanded ? 'minus' : 'plus'} size={17} circled className={expanded ? 'toggle-icon expanded' : 'toggle-icon'} />
-{/if}
+<span class={['toggle-icon', { expanded, native: expanded === undefined }]} aria-hidden="true">
+  <StatusMark name="disclosure" size={17} />
+</span>
 
 <style>
-  .native-toggle{display:block;flex:none}
-  :global(details[open] > summary) .native-toggle :global([data-plus-stroke]){display:none}
+  .toggle-icon{display:inline-flex;flex:none;align-items:center;vertical-align:middle;color:var(--interface-accent)}
+  .expanded, :global(details[open] > summary) .native{transform:rotate(90deg)}
 </style>

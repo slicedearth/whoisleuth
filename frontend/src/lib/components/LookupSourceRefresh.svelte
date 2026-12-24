@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import { onDestroy, tick } from 'svelte';
   import {
     requestLookupSourceRefresh, mergeLookupSourceRefreshLedger, sourceRefreshObservationTimes, MAX_LOOKUP_SOURCE_REFRESH_HISTORY,
@@ -6,7 +7,7 @@
     type LookupSourceRefreshResult, type SourceRefreshCaseTarget,
   } from '#lib/analysis/lookup-source-refresh.ts';
   import { originalSourceRefreshFacts, sourceRefreshTarget } from '#lib/analysis/lookup-source-observation.ts';
-  import { compareCheckpointFacts } from '#lib/analysis/case-evidence-checkpoint.ts';
+  import { compareCheckpointFacts, type CheckpointComparison } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type { LookupHttpResponse } from '#lib/analysis/lookup-response.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import LookupSourceCheckpoint from './LookupSourceCheckpoint.svelte';
@@ -78,6 +79,9 @@
     return compareCheckpointFacts(comparisonInput(result, index).facts, result.facts)
       .filter(row => row.before !== 'Not recorded' || row.after !== null);
   }
+  function refreshedValue(row: CheckpointComparison) {
+    return row.after ?? (row.state === 'incomparable' ? 'Not established in this observation' : 'Not recorded');
+  }
   function download(result: LookupSourceRefreshResult, index: number) {
     const rows = comparisons(result, index);
     const content = [
@@ -86,7 +90,7 @@
       'Compared with: ' + comparisonInput(result, index).label,
       'Result: ' + result.state, result.detail,
       ...rows.flatMap(row => ['', row.label + ': ' + row.state.replaceAll('_', ' '),
-        'Before: ' + row.before, 'After: ' + (row.after ?? 'Not recorded'),
+        'Before: ' + row.before, 'After: ' + refreshedValue(row),
         'Source: ' + row.source, 'Observed: ' + (row.observedAt ?? 'Unknown'), ...row.limitations]),
       '', 'This readable review does not replace or authenticate the original evidence.',
     ].join('\n');
@@ -163,7 +167,10 @@
                   {#each comparisons(result, index) as row (row.field)}
                     <article data-state={row.state}>
                       <header><strong>{row.label}</strong><span>{row.state.replaceAll('_', ' ')}</span></header>
-                      <dl><div><dt>Before</dt><dd>{row.before}</dd></div><div><dt>Refreshed</dt><dd>{row.after ?? 'Not recorded'}</dd></div></dl>
+                      <dl>
+                        <div><dt>Before</dt><dd><ComparedValue value={row.before} other={row.after} comparable={row.state === 'changed'} /></dd></div>
+                        <div><dt>Refreshed</dt><dd><ComparedValue value={refreshedValue(row)} other={row.before} comparable={row.state === 'changed' && row.after !== null} /></dd></div>
+                      </dl>
                       <small>{row.source} · {row.observedAt ?? 'Observation time unknown'}</small>
                       {#if row.state === 'incomparable'}<p>{row.limitations[0]}</p>{/if}
                     </article>

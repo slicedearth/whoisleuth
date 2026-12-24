@@ -149,7 +149,8 @@ test('real Case projections disclose selected differences without private notes 
   for (const hidden of ['private-title-before', 'private-title-after', 'private-tag-marker', 'private-note-marker']) {
     assert.equal(output.includes(hidden), false, hidden);
   }
-  assert.ok(output.includes('registrar change is not evidence of new ownership'));
+  assert.equal(registrar.state, 'not_compared');
+  assert.match(output, /publisher identity/u);
   assert.ok(output.includes(`Observed: "${EARLIER}"`));
   assert.ok(output.includes(`Observed: "${LATER}"`));
   assert.ok(output.includes('Retained locally: Not retained in this projection'));

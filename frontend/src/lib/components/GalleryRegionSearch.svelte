@@ -4,12 +4,15 @@
   import { gallerySelectionSignature, resolveGalleryFile, type GalleryFile, type GalleryFileReference } from '#lib/analysis/retained-evidence-gallery.ts';
   import { readSelectedCaseFileBodies } from '#lib/case-attachments.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
-  import { readSearchPngSize, type LocalRegionSearchResult } from '#lib/image-region-search.ts';
+  import { currentCaseEvidence, caseSnapshotObservedHost } from '../../../../packages/cases/case-evidence-model.mts';
+  import { observedDestinationHostname } from '../../../../packages/evidence/registration-object-scope.mts';
+  import { rankRegionCandidates, readSearchPngSize, type LocalRegionSearchResult } from '#lib/image-region-search.ts';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
-  import { REGION_SEARCH_FILE_BYTES, REGION_SEARCH_MAX_FILES, REGION_SEARCH_MIN_EDGE, REGION_SEARCH_TOTAL_BYTES,
+  import { MAX_REGION_MASKS, REGION_SEARCH_FILE_BYTES, REGION_SEARCH_MAX_FILES, REGION_SEARCH_MIN_EDGE, REGION_SEARCH_TOTAL_BYTES,
     type RegionBox, type RegionSearchImage } from '../../../../packages/comparison/image-region-search.mts';
   import type { ImageDimensions } from '../../../../packages/evidence/image-regions.mts';
   import ArtifactPreview from './ArtifactPreview.svelte';
+  import RegionLeadReview from './RegionLeadReview.svelte';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import LocalFileInput from './LocalFileInput.svelte';
@@ -17,6 +20,11 @@
   let { cases, visibleFiles }: { cases: readonly CaseRecord[]; visibleFiles: readonly GalleryFile[] } = $props();
   let reference = $state.raw<File | null>(null), dimensions = $state.raw<ImageDimensions | null>(null);
   let region = $state<Partial<RegionBox>>({});
+  let masks = $state<Partial<RegionBox>[]>([]);
+  let drawing = $state(-1);
+  const outlines = $derived([region, ...masks].flatMap(({ x, y, width, height }, index) =>
+    x !== undefined && y !== undefined && width !== undefined && height !== undefined
+      ? [{ x, y, width, height, kind: index === 0 ? 'outline' as const : 'redact' as const }] : []));
   let refs = $state.raw<readonly GalleryFileReference[]>([]);
   let busy = $state(false), error = $state(''), referenceError = $state('');
   let result = $state.raw<LocalRegionSearchResult | null>(null), searchedRegion = $state.raw<RegionBox | null>(null);
@@ -42,13 +50,13 @@
     return subscribeConsoleReferenceView(() => {
       const next = captureConsoleReferenceScope();
       if (scope.workspaceId !== next.workspaceId || scope.generation !== next.generation) {
-        reference = null; dimensions = null; refs = []; referenceGeneration++; invalidate();
+        reference = null; masks = []; drawing = -1; region = {}; dimensions = null; refs = []; referenceGeneration++; invalidate();
       }
       scope = next;
     });
   });
   async function inspectReference(file: File | null) {
-    invalidate(); dimensions = null; region = {}; referenceError = '';
+    invalidate(); dimensions = null; region = {}; drawing = -1; masks = []; referenceError = '';
     const generation = ++referenceGeneration;
     if (!file) return;
     try {
@@ -66,7 +74,18 @@
     if (checked(file)) refs = refs.filter(ref => !sameRef(file.reference, ref));
     else if (refs.length < REGION_SEARCH_MAX_FILES && file.attachment.byteLength <= REGION_SEARCH_FILE_BYTES) refs = [...refs, file.reference];
   }
-  function chooseRegion(value: RegionBox) { invalidate(); region = value; }
+  function chooseRegion(value: RegionBox) {
+    invalidate();
+    if (drawing < 0) region = value;
+    else masks[drawing] = value;
+  }
+  function destination(file: GalleryFile) {
+    const record = cases.find(item => item.id === file.reference.caseId);
+    if (!record) return null;
+    const { snapshot } = currentCaseEvidence(record);
+    const host = snapshot && observedDestinationHostname(snapshot.httpFinalOrigin);
+    return snapshot && host ? { source: caseSnapshotObservedHost(record.domain, snapshot), host, at: snapshot.capturedAt } : null;
+  }
   function describe(box: RegionBox) { return box.width + ' × ' + box.height + ' px · left ' + box.x + ', top ' + box.y; }
   function renderCrop(node: HTMLCanvasElement, value: RegionSearchImage) {
     node.width = value.width; node.height = value.height;
@@ -80,6 +99,12 @@
       error = 'Choose a rectangle inside the screenshot, at least 32 × 32 pixels.'; return;
     }
     const box = { x, y, width, height };
+    const excluded = outlines.filter(item => item.kind === 'redact');
+    if (excluded.length !== masks.length || excluded.some(mask => ![mask.x, mask.y, mask.width, mask.height].every(Number.isSafeInteger)
+      || mask.x < x || mask.y < y || mask.width < 1 || mask.height < 1
+      || mask.x + mask.width > x + width || mask.y + mask.height > y + height)) {
+      error = 'Set each mask inside the search rectangle or remove it.'; return;
+    }
     const scope = captureConsoleReferenceScope(), expected = signature;
     if (scope.workspaceId === null) return;
     invalidate();
@@ -106,7 +131,7 @@
         }
       }
       if (!owns()) return;
-      const next = await runInvestigationPackageWorker('regionSearch', { reference, candidates, region: box }, { signal: current.signal });
+      const next = await runInvestigationPackageWorker('regionSearch', { reference, candidates, region: box, masks: excluded }, { signal: current.signal });
       if (owns()) {
         if (next.state === 'searched' && next.candidates.length !== candidates.length) throw new TypeError('Search results could not be matched to their selected files.');
         searchedRegion = box; result = next;
@@ -124,14 +149,33 @@
   {#if referenceError}<p role="alert">{referenceError}</p>{/if}
   {#if reference && dimensions}
     <ArtifactPreview file={reference} mediaType="image/png" label="Selected screenshot" focusOnReady={false}
-      onselect={chooseRegion} regions={region.x !== undefined && region.y !== undefined && region.width !== undefined && region.height !== undefined
-        ? [{ x: region.x, y: region.y, width: region.width, height: region.height, kind: 'outline' }] : []} />
+      onselect={chooseRegion} regions={outlines} />
     <fieldset><legend>Search rectangle</legend>
       <div class="region-fields">{#each regionFields as field (field.key)}
         <label>{field.label}<input type="number" min={field.key === 'x' || field.key === 'y' ? 0 : REGION_SEARCH_MIN_EDGE} step="1"
           bind:value={region[field.key]} oninput={invalidate} /></label>
       {/each}</div>
     </fieldset>
+    <details ontoggle={event => { if (!event.currentTarget.open) drawing = -1; }}>
+      <summary>Compare without a logo or shared component</summary>
+      <p>Mask up to four areas inside the search rectangle. Use screenshot coordinates or draw the selected rectangle. This does not redact the images.</p>
+      {#if masks.length}
+        <label><input type="radio" name="drawing" bind:group={drawing} value={-1} /> Draw search rectangle</label>
+      {/if}
+      {#each masks as mask, i (i)}
+        <fieldset><legend>Mask {i + 1}</legend>
+          <label><input type="radio" name="drawing" bind:group={drawing} value={i} /> Draw mask {i + 1}</label>
+          <div class="region-fields">{#each regionFields as field (field.key)}
+            <label>{field.label}<input type="number" min={field.key === 'x' || field.key === 'y' ? 0 : 1}
+              step="1" bind:value={mask[field.key]} oninput={invalidate} /></label>
+          {/each}</div>
+          <button class="btn" onclick={() => { masks.splice(i, 1); drawing = -1; invalidate(); }}>Remove mask {i + 1}</button>
+        </fieldset>
+      {/each}
+      <button class="btn" disabled={masks.length >= MAX_REGION_MASKS} onclick={() => {
+        invalidate(); drawing = masks.length; masks.push({});
+      }}>Add mask</button>
+    </details>
   {/if}
   <fieldset>
     <legend>Retained PNGs to search · {refs.length} of {REGION_SEARCH_MAX_FILES} selected</legend>
@@ -156,19 +200,30 @@
     {#if result.state === 'insufficient_detail'}
       <p>The selected region doesn’t have enough distinctive detail. Try a larger area with several visible features.</p>
     {:else}
-      {@const searchResult = result}
+      {const searchResult = $derived(result)}
       <p>Similarity within these images is a lead, not proof of copying or common control. Other sizes or appearances may not be found.</p>
+      {#if searchResult.masked === null}
+        <p>Not enough detail remained after masking. Only the full crop is ranked.</p>
+      {:else if searchResult.masked}
+        <p>Direct matches with masks applied come first. The previews still show the full pixels.</p>
+      {/if}
       <ol>
-        {#each searchResult.candidates as match, index (index)}
-          {@const file = selected[index]}
+        {#each rankRegionCandidates(searchResult) as { original, index, match } (index)}
+          {const file = $derived(selected[index])}
           {#if file}
+            {const context = $derived(destination(file))}
             <li>
+              {#if searchResult.masked}
+                <p>Full crop: {states[original.state]}{original.state === 'lead' ? ' · ' + describe(original.region) : ''}</p>
+                Masked:
+              {/if}
               <strong>{states[match.state]}</strong> · <a href={'/cases?case=' + encodeURIComponent(file.reference.caseId)}>{file.caseTitle} · {file.caseNumber}</a> · {file.attachment.fileName}
+              <p>Separate Case evidence: {#if context}{context.source} led to {context.host} · <EvidenceTimestamp value={context.at} label="observation time" unavailable="Time not recorded" />{:else}no distinct destination observation available{/if}</p>
               {#if match.state === 'lead' && searchedRegion}
                 <ComparisonFrame>
                   {#snippet header()}<h5>Matched regions</h5>{/snippet}
-                  {#snippet left()}<figure><div role="img" aria-label="Selected area of the query screenshot"><canvas aria-hidden="true" use:renderCrop={searchResult.reference}></canvas></div><figcaption>Selected screenshot · {describe(searchedRegion!)}</figcaption></figure>{/snippet}
-                  {#snippet right()}<figure><div role="img" aria-label="Similar area of the retained image"><canvas aria-hidden="true" use:renderCrop={match.preview}></canvas></div><figcaption>Retained file · {describe(match.region)}</figcaption></figure>{/snippet}
+                  {#snippet left()}<figure><div role="img" aria-label="Selected area of the query screenshot"><canvas aria-hidden="true" {@attach node => renderCrop(node, searchResult.reference)}></canvas></div><figcaption>Selected screenshot · {describe(searchedRegion!)}</figcaption></figure>{/snippet}
+                  {#snippet right()}<figure><div role="img" aria-label="Similar area of the retained image"><canvas aria-hidden="true" {@attach node => renderCrop(node, match.preview)}></canvas></div><figcaption>Retained file · {describe(match.region)}</figcaption></figure>{/snippet}
                   {#snippet children()}<p>Verified file bytes · {file.attachment.source ?? 'Source not declared'} · <EvidenceTimestamp value={file.attachment.observedAt} label="observation time" unavailable="Time not recorded" /></p>{/snippet}
                 </ComparisonFrame>
               {/if}
@@ -176,6 +231,9 @@
           {/if}
         {/each}
       </ol>
+      {#key searchResult}
+        <RegionLeadReview result={searchResult} names={selected.map(file => file?.attachment.fileName ?? 'Unavailable')} />
+      {/key}
     {/if}
   {/if}
 </section>

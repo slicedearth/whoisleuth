@@ -508,9 +508,19 @@ test('maps expected conflicts and hides unexpected storage failures', async () =
   const command = {
     action: 'create', name: 'Priority domains', entry: fixtureEntry(), intervalHours: 24,
   };
-  assert.equal((await runScheduledMonitorManagementFunction(
+  const created = await runScheduledMonitorManagementFunction(
     event('POST', JSON.stringify(command)), options,
-  )).statusCode, 200);
+  );
+  assert.equal(created.statusCode, 200);
+  const createdId = JSON.parse(created.body || '').state.watchlists[0].id as string;
+  const writes = store.writes, stored = store.entry?.data;
+  const stale = await runScheduledMonitorManagementFunction(event('POST', JSON.stringify({
+    action: 'update', id: createdId, entry: fixtureEntry(), expectedContent: `watchlist-content-v1:${'0'.repeat(64)}`,
+  })), options);
+  assert.equal(stale.statusCode, 409);
+  assert.equal(JSON.parse(stale.body || '').errorCode, MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED);
+  assert.equal(store.writes, writes);
+  assert.equal(store.entry?.data, stored);
   const duplicate = await runScheduledMonitorManagementFunction(
     event('POST', JSON.stringify(command)), options,
   );

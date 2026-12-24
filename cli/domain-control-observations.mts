@@ -2,7 +2,10 @@ import { Buffer } from 'node:buffer';
 import { latestObservationCohort } from '../packages/evidence/latest-observations.mts';
 import { canonicalCaaRecord, canonicalDsRecord, canonicalMxRecord, canonicalDomainControlRecords, canonicalPostureRecords } from '../packages/evidence/domain-control-runtime.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
 import { postureTransferRestriction } from '../packages/evidence/domain-posture-context.mts';
+import { dnsQueryAnswered } from '../packages/evidence/dns-query-outcome.mts';
+import { lookupTlsScope, tlsPublicKeyDigest } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
 import { MAX_DOMAIN_CONTROL_INPUT_RECORDS, PUBLIC_DOMAIN_CONTROL_MANIFEST_VERSION } from '../packages/contracts/domain-control-manifest.mts';
 
@@ -40,6 +43,10 @@ import {
   verifyDomainControlManifest,
   type DomainControlManifest,
 } from '../lib/domain-control-manifest.mts';
+import {
+  publishedValueLimited, registrationPublications, type RegistrationPublication,
+} from '../packages/evidence/registration-nameservers.mts';
+import { HOMEPAGE_CLI_LOOKUP_VERSION } from '../packages/contracts/cli-lookup.mts';
 import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 
@@ -96,9 +103,7 @@ function dnsRecordState(dns: UnknownRecord, name: string): DomainControlObservat
   const query = record(record(dns.diagnostics)[name]);
   if (!Object.keys(query).length) return sourceState(dns);
   const values = record(dns.records)[name];
-  const contradictoryAbsence = query.status === 'not_found' && Array.isArray(values) && values.length > 0;
-  if ((query.status === 'success' || query.status === 'not_found') && query.truncated === false && query.discarded === 0
-    && !contradictoryAbsence && (query.error === undefined || query.error === null)) return 'observed';
+  if (dnsQueryAnswered(query, values ?? null) && query.truncated === false && query.discarded === 0) return 'observed';
   return state(query.status) === 'observed' || query.status === 'not_found' ? 'partial' : state(query.status);
 }
 
@@ -145,24 +150,25 @@ function recordField(
   );
 }
 
-function diagnostic(document: SavedLookupDocument, key: string): DomainControlObservationState {
-  return sourceState(record(record(document.diagnostics)[key]));
-}
-
 function registryClock(document: SavedLookupDocument, key: 'rdap' | 'whois'): string | null {
   const detail = record(record(document.diagnostics)[key]);
+  if (registrationClockRejected(key, detail)) return null;
   const publication = record(document[key]);
   const named = key === 'rdap' ? 'fetchedAt' : 'queriedAt';
   return sourceClock(detail.observedAt, detail[named], publication.observedAt, publication[named]);
 }
 
-function registryParsed(document: SavedLookupDocument): Readonly<{ parsed: UnknownRecord; source: string; sourceState: DomainControlObservationState; observedAt: string | null }> {
-  const rdapState = diagnostic(document, 'rdap');
-  const whoisState = diagnostic(document, 'whois');
-  const rdap = record(record(document.rdap).parsed);
-  if (rdapState === 'observed' && Object.keys(rdap).length) return { parsed: rdap, source: 'Registry RDAP', sourceState: rdapState, observedAt: registryClock(document, 'rdap') };
-  const whois = record(record(document.whois).parsed);
-  return { parsed: whois, source: 'WHOIS', sourceState: whoisState, observedAt: registryClock(document, 'whois') };
+/** The answer as a whole. A limit counts the same on the diagnostic and on the answer, both here and when choosing the source. */
+function answerState({ source }: RegistrationPublication): DomainControlObservationState {
+  return sourceState({ status: source.state, complete: source.complete });
+}
+
+/** A publication that does not name the domain, or an omission that affects the value, also leaves the observation incomplete. */
+function publicationState(version: number, publication: RegistrationPublication, field: Parameters<typeof publishedValueLimited>[1]): DomainControlObservationState {
+  const { parsed, name, identified } = publication, result = answerState(publication);
+  // Lookups saved before version 3 are still read when the publication gives no name at all.
+  const unidentified = !identified && (name != null || version > HOMEPAGE_CLI_LOOKUP_VERSION);
+  return result === 'observed' && (unidentified || publishedValueLimited(parsed, field)) ? 'partial' : result;
 }
 
 function lockValue(parsed: UnknownRecord): string | null {
@@ -202,14 +208,15 @@ export function domainControlObservationFromSavedLookup(
     : lookupObservationHostname({ domain: delegation.domain });
   const delegationRecords = record(delegation.records);
   const tls = record(availability.tls);
-  const tlsState = sourceState(tls);
+  const scoped = lookupTlsScope(availability, document.registrableDomain).matches;
+  const tlsState = !scoped && sourceState(tls) === 'observed' ? 'partial' : sourceState(tls);
   const tlsAt = sourceClock(tls.observedAt, tls.checkedAt);
   const certificate = record(tls.certificate);
-  const publicKey = record(certificate.publicKey);
   const http = record(availability.http);
-  const registry = registryParsed(document);
-  const rdapParsed = record(record(document.rdap).parsed);
-  const rdapState = diagnostic(document, 'rdap');
+  const { rdap, whois, whoisLeads } = registrationPublications(document);
+  // Without a complete RDAP answer, WHOIS reports its own registrar and lock. The recorder compares each source only with itself.
+  const registry = answerState(rdap) === 'observed' && Object.keys(rdap.parsed).length && !whoisLeads ? rdap : whois;
+  const registryAt = registryClock(document, registry.id);
   const rdapAt = registryClock(document, 'rdap');
   const scalar = (id: DomainControlFlightRecorderField, source: string, status: DomainControlObservationState, value: unknown, observedAt: string | null, maximum = 500) =>
     recordField(id, source, status, [value], (item) => text(item, maximum) ?? '', observedAt);
@@ -217,18 +224,18 @@ export function domainControlObservationFromSavedLookup(
   const identity = record(availability.pageIdentity);
   const identityValues = pageIdentityValue(availability);
   const registrationFields: Field[] = [
-    scalar('registrar', registry.source, registry.sourceState, record(registry.parsed.registrar).name ?? registry.parsed.registrar, registry.observedAt, 300),
-    scalar('registrar_lock', registry.source, registry.sourceState, lockValue(registry.parsed), registry.observedAt, 20),
-    scalar('registry_dnssec', 'Registry RDAP', rdapState, rdapParsed.dnssec, rdapAt, 80),
-    recordField('registry_nameservers', 'Registry RDAP', rdapState, rdapParsed.nameservers, hostname, rdapAt),
-    recordField('whois_nameservers', 'WHOIS', diagnostic(document, 'whois'), record(record(document.whois).parsed).nameservers, hostname, registryClock(document, 'whois')),
+    scalar('registrar', registry.label, publicationState(document.version, registry, 'registrar'), record(registry.parsed.registrar).name ?? registry.parsed.registrar, registryAt, 300),
+    scalar('registrar_lock', registry.label, publicationState(document.version, registry, 'statuses'), lockValue(registry.parsed), registryAt, 20),
+    scalar('registry_dnssec', rdap.label, publicationState(document.version, rdap, 'dnssec'), rdap.parsed.dnssec, rdapAt, 80),
+    recordField('registry_nameservers', rdap.label, publicationState(document.version, rdap, 'nameservers'), rdap.parsed.nameservers, hostname, rdapAt),
+    recordField('whois_nameservers', whois.label, publicationState(document.version, whois, 'nameservers'), whois.parsed.nameservers, hostname, registryClock(document, 'whois')),
   ];
   const serviceFields: Field[] = [
     recordField('delegated_nameservers', 'DNS NS', dnsRecordState(dns, 'ns'), dnsRecords.ns, hostname, dnsAt),
     recordField('mail_exchangers', 'DNS MX', dnsRecordState(dns, 'mx'), dnsRecords.mx, canonicalMxRecord, dnsAt),
     recordField('caa_policy', 'DNS CAA', dnsRecordState(dns, 'caa'), dnsRecords.caa, canonicalCaaRecord, dnsAt),
-    scalar('tls_certificate', 'TLS', tlsState, certificate.fingerprintSha256 ?? tls.fingerprintSha256, tlsAt, 128),
-    scalar('tls_public_key', 'TLS', tlsState, publicKey.fingerprintSha256 ?? tls.spkiSha256, tlsAt, 128),
+    scalar('tls_certificate', 'TLS', tlsState, scoped ? certificate.fingerprintSha256 ?? tls.fingerprintSha256 : null, tlsAt, 128),
+    scalar('tls_public_key', 'TLS', tlsState, scoped ? tlsPublicKeyDigest(tls) : null, tlsAt, 128),
     scalar('http_origin', 'HTTP', sourceState(http), http.finalOrigin, sourceClock(http.observedAt, http.checkedAt)),
     field('page_identity', 'Static page identity', sourceState(identity) === 'observed' && !identityValues.length ? 'partial' : sourceState(identity), identityValues, sourceClock(identity.observedAt)),
   ];
@@ -248,11 +255,12 @@ export function domainControlObservationFromSavedLookup(
 
 function reviewFields(document: SavedLookupDocument, observation: DomainControlFlightRecorderObservation): Field[] {
   return observation.fields.map((candidate) => {
-    if (candidate.id !== 'tls_certificate') return candidate;
+    if (candidate.id !== 'tls_certificate' || !lookupTlsScope(record(document.availability), document.registrableDomain).matches) return candidate;
     const issuer = record(record(record(document.availability).tls).certificate).issuer;
     const value = record(issuer);
     const commonNames = Array.isArray(value.commonNames) ? value.commonNames : [];
-    const organisationNames = Array.isArray(value.organizationNames) ? value.organizationNames : [];
+    const organisationNames = Array.isArray(value.organizations) ? value.organizations
+      : Array.isArray(value.organizationNames) ? value.organizationNames : [];
     return recordField(candidate.id, candidate.source, candidate.state,
       [commonNames[0] ?? organisationNames[0] ?? issuer], (item) => text(item, 300) ?? '', candidate.observedAt);
   });

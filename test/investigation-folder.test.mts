@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { readInvestigationFolder, writeInvestigationFolder } from '../cli/investigation-folder.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { runCli } from '../cli/runner.mts';
@@ -67,14 +68,14 @@ test('mismatched folder bytes remain rejected and are never returned as admitted
 });
 
 test('new folder output uses private files and preserves existing destinations unchanged', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'whoisleuth-evidence-folder-'));
+  const root = await privateTempDirectory(join(tmpdir(), 'whoisleuth-evidence-folder-'));
   try {
     const target = join(root, 'selected');
     const manifest = await writeInvestigationFolder(target, input, NOW, VERSION);
-    assert.equal((await stat(target)).mode & 0o777, 0o700);
-    assert.equal((await stat(join(target, 'artifacts'))).mode & 0o777, 0o700);
-    assert.equal((await stat(join(target, 'artifacts/artifact-1'))).mode & 0o777, 0o600);
-    assert.equal((await stat(join(target, 'manifest.json'))).mode & 0o777, 0o600);
+    await assertPrivateOutput(target, 0o700);
+    await assertPrivateOutput(join(target, 'artifacts'), 0o700);
+    await assertPrivateOutput(join(target, 'artifacts/artifact-1'), 0o600);
+    await assertPrivateOutput(join(target, 'manifest.json'), 0o600);
     const files = await readInvestigationFolder(target);
     assert.deepEqual(JSON.parse(new TextDecoder().decode(files.get('manifest.json'))), manifest);
     assert.deepEqual([...files.get('artifacts/artifact-1')!], [...input.artifacts[0]!.content]);

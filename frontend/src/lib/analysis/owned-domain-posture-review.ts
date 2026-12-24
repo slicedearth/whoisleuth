@@ -13,9 +13,15 @@ import { brandPostureObservationContext, currentDesiredPostureObservation, MAX_D
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { DOMAIN_CONTROL_RECORD_LIST_FIELDS } from '../../../../packages/contracts/domain-control-manifest.mts';
 import { canonicalPostureRecords, domainControlRecordMode, domainControlEvidenceAdmission } from '../../../../packages/evidence/domain-control-runtime.mts';
-import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHECK_RECORDS, postureSourceAdmission, postureTransferRestriction, type DomainPostureProfileContext } from '../../../../packages/evidence/domain-posture-context.mts';
+import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHECK_RECORDS, POSTURE_CHECK_SOURCES, postureSourceAdmission, postureTransferRestriction, type DomainPostureProfileContext } from '../../../../packages/evidence/domain-posture-context.mts';
+import { normalizeEvidenceDomain } from '../../../../packages/evidence/domain-name.mts';
+import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 
 export type DomainPostureAuditResult = { domain: string; report: DomainPostureHttpResponse | null; error: string; context?: DomainPostureProfileContext };
+
+export function canReviewOfficialDomain(domain: string): boolean {
+  return normalizeEvidenceDomain(domain) === domain && canonicalRegistrableDomain(domain) === domain;
+}
 
 export const OFFICIAL_DOMAIN_REVIEW_BATCH_SIZE = 20;
 export function officialDomainReviewBatch(profile: BrandProfile, batchIndex: number): string[] {
@@ -28,6 +34,7 @@ export type DesiredPostureGroup = Readonly<{
   label: string;
   purpose: string;
   checks: readonly DomainPostureCheck[];
+  limited: boolean;
   state: 'action' | 'aligned' | 'review' | 'unavailable';
 }>;
 
@@ -150,10 +157,10 @@ const GROUPS: ReadonlyArray<Readonly<{
   },
 ];
 
-function groupState(checks: readonly DomainPostureCheck[]): DesiredPostureGroup['state'] {
+function groupState(checks: readonly DomainPostureCheck[], limited: boolean): DesiredPostureGroup['state'] {
   if (!checks.length || checks.every((check) => check.status === 'info')) return 'unavailable';
   if (checks.some((check) => check.status === 'danger')) return 'action';
-  if (checks.some((check) => check.status === 'warning' || check.status === 'info')) return 'review';
+  if (limited || checks.some((check) => check.status === 'warning' || check.status === 'info')) return 'review';
   return 'aligned';
 }
 
@@ -244,6 +251,68 @@ function withSuppression(
   };
 }
 
+/** Source, capture-order, completeness and freshness admission for one retained record check. */
+function retainedRecordAdmission(
+  check: DesiredPostureObservation['checks'][number] | undefined,
+  observationAt: string | null,
+  nowMs: number,
+  contextLimitation: string | null,
+): { observed: string[] | null; limitation: string | null } {
+  const observed = comparableRecords(check);
+  const reviewedAt = Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null;
+  const limitation = contextLimitation ?? postureSourceAdmission(check, observationAt, reviewedAt)
+    ?? domainControlEvidenceAdmission(check?.sourceContext?.observedAt, reviewedAt);
+  return { observed, limitation };
+}
+
+/** Target, profile, inventory and duplicate-identity admission for one retained observation. */
+function observationContextAdmission(
+  observation: DesiredPostureObservation | null,
+  options: { context?: DomainPostureProfileContext; limitation?: string | null },
+) {
+  const checks = new Map((observation?.checks ?? []).map((check) => [check.id, check]));
+  const limitation = options.limitation ?? profileAdmission(observation, options.context)
+    ?? (checks.size !== observation?.checks.length ? 'Duplicate check identities prevent a unique comparison.' : null);
+  return { checks, limitation };
+}
+
+export type RetainedPostureRecordAdmission = Readonly<{
+  /** Canonical complete records, present only when every comparison admission rule passes. */
+  records: readonly string[] | null;
+  /** Why the retained answer cannot be used; null when records are admitted. */
+  limitation: string | null;
+  capturedAt: string | null;
+  sourceObservedAt: string | null;
+  sourceState: 'complete' | 'partial' | 'unavailable' | null;
+  /** The retained check values as stored, shown as context and never compared unless admitted. */
+  retainedValues: readonly string[];
+}>;
+
+/**
+ * The same admission the expected-settings comparison applies, for read-only
+ * previews that need the retained record set without comparing it to a baseline.
+ */
+export function admitRetainedPostureRecords(
+  field: 'nameservers' | 'mx' | 'caa',
+  observation: DesiredPostureObservation | null,
+  now: unknown,
+  options: { context?: DomainPostureProfileContext; limitation?: string | null } = {},
+): RetainedPostureRecordAdmission {
+  const nowMs = Date.parse(normalizeExplicitIsoTimestamp(now) ?? '');
+  const { checks, limitation: contextLimitation } = observationContextAdmission(observation, options);
+  const check = checks.get(field);
+  const { observed, limitation } = retainedRecordAdmission(check, observation?.observedAt ?? null, nowMs, contextLimitation);
+  const admitted = observed !== null && !limitation;
+  return Object.freeze({
+    records: admitted ? Object.freeze([...observed]) : null,
+    limitation: admitted ? null : limitation ?? 'The retained values include invalid or unsupported records.',
+    capturedAt: observation?.observedAt ?? null,
+    sourceObservedAt: check?.sourceContext?.observedAt ?? null,
+    sourceState: check?.sourceContext?.state ?? null,
+    retainedValues: Object.freeze([...(check?.records ?? [])]),
+  });
+}
+
 function recordComparison(
   baseline: DesiredPostureBaseline,
   field: 'nameservers' | 'mx' | 'caa',
@@ -266,10 +335,7 @@ function recordComparison(
       explanation: 'No analyst-authored desired value is configured.',
     }, baseline, nowMs, observationAt);
   }
-  const observed = comparableRecords(check);
-  const reviewedAt = Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null;
-  const limitation = contextLimitation ?? postureSourceAdmission(check, observationAt, reviewedAt)
-    ?? domainControlEvidenceAdmission(check?.sourceContext?.observedAt, reviewedAt);
+  const { observed, limitation } = retainedRecordAdmission(check, observationAt, nowMs, contextLimitation);
   if (observed === null || limitation) {
     return withSuppression({
       field,
@@ -492,11 +558,9 @@ export function buildDesiredPostureComparisonsFromObservation(
   options: { context?: DomainPostureProfileContext; limitation?: string | null } = {},
 ): DesiredPostureComparison[] {
   const nowMs = Date.parse(normalizeExplicitIsoTimestamp(now) ?? '');
-  const checks = new Map((observation?.checks ?? []).map((check) => [check.id, check]));
+  const { checks, limitation } = observationContextAdmission(observation, options);
   const observationAt = observation?.observedAt ?? null;
   const observationAvailable = Boolean(observation || options.limitation);
-  const limitation = options.limitation ?? profileAdmission(observation, options.context)
-    ?? (checks.size !== observation?.checks.length ? 'Duplicate check identities prevent a unique comparison.' : null);
   return [
     recordComparison(baseline, 'nameservers', checks.get('nameservers'), nowMs, observationAt, observationAvailable, limitation),
     unsupportedComparison(baseline, 'ds', baseline.ds, nowMs),
@@ -521,12 +585,22 @@ export function buildOwnedDomainPostureReview(
     const checks = group[profileName]
       .map((id) => checkById.get(id))
       .filter((check): check is DomainPostureCheck => Boolean(check));
+    const missing = group[profileName].some((id) =>
+      !checkById.has(id)
+      && (id !== 'dkim' || report.dkimSelectors.length > 0)
+      && (id !== 'dkim_retired' || report.retiredDkimSelectors.length > 0));
+    const limited = missing || checks.some((check) => Object.hasOwn(POSTURE_CHECK_SOURCES, check.id) && (
+      postureSourceAdmission(check, report.checkedAt, now) !== null
+      || domainControlEvidenceAdmission(check.sourceContext?.observedAt, now) !== null
+      || (check.status === 'pass' && !canonicalPostureRecords(check.id, check.records)?.length)
+    ));
     return {
       id: group.id,
       label: group.label,
       purpose: group.purpose,
       checks,
-      state: groupState(checks),
+      limited,
+      state: groupState(checks, limited),
     };
   });
   const dependencies = report.externalDependencies.slice(0, 64).map((dependency) => ({

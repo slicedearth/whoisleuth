@@ -33,12 +33,11 @@ describe('Playwright run artefact ownership', () => {
       htmlReport: 'playwright-report/shard-3-of-4',
       testResults: 'test-results/shard-3-of-4',
     });
-    assert.equal(
-      playwrightJsonResultsPath('/tmp/browser-workspace', environment),
-      '/tmp/browser-workspace/playwright-results/shard-3-of-4.json',
-    );
-    assert.deepEqual(playwrightJsonReporterEnvironment('/tmp/browser-workspace', environment), {
-      PLAYWRIGHT_JSON_OUTPUT_FILE: '/tmp/browser-workspace/playwright-results/shard-3-of-4.json',
+    const root = path.resolve('browser-workspace');
+    const report = path.join(root, 'playwright-results', 'shard-3-of-4.json');
+    assert.equal(playwrightJsonResultsPath(root, environment), report);
+    assert.deepEqual(playwrightJsonReporterEnvironment(root, environment), {
+      PLAYWRIGHT_JSON_OUTPUT_FILE: report,
     });
     assert.equal(playwrightRunIdentity({ WHOISLEUTH_PLAYWRIGHT_RUN_KIND: 'performance' }), 'performance');
   });

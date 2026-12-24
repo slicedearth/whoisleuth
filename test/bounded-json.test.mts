@@ -187,6 +187,28 @@ describe('bounded parsed JSON structure', () => {
     );
   });
 
+  test('bounds a container before reading its member descriptors and never evaluates accessors', () => {
+    let inspections = 0;
+    const probe = new Proxy({ a: 1, b: 2 }, {
+      getOwnPropertyDescriptor(target, key) {
+        inspections++;
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    assert.throws(() => assertBoundedJsonStructure(probe, 'Fixture', { maximumContainerItems: 1 }), /container/);
+    assert.equal(inspections, 0);
+    const accessor = { enumerable: true, get() { inspections++; return 1; } };
+    for (const value of [Object.defineProperty({}, 'field', accessor), Object.defineProperty([], '0', accessor)]) {
+      assert.throws(() => assertBoundedJsonStructure(value), /accessor/);
+    }
+    assert.equal(inspections, 0);
+    assert.throws(() => assertBoundedJsonStructure(Object.defineProperty([0], '0', { enumerable: false })), /non-enumerable/);
+    assert.throws(() => assertBoundedJsonStructure(Object.defineProperty({}, 'field', { value: true })), /non-enumerable/);
+    assert.throws(() => assertBoundedJsonStructure(new Proxy({ a: 1 }, {
+      getOwnPropertyDescriptor() { throw new Error('private details'); },
+    })), /could not be inspected safely/);
+  });
+
   test('rejects over-bound arrays and objects before traversing their values', () => {
     const array = Array.from({ length: MAX_BOUNDED_JSON_CONTAINER_ITEMS + 1 }, () => null);
     const object = Object.fromEntries(array.map((_, index) => [`key${index}`, null]));

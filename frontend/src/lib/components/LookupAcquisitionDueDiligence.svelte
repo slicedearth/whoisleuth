@@ -15,10 +15,11 @@
     type AcquisitionManualCheck,
   } from '#lib/analysis/acquisition-decision-packet.ts';
 
-  let { review, target, observedAt, synthetic = false }: {
+  let { review, target, observedAt, getExportTime, synthetic = false }: {
     review: AcquisitionDueDiligence;
     target: string;
     observedAt: string | null;
+    getExportTime?: () => string;
     synthetic?: boolean;
   } = $props();
   const id = $props.id();
@@ -75,7 +76,7 @@
     if (busy) return;
     busy = true;
     try {
-      const exported = await workspace.prepareDownload();
+      const exported = await workspace.prepareDownload(getExportTime?.());
       if (disposed) return;
       downloadLocalFile(new Blob([exported.content], { type: 'application/json' }), exported.filename);
       exportStatus = `Prepared a ${exported.document.analystReview.state}${exported.document.synthetic ? ' synthetic' : ''} acquisition review for download. This does not confirm durable saving. No request or submission was made.`;
@@ -104,7 +105,7 @@
 <details class="acquisition card" bind:this={acquisition}>
   <summary>
     <span>Acquisition due diligence</span>
-    <span class:attention={review.items.some((item) => item.state === 'review' || item.state === 'unavailable')}>
+    <span class={{ attention: review.items.some((item) => item.state === 'review' || item.state === 'unavailable') }}>
       {review.label}
     </span>
   </summary>
@@ -127,7 +128,7 @@
       <h5 id={`${id}-evidence-title`}>Registration and contact evidence</h5>
       <div class="review-grid">
         {#each review.items as item}
-          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class:attention={item.state === 'review'} class:unavailable={item.state === 'unavailable'}>
+          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class={{ attention: item.state === 'review', unavailable: item.state === 'unavailable' }}>
             <header><span id={`${id}-${item.id}`}>{item.label}</span><strong>{stateLabel(item.state)}</strong></header>
             <p>{item.detail}</p>
             <small>{item.provenance}</small>
@@ -140,7 +141,7 @@
       <p>Plan continuity from the services observed in this capture. Unavailable evidence remains an open question.</p>
       <div class="review-grid">
         {#each review.transitionDependencies as item}
-          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class:attention={item.state === 'review'} class:unavailable={item.state === 'unavailable'}>
+          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class={{ attention: item.state === 'review', unavailable: item.state === 'unavailable' }}>
             <header><span id={`${id}-${item.id}`}>{item.label}</span><strong>{stateLabel(item.state)}</strong></header>
             <p>{item.detail}</p>
             <small>{item.provenance}</small>
@@ -153,7 +154,7 @@
       <p>These are manual confirmation prompts, not policy claims derived by WHOISleuth.</p>
       <div class="review-grid">
         {#each review.policyChecks as item}
-          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class:attention={item.state === 'review'} class:unavailable={item.state === 'unavailable'}>
+          <article data-acquisition-item={item.id} tabindex="-1" aria-labelledby={`${id}-${item.id}`} class={{ attention: item.state === 'review', unavailable: item.state === 'unavailable' }}>
             <header><span id={`${id}-${item.id}`}>{item.label}</span><strong>{stateLabel(item.state)}</strong></header>
             <p>{item.detail}</p>
             <small>{item.provenance}</small>

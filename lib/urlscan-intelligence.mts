@@ -331,41 +331,51 @@ function createUrlscanIntelligenceAdapter(dependencies: AdapterDependencies = {}
       const normalized = rawResults.map((item) => normalizeSearchFinding(item, targetDomain));
       const findings = normalized
         .filter((item): item is Exclude<ReturnType<typeof normalizeSearchFinding>, null | undefined | typeof NOT_PUBLIC> => Boolean(item) && item !== NOT_PUBLIC);
-      const overLimit = parsed.results.length > URLSCAN_MAX_RESULTS || parsed.has_more === true;
+      const { total, has_more: hasMore, search_date_limit_days: historyDays } = parsed;
+      const returned = parsed.results.length;
+      const atLeast = (value: unknown, minimum: number) => Number.isSafeInteger(value) && Number(value) >= minimum;
+      // Omitted metadata is ordinary. Null, malformed or contradictory metadata cannot confirm what was searched.
+      const unclear = (total !== undefined && !atLeast(total, returned))
+        || (hasMore !== undefined && typeof hasMore !== 'boolean')
+        || (historyDays !== undefined && !atLeast(historyDays, 1));
+      // has_more is true only beyond 10,000 matches, so the total decides whether an ordinary page returned them all.
+      const overLimit = returned > URLSCAN_MAX_RESULTS || hasMore === true
+        || (total === undefined ? returned === URLSCAN_MAX_RESULTS : atLeast(total, returned + 1));
+      const historyLimited = atLeast(historyDays, 1) && !atLeast(historyDays, URLSCAN_SEARCH_DAYS);
+      const limited = overLimit || unclear || historyLimited;
       // Records whose public visibility is not verified are omitted like unreadable records: never reviewed, never a negative.
       const invalid = normalized.filter((item) => item === null || item === NOT_PUBLIC).length;
       const reviewed = rawResults.length - invalid;
-      if (parsed.results.length === 0 && !overLimit) {
+      if (returned === 0 && !limited) {
         return result(targetDomain, {
           state: 'not_found',
           detail: `No archived malicious-verdict match was returned for the last ${URLSCAN_SEARCH_DAYS} days.`,
           upstreamStatus,
         }, observedAt);
       }
+      const scans = `${reviewed} recent scan${reviewed === 1 ? '' : 's'}`;
+      let outcome = 'No public scan was available to check for a malicious verdict';
+      if (findings.length) outcome = `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'} among ${scans}`;
+      else if (reviewed) outcome = `No malicious verdict was found among ${scans}`;
+      const detail = [outcome];
+      if (invalid) detail.push(`${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because public visibility could not be verified or the record could not be safely normalised`);
+      if (overLimit) detail.push('older scans may exist');
       return result(targetDomain, {
-        state: overLimit || invalid > 0
+        state: limited || invalid > 0
           ? 'partial'
           : findings.length
             ? 'success'
             : 'not_found',
         truncated: overLimit,
-        detail: findings.length
-          ? overLimit
-            ? `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'} among the newest ${reviewed} bounded scan${reviewed === 1 ? '' : 's'}; older scans may exist.`
-            : invalid > 0
-              ? `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because public visibility could not be verified or the record could not be safely normalised.`
-              : `Found ${findings.length} archived malicious-verdict match${findings.length === 1 ? '' : 'es'} among ${reviewed} recent scan${reviewed === 1 ? '' : 's'}.`
-          : overLimit
-            ? `No malicious verdict was found among the newest ${reviewed} bounded scan${reviewed === 1 ? '' : 's'}; older scans may exist.`
-            : invalid > 0
-              ? `No malicious verdict was found among ${reviewed} normalised recent scan${reviewed === 1 ? '' : 's'}; ${invalid} provider record${invalid === 1 ? ' was' : 's were'} omitted because public visibility could not be verified or the record could not be safely normalised.`
-              : `No malicious verdict was found among ${reviewed} recent scan${reviewed === 1 ? '' : 's'} in the last ${URLSCAN_SEARCH_DAYS} days.`,
+        detail: `${detail.join('; ')}.`,
         upstreamStatus,
         findings,
         limitations: [
           'Search covers archived scans and provider verdicts only; it does not submit or rescan the domain.',
           'Only scans the provider marks as public are reviewed; for unlisted, private and unverified records, no finding field is used, displayed, logged or retained.',
-          `Search reviews only the newest ${URLSCAN_MAX_RESULTS} returned scans from the last ${URLSCAN_SEARCH_DAYS} days and filters their verdicts locally; older malicious scans may be missed.`,
+          `Search requests only the newest ${URLSCAN_MAX_RESULTS} scans from the last ${URLSCAN_SEARCH_DAYS} days and filters their verdicts locally; older malicious scans may be missed.`,
+          ...(historyLimited ? [`The provider searched only the last ${historyDays} day${historyDays === 1 ? '' : 's'} of that period.`] : []),
+          ...(unclear ? ['The provider returned unreadable or contradictory search totals or limits, so full coverage is not confirmed.'] : []),
         ],
       }, observedAt);
     } catch (error) {

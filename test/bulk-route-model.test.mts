@@ -163,7 +163,7 @@ test('derives one transient comparable cohort and keeps incompatible Risk eviden
   assert.equal(comparableBulkRiskScore(comparable, comparison), 12);
   assert.equal(comparableBulkRiskScore(partial, comparison), null);
   assert.equal(buildBulkRiskPresentation(comparable, comparison).band, 'lower');
-  assert.match(buildBulkRiskPresentation(comparable, comparison).summary, /does not establish safety/u);
+  assert.equal(buildBulkRiskPresentation(comparable, comparison).summary, 'Lower review priority. A low score doesn’t establish that a domain is safe.');
   assert.equal(buildBulkRiskPresentation(partial, comparison).label, 'Inconclusive');
   assert.match(buildBulkRiskPresentation(partial, comparison).summary, /partial or unavailable/u);
   assert.equal(buildBulkRiskPresentation(legacy, comparison).exactScore, 92);
@@ -231,7 +231,7 @@ test('explains missing website evidence without changing the retained activity o
     reviewStateByDomain: new Map(), mutationLabels: {},
   });
   assert.deepEqual(display.map(row => row.activity), [
-    'Website not collected · MX+SPF', 'Website evidence incomplete', 'Website evidence unavailable',
+    'Not collected · MX+SPF', 'Website evidence incomplete', 'Website evidence unavailable',
     'Website status unknown', 'Active site', 'No website result retained',
   ]);
   assert.equal(fast.activity, '— · MX+SPF');

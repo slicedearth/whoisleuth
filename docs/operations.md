@@ -146,7 +146,7 @@ non-compact single-domain Lookup when the analyst selects them.
 
 | Adapter | Enablement | Target disclosed | Important boundary |
 | --- | --- | --- | --- |
-| Archived public scan verdicts | `WHOISLEUTH_ENABLE_URLSCAN=1` and `URLSCAN_API_KEY` | Canonical registrable domain | Searches existing records only and never submits a scan. The search asks for public scans only, and a returned record is used only when it is marked public. The bounded response is parsed, but the finding fields of unlisted, private or unmarked records the account can see are not used, displayed, logged or retained, and those records leave the result partial. |
+| Archived public scan verdicts | `WHOISLEUTH_ENABLE_URLSCAN=1` and `URLSCAN_API_KEY` | Canonical registrable domain | Searches existing records only and never submits a scan. The search asks for public scans only, and a returned record is used only when it is marked public. The bounded response is parsed, but the finding fields of unlisted, private or unmarked records the account can see are not used, displayed, logged or retained, and those records leave the result partial. The result is also partial when more scans matched than the one bounded request returned, when the provider searched less than the requested 90 days, or when its reported totals or limits are unreadable or contradictory. |
 | Archived malware-host records | `WHOISLEUTH_ENABLE_URLHAUS=1` and `ABUSECH_AUTH_KEY` | Canonical registrable domain | Performs one fixed host lookup. It never submits a URL, sample, or report. |
 | Retained malware indicators | `WHOISLEUTH_ENABLE_THREATFOX=1` and `ABUSECH_AUTH_KEY` | Canonical registrable domain | Performs one exact-match search. It never submits an indicator or sample. |
 
@@ -197,7 +197,9 @@ Express and functions share fixed-window request controls:
 | Route family | Default ceiling |
 | --- | ---: |
 | Login | 10 attempts per 5 minutes per IPv4 address or IPv6 /64 |
-| Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, Certificate Transparency, and posture | 1,000 requests per minute per client IP |
+| General API, including Lookup, RDAP, registry-scoped nameserver search, WHOIS, availability, certificate search, domain feed and posture | 1,000 requests per minute per client IP |
+| Public contact route | 60 requests per 10 minutes per client IP |
+| Prerendered HTML served through the Express limiter | 600 requests per minute per client IP |
 | Scheduled-monitor management | 60 authenticated requests per minute per warm runtime and signed session, plus the general API limit |
 | Hosted infrastructure edition | 10 authenticated reads per minute per warm runtime and signed session, plus the general API limit and function edge limit |
 
@@ -208,10 +210,22 @@ IPv4-mapped addresses share the ordinary IPv4 bucket. IPv6 /64 aggregation
 limits interface-address rotation but can also group users on one network;
 rotation across prefixes or runtime instances needs deployment-wide controls.
 
-Netlify adds code-based per-IP rules for login and the main Lookup route. Check
-the deploy log to confirm that both rules were applied. Direct function paths
-still enforce function-level authentication, policy, rate, and concurrency
-checks.
+Netlify also has these code-based rules, grouped by client IP and site domain.
+These are the configured values, not confirmation that the edge applied them.
+Check the post-processing log for each deployment, including warnings about
+unsupported rules. A successful build alone does not verify enforcement.
+
+| Route | Requests | Window (seconds) |
+| --- | ---: | ---: |
+| `/api/login` | 10 | 180 |
+| `/api/lookup` | 1000 | 60 |
+| `/api/contact-route` | 60 | 600 |
+| `/api/domain-feed` | 60 | 600 |
+| `/api/infrastructure-edition` | 30 | 600 |
+
+The Lookup rule belongs to the redirect. The remaining rules are declared on
+the functions. Direct function paths still enforce the applicable in-process
+authentication, policy, rate and concurrency checks.
 
 Network-heavy authenticated operations also acquire an immediate lease:
 
@@ -219,7 +233,7 @@ Network-heavy authenticated operations also acquire an immediate lease:
 | --- | --- | ---: | ---: |
 | `registry_light` | Fast Lookup, RDAP, registry-scoped nameserver search, Fast availability | 12 | 36 |
 | `registry_deep` | Deep Lookup, WHOIS, Deep availability | 4 | 12 |
-| `certificate_search` | Certificate Transparency or web archive history | 2 | 4 |
+| `certificate_search` | Certificate Transparency, web archive history and domain-feed search (shared) | 2 | 4 |
 | `posture_audit` | Official-domain settings review or explicitly selected resolver comparison | 3 | 8 |
 
 Closing an Express collection request cancels its active transports and stops
@@ -287,7 +301,11 @@ rejected before Blob access even if configuration is inherited.
 The worker opens one site-wide Blob store, decrypts one bounded compact state
 envelope in memory, and processes at most two existing Fast compact lookups and
 eight internal deliveries within a 24-second soft budget. Its encrypted cursor
-resumes bounded work after delays. Provider failures, conflicts, inconclusive
+resumes bounded work after delays. When the same invocation has capacity for
+a second lookup, saving the first result also reserves the next cursor. The
+worker checks the reservation again before collection. If it stops between
+lookups, another invocation can resume after the 75-second lease expires.
+Provider failures, conflicts, inconclusive
 observations, and deadlines cannot erase an earlier conclusive baseline.
 The same deadline covers storage, registry bootstrap, collection and completion.
 Expiry cancels active requests and defers unfinished observations; it does not
@@ -328,6 +346,19 @@ resume, or delete a watchlist from the hosted compact logical state. That delete
 rewrites the encrypted state object; it does not physically delete the Blob
 object.
 
+Replacing a hosted watchlist from the browser shows a review first: the exact
+added, removed and retained domains after the same normalisation the save
+uses, any interval change, the hosted history it replaces and any scan in
+progress it stops. Cancelling sends nothing. The save carries an optional
+`expectedContent` precondition, checked inside the same atomic update; if the
+hosted watchlist changed after review, including a scheduled run that added
+history, the update is refused with `409` and `SCHEDULED_MONITOR_PRECONDITION_FAILED`
+and the browser retires that review at once: it can't be sent again until a
+hosted snapshot received after the refusal has been reviewed afresh. If a save
+isn't confirmed for another reason, the review says so, and sending it again
+repeats the same precondition. Clients that omit the field keep the original
+update behaviour.
+
 Management storage work is bounded by a deadline and stops waiting when the
 request is cancelled. If an update is not confirmed, refresh the hosted
 watchlists before retrying: a write already sent to storage may have committed.
@@ -337,6 +368,11 @@ categories when malformed, duplicate, excessive or inconsistent stored records
 are omitted or normalised. These diagnostics are ephemeral and contain no
 targets, names, source records, lease tokens, ciphertext or raw stored values;
 they are not added to the encrypted durable schema.
+
+A hosted scan expires after two hours without completing a member check.
+Reclaiming a lease does not count as progress. A failed or expired run keeps
+the previous evidence and backs off for one hour. For an older enabled list
+without an explicit next run, that hour starts at the last schedule update.
 
 Capacity admission reserves part of the fixed schedule for delayed or resumed
 work. The five-minute schedule can invoke the function 8,640 times in a 30-day
@@ -366,7 +402,7 @@ not repair them, and the application never resets the stored data automatically.
 ## Portable single-host operation
 
 The same Node build can serve the site and run the optional monitor and public
-edition jobs on one Linux host. Use a dedicated service user and a local disk;
+edition jobs on one host. Use a dedicated service user and a local disk;
 keep this state outside the application checkout and served files. Do not use
 a browser workspace, shared network filesystem or ephemeral container layer.
 This option does not change the
@@ -375,10 +411,16 @@ managed deployment or install a timer.
 1. Build the app with `npm run build` and serve it with `node server.mts`. Use
    the [session](#authentication-boundary) and [reverse-proxy](#reverse-proxies)
    controls above. Leave the state directory unset for a stateless install.
-2. For durable jobs, create an existing mode-`0700` directory owned by the
-   service user. Set `WHOISLEUTH_OPERATION_STATE_DIRECTORY` to its absolute
-   path in both processes and run `node tools/portable-operations.mts init`
-   once. This exclusively creates `operation-state.sqlite3`, mode `0600`.
+2. For durable jobs, create an empty private directory owned by the service
+   user (mode `0700` on Unix). On Windows, use a local fixed NTFS drive with
+   no junctions or symbolic links in the path. In Advanced Security Settings
+   for **this new folder only**, disable inheritance, remove inherited entries
+   and grant only the service account Full control for this folder, subfolders
+   and files. The runtime checks ownership and permissions with the system
+   Windows PowerShell. If it cannot verify them, it refuses to use the store.
+   Set `WHOISLEUTH_OPERATION_STATE_DIRECTORY` to the absolute path in both
+   processes and run `node tools/portable-operations.mts init` once. This
+   exclusively creates `operation-state.sqlite3` (mode `0600` on Unix).
 3. Optional monitoring uses the same explicit `WHOISLEUTH_SCHEDULED_MONITORING`,
    key and namespace settings as above. Signed-in users manage selected
    watchlists through Monitor. As the same service user, schedule
@@ -395,6 +437,18 @@ managed deployment or install a timer.
    for the control format and review rules.
 
 Use `source-status <source>` to check active and previous edition digests.
+Add `--explain` for a read-only explanation of one source. It separates a
+verified active edition (with only the dates its admission validates), an
+explicit hold or other control, a missing edition and one that can't be
+verified. A stored promotion, rollback or bundled-data instruction is reported
+as an instruction, compared only with the verified active edition: matching its
+starting point, its target, neither, or not assessed. It never says a refresh
+is pending, running or finished. The explanation reads every slot in one
+read-only transaction and never recovers an interrupted write: it reports a
+busy, recovery-required or unavailable store without other claims, and a normal
+job or runtime read performs recovery. The last attempt is a recorded time, not
+an outcome, and the stored state may differ from a copy a running Lookup
+process has cached. The default output is unchanged.
 Use `source-staged <source>` to export a staged public edition for review and
 `source-candidate <source> <file>` to admit an independently reviewed file to
 the candidate slot. These commands do not collect or activate an edition.
@@ -473,6 +527,11 @@ The build includes `404.html`, which the static host serves for unknown page
 addresses with HTTP 404. Express serves the same page and returns bounded JSON
 for unknown `/api/` endpoints. Neither response reflects the requested address;
 the page needs no client runtime and is excluded from search indexing.
+
+For `/api/availability` and `/api/lookup`, supply `q` once. Use `fast=1` or
+`fast=true` for Fast. Omitting `fast`, or supplying `0` or `false`, selects Deep.
+Lookup also accepts `compact` with the same four values; it defaults to off.
+Repeated targets or mode flags and unrecognised mode values are rejected before collection.
 
 Bulk makes one compact `/api/lookup` call per domain with bounded browser
 concurrency. It does not hold one serverless invocation open for the complete

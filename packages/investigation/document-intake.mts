@@ -1,7 +1,7 @@
 import { createIntakeReport } from './intake-report.mts';
 import { createLinkIntake } from './link-intake.mts';
 import { createIndicatorIntake } from './intake-indicators.mts';
-import { decodeQrPixels } from './qr-intake.mts';
+import { decodeQrPixels, type SymbolObserver } from './qr-intake.mts';
 import { sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import { MAX_DOCUMENT_PARTS, MAX_DOCUMENT_TEXT_BYTES, MAX_DOCUMENT_TOTAL_IMAGE_PIXELS,
   type DocumentPart, type DocumentReview } from '../contracts/document-intake.mts';
@@ -39,10 +39,10 @@ export async function createDocumentIntake(bytes: Uint8Array, kind: 'pdf' | 'doc
       const location = await part({ kind: 'links', page, identity: original ? 'original_part_bytes' : 'extracted_links', state: 'reviewed' }, original ?? encoded);
       if (location) for (const value of values) links.add(value, 'document_link', '', null, 0, location);
     },
-    async image(image: Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }>, page: number | null, original?: Uint8Array) {
+    async image(image: Readonly<{ width: number; height: number; pixels: Uint8ClampedArray }>, page: number | null, original?: Uint8Array, observe?: SymbolObserver) {
       imagePixels += image.width * image.height;
       if (imagePixels > MAX_DOCUMENT_TOTAL_IMAGE_PIXELS) { partial('Further image pixels exceed the aggregate QR review bound.'); return; }
-      const decoded = decodeQrPixels(image);
+      const decoded = decodeQrPixels(image, observe);
       const location = await part({ kind: 'image', page, identity: original ? 'original_part_bytes' : 'decoded_rgba_pixels', state: decoded.bounded || decoded.structured ? 'partial' : 'reviewed' }, original ?? new Uint8Array(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength));
       if (location) for (const value of decoded.texts) links.addQr(value, 'document_qr', location);
       if (decoded.bounded || decoded.structured) partial('Some QR candidates were bounded or require multi-symbol reassembly.');

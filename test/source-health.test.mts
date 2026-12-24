@@ -1,11 +1,14 @@
 import '../tools/browser-server-egress-guard.mts';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { TECHNOLOGY_REVIEWED_FIXTURES } from '../fixtures/technology-reviewed-fixtures.mts';
 
+import { registryCompatibilityMatrix } from '../lib/registry-capabilities.mts';
 import { sslblSnapshotHealth } from '../lib/sslbl-intelligence.mts';
 import { SOURCE_RELEASED_AT } from '../tools/cisa-kev-catalog.mts';
 import { buildCatalogStatus } from '../tools/cisa-kev-catalog-status.mts';
+import { buildRegistryFixtureFreshnessReport } from '../tools/registry-fixture-freshness.mts';
 import { browserCatalogueHealth } from '../tools/retire-browser-catalog.mts';
 import {
   buildSourceHealthReport,
@@ -87,6 +90,33 @@ describe('offline source-health composition', () => {
       .every((item) => item.state === 'unproven' && item.itemCount === 0));
   });
 
+  test('a fresh file does not hide a profile with no usable fixture mapping', async () => {
+    const now = new Date('2026-12-24T00:00:00.000Z');
+    const bytes = Buffer.from('synthetic fixture');
+    const profile = registryCompatibilityMatrix().find(item => item.coverageState === 'fixture_verified');
+    assert.ok(profile);
+    for (const verificationFiles of [[], ['fixtures/not-mapped.mts']]) {
+      const fixtures = await buildRegistryFixtureFreshnessReport({
+        now: () => now,
+        provenance: [{
+          path: 'fixtures/example.mts', sourceDate: '2026-12-23', verifiedAt: '2026-12-23',
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+          sourceUrls: ['https://source.example/'], interpretation: 'Synthetic fixture.',
+        }],
+        capabilities: [{ ...profile, verificationFiles }],
+        readFixture: async () => bytes,
+      });
+      assert.equal(fixtures.summary.fileStates.current, 1);
+      assert.equal(fixtures.summary.profileStates.inconclusive, 1);
+      const builders = { registryFixtures: async () => fixtures };
+      const report = await buildSourceHealthReport({ now, builders });
+      const entry = report.entries.find(item => item.id === 'registry_fixtures');
+      assert.equal(entry?.state, 'unavailable');
+      assert.match(entry.detail, /Fixture files: 1 current.*Profiles: 0 current.*1 unavailable/u);
+      assert.equal(await main(['--strict'], { now, builders, stdout: writer().stream }), 1);
+    }
+  });
+
   test('keeps stale, malformed and unavailable states distinct and never replaces unavailable counts with zero', async () => {
     const now = daysAfterKevRelease(32);
     const builders: Partial<SourceHealthBuilders> = {
@@ -147,7 +177,7 @@ describe('offline source-health composition', () => {
       builders: { sslbl: () => sslblSnapshotHealth({ snapshot: {}, now }) },
       stdout: malformed.stream,
     }), 2);
-    assert.match(malformed.read(), /MALFORMED\s+SSL certificate/u);
+    assert.match(malformed.read(), /MALFORMED\s+Historical SSL certificate archive/u);
 
     const errors = writer();
     assert.equal(await main(['--strict', '--strict'], { stderr: errors.stream }), 2);

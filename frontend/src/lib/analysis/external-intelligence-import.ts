@@ -12,7 +12,7 @@ import {
 } from './case-response-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { hasUnsafeRetainedText } from '../../../../packages/interchange/retained-text.mts';
-import { markingFromText, tlpLabel } from '../../../../packages/interchange/sharing-policy.mts';
+import { markingFromText, mispTagMarkings, tlpLabel } from '../../../../packages/interchange/sharing-policy.mts';
 import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-integrity.mts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 
@@ -667,6 +667,7 @@ function parseMisp(
   const sourceName = text(event.info, 160) ?? 'MISP event';
   const eventLabels = tagNames(event.Tag);
   const eventMarkings = [
+    ...mispTagMarkings(event.Tag).map(tlpLabel),
     ...mispDistribution(event.distribution, ''),
     ...(text(record(event.SharingGroup)?.name, 160) ? [`sharing-group=${text(record(event.SharingGroup)?.name, 160)}`] : []),
   ];
@@ -723,10 +724,7 @@ function parseMisp(
       publisher,
       confidence: confidence(item.confidence),
       labels: [...new Set([...eventLabels, ...tagNames(item.Tag)])].sort().slice(0, 20),
-      markings: [
-        ...eventMarkings,
-        ...mispDistribution(item.distribution, 'attribute-'),
-      ].slice(0, 12),
+      markings: [...new Set([...eventMarkings, ...mispTagMarkings(item.Tag).map(tlpLabel), ...mispDistribution(item.distribution, 'attribute-')])],
       publisherValidity: expiry?.until ? { validFrom: null, validUntil: expiry.until } : null,
     });
   }
@@ -767,7 +765,13 @@ function finalizePreview(
   for (const candidate of parsed.candidates) {
     if (candidate.externalId && conflictKeys.has(candidate.externalId)) continue;
     const key = stableItemKey(candidate);
-    if (unique.has(key)) {
+    const previous = unique.get(key);
+    if (previous) {
+      if (parsed.format === 'misp') {
+        const markings = [...new Set([...previous.markings, ...candidate.markings])];
+        if (markings.length > MAX_ASSERTION_PROVENANCE_MARKINGS) throw new TypeError('Repeated MISP attributes have too many sharing restrictions.');
+        unique.set(key, { ...previous, markings });
+      }
       duplicatesSkipped += 1;
       continue;
     }

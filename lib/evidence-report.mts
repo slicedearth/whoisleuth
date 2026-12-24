@@ -1,7 +1,12 @@
 import { registryAccessProfileLabel } from './registry-access.mts';
+import { replayRegistrationTime } from './lookup-registration-times.mts';
+import { clockIssueSummary, qualifyLookupObservations } from './lookup-observation-times.mts';
 import { isSupportedRegistryInsightsVersion } from '../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence } from '../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
+import { AMBIGUOUS_REGISTRAR, hasMultipleRegistrars } from '../packages/evidence/registration-nameservers.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { retainedPageFieldEligibility } from '../packages/evidence/evidence-eligibility.mts';
+import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import {
   buildPortableGeneratorMetadata,
   portableGeneratorAttribution,
@@ -16,6 +21,8 @@ const MAX_REPORT_LIST_ITEMS = 50;
 const MAX_REPORT_COMPARISON_FIELDS = 20;
 const MAX_REPORT_RISK_FACTORS = 20;
 
+export const REPORT_READING_NOTE = 'Source status describes collection, not safety. The “Generated” time marks the export. Check each source for its own observation time and limitations.';
+
 type UnknownRecord = Record<string, unknown>;
 type ReportField = { label: string; value: string };
 type ReportGroup = { title: string; fields: ReportField[] };
@@ -24,6 +31,7 @@ type PublicationComparisonField = { label: string; status: string; registry: str
 type LookupEvidenceReportOptions = {
   includeAttribution?: boolean;
   registrarRdap?: unknown;
+  registryRegistrarAmbiguous?: boolean;
   risk?: unknown;
 };
 type LookupEvidenceReport = {
@@ -131,8 +139,9 @@ function entityName(value: unknown): unknown {
   return entity.name || entity.org || entity.handle || null;
 }
 
-function lifecycleValue(parsed: unknown, field: string): unknown {
-  const source = objectOrEmpty(parsed);
+function lifecycleValue(source: UnknownRecord, field: RegistrationDateField, observedAt: string | null): unknown {
+  const date = registrationDate(source, field, observedAt);
+  if (date.dateOnlyOrderUnknown) return `${date.value} · ${DATE_ONLY_ORDER_UNKNOWN}`;
   const lifecycle = objectOrEmpty(source.lifecycle);
   return lifecycle[`${field}Iso`] || lifecycle[field] || source[`${field}Iso`] || source[field] || null;
 }
@@ -155,17 +164,24 @@ function buildLookupEvidenceReport(
   const availabilityDiagnostics = objectOrEmpty(diagnostics.availability);
   const registrarRdapDiagnostics = objectOrEmpty(rdapDiagnostics.registrar);
   const registryAccess = objectOrEmpty(diagnostics.registryAccess);
-  const sources = objectOrEmpty(report.sources);
+  const exportedAt = typeof report.generatedAt === 'string' ? report.generatedAt : '';
+  const analysis = objectOrEmpty(report.analysis);
+  const { sources, availability, issues } = qualifyLookupObservations({
+    sources: objectOrEmpty(report.sources), diagnostics, availability: objectOrEmpty(analysis.availability),
+  }, { exportedAt, portable: true });
   const rdap = objectOrEmpty(sources.rdap);
   const whois = objectOrEmpty(sources.whois);
+  const registryTime = replayRegistrationTime('rdap', rdap, rdapDiagnostics, exportedAt);
+  const directoryTime = replayRegistrationTime('whois', whois, whoisDiagnostics, exportedAt);
+  const displayTime = (clock: ReturnType<typeof replayRegistrationTime>) => clock.afterExport
+    ? clock.afterExport + ' (later than the export clock; not used for chronology)' : clock.observedAt;
   const networkContext = objectOrEmpty(sources.network);
   const networkEndpoint = objectOrEmpty(networkContext.endpoint);
   const networkRdap = objectOrEmpty(networkContext.rdap);
   const networkRegistration = objectOrEmpty(networkContext.network);
   const rdapParsed = objectOrEmpty(rdap.parsed);
   const whoisParsed = objectOrEmpty(whois.parsed);
-  const analysis = objectOrEmpty(report.analysis);
-  const availability = objectOrEmpty(analysis.availability);
+  const quality = isWebCollectionQuality(availability.webCollectionQuality) ? availability.webCollectionQuality : null;
   const comparison = objectOrEmpty(analysis.registryComparison);
   const registryInsights = objectOrEmpty(analysis.registryInsights);
   const registryLifecycle = objectOrEmpty(registryInsights.lifecycle);
@@ -201,8 +217,14 @@ function buildLookupEvidenceReport(
   const registryPublicationHealth = objectOrEmpty(registrarComparisonHealth.registry);
   const registrarPublicationHealth = objectOrEmpty(registrarComparisonHealth.registrar);
   const registrarRdap = objectOrEmpty(options.registrarRdap);
+  const includeRegistrarPublication = Object.keys(registrarRdap).length > 0;
+  const registrarClock = replayRegistrationTime('rdap', registrarRdap, registrarRdapDiagnostics, exportedAt);
+  const registrarTime = displayTime(registrarClock);
   const registrarRdapParsed = objectOrEmpty(registrarRdap.parsed);
+  const registryAmbiguous = options.registryRegistrarAmbiguous || hasMultipleRegistrars(rdapParsed);
+  const registrarAmbiguous = registrarRdapParsed.registrarAmbiguous === true || hasMultipleRegistrars(registrarRdapParsed);
   const dns = objectOrEmpty(availability.dns);
+  const mail = dnsMailFlags(dns, availability);
   const dnsRecords = objectOrEmpty(dns.records);
   const soa = objectOrEmpty(Array.isArray(dnsRecords.soa) ? dnsRecords.soa[0] : null);
   const http = objectOrEmpty(availability.http);
@@ -234,14 +256,14 @@ function buildLookupEvidenceReport(
         reportField('Source status', displayLabel(rdapDiagnostics.status || rdap.status)),
         reportField('Endpoint', rdap.endpoint),
         reportField('HTTP status', rdap.httpStatus),
-        reportField('Fetched', rdap.fetchedAt),
+        reportField('Fetched', displayTime(registryTime)),
         reportField('Domain', rdapParsed.domain),
         reportField('Registry object ID', rdapParsed.handle),
-        reportField('Registrar', entityName(rdapParsed.registrar)),
+        reportField('Registrar', registryAmbiguous ? AMBIGUOUS_REGISTRAR : entityName(rdapParsed.registrar)),
         reportField('Registrar IANA ID', rdapParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(rdapParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(rdapParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(rdapParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(rdapParsed, 'createdDate', registryTime.observedAt)),
+        reportField('Expires', lifecycleValue(rdapParsed, 'expiryDate', registryTime.observedAt)),
+        reportField('Last updated', lifecycleValue(rdapParsed, 'updatedDate', registryTime.observedAt)),
         reportField('DNSSEC', rdapParsed.dnssec),
         reportField('Statuses', listText(rdapParsed.statuses)),
         reportField('Name servers', listText(rdapParsed.nameservers)),
@@ -255,13 +277,13 @@ function buildLookupEvidenceReport(
         reportField('Endpoint', registrarRdap.endpoint),
         reportField('Transport', displayLabel(registrarRdap.transportSecurity)),
         reportField('HTTP status', registrarRdap.upstreamStatus),
-        reportField('Fetched', registrarRdap.fetchedAt),
+        reportField('Fetched', registrarTime),
         reportField('Domain', registrarRdapParsed.domain),
-        reportField('Registrar', entityName(registrarRdapParsed.registrar)),
+        reportField('Registrar', registrarAmbiguous ? AMBIGUOUS_REGISTRAR : entityName(registrarRdapParsed.registrar)),
         reportField('Registrar IANA ID', registrarRdapParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(registrarRdapParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(registrarRdapParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(registrarRdapParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(registrarRdapParsed, 'createdDate', registrarClock.observedAt)),
+        reportField('Expires', lifecycleValue(registrarRdapParsed, 'expiryDate', registrarClock.observedAt)),
+        reportField('Last updated', lifecycleValue(registrarRdapParsed, 'updatedDate', registrarClock.observedAt)),
         reportField('DNSSEC', registrarRdapParsed.dnssec),
         reportField('Statuses', listText(registrarRdapParsed.statuses)),
         reportField('Name servers', listText(registrarRdapParsed.nameservers)),
@@ -272,16 +294,16 @@ function buildLookupEvidenceReport(
       title: 'WHOIS',
       fields: [
         reportField('Source status', displayLabel(whoisDiagnostics.status || whois.status)),
-        reportField('Queried', whois.queriedAt),
+        reportField('Queried', displayTime(directoryTime)),
         reportField('Authoritative hop', whois.authoritativeHop),
         reportField('Failed hop', whois.failedHop),
         reportField('Domain', whoisParsed.domainName),
         reportField('Registry object ID', whoisParsed.registryDomainId),
         reportField('Registrar', entityName(whoisParsed.registrar)),
         reportField('Registrar IANA ID', whoisParsed.registrarIanaId),
-        reportField('Created', lifecycleValue(whoisParsed, 'createdDate')),
-        reportField('Expires', lifecycleValue(whoisParsed, 'expiryDate')),
-        reportField('Last updated', lifecycleValue(whoisParsed, 'updatedDate')),
+        reportField('Created', lifecycleValue(whoisParsed, 'createdDate', directoryTime.observedAt)),
+        reportField('Expires', lifecycleValue(whoisParsed, 'expiryDate', directoryTime.observedAt)),
+        reportField('Last updated', lifecycleValue(whoisParsed, 'updatedDate', directoryTime.observedAt)),
         reportField('DNSSEC', whoisParsed.dnssec),
         reportField('Statuses', listText(whoisParsed.statuses)),
         reportField('Name servers', listText(whoisParsed.nameservers)),
@@ -364,10 +386,12 @@ function buildLookupEvidenceReport(
   const comparisonFields: ComparisonField[] = Array.isArray(comparison.fields)
     ? comparison.fields.slice(0, MAX_REPORT_COMPARISON_FIELDS).map((value) => {
       const item = objectOrEmpty(value);
+      // The portable comparison has no contact inventory. A readable report can still explain the omission.
+      const ambiguous = registryAmbiguous && item.label === 'Registrar';
       return {
         label: cleanReportText(item.label),
-        status: displayLabel(item.status),
-        rdap: cleanReportText(item.rdapDisplay),
+        status: ambiguous ? 'Not comparable' : displayLabel(item.status),
+        rdap: ambiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.rdapDisplay),
         whois: cleanReportText(item.whoisDisplay),
       };
     })
@@ -375,11 +399,12 @@ function buildLookupEvidenceReport(
   const registrarComparisonFields: PublicationComparisonField[] = Array.isArray(registrarComparison.fields)
     ? registrarComparison.fields.slice(0, MAX_REPORT_COMPARISON_FIELDS).map((value) => {
       const item = objectOrEmpty(value);
+      const registrar = item.label === 'Registrar';
       return {
         label: cleanReportText(item.label),
-        status: displayLabel(item.status),
-        registry: cleanReportText(item.registryDisplay),
-        registrar: cleanReportText(item.registrarDisplay),
+        status: registrar && (registryAmbiguous || registrarAmbiguous) ? 'Not comparable' : displayLabel(item.status),
+        registry: registrar && registryAmbiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.registryDisplay),
+        registrar: registrar && registrarAmbiguous ? AMBIGUOUS_REGISTRAR : cleanReportText(item.registrarDisplay),
       };
     })
     : [];
@@ -406,17 +431,19 @@ function buildLookupEvidenceReport(
       reportField('Risk score', risk.score === null ? null : `${risk.score}/100`),
       reportField('Risk model', risk.modelVersion === null ? null : `v${risk.modelVersion}`),
       reportField('Risk factors', risk.factors.length ? listText(risk.factors) : risk.score === null ? null : 'None observed'),
-      reportField('Detail', availability.detail),
+      reportField('Detail', availability.detail === 'Domain is registered and shows no for-sale signals.' && quality?.page !== 'complete'
+        ? 'The domain is registered. A complete website observation was not recorded.' : availability.detail),
       reportField('Website activity', displayLabel(availability.activityStatus)),
       reportField('Website observation', availability.websiteProbeDetail),
-      reportField('Deep scan complete', yesNoUnknown(availability.deepScanComplete)),
-      reportField('MX observed', yesNoUnknown(availability.hasMx)),
-      reportField('SPF observed', yesNoUnknown(availability.hasSpf)),
-      reportField('DMARC observed', yesNoUnknown(availability.hasDmarc)),
+      reportField('Core Deep sources enabled', yesNoUnknown(availability.deepScanComplete)),
+      reportField('Page and favicon collection', displayLabel(quality?.combined)),
+      reportField('MX observed', yesNoUnknown(mail.hasMx)),
+      reportField('SPF observed', yesNoUnknown(mail.hasSpf)),
+      reportField('DMARC observed', yesNoUnknown(mail.hasDmarc)),
     ],
     registryGroups: [
       groups.registryRdap,
-      ...(Object.keys(registrarRdap).length ? [groups.registrarRdap] : []),
+      ...(includeRegistrarPublication ? [groups.registrarRdap] : []),
       groups.whois,
     ],
     registrarStanding: registrarStanding.version === 1 ? [
@@ -483,12 +510,14 @@ function buildLookupEvidenceReport(
       reportField('Diagnostics version', diagnostics.version),
       reportField('RDAP', displayLabel(rdapDiagnostics.status)),
       reportField('Registrar RDAP', displayLabel(registrarRdapDiagnostics.status)),
+      ...(!includeRegistrarPublication && registrarTime ? [reportField('Registrar RDAP fetched', registrarTime)] : []),
       reportField('WHOIS', displayLabel(whoisDiagnostics.status)),
       reportField('Availability', displayLabel(availabilityDiagnostics.status)),
       ...(networkContext.contextVersion === 1 ? [reportField('Observed network context', displayLabel(networkContext.status))] : []),
       ...registryAccessFields,
     ],
     limitations: [
+      ...clockIssueSummary({ ...objectOrEmpty(diagnostics.clockIssues), ...issues }),
       'This report summarises point-in-time observations and registry publications. It does not prove ownership, activity, availability, or maliciousness.',
       'Missing, skipped, partial, unsupported, or failed sources are inconclusive rather than negative evidence.',
       'The Risk score is a versioned heuristic review priority, not a probability or determination of maliciousness. Review its listed factors and the underlying source states.',

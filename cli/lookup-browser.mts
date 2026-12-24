@@ -8,7 +8,7 @@ import type { LookupSourceSettlement } from '../lib/lookup.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
 import type { CliLookupDiffDocument } from './lookup-diff.mts';
 import type { CliCommandContext } from './runner-types.mts';
-import { CliUsageError } from './errors.mts';
+import { CliUsageError, hasUnsafeCliText } from './errors.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import {
   terminalPresentation,
@@ -23,6 +23,7 @@ import {
   MAX_LOOKUP_BROWSER_SEARCH_SCALARS,
   boundedBrowserDimensions,
   boundedSearchText,
+  buildLookupActionsFrame,
   buildLookupBrowserHelpFrame,
   buildLookupBrowserFrame,
   buildLookupBrowserPanels,
@@ -33,6 +34,7 @@ import {
   buildLookupCollectionFrame,
   findLookupBrowserMatches,
   renderedPanelLineOffset,
+  searchBodyWidth,
   renderLookupBrowser,
   terminalDisplayWidth,
   type LookupBrowserCollectionSource,
@@ -154,7 +156,8 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   let settled = false;
   let pendingInput = '';
   let escapeTimer: ReturnType<typeof setTimeout> | null = null;
-  let view: 'normal' | 'help' | 'search' = 'normal';
+  let view: 'normal' | 'help' | 'search' | 'palette' = 'normal';
+  let actionIndex = 0;
   let searchDraft = '';
   let searchNotice = '';
   let searchQuery = '';
@@ -162,6 +165,13 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
   let searchMatchIndex = 0;
   let searchTruncated = false;
   let renderedWidth = 100;
+  // Keep one in-memory return point, not a history of navigation or queries.
+  // The panel and match arrays are replaced, never mutated, on each jump.
+  const position = () => ({
+    panels, activeIndex, diffFocus, scrollOffset, renderedWidth,
+    searchQuery, searchMatches, searchMatchIndex, searchTruncated,
+  });
+  let previous: ReturnType<typeof position> | null = null;
   let inputDecoder = new StringDecoder('utf8');
 
   return new Promise<UnknownRecord>((resolve, reject) => {
@@ -188,6 +198,8 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           collecting,
           ...(options.diffPanels ? { diffFocus: true } : {}),
         });
+      } else if (view === 'palette') {
+        value = buildLookupActionsFrame(actions().map(action => action.label), actionIndex, searchDraft, searchNotice, geometry);
       } else if (view === 'search' && document) {
         value = buildLookupBrowserSearchFrame(document, searchDraft, searchNotice, geometry);
       } else if (collecting) {
@@ -207,9 +219,11 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
           panels,
           activeIndex,
           scrollOffset,
+          canGoBack: previous !== null,
           ...geometry,
           environment,
           ...(searchStatus ? { searchStatus } : {}),
+          ...(searchMatches.length ? { searchMatch: searchMatches[searchMatchIndex]! } : {}),
           ...(options.diffPanels ? { diffFocus } : {}),
         });
         scrollOffset = frame.scrollOffset;
@@ -270,11 +284,12 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       searchMatchIndex = 0;
       searchTruncated = false;
     };
-    const movePanel = (offset: number, preserveSearch = false) => {
+    const movePanel = (offset: number) => {
       if (!panels.length) return;
+      previous = position();
       activeIndex = (activeIndex + offset + panels.length) % panels.length;
       scrollOffset = 0;
-      if (!preserveSearch) clearSearch();
+      clearSearch();
       redraw();
     };
     const scrollBy = (offset: number) => {
@@ -319,7 +334,7 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       if (!match) return;
       activeIndex = match.panelIndex;
       const panel = panels[match.panelIndex];
-      scrollOffset = panel ? renderedPanelLineOffset(panel, match.lineIndex, renderedWidth) : 0;
+      scrollOffset = panel && !match.heading ? renderedPanelLineOffset(panel, match.lineIndex, searchBodyWidth(renderedWidth), match.contentOffset) : 0;
       redraw();
     };
     const onResize = () => {
@@ -327,11 +342,20 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         const match = searchMatches[searchMatchIndex];
         const panel = match ? panels[match.panelIndex] : null;
         const width = boundedBrowserDimensions(output.columns === undefined ? {} : { width: output.columns }).width;
-        if (match && panel) scrollOffset = renderedPanelLineOffset(panel, match.lineIndex, width);
+        if (match && panel && !match.heading) scrollOffset = renderedPanelLineOffset(panel, match.lineIndex, searchBodyWidth(width), match.contentOffset);
       }
       redraw();
     };
+    const goBack = () => {
+      if (!previous) return;
+      const saved = previous;
+      previous = position();
+      ({ panels, activeIndex, diffFocus, scrollOffset, searchQuery, searchMatches, searchMatchIndex, searchTruncated } = saved);
+      if (renderedWidth !== saved.renderedWidth && searchMatches.length) applySearchMatch();
+      else redraw();
+    };
     const commitSearch = () => {
+      previous = position();
       searchQuery = searchDraft.trim();
       const result = findLookupBrowserMatches(panels, searchQuery);
       searchMatches = result.matches;
@@ -345,13 +369,65 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
     };
     const moveSearchMatch = (offset: number) => {
       if (!searchMatches.length) return;
+      if (searchMatches.length > 1) previous = position();
       searchMatchIndex = (searchMatchIndex + offset + searchMatches.length) % searchMatches.length;
       applySearchMatch();
     };
+    const openView = (next: typeof view) => {
+      view = next;
+      searchDraft = '';
+      searchNotice = '';
+      actionIndex = 0;
+      redraw();
+    };
+    const cycleFocus = () => {
+      if (!options.diffPanels) return;
+      // Keep the panel if it still exists. Matches belong to the previous focus.
+      const currentId = panels[activeIndex]?.id;
+      previous = position();
+      diffFocus = LOOKUP_DIFF_FOCUS_ORDER[(LOOKUP_DIFF_FOCUS_ORDER.indexOf(diffFocus) + 1) % LOOKUP_DIFF_FOCUS_ORDER.length]!;
+      panels = [...options.diffPanels(diffFocus)];
+      activeIndex = Math.max(0, panels.findIndex(panel => panel.id === currentId));
+      scrollOffset = 0;
+      clearSearch();
+      redraw();
+    };
+    // Only local view operations. Filter the panel labels, never hidden evidence
+    // or a command catalogue, and never interpret the draft as an instruction.
+    const actions = () => {
+      const items = panels.slice(0, MAX_LOOKUP_BROWSER_PANELS).map((panel, index) => ({
+        label: `Panel ${index + 1} · ${safeTerminalValue(panel.label)}`, run: () => movePanel(index - activeIndex),
+      }));
+      items.push(
+        { label: 'Search evidence', run: () => openView('search') },
+        { label: 'Help and shortcuts', run: () => openView('help') },
+        { label: 'Top of panel', run: () => { previous = position(); scrollTo(0); } },
+        { label: 'Bottom of panel', run: () => { previous = position(); scrollOffset = Number.MAX_SAFE_INTEGER; redraw(); } },
+      );
+      if (previous) items.push({ label: 'Back to previous position', run: goBack });
+      if (options.diffPanels) items.push({ label: 'Cycle comparison focus', run: cycleFocus });
+      if (searchMatches.length) items.push(
+        { label: 'Next match', run: () => moveSearchMatch(1) },
+        { label: 'Previous match', run: () => moveSearchMatch(-1) },
+      );
+      if (searchQuery) items.push({ label: 'Clear search', run: () => { previous = position(); clearSearch(); redraw(); } });
+      const terms = searchDraft.trim().toLowerCase().split(/\s+/u);
+      return items.filter(item => terms.every(term => item.label.toLowerCase().includes(term)));
+    };
+    const selectAction = () => {
+      if (searchNotice) return;
+      const selected = actions()[actionIndex];
+      if (!selected) return;
+      view = 'normal';
+      searchDraft = '';
+      selected.run();
+    };
+    const editing = () => view === 'search' || view === 'palette';
     const appendSearchCharacter = (character: string) => {
       const candidate = `${searchDraft}${character}`;
       try {
         searchDraft = boundedSearchText(candidate);
+        actionIndex = 0;
         searchNotice = '';
       } catch (error) {
         searchNotice = error instanceof Error ? error.message : 'Search input exceeds its bound.';
@@ -359,18 +435,20 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       redraw();
     };
     const processSearchCharacter = (character: string): boolean => {
-      if (view !== 'search') return false;
+      if (!editing()) return false;
       if (character === '\r' || character === '\n') {
-        commitSearch();
+        if (view === 'palette') selectAction();
+        else commitSearch();
         return true;
       }
       if (character === '\u0008' || character === '\u007f') {
         searchDraft = Array.from(searchDraft).slice(0, -1).join('');
+        actionIndex = 0;
         searchNotice = '';
         redraw();
         return true;
       }
-      if (!/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/u.test(character)) {
+      if (!hasUnsafeCliText(character)) {
         appendSearchCharacter(character);
       } else {
         searchNotice = 'Search input is not valid bounded UTF-8 text.';
@@ -393,7 +471,11 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
               return;
             }
             pendingInput = pendingInput.slice(sequence.length);
-            if (!browserTooSmall(output) && !collecting && view === 'normal') {
+            if (!browserTooSmall(output) && view === 'palette' && (sequence === '\u001b[A' || sequence === '\u001b[B')) {
+              const count = actions().length;
+              if (count) actionIndex = (actionIndex + count + (sequence.endsWith('A') ? -1 : 1)) % count;
+              redraw();
+            } else if (!browserTooSmall(output) && !collecting && view === 'normal') {
               if (sequence === '\u001b[D' || sequence === '\u001b[Z') movePanel(-1);
               else if (sequence === '\u001b[C') movePanel(1);
               else if (sequence === '\u001b[A') scrollBy(-1);
@@ -434,22 +516,11 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         }
         if (collecting || view === 'help') continue;
         if (character === '\r' || character === '\n') { finish(); return; }
-        if (character === '/') {
-          view = 'search';
-          searchDraft = '';
-          searchNotice = '';
-          redraw();
-        } else if ((character === 'f' || character === 'F') && options.diffPanels) {
-          // Keep the current panel when the new focus still has it; otherwise return to the overview. Search matches
-          // belonged to the previous panels, so they are cleared rather than remapped.
-          const currentId = panels[activeIndex]?.id;
-          diffFocus = LOOKUP_DIFF_FOCUS_ORDER[(LOOKUP_DIFF_FOCUS_ORDER.indexOf(diffFocus) + 1) % LOOKUP_DIFF_FOCUS_ORDER.length]!;
-          panels = [...options.diffPanels(diffFocus)];
-          activeIndex = Math.max(0, panels.findIndex((panel) => panel.id === currentId));
-          scrollOffset = 0;
-          clearSearch();
-          redraw();
-        } else if (character === 'n') moveSearchMatch(1);
+        if (character === '/') openView('search');
+        else if (character === ':') openView('palette');
+        else if (character === 'b' || character === 'B') goBack();
+        else if (character === 'f' || character === 'F') cycleFocus();
+        else if (character === 'n') moveSearchMatch(1);
         else if (character === 'N') moveSearchMatch(-1);
         else if (character === '\t' || character === 'l' || character === 'L') movePanel(1);
         else if (character === 'h' || character === 'H') movePanel(-1);
@@ -457,13 +528,16 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
         else if (character === 'k' || character === 'K') scrollBy(-1);
         else if (/^[1-9]$/u.test(character)) {
           const requested = Number(character) - 1;
-          if (requested < panels.length) {
-            activeIndex = requested;
-            scrollOffset = 0;
-            clearSearch();
-            redraw();
-          }
+          if (requested < panels.length) movePanel(requested - activeIndex);
         }
+      }
+    };
+    const discardInput = (notice = `Search input is limited to ${MAX_LOOKUP_BROWSER_SEARCH_SCALARS} characters and ${MAX_LOOKUP_BROWSER_SEARCH_BYTES} UTF-8 bytes.`) => {
+      inputDecoder = new StringDecoder('utf8');
+      pendingInput = '';
+      if (editing()) {
+        searchNotice = notice;
+        redraw();
       }
     };
     const onData = (chunk: unknown) => {
@@ -471,50 +545,18 @@ function runLookupBrowserSession(options: InternalLookupBrowserOptions): Promise
       escapeTimer = null;
       let rawChunk: Buffer;
       if (Buffer.isBuffer(chunk)) {
-        if (chunk.length > MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES) {
-          inputDecoder = new StringDecoder('utf8');
-          pendingInput = '';
-          if (view === 'search') {
-            searchNotice = `Search input is limited to ${MAX_LOOKUP_BROWSER_SEARCH_SCALARS} characters and ${MAX_LOOKUP_BROWSER_SEARCH_BYTES} UTF-8 bytes.`;
-            redraw();
-          }
-          return;
-        }
+        if (chunk.length > MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES) return discardInput();
         rawChunk = chunk;
       } else {
         const supplied = String(chunk ?? '');
         if (supplied.length > MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES
-          || Buffer.byteLength(supplied, 'utf8') > MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES) {
-          inputDecoder = new StringDecoder('utf8');
-          pendingInput = '';
-          if (view === 'search') {
-            searchNotice = `Search input is limited to ${MAX_LOOKUP_BROWSER_SEARCH_SCALARS} characters and ${MAX_LOOKUP_BROWSER_SEARCH_BYTES} UTF-8 bytes.`;
-            redraw();
-          }
-          return;
-        }
+          || Buffer.byteLength(supplied, 'utf8') > MAX_LOOKUP_BROWSER_INPUT_CHUNK_BYTES) return discardInput();
         rawChunk = Buffer.from(supplied, 'utf8');
       }
       const value = inputDecoder.write(rawChunk);
-      if (value.includes('\ufffd')) {
-        inputDecoder = new StringDecoder('utf8');
-        pendingInput = '';
-        if (view === 'search') {
-          searchNotice = 'Search input must be valid UTF-8 text.';
-          redraw();
-        }
-        return;
-      }
+      if (value.includes('\ufffd')) return discardInput('Search input must be valid UTF-8 text.');
       const combinedInput = `${pendingInput}${value}`;
-      if (combinedInput.length > MAX_PENDING_INPUT_LENGTH) {
-        inputDecoder = new StringDecoder('utf8');
-        pendingInput = '';
-        if (view === 'search') {
-          searchNotice = `Search input is limited to ${MAX_LOOKUP_BROWSER_SEARCH_SCALARS} characters and ${MAX_LOOKUP_BROWSER_SEARCH_BYTES} UTF-8 bytes.`;
-          redraw();
-        }
-        return;
-      }
+      if (combinedInput.length > MAX_PENDING_INPUT_LENGTH) return discardInput();
       pendingInput = combinedInput;
       processPendingInput();
     };
@@ -608,9 +650,10 @@ export function browseOfflinePanels(
   return runLookupBrowserSession({ ...options, document: { query, mode }, panels }).then(() => undefined);
 }
 
-function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions): Promise<void> {
+function browseLookupComparison(document: CliLookupDiffDocument, options: LookupBrowserOptions, observations: readonly string[] = []): Promise<void> {
   return runLookupBrowserSession({ ...options, document: { query: `${document.left.domain} ↔ ${document.right.domain}`, mode: 'offline comparison' },
-    panels: buildLookupDiffBrowserPanels(document), diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus) }).then(() => undefined);
+    panels: buildLookupDiffBrowserPanels(document, 'all', observations),
+    diffPanels: (focus) => buildLookupDiffBrowserPanels(document, focus, observations) }).then(() => undefined);
 }
 
 function browseLookupOperation(options: LookupBrowserOperationOptions): Promise<UnknownRecord> {

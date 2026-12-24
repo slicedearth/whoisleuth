@@ -7,6 +7,7 @@ import {
   type ScanResult,
 } from '../analysis/bulk-result-model.ts';
 import { preservePriorBulkResult } from '../analysis/bulk-retry-plan.ts';
+import { BulkUsageLimitError } from '../analysis/bulk-lookup-controller.ts';
 import type { CompactLookupHttpResponse } from '../analysis/lookup-response.ts';
 import type { ActiveBrandProfileSourceState, BrandProfile } from '../brand-profiles.ts';
 import type { BulkProfileContextProvenance } from '../analysis/bulk-session-model.ts';
@@ -140,6 +141,7 @@ async function executeBulkScan(
         }
       } catch (cause) {
         if (controller.signal.aborted || !ownsScan()) break;
+        if (cause instanceof BulkUsageLimitError) throw cause;
         next = failedResult(
           domain,
           cause instanceof Error ? cause.message : 'Lookup failed',

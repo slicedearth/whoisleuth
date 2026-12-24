@@ -189,33 +189,6 @@ function successfulRequest<T>(result: T): IDBRequest<T> {
   return request;
 }
 
-function successfulCursorRequest<T>(values: readonly T[]): IDBRequest<IDBCursorWithValue | null> {
-  const request = {
-    result: null,
-    error: null,
-    onsuccess: null,
-    onerror: null,
-  } as unknown as IDBRequest<IDBCursorWithValue | null>;
-  let index = 0;
-  const deliver = () => {
-    const value = values[index];
-    Object.assign(request, {
-      result: value === undefined
-        ? null
-        : {
-            value,
-            continue() {
-              index += 1;
-              queueMicrotask(deliver);
-            },
-          } as IDBCursorWithValue,
-    });
-    request.onsuccess?.call(request, new Event('success'));
-  };
-  queueMicrotask(deliver);
-  return request;
-}
-
 type DelayedWriteOutcome =
   | 'committed'
   | 'unknown'
@@ -227,6 +200,7 @@ type DelayedWriteOutcome =
 function delayedWriteFactory(outcome: DelayedWriteOutcome, onwrite: () => void = () => {}): {
   factory: IDBFactory;
   state: DelayedWriteState;
+  pages: number[];
   recoveryStarted: Promise<void>;
   releaseRecovery: () => void;
   acknowledge: () => void;
@@ -249,6 +223,7 @@ function delayedWriteFactory(outcome: DelayedWriteOutcome, onwrite: () => void =
     recoveryReturned: false,
   };
 
+  const pages: number[] = [];
   const database = {
     onversionchange: null,
     close() {},
@@ -266,11 +241,19 @@ function delayedWriteFactory(outcome: DelayedWriteOutcome, onwrite: () => void =
           state.records = [...state.records.filter((item) => item.lookupKey !== value.lookupKey), value];
           return successfulRequest(value.key);
         },
-        index() {
+        index(name: string) {
+          if (name === 'collection') {
+            return { count: (id: string) => successfulRequest(state.records.filter(row => row.collection === id).length) } as unknown as IDBIndex;
+          }
+          assert.equal(name, 'collection-order');
           return {
-            openCursor(query?: IDBValidKey | IDBKeyRange | null) {
-              const collection = typeof query === 'string' ? query : null;
-              return successfulCursorRequest(state.records.filter((record) => !collection || record.collection === collection));
+            getAll(range: IDBKeyRange, count: number) {
+              pages.push(count);
+              const [collection, start] = range.lower as [string, number];
+              const [, end] = range.upper as [string, number];
+              return successfulRequest(state.records
+                .filter(row => row.collection === collection && row.ordinal >= start && row.ordinal <= end)
+                .sort((a, b) => a.ordinal - b.ordinal).slice(0, count));
             },
           } as unknown as IDBIndex;
         },
@@ -353,6 +336,7 @@ function delayedWriteFactory(outcome: DelayedWriteOutcome, onwrite: () => void =
 
   return {
     state,
+    pages,
     recoveryStarted,
     releaseRecovery: resumeRecovery,
     acknowledge: () => {
@@ -381,7 +365,7 @@ function installKeyRangeStub(): () => void {
   const original = Object.getOwnPropertyDescriptor(globalThis, 'IDBKeyRange');
   Object.defineProperty(globalThis, 'IDBKeyRange', {
     configurable: true,
-    value: { bound: () => ({}) },
+    value: { bound: (lower: IDBValidKey, upper: IDBValidKey) => ({ lower, upper }) },
   });
   return () => {
     if (original) Object.defineProperty(globalThis, 'IDBKeyRange', original);
@@ -484,7 +468,7 @@ function readyEmptyCollectionsFactory(
           }
           return {
             index() {
-              return { openCursor: () => successfulCursorRequest([]) } as unknown as IDBIndex;
+              return { count: () => successfulRequest(0) } as unknown as IDBIndex;
             },
           } as unknown as IDBObjectStore;
         },
@@ -1019,6 +1003,34 @@ test('observes a deferred transaction timeout without masking the caller rejecti
   }
 });
 
+test('bounded record pages preserve order and stop fetching when a page exceeds the shared byte budget', async () => {
+  const restoreKeyRange = installKeyRangeStub();
+  try {
+    const definition = { ...WRITE_DEFINITION, maximumRecords: 40 };
+    const harness = delayedWriteFactory('committed');
+    const provider = new BrowserLocalDataProvider({
+      databaseName: 'fixture-paged-records', indexedDB: harness.factory, storage: NULL_STORAGE,
+    });
+    await provider.initialize([definition]);
+    const values = Array.from({ length: 35 }, (_, i) => String(i));
+    const prepared = await prepareLocalDataContent(definition, values, plaintextJsonCodec);
+    harness.state.manifest = {
+      ...harness.state.manifest, recordCount: values.length, source: 'application',
+      serializedBytes: prepared.serializedBytes, digest: prepared.digest,
+    };
+    harness.state.records = [...prepared.records].reverse();
+    assert.deepEqual(await provider.read(definition), values);
+    assert.deepEqual(harness.pages, [16, 16, 3]);
+
+    harness.pages.length = 0;
+    harness.state.records = values.map((value, ordinal) => storedRecord(value, 'x'.repeat(80), ordinal));
+    await assert.rejects(provider.read(definition), /invalid stored record/iu);
+    assert.deepEqual(harness.pages, [16, 16]);
+  } finally {
+    restoreKeyRange();
+  }
+});
+
 test('admits IndexedDB records incrementally before retaining bounded payloads', async (t) => {
   const restoreKeyRange = installKeyRangeStub();
   try {
@@ -1030,6 +1042,18 @@ test('admits IndexedDB records incrementally before retaining bounded payloads',
         )),
         manifestCount: WRITE_DEFINITION.maximumRecords,
         expected: /bounded record count/iu,
+      },
+      {
+        name: 'unlisted row',
+        records: [storedRecord('fixture-0', '{}', 0)],
+        manifestCount: 0,
+        expected: /record count does not match/iu,
+      },
+      {
+        name: 'missing first ordinal',
+        records: [storedRecord('fixture-1', '{}', 1)],
+        manifestCount: 1,
+        expected: /incomplete record sequence/iu,
       },
       {
         name: 'declared payload bytes',

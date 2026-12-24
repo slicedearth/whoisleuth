@@ -1,3 +1,4 @@
+import { CASE_CONTAINMENT_INPUT_SCHEMA, CASE_CONTAINMENT_HANDOFF_SCHEMA } from '../contracts/case-containment.mts';
 import type { CaseRecord } from './case-record-contracts.mts';
 import { projectCaseForAudience, type CaseAudience } from './case-record-projection.mts';
 import { readEditableCaseExport } from './case-export-input.mts';
@@ -6,8 +7,7 @@ import { escapeCaseMarkdownInline } from './case-markdown.mts';
 import { MAX_CASE_ASSERTIONS, MAX_CASE_EVIDENCE_PINS } from '../contracts/case-portability.mts';
 import { caseSelectedEvidenceSourceLimitations } from './case-evidence-links.mts';
 
-export const CASE_CONTAINMENT_INPUT_SCHEMA = 'whoisleuth.internal-containment.input';
-export const CASE_CONTAINMENT_HANDOFF_SCHEMA = 'whoisleuth.internal-containment';
+export { CASE_CONTAINMENT_INPUT_SCHEMA, CASE_CONTAINMENT_HANDOFF_SCHEMA };
 export const CASE_CONTAINMENT_VERSION = 1;
 export const MAX_CONTAINMENT_ASSERTIONS = 20;
 export const MAX_CONTAINMENT_PINS = 40;

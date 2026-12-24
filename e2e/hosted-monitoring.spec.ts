@@ -1,24 +1,26 @@
 import { expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
+import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
+import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 
 const NOW = '2026-07-16T12:00:00.000Z';
 const WATCHLIST_KEY = 'whois-rdap-watchlist-v1';
 
-function localEntry(domain = 'alpha.invalid') {
+function localEntry(domain = 'alpha.invalid', ...more: string[]) {
   return {
     updatedAt: NOW,
-    results: [{
-      domain,
+    results: [domain, ...more].map(name => ({
+      domain: name,
       scanDepth: 'fast',
       availability: 'registered',
       mutationTypes: [],
-    }],
+    })),
     baseline: [],
-    history: [],
+    history: [] as Array<Record<string, unknown>>,
   };
 }
 
@@ -118,9 +120,9 @@ function managementResponse(
   };
 }
 
-async function seedLocalWatchlist(page: Page) {
+async function seedLocalWatchlist(page: Page, entry = localEntry(), others: Record<string, ReturnType<typeof localEntry>> = {}) {
   const value = currentBrowserLocalDocument('watchlists', {
-    watchlists: { 'Priority domains': localEntry() },
+    watchlists: { 'Priority domains': entry, ...others },
   });
   await page.addInitScript(({ key, value }) => {
     localStorage.setItem(key, JSON.stringify(value));
@@ -148,9 +150,16 @@ async function installManagementMock(
   let watchlists = structuredClone(initial);
   const commands: Array<Record<string, unknown>> = [];
   let readCount = 0;
+  let malformedReads = 0;
   await page.route('**/api/scheduled-monitor', async (route: Route) => {
     if (route.request().method() === 'GET') {
       readCount += 1;
+      if (malformedReads > 0) {
+        // A malformed snapshot is rejected by the client's response parser.
+        malformedReads -= 1;
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ malformed: true }) });
+        return;
+      }
       if (refreshGate && readCount > 1) {
         refreshGate.started();
         await refreshGate.wait;
@@ -160,6 +169,16 @@ async function installManagementMock(
     }
     const command = route.request().postDataJSON() as Record<string, unknown>;
     commands.push(structuredClone(command));
+    // Mirrors the hosted rule: a supplied reviewed-content precondition must match the stored watchlist.
+    const target = watchlists.find(item => item.id === command.id);
+    if (command.action === 'update' && Object.hasOwn(command, 'expectedContent')
+      && (!target || scheduledWatchlistContentPrecondition(target) !== command.expectedContent)) {
+      await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
+        error: 'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
+        errorCode: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
+      }) });
+      return;
+    }
     let action = 'updated';
     let id = String(command.id || 'hosted-watchlist01');
     if (command.action === 'create') {
@@ -199,7 +218,11 @@ async function installManagementMock(
       body: JSON.stringify(managementResponse(watchlists, action, id, recovery)),
     });
   });
-  return { commands, watchlists: () => structuredClone(watchlists) };
+  return {
+    commands, watchlists: () => structuredClone(watchlists), reads: () => readCount,
+    setWatchlists: (next: HostedItem[]) => { watchlists = structuredClone(next); },
+    failNextReads: (count: number) => { malformedReads = count; },
+  };
 }
 
 test('disabled hosted monitoring stays read-only and makes no management request', async ({ page }) => {
@@ -248,9 +271,16 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   await expect(item).toContainText('Idle');
   const replace = item.getByRole('button', { name: 'Replace from browser' });
   await expect(replace).toHaveAccessibleDescription(/anyone signed in.*view and manage/i);
+  const commandsBeforeReplace = mock.commands.length;
   await replace.click();
+  const review = hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+  await expect(review.getByRole('heading', { level: 3 })).toBeFocused();
+  expect(mock.commands).toHaveLength(commandsBeforeReplace);
+  await review.getByRole('button', { name: 'Replace hosted snapshot', exact: true }).click();
+  await expect(review).toHaveCount(0);
   expect(mock.commands.at(-1)?.action).toBe('update');
   expect(mock.commands.at(-1)?.entry).toBeTruthy();
+  expect(mock.commands.at(-1)?.expectedContent).toMatch(/^watchlist-content-v1:[0-9a-f]{64}$/u);
 
   await page.getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
   const cleared = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: 2 });
@@ -434,7 +464,7 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   await recovery.getByRole('button',{name:'Export preserved watchlists'}).click();
   const path=await(await download).path(); expect(path).not.toBeNull();
   const exported=JSON.parse(await readFile(path!,'utf8'));
-  expect(exported.version).toBe(6);
+  expect(exported.version).toBe(WATCHLIST_SCHEMA_VERSION);
   expect(exported.watchlists.Retained.domainMetadata).toEqual(original.watchlists.Retained.domainMetadata);
   expect(exported.watchlists.Retained.results).toEqual(original.watchlists.Retained.results);
   expect(exported.watchlists.Retained.membershipRecovery).toBe('legacy_overflow');
@@ -479,4 +509,148 @@ test('disables every mutation while a hosted refresh is pending', async ({ page 
   await item.getByRole('button', { name: 'Pause' }).click();
   await expect(item).toContainText('Paused');
   expect(mock.commands).toHaveLength(1);
+});
+
+test.describe('hosted replacement review', () => {
+  // The stale-precondition step receives a handled 409 from the mocked endpoint.
+  test.use({ allowExpectedScheduledMonitor409Noise: true });
+
+test('replacing a hosted watchlist previews exact membership, cadence, history and active work before sending anything', async ({ page }, testInfo) => {
+  await seedLocalWatchlist(page, localEntry('alpha.invalid', 'gamma.invalid'), { 'Reserve domains': localEntry('delta.invalid') });
+  await mockCapability(page, 'supported');
+  const hostedEntry = localEntry('alpha.invalid', 'beta.invalid');
+  hostedEntry.history = [{ checkedAt: '2026-07-16T06:00:00.000Z', mode: 'scheduled', resultCount: 2, conclusiveCount: 2, changeCount: 0, omittedChanges: 0, changes: [] }];
+  const initial = hostedWatchlist(hostedEntry, { progress: { completed: 1, total: 2 }, status: 'running' });
+  const reserve = hostedWatchlist(localEntry('delta.invalid'), { id: 'hosted-watchlist02', name: 'Reserve domains' });
+  const mock = await installManagementMock(page, [initial, reserve]);
+  await page.goto('/monitor?view=watchlists');
+  const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
+  const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
+  const replace = item.getByRole('button', { name: 'Replace from browser' });
+  const review = hosted.getByRole('region', { name: 'Review hosted replacement: Priority domains', exact: true });
+  const confirm = review.getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+
+  await replace.focus();
+  await replace.press('Enter');
+  await expect(review.getByRole('heading', { level: 3 })).toBeFocused();
+  await expect(review).toContainText('Nothing is sent until you choose it.');
+  await expect(review).toContainText('1 added · 1 removed · 1 retained. The hosted watchlist will monitor 2 domains.');
+  for (const [label, domain] of [['Added domains (1)', 'gamma.invalid'], ['Removed domains (1)', 'beta.invalid'], ['Retained domains (1)', 'alpha.invalid']] as const) {
+    const group = review.locator('details').filter({ has: page.getByText(label, { exact: true }) });
+    await group.locator(':scope > summary').click();
+    await expect(group.getByRole('listitem')).toHaveText([domain]);
+  }
+  const effect = (term: string) => review.locator('dl > div').filter({ has: page.getByText(term, { exact: true }) }).locator('dd');
+  await expect(effect('Interval')).toHaveText('Daily (unchanged)');
+  await expect(effect('Hosted history')).toContainText('1 saved hosted check');
+  // The write's own normalisation records the saved watchlist's results as one replacement event.
+  await expect(effect('Hosted history')).toContainText('replaced by 1 from this browser');
+  await expect(effect('Active work')).toContainText('The hosted scan in progress (1 of 2 checked) stops, and its partial results are discarded.');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await review.screenshot({ path: testInfo.outputPath(`hosted-replacement-${theme}-${width}.png`) });
+  }
+
+  // Cancel sends nothing and returns focus to the opener.
+  await review.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
+  await expect(review).toHaveCount(0);
+  await expect(replace).toBeFocused();
+  expect(mock.commands).toEqual([]);
+
+  // A scheduler write after review, without a revision change, is caught by the hosted precondition.
+  // The follow-up refresh and the first renewed attempt receive malformed snapshots.
+  await replace.click();
+  mock.setWatchlists([{ ...initial, lastRunAt: NOW, entry: { ...hostedEntry, history: [...hostedEntry.history, { ...hostedEntry.history[0], checkedAt: NOW }] } }, reserve]);
+  mock.failNextReads(2);
+  const readsBeforeConflict = mock.reads();
+  await confirm.focus();
+  await confirm.press('Enter');
+  // The refused review is retired at once and keeps the server's refusal, even though the refresh failed.
+  const refusal = review.getByRole('alert').filter({ hasText: 'Preview the replacement again; nothing was changed.' });
+  await expect(refusal).toContainText('No replacement was saved, and this review can’t be sent again.');
+  await expect(review.getByRole('heading', { level: 3 })).toBeFocused();
+  await expect.poll(mock.reads).toBe(readsBeforeConflict + 1);
+  await expect(hosted.getByRole('alert')).toHaveCount(2);
+  await expect(confirm).toHaveCount(0);
+  const again = review.getByRole('button', { name: 'Review again', exact: true });
+  await expect(again).toBeEnabled();
+  expect(mock.commands).toHaveLength(1);
+  expect(mock.watchlists()[0]?.revision).toBe(1);
+
+  // Cancelling and reopening from the cached snapshot, from either entry point, keeps that review retired.
+  const formReplace = hosted.locator('.schedule-form').getByRole('button', { name: 'Replace hosted snapshot', exact: true });
+  await review.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
+  await expect(review).toHaveCount(0);
+  await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
+  await formReplace.press('Enter');
+  await expect(refusal).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  await review.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
+  await expect(formReplace).toBeFocused();
+  await hosted.getByLabel('Saved watchlist').selectOption('');
+  await replace.press('Enter');
+  await expect(review.getByRole('heading', { level: 3 })).toBeFocused();
+  await expect(refusal).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(mock.commands).toHaveLength(1);
+  expect(mock.reads()).toBe(readsBeforeConflict + 1);
+
+  // Another row from the same stale snapshot also needs a refresh, without borrowing the refusal.
+  await review.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
+  const reserveReplace = hosted.getByRole('article').filter({ hasText: 'Reserve domains' }).getByRole('button', { name: 'Replace from browser' });
+  const reserveReview = hosted.getByRole('region', { name: 'Review hosted replacement: Reserve domains', exact: true });
+  await reserveReplace.press('Enter');
+  await expect(reserveReview.getByRole('heading', { level: 3 })).toBeFocused();
+  await expect(reserveReview.getByRole('alert')).toContainText('Nothing was sent for this watchlist. Choose Review again to refresh hosted monitoring');
+  await expect(reserveReview).not.toContainText('Preview the replacement again; nothing was changed.');
+  await expect(reserveReview.getByRole('button', { name: 'Replace hosted snapshot', exact: true })).toHaveCount(0);
+  await reserveReview.getByRole('button', { name: 'Cancel replacement', exact: true }).press('Enter');
+  await expect(reserveReplace).toBeFocused();
+  // The refused watchlist still carries the exact refusal.
+  await replace.press('Enter');
+  await expect(refusal).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(mock.commands).toHaveLength(1);
+  expect(mock.reads()).toBe(readsBeforeConflict + 1);
+
+  // Without a hosted snapshot received after the refusal, the review stays refused and sends nothing.
+  await again.focus();
+  await again.press('Enter');
+  await expect.poll(mock.reads).toBe(readsBeforeConflict + 2);
+  await expect(again).toBeFocused();
+  await expect(refusal).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(mock.commands).toHaveLength(1);
+
+  // A successful refresh followed by a fresh review is what can be sent.
+  await again.press('Enter');
+  await expect.poll(mock.reads).toBe(readsBeforeConflict + 3);
+  await expect(review.getByRole('heading', { level: 3 })).toBeFocused();
+  await expect(refusal).toHaveCount(0);
+  await expect(confirm).toBeVisible();
+  await expect(effect('Hosted history')).toContainText('2 saved hosted checks');
+  expect(mock.commands).toHaveLength(1);
+  await confirm.click();
+  await expect(review).toHaveCount(0);
+  const sent = mock.commands.at(-1);
+  expect(sent?.expectedContent).toMatch(/^watchlist-content-v1:[0-9a-f]{64}$/u);
+  expect(sent?.expectedContent).not.toBe(mock.commands[0]?.expectedContent);
+  expect((sent?.entry as ReturnType<typeof localEntry>).results.map(record => record.domain)).toEqual(['alpha.invalid', 'gamma.invalid']);
+  expect(Object.hasOwn(sent ?? {}, 'intervalHours')).toBe(false);
+  await expect(hosted.getByRole('status').filter({ hasText: 'Updated the hosted snapshot for "Priority domains".' })).toBeVisible();
+
+  // Changing the interval after reviewing a scheduled replacement requires a fresh review.
+  await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
+  await hosted.getByLabel('Interval').selectOption('12');
+  await hosted.locator('.schedule-form').getByRole('button', { name: 'Replace hosted snapshot', exact: true }).click();
+  await expect(effect('Interval')).toHaveText('Daily → Every 12 hours');
+  await hosted.getByLabel('Interval').selectOption('6');
+  await expect(review.getByRole('alert')).toContainText('Review the replacement again before saving.');
+  await expect(confirm).toHaveCount(0);
+  const sentCount = mock.commands.length;
+  await review.getByRole('button', { name: 'Cancel replacement', exact: true }).click();
+  expect(mock.commands).toHaveLength(sentCount);
+});
 });

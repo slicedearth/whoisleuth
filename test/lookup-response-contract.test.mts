@@ -899,6 +899,66 @@ describe('Lookup HTTP response contract', () => {
     assert.equal(view.timing, null);
   });
 
+  test('only legacy responses can omit the capture clock, not replace it or use new clock diagnostics', () => {
+    const legacy = response();
+    assert.equal(parseLookupHttpResponse(legacy).ok, true);
+    for (const generatedAt of [null, '', 'not a date', '2026-08-04T00:00:00']) {
+      assert.equal(parseLookupHttpResponse({ ...legacy, generatedAt }).ok, false);
+    }
+    const clockIssues = { 'registrar-standing': { timeStatus: 'rejected' } };
+    assert.equal(parseLookupHttpResponse({ ...legacy, diagnostics: { ...legacy.diagnostics, clockIssues } }).ok, false);
+  });
+
+  test('a backwards clock preserves each complete Deep page and TLS profile in the HTTP reader', async () => {
+    const generatedAt = '2026-07-13T04:05:05.999Z';
+    const profiles = { ...await canonicalPageProfiles(), tls: populatedTlsProfile() };
+    const raw = response({
+      generatedAt,
+      availability: { ...response().availability, ...profiles },
+    });
+    const created = createLookupHttpResponse(raw.query, classifyQuery(raw.query), raw);
+    const parsed = parseLookupHttpResponse(created);
+    assert.ok(parsed.ok);
+    const expected = structuredClone(profiles) as Record<string, unknown>;
+    for (const child of Object.values(expected)) recordValue(child).observedAt = null;
+    recordValue(recordValue(expected.technologyProfile).browserLibraryProfile).observedAt = null;
+    assert.deepEqual(parsed.value.availability, { ...response().availability, ...expected });
+    const notes = recordValue(parsed.value.diagnostics.clockIssues);
+    assert.deepEqual(Object.keys(notes).sort(), [
+      'browser-libraries', 'client-behaviour', 'credentialSurface', 'page-identity', 'page-role',
+      'security-posture', 'structured-data', 'technology', 'tls',
+    ]);
+    assert.equal(profiles.tls.observedAt, '2026-07-13T04:05:06.000Z');
+    assert.deepEqual(parseLookupHttpResponse(parsed.value), parsed);
+  });
+
+  test('the fresh HTTP writer isolates clock rollback by review, network route and provider', () => {
+    const generatedAt = '2026-09-03T08:00:00.000Z';
+    const late = '2026-09-03T08:00:00.001Z';
+    const sources = [{ observedAt: generatedAt }, { observedAt: late, complete: true }];
+    const raw = response({
+      generatedAt,
+      registrarStanding: buildRegistrarStanding({ registrarIanaId: '900003', now: new Date('2026-09-03T12:00:00.000Z') }),
+      rdap: { parsed: { domain: 'EXAMPLE.TEST', registrarIanaId: '900003' } },
+      networkContext: { abuseRouting: sources },
+      threatIntelligence: { providers: sources.map(observation => ({ observation })) },
+    });
+    assert.equal(parseLookupHttpResponse(raw).ok, false);
+    const created = createLookupHttpResponse(raw.query, classifyQuery(raw.query), raw);
+    const parsed = parseLookupHttpResponse(created);
+    assert.ok(parsed.ok);
+    assert.equal(parsed.value.registrarStanding, undefined);
+    assert.deepEqual(parsed.value.diagnostics.clockIssues, { 'registrar-standing': { timeStatus: 'rejected' } });
+    const routes = arrayValue(parsed.value.networkContext?.abuseRouting);
+    const providers = arrayValue(parsed.value.threatIntelligence?.providers).map(item => recordValue(item).observation);
+    for (const pair of [routes, providers]) {
+      assert.equal(recordValue(pair[0]).observedAt, generatedAt);
+      assert.equal(recordValue(pair[1]).observedAt, null);
+      assert.equal(recordValue(pair[1]).complete, false);
+    }
+    assert.equal(sources[1]?.observedAt, late);
+  });
+
   test('accepts only the bounded official registrar-standing projection', () => {
     const standing = buildRegistrarStanding({
       registrarIanaId: '900003',

@@ -6,13 +6,14 @@ import { describe, test } from 'node:test';
 import {
   CLI_LOOKUP_QUERY_TYPES,
   CLI_LOOKUP_SCHEMA,
-  CLI_LOOKUP_SCHEMA_LIFECYCLE,
   CLI_LOOKUP_VERSION,
   PUBLIC_CLI_LOOKUP_VERSION,
   HOMEPAGE_CLI_LOOKUP_VERSION,
   MAX_CLI_LOOKUP_BYTES,
 } from '../packages/contracts/cli-lookup.mts';
+import { CLI_LOOKUP_SCHEMA_LIFECYCLE } from '../packages/contracts/cli-lookup-lifecycle.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
+import { formatTerminalLookup } from '../cli/formatters/terminal-lookup.mts';
 import {
   buildCliLookupDocument,
   normalizeCliLookupDocument,
@@ -216,6 +217,27 @@ describe('CLI Lookup schema lifecycle', () => {
     ]) assert.throws(() => normalizeCliLookupDocument({ ...source, collectionReceipt: receipt }));
     for (const legacy of [FIXTURE_URLS.legacy, FIXTURE_URLS.homepageDomain]) {
       assert.equal(parseCliLookupDocument(await fixture(legacy)).collectionReceipt, undefined);
+    }
+  });
+
+  test('flags incompatible execution without rewriting saved receipts or hiding unrelated results', async () => {
+    const domain = await fixture(FIXTURE_URLS.currentDomain);
+    const parsed = parseCliLookupDocument(domain);
+    const terminal = formatTerminalLookup(parsed, { detail: 'verbose' });
+    assert.match(terminal, /WHOIS chain: Inconsistent collection receipt; Execution and result unconfirmed/u);
+    assert.match(terminal, /Registry RDAP: Requested · Admitted · Collector started; Source result: success/u);
+    assert.doesNotMatch(terminal, /Domain evidence: Inconsistent/u);
+    assert.equal(serializeCliLookupDocument(parsed), domain);
+
+    const saved = JSON.parse(await fixture(FIXTURE_URLS.currentAsn));
+    for (const execution of [{}, { attempt: 'unknown', complete: null, truncated: null }]) {
+      saved.collectionReceipt.sources[1] = { ...saved.collectionReceipt.sources[0], source: 'whois', ...execution };
+      const result = parseCliLookupDocument(JSON.stringify(saved));
+      const text = formatTerminalLookup(result, { detail: 'verbose' });
+      assert.match(text, /WHOIS chain: Inconsistent collection receipt/u);
+      assert.match(text, /not eligible for the recorded target/u);
+      assert.doesNotMatch(text, /WHOIS chain: Requested.*success/u);
+      assert.deepEqual(result.collectionReceipt, saved.collectionReceipt);
     }
   });
 

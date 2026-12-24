@@ -8,7 +8,8 @@
 
 import { fetchRdapRecord, fetchRegistrarRdapRecord } from './rdap.mts';
 import { buildWhoisChain } from './whois.mts';
-import { checkDomainAvailability } from './availability.mts';
+import { checkDomainAvailability } from './domain-availability.mts';
+import type { RegistrationCutoffs } from './domain-registration.mts';
 import { abortable } from './abort.mts';
 import {
   collectDnsIntelligence,
@@ -54,6 +55,8 @@ type LookupOptions = {
   sourceEditions?: LookupSourceEditions;
   fast?: boolean;
   compact?: boolean;
+  /** Only the compact HTTP response carries the fallback date projection. */
+  includeCompactWhoisDates?: boolean;
   selectedUrl?: string;
   externalIntelligence?: boolean;
   malwareHostIntelligence?: boolean;
@@ -96,6 +99,11 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
   const receipt = !compact && options.onCollectionReceipt
     ? createLookupCollectionReceiptTracker(classified, options) : null;
   const startedCollectors: Promise<unknown>[] = [];
+  // Use each source's own settlement, even when a slower collector delays
+  // the final response. These cutoffs never replace source observations.
+  const registrationCutoffs: RegistrationCutoffs = {};
+  const isRegistrationSource = (source: LookupTimingSource): source is keyof RegistrationCutoffs =>
+    source === 'rdap' || source === 'registrar_rdap' || source === 'whois';
   const measure = <T,>(source: LookupTimingSource, operation: () => Promise<T> | T) => (
     timing.measure(source, () => abortable(() => {
       receipt?.started(source);
@@ -103,7 +111,12 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
       if (options.waitForStartedCollectors) startedCollectors.push(running.catch(() => {}));
       return running;
     }, options.signal)).then(value => {
-      receipt?.settled(source, 'fulfilled', value);
+      let collectedAt: string | undefined;
+      if (isRegistrationSource(source)) {
+        collectedAt = new Date().toISOString();
+        registrationCutoffs[source] = collectedAt;
+      }
+      receipt?.settled(source, 'fulfilled', value, collectedAt);
       return value;
     }, error => {
       receipt?.settled(source, 'rejected', error);
@@ -161,6 +174,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
         ...(options.signal ? { signal: options.signal } : {}),
         rdapRecordPromise: rdapPromise,
         whoisChainPromise: whoisPromise,
+        registrationCutoffs,
         ...(selectedDnsResolvers ? {
           dnsResolvers: selectedDnsResolvers,
           resolveNs: selectedDnsResolvers.resolveNs as (domain: string) => Promise<string[]>,
@@ -267,7 +281,8 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
         options.onSourceSettled?.(
           normalizeLookupSourceSettlement(source, outcome, value,
             classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
-            source !== 'rdap' || rdapEnabled),
+            source !== 'rdap' || rdapEnabled,
+            isRegistrationSource(source) ? registrationCutoffs[source] : undefined),
         );
       } catch {
         // Presentation callbacks must never change evidence collection.
@@ -299,6 +314,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
     options: { ...options, sourceEditions },
     rdapEnabled,
     rdapPromise,
+    registrationCutoffs,
     registrarRdapPromise,
     reverseDnsEligible,
     reverseDnsPromise,
@@ -312,7 +328,7 @@ async function runUnifiedLookup(classified: ClassifiedQuery, options: LookupOpti
     whoisPromise,
   });
     options.signal?.throwIfAborted();
-    if (receipt) options.onCollectionReceipt?.(receipt.finish());
+    if (receipt) options.onCollectionReceipt?.(receipt.finish('whois' in result ? result.whois?.parsed : undefined));
     return result;
   } finally {
     if (options.waitForStartedCollectors) await Promise.all(startedCollectors);

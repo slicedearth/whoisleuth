@@ -197,6 +197,22 @@ describe('official registry drift report', () => {
     assert.match(requiredValue(report.checks.find((check) => check.id === 'root_zone_version')).detail, /advanced.*TLD set remained unchanged/i);
   });
 
+  test('does not certify future root-zone publication metadata from an unchanged suffix set', async () => {
+    const future = ROOT_ZONE.replace('2026010100', '2030010100')
+      .replace('Thu Jan 1 00:00:00 2026 UTC', 'Tue Jan 1 00:00:00 2030 UTC');
+    const report = await runRegistryDriftAudit(options({
+      now: () => new Date('2026-01-04T00:00:00.000Z'),
+      fetchSource: async url => new Response(url === ROOT_ZONE_URL ? future : RDAP_BOOTSTRAP),
+    }));
+    assert.deepEqual(report.summary, { current: 8, drift: 2, inconclusive: 0 });
+    for (const id of ['root_zone_version', 'root_zone_updated_at']) {
+      const check = requiredValue(report.checks.find(item => item.id === id));
+      assert.equal(check.status, 'drift');
+      assert.match(check.detail, /later than the audit clock/u);
+    }
+    assert.equal(report.checks.find(item => item.id === 'root_zone_tld_set')?.status, 'current');
+  });
+
   test('keeps non-advancing root-zone publication metadata reviewable', async () => {
     const regressedRoot = ROOT_ZONE.replace('2026010100', '2025010100');
     const report = await runRegistryDriftAudit(options({

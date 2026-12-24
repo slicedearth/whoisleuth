@@ -1,5 +1,7 @@
-import { fromBER } from 'asn1js';
 import { Certificate, type CryptoEngine } from 'pkijs';
+import { parseCryptoDer } from './bounded-der.mts';
+
+export { parseCryptoDer };
 
 export const SHA2_ALGORITHMS = Object.freeze({
   '2.16.840.1.101.3.4.2.1': 'SHA-256',
@@ -17,13 +19,6 @@ export function decodeCryptoBase64(value: unknown, maximum: number, label = 'Cry
   const decoded = atob(value);
   if ((!allowEmpty && !decoded.length) || decoded.length > maximum || btoa(decoded) !== value) throw new TypeError(`${label} encoding is invalid.`);
   return Uint8Array.from(decoded, character => character.charCodeAt(0));
-}
-
-export function parseCryptoDer(raw: Uint8Array<ArrayBuffer>, maximum: number, label: string) {
-  if (!raw.length || raw.length > maximum) throw new TypeError(`${label} exceeds its byte limit.`);
-  const parsed = fromBER(raw, { maxDepth: 32, maxNodes: 4_096, maxContentLength: maximum, parseEmbedded: true });
-  if (parsed.offset !== raw.length || parsed.result.error) throw new TypeError(`${label} is malformed or exceeds parsing limits.`);
-  return parsed.result;
 }
 
 export function parseCertificatePem(pem: string, maximumCount: number, maximumCertificateBytes: number) {

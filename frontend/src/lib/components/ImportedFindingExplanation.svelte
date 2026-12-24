@@ -31,7 +31,7 @@
       {#if selectedOriginal?.archive}
         <details class="selected-original" bind:open={archiveOpen}><summary>Show selected archive provenance for finding {number}</summary>
           {#if archiveOpen}
-            {@const archive = selectedOriginal.archive(document, finding)}
+            {const archive = $derived(selectedOriginal.archive(document, finding))}
             {#if archive}
               <p>Selected WACZ · {archive.byteLength} bytes · SHA-256 <code>{archive.digestSha256}</code>. Manifest digest: {archive.manifestDigest === 'verified' ? 'verified' : 'not supplied'}.</p>
               {#if archive.origins.length > 1}<p>Several source records normalise to this accepted finding. All recorded origins are listed; no single origin is selected.</p>{/if}
@@ -59,7 +59,7 @@
                   else if (originalPath === accepted.path) originalPath = '';
                 }}><summary>Show in selected original: {accepted.path}</summary>
                   {#if originalPath === accepted.path}
-                  {@const location = selectedOriginal?.locate(document, finding, accepted.path)}
+                  {const location = $derived(selectedOriginal?.locate(document, finding, accepted.path))}
                   {#if location?.state === 'available'}
                     <p>Original {location.format === 'json' ? 'JSON string' : 'CSV cell'} at <code>{location.path}</code> · line {location.line}, column {location.column}.</p>
                     <pre dir="ltr">{location.lexical || '(empty cell)'}</pre><CopyButton value={location.lexical} description={`Copy finding ${number} original ${location.format === 'json' ? 'JSON token' : 'CSV cell'} ${accepted.path}`} />

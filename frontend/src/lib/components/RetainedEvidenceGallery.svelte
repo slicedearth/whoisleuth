@@ -164,7 +164,11 @@
       {#if error}<p role="alert">{error}</p>
         {#if left && right}<div class="recovery">
           <p>Check the source Cases for retained originals or recover them from a backup. Use the recorded hashes; a matching filename alone cannot restore missing evidence.</p>
-          <div class="actions"><a class="btn small" href={caseWorkspaceHref(left.reference.caseId, 'evidence')}>Reference Case files</a><a class="btn small" href={caseWorkspaceHref(right.reference.caseId, 'evidence')}>Candidate Case files</a></div>
+          <!-- Keep both recovery actions in the tab order even when the browser skips ordinary links. -->
+          <div class="actions">
+            <a class="btn small" tabindex="0" href={caseWorkspaceHref(left.reference.caseId, 'evidence')}>Reference Case files</a>
+            <a class="btn small" tabindex="0" href={caseWorkspaceHref(right.reference.caseId, 'evidence')}>Candidate Case files</a>
+          </div>
         </div>{/if}
       {/if}
     </section>
@@ -185,7 +189,7 @@
     </ol>
     <Pagination {currentPage} {pageCount} setPage={value => void setPage(value)} ariaLabel="Retained gallery pages" pageInputLabel="Retained gallery page" />
     {#if comparison}
-      {@const pair = comparison}
+      {const pair = $derived(comparison)}
       <div class="prepared" role="region" aria-label="Selected retained file comparison">
         <h3 bind:this={heading} tabindex="-1">Two selected retained sources</h3>
         <details><summary>Selected-pair scope</summary><p>Only this pair was examined. Shared passages or pixels do not establish identity, maliciousness, legitimacy or independent collection.</p></details>

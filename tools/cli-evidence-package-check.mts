@@ -122,6 +122,30 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   await writeFile(sourceCache, writeSourceCache({ source: 'sslbl', current: null, lastAttemptAt: '2026-08-01T00:00:00.000Z' }), { flag: 'wx', mode: 0o600 });
   const review = record(JSON.parse(await run(['view', packageSource, '--source-cache', sourceCache, '--json'], 'offline certificate edition review')), 'Certificate edition review');
   if (review.current !== null || review.change !== 'not_comparable') throw new TypeError('An empty SSLBL cache cannot establish certificate membership.');
+  const batchText = await run(['certificate-editions', packageSource, '--source-cache', sourceCache, '--previous', sourceCache, '--json'], 'offline certificate edition batch review');
+  const batch = record(JSON.parse(batchText), 'Certificate edition batch review');
+  const [observation] = Array.isArray(batch.observations) ? batch.observations : [];
+  if (batch.schema !== 'whoisleuth.cli.certificate-edition-batch-review' || batch.identifiers !== 'omitted' || batch.chronology !== 'unavailable'
+    || record(observation, 'Batch observation').change !== 'unassessed' || batchText.includes(packageSource) || batchText.includes(sourceCache)) {
+    throw new TypeError('Installed certificate edition batch review must stay unassessed without editions and keep identifiers and paths private.');
+  }
+  // A portable evidence export, in the browser-download format, reads and compares offline
+  // through the installed command, and terminal browsing still refuses redirected output.
+  const evidencePath = path.join(temporaryRoot, 'lookup-evidence.json');
+  const evidenceText = await run(['export', packageSource], 'portable Lookup evidence export');
+  const evidenceCopy = path.join(temporaryRoot, 'lookup-evidence-copy.json');
+  await writeFile(evidencePath, evidenceText, { flag: 'wx', mode: 0o600 });
+  await writeFile(evidenceCopy, evidenceText, { flag: 'wx', mode: 0o600 });
+  const evidenceView = record(JSON.parse(await run(['view', evidencePath, '--json'], 'portable evidence view')), 'Installed evidence view');
+  if (evidenceView.schema !== 'whoisleuth.cli.lookup-evidence-view' || record(evidenceView.replay, 'Installed evidence replay').target !== domain) {
+    throw new TypeError('Installed evidence view did not read the portable export for its declared target.');
+  }
+  const evidenceDiff = record(JSON.parse(await run(['diff', evidencePath, evidenceCopy, '--json'], 'portable evidence comparison')), 'Installed evidence comparison');
+  const evidenceCounts = record(record(evidenceDiff.comparison, 'Installed evidence comparison rows').counts, 'Installed evidence comparison counts');
+  if (evidenceDiff.schema !== 'whoisleuth.cli.lookup-evidence-diff' || evidenceDiff.target !== domain || evidenceCounts.observedChanges !== 0) {
+    throw new TypeError('Installed evidence comparison must report no observed change between identical exports.');
+  }
+  await run(['view', evidencePath, '--browse'], 'redirected evidence browsing', 2, /--browse requires interactive terminal input and output/u);
   const packageCreation = await run(['manifest', packageSource, packageOpaque,
     '--workflow', 'Evidence review', '--package', '--output', packageOutput], 'evidence package creation');
   if (packageCreation !== '') throw new TypeError('Binary package creation emitted terminal content.');
@@ -221,6 +245,21 @@ export async function checkInstalledCliEvidence(repositoryRoot: string, temporar
   const indicatorVerification = record(JSON.parse(await run(['verify-artifact', indicatorSource, '--json', '--strict-exit'], 'managed indicator verification')), 'Managed indicator verification');
   if (indicatorVerification.state !== 'verified' || indicators.schema !== 'whoisleuth.managed-indicator-set'
     || !Array.isArray(indicators.entries) || indicators.entries.length !== 1) throw new TypeError('Installed indicator manifest did not verify independently.');
+  const changed = JSON.parse(indicatorBytes.toString('utf8'));
+  changed.integrity.digestSha256 = 'sha256:' + '0'.repeat(64);
+  for (const [kind, body, diagnostic, flags] of [
+    ['truncated', '{"private":', /invalid JSON/u, []],
+    ['duplicate', '{"private":1,"private":2}', /duplicate JSON key/u, ['--json']],
+    ['unsupported', '{"schema":"private","version":999}', /unsupported schema or version/u, []],
+    ['altered', JSON.stringify(changed), /integrity check failed/u, ['--json', '--strict-exit']],
+  ] as const) {
+    const file = path.join(temporaryRoot, 'private-' + kind + '.json');
+    await writeFile(file, body, { flag: 'wx', mode: 0o600 });
+    const expected = new RegExp('^Artefact verification failed: (?!.*(?:private|sha256|[\\\\/]))[^\\r\\n]*'
+      + diagnostic.source + '[^\\r\\n]*\\n$', 'u');
+    const output = await run(['verify-artifact', file, ...flags], 'offline ' + kind + ' verification refusal', 3, expected);
+    if (output !== '') throw new Error('A rejected artefact produced a verification report.');
+  }
   const retained = record(indicators.entries[0], 'Retained indicator');
   const indicatorStix = record(JSON.parse(await run(['indicator-set', 'stix', indicatorSource], 'managed indicator STIX export')), 'Managed STIX bundle');
   const indicatorMisp = record(record(JSON.parse(await run(['indicator-set', 'misp', indicatorSource], 'managed indicator MISP export')), 'Managed MISP export').Event, 'Managed MISP event');

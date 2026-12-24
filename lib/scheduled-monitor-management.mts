@@ -21,6 +21,10 @@ import {
   type ScheduledMonitorRecoveryReport,
   type ScheduledWatchlist,
 } from '../packages/monitoring/scheduled-monitor-model.mts';
+import {
+  isScheduledWatchlistContentPrecondition,
+  scheduledWatchlistContentPrecondition,
+} from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 
 type ScheduledMonitorState = ReturnType<typeof normalizeScheduledMonitorState>;
 type ScheduledMonitorPublicState = ReturnType<typeof scheduledMonitorPublicState>;
@@ -76,7 +80,8 @@ const ADMITTED_LOOKUPS_PER_WEEK = Math.floor(
 );
 const INTERVALS = new Set(ALLOWED_SCHEDULE_INTERVAL_HOURS);
 const CREATE_KEYS = new Set(['action', 'name', 'entry', 'intervalHours']);
-const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', 'enabled']);
+// expectedContent is an optional reviewed-content precondition; clients that omit it keep the original update behaviour.
+const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', 'enabled', 'expectedContent']);
 const DELETE_KEYS = new Set(['action', 'id']);
 
 const MANAGEMENT_ERROR_CODES = Object.freeze({
@@ -85,6 +90,7 @@ const MANAGEMENT_ERROR_CODES = Object.freeze({
   NAME_CONFLICT: 'SCHEDULED_MONITOR_NAME_CONFLICT',
   LIMIT_REACHED: 'SCHEDULED_MONITOR_LIMIT_REACHED',
   CAPACITY_EXCEEDED: 'SCHEDULED_MONITOR_CAPACITY_EXCEEDED',
+  PRECONDITION_FAILED: 'SCHEDULED_MONITOR_PRECONDITION_FAILED',
 });
 
 type ManagementErrorCode = typeof MANAGEMENT_ERROR_CODES[keyof typeof MANAGEMENT_ERROR_CODES];
@@ -316,6 +322,20 @@ function applyUpdate(
   const current = state.watchlists[index];
   if (!current) {
     managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
+  }
+  if (Object.hasOwn(command, 'expectedContent')) {
+    // Checked against the stored state inside the repository's atomic update, so a
+    // scheduler write between review and save is detected even without a revision change.
+    if (!isScheduledWatchlistContentPrecondition(command.expectedContent)) {
+      managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The reviewed-content precondition is unsupported.');
+    }
+    const reviewed = scheduledMonitorPublicState(state).watchlists.find((watchlist) => watchlist.id === current.id);
+    if (!reviewed || scheduledWatchlistContentPrecondition(reviewed) !== command.expectedContent) {
+      managementError(
+        MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED,
+        'The hosted watchlist changed after review. Preview the replacement again; nothing was changed.',
+      );
+    }
   }
   const name = Object.hasOwn(command, 'name')
     ? normalizeScheduledWatchlistName(command.name)

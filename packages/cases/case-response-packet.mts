@@ -245,14 +245,11 @@ function timestamp(value: unknown): string | null {
   return normalizeExplicitIsoTimestamp(value);
 }
 
-function normalizeExactUrl(value: unknown, rejectOverlong: boolean): string | null {
+function normalizeExactUrl(value: unknown): string | null {
   if (typeof value !== 'string' || CONTROL_RE.test(value)) return null;
   const candidate = value.trim();
   if (!candidate) return null;
-  if (candidate.length > MAX_EXACT_URL_LENGTH) {
-    if (rejectOverlong) throw new Error(`Each exact HTTP(S) URL is limited to ${MAX_EXACT_URL_LENGTH} characters; shorten or remove the overlong URL before continuing.`);
-    return null;
-  }
+  if (candidate.length > MAX_EXACT_URL_LENGTH) return null;
   try {
     const parsed = new URL(candidate);
     if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
@@ -262,19 +259,29 @@ function normalizeExactUrl(value: unknown, rejectOverlong: boolean): string | nu
   }
 }
 
-function normalizeUrls(value: unknown, rejectOverlong = false): string[] {
-  const source = Array.isArray(value)
-    ? value
-    : typeof value === 'string'
-      ? value.split(/\r?\n/u)
-      : [];
+function inspectUrls(value: unknown): { urls: string[]; problem: string | null } {
+  const maximumInputs = MAX_ABUSIVE_URLS * 2;
+  const tooMany = { urls: [], problem: `Use at most ${MAX_ABUSIVE_URLS} distinct exact HTTP(S) URLs and ${maximumInputs} input lines. Remove excess URLs before continuing.` };
+  const tooLong = { urls: [], problem: `Each exact HTTP(S) URL is limited to ${MAX_EXACT_URL_LENGTH} characters; shorten or remove the overlong URL before continuing.` };
+  if (typeof value === 'string' && value.length > maximumInputs * (MAX_EXACT_URL_LENGTH + 2)) return tooLong;
+  const source = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/\r?\n/u, maximumInputs + 1) : [];
+  if (source.length > maximumInputs) return tooMany;
   const unique = new Set<string>();
-  for (const item of source.slice(0, MAX_ABUSIVE_URLS * 2)) {
-    const normalized = normalizeExactUrl(item, rejectOverlong);
-    if (normalized) unique.add(normalized);
-    if (unique.size >= MAX_ABUSIVE_URLS) break;
+  for (const item of source) {
+    if (typeof item === 'string' && item.length > MAX_EXACT_URL_LENGTH) return tooLong;
+    const normalized = normalizeExactUrl(item);
+    if (!normalized) continue;
+    if (normalized.length > MAX_EXACT_URL_LENGTH) return tooLong;
+    unique.add(normalized);
+    if (unique.size > MAX_ABUSIVE_URLS) return tooMany;
   }
-  return [...unique];
+  return { urls: [...unique], problem: null };
+}
+
+function packetUrls(value: unknown): string[] {
+  const { urls, problem } = inspectUrls(value);
+  if (problem) throw new Error(problem);
+  return urls;
 }
 
 function normalizeLimitations(value: unknown): string[] {
@@ -422,16 +429,21 @@ function normalizeSelectedEvidence(caseRecord: CaseRecord, value: unknown): Case
     }));
 }
 
-function normalizeContradictions(caseRecord: CaseRecord): CaseResponsePacket['contradictions'] {
-  return caseRecord.assertions
-    .filter((assertion) => assertion.kind === 'contradiction')
-    .slice(-MAX_RESPONSE_CONTRADICTIONS)
+function normalizeContradictions(caseRecord: CaseRecord) {
+  const all = caseRecord.assertions.filter(assertion => assertion.kind === 'contradiction');
+  const open = all.filter(assertion => assertion.state === 'open').length;
+  // Keep small packets byte-stable. At capacity prefer the newest open claims.
+  if (all.length > MAX_RESPONSE_CONTRADICTIONS) {
+    all.sort((a, b) => Number(a.state === 'open') - Number(b.state === 'open'));
+  }
+  const items: CaseResponsePacket['contradictions'] = all.slice(-MAX_RESPONSE_CONTRADICTIONS)
     .map((assertion) => ({
       id: assertion.id,
       statement: text(assertion.statement, 2_000),
       state: text(assertion.state, 40),
       limitations: normalizeLimitations(assertion.rationale ? [assertion.rationale] : []),
     }));
+  return { items, total: all.length, open };
 }
 
 function readinessOverride(value: unknown, key: keyof ResponseReadinessInput): Readonly<{
@@ -460,10 +472,11 @@ function buildResponseReadiness(
   contacts: CaseResponsePacket['contacts'],
   recipientRoute: CaseResponsePacket['recipientRoute'],
   selectedEvidence: CaseResponsePacket['selectedEvidence'],
-  contradictions: CaseResponsePacket['contradictions'],
+  contradictionReviewSet: ReturnType<typeof normalizeContradictions>,
 ): CaseResponsePacket['readiness'] {
   const profile = responsePacketProfile(input.profile);
-  const urls = normalizeUrls(input.abusiveUrls);
+  const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
+  const { items: contradictions, total, open } = contradictionReviewSet;
   const observedAt = timestamp(input.observedAt);
   const age = observedAt ? observationAge(observedAt, generatedAt) : null;
   const infrastructure = readinessOverride(input.readiness, 'infrastructureResponsibility');
@@ -481,8 +494,8 @@ function buildResponseReadiness(
     },
     {
       id: 'exact_url', label: 'Exact URL',
-      state: urls.length ? 'complete' : 'not_provided',
-      detail: urls.length ? `${urls.length} exact HTTP(S) URL${urls.length === 1 ? ' is' : 's are'} selected.` : 'No exact HTTP(S) URL is selected.',
+      state: urlProblem ? 'partial' : urls.length ? 'complete' : 'not_provided',
+      detail: urlProblem ?? (urls.length ? `${urls.length} exact HTTP(S) URL${urls.length === 1 ? ' is' : 's are'} selected.` : 'No exact HTTP(S) URL is selected.'),
       requiredForAuthorisation: true, limitations: [],
     },
     {
@@ -532,10 +545,10 @@ function buildResponseReadiness(
     },
     {
       id: 'contradictions', label: 'Contradictions',
-      state: contradictions.some((item) => item.state === 'open')
-        ? 'partial'
-        : contradictions.length ? 'complete' : contradictionReview?.state ?? 'not_provided',
-      detail: contradictions.some((item) => item.state === 'open')
+      state: open ? 'partial' : total ? 'complete' : contradictionReview?.state ?? 'not_provided',
+      detail: total > contradictions.length
+        ? `${open} open of ${total} retained contradictions. This packet includes ${contradictions.length}, prioritising open contradictions; ${total - contradictions.length} omitted.`
+        : open
         ? 'Open contradictions remain and must be disclosed or resolved.'
         : contradictions.length
           ? 'Every retained contradiction assertion is resolved.'
@@ -629,8 +642,9 @@ export function buildResponsePacketProfilePreview(
 ): CaseResponsePacket['profile'] & { missingEvidence: string[] } {
   const profile = responsePacketProfile(input.profile);
   const binding = bindPacketRoute(caseRecord, input, caseRecord.updatedAt);
+  const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
   const missingEvidence = [
-    ...(!normalizeUrls(input.abusiveUrls).length ? ['At least one exact HTTP(S) URL'] : []),
+    ...(urlProblem ? [urlProblem] : !urls.length ? ['At least one exact HTTP(S) URL'] : []),
     ...(!timestamp(input.observedAt) ? ['Observation time'] : []),
     ...(!normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds).length ? ['Explicitly selected evidence pin'] : []),
     ...(profile.id !== 'internal_soc' && binding.actionBinding.state !== 'selected'
@@ -668,7 +682,7 @@ export function buildCaseResponsePreflight(
   let amendmentError: string | null = null;
   try { assertAmendmentEvidence(caseRecord, input); }
   catch (error) { amendmentError = error instanceof Error ? error.message : 'Review this amendment and its retained evidence.'; }
-  const urls = normalizeUrls(input.abusiveUrls);
+  const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
   const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
   const requiredComplete = Boolean(
     text(input.category, MAX_ABUSE_CATEGORY_LENGTH)
@@ -692,9 +706,9 @@ export function buildCaseResponsePreflight(
       id: 'required_incident_fields',
       label: 'Incident facts',
       state: requiredComplete ? 'pass' : 'block',
-      detail: requiredComplete
+      detail: urlProblem ?? (requiredComplete
         ? `${urls.length} exact HTTP(S) URL${urls.length === 1 ? '' : 's'} and the required incident context are present.`
-        : 'Category, affected party, an exact HTTP(S) URL, observed harm, and observation time are required.',
+        : 'Category, affected party, an exact HTTP(S) URL, observed harm, and observation time are required.'),
     },
     {
       id: 'evidence_pins',
@@ -980,7 +994,7 @@ export function buildCaseResponseReviewInputs(
     incident: {
       category,
       affectedParty: text(input.affectedParty, MAX_AFFECTED_PARTY_LENGTH),
-      abusiveUrls: normalizeUrls(input.abusiveUrls, true),
+      abusiveUrls: packetUrls(input.abusiveUrls),
       observedHarm: text(input.observedHarm, MAX_RESPONSE_HARM_LENGTH),
       observedAt: timestamp(input.observedAt),
     },
@@ -988,7 +1002,7 @@ export function buildCaseResponseReviewInputs(
     recipientRoute: binding.recipientRoute,
     actionBinding: escalation.actionBinding,
     selectedEvidence,
-    contradictions,
+    contradictions: contradictions.items,
     readiness,
     artefactReferences: normalizeArtefactReferences(input.artefactReferences),
     escalationHistory: escalation.actions,
@@ -1087,7 +1101,7 @@ export async function buildCaseResponsePacket(
 ): Promise<{ json: CaseResponsePacket; markdown: string; email: string }> {
   const category = text(input.category, MAX_ABUSE_CATEGORY_LENGTH);
   const affectedParty = text(input.affectedParty, MAX_AFFECTED_PARTY_LENGTH);
-  const abusiveUrls = normalizeUrls(input.abusiveUrls, true);
+  const abusiveUrls = packetUrls(input.abusiveUrls);
   const observedHarm = text(input.observedHarm, MAX_RESPONSE_HARM_LENGTH);
   const latestEvidence = latestCaseEvidence(caseRecord);
   const observedAt = timestamp(input.observedAt);

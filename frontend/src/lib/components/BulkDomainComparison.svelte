@@ -1,6 +1,8 @@
 <script lang="ts">
+  import ComparedValue from './ComparedValue.svelte';
   import {
-    bulkComparisonStateInFocus, unresolvedBulkComparisonCount, type BulkDomainComparison, type BulkDomainComparisonFocus,
+    bulkComparisonCategoryLabel, bulkComparisonStateInFocus, unresolvedBulkComparisonCount,
+    type BulkDomainComparison, type BulkDomainComparisonFocus,
   } from '#lib/analysis/bulk-domain-comparison.ts';
 
   let {
@@ -24,10 +26,6 @@
   const id = $props.id();
   const unresolved = $derived(comparison ? unresolvedBulkComparisonCount(comparison.counts) : 0);
   const shownRows = $derived(comparison ? comparison.rows.filter(row => bulkComparisonStateInFocus(row.state, focus)) : []);
-
-  function category(value: string): string {
-    return value.charAt(0).toUpperCase() + value.slice(1);
-  }
 
   function assessment(value: string): string {
     return ({
@@ -87,16 +85,16 @@
         <thead><tr><th>Evidence</th><th>{comparison.leftDomain}</th><th>{comparison.rightDomain}</th><th>Delta</th></tr></thead>
         <tbody>
           {#each shownRows as row (row.id)}
-            <tr data-state={row.state} class:different={row.state === 'different'}>
-              <th scope="row" data-label="Evidence"><span>{category(row.category)}</span><strong>{row.label}</strong><small>{row.method}</small></th>
+            <tr data-state={row.state} class={{ different: row.state === 'different' }}>
+              <th scope="row" data-label="Evidence"><span>{bulkComparisonCategoryLabel(row.category)}</span><strong>{row.label}</strong><small>{row.method}</small></th>
               <td data-label={comparison.leftDomain}>
-                <span class="exact-value">{row.left}</span>
+                <span class="exact-value"><ComparedValue value={row.left} other={row.right} comparable={row.state === 'different'} /></span>
                 <small>{row.source}</small>
                 <small>Exact source state <code>{row.leftSourceState}</code></small>
                 {#if row.leftEvidenceHref}<a class="evidence-link" href={row.leftEvidenceHref} data-comparison-opener={`${row.id}:left`} onclick={event => openSettledRow(event, row.id, 'left')}>View result row</a>{/if}
               </td>
               <td data-label={comparison.rightDomain}>
-                <span class="exact-value">{row.right}</span>
+                <span class="exact-value"><ComparedValue value={row.right} other={row.left} comparable={row.state === 'different'} /></span>
                 <small>{row.source}</small>
                 <small>Exact source state <code>{row.rightSourceState}</code></small>
                 {#if row.rightEvidenceHref}<a class="evidence-link" href={row.rightEvidenceHref} data-comparison-opener={`${row.id}:right`} onclick={event => openSettledRow(event, row.id, 'right')}>View result row</a>{/if}

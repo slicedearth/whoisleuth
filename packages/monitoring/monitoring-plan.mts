@@ -36,7 +36,7 @@ export function buildMonitoringPlan(value: unknown, generatedAt = new Date().toI
   const purpose = MONITORING_PURPOSES.find(candidate => candidate.value === input.purpose);
   const at = normalizeExplicitIsoTimestamp(generatedAt);
   if (!purpose || !at || typeof input.intervalHours !== 'number' || !ALLOWED_SCHEDULE_INTERVAL_HOURS.includes(input.intervalHours)) throw new TypeError('Choose a supported monitoring purpose, interval and review time.');
-  const store = normalizeWatchlistStore(input.watchlists);
+  const store = normalizeWatchlistStore(input.watchlists, 'exact');
   const members = new Map<string, { watchlists: string[]; priorities: Set<WatchPriority>; observed: boolean }>();
   const pausedWatchlists: string[] = [];
   for (const [name, entry] of Object.entries(store.watchlists)) {

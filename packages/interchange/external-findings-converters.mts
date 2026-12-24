@@ -7,6 +7,8 @@ import {
   parseExternalFindingsDocument,
   type ExternalFinding,
   type ExternalFindingCategory,
+  type ExternalFindingConversionFormat,
+  type ExternalFindingConversionReport,
   type ExternalFindingsDocument,
 } from './external-findings-import.mts';
 import {
@@ -45,12 +47,7 @@ const MAX_CSV_COLUMNS = EXTERNAL_FINDING_CSV_COLUMNS.length;
 const SHA256_RE = /^[a-f0-9]{64}$/iu;
 const DNS_TYPES = new Set(['A', 'AAAA', 'CAA', 'CNAME', 'DS', 'MX', 'NS', 'SOA', 'SVCB', 'HTTPS', 'TXT']);
 
-export type ExternalFindingConversionFormat =
-  | 'dnsx-jsonl'
-  | 'httpx-jsonl'
-  | 'certificate-observations-v1'
-  | 'dns-observations-v1'
-  | 'domain-observations-v1';
+export type { ExternalFindingConversionFormat, ExternalFindingConversionReport } from './external-findings-import.mts';
 
 /** One exact snapshot becomes one Case pin; no per-host truncation or automatic lookup. */
 export function convertInfrastructureObservation(value: unknown): ExternalFindingsDocument {
@@ -64,17 +61,6 @@ export function convertInfrastructureObservation(value: unknown): ExternalFindin
       reference: null, structuredObservation: null, infrastructureObservation: snapshot }],
   });
 }
-
-export type ExternalFindingConversionReport = Readonly<{
-  format: ExternalFindingConversionFormat;
-  document: ExternalFindingsDocument;
-  inputRows: number;
-  accepted: number;
-  rejected: number;
-  duplicates: number;
-  truncated: boolean;
-  exclusions: readonly Readonly<{ row: number; reason: string }>[];
-}>;
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)

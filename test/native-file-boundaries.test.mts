@@ -7,6 +7,18 @@ import { test } from 'node:test';
 import { prepareInvestigationCheckpoint } from '../cli/investigation-checkpoint.mts';
 import { writePrivateFile } from '../cli/output-file.mts';
 import { BoundedFileChangedError, readBoundedRegularFile } from '../lib/bounded-file.mts';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
+
+test('a private fixture owns newly created subdirectories and output without repairing their permissions', async t => {
+  const root = await privateTempDirectory(join(tmpdir(), 'private-parent-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const child = await mkdtemp(join(root, 'child-'));
+  const filename = join(child, 'result');
+  await writeFile(filename, 'fixture', { mode: 0o600, flag: 'wx' });
+  await assertPrivateOutput(root, 0o700);
+  await assertPrivateOutput(child, 0o700);
+  await assertPrivateOutput(filename, 0o600);
+});
 
 test('long selected names retain exclusive ownership and leave no temporary files', async t => {
   const root = await mkdtemp(join(tmpdir(), 'long-name-'));

@@ -7,7 +7,7 @@ import type { CaseEvidenceSnapshot } from '../cases/case-model.mts';
 import { MAX_CASES, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../contracts/case-portability.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { isNonPublicAddressRelationship, NON_PUBLIC_RELATIONSHIP_LIMITATION, FAVICON_RELATIONSHIP_DESCRIPTION } from '../comparison/relationship-provenance.mts';
-import { normalizeSnapshot } from '../cases/case-evidence-model.mts';
+import { currentCaseEvidence, normalizeSnapshot } from '../cases/case-evidence-model.mts';
 import {
   INVESTIGATION_SCHEMA_VERSION_FIELDS,
   MAX_PROJECTION_LIMITATIONS,
@@ -279,15 +279,14 @@ function normalizedOrigin(value: unknown): string {
   }
 }
 
-function latestNormalizedSnapshot(value: unknown): CaseEvidenceSnapshot | null {
-  if (!Array.isArray(value)) return null;
-  let latest: CaseEvidenceSnapshot | null = null;
-  for (const candidate of value.slice(0, MAX_EVIDENCE_SNAPSHOTS_PER_CASE)) {
-    const snapshot = normalizeSnapshot(candidate);
-    if (!snapshot) continue;
-    if (!latest || Date.parse(snapshot.capturedAt) > Date.parse(latest.capturedAt)) latest = snapshot;
+function latestNormalizedSnapshot(value: unknown[], caseDomain: string): CaseEvidenceSnapshot | null {
+  const evidenceHistory: CaseEvidenceSnapshot[] = [];
+  for (const candidate of value) {
+    const snapshot = normalizeSnapshot(candidate, { caseDomain });
+    if (!snapshot) return null;
+    evidenceHistory.push(snapshot);
   }
-  return latest;
+  return currentCaseEvidence({ evidenceHistory }).snapshot;
 }
 
 function addBucket(
@@ -323,27 +322,31 @@ function group(
 function withLocalCommonality(
   relationship: CaseRelationshipGroup,
   workspaceCaseCount: number,
-  occurrenceCount = relationship.cases.length,
+  eligibleCaseCount: number,
+  occurrenceCount: number,
 ): CaseRelationshipGroup {
   const safeWorkspaceCount = Math.max(0, Math.min(MAX_RELATIONSHIP_CASES, Math.trunc(workspaceCaseCount)));
-  const safeOccurrenceCount = Math.max(0, Math.min(safeWorkspaceCount, Math.trunc(occurrenceCount)));
-  const frequency = safeWorkspaceCount
-    ? Math.round((safeOccurrenceCount / safeWorkspaceCount) * 1_000) / 10
+  const eligible = Math.min(safeWorkspaceCount, eligibleCaseCount);
+  const safeOccurrenceCount = Math.max(0, Math.min(eligible, Math.trunc(occurrenceCount)));
+  const frequency = eligible
+    ? Math.round((safeOccurrenceCount / eligible) * 1_000) / 10
     : 0;
-  const commonality = safeWorkspaceCount < 3
+  const commonality = eligible < 3
     ? 'limited_sample'
     : frequency >= 50
       ? 'widespread'
       : frequency >= 20
         ? 'shared'
         : 'focused';
-  const commonalityExplanation = commonality === 'limited_sample'
-    ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases. The sample is too small to characterise commonality.`
+  const interpretation = commonality === 'limited_sample'
+    ? 'The sample is too small to characterise commonality.'
     : commonality === 'widespread'
-      ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is widespread in this workspace and may reflect common infrastructure.`
+      ? 'This is widespread among comparable cases and may reflect common infrastructure.'
       : commonality === 'shared'
-        ? `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is shared across a material part of this workspace.`
-        : `Observed in ${safeOccurrenceCount} of ${safeWorkspaceCount} comparable local cases (${frequency}%). This is focused within this workspace and cannot describe wider prevalence.`;
+        ? 'This is shared across a material part of the comparable sample.'
+        : 'This is focused within the comparable sample and cannot describe wider prevalence.';
+  const share = commonality === 'limited_sample' ? '' : ` (${frequency}%)`;
+  const commonalityExplanation = `Observed in ${safeOccurrenceCount} of ${eligible} comparable local cases${share}. Coverage: ${eligible} of ${safeWorkspaceCount} workspace cases. ${interpretation}`;
   return {
     ...relationship,
     workspaceCaseCount: safeWorkspaceCount,
@@ -360,32 +363,42 @@ function withLocalCommonality(
  * final-origin comparison requires a deep HTTP observation.
  * @param {unknown} rawCases
  */
-export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSummary {
+export function buildCaseRelationships(rawCases: unknown, selectedId?: string): CaseRelationshipSummary {
   const input = Array.isArray(rawCases) ? rawCases : [];
   let truncated = input.length > MAX_RELATIONSHIP_CASES;
   const nameserverSets = new Map<string, Map<string, string>>();
   const finalOrigins = new Map<string, Map<string, string>>();
-  const seenIds = new Set<string>();
-  const seenDomains = new Set<string>();
+  const cases = new Map<string, { domain: string; history: unknown } | null>();
+  const domainCounts = new Map<string, number>();
 
+  // Count identities independently of coverage. An empty Case is still in the workspace.
   for (const raw of input.slice(0, MAX_RELATIONSHIP_CASES)) {
     const item = plainRecord(raw);
     if (!item) continue;
     const id = safeCaseId(item.id);
     const domain = normalizeDomain(item.domain);
-    if (!id || !domain || seenIds.has(id) || seenDomains.has(domain)) {
-      if (id && domain) truncated = true;
+    if (!id || !domain) continue;
+    domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
+    cases.set(id, cases.has(id) ? null : { domain, history: item.evidenceHistory });
+  }
+
+  let ambiguous = false;
+  for (const [id, item] of cases) {
+    if (!item || (id !== selectedId && domainCounts.get(item.domain) !== 1)) {
+      ambiguous = true;
       continue;
     }
-    if (!Array.isArray(item.evidenceHistory)
-      || item.evidenceHistory.length > MAX_EVIDENCE_SNAPSHOTS_PER_CASE) {
-      if (Array.isArray(item.evidenceHistory)) truncated = true;
+    const { domain, history } = item;
+    if (!Array.isArray(history) || history.length > MAX_EVIDENCE_SNAPSHOTS_PER_CASE) {
+      truncated = true;
       continue;
     }
-    const snapshot = latestNormalizedSnapshot(item.evidenceHistory);
-    if (!snapshot) continue;
-    seenIds.add(id);
-    seenDomains.add(domain);
+    if (!history.length) continue;
+    const snapshot = latestNormalizedSnapshot(history, domain);
+    if (!snapshot) {
+      ambiguous = true;
+      continue;
+    }
 
     if (snapshot.nameservers.length) {
       addBucket(nameserverSets, snapshot.nameservers.join(' · '), id, domain);
@@ -397,7 +410,9 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   }
 
   const output: CaseRelationshipGroup[] = [];
+  let nameserverCount = 0, originCount = 0;
   for (const [value, records] of nameserverSets) {
+    nameserverCount += records.size;
     if (records.size < 2) continue;
     output.push(group(
       'nameserver_set',
@@ -409,6 +424,7 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
     ));
   }
   for (const [value, records] of finalOrigins) {
+    originCount += records.size;
     if (records.size < 2) continue;
     output.push(group(
       'http_final_origin',
@@ -435,13 +451,11 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   if (output.length > MAX_CASE_RELATIONSHIP_GROUPS) truncated = true;
   const groups = output.slice(0, MAX_CASE_RELATIONSHIP_GROUPS).map((item) => {
     const occurrenceCount = item.cases.length;
-    if (item.cases.length <= MAX_CASES_PER_RELATIONSHIP) {
-      return withLocalCommonality(item, seenIds.size, occurrenceCount);
-    }
-    truncated = true;
+    if (occurrenceCount > MAX_CASES_PER_RELATIONSHIP) truncated = true;
     return withLocalCommonality(
       { ...item, cases: item.cases.slice(0, MAX_CASES_PER_RELATIONSHIP) },
-      seenIds.size,
+      cases.size,
+      item.type === 'nameserver_set' ? nameserverCount : originCount,
       occurrenceCount,
     );
   });
@@ -449,11 +463,12 @@ export function buildCaseRelationships(rawCases: unknown): CaseRelationshipSumma
   return {
     version: CASE_RELATIONSHIP_VERSION,
     groups,
-    truncated,
+    truncated: truncated || ambiguous,
     limitations: [
       'Cross-case relationships compare only the latest compact evidence already stored in this browser and make no new network requests.',
       'Shared infrastructure or destinations are investigation pivots, not proof of common ownership, coordination, intent, or maliciousness.',
       'Older evidence snapshots may contain different observations; this comparison is not a historical campaign reconstruction.',
+      ...(ambiguous ? ['Some Cases had no unique latest capture or shared an identity or domain with another incident. Only a selected incident can represent a shared domain.'] : []),
     ],
   };
 }
@@ -598,6 +613,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
   }
 
   const buckets = new Map<string, ProjectionBucket>();
+  const eligibleByType = new Map<string, Set<string>>();
   let truncated = projection.truncated || projection.relationships.length > relationships.length;
   for (const relationship of relationships) {
     const relationshipType = safeProjectionText(relationship.type, 80);
@@ -656,7 +672,13 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     }
     const bucket = buckets.get(key);
     if (!bucket) continue;
-    for (const [id, item] of caseMap) bucket.cases.set(id, item);
+    // Include singletons, but count an incident only once per evidence family.
+    const eligible = eligibleByType.get(bucket.type) ?? new Set<string>();
+    for (const [id, item] of caseMap) {
+      eligible.add(id);
+      bucket.cases.set(id, item);
+    }
+    eligibleByType.set(bucket.type, eligible);
     for (const [id, item] of (campaignsByDomain.get(domainEntity.id) || new Map())) bucket.campaigns.set(id, item);
     const method = safeProjectionText(relationship.method, 200);
     const classification = safeProjectionText(relationship.classification, 40);
@@ -717,9 +739,6 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
     'favicon',
     'official_asset',
   ].map((value, index) => [value, index]));
-  const workspaceCaseIds = new Set(
-    [...casesByDomain.values()].flatMap((caseMap) => [...caseMap.keys()]),
-  );
   const candidates = [...buckets.values()].filter((bucket) => bucket.cases.size >= 2).map((bucket) => {
     const allCases = [...bucket.cases.values()].sort((left, right) => left.domain.localeCompare(right.domain) || left.id.localeCompare(right.id));
     const allCampaigns = [...bucket.campaigns.values()].sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id));
@@ -764,7 +783,7 @@ export function buildInvestigationCaseRelationships(rawProjection: unknown): Cas
       lineagePaths: allLineagePaths,
       omittedLineagePaths: bucket.omittedLineagePaths,
       limitations: projectionLimitations([...(nonPublicAddress ? [NON_PUBLIC_RELATIONSHIP_LIMITATION] : []), ...bucket.limitations]),
-    }, workspaceCaseIds.size, allCases.length);
+    }, casesById.size, eligibleByType.get(bucket.type)!.size, allCases.length);
   }).sort((left, right) => (Number(order.get(left.type)) - Number(order.get(right.type)))
     || left.value.localeCompare(right.value)
     || left.cases.map((item) => item.domain).join('|').localeCompare(right.cases.map((item) => item.domain).join('|')));

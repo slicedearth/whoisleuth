@@ -24,13 +24,75 @@ function record(value: unknown): Record<string, unknown> {
     ? value as Record<string, unknown> : {};
 }
 
-/** Legacy not_found diagnostics do not identify which negative answer occurred. */
+/**
+ * Legacy not_found diagnostics do not identify which negative answer occurred. A status that claims an answer beside an
+ * error or another known outcome contradicts itself, so it supports neither.
+ */
 export function readDnsQueryOutcome(value: unknown): DnsQueryOutcome | null {
   const diagnostic = record(value);
+  const claimsAnswer = diagnostic.status === 'success' || diagnostic.status === 'not_found';
+  if (claimsAnswer && diagnostic.error != null) return 'invalid_response';
   const detail = diagnostic.detail;
-  return typeof detail === 'string' && Object.hasOwn(DNS_QUERY_OUTCOMES, detail)
-    && DNS_QUERY_OUTCOMES[detail as DnsQueryOutcome].status === diagnostic.status
-    ? detail as DnsQueryOutcome : null;
+  if (typeof detail !== 'string' || !Object.hasOwn(DNS_QUERY_OUTCOMES, detail)) return null;
+  const outcome = detail as DnsQueryOutcome;
+  if (DNS_QUERY_OUTCOMES[outcome].status === diagnostic.status) return outcome;
+  return claimsAnswer ? 'invalid_response' : null;
+}
+
+/** Use the query's own result even when the enclosing collection reports success. */
+export function dnsQueryState(value: unknown) {
+  const query = record(value);
+  const outcome = readDnsQueryOutcome(query);
+  if (outcome) return DNS_QUERY_OUTCOMES[outcome].status;
+  return query.status === 'success' || query.status === 'not_found' || query.status === 'skipped' ? query.status : 'error';
+}
+
+/** A cut or partly discarded answer supports the values it returned, not a complete set or an absence. */
+export function dnsAnswerLimited(value: unknown): boolean {
+  const query = record(value);
+  return query.complete === false || query.truncated === true || typeof query.discarded === 'number' && query.discarded > 0;
+}
+
+/** Whether the query itself settled, with all of its records or a negative answer. Only this can support an absence. */
+export function dnsQueryAnswered(value: unknown, records?: unknown): boolean {
+  const state = dnsQueryState(value);
+  // A diagnostic can be inspected alone. When checking a retained answer
+  // pass null for an omitted set, not an invented negative answer.
+  if (records !== undefined) {
+    const present = Array.isArray(records) && records.length > 0;
+    if (present && state === 'not_found' || !present && readDnsQueryOutcome(value) === 'records') return false;
+  }
+  return (state === 'success' || state === 'not_found') && !dnsAnswerLimited(value);
+}
+
+/** A legacy aggregate can lack diagnostics, but must not contradict an explicit query limit. */
+export function dnsQueryLimited(dns: unknown, family: string, answers: unknown = record(dns).records): boolean {
+  const diagnostic = record(record(dns).diagnostics)[family];
+  if (diagnostic == null) return false;
+  const values = record(answers)[family];
+  return !dnsQueryAnswered(diagnostic, values ?? null);
+}
+
+/** Compact consumers cannot recover per-query errors after they drop the diagnostics. */
+export function compactDnsLimited(dns: unknown): boolean {
+  return ['a', 'aaaa', 'cname', 'caa', 'ns', 'mx', 'spf', 'dmarc'].some(field => dnsQueryLimited(dns, field));
+}
+
+/**
+ * The recorded mail flags, each qualified only by its own query. A limited query keeps an observed MX, SPF or DMARC
+ * record, but cannot support its absence. A null MX must be the only record, so it needs the whole MX answer.
+ */
+export function dnsMailFlags(dns: unknown, recorded: unknown) {
+  const flags = record(recorded);
+  const flag = (value: unknown) => typeof value === 'boolean' ? value : null;
+  const observed = (family: 'mx' | 'spf' | 'dmarc', value: unknown) =>
+    value === false && dnsQueryLimited(dns, family) ? null : flag(value);
+  return {
+    hasMx: observed('mx', flags.hasMx),
+    hasNullMx: dnsQueryLimited(dns, 'mx') ? null : flag(flags.hasNullMx),
+    hasSpf: observed('spf', flags.hasSpf),
+    hasDmarc: observed('dmarc', flags.hasDmarc),
+  };
 }
 
 export function dnsQueryFailureOutcome(code: unknown): DnsQueryOutcome {
@@ -63,8 +125,7 @@ export function dnsAddressFamilyEvidence(dnsValue: unknown, family: 'a' | 'aaaa'
   const { raw, candidates, addresses } = familyAddresses(dns, family);
   const malformed = raw !== undefined && !Array.isArray(raw)
     || candidates.length !== addresses.length;
-  const truncated = diagnostic.truncated === true
-    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+  const truncated = dnsAnswerLimited(diagnostic)
     || Array.isArray(raw) && raw.length > candidates.length;
   const outcome = readDnsQueryOutcome(diagnostic);
   const inconsistent = outcome === 'records' && !addresses.length
@@ -98,8 +159,7 @@ export function dnsMxEvidence(dnsValue: unknown) {
   const parsed = candidates.map(value => normalizeResolverMxRecord(value));
   const records = parsed.flatMap(value => value ? [`${value.priority} ${value.exchange}`] : []);
   const malformed = raw !== undefined && !Array.isArray(raw) || parsed.some(value => value === null);
-  const truncated = diagnostic.truncated === true
-    || typeof diagnostic.discarded === 'number' && diagnostic.discarded > 0
+  const truncated = dnsAnswerLimited(diagnostic)
     || Array.isArray(raw) && raw.length > candidates.length;
   const outcome = readDnsQueryOutcome(diagnostic);
   const values = [...new Set(records)].sort(compareMxValues);
@@ -194,3 +254,13 @@ export function lookupAddressObservation(availabilityValue: unknown, domain: str
 }
 
 export type LookupAddressObservation = ReturnType<typeof lookupAddressObservation>;
+
+/** Only a record answer or explicit family NODATA can describe a service's address set. */
+export function lookupServiceAddresses(availability: unknown, domain: string) {
+  const a = lookupAddressObservation(availability, domain, 'a');
+  const aaaa = lookupAddressObservation(availability, domain, 'aaaa');
+  if (!a.hostname || a.hostname !== aaaa.hostname || a.observedAt !== aaaa.observedAt) return null;
+  const values = (answer: LookupAddressObservation) => answer.complete
+    && (answer.outcome === 'records' || answer.outcome === 'no_data') ? answer.values : null;
+  return { hostname: a.hostname, observedAt: a.observedAt, a: values(a), aaaa: values(aaaa) };
+}

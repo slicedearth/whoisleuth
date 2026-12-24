@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   buildInvestigationPlan,
@@ -71,7 +71,7 @@ function profile(index: number) {
 describe('bounded verification state machines', () => {
   test('preserves exactly the settled Bulk records across interruptions, resume and refused output', async () => {
     const targets = ['one.example', 'two.example', 'three.example', 'four.example'];
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.array(fc.integer({ min: 0, max: targets.length }), { minLength: 1, maxLength: 5 }),
       async limits => {
         const directory = await mkdtemp(join(tmpdir(), 'bulk-resume-model-'));
@@ -112,8 +112,8 @@ describe('bounded verification state machines', () => {
     ), fastCheckParameters(16, 0x7887));
   });
 
-  test('migrates browser-local profiles while refusing every future import without mutation', () => {
-    fc.assert(fc.property(
+  test('migrates browser-local profiles while refusing every future import without mutation', async () => {
+    await fc.assert(fc.property(
       fc.array(fc.constantFrom('load_legacy', 'merge_current', 'reject_future'), { minLength: 1, maxLength: 24 }),
       (actions) => {
         let store = normalizeBrandProfileStore([]);
@@ -146,7 +146,7 @@ describe('bounded verification state machines', () => {
     ), PROPERTY_PARAMETERS);
   });
 
-  test('keeps Case status and decisions legal and append-only', () => {
+  test('keeps Case status and decisions legal and append-only', async () => {
     const statuses = CASE_STATUSES.map((item) => item.value);
     const validRationale = fc.string({ maxLength: 39 }).map((suffix) => `R${suffix}`);
     const invalidRationale = fc.oneof(
@@ -154,7 +154,7 @@ describe('bounded verification state machines', () => {
       fc.array(fc.constantFrom(' ', '\t', '\n', '\r'), { minLength: 1, maxLength: 40 })
         .map((characters) => characters.join('')),
     );
-    fc.assert(fc.property(
+    await fc.assert(fc.property(
       fc.array(fc.constantFrom(...statuses), { minLength: 1, maxLength: 16 }),
       fc.array(validRationale, { maxLength: 12 }),
       fc.array(invalidRationale, { minLength: 1, maxLength: 12 }),
@@ -225,7 +225,7 @@ describe('bounded verification state machines', () => {
       assert.ok(signal);
       signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
     });
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.array(fc.constantFrom('complete', 'cancel', 'timeout'), { minLength: 1, maxLength: 12 }),
       async (actions) => {
         for (const action of actions) {
@@ -254,9 +254,9 @@ describe('bounded verification state machines', () => {
     ), { ...PROPERTY_PARAMETERS, numRuns: Math.min(PROPERTY_PARAMETERS.numRuns, 30) });
   });
 
-  test('preserves admitted limited source identities through storage, export and import', () => {
+  test('preserves admitted limited source identities through storage, export and import', async () => {
     const requiredStates = ['partial', 'unavailable', 'unsupported', 'skipped', 'error', 'not_found'] as const;
-    fc.assert(fc.property(
+    await fc.assert(fc.property(
       fc.array(fc.constantFrom(...requiredStates), { minLength: 1, maxLength: 10 }),
       (sequence) => {
         const raw = richBulkSessionStore(1);
@@ -280,7 +280,7 @@ describe('bounded verification state machines', () => {
   });
 
   test('runs only fixed workflow prefixes and pauses at network or analyst approval boundaries', async () => {
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.constantFrom(...RUNNABLE_INVESTIGATION_PLAN_RECIPES),
       fc.boolean(),
       async (recipe, approveNetwork) => {

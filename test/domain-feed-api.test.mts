@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import express from 'express';
-import type { Server } from 'node:http';
+import { request, type Server } from 'node:http';
 import { DOMAIN_FEED_BODY_BYTES } from '../lib/server/domain-feed-config.mts';
 import { executeDomainFeedOperation } from '../lib/server/domain-feed-client.mts';
 import { API_RATE_LIMIT } from '../lib/rate-limit.mts';
@@ -67,10 +67,34 @@ test('both backend adapters share strict body, method, encoding and size rejecti
   assert.equal((await localRequest('', {}, 'GET')).status, 405);
   assert.equal((await handler(netlifyRequest('', {}, 'GET'))).status, 405);
   const large = JSON.stringify({ operation: 'status', extra: 'x'.repeat(DOMAIN_FEED_BODY_BYTES) });
-  assert.equal((await localRequest(large)).status, 413);
+  const rejected = await localRequest(large);
+  assert.equal(rejected.status, 413);
+  assert.equal(rejected.headers.get('connection'), 'close');
+  assert.ok((await rejected.json()).error);
   assert.equal((await handler(netlifyRequest(large))).status, 413);
   assert.equal((await localRequest('{}', { 'content-encoding': 'gzip' })).status, 415);
   assert.equal((await handler(netlifyRequest('{}', { 'content-encoding': 'gzip' }))).status, 415);
+  assert.equal(calls, before);
+});
+
+test('a chunked oversized request receives a complete rejection before the connection closes', async () => {
+  const before = calls;
+  const response = await new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+    const upload = request(origin + '/api/domain-feed', {
+      method: 'POST', headers: { origin, cookie, 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    }, reply => {
+      let body = '';
+      reply.on('error', reject);
+      reply.setEncoding('utf8').on('data', part => { body += part; });
+      reply.on('end', () => resolve({ status: reply.statusCode, body }));
+    });
+    upload.once('error', reject);
+    upload.write('x'.repeat(DOMAIN_FEED_BODY_BYTES));
+    upload.end('x');
+  });
+  assert.equal(response.status, 413);
+  assert.ok(JSON.parse(response.body).error);
   assert.equal(calls, before);
 });
 

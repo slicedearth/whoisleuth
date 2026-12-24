@@ -22,6 +22,8 @@ export type LookupWorkflowState = LookupRequestDraft & {
   completedIncidentUrl?: string;
   /** Optional only for compatibility with workflow state created before exact completed depth was retained. */
   completedLookupDepth?: LookupMode | null;
+  /** Device time at receipt of this live result. Only used for elapsed time within the tab. */
+  receivedAtMs?: number;
   error: string;
   result: LookupHttpResponse | null;
 };
@@ -87,10 +89,10 @@ export function initialInfrastructureNavigationState(): InfrastructureNavigation
 export type ConsoleFavourite = Readonly<{ kind: 'case'; caseId: string; section: CaseWorkspaceSection } | { kind: 'destination'; href: string }>;
 export const MAX_CONSOLE_FAVOURITES = 8;
 export function consoleFavouriteDestinations(): readonly NavigationItem[] {
-  const monitorViews: NavigationItem[] = monitorViewNavigation.flatMap(({ views }) => views.map(({ view, label, detail }) => ({
+  const monitorViews: NavigationItem[] = monitorViewNavigation.flatMap(({ views }) => views.map(({ view, icon, label, detail }) => ({
     href: view === 'inbox' ? monitorNavigation.href : `${monitorNavigation.href}?view=${view}`,
     label: view === 'inbox' ? monitorNavigation.label : label,
-    detail, icon: 'watchlist', keywords: [view],
+    detail, icon, keywords: [view],
     activeQuery: { name: 'view', values: [view], ...(view === 'inbox' ? { defaultValue: view } : {}) },
   })));
   return [...new Map([...consoleNavigation, ...monitorViews, ...referenceNavigation, ...publicReferenceSectionNavigation].map(item => [item.href, item])).values()];

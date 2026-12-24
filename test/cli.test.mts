@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 
+import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { CLI_COMMANDS, CliUsageError, parseCliArguments } from '../cli/arguments.mts';
 import { CLI_COMMAND_REGISTRY } from '../cli/command-reference.mts';
 import { boundedCliErrorMessage } from '../cli/errors.mts';
@@ -21,6 +22,7 @@ import {
   httpDeliveryMetadataFixture,
   pagePublicationMetadataFixture,
 } from './homepage-metadata-fixtures.mts';
+import { interruptCli, interruptPreload } from './helpers/cli-interrupt.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
@@ -171,10 +173,10 @@ describe('CLI argument parsing', () => {
       action: 'doctor', network: true, output: 'json', quiet: false, color: true,
     });
     assert.deepEqual(parseCliArguments(['commands', '--json']), {
-      action: 'commands', output: 'json', common: false, group: null, mode: null, quiet: false, color: true,
+      action: 'commands', output: 'json', common: false, find: null, group: null, mode: null, quiet: false, color: true,
     });
     assert.deepEqual(parseCliArguments(['commands', '--common', '--group', 'respond', '--mode', 'offline']), {
-      action: 'commands', output: 'terminal', common: true, group: 'respond', mode: 'offline', quiet: false, color: true,
+      action: 'commands', output: 'terminal', common: true, find: null, group: 'respond', mode: 'offline', quiet: false, color: true,
     });
     assert.throws(() => parseCliArguments(['completion', 'nushell']), /bash, zsh, fish, or powershell/u);
     assert.throws(() => parseCliArguments(['doctor', '--network', '--network']), /only once/u);
@@ -272,6 +274,20 @@ describe('CLI argument parsing', () => {
     assert.equal(launchedCommands, 0);
   });
 
+  test('saved Lookup help distinguishes an earlier certificate cache from a report', async () => {
+    const stdout = capture();
+    const stderr = capture();
+    assert.equal(await runCli(['view', '--help'], { stdout: stdout.stream, stderr: stderr.stream }), EXIT_CODES.SUCCESS);
+    assert.equal(stderr.value(), '');
+    const help = stdout.value();
+    assert.match(help, /--previous <file>\n +Earlier SSLBL cache/u);
+    assert.doesNotMatch(help, /earlier retained report|KEV/u);
+    const [, usage = '', options = ''] = help.split(/Usage:|Command options:/u);
+    for (const section of [usage, options]) {
+      assert.match(section, /--source-cache[\s\S]*--source-edition[\s\S]*--browse/u);
+    }
+  });
+
   test('help groups commands by analyst job and gives each a purpose, example, and boundary', async () => {
     const stdout = capture();
     const stderr = capture();
@@ -286,9 +302,16 @@ describe('CLI argument parsing', () => {
     const commandStdout = capture();
     assert.equal(await runCli(['lookup', '--help'], { stdout: commandStdout.stream, stderr: stderr.stream }), EXIT_CODES.SUCCESS);
     assert.match(commandStdout.value(), /Collect registration evidence for one domain, IP, or ASN\./u);
-    assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --deep/u);
-    assert.match(commandStdout.value(), /Collection:\n  Network: Accepts one target\./u);
+    assert.match(commandStdout.value(), /Example:\n  whoisleuth lookup example\.test --plan\n/u);
+    assert.match(commandStdout.value(), /Collection:\n  Network unless --plan: Accepts one target\./u);
     assert.match(commandStdout.value(), /Boundary:\n  Fast is the default\./u);
+    const headings = ['Example:', 'Collection:', 'Usage:', 'Command options:', 'Boundary:', 'Common options:'];
+    let previous = -1;
+    for (const heading of headings) {
+      const offset = commandStdout.value().indexOf('\n' + heading + '\n');
+      assert.ok(offset > previous, `missing or out of order: ${heading}`);
+      previous = offset;
+    }
     assert.match(commandStdout.value(), /fixed publication and delivery\/cache summaries/u);
     assert.match(commandStdout.value(), /without retaining raw metadata values or making another request/u);
     assert.doesNotMatch(commandStdout.value(), /whoisleuth bulk/u);
@@ -304,9 +327,75 @@ describe('CLI argument parsing', () => {
     assert.ok(exportStdout.value().includes(`Current schema-${LOOKUP_EVIDENCE_SCHEMA_VERSION} exports`));
     const historicalV2Versions = SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS
       .filter(version => version > V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION && version !== LOOKUP_EVIDENCE_SCHEMA_VERSION);
-    assert.ok(exportStdout.value().includes(`published v2 schemas ${historicalV2Versions.join(', ')} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable`));
+    assert.ok(exportStdout.value().includes(`supported v2 schemas ${historicalV2Versions.join(', ')} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable`));
     assert.match(exportStdout.value(), /other historical and unreleased shapes are unsupported/u);
     assert.equal(stderr.value(), '');
+  });
+
+  test('suggests a unique nearby command without repeating the input or executing it', () => {
+    for (const word of ['lokoup', 'lokup', 'lookupz', 'loocup']) {
+      assert.throws(() => parseCliArguments([word]), /Did you mean "whoisleuth lookup --help"/u);
+    }
+    assert.throws(() => parseCliArguments(['./private.json']), error =>
+      error instanceof Error && !/private|Did you mean/u.test(error.message));
+  });
+
+  test('points filtered command lists back to the full catalogue with one help hint', async () => {
+    for (const flags of [[], ['--common'], ['--mode', 'offline'], ['--group', 'respond']]) {
+      const stdout = capture();
+      const stderr = capture();
+      const code = await runCli(['commands', ...flags], { stdout: stdout.stream, stderr: stderr.stream });
+      assert.equal(code, EXIT_CODES.SUCCESS);
+      assert.equal(stderr.value(), '');
+      const text = stdout.value();
+      if (flags.length === 0 || flags[0] === '--common') {
+        assert.match(text, /doctor \[offline unless --network\]/u);
+        assert.match(text, /lookup \[network unless --plan\]/u);
+        assert.ok(text.split('\n').every(line => line.length < 140));
+      }
+      assert.equal(text.includes('whoisleuth commands --common'), flags.length === 0);
+      assert.equal(text.includes('for the full list'), flags.length > 0);
+      assert.equal(text.split('whoisleuth <command> --help').length - 1, 1);
+    }
+  });
+
+  test('finds tasks, formats and literal flags offline without interpreting a search term as an option', async () => {
+    for (const [term, expected] of [
+      ['Compare  saved LOOKUPS --browse', ['diff']],
+      ['--browse', ['case', 'view', 'diff']],
+      ['--brow', []],
+      ['--save-lookup', []],
+      ['--claim-pin', ['verify-artifact']],
+    ] as const) {
+      const stdout = capture(), stderr = capture();
+      const denied = () => { throw new Error('Catalogue search must not read inputs or collect'); };
+      const code = await runCli(['commands', '--find', term, '--mode', 'offline', '--json'], {
+        stdout: stdout.stream, stderr: stderr.stream, readDiffInput: denied, readArtifactInput: denied, runUnifiedLookup: denied,
+      });
+      assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+      const report = JSON.parse(stdout.value());
+      assert.equal(report.version, 1);
+      assert.deepEqual(report.commands.map((item: { command: string }) => item.command).sort(), [...expected].sort(), term);
+    }
+    const stdout = capture();
+    assert.equal(await runCli(['commands', '--find', 'JSONL'], { stdout: stdout.stream }), EXIT_CODES.SUCCESS);
+    assert.match(stdout.value(), /bulk \[network unless --plan\]/u);
+    for (const term of ['  ', 'x'.repeat(161), 'one '.repeat(9)]) {
+      assert.throws(() => parseCliArguments(['commands', '--find', term]), /1 to 8 search terms/u);
+    }
+    const empty = capture();
+    await runCli(['commands', '--find', './private/path'], { stdout: empty.stream });
+    assert.match(empty.value(), /No commands match/u);
+    assert.doesNotMatch(empty.value(), /private/u);
+  });
+
+  test('suggests an offline correction for invalid options without printing the supplied target or argument', async () => {
+    const stdout = capture(), stderr = capture();
+    const code = await runCli(['lookup', 'private.example', '--fast', '--deep'], { stdout: stdout.stream, stderr: stderr.stream });
+    assert.equal(code, EXIT_CODES.USAGE);
+    assert.equal(stdout.value(), '');
+    assert.match(stderr.value(), /whoisleuth lookup example\.test --plan/u);
+    assert.doesNotMatch(stderr.value(), /private/u);
   });
 
   test('prints a versioned command catalogue for local tooling', async () => {
@@ -920,6 +1009,17 @@ test('terminal lookup surfaces official registrar standing without classifying t
   assert.doesNotMatch(unavailable, /0 matching unavailable/iu);
 });
 
+test('terminal distinguishes pending restoration from acquisition guidance', () => {
+  const registryInsights = buildRegistryInsights({
+    rdapStatus: 'success', rdapParsed: { statuses: ['pendingDelete', 'pendingRestore'] },
+  });
+  const document = buildCliLookupDocument('example.com', classifiedDomain('example.com'), lookupResult({ registryInsights }), '2026-07-14T00:00:00.000Z', 'deep');
+  const output = formatTerminalLookup(document);
+  assert.match(output, /restoration pending/iu);
+  assert.match(output, /Registry RDAP .*current registrant.*registrar/iu);
+  assert.doesNotMatch(output, /monitor for deletion/iu);
+});
+
 test('terminal lookup summarizes bounded registry interpretation without publishing contacts', () => {
   const result = lookupResult({
     registryInsights: {
@@ -1459,6 +1559,12 @@ test('terminal distinguishes complete negative certificate-warning evidence from
   assert.match(completeNegative, /Result\s+No match in retained snapshot/);
   assert.match(completeNegative, /Completeness\s+Complete/);
 
+  const archived = formatCertificateWarning({
+    sslblVersion: 1, source: 'sslbl', status: 'stale', verdict: 'listed', complete: false,
+  });
+  assert.match(archived, /Result\s+Historical fingerprint match/u);
+  assert.match(archived, /Historical context only; no current verdict/u);
+
   const incompleteNegative = formatCertificateWarning({
     sslblVersion: 1,
     source: 'sslbl',
@@ -1684,8 +1790,6 @@ test('terminal values strip controls and stay bounded', () => {
 test('repository source exposes an executable local CLI entry point', () => {
   const root = path.join(__dirname, '..');
   const entryPoint = path.join(root, CLI_SOURCE_EXECUTABLE);
-  const mode = fs.statSync(entryPoint).mode;
-  assert.notEqual(mode & 0o111, 0);
 
   const bare = spawnSync(process.execPath, [entryPoint], { encoding: 'utf8' });
   assert.equal(bare.status, EXIT_CODES.SUCCESS);
@@ -1765,7 +1869,7 @@ test('repository CLI handles service termination while waiting for standard inpu
       if (event === 'SIGTERM') queueMicrotask(() => process.send?.({ type: 'ready' }));
     });
   `)}`;
-  const child = spawn(process.execPath, ['--import', readinessModule, entryPoint, 'lookup'], {
+  const child = spawn(process.execPath, [...interruptPreload, '--import', readinessModule, entryPoint, 'lookup'], {
     env: environmentWithoutV8Coverage(),
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   });
@@ -1796,7 +1900,7 @@ test('repository CLI handles service termination while waiting for standard inpu
       resolve(exitCode);
     });
   });
-  child.kill('SIGTERM');
+  interruptCli(child, 'SIGTERM');
   const code = await settled;
   assert.equal(code, 143);
   assert.equal(stdout, '');

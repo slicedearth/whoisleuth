@@ -81,8 +81,8 @@ test('large CLI revisions can be reopened from their actual emitted bytes', asyn
 });
 
 test('the documented indicator plan is executable offline rather than a guessed input shape', async () => {
-  const documentation = await readFile(new URL('../docs/cli.md', import.meta.url), 'utf8');
-  const section = documentation.split('### Managed indicator revisions')[1]!.split('### Formats and exit behaviour')[0]!;
+  const documentation = await readFile(new URL('../docs/cli-workflows.md', import.meta.url), 'utf8');
+  const section = documentation.split('### Managed indicator revisions')[1]!.split('\n---\n')[0]!;
   const example = section.match(/```json\n([\s\S]+?)\n```/u)?.[1];
   assert.ok(example);
   const result = await invoke(['indicator-set', 'revise', '--json'], example);

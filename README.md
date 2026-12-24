@@ -40,6 +40,36 @@ aids rather than automated verdicts.
 The demo uses fixed fictional evidence on reserved domains. It makes no live
 investigation request, requires no sign-in and writes no console workspace data.
 
+## Quick start
+
+[Check a fictional Case step by step](docs/illustrated-walkthrough.md).
+Use the same example file in the console or the terminal to see whether the
+original evidence supports a saved claim.
+
+Try the CLI without setting up a server. With Node.js 24 or later and npm:
+
+```bash
+npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
+whoisleuth doctor
+whoisleuth lookup example.test --plan
+```
+
+Installation downloads the package. The next two commands run offline:
+`doctor` checks the local runtime and the plan lists the sources a Lookup
+would contact. No domain is queried. Prefer not to install globally?
+
+```bash
+npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth lookup example.test --plan --json
+```
+
+Read the [first commands](docs/cli.md#first-commands) to compare saved files
+without collecting again. The [CLI guide](docs/cli.md) also covers
+[recovering a failed save](docs/cli.md#recover-a-failed-save) and
+[specialist reviews](docs/cli.md#specialist-reviews-and-local-tools).
+For a local development server and browser tests, use
+[Development setup](docs/getting-started.md).
+
 ## How work is organised
 
 Start or resume work from **Dashboard**, then choose an analyst job:
@@ -86,7 +116,7 @@ The generated [privacy/data-flow catalogue](docs/privacy-data-flow-catalogue.md)
 and [JSON](docs/privacy-data-flow-catalogue.json) list exact capability data
 flows. See the [privacy notice](PRIVACY.md) for retention, export and deletion.
 
-## Quick start
+## Run the website from source
 
 Requirements: Node.js 24 or later and npm. Repository verification uses the
 exact runtime in `.nvmrc`; packaged CLI smoke checks also run on Node.js 26.
@@ -112,29 +142,6 @@ node --env-file=.env.local server.mts
 Keep credentials out of Git. Deployed hosts can use `npm start` with injected
 `SITE_PASSWORD` and `SESSION_SECRET`; it does not load `.env.local`.
 
-The public CLI package runs locally and does not require the hosted application:
-
-```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth example.test --plan --json
-```
-
-`--plan` describes a Lookup without collecting. Use
-[Getting started](docs/getting-started.md) for local development and browser
-tests, or the [CLI guide](docs/cli.md) for installed commands. Add
-`--recover-output` to a Lookup with `--output` to retry a failed save or
-choose a new file in the terminal without repeating collection.
-
-Saved Lookups can be browsed in the terminal, and saved Lookups and evidence
-exports can be read and compared offline. A private Deep Lookup can be rechecked
-against a selected SSLBL edition without repeating collection. The CLI also offers
-target-free source-health summaries from saved Lookup and Bulk records,
-selected-file assistant access with a local scope summary and exact response
-preview, reconnaissance imports, certificate and logo checks, and deliberate resolver or
-network-directory reviews; see [first commands](docs/cli.md#first-commands).
-Optional public source editions can be refreshed separately, through
-the hosted worker or the CLI, without sending Lookup targets to publishers.
-
 For changes to the project, see [Contributing](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -156,7 +163,8 @@ current writers and direct migrations are described in the
 | Document | Use it for |
 | --- | --- |
 | [Application guide](docs/application-guide.md) | Browser tools, evidence states, saved work and exports. |
-| [Getting started](docs/getting-started.md) | Local setup, development and verification. |
+| [Illustrated walkthrough](docs/illustrated-walkthrough.md) | Check a saved observation against its original file and write up the result. |
+| [Development setup](docs/getting-started.md) | Local setup, development and verification. |
 | [CLI guide](docs/cli.md) and [reference](docs/cli-reference.md) | Installed commands, output and safety. |
 | [Candidate review](docs/brand-candidate-review.md) | Brand candidates, selected feeds and watchlist priorities. |
 | [Offline intake](docs/offline-intake-context.md) | Selected text, messages, files and source-linked findings. |
@@ -180,7 +188,7 @@ npm run verification:focused
 
 The complete gate matrix, including browser, architecture, privacy,
 compatibility, package and security checks, is in
-[Getting started](docs/getting-started.md#verification).
+[Development setup](docs/getting-started.md#verification).
 
 ## Licence and responsible use
 

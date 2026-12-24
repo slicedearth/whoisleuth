@@ -4,6 +4,7 @@
   import { CASE_SCHEMA_VERSION } from '../../../../packages/contracts/case-portability.mts';
   import { MAX_CONTEXT_RECORDS, type ContextReview } from '../../../../packages/contracts/context-review.mts';
   import { DOMAIN_HISTORY_INPUT_SCHEMA, DOMAIN_HISTORY_INPUT_VERSION, DOMAIN_CHANGE_FAMILIES, RETIRED_DEPENDENCY_REVIEW_STEPS, REGISTRATION_BOUNDARY_KINDS, MAX_REGISTRATION_BOUNDARIES, readDomainHistoryDeclarations, reviewDomainHistory, type RegistrationBoundary, type DomainChangeFamily, type ExpectedDomainChange, type RetiredDependency } from '../../../../packages/investigation/domain-history-review.mts';
+  import RegistrantRecovery from './RegistrantRecovery.svelte';
   import CaseContextReport from './CaseContextReport.svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import './context-review.css';
@@ -41,6 +42,7 @@
 </script>
 <section class="context-review" aria-label="Domain history and retired dependencies"><h3>Domain history and retired dependencies</h3><div class="body">
   <p>Compare this case’s retained observations. Add expected maintenance, a retired dependency or a source-linked registration boundary to put changes in context without replacing earlier evidence.</p>
+  {#key record.id}<RegistrantRecovery domain={record.domain} windows={expected} />{/key}
   <details><summary>Retirement review checklist</summary><div class="body">
     <p>Before retiring a domain, review the references you control. These are planning prompts, not checks performed by this review.</p>
     <ul>{#each RETIRED_DEPENDENCY_REVIEW_STEPS as step}<li>{step}</li>{/each}</ul>

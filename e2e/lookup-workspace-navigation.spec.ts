@@ -15,8 +15,8 @@ test('Lookup evidence navigation and its target remain below the console header'
   await expect(page.locator('#result')).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
-    for (const [width, height] of [[1280, 720], [1024, 768], [390, 844], [320, 700], [1920, 1080], [2560, 1440]]) {
-      await page.setViewportSize({ width: width!, height: height! });
+    for (const [width, height] of [[1280, 720], [1024, 768], [390, 844], [320, 700], [1920, 1080], [2560, 1440]] as const) {
+      await page.setViewportSize({ width, height });
       const expand = page.getByRole('button', { name: 'Expand details: Registration evidence', exact: true });
       if (!await expand.count()) await page.getByRole('button', { name: 'Collapse details: Registration evidence', exact: true }).click();
       await expand.click();
@@ -29,13 +29,39 @@ test('Lookup evidence navigation and its target remain below the console header'
         const navigation = document.querySelector('.local-nav-shell');
         const target = document.getElementById('registry');
         if (!header || !navigation || !target) throw new Error('Lookup navigation geometry is unavailable.');
-        return { headerBottom: header.getBoundingClientRect().bottom, navTop: navigation.getBoundingClientRect().top,
-          navBottom: navigation.getBoundingClientRect().bottom, targetTop: target.getBoundingClientRect().top };
+        const nav = navigation.getBoundingClientRect();
+        const section = target.getBoundingClientRect();
+        return { headerBottom: header.getBoundingClientRect().bottom, navTop: nav.top, navBottom: nav.bottom,
+          navRight: nav.right, targetTop: section.top, targetLeft: section.left,
+          sideRail: getComputedStyle(navigation.querySelector('.local-nav')!).flexDirection === 'column' };
       });
       expect(geometry.navTop).toBeGreaterThanOrEqual(geometry.headerBottom + 4);
-      expect(geometry.targetTop).toBeGreaterThanOrEqual(geometry.navBottom + 4);
+      if (width >= 1920) expect(geometry.sideRail).toBe(true);
+      if (width <= 1024) expect(geometry.sideRail).toBe(false);
+      if (geometry.sideRail) {
+        expect(geometry.targetLeft).toBeGreaterThanOrEqual(geometry.navRight + 4);
+        expect(geometry.targetTop).toBeGreaterThanOrEqual(geometry.headerBottom + 4);
+      } else {
+        expect(geometry.targetTop).toBeGreaterThanOrEqual(geometry.navBottom + 4);
+      }
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`lookup-navigation-${theme}-${width}.png`) }); }
+      if (width === 320 || width === 1280) {
+        const guide = page.locator('.field-guide');
+        await guide.locator('summary').click();
+        const browse = guide.getByRole('button', { name: 'Browse the full glossary' });
+        await browse.focus();
+        const position = await page.evaluate(() => window.scrollY);
+        await browse.press('Enter');
+        const glossary = page.getByRole('dialog', { name: 'Glossary' });
+        await glossary.getByRole('searchbox').fill('Autonomous System Number');
+        await expect(glossary.locator('dt')).toHaveText(['ASN']);
+        await expectNoHorizontalOverflow(page);
+        await page.keyboard.press('Escape');
+        await expect(browse).toBeFocused();
+        expect(await page.evaluate(() => window.scrollY)).toBe(position);
+        await guide.locator('summary').click();
+      }
     }
   }
 });

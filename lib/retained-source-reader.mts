@@ -55,7 +55,7 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
         const active = parseEditionState(stored.value).current;
         if (active) {
           const admitted = await admitRetainedSourceData(active, source, new Date(time));
-          if (admitted.source !== 'infrastructure') entry.cached = { edition: admitted, version: stored.version };
+          if (admitted.source === source) entry.cached = { edition: admitted, version: stored.version };
         }
       } catch { /* Fall back to bundled data, not to corrupt or unverified data. */ }
       return entry.cached?.edition;
@@ -64,11 +64,9 @@ export function createRetainedLookupSourceReader(openStore: (signal: AbortSignal
   }
   return async (signal?: AbortSignal): Promise<LookupSourceEditions> => {
     const editions = await abortable(() => Promise.all(LOOKUP_SOURCE_IDS.map(read)), signal);
-    const sslbl = editions.find(edition => edition?.source === 'sslbl');
     const kev = editions.find(edition => edition?.source === 'kev');
     const registrar = editions.find(edition => edition?.source === 'registrar');
     return {
-      ...(sslbl?.source === 'sslbl' ? { sslbl: sslbl.data } : {}),
       ...(kev?.source === 'kev' ? { kev: kev.data } : {}),
       ...(registrar?.source === 'registrar' ? { registrar: registrar.data } : {}),
     };

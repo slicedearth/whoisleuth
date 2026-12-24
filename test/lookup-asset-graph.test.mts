@@ -7,6 +7,37 @@ import {
   LOOKUP_ASSET_GRAPH_VERSION,
 } from '../frontend/src/lib/analysis/lookup-asset-graph.ts';
 import { buildTlsObservation } from '../lib/tls-intelligence.mts';
+import { lookupSourceTraces } from '../frontend/src/lib/analysis/lookup-source-traces.ts';
+
+test('source traces join exact graph IDs, not shared evidence destinations, labels or times', () => {
+  const graph = fixture();
+  const sections = [
+    { id: 'dns', label: 'DNS', href: '#evidence-dns' },
+    { id: 'registry-rdap', label: 'Registry', href: '#evidence-registry' },
+    { id: 'whois', label: 'WHOIS', href: '#evidence-registry' },
+  ];
+  const traces = lookupSourceTraces(graph, sections);
+  const dns = traces.find(trace => trace.source.label === 'DNS');
+  assert.ok(dns);
+  assert.equal(dns.section?.id, 'dns');
+  assert.equal(dns.observedAt, '2026-07-31T00:00:01.000Z');
+  assert.equal(traces.find(trace => trace.source.label === 'Registry RDAP')?.section?.id, 'registry-rdap');
+  assert.ok(dns.edgeIds.size > 1);
+  for (const edge of graph.edges) assert.equal(dns.edgeIds.has(edge.id), edge.sourceId === dns.source.id);
+  const ambiguous = lookupSourceTraces(graph, [...sections, sections[0]!]);
+  assert.equal(ambiguous.find(trace => trace.source.id === dns.source.id)?.section, null);
+  const edge = graph.edges.find(edge => dns.edgeIds.has(edge.id))!;
+  const otherEdges = graph.edges.filter(item => item !== edge);
+  const mixed = lookupSourceTraces({ ...graph, edges: [...otherEdges, { ...edge, observedAt: null }] }, sections);
+  assert.equal(mixed.find(trace => trace.source.id === dns.source.id)?.observedAt, null);
+  assert.equal(mixed.at(-1)?.observedAt, null);
+  for (const altered of [
+    { ...graph, edges: [...graph.edges, edge] },
+    { ...graph, sources: [...graph.sources, dns.source] },
+    { ...graph, edges: [...otherEdges, { ...edge, sourceLabel: 'Other' }] },
+    { ...graph, edges: [...otherEdges, { ...edge, target: 'missing' }] },
+  ]) assert.equal(lookupSourceTraces(altered, sections).some(trace => trace.source.id === dns.source.id), false);
+});
 
 function fixture() {
   return buildLookupAssetGraph({
@@ -225,6 +256,39 @@ test('asset graph reads the ordered issuer names emitted by the TLS normaliser',
   assert.equal(graph.nodes.find((node) => node.id === issuedBy.target)?.label, 'Primary Example CA');
   assert.equal(issuedBy.sourceLabel, 'TLS certificate');
   assert.ok(projectLookupAssetGraph(graph, 'certificate').edges.some((edge) => edge.id === issuedBy.id));
+});
+
+test('graph keeps independent DNS answers separate and does not attach a foreign TLS certificate', () => {
+  const failed = { status: 'success', detail: 'records', error: 'SERVFAIL' };
+  const input = {
+    target: 'alpha.example',
+    dnsEvidence: { status: 'success', complete: true, diagnostics: { a: failed, aaaa: { status: 'success', detail: 'records' }, mx: failed } },
+    dnsRecords: { a: ['192.0.2.1'], aaaa: ['2001:db8::1'], mx: [{ priority: 10, exchange: 'mail.example' }] },
+    tlsEvidence: { status: 'success', complete: true, sniHost: 'other.example' },
+    tlsCertificate: { fingerprintSha256: 'a'.repeat(64) },
+    tlsPublicKey: { fingerprintSha256: 'b'.repeat(64) }, tlsHostname: { matches: true },
+  };
+  const graph = buildLookupAssetGraph(input);
+  const edge = (label: string) => graph.edges.find(item => item.target === graph.nodes.find(node => node.label === label)?.id);
+  assert.equal(edge('192.0.2.1')?.completeness, 'partial');
+  assert.equal(edge('2001:db8::1')?.completeness, 'complete');
+  assert.equal(edge('mail.example')?.completeness, 'partial');
+  assert.ok(!graph.edges.some(item => item.kind === 'presents-certificate'));
+  const same = buildLookupAssetGraph({ ...input, tlsEvidence: { ...input.tlsEvidence, sniHost: input.target, spkiSha256: 'c'.repeat(64) } });
+  assert.ok(same.edges.some(item => item.kind === 'presents-certificate'));
+  assert.ok(!same.edges.some(item => item.kind === 'uses-key'));
+});
+
+test('a registrar limit makes a complete link partial and leaves an unknown one unknown', () => {
+  const link = (rdapEvidence: object, rdapDiagnostic?: object, publication: object = {}) => buildLookupAssetGraph({
+    target: 'example.test', rdapEvidence, rdapDiagnostic, rdapParsed: { domain: 'example.test', registrar: { name: 'Example Registrar' }, ...publication },
+  }).edges.find(edge => edge.kind === 'registered-via')?.completeness;
+  const complete = { complete: true }, limited = { serverTruncated: true };
+  assert.equal(link(complete), 'complete');
+  assert.equal(link(complete, undefined, limited), 'partial');
+  // A stated limit counts even where no source state was kept.
+  for (const diagnostic of [{ complete: false }, { truncated: true }]) assert.equal(link(complete, diagnostic), 'partial');
+  assert.equal(link({ status: 'success' }, { status: 'success' }, limited), 'unknown');
 });
 
 test('asset graph bounds hostile or excessive collections', () => {

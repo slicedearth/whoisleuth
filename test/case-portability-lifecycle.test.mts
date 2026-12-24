@@ -10,6 +10,7 @@ import * as responsePacket from '../frontend/src/lib/analysis/case-response-pack
 import * as encryptedWorkspace from '../frontend/src/lib/analysis/workspace-archive-crypto.ts';
 import * as workspace from '../frontend/src/lib/analysis/workspace-archive.ts';
 import * as contracts from '../packages/contracts/case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 import { buildCaseSupportedContractBaseline } from '../packages/contracts/case-supported-contract-baseline.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
@@ -110,7 +111,7 @@ describe('canonical Case portability lifecycle', () => {
       assert.ok(contracts.SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS.includes(version));
     }
 
-    const family = contracts.CASE_PORTABILITY_LIFECYCLE_FAMILY;
+    const family = CASE_PORTABILITY_LIFECYCLE_FAMILY;
     assert.ok(family.compatibility.length > 0);
     assert.ok(family.contracts.length > 0);
     assert.ok(family.fixtures.length > 0);
@@ -137,7 +138,7 @@ describe('canonical Case portability lifecycle', () => {
   test('describes the exact compact browser writer without adding a trailing newline', () => {
     const bytes = caseModel.serializeCaseStore([]);
     assert.equal(bytes, `{"version":${contracts.CASE_SCHEMA_VERSION},"cases":[]}`);
-    const profile = contracts.CASE_PORTABILITY_LIFECYCLE_FAMILY.metadata.serialisationProfiles
+    const profile = CASE_PORTABILITY_LIFECYCLE_FAMILY.metadata.serialisationProfiles
       .find((item) => item.schema === contracts.CASE_BROWSER_STORE_LIFECYCLE_SCHEMA);
     assert.ok(profile);
     assert.equal(profile.indentSpaces, 0);

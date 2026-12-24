@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { HANDOFF_SOURCE_LABELS } from '#lib/candidate-handoff-core.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { goto } from '$app/navigation';
@@ -53,6 +54,7 @@
   import { analyzeDomainIdn } from '#lib/analysis/idn-confusables.ts';
   import {
     normalizeRdapNameserverSearchResponse,
+    rdapSearchTarget,
     type RdapNameserverSearchView,
   } from '#lib/analysis/rdap-nameserver-search.ts';
   import { clearCtHistory, loadCtHistory, removeCtHistory, saveCtHistorySearch, type CtHistoryEntry, type CtHistoryStore } from '#lib/ct-history.ts';
@@ -626,7 +628,7 @@
         ctHistoryNotice = cause instanceof Error ? cause.message : 'Certificate search history is unavailable.';
       }
       if (token !== searchToken) return;
-      setResults(filtered, `Found ${filtered.length} ${noun}${filtered.length===1?'':'s'} from ${certCount} certificate${certCount===1?'':'s'}${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}${truncated ? ' (results partial or capped)' : ''}.${limitation}${historySummary}`, next, 'certificate-newest');
+      setResults(filtered, `Found ${filtered.length} ${noun}${filtered.length===1?'':'s'} from ${certCount} certificate log row${certCount===1?'':'s'}${excluded ? `; excluded ${excluded} exact profile match${excluded===1?'':'es'}` : ''}${truncated ? ' (results partial or capped)' : ''}.${limitation}${historySummary}`, next, 'certificate-newest');
     } catch (cause) {
       // A superseding search / mode switch (which aborts this fetch) owns the UI
       // state now; do nothing so we neither clear its results nor its loading flag.
@@ -652,10 +654,9 @@
 
   async function searchNameserver() {
     if (rdapSearchDisabled) { error = rdapSearchDisabled.reason || 'RDAP nameserver search is disabled by deployment policy.'; return; }
-    const nameserver = seed.trim();
-    const scope = registryScope.trim();
-    if (!nameserver) { error = 'Enter a nameserver hostname.'; return; }
-    if (!scope) { error = 'Enter one registry suffix.'; return; }
+    const target = rdapSearchTarget(seed, registryScope);
+    if (!target) { error = 'Enter a nameserver hostname and one registry suffix.'; return; }
+    const { nameserver, registryScope: scope } = target;
     cancelHostedSearch();
     const token = searchToken;
     const controller = new AbortController();
@@ -678,7 +679,7 @@
           : '';
         throw new Error(message || `Registry search failed (${response.status})`);
       }
-      const summary = normalizeRdapNameserverSearchResponse(body);
+      const summary = normalizeRdapNameserverSearchResponse(body, target);
       if (!summary) throw new Error('The server returned an invalid nameserver-search response.');
       rdapSearchSummary = summary;
       ctResultKind = null;
@@ -711,7 +712,7 @@
   async function deleteHistoryEntry(entry:CtHistoryEntry) {
     if (!confirm(`Forget the saved Certificate Transparency baseline and history for “${entry.query}”?`)) return;
     try {
-      ctHistory = await removeCtHistory(entry.query);
+      ctHistory = await removeCtHistory(entry);
       resetCtComparison();
     } catch (cause) {
       ctHistoryNotice = cause instanceof Error ? cause.message : 'Could not remove Certificate Transparency history.';
@@ -719,9 +720,10 @@
   }
 
   async function deleteAllHistory() {
+    const reviewed = ctHistory;
     if (!confirm('Delete every saved Certificate Transparency baseline and check history?')) return;
     try {
-      ctHistory = await clearCtHistory();
+      ctHistory = await clearCtHistory(reviewed);
       resetCtComparison();
     } catch (cause) {
       ctHistoryNotice = cause instanceof Error ? cause.message : 'Could not clear Certificate Transparency history.';
@@ -789,6 +791,7 @@
       const metadata = candidateMetadata.get(candidate.domain);
       return {
         domain: candidate.domain,
+        comparisonName: mode === 'typosquat' ? candidateSourceReference(candidate) : null,
         mutationLabel: candidate.mutationTypes.map((type) => mutationLabels[type] || type.replaceAll('_', ' ')).join(' · '),
         reviewCues: candidateReviewCues(candidate),
         selected: selected.has(candidate.domain),
@@ -855,16 +858,17 @@
   {#if profile&&mode!=='nameserver'}<div class="profile-context"><span>Active profile: <strong>{profile.name}</strong></span><button class="btn small" onclick={useProfile}>Use profile defaults</button></div>{/if}
   <div class="modes" role="tablist" aria-label="Discovery method">
     {#each ['typosquat', 'keyword', 'certificate-transparency', 'nameserver'] as method}
-      {@const id = method as Mode}
-      <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class:active={mode===id} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
+      {const id = $derived(method as Mode)}
+      <button id={`discovery-tab-${id}`} role="tab" aria-controls="discovery-method-panel" aria-selected={mode===id} tabindex={mode===id?0:-1} class={{ active: mode===id }} onclick={()=>selectMode(id)} onkeydown={tabKeydown}>{HANDOFF_SOURCE_LABELS[id]}</button>
     {/each}
   </div>
   <div id="discovery-method-panel" role="tabpanel" aria-labelledby={`discovery-tab-${mode}`}>
   <div class="fields">
-    <label class="field">{mode==='keyword' ? 'Keyword' : mode==='certificate-transparency' ? 'Certificate-log keyword' : mode==='nameserver' ? 'Nameserver hostname' : 'Brand or domain'}<input id="discovery-seed" bind:value={seed} maxlength={mode==='certificate-transparency'?MAX_CT_QUERY_LENGTH:mode==='nameserver'?253:MAX_GENERATION_INPUT_LENGTH} aria-describedby={mode==='certificate-transparency'?'ct-query-guidance':mode==='nameserver'?'rdap-search-guidance':undefined} placeholder={mode==='typosquat'?'example.com':mode==='nameserver'?'ns1.example.net':'Example brand'}></label>
-    {#if mode==='nameserver'}<label class="field">Registry suffix<input bind:value={registryScope} maxlength="63" aria-describedby="rdap-search-guidance" placeholder="com"></label>{:else if mode!=='certificate-transparency'}<label class="field">TLDs<input bind:value={tldText} maxlength={maxTldTextLength} aria-describedby="generation-limits" placeholder="com, net, org"></label>{/if}
+    <label class="field">{mode==='keyword' ? 'Keyword' : mode==='certificate-transparency' ? 'Certificate-log keyword' : mode==='nameserver' ? 'Nameserver hostname' : 'Brand or domain'}<input id="discovery-seed" bind:value={seed} maxlength={mode==='certificate-transparency'?MAX_CT_QUERY_LENGTH:mode==='nameserver'?1024:MAX_GENERATION_INPUT_LENGTH} aria-describedby={mode==='certificate-transparency'?'ct-query-guidance':mode==='nameserver'?'rdap-search-guidance':undefined} placeholder={mode==='typosquat'?'example.com':mode==='nameserver'?'ns1.example.net':'Example brand'}></label>
+    {#if mode==='nameserver'}<label class="field">Registry suffix<input bind:value={registryScope} maxlength="128" aria-describedby="rdap-search-guidance" placeholder="com"></label>{:else if mode!=='certificate-transparency'}<label class="field">TLDs<input bind:value={tldText} maxlength={maxTldTextLength} aria-describedby="generation-limits" placeholder="com, net, org"></label>{/if}
     <button class="primary" onclick={mode==='certificate-transparency'?searchCt:mode==='nameserver'?searchNameserver:generate} disabled={searching||(mode==='certificate-transparency'&&Boolean(ctDisabled))||(mode==='nameserver'&&Boolean(rdapSearchDisabled))}>{searching?'Searching…':mode==='certificate-transparency'?'Search certificates':mode==='nameserver'?'Search registry':'Generate candidates'}</button>
   </div>
+  <FieldGuide terms={['Confusable', 'IDN and Punycode', 'Opportunity score']} />
   {#if mode==='typosquat'}
     <DiscoverGenerationOptions
       presets={generationPresets}
@@ -919,7 +923,7 @@
     <summary>Excluded by exact profile match ({exclusionReview.excluded.length})</summary>
     {#if excludedOpen}
       <h3 tabindex="-1" bind:this={excludedHeading}>Exact profile exclusions</h3>
-      <p>These candidates stay visible here but are not collected or sent to Bulk. An exclusion does not mark a domain as safe.</p>
+      <p>Excluded candidates are not queued for collection. For Lookalikes and Name ideas, Bulk also receives the bounded generated set in this tab to calculate coverage. An exclusion does not mark a domain as safe.</p>
       <button class="btn" onclick={reapplyCandidateExclusions} disabled={profileSourceState !== 'ready'}>Re-evaluate retained candidates without collection</button>
       <p>Expired exceptions, changed provenance or a new rule make candidates eligible again.</p>
       {#if exclusionReview.limitation}<p role="status">{exclusionReview.limitation}</p>
@@ -979,11 +983,11 @@
   >
     {#snippet brandRetention()}
       <section class="candidate-retention" aria-labelledby="discover-brand-retention">
-        <h3 id="discover-brand-retention">Review before monitoring</h3>
+        <h3 class="sr-only" id="discover-brand-retention">Review before monitoring</h3>
         {#if profile}
-          <p>Keep up to 200 selected domains for Brand review in {profile.name}. No Lookup or scan runs.</p>
+          <p>Keep up to 200 names in {profile.name}. No scan runs.</p>
         {:else}
-          <p>Choose a Brand Profile before retaining candidates for Brand review.</p>
+          <p>Choose a Brand Profile to retain names.</p>
         {/if}
         <button class="btn" disabled={!profile || profileSourceState !== 'ready' || !selectedCandidates.length || selectedCandidates.length > 200 || retainingCandidates}
           onclick={() => void retainSelectedCandidates()}>Retain selected for Brand review</button>
@@ -998,17 +1002,17 @@
 {/if}
 
 <style>
-  .candidate-retention{min-width:0;margin-top:12px;padding:10px 0 0;border-block-start:1px solid var(--border);overflow-wrap:anywhere}
-  .candidate-retention h3{margin:0;font-size:var(--text-sm)}
-  .candidate-retention p{margin:6px 0;color:var(--muted);font-size:var(--text-xs)}
+  .candidate-retention{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0;margin-top:10px;padding:10px 0 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+  .candidate-retention p{margin:0;color:var(--muted);font-size:var(--text-xs)}
+  .candidate-retention button{min-height:44px}
   .excluded-candidates{min-width:0;margin-top:16px;padding:var(--card-pad);font-size:var(--text-xs);line-height:1.55}.excluded-candidates summary{cursor:pointer;overflow-wrap:anywhere}.excluded-candidates p{color:var(--muted);overflow-wrap:anywhere}.excluded-candidates ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}.excluded-candidates li{min-width:0;display:grid;gap:4px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}.excluded-candidates span{color:var(--muted)}
   .controls{padding:var(--card-pad)}
   .profile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:9px 9px 9px 12px;border:1px solid rgb(var(--accent2-rgb) / .3);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);color:var(--muted);font-size:var(--text-xs)}
   .profile-context strong{color:var(--text)}
-  .modes{display:flex;gap:6px;margin-bottom:18px;padding:5px;border:1px solid var(--border);border-radius:var(--radius-md);background:rgb(var(--bg-rgb) / .5)}
-  .modes button{flex:1 1 auto;min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:600 var(--text-xs) var(--mono)}
+  .modes{display:flex;gap:4px;margin-bottom:18px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg)}
+  .modes button{flex:1 1 auto;min-height:40px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-sm) var(--font-sans)}
   .modes button:hover{color:var(--text)}
-  .modes button.active{color:var(--interface-accent);border-color:rgb(var(--interface-accent-rgb) / .45);background:rgb(var(--interface-accent-rgb) / .08)}
+  .modes button.active{color:var(--text);border-color:var(--interface-accent);background:var(--selection-surface)}
   .fields{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(160px,.7fr) auto;gap:10px;align-items:end}
   .generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .ct-history-notice{color:var(--amber);font-size:var(--text-xs)}

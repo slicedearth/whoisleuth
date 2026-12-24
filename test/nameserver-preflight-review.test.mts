@@ -32,6 +32,9 @@ function input() {
 
 describe('undelegated nameserver preflight review', () => {
   test('passes complete separately attributed authority, NS, SOA, and glue evidence', () => {
+    const later = input();
+    later.observations[0]!.observedAt = '2026-08-05T08:00:01Z';
+    assert.throws(() => reviewNameserverPreflight(later, NOW), /after the review/);
     const result = reviewNameserverPreflight(input(), NOW);
     assert.equal(result.state, 'ready');
     assert.equal(result.gate.pass, true);
@@ -78,5 +81,9 @@ describe('undelegated nameserver preflight review', () => {
     unavailable.observations[0]!.state = 'unavailable';
     assert.throws(() => reviewNameserverPreflight(unavailable, NOW), /cannot contain observed values/iu);
     assert.throws(() => reviewNameserverPreflight({ ...input(), domain: 'example.test\nignored.test' }, NOW), /control characters/iu);
+    for (const domain of ['example.test/path', 'example.test?filter', 'example.test#fragment', 'example.test\\path']) {
+      assert.throws(() => reviewNameserverPreflight({ ...input(), domain }, NOW), /valid hostname/iu);
+    }
+    assert.equal(reviewNameserverPreflight({ ...input(), domain: 'Example.Test.' }, NOW).domain, 'example.test');
   });
 });

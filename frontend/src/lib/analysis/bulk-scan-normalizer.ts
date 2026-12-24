@@ -1,20 +1,22 @@
 import {
-  profileSignals,
   type ActiveBrandProfileSourceState,
   type BrandProfile,
 } from '../brand-profiles.ts';
+import { prepareProfileSignals } from './brand-profile-signals.ts';
 import type { Candidate } from '../candidate-handoff-core.ts';
 import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
 import { registryDateIso } from '../../../../packages/evidence/registry-dates.mts';
 import { selectRegistrationCreation } from '../../../../packages/evidence/prior-registration.mts';
-import { lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
+import { eligibleLookupDate, lookupRegistrationCreatedObservations } from '../../../../lib/lookup-key-facts.mts';
+import { labelledRegistrationSource, registrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
+import { dnsMailFlags } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { analyzeDomainIdn } from './idn-confusables.ts';
 import { compactHttpObservation } from './http-summary.ts';
 import { webCollectionQualityForCapture } from '../../../../packages/evidence/collection-quality.mts';
 import { createPageBaseline } from './page-baseline.ts';
 import { comparePageBaselines, hasStrongPageIdentityReviewMatch } from './page-similarity.ts';
-import { entityDisplayName } from './utils.ts';
+import { bulkLookupTarget, entityDisplayName, previewBulkTargets } from './utils.ts';
 import { explainOpportunityScore, explainRiskScore, formatActivityCell } from './scoring.ts';
 import { relationshipObservation } from './relationship-evidence.ts';
 import { lookupRecord, type CompactLookupHttpResponse } from './lookup-response.ts';
@@ -38,6 +40,7 @@ import {
 
 export type BulkScanNormalizationContext = Readonly<{
   targetDomain: string;
+  signals?: ReturnType<typeof prepareProfileSignals>;
   mode: ScanMode;
   profile: BrandProfile | null;
   profileSourceState?: ActiveBrandProfileSourceState;
@@ -49,23 +52,9 @@ export type BulkScanNormalizationContext = Readonly<{
  * registrable domain. Canonicalise and de-duplicate that identity before any
  * request so equivalent Unicode, trailing-dot, and subdomain inputs cannot
  * create duplicate rows whose evidence all belongs to one target.
- *
- * Invalid inputs remain in the queue in a bounded lower-case form so the
- * ordinary Lookup boundary can return an explicit per-row error rather than
- * silently discarding analyst input.
  */
 export function canonicalBulkTargets(values: readonly string[]): string[] {
-  const targets: string[] = [];
-  const seen = new Set<string>();
-  for (const value of values) {
-    const trimmed = value.trim();
-    if (!trimmed) continue;
-    const target = canonicalRegistrableDomain(trimmed) ?? trimmed.toLowerCase();
-    if (seen.has(target)) continue;
-    seen.add(target);
-    targets.push(target);
-  }
-  return targets;
+  return previewBulkTargets(values).targets;
 }
 
 /** The failed row has the same evidence boundary as a successful projection;
@@ -76,8 +65,9 @@ export function failedBulkScanResult(
 ): ScanResult {
   const ready = (context.profileSourceState ?? 'ready') === 'ready';
   const officialDomains = ready ? (context.profile?.officialDomains ?? []) : [];
-  const idn = analyzeDomainIdn(context.targetDomain, officialDomains);
-  const domain = idn?.asciiDomain || context.targetDomain;
+  const domain = bulkLookupTarget(context.targetDomain);
+  if (!domain) throw new TypeError('Bulk failure has no admitted target.');
+  const idn = analyzeDomainIdn(domain, officialDomains);
   const mutationTypes = context.candidate?.mutationTypes ?? [];
   const profileValue = ready ? false : null;
   return {
@@ -148,7 +138,7 @@ export function normalizeBulkScanResult(
   context: BulkScanNormalizationContext,
 ): ScanResult {
   const availability = lookupRecord(body.availability);
-  const targetDomain = canonicalRegistrableDomain(context.targetDomain);
+  const targetDomain = bulkLookupTarget(context.targetDomain);
   const evidenceDomain = canonicalRegistrableDomain(body.availability.domain);
   if (!targetDomain || !evidenceDomain || targetDomain !== evidenceDomain) {
     throw new TypeError('Bulk result target does not match its registrable-domain evidence.');
@@ -163,7 +153,7 @@ export function normalizeBulkScanResult(
   const officialDomains = profileContextReady ? (context.profile?.officialDomains ?? []) : [];
   const hasActiveBrandProfile = profileContextReady ? Boolean(context.profile) : null;
   const matched = profileContextReady
-    ? profileSignals(domain, availability, context.profile)
+    ? (context.signals ?? prepareProfileSignals(context.profile))(domain, availability)
     : { trusted: null, faviconMatch: null, faviconNearMatch: null, reusesOfficialAssets: null };
   const idn = analyzeDomainIdn(domain, officialDomains);
   const registrant = compactContact(availability.registrant);
@@ -195,10 +185,8 @@ export function normalizeBulkScanResult(
   const nameservers = boundedStrings(availability.nameservers);
   const abuse = plainRecord(availability.abuse);
   const abuseEmail = boundedText(abuse?.email, 320);
-  const hasMx = nullableBoolean(availability.hasMx);
-  const hasNullMx = nullableBoolean(availability.hasNullMx);
-  const hasSpf = nullableBoolean(availability.hasSpf);
-  const hasDmarc = nullableBoolean(availability.hasDmarc);
+  // The row does not keep the per-query results, so an unsupported absence is withheld here.
+  const { hasMx, hasNullMx, hasSpf, hasDmarc } = dnsMailFlags(availability.dns, availability);
   const activityStatus = boundedText(availability.activityStatus, 40);
   const privacyProtected = nullableBoolean(availability.privacyProtected);
   const httpSummary = compactHttpObservation(availability.http) ?? {};
@@ -209,20 +197,32 @@ export function normalizeBulkScanResult(
   const dns = normalizeBulkDnsEvidence(availability.dns, retention => {
     dnsQueryStates = projectBulkDnsQueryStates(availability, domain, retention.incompleteRecords);
   });
+  const registration = {
+    type: 'domain', registrableDomain: domain, observedAt: body.observedAt,
+    availability: body.availability, diagnostics: body.diagnostics,
+    ...(context.mode === 'deep' && body.whoisDates ? { whois: { parsed: body.whoisDates } } : {}),
+  };
+  // The earlier-registration comparison still requires a complete source.
+  const registrationCreation = selectRegistrationCreation(lookupRegistrationCreatedObservations(registration));
+  const created = eligibleLookupDate(registration, 'createdDate');
+  const expiry = eligibleLookupDate(registration, 'expiryDate');
+  const receivedAt = body.observedAt === undefined ? normalizeExplicitIsoTimestamp(body.receivedAt) : null;
   const saved: SavedScanRecord = {
     domain,
     scanDepth: context.mode,
-    observedAt: normalizeExplicitIsoTimestamp(body.observedAt),
+    observedAt: receivedAt ?? normalizeExplicitIsoTimestamp(body.observedAt),
+    ...(receivedAt ? { observedAtBasis: 'receipt' as const } : {}),
     availability: body.availability.state,
     registrarName: entityDisplayName(availability.registrar) || '—',
     nameservers,
-    createdDate:
-      registryDateIso(boundedText(availability.createdDateIso, 64)) ??
-      registryDateIso(boundedText(availability.createdDate, 64)),
-    expiryDate:
-      registryDateIso(boundedText(availability.expiryDateIso, 64)) ??
-      registryDateIso(boundedText(availability.expiryDate, 64)),
+    createdDate: registryDateIso(created?.value),
+    expiryDate: registryDateIso(expiry?.value),
     privacyProtected,
+    // The decision supplies every value except the dates, which either publication can support on its own.
+    ...registrationProvenance(availability.source, {
+      ...(created ? { createdDate: labelledRegistrationSource(created.source) } : {}),
+      ...(expiry ? { expiryDate: labelledRegistrationSource(expiry.source) } : {}),
+    }),
     hasMx,
     hasNullMx,
     hasSpf,
@@ -288,10 +288,7 @@ export function normalizeBulkScanResult(
     // The condensed response keeps the registration decision's source and each
     // source's diagnostic state, so the shared rule qualifies the creation date
     // exactly as Lookup does. It stays in page memory, not in a saved session.
-    registrationCreation: selectRegistrationCreation(
-      lookupRegistrationCreatedObservations({ type: 'domain', availability: body.availability, diagnostics: body.diagnostics })
-        .map((item) => ({ source: item.source, value: item.value, sourceState: item.sourceState, complete: item.complete })),
-    ),
+    registrationCreation,
     idn,
     dns,
     dnsQueryStates,

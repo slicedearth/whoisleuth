@@ -24,6 +24,7 @@ import { CLI_DOMAIN_CONTROL_MONITOR_SCHEMA, CLI_DOMAIN_CONTROL_MONITOR_VERSION }
 import { CLI_LOOKUP_DIFF_SCHEMA, CLI_LOOKUP_DIFF_VERSION } from './lookup-diff.mts';
 import { CLI_LOOKUP_TIMELINE_SCHEMA, CLI_LOOKUP_TIMELINE_VERSION } from './lookup-timeline.mts';
 import { normalizeCliLookupDocument } from './saved-lookup.mts';
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { CliUsageError } from './errors.mts';
 import type { buildInvestigationPlan } from './investigation-plan.mts';
 import { MAX_INVESTIGATION_RUN_SELECTIONS, type WorkflowArtifactBinding } from '../packages/contracts/investigation-run.mts';
@@ -43,10 +44,16 @@ export function validateWorkflowResult(step: Step, result: unknown, retained: bo
   let schema: string;
   let version: number;
   switch (step.command) {
-    case 'lookup':
+    case 'lookup': {
       schema = CLI_LOOKUP_SCHEMA; version = CLI_LOOKUP_VERSION;
-      normalizeCliLookupDocument(value, { label: 'Workflow Lookup result' });
+      const lookup = normalizeCliLookupDocument(value, { label: 'Workflow Lookup result' });
+      const expected = normalizeEvidenceDomain(step.arguments[0]);
+      if (!expected || lookup.type !== 'domain' || lookup.mode !== (step.arguments.includes('--deep') ? 'deep' : 'fast')
+        || normalizeEvidenceDomain(lookup.inputHostname ?? lookup.query) !== expected) {
+        throw new CliUsageError('Workflow Lookup does not match the planned domain and mode.');
+      }
       break;
+    }
     case 'export':
       schema = LOOKUP_EVIDENCE_SCHEMA; version = LOOKUP_EVIDENCE_SCHEMA_VERSION;
       validateLookupEvidenceArtifactStructure(value);

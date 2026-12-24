@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { CliUsageError } from './errors.mts';
+import { CLI_OPTION_DEFINITIONS } from './command-definition.mts';
 import { cliInvocationOptionIndices, cliMetaActionForInvocation } from './command-reference.mts';
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
@@ -17,6 +18,8 @@ const OPTION_GROUPS = Object.freeze({
   '--no-color': 'colour',
   '--summary': 'detail',
   '--verbose': 'detail',
+  '--plain': 'detail',
+  '--linear': 'detail',
   '--fast': 'scan',
   '--concurrency': 'concurrency',
   '--observer': 'observer',
@@ -57,7 +60,8 @@ function validateProfileArguments(value: unknown): string[] {
       continue;
     }
     if (!SAFE_VALUE_DEFAULTS.has(argument)) {
-      throw new CliUsageError(`CLI profiles cannot set ${argument}. Only presentation labels, fast mode, and bounded concurrency are supported.`);
+      const label = Object.hasOwn(CLI_OPTION_DEFINITIONS, argument) ? argument : 'this argument';
+      throw new CliUsageError(`CLI profiles cannot set ${label}. Only presentation labels, fast mode, and bounded concurrency are supported.`);
     }
     const next = argumentsList[++index];
     if (!next || next.startsWith('-')) throw new CliUsageError(`${argument} in a CLI profile requires one value.`);
@@ -92,9 +96,9 @@ function parseProfileDocument(input: string): ProfileDocument {
   const profileEntries = Object.entries(root.profiles as Record<string, unknown>);
   if (profileEntries.length < 1 || profileEntries.length > 20) throw new CliUsageError('CLI configuration requires from 1 to 20 profiles.');
   const profiles = Object.fromEntries(profileEntries.map(([name, value]) => {
-    if (!validProfileName(name)) throw new CliUsageError(`CLI profile name "${name}" is invalid.`);
+    if (!validProfileName(name)) throw new CliUsageError('A CLI profile name is invalid.');
     const profile = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-    if (Object.keys(profile).some((key) => key !== 'arguments')) throw new CliUsageError(`CLI profile "${name}" contains an unsupported field.`);
+    if (Object.keys(profile).some((key) => key !== 'arguments')) throw new CliUsageError('A CLI profile contains an unsupported field.');
     return [name, Object.freeze({ arguments: Object.freeze(validateProfileArguments(profile.arguments)) })];
   }));
   return Object.freeze({ schema: CLI_CONFIG_SCHEMA, version: CLI_CONFIG_VERSION, ...(root.defaultProfile ? { defaultProfile: root.defaultProfile as string } : {}), profiles: Object.freeze(profiles) });
@@ -171,7 +175,7 @@ export async function resolveCliProfileArguments(
   const selectedName = profileName || document.defaultProfile;
   if (!selectedName) throw new CliUsageError('CLI configuration requires --profile or a defaultProfile.');
   const selected = document.profiles[selectedName];
-  if (!selected) throw new CliUsageError(`CLI profile "${selectedName}" was not found.`);
+  if (!selected) throw new CliUsageError('The selected CLI profile was not found.');
   if (!retained.length) throw new CliUsageError('A CLI profile must accompany a command.');
   const explicitGroups = suppliedGroups(retained);
   const defaults: string[] = [];

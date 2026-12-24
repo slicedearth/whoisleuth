@@ -6,8 +6,10 @@ import {
   appendDeliveryMetadataLines,
   appendPublicationMetadataLines,
 } from '../cli/formatters/terminal-metadata.mts';
-import { createTerminalProgress, safeProgressMessage } from '../cli/progress.mts';
-import { runCli } from '../cli/runner.mts';
+import { createTerminalProgress, lookupStage, safeProgressMessage } from '../cli/progress.mts';
+import { runCli, VERSION } from '../cli/runner.mts';
+import { CLI_COMMAND_REGISTRY, commandDefinition, commandNetworkLabel, HELP } from '../cli/command-reference.mts';
+import { optionGuide } from '../cli/option-guide.mts';
 import {
   HTTP_DELIVERY_LIMITATIONS,
   PAGE_PUBLICATION_LIMITATIONS,
@@ -39,6 +41,198 @@ function captureTerminal({ isTTY = true, columns = 52 }: { isTTY?: boolean; colu
 }
 
 describe('CLI terminal presentation', () => {
+  test('short help retains discovery, conditional collection and configuration boundaries', () => {
+    assert.ok(HELP.trimEnd().split('\n').length <= 45);
+    assert.ok(HELP.startsWith(`WHOISleuth CLI ${VERSION} · help · offline\n`));
+    for (const command of CLI_COMMAND_REGISTRY.filter(item => item.documentation.common)) {
+      const row = HELP.split('\n').find(line => line.startsWith('  ' + command.command + ' '));
+      assert.ok(row?.endsWith('[' + commandNetworkLabel(command.command) + ']'), command.command);
+    }
+    for (const text of ['whoisleuth commands --find', 'whoisleuth commands --explain --browse',
+      'whoisleuth <command> --help', 'without a confirmation prompt', 'asks before collecting',
+      '--plan shows sources', 'registry-scaffold, --profile selects a fixture; --config is not accepted']) {
+      assert.ok(HELP.includes(text), text);
+    }
+    assert.doesNotMatch(HELP, /help all/u);
+  });
+
+  test('keeps catalogue purpose, lookup syntax and network disclosures legible at 40, 80 and 120 columns', async () => {
+    for (const columns of [40, 80, 120]) {
+      const render = async (args: string[], color = false) => {
+        const stdout = captureTerminal({ columns });
+        assert.equal(await runCli(args, {
+          stdout: stdout.stream, stderr: captureTerminal().stream, environment: { TERM: 'xterm', NO_COLOR: color ? '' : '1' },
+          runUnifiedLookup: () => assert.fail('Help must stay offline'),
+        }), EXIT_CODES.SUCCESS);
+        return stdout.value();
+      };
+      const outputs = [];
+      for (const args of [['--help'], ['commands', '--common'], ['lookup', '--help']]) {
+        const plain = await render(args), styled = await render(args, true);
+        outputs.push(plain);
+        assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), plain);
+        assert.doesNotMatch(plain, /\u001b/u);
+        for (const line of plain.split('\n')) assert.ok(line.length <= columns, line);
+        if (args[0] !== 'lookup') {
+          assert.ok(styled.includes('\u001b[33m[network unless --plan]\u001b[0m'));
+          assert.ok(styled.includes('\u001b[36m[offline]\u001b[0m'));
+        } else {
+          assert.ok(styled.includes('\u001b[1;36mNever sends:\u001b[0m'));
+          assert.ok(styled.includes('\u001b[36m--exact-url\u001b[0m'));
+        }
+      }
+      const [root, catalogue, lookup] = outputs as [string, string, string];
+      if (columns === 40) {
+        assert.ok(root.includes('More: whoisleuth commands\n  whoisleuth <command> --help\nFlags:\n  whoisleuth commands --explain --browse\n'));
+      }
+      const rows = (text: string) => text.split('\n').flatMap(line =>
+        line.match(/^(?:Investigate|Respond|Assure|Utilities):$/u) ? [line]
+          : line.match(/^\s*([a-z-]+) .*(\[(?:network|offline).*\])$/u)?.slice(1) ?? []);
+      assert.deepEqual(rows(root), rows(catalogue));
+      assert.equal(rows(root).length, 4 + 2 * CLI_COMMAND_REGISTRY.filter(command => command.documentation.common).length);
+      assert.doesNotMatch(catalogue, /\boffline\./u);
+      assert.match(root, /whoisleuth commands --find "compare(?: saved lookups)?"/u);
+      const usage = lookup.split('Usage:\n')[1]!.split('\n\n')[0]!;
+      assert.ok(usage.split('\n').slice(1).every(row => row.startsWith('    ')));
+      assert.ok(usage.includes('[--fail-on <policy[,policy...]>]'));
+      assert.deepEqual(usage.match(/--[a-z-]+/gu)!.sort(),
+        commandDefinition('lookup').grammar.options.filter(option => option.scope === 'command').map(option => option.option).sort());
+      assert.match(lookup, /Sends:[\s\S]*Never sends:[\s\S]*Retains:[\s\S]*Interactive review:[\s\S]*Failure policies:/u);
+      for (const sentence of commandDefinition('lookup').reference.boundary.split(/\. (?=[A-Z]|--)/u)) {
+        assert.ok(lookup.replace(/\s+/gu, ' ').includes(sentence), sentence);
+      }
+    }
+  });
+
+  test('distinguishes header titles, offline status and the registrable boundary only on colour terminals', async () => {
+    const render = async (args: string[], noColor = false) => {
+      const stdout = captureTerminal({ columns: 100 }), stderr = captureTerminal();
+      const result = await runCli(args, {
+        stdout: stdout.stream, stderr: stderr.stream, environment: { TERM: 'xterm', NO_COLOR: noColor ? '1' : '' },
+        runUnifiedLookup: () => assert.fail('Offline display must not collect'),
+      });
+      assert.equal(result, EXIT_CODES.SUCCESS, stderr.value());
+      return stdout.value();
+    };
+    for (const [args, title] of [
+      [['--help'], 'help'], [['view', '--help'], 'view help'],
+      [['commands', '--explain', '--browse'], 'option guide'],
+      [['lookup', 'login.example.co.uk', '--plan'], 'lookup preflight'],
+    ] as const) {
+      const styled = await render([...args]);
+      assert.equal(styled.split('\n')[0], `\u001b[2mWHOISleuth CLI ${VERSION}\u001b[0m · \u001b[1;36m${title}\u001b[0m · \u001b[36moffline\u001b[0m`);
+      assert.equal(styled.replace(/\u001b\[[0-9;]+m/gu, ''), await render([...args], true));
+      if (title === 'lookup preflight') {
+        const domain = '\u001b[1;36mexample\u001b[0m\u001b[2m.co.uk\u001b[0m';
+        assert.ok(styled.includes('Target: ' + domain + '\nSubmitted hostname: login.' + domain));
+      }
+    }
+    assert.match(await render(['lookup', '192.0.2.1', '--plan']), /Target: 192\.0\.2\.1\n/u);
+  });
+
+  test('preserves the entire conflicting flag list with hanging indents at each width', async () => {
+    const original = optionGuide('lookup', '--browse').find(line => line.startsWith('Incompatible with:'))!;
+    for (const columns of [40, 64, 100, 160]) {
+      const stdout = captureTerminal({ columns });
+      assert.equal(await runCli(['commands', '--explain', '--browse'], {
+        stdout: stdout.stream, stderr: captureTerminal().stream, environment: { TERM: 'xterm', NO_COLOR: '1' },
+      }), EXIT_CODES.SUCCESS);
+      const block = stdout.value().match(/^  Incompatible with:.*(?:\n    --.*)*/mu)![0];
+      assert.ok(block.split('\n').every(line => line.length <= columns), block);
+      assert.equal(block.trim().replace(/\n    /gu, ' '), original);
+    }
+  });
+
+  test('explains installed, command-specific options offline, without printing unrecognised input', async () => {
+    const capture = async (...args: string[]) => {
+      const stdout = captureTerminal({ isTTY: false }), stderr = captureTerminal({ isTTY: false });
+      const code = await runCli(['commands', '--explain', ...args], {
+        stdout: stdout.stream, stderr: stderr.stream,
+        readDiffInput: () => assert.fail('No file inspection'), runUnifiedLookup: () => assert.fail('No collection'),
+      });
+      return { code, out: stdout.value(), err: stderr.value() };
+    };
+    const result = await capture('--browse');
+    assert.equal(result.code, EXIT_CODES.SUCCESS);
+    assert.match(result.out, /lookup \[network unless --plan\][\s\S]*Requires a positional target\.[\s\S]*Incompatible with: .*--json/u);
+    assert.match(result.out, /Example: whoisleuth view lookup\.json --browse/u);
+    assert.match(result.out, /Example: whoisleuth lookup example\.test --browse/u);
+    assert.match(result.out, /Example: whoisleuth diff first\.json second\.json --browse/u);
+    assert.doesNotMatch(result.out, /Example option:/u);
+    const save = await capture('--save-lookup');
+    assert.match(save.out, /--save-lookup <file>[\s\S]*Requires: --browse\./u);
+    const missing = await capture('--private-flag');
+    assert.equal(missing.code, EXIT_CODES.USAGE);
+    assert.equal(missing.out, '');
+    assert.match(missing.err, /^Usage error: No matching option.*Next:/u);
+    assert.doesNotMatch(missing.err, /private-flag/u);
+    assert.equal((await capture('--browse', '--json')).code, EXIT_CODES.USAGE);
+    assert.equal((await capture('--save-lookup', '--mode', 'offline')).code, EXIT_CODES.USAGE);
+  });
+
+  test('plain pipeline output and linear reading require no styling, terminal control or extra collection', async () => {
+    const execute = async (args: string[], isTTY = true) => {
+      const stdout = captureTerminal({ isTTY, columns: 40 }), stderr = captureTerminal();
+      let calls = 0;
+      const code = await runCli(['lookup', 'example.test', '--deep', ...args], {
+        stdout: stdout.stream, stderr: stderr.stream, environment: { TERM: 'xterm' },
+        now: () => '2026-03-10T00:00:00.000Z',
+        runUnifiedLookup: async () => {
+          calls++;
+          return {
+            diagnostics: { rdap: { status: 'partial' }, whois: { status: 'unavailable' } },
+            availability: { applicable: true, state: 'unknown', confidence: 'low', source: 'rdap' },
+            rdap: { parsed: {}, raw: 'private body' },
+          };
+        },
+      });
+      return { code, calls, out: stdout.value(), err: stderr.value() };
+    };
+    const plain = await execute(['--plain']);
+    assert.deepEqual(plain, await execute(['--plain'], false));
+    const linear = await execute(['--linear']);
+    for (const item of [plain, linear]) {
+      assert.equal(item.code, EXIT_CODES.SUCCESS, item.err);
+      assert.equal(item.calls, 1);
+      assert.equal(item.err, '');
+      assert.doesNotMatch(item.out, /\u001b|\r|private body/u);
+    }
+    assert.match(plain.out, /^target: example\.test\ntype: domain\nmode: deep/u);
+    assert.match(plain.out, /rdap: partial; observed: unknown/u);
+    assert.match(linear.out, /Target:\nQuery: example\.test[\s\S]*Collection:\nGenerated:/u);
+    assert.ok(linear.out.length > plain.out.length);
+    for (const flag of ['--plain', '--linear']) {
+      const plan = await execute([flag, '--plan']);
+      assert.equal(plan.calls, 0);
+      assert.match(plan.out, /normalised target is sent/u);
+      for (const conflict of ['--json', '--events', '--browse', '--summary', '--quiet']) {
+        const result = await execute([flag, conflict]);
+        assert.equal(result.code, EXIT_CODES.USAGE);
+        assert.equal(result.calls, 0);
+      }
+    }
+  });
+
+  test('problem lines distinguish a command issue from a failed operation and never repeat raw details', async () => {
+    for (const [isTTY, TERM] of [[false, 'xterm'], [true, 'dumb'], [true, 'xterm-256color']] as const) {
+      const error = captureTerminal({ isTTY });
+      const code = await runCli(['lookup', 'private.example.test'], {
+        stderr: error.stream, stdout: captureTerminal({ isTTY }).stream, environment: { TERM },
+        runUnifiedLookup: () => { throw new Error('private.example.test: /private/input.json?key=value\nmessage text'); },
+      });
+      assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+      const output = error.value();
+      const clear = '\r\x1b[2K';
+      const lines = output.split(clear);
+      if (isTTY && TERM !== 'dumb') {
+        assert.ok(lines.length >= 3);
+        assert.match(lines[1]!, /Collecting registration evidence/u);
+      } else assert.equal(lines.length, 1);
+      assert.match(lines.at(-1)!, /^Lookup failed: .* Next: Run "whoisleuth lookup --help"\.\n$/u);
+      assert.doesNotMatch(output, /private|key=value|message text/u);
+    }
+  });
+
   test('enables semantic colour and bounded wrapping only for an interactive terminal', () => {
     const output = captureTerminal({ columns: 48 });
     const presentation = terminalPresentation(output.stream, true, { TERM: 'xterm-256color' });
@@ -212,6 +406,14 @@ describe('CLI homepage metadata presentation', () => {
 });
 
 describe('CLI progress presentation', () => {
+  test('uses distinct stages and never calls a truncated or unsupported source complete', () => {
+    for (const [state, complete, truncated, expected] of [
+      ['pending', false, false, 'pending'], ['success', true, false, 'completed'],
+      ['success', true, true, 'limited'], ['partial', false, false, 'limited'],
+      ['unsupported', false, false, 'limited'], ['error', false, false, 'failed'],
+    ] as const) assert.equal(lookupStage({ state, complete, truncated }), expected);
+  });
+
   test('writes transient bounded status only to an enabled interactive stream', () => {
     const output = captureTerminal();
     const progress = createTerminalProgress(output.stream, {
@@ -273,7 +475,7 @@ describe('CLI progress presentation', () => {
       runUnifiedLookup,
     });
     assert.equal(code, EXIT_CODES.SUCCESS);
-    assert.match(terminalStderr.value(), /Collected 1 source · rdap success/u);
+    assert.match(terminalStderr.value(), /rdap completed · success · \d+ pending/u);
     assert.doesNotMatch(terminalStdout.value(), /\u001b\[/u);
 
     const jsonStdout = captureTerminal();

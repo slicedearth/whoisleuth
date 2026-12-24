@@ -63,8 +63,8 @@ test('scroll reveal leaves content visible whenever it cannot or should not anim
 test('scroll reveal waits for intersection once and restores content on teardown', (context) => {
   const observers = installEnvironment(context);
   const { node, classes } = section(1200);
-  const action = revealOnScroll(node);
-  assert.ok(action);
+  const detach = revealOnScroll(node);
+  assert.ok(detach);
   assert.deepEqual([...classes], ['reveal-pending']);
   const [observer] = observers;
   assert.deepEqual(observer!.observed, [node]);
@@ -76,11 +76,14 @@ test('scroll reveal waits for intersection once and restores content on teardown
   observer!.callback([{ isIntersecting: false }, { isIntersecting: true }]);
   assert.deepEqual([...classes], ['reveal-in']);
   assert.equal(observer!.disconnected, true);
+  detach();
+  assert.deepEqual([...classes], ['reveal-in'], 'teardown preserves content already revealed');
 
   const waiting = section(1600);
   const pending = revealOnScroll(waiting.node);
   assert.deepEqual([...waiting.classes], ['reveal-pending']);
-  pending!.destroy();
+  assert.ok(pending);
+  pending();
   assert.equal(waiting.classes.size, 0, 'teardown never leaves a section hidden');
   assert.equal(observers[1]!.disconnected, true);
 });

@@ -29,6 +29,14 @@ const REGISTRY = {
 };
 
 describe('DNS delegation health', () => {
+  test('preserves additional CAA tags and does not invent flags for invalid records', () => {
+    assert.deepEqual(normaliseAuthorityValues('CAA', [
+      { type: 'CAA', critical: 0, issuemail: 'ca.example' },
+      { critical: 128, issuevmc: 'ca.example' },
+      { critical: 256, issue: 'ca.example' },
+    ]), ['0 issuemail ca.example', '128 issuevmc ca.example']);
+  });
+
   test('native authority MX metadata does not hide matching record values', () => {
     assert.deepEqual(normaliseAuthorityValues('MX', [
       { type: 'MX', priority: 10, exchange: 'mx.example.test' },
@@ -109,6 +117,17 @@ describe('DNS delegation health', () => {
     assert.match(result.limitations.join(' '), /not a direct parent-server query/u);
     assert.match(result.findings[0]?.detail ?? '', /Recursive resolver:/u);
     assert.doesNotMatch(result.findings[0]?.summary ?? '', /parent/iu);
+  });
+
+  test('a truncated registry publication cannot establish a nameserver difference', async () => {
+    for (const [serverTruncated, state] of [[false, 'warning'], [true, 'unknown']] as const) {
+      const result = await collectDnsDelegationHealth('example.test', PARENT, {
+        registryEvidence: { ...REGISTRY, nameservers: ['ns1.example.test'], serverTruncated },
+        queryAuthority: async () => ({ nameservers: PARENT.records, soaPrimary: 'ns1.example.test', errorCode: null, error: null }),
+        observedAt: () => OBSERVED_AT,
+      });
+      assert.equal(result.findings.find((finding) => finding.id === 'parent_registry_ns')?.state, state);
+    }
   });
 
   test('distinguishes complete authority coverage from a bounded sample of eligible nameservers', async () => {
@@ -299,7 +318,7 @@ describe('DNS delegation health', () => {
     assert.equal(result.findings.find((item) => item.id === 'authority_ns_consistency')?.state, 'warning');
     assert.equal(result.findings.find((item) => item.id === 'in_bailiwick_glue')?.state, 'unknown');
     assert.match(result.findings.find((item) => item.id === 'in_bailiwick_glue')?.detail ?? '', /do not establish that parent-zone glue is absent/u);
-    assert.equal(result.findings.find((item) => item.id === 'dnssec_delegation')?.state, 'warning');
+    assert.equal(result.findings.find((item) => item.id === 'dnssec_delegation')?.state, 'unknown');
   });
 
   test('bounds authority and address fan-out and rejects non-public addresses', async () => {

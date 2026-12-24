@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   CliUsageError,
@@ -32,8 +32,8 @@ import { CURRENT_CASE_TIME, currentCaseFixture } from './support/current-case.mt
 const GENERATED_AT = '2026-08-03T00:00:00.000Z';
 
 describe('saved-data and CLI contract properties', () => {
-  test('keeps arbitrary CLI argument parsing bounded, pure, and explicitly rejected', () => {
-    fc.assert(fc.property(
+  test('keeps arbitrary CLI argument parsing bounded, pure, and explicitly rejected', async () => {
+    await fc.assert(fc.property(
       fc.array(fc.string({ unit: 'binary', maxLength: MAX_CLI_ARGUMENT_LENGTH + 4 }), {
         maxLength: MAX_CLI_ARGUMENTS + 4,
       }),
@@ -52,8 +52,8 @@ describe('saved-data and CLI contract properties', () => {
     ), fastCheckParameters(250));
   });
 
-  test('normalizes arbitrary JSON-compatible Bulk stores idempotently', () => {
-    fc.assert(fc.property(fc.jsonValue({ maxDepth: 4 }), (value) => {
+  test('normalizes arbitrary JSON-compatible Bulk stores idempotently', async () => {
+    await fc.assert(fc.property(fc.jsonValue({ maxDepth: 4 }), (value) => {
       const normalized = normalizeBulkSessionStore(value);
       assert.deepEqual(normalizeBulkSessionStore(normalized), normalized);
       const serialized = serializeBulkSessionStore(value);
@@ -62,7 +62,7 @@ describe('saved-data and CLI contract properties', () => {
     }), fastCheckParameters(200));
   });
 
-  test('round-trips Case scope and collection limits without sharing private evidence', () => {
+  test('round-trips Case scope and collection limits without sharing private evidence', async () => {
     const receipt = parseLookupCollectionReceipt(JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8')).collectionReceipt);
     assert.ok(receipt);
     const later = '2026-09-02T00:00:00.000Z';
@@ -71,7 +71,7 @@ describe('saved-data and CLI contract properties', () => {
     const noteTexts = fc.array(fc.constantFrom('a', ' ', '"', '\\', '\n', 'é', '中', '🔎'), { maxLength: 24 })
       .map(characters => characters.join(''));
 
-    fc.assert(fc.property(fc.record({
+    await fc.assert(fc.property(fc.record({
       notes: fc.array(noteTexts, { minLength: 1, maxLength: 4 }),
       servers: fc.uniqueArray(fc.integer({ min: 1, max: 40 }), { minLength: 1, maxLength: 5 }),
       observedPassword: fc.boolean(),
@@ -129,7 +129,7 @@ describe('saved-data and CLI contract properties', () => {
   });
 
   test('round-trips bounded workspace settings through every declared archive section', async () => {
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.constantFrom('dark', 'light', 'system'),
       fc.string({ unit: 'binary', maxLength: 140 }),
       async (theme, activeProfileId) => {

@@ -58,7 +58,7 @@ describe('contextual evidence review', () => {
   });
   test('domain history derives meaningful changes from the existing comparison owner and retains declarations', () => {
     const result = reviewContextInput(contextInputs()[0], NOW);
-    assert.ok(result.observations.some(row => row.label.startsWith('registration') && row.state === 'changed'));
+    assert.ok(result.observations.some(row => row.label.startsWith('registration') && row.state === 'partial' && row.detail.includes('publisher')));
     assert.ok(result.observations.some(row => row.label.startsWith('dns') && row.detail.includes('Overlaps 1')));
     assert.ok(result.observations.some(row => row.label.startsWith('mail')));
     assert.ok(result.observations.some(row => row.label.startsWith('web')));
@@ -74,6 +74,25 @@ describe('contextual evidence review', () => {
     assert.equal(result.state, 'partial'); assert.ok(result.observations.every(row => row.state !== 'changed'));
     const fast = { ...record, evidenceHistory: record.evidenceHistory.map(row => ({ ...row, scanDepth: 'fast' })) };
     assert.ok(reviewDomainHistory(fast, declarations, NOW).observations.every(row => !row.label.startsWith('mail') && !row.label.startsWith('web')));
+  });
+  test('neither side of a tied cohort produces a change or a transition prompt, in either input order', () => {
+    const record = historyCase();
+    const first = { ...record.evidenceHistory[0]!, hasPasswordField: false };
+    const last = { ...record.evidenceHistory[1]!, hasPasswordField: true };
+    const a = { ...last, id: 'tie-a', capturedAt: '2026-09-21T00:00:00Z' };
+    const b = { ...first, id: 'tie-b', capturedAt: '2026-09-21T01:00:00+01:00' };
+    const review = (evidenceHistory: typeof record.evidenceHistory) =>
+      reviewDomainHistory({ ...record, evidenceHistory }, { expectedChanges: [], retiredDependencies: [] }, NOW);
+    const result = review([first, a, b, last]);
+    assert.deepEqual(review([last, b, a, first]), result);
+    assert.equal(result.state, 'partial');
+    assert.match(result.summary, /time-ordered pairs: 0; limited pairs: 3/u);
+    assert.ok(result.observations.every(row => row.state === 'unknown'));
+    assert.ok(!result.nextSteps.some(step => step.includes('newly observed password form')));
+    const undated = review([first, { ...last, capturedAt: '' }]);
+    assert.equal(undated.observations[0]?.observedAt, null);
+    assert.equal(undated.observations[0]?.state, 'unknown');
+    assert.ok(review([last, first]).nextSteps.some(step => step.includes('newly observed password form')));
   });
   test('retirement guidance stays separate from authored declarations in both supported history versions', () => {
     const record = createCase({ domain: 'example.test' }, NOW);
@@ -232,7 +251,10 @@ describe('contextual evidence review', () => {
     } finally { if (original) Object.defineProperty(globalThis, 'self', original); else Reflect.deleteProperty(globalThis, 'self'); }
   });
   test('CLI contextual workflows retain strict partial exit and make no network calls', async () => {
-    for (const input of [...contextInputs(), { schema: 'whoisleuth.platform-continuity.input', version: 1, evidence: [] }]) {
+    const future = { ...contextInputs().find(input => input.schema.includes('incident')), evidence: [
+      { ...incidentStage(), kind: 'navigation', basis: 'imported_record', occurredAt: new Date(Date.parse(NOW) + 1000).toISOString(), completeness: 'complete' },
+    ] };
+    for (const input of [...contextInputs(), future, { schema: 'whoisleuth.platform-continuity.input', version: 1, evidence: [] }]) {
       let output = '';
       let requests = 0;
       const denied = async (): Promise<never> => { requests++; throw new Error('No collection is permitted'); };
@@ -255,6 +277,12 @@ describe('contextual evidence review', () => {
     assert.ok(result.limitations.some(value => value.includes('not proof of causation')));
     assert.equal(Object.hasOwn(result, 'verdict'), false);
     assert.equal(reviewIncidentSequence([], NOW).state, 'partial');
+    const later = reviewIncidentSequence([input[1]], BEFORE);
+    assert.equal(later.state, 'partial');
+    assert.equal(later.observations[0]?.state, 'partial');
+    assert.equal(later.observations[0]?.observedAt, NOW);
+    assert.match(later.observations[0]!.detail, /after this review/u);
+    assert.equal(reviewIncidentSequence([input[1]], NOW).state, 'reviewed');
   });
   test('retained stage selection copies provenance and downgrades a contradictory truncated pin', () => {
     const initial = createCase({ domain: 'example.test' }, NOW);

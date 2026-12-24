@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from './InvestigationSketch.svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { tick } from 'svelte';
@@ -156,8 +157,8 @@
     <p>Load restores recorded results without collection. Failed rows are kept until you deliberately retry them.</p>
     <div class="session-list">
       {#each sessions as session (session.id)}
-        {@const resume = planBulkSessionResume(session)}
-        <article class:current={session.id === currentSessionId}>
+        {const resume = $derived(planBulkSessionResume(session))}
+        <article class={{ current: session.id === currentSessionId }}>
           <div>
             <h3>{session.name}</h3>
             <p>{session.mode === 'deep' ? 'Deep' : 'Fast'} · {session.results.length}/{session.domains.length} processed · {sourceSummary(session)}</p>
@@ -200,15 +201,17 @@
         </div>
         {#if baselineId && currentId && baselineId === currentId}
           <p class="session-status">Choose two different sessions.</p>
+        {:else if baseline && current && baseline.updatedAt > current.updatedAt}
+          <p class="session-status" role="status">The baseline was saved after the later session. Swap the selections to compare them.</p>
         {:else if comparison}
-          <p><strong>{comparison.changed}</strong> changed, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> unchanged.</p>
+          <p><strong>{comparison.changed}</strong> with differences, <strong>{comparison.added}</strong> added, <strong>{comparison.removed}</strong> absent from the later processed results, and <strong>{comparison.unchanged}</strong> with no comparable differences recorded. A lack of comparable differences does not establish that a domain was unchanged.</p>
           {#if comparison.rows.length}
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Domain</th><th>Observed change</th></tr></thead>
+                <thead><tr><th>Domain</th><th>Recorded difference</th></tr></thead>
                 <tbody>
                   {#each comparison.rows as row}
-                    <tr><th scope="row" data-label="Domain">{row.domain}</th><td data-label="Observed change">{row.changes.join(' ')}</td></tr>
+                    <tr><th scope="row" data-label="Domain">{row.domain}</th><td data-label="Recorded difference">{row.changes.join(' ')}</td></tr>
                   {/each}
                 </tbody>
               </table>
@@ -219,7 +222,7 @@
       </details>
     {/if}
   {:else}
-    <p class="empty">No Bulk sessions have been saved in this workspace.</p>
+    <div class="empty-state inline"><InvestigationSketch scene="records" /><p>No Bulk sessions have been saved in this workspace.</p></div>
   {/if}
   {/if}
 </section>
@@ -252,8 +255,7 @@
   table{width:100%;border-collapse:collapse}
   th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
   tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
-  .limitations,.empty{color:var(--muted);font-size:var(--text-sm)}
-  .empty{margin:18px 0 0}
+  .limitations{color:var(--muted);font-size:var(--text-sm)}
   @media(max-width:700px){
     .section-heading,article{display:grid}
     .save-row,.compare-controls{grid-template-columns:1fr}

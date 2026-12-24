@@ -14,7 +14,7 @@
   import { buildRdapReverseSearchPreviews } from '#lib/analysis/rdap-reverse-search-preview.ts';
   import { boundedTechnologyText } from '#lib/analysis/lookup-display-shared.ts';
   import { registrarStandingOfficialSourceUrl } from '../../../../lib/registrar-standing-catalogue-contract.mts';
-  import { isSupportedRegistryInsightsVersion } from '../../../../packages/contracts/registry-insights.mts';
+  import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../../../packages/contracts/registry-insights.mts';
 
   type JsonRecord = Record<string, unknown>;
   type DisplayRow = { label: string; value: string; datetime?: string };
@@ -111,9 +111,9 @@
       detail: string;
       stateDetail: string;
       error: boolean;
-      success: boolean;
+      hasPublication: boolean;
       parsed: JsonRecord;
-      traceState?: RegistrationTraceState;
+      traceState: RegistrationTraceState;
       comparisonSummary?: string;
       comparisonRows?: PublicationComparisonRow[];
       lagHint?: string | null;
@@ -150,13 +150,7 @@
   let showRegistrarReversePreview = $state(false);
   const abuseRouting = $derived(asRecords(insights.abuseRouting, 8));
   const registryTraceState = $derived<TraceState>(registrationTrace.registry ?? (rdapError ? 'error' : rdapPartialDetail ? 'partial' : 'unavailable'));
-  const registrarTraceState = $derived<TraceState>(registrar.traceState ?? (!registrar.visible
-    ? 'not_collected'
-    : registrar.success
-      ? 'complete'
-      : registrar.error
-        ? 'unavailable'
-        : 'partial'));
+  const registrarTraceState = $derived<TraceState>(registrar.visible ? registrar.traceState : 'not_collected');
   const whoisTraceState = $derived<TraceState>(registrationTrace.whois ?? (whoisError ? 'error' : 'unavailable'));
   const rdapNotice = $derived(registrationSourceNotice('RDAP', registryTraceState, rdapDetail));
   const whoisNotice = $derived(registrationSourceNotice('WHOIS', whoisTraceState, whoisDetail));
@@ -275,7 +269,7 @@
           <h5 id="registrar-standing-actions-title">Matching official notices</h5>
           <ol>
             {#each standingActions as action (String(action.noticeId))}
-              {@const noticeUrl = registrarStandingOfficialSourceUrl(action.sourceUrl, 'icann_notice', String(action.noticeId || ''))}
+              {const noticeUrl = $derived(registrarStandingOfficialSourceUrl(action.sourceUrl, 'icann_notice', String(action.noticeId || '')))}
               <li>
                 <div>
                   <strong>{display(action.type)}</strong>
@@ -343,7 +337,7 @@
       {#if comparisonMatrix.truncated}<span class="partial">Partial visual</span>{/if}
     </header>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable matrix must be keyboard reachable -->
-    <div class="matrix-frame" role="img" tabindex="0" aria-label={`Pairwise registration agreement plot with ${comparisonMatrix.rows.length} source comparison lanes`} use:horizontalKeyboardScroll>
+    <div class="matrix-frame" role="img" tabindex="0" aria-label={`Pairwise registration agreement plot with ${comparisonMatrix.rows.length} source comparison lanes`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={comparisonMatrix.width} height={comparisonMatrix.height} viewBox={`0 0 ${comparisonMatrix.width} ${comparisonMatrix.height}`} aria-hidden="true">
         {#each comparisonMatrix.columns as column}
           <g class="publication-header" style={`--publication-color:${publicationColour(column.label)}`}>
@@ -380,8 +374,8 @@
         <thead><tr><th scope="col">Field and source pair</th><th scope="col">First publication</th><th scope="col">Second publication</th><th scope="col">Assessment</th></tr></thead>
         <tbody>
           {#each comparisonLanes as row (row.id)}
-            {@const first=row.cells[0]}
-            {@const second=row.cells[1]}
+            {const first = $derived(row.cells[0])}
+            {const second = $derived(row.cells[1])}
             <tr>
               <th scope="row" data-label="Field and source pair"><strong>{row.label}</strong><small>{row.context}</small></th>
               <td data-label="First publication"><strong>{first?.column || 'Publication unavailable'}</strong><span>{first?.detail || 'No comparable value'}</span><small>Source state <code>{first?.state || 'unknown'}</code></small></td>
@@ -399,8 +393,8 @@
       </header>
       <ol>
         {#each comparisonLanes as row (row.id)}
-          {@const first=row.cells[0]}
-          {@const second=row.cells[1]}
+          {const first = $derived(row.cells[0])}
+          {const second = $derived(row.cells[1])}
           <li data-comparison-state={row.status || 'unknown'}>
             <details class="lane-card" open={row.status !== 'equivalent' && row.status !== 'equal'}>
               <summary>
@@ -455,6 +449,9 @@
       <article>
         <span>Lifecycle</span>
         <strong>{display(lifecycle.label)}</strong>
+        {#if lifecycle.source === 'whois' || lifecycle.source === 'registry_rdap'}
+          <small>{lifecycle.source === 'whois' ? 'WHOIS' : 'Registry RDAP'} · pending restore: {lifecycleFlagLabel(lifecycle.pendingRestore)}</small>
+        {/if}
         <small>Redemption: {lifecycleFlagLabel(lifecycle.redemption)} · pending delete: {lifecycleFlagLabel(lifecycle.pendingDelete)}</small>
       </article>
       <article>
@@ -477,7 +474,7 @@
       <div class="raw-statuses"><strong>Raw source statuses</strong><div>{#each asStrings(lifecycle.rawStatuses,40,160) as status}<code>{status}</code>{/each}</div></div>
     {/if}
     {#if asStrings(lifecycle.acquisitionPath,3,500).length}
-      <section class="acquisition-path"><strong>Lifecycle-aware next steps</strong><ol>{#each asStrings(lifecycle.acquisitionPath,3,500) as step}<li>{step}</li>{/each}</ol><p>{boundedTechnologyText(lifecycle.limitation,500)}</p></section>
+      <section class="acquisition-path"><strong>{registrationGuidanceLabel(lifecycle.stage, 'pendingRestore' in lifecycle)}</strong><ol>{#each asStrings(lifecycle.acquisitionPath,3,500) as step}<li>{step}</li>{/each}</ol><p>{boundedTechnologyText(lifecycle.limitation,500)}</p></section>
     {/if}
     <details class="publication-quality">
       <summary>Publication quality · {publications.filter((item) => item.state === 'complete').length} complete</summary>
@@ -540,14 +537,14 @@
 {#if comparisonRows.length}
   <details class="comparison card" open={comparisonHasConflicts}>
     <summary>{comparisonSummary}</summary>
-    <div class="table-wrap"><table><thead><tr><th>Field</th><th>RDAP</th><th>WHOIS</th><th>Assessment</th></tr></thead><tbody>{#each comparisonRows as row}<tr class:conflict={row.status === 'conflict'}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.rdapValue}</td><td data-label="WHOIS">{row.whoisValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Field</th><th>RDAP</th><th>WHOIS</th><th>Assessment</th></tr></thead><tbody>{#each comparisonRows as row}<tr class={{ conflict: row.status === 'conflict' }}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.rdapValue}</td><td data-label="WHOIS">{row.whoisValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
   </details>
 {/if}
 
 {#if resultType === 'domain'}
   <RegistryDateExplanation registry={{ parsed: rdapParsed, state: registryTraceState }}
     whois={{ parsed: whoisParsed, state: whoisTraceState }}
-    registrar={{ parsed: registrar.parsed, state: registrar.visible ? registrarTraceState : 'not_collected' }} />
+    registrar={{ parsed: registrar.parsed, state: registrarTraceState }} />
 {/if}
 
 <div class="sources">
@@ -597,17 +594,17 @@
       {#if registrar.detail}<span>{registrar.detail}</span>{/if}
       <p>Published by the sponsoring registrar's RDAP service, not the registry. Registrar-published contacts are relationship evidence, not proof of ownership.</p>
     </div>
-    {#if registrar.success}
+    {#if registrar.hasPublication}
       {#if registrar.comparisonRows?.length}
         <section class="publication-comparison" aria-labelledby="registrar-publication-comparison-title">
           <h4 id="registrar-publication-comparison-title">{registrar.comparisonSummary}</h4>
           {#if registrar.expiryHint}<p class="callout" role="note">{registrar.expiryHint}</p>{/if}
           {#if registrar.lagHint}<p class="callout registrar-lag" role="note">{registrar.lagHint}</p>{:else if !registrar.expiryHint}<p>Differences often reflect update timing or disclosure policy rather than an error.</p>{/if}
-          <div class="table-wrap"><table><thead><tr><th>Field</th><th>Registry RDAP</th><th>Registrar RDAP</th><th>Assessment</th></tr></thead><tbody>{#each registrar.comparisonRows || [] as row}<tr class:conflict={row.status === 'conflict'}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.registryValue}</td><td data-label="Registrar RDAP">{row.registrarValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>Field</th><th>Registry RDAP</th><th>Registrar RDAP</th><th>Assessment</th></tr></thead><tbody>{#each registrar.comparisonRows || [] as row}<tr class={{ conflict: row.status === 'conflict' }}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.registryValue}</td><td data-label="Registrar RDAP">{row.registrarValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
         </section>
       {/if}
       <RdapDomainSource parsed={registrar.parsed} source="Registrar" />
-    {:else}<p class:error={registrar.error} class="registrar-state">{registrar.stateDetail}</p>{/if}
+    {:else}<p class={['registrar-state', { error: registrar.error }]}>{registrar.stateDetail}</p>{/if}
   </details>
 {/if}
 

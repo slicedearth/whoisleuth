@@ -5,13 +5,12 @@ import { pipeline } from 'node:stream/promises';
 import { isCtQueryError, normalizeCtQuery } from '../../packages/analysis/ct-query.mts';
 import { normaliseResolverComparisonRequest } from '../../packages/evidence/resolver-comparison.mts';
 import { normaliseWebArchiveRequest } from '../../packages/evidence/web-archive-history.mts';
-import { checkDomainAvailability } from '../availability.mts';
+import { checkDomainAvailability } from '../domain-availability.mts';
 import { prepareAvailabilityHttpOperation } from '../availability-http-operation.mts';
 import { ctCollectionErrorResponse, searchCertificateTransparency } from '../ct-search.mts';
 import { checkDomainPosture } from '../domain-posture.mts';
 import { prepareDomainPostureHttpOperation } from '../domain-posture-http-operation.mts';
 import { networkFeaturePolicy, type NetworkFeaturePolicy } from '../feature-policy.mts';
-import { readRequestTextCapped } from '../http.mts';
 import { LOOKUP_ERROR_CODES, runUnifiedLookup } from '../lookup.mts';
 import { prepareLookupHttpOperation, type LookupHttpDependencies } from '../lookup-http-operation.mts';
 import { createLookupProgressBody, LOOKUP_PROGRESS_CONTENT_TYPE } from '../lookup-progress-http.mts';
@@ -30,7 +29,7 @@ import { parseDomainFeedOperation, executeDomainFeedOperation } from './domain-f
 import { DOMAIN_FEED_BODY_BYTES } from './domain-feed-config.mts';
 import { createPortableOperationStore, portableOperationDirectory } from './portable-operation-state.mts';
 import {
-  apiRateLimit, requireAuth, requireFeature, requireNetworkRequestAdmission, sendUnexpectedApiError, withExpressOperationBudget,
+  apiRateLimit, readStandaloneBody, requireAuth, requireFeature, requireNetworkRequestAdmission, sendUnexpectedApiError, withExpressOperationBudget,
   type RequestLike,
 } from './standalone-request-boundary.mts';
 
@@ -117,13 +116,9 @@ export function registerNetworkApiRoutes(
       req.once('aborted', aborted);
       res.once('close', aborted);
       try {
-        const read = await readRequestTextCapped({ body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-          headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-          signal: controller.signal }, DOMAIN_FEED_BODY_BYTES, 5000);
+        const read = await readStandaloneBody(req, res, controller.signal, DOMAIN_FEED_BODY_BYTES, 5000);
         if (read.status !== 'ok') {
           if (res.destroyed) return;
-          res.setHeader('Connection', 'close');
-          res.once('finish', () => req.destroy());
           res.status(read.status === 'too_large' ? 413 : read.status === 'invalid_encoding' ? 400 : 408).json({ error: 'Feed request body could not be read.' });
           return;
         }
@@ -184,15 +179,9 @@ export function registerNetworkApiRoutes(
     const aborted = () => controller.abort();
     req.once('aborted', aborted);
     try {
-      const body = await readRequestTextCapped({
-        body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-        headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-        signal: controller.signal,
-      }, MAX_LOOKUP_SELECTION_BODY_BYTES);
+      const body = await readStandaloneBody(req, res, controller.signal, MAX_LOOKUP_SELECTION_BODY_BYTES);
       if (body.status !== 'ok') {
         if (res.destroyed) return;
-        res.setHeader('Connection', 'close');
-        res.once('finish', () => req.destroy());
         res.status(body.status === 'too_large' ? 413 : body.status === 'invalid_encoding' ? 400 : 408)
           .json({ error: body.status === 'too_large' ? 'Selected URL request is too large.' : body.status === 'invalid_encoding' ? 'Invalid request encoding.' : 'Request body read timed out.' });
         return;
@@ -255,9 +244,10 @@ export function registerNetworkApiRoutes(
     });
   });
 
-  target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike, res: Response) => {
+  target.get('/api/availability', apiRateLimit, requireAuth, requireNetworkRequestAdmission, requireFeature('availability'), async (req: RequestLike & Request, res: Response) => {
     if (rejectNonGetCollection(req, res)) return;
-    const prepared = prepareAvailabilityHttpOperation({ q: queryText(req.query.q), fast: req.query.fast });
+    const queryAt = req.url.indexOf('?');
+    const prepared = prepareAvailabilityHttpOperation(req.query, queryAt < 0 ? '' : req.url.slice(queryAt + 1));
     if (!prepared.collect) return res.status(prepared.status).json(prepared.body);
     return withExpressOperationBudget(req, res, operationBudgetTargetFor('availability', { fast: prepared.fast }), async (signal) => {
       try {

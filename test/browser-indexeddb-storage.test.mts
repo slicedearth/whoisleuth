@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { IndexedDbLocalDataStorage } from '../frontend/src/lib/browser-indexeddb-storage.ts';
+import { IndexedDbLocalDataStorage, changedPlaintextRecords } from '../frontend/src/lib/browser-indexeddb-storage.ts';
 import { plaintextJsonCodec, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data-content.ts';
 
 const DEFINITION: LocalDataCollectionDefinition<string[]> = {
@@ -14,7 +14,7 @@ const DEFINITION: LocalDataCollectionDefinition<string[]> = {
 const MANIFEST = {
   collection: 'fixture', schemaVersion: 1, codec: 'json-v1', revision: 1,
   recordCount: 0, serializedBytes: 2, digest: createHash('sha256').update('[]').digest('base64url'),
-  source: 'empty', updatedAt: '2026-01-01T00:00:00.000Z', legacyKey: 'fixture-legacy', legacyDigest: null,
+  source: 'empty' as const, updatedAt: '2026-01-01T00:00:00.000Z', legacyKey: 'fixture-legacy', legacyDigest: null,
 };
 
 function controlledRequest<T extends IDBRequest>() {
@@ -169,4 +169,38 @@ test('a version change closes the connection and blocks reuse until the owner cl
   assert.equal(h.opens.length, 2);
   h.opens[1]!.fail(new DOMException('Unavailable fixture', 'UnknownError'));
   await assert.rejects(reopened, { code: 'LOCAL_DATA_OPEN_FAILED' });
+});
+
+test('plaintext edits and moves to the front leave the unchanged suffix alone', () => {
+  for (const count of [1, 100, 500]) {
+    const manifest = { ...MANIFEST, collection: 'cases', recordCount: count, source: 'application' as const };
+    const records = Array.from({ length: count }, (_, ordinal) => ({
+      collection: manifest.collection, key: ['cases', String(ordinal)] as [string, string],
+      lookupKey: String(ordinal), ordinal, codec: manifest.codec, payload: 'a', payloadBytes: 1,
+    }));
+    const before = { manifest, records: [...records].reverse() };
+    const after = { manifest: { ...manifest, revision: 2 }, records };
+    for (const index of new Set([0, Math.floor(count / 2), count - 1])) {
+      const changed = { ...records[index]!, payload: 'b' };
+      assert.deepEqual(changedPlaintextRecords(before, { ...after, records: records.map((item, i) => i === index ? changed : item) })?.writes, [changed]);
+      const reordered = [changed, ...records.filter((_, i) => i !== index)].map((item, ordinal) => ({ ...item, ordinal }));
+      const delta = changedPlaintextRecords(before, { ...after, records: reordered });
+      assert.ok(delta);
+      const stored = new Map(records.map(item => [item.lookupKey, item]));
+      if (delta.remove) stored.delete(delta.remove[1]);
+      for (const item of delta.writes) {
+        assert.ok(![...stored.values()].some(old => old.lookupKey !== item.lookupKey && old.ordinal === item.ordinal));
+        stored.set(item.lookupKey, item);
+      }
+      assert.equal(delta.writes.length, index + 1);
+      assert.deepEqual([...stored.values()].sort((a, b) => a.ordinal - b.ordinal), reordered);
+    }
+    assert.equal(changedPlaintextRecords(undefined, after), null);
+    assert.equal(changedPlaintextRecords(before, { ...after, manifest: { ...manifest, schemaVersion: 2 } }), null);
+    assert.equal(changedPlaintextRecords(before, { ...after, manifest: { ...manifest, codec: 'encrypted' } }), null);
+    if (count < 2) continue;
+    const swapped = [...records].reverse().map((record, ordinal) => ({ ...record, ordinal }));
+    assert.equal(changedPlaintextRecords(before, { ...after, records: swapped }), null);
+    assert.equal(changedPlaintextRecords(before, { ...after, records: records.map((item, i) => i === 1 ? { ...item, ordinal: 0 } : item) }), null);
+  }
 });

@@ -231,6 +231,12 @@ test('recorded operations reporting stays aggregate, source-qualified, and usabl
   await expect(report).toContainText('2 current action records across 2 of 3 inspected Cases');
   await expect(report.getByText('Ready for review', { exact: true })).toBeVisible();
   await expect(report).toContainText('Readiness is distinct from review or authorisation');
+  await report.getByText('What did later checks show?').press('Enter');
+  await report.getByRole('button', { name: '7 days', exact: true }).click();
+  await expect(report.getByLabel('Minimum hours after submission')).toHaveValue('168');
+  await expect(report.getByText(/Submissions without exact scope: 1/u)).toBeVisible();
+  await expect(report.getByText(/Not reproduced at latest comparable check: 0 of 0 due/u)).toBeVisible();
+  await report.getByText('What did later checks show?').click();
   const history = report.getByRole('region', { name: 'Response history by recipient', exact: true });
   await expect(history.locator('li', { hasText: 'Private response route' })).toContainText('of 1 sent');
   await expect(history).toContainText('not a rating of any recipient');
@@ -421,6 +427,25 @@ test('a marketplace checklist is specific to one listing and does not create an 
     await page.setViewportSize({ width, height: 900 });
     await expectNoHorizontalOverflow(page);
   }
+});
+
+test('packet defaults disclose additional exact URLs retained in historical Case data', async ({ page }) => {
+  const now = '2026-06-01T00:00:00.000Z';
+  const incidentTargets = Array.from({ length: 21 }, (_, index) => ({
+    id: `target-${index}`, url: `https://review.example/item/${index}`, state: 'open', createdAt: now, updatedAt: now,
+  }));
+  const record = { ...caseRecord({ id: 'retained-links', domain: 'review.example' }),
+    workflowMetadata: { types: [], incidentTargets, investigationContext: null } };
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [record] },
+  }, { destination: '/monitor' });
+  await openConsoleView(page, 'cases');
+  await page.locator('.case-head', { hasText: record.domain }).click();
+  const workspace = await openCaseResponseWorkspace(page, '', 'advanced', 'Response');
+  const packet = workspace.locator('details', { hasText: 'Prepare a reviewed abuse evidence packet' });
+  await packet.getByText('Prepare a reviewed abuse evidence packet', { exact: true }).click();
+  await expect(packet.getByLabel('Exact abusive HTTP(S) URLs')).toHaveValue(incidentTargets.slice(0, 20).map(target => target.url).join('\n'));
+  await expect(packet.getByText(/Additional URLs retained in this Case: 1\./u)).toBeVisible();
 });
 
 test('a Case keeps its stable reference, controlled types, exact incident links and reporting route together', async ({ page }, testInfo) => {
@@ -1002,6 +1027,18 @@ test('timeline family coverage preserves source clocks, same-time records and un
   expect(before.records[0]?.value.evidencePins).toHaveLength(7);
   const timeline = page.getByRole('region', { name: 'Investigation timeline', exact: true });
   await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
+  const periods = timeline.getByRole('group', { name: 'Timeline periods' });
+  const firstPeriod = periods.getByRole('button', { name: /UTC · 6 records$/u });
+  await firstPeriod.press('Enter');
+  await expect(firstPeriod).toHaveAttribute('aria-pressed', 'true');
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(6);
+  await expect(timeline.locator('.timeline-list')).toContainText('Resolver one answer');
+  await expect(timeline.locator('.timeline-list')).toContainText('Resolver two answer');
+  await periods.getByRole('button', { name: 'Undated (1)' }).press('Space');
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(1);
+  await expect(timeline.locator('.timeline-list')).toContainText('Undated mail check');
+  await periods.getByRole('button', { name: 'All periods' }).click();
+  await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
   const coverage = timeline.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'Evidence family coverage' }) });
   await coverage.locator(':scope > summary').focus();
   await page.keyboard.press('Enter');
@@ -1250,6 +1287,23 @@ test('custom rules persist, can be disabled, and export a versioned safe schema'
   expect(payload.version).toBe(DETECTION_RULE_SCHEMA_VERSION);
   expect(payload.rules[0].enabled).toBe(false);
   expect(JSON.stringify(payload)).not.toContain('function');
+
+  payload.rules[0].enabled = true;
+  const older = { name: 'old-rules.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) };
+  const upload = page.getByLabel('Import JSON', { exact: true });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await upload.setInputFiles(older);
+  const review = page.getByRole('region', { name: 'Review custom rule replacements' });
+  await expect(review.getByRole('heading')).toBeFocused();
+  await expect(review).toContainText('Saved · Disabled');
+  await expect(review).toContainText('Incoming · Enabled');
+  await expect(rule).toHaveCSS('opacity', '1');
+  await expectNoHorizontalOverflow(page);
+  await review.getByRole('button', { name: 'Cancel import' }).press('Enter');
+  await expect(rule.getByRole('button', { name: 'Disabled' })).toHaveAttribute('aria-pressed', 'false');
+  await upload.setInputFiles(older);
+  await review.getByRole('button', { name: 'Replace saved rules and import' }).press('Enter');
+  await expect(rule.getByRole('button', { name: 'Enabled' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('custom-rule controls and results avoid horizontal overflow on mobile', async ({ page }) => {
@@ -1268,7 +1322,7 @@ test('a new Case starts with its first step and shows closure checks once it has
   await createCase(page, 'first-step.example');
   await openCaseSection(page, 'Summary');
   const start = page.getByRole('region', { name: 'Start this Case', exact: true });
-  await expect(start.getByRole('button', { name: 'Open observation', exact: true })).toBeVisible();
+  await expect(start.getByRole('button', { name: 'Record an observation', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toHaveCount(0);
   await expect(page.locator('.case-heading')).not.toContainText('Case record updated');
@@ -1278,6 +1332,12 @@ test('a new Case starts with its first step and shows closure checks once it has
   });
   const noteShortcut = start.getByRole('button', { name: 'Record a note without collecting' });
   await expect(noteShortcut).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Retained Case records' })).not.toContainText('0 snapshots');
+  await start.getByRole('button', { name: 'Attach original files' }).press('Enter');
+  const files = page.locator('.case-files');
+  await expect(files.locator(':scope > summary')).toBeFocused();
+  await expect(files.getByText('Choose original files')).toBeVisible();
+  await openCaseSection(page, 'Summary');
   await noteShortcut.press('Enter');
   const note = page.getByRole('textbox', { name: 'Add note', exact: true });
   await expect(note).toBeFocused();
@@ -1290,6 +1350,7 @@ test('a new Case starts with its first step and shows closure checks once it has
   const notesSummary = page.getByRole('region', { name: 'Saved local notes' });
   await expect(notesSummary.getByRole('heading')).toHaveText('1 local note saved');
   await expect(notesSummary).toContainText('No Lookup snapshot attached');
+  await expect(notesSummary.getByRole('button', { name: 'Attach original files' })).toBeVisible();
   await expect(start).toHaveCount(0);
   await page.setViewportSize({ width: 320, height: 700 });
   await useTheme(page, 'dark');

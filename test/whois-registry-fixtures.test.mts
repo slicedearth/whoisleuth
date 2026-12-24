@@ -53,6 +53,20 @@ describe('WHOIS registry compatibility fixtures', () => {
     });
   }
 
+  test('a negative subsection or contradictory status cannot release any registered fixture', () => {
+    const registered = fixtures.filter(fixture => fixture.expected.registrationStatus === 'registered');
+    assert.ok(registered.length > 100);
+    for (const fixture of registered) {
+      for (const suffix of ['Contact:\n  Not found', 'DNSSEC:\n  No data found', 'Registration status: available']) {
+        const parsed = parseWhoisChain(fixture.chain.map((hop, index) => index === 1
+          ? { ...hop, response: hop.response + '\n' + suffix } : hop));
+        assert.equal(parsed.registrationStatus, 'inconclusive', fixture.name);
+        assert.equal(parsed.notFound, false, fixture.name);
+        assert.equal(parsed.chainStatus, 'partial', fixture.name);
+      }
+    }
+  });
+
   test('keeps every registered parser family inconclusive when the authoritative response is rate-limited', () => {
     const registeredFixtures = fixtures.filter((fixture) => fixture.scenario === 'registered');
     assert.ok(registeredFixtures.length > 100);
@@ -559,6 +573,16 @@ describe('WHOIS registry compatibility fixtures', () => {
     assert.equal(parsed.createdDate, undefined);
     assert.equal(parsed.expiryDate, undefined);
     assert.deepEqual(parsed.nameservers, []);
+  });
+
+  test('does not turn a malformed Unicode registry field into an ASCII hostname', () => {
+    const parsed = (name: string) => parseWhoisChain([
+      { server: 'whois.iana.org', response: 'domain: TEST\nrefer: whois.registry.invalid\n' },
+      { server: 'whois.registry.invalid', response: `DOMAIN NAME: ${name}\nregistration status: busy, active\nNAME SERVER INFORMATION:\nns1.example.test\n` },
+    ]);
+    assert.equal(parsed('bücher.test').domainName, 'xn--bcher-kva.test');
+    assert.equal(parsed('bücher.test/path').domainName, undefined);
+    assert.equal(parsed('example.test.').domainName, 'example.test.');
   });
 
   test('caps newly sectioned bare nameservers and discloses truncation', () => {

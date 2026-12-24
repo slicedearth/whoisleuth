@@ -7,7 +7,7 @@ import { promises as dns } from 'node:dns';
 import * as net from 'node:net';
 
 import { createObservation } from '../packages/evidence/observation.mts';
-import { normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
+import { normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
 import { DNS_DELEGATION_SAMPLE_LIMITS } from '../packages/contracts/lookup-evidence.mts';
 import { isPrivateAddress } from './safe-fetch.mts';
@@ -221,20 +221,16 @@ function normaliseAuthorityValueSet(type: AuthorityRecordType, value: unknown) {
       rejected += 1;
       return [];
     }
-    const source = record(item);
     if (type === 'MX') {
       const mx = normalizeResolverMxRecord(item);
       if (mx) return [`${mx.priority} ${mx.exchange}`];
       rejected += 1;
       return [];
     }
-    const critical = Number(source.critical);
-    const properties = ['issue', 'issuewild', 'iodef'].flatMap((key) => {
-      const candidate = boundedText(source[key], 500);
-      return candidate ? [`${Number.isSafeInteger(critical) && critical >= 0 && critical <= 255 ? critical : 0} ${key} ${candidate}`] : [];
-    });
-    if (!properties.length) rejected += 1;
-    return properties;
+    const caa = normalizeResolverCaaRecord(item);
+    if (caa) return [`${caa.critical} ${caa.tag} ${caa.value}`];
+    rejected += 1;
+    return [];
   });
   const unique = [...new Set(values)].sort();
   const overflow = Math.max(0, unique.length - MAX_AUTHORITY_RECORD_VALUES);
@@ -365,7 +361,8 @@ function registryProjection(value: unknown) {
       ? registry.delegationSigned
       : null,
     dsRecordCount: Array.isArray(registry.dsData) ? Math.min(registry.dsData.length, 50) : 0,
-    truncated: registry.nameserversTruncated === true
+    truncated: registry.serverTruncated === true
+      || registry.nameserversTruncated === true
       || registry.nameserverAddressesTruncated === true
       || registry.dsDataTruncated === true,
   };
@@ -592,11 +589,8 @@ async function collectDnsDelegationHealth(
   const unobservedGlue = inBailiwick.filter((nameserver) => (
     !(registry.nameserverDetails.find((item) => item.name === nameserver)?.addresses.length)
   ));
-  const dnssecMismatch = (
-    registry.delegationSigned === true && registry.dsRecordCount === 0
-  ) || (
-    registry.delegationSigned === false && registry.dsRecordCount > 0
-  );
+  const dnssecMismatch = registry.delegationSigned === false && registry.dsRecordCount > 0;
+  const dsUnconfirmed = registry.delegationSigned !== false && registry.dsRecordCount === 0;
   const recordMatrix = authorityRecordMatrix(authorities);
   const recordCollectionAttempted = authorities.some((authority) => authority.recordSets.length > 0);
   const recordDifferences = recordMatrix.filter((row) => row.state === 'different');
@@ -685,12 +679,11 @@ async function collectDnsDelegationHealth(
     finding(
       'dnssec_delegation',
       'DNSSEC delegation publication',
-      dnssecMismatch ? 'warning'
-        : registry.delegationSigned === null && registry.dsRecordCount === 0 ? 'unknown' : 'healthy',
+      dnssecMismatch ? 'warning' : dsUnconfirmed ? 'unknown' : 'healthy',
       dnssecMismatch
         ? 'Registry DNSSEC fields are internally inconsistent'
-        : registry.delegationSigned === null && registry.dsRecordCount === 0
-          ? 'Registry DNSSEC publication was unavailable'
+        : dsUnconfirmed
+          ? 'DS records unavailable; the registry may publish keys instead'
           : registry.delegationSigned
             ? `${registry.dsRecordCount} registry DS record${registry.dsRecordCount === 1 ? '' : 's'} observed`
             : 'Registry publication marks the delegation unsigned',

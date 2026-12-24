@@ -323,6 +323,32 @@ test('custom rules require the reviewed record for both toggles and deletion', a
   } finally { await other.close(); }
 });
 
+test('a rule import cannot replace a collection changed while the review was open', async ({ page, context }) => {
+  await page.goto('/monitor?view=rules');
+  await page.locator('.rule-builder').getByRole('textbox', { name: 'Name', exact: true }).fill('Peer rule');
+  await page.getByRole('button', { name: 'Create custom rule', exact: true }).click();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+  const stream = await (await downloaded).createReadStream();
+  const source = JSON.parse(Buffer.concat(await stream.toArray()).toString('utf8'));
+  source.rules[0].name = 'Incoming version';
+  await page.getByLabel('Import JSON', { exact: true }).setInputFiles({
+    name: 'other-rules.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(source)),
+  });
+  const confirm = page.getByRole('button', { name: 'Replace saved rules and import' });
+  await expect(confirm).toBeVisible();
+  const other = await context.newPage();
+  try {
+    await other.goto('/monitor?view=rules');
+    await other.getByRole('button', { name: 'Enabled', exact: true }).click();
+    await expect(other.getByRole('status')).toContainText('Disabled “Peer rule”');
+    await confirm.click();
+    await expect(page.getByRole('status')).toContainText('custom rule collection changed');
+    const saved = await readBrowserLocalCollection(page, 'detection_rules');
+    expect(saved.records).toMatchObject([{ value: { name: 'Peer rule', enabled: false } }]);
+  } finally { await other.close(); }
+});
+
 test('rule saving retains both later text and condition edits', async ({ page }) => {
   await page.goto('/monitor?view=rules');
   const builder = page.locator('.rule-builder');

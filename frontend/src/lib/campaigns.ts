@@ -74,11 +74,11 @@ export async function deleteCampaign(id: string, expected: CampaignRecord | null
   });
 }
 
-export async function importCampaigns(raw: unknown): Promise<{ campaigns: CampaignRecord[]; added: number; updated: number; skipped: number }> {
+export async function importCampaigns(raw: unknown) {
   return updateBrowserLocalData('campaigns', (current) => {
     const result = mergeCampaigns(current, raw);
     const campaigns = boundedCampaigns(result.campaigns as CampaignRecord[]);
-    return { document: campaigns, result: { campaigns, added: result.added, updated: result.updated, skipped: result.skipped } };
+    return { document: campaigns, result: { ...result, campaigns } };
   });
 }
 

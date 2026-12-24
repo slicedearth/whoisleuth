@@ -23,6 +23,8 @@ import { buildLookupWebsiteSnapshot } from '../frontend/src/lib/analysis/lookup-
 import type { JsonRecord } from '../frontend/src/lib/analysis/lookup-display-model.ts';
 import type { PageBaseline } from '../frontend/src/lib/analysis/page-baseline.ts';
 import { normalizeWebsiteSnapshotStore } from '../frontend/src/lib/analysis/website-snapshot-model.ts';
+import { MAX_BULK_SESSION_SOURCES } from '../packages/workspace/bulk-session-model.mts';
+import { applyReviewedWatchlistUpdate, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
 
 const EARLIER = '2026-06-01T00:00:00.000Z';
 const MIDDLE = '2026-06-01T12:00:00.000Z';
@@ -208,6 +210,17 @@ function bulkSession(
     },
     ...overrides,
   };
+}
+
+const completeWeb = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+
+function bulkPair(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const make = (id: string, end: string, value: Record<string, unknown>) =>
+    bulkSession(id, id, end, [bulkResult('comparison.example', { webCollectionQuality: completeWeb, ...value })], { startedAt: EARLIER });
+  const input = { bulkSessions: [make('first', MIDDLE, before), make('last', LATER, after)],
+    bulkPairs: [{ earlierSessionId: 'first', laterSessionId: 'last' }] };
+  const item = buildComparisonLedgerIndex(input).items[0]!;
+  return { item, rows: buildComparisonLedgerDetails(input, { itemIds: item.id }).rows };
 }
 
 function watchlistEvent(overrides: Record<string, unknown> = {}) {
@@ -468,15 +481,15 @@ describe('retained comparison adapters', () => {
     const details = buildComparisonLedgerDetails(input, { itemIds: [index.items[0]?.id] });
     assert.equal(details.rows.find((row) => row.field === 'Availability')?.state, 'incomplete');
     const registrar = details.rows.find((row) => row.field === 'Registrar');
-    assert.equal(registrar?.state, 'different');
-    assert.equal(registrar?.completeness, 'not_reported');
+    assert.equal(registrar?.state, 'not_compared');
+    assert.equal(registrar?.completeness, 'partial');
     assert.equal(registrar?.earlier.sourceState, 'retained');
     assert.equal(registrar?.later.sourceState, 'retained');
     assert.equal(index.items[0]?.earlier.retainedAt, null);
     assert.equal(index.items[0]?.later.retainedAt, null);
     assert.equal(registrar?.earlier.retainedAt, null);
     assert.equal(registrar?.later.retainedAt, null);
-    assert.match(registrar!.limitations.join(' '), /registrar change is not evidence of new ownership/u);
+    assert.match(registrar!.limitations.join(' '), /publisher identity/u);
     assert.doesNotMatch(details.rows.find(row => row.field === 'Availability')!.limitations.join(' '), /carrying earlier decisions/u);
     assert.equal(details.rows.some((row) => row.state === 'removed'), false);
   });
@@ -565,6 +578,31 @@ describe('retained comparison adapters', () => {
     assert.equal(partial.rows.some((row) => row.state === 'removed'), false);
   });
 
+  test('website intervals stop on both sides of a conflicting observation time without bridging it', () => {
+    const domain = 'tied.example';
+    const first = websiteSnapshot('first', domain, EARLIER);
+    const middle = websiteSnapshot('middle', domain, MIDDLE);
+    const conflict = websiteSnapshot('tie', domain, MIDDLE, { savedAt: LATER, technologies: [] });
+    const later = websiteSnapshot('later', domain, LATER);
+    const last = websiteSnapshot('last', domain, '2026-06-03T00:00:00.000Z', { technologies: [] });
+    const original = [first, middle, conflict, later, last];
+    for (const websiteSnapshots of [original, [...original].reverse()]) {
+      const input = { websiteSnapshots };
+      const index = buildComparisonLedgerIndex(input);
+      assert.equal(index.items.length, 1);
+      assert.equal(index.omissions.duplicateRecords, 2);
+      assert.equal(index.items[0]!.earlier.observedAt, LATER);
+      assert.equal(index.items[0]!.later.observedAt, last.observedAt);
+      const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]!.id });
+      assert.deepEqual(details.rows.map(row => row.state), ['removed']);
+    }
+    const repeated = { ...middle, id: 'second-save', savedAt: LATER };
+    const duplicate = buildComparisonLedgerIndex({ websiteSnapshots: [later, repeated, first, middle] });
+    assert.equal(duplicate.items.length, 2);
+    assert.equal(duplicate.omissions.duplicateRecords, 1);
+    assert.ok(duplicate.items.every(item => item.earlier.observedAt! < item.later.observedAt!));
+  });
+
   test('requires complete retained HTTP state before technology removal', () => {
     const earlier = websiteSnapshot('web-http-1', 'http-state.reservation.invalid', EARLIER);
     const later = websiteSnapshot('web-http-2', 'http-state.reservation.invalid', LATER, {
@@ -577,6 +615,23 @@ describe('retained comparison adapters', () => {
     const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
     assert.equal(details.rows.find((row) => row.field === 'technology.cms')?.state, 'incomplete');
     assert.equal(details.rows.some((row) => row.state === 'removed'), false);
+  });
+
+  test('reconciling repeated sources cannot hide a full historical source list', () => {
+    const domain = 'limited.example';
+    const earlier = websiteSnapshot('full-source-1', domain, EARLIER);
+    const later = websiteSnapshot('full-source-2', domain, LATER, {
+      technologies: [],
+      sources: [
+        { source: 'http', state: 'success' }, { source: 'HTTP', state: 'complete' },
+        ...Array.from({ length: 14 }, (_, i) => ({ source: `additional-${i}`, state: 'complete' })),
+      ],
+    });
+    const input = { websiteSnapshots: [earlier, later] };
+    const index = buildComparisonLedgerIndex(input);
+    const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
+    assert.equal(index.items[0]?.completeness, 'partial');
+    assert.equal(details.rows.find(row => row.field === 'technology.cms')?.state, 'incomplete');
   });
 
   test('canonicalises imported source identity before gating website removal', () => {
@@ -909,6 +964,34 @@ describe('retained comparison adapters', () => {
     assert.equal(omissionOnly.omissions.sourceRows, 7);
     assert.equal(omissionOnly.truncated, true);
   });
+  test('keeps separate member updates that share a check time and mode', () => {
+    const save = (current: Parameters<typeof planWatchlistUpdate>[0], registrars: Readonly<Record<string, string>>, observedAt: string) => {
+      const rows = Object.entries(registrars).map(([member, registrarName]) => ({
+        domain: `${member}.reservation.invalid`, scanDepth: 'fast' as const, observedAt, availability: 'registered', registrarName, registrationSource: 'rdap' as const,
+      }));
+      return applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Shared', rows, 'fast', 'merge')).watchlists;
+    };
+    const initial = save({}, { a: 'First', b: 'First' }, EARLIER);
+    const entry = save(save(initial, { a: 'Second' }, LATER), { b: 'Second' }, LATER).Shared!;
+    const project = (history: typeof entry.history) => {
+      const input = JSON.parse(JSON.stringify({ watchlists: { Shared: { ...entry, history } } }));
+      const index = buildComparisonLedgerIndex(input);
+      const rows = buildComparisonLedgerDetails(input, { itemIds: index.items.map(item => item.id) }).rows.filter(row => row.field === 'Registrar');
+      return { duplicates: index.omissions.duplicateRecords, owners: new Map(rows.map(row => [row.entityId, row.ownerId])), changes: rows.map(row => [row.entityId, row.earlier.value, row.later.value]) };
+    };
+    const [first, a, b] = entry.history;
+    assert.ok(first && a && b);
+    const both = project(entry.history);
+    assert.deepEqual(both.changes, [['a.reservation.invalid', 'First', 'Second'], ['b.reservation.invalid', 'First', 'Second']]);
+    assert.equal(both.duplicates, 0);
+    assert.equal(new Set(both.owners.values()).size, 2);
+
+    // An exact copy is still a duplicate, and neither order, a copy nor a pruned neighbour changes an identity.
+    const copied = project([first, b, a, structuredClone(b)]);
+    assert.equal(copied.duplicates, 1);
+    assert.deepEqual([copied.changes, copied.owners], [both.changes, both.owners]);
+    assert.equal(project([b]).owners.get('b.reservation.invalid'), both.owners.get('b.reservation.invalid'));
+  });
 
   test('distinct undated watchlist events retain material identities without an invented latest date', () => {
     const first = watchlistEvent({ checkedAt: null });
@@ -1154,6 +1237,37 @@ describe('retained comparison adapters', () => {
     assert.ok(details.rows.some((row) => row.field === 'whois source state' && row.state === 'collection_changed'));
   });
 
+  test('shows the state of the source that supplied each saved registrar without comparing the texts', () => {
+    const whoisOnly = [{ source: 'rdap', state: 'unsupported' }, { source: 'whois', state: 'complete' }, { source: 'availability', state: 'complete' }];
+    const partialWhois = [{ source: 'rdap', state: 'complete' }, { source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }];
+    const registrar = (later: Record<string, unknown>) =>
+      bulkPair({ registrationSource: 'whois', sourceCoverage: whoisOnly }, { registrar: 'Other Registrar', ...later }).rows.find(row => row.field === 'Registrar')!;
+    const sourced = registrar({ registrationSource: 'whois', sourceCoverage: partialWhois });
+    assert.deepEqual([sourced.state, sourced.earlier.sourceState, sourced.later.sourceState], ['not_compared', 'complete', 'partial']);
+    assert.doesNotMatch(sourced.limitations.join(' '), /provenance/iu);
+    const older = registrar({ sourceCoverage: partialWhois });
+    assert.deepEqual([older.state, older.earlier.sourceState, older.later.sourceState], ['not_compared', 'complete', 'not_reported']);
+    assert.match(older.limitations.join(' '), /field-level registrar provenance/iu);
+  });
+
+  test('qualifies Bulk availability in both ledger details and pair completeness', () => {
+    const row = (availability: string, observedAt: string | null) => ({
+      availability, sourceCoverage: [{ source: 'availability', state: 'complete', observedAt }],
+    });
+    const field = (left: string | null, right: string | null, value = 'available') =>
+      bulkPair(row('registered', left), row(value, right)).rows.find(item => item.field === 'Availability')!;
+    assert.equal(field(EARLIER, LATER).state, 'different');
+    assert.equal(field(null, null).state, 'different');
+    assert.match(field(null, null).limitations.join(' '), /observation order is unknown/iu);
+    for (const value of ['unknown', 'error', 'other']) assert.equal(field(EARLIER, LATER, value).state, 'not_compared');
+    for (const [left, right] of [[MIDDLE, EARLIER], [MIDDLE, MIDDLE], [EARLIER, null], [null, LATER]] as const) {
+      assert.equal(field(left, right).state, 'not_compared');
+    }
+    const unknown = bulkPair({ availability: 'unknown' }, { availability: 'unknown' });
+    assert.equal(unknown.item.completeness, 'partial');
+    assert.ok(unknown.rows.some(item => item.state === 'incomplete'));
+  });
+
   test('uses the exact availability source instead of another registration source', () => {
     const earlier = bulkSession('bulk-availability-partial', 'Partial availability', EARLIER, [
       bulkResult('availability-source.reservation.invalid', {
@@ -1236,6 +1350,32 @@ describe('retained comparison adapters', () => {
     assert.equal(details.rows.some((row) => row.field === 'Website activity' && row.state === 'different'), false);
   });
 
+  test('saved Deep field differences use the publishing source, dates and coverage', () => {
+    const saved = (observedAt: string) => ({
+      registrationSource: 'rdap',
+      sourceCoverage: ['rdap', 'whois', 'availability', 'http', 'dns'].map(source => ({ source, state: 'complete', observedAt })),
+    });
+    const left = { ...saved(EARLIER), nameservers: ['ns1.example'], expiryDate: '2027-01-01T00:00:00Z',
+      hasMx: true, hasSpf: true, hasPasswordField: true };
+    const right = { ...saved(LATER), nameservers: ['ns2.example'], expiryDate: '2028-01-01T00:00:00Z',
+      hasMx: false, hasSpf: false, hasPasswordField: false };
+    const fields = ['Nameservers', 'Expiry date', 'MX observed', 'SPF observed', 'Password field flag'];
+    const compared = bulkPair(left, right);
+    for (const field of fields) {
+      const row = compared.rows.find(item => item.field === field)!;
+      assert.equal(row.state, 'different', field);
+      assert.equal(row.earlier.observedAt, EARLIER);
+      assert.equal(row.later.observedAt, LATER);
+    }
+    const limited = bulkPair(left, { ...right, registrationSource: 'whois', hasMx: null, hasSpf: null, webCollectionQuality: undefined });
+    assert.equal(limited.item.completeness, 'partial');
+    for (const field of fields) assert.equal(limited.rows.find(item => item.field === field)?.state, 'not_compared', field);
+    assert.ok(!limited.rows.some(row => row.state === 'equivalent' || row.state === 'removed'));
+    const reordered = bulkPair(left, { ...left, ...saved(LATER), nameservers: ['NS1.EXAMPLE.'] });
+    assert.ok(!reordered.rows.some(row => row.field === 'Nameservers'));
+  });
+
+
   test('allows an identical fully source-complete non-empty Bulk pair to be equivalent', () => {
     const retained = bulkResult('complete-equivalence.reservation.invalid', {
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
@@ -1297,6 +1437,110 @@ describe('retained comparison adapters', () => {
     assert.equal(details.rows.some((row) => row.field === 'Website activity'), false);
   });
 
+  test('uses source and derived row clocks without backdating fields to the session finish', () => {
+    const http = '2026-06-01T00:01:00.000Z', row = '2026-06-01T00:03:00.000Z';
+    const { rows, item } = bulkPair({
+      observedAt: row, sourceCoverage: [{ source: 'http', state: 'complete', observedAt: http },
+        { source: 'availability', state: 'complete', observedAt: EARLIER },
+        { source: 'tls', state: 'complete', observedAt: row }],
+    }, { activityStatus: 'parked', availability: 'available', risk: 50, observedAt: null,
+      comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['new'], truncated: false },
+        tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'b'.repeat(64) } } });
+    assert.equal(item.earlier.observedAt, null);
+    assert.equal(item.later.observedAt, null);
+    assert.ok(item.limitations.some(text => text.includes('Session completion') && text.includes(MIDDLE) && text.includes(LATER)));
+    for (const [field, expected] of [['Website activity', http], ['Availability', EARLIER], ['TLS issuer', row],
+      ['TLS public key', row], ['tls source state', row], ['Risk score', row], ['Technology IDs', null]]) {
+      const detail = rows.find(candidate => candidate.field === field);
+      assert.ok(detail, String(field));
+      assert.equal(detail.earlier.observedAt, expected);
+      assert.equal(detail.later.observedAt, null);
+      assert.equal(detail.earlier.retainedAt, MIDDLE);
+      assert.equal(detail.later.retainedAt, LATER);
+    }
+  });
+
+  test('coverage loss cannot fall back to successful embedded TLS or technology fields', () => {
+    const comparisonEvidence = { version: 1, technology: { state: 'success', ids: ['other'], truncated: false },
+      tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'b'.repeat(64) } };
+    for (const size of [MAX_BULK_SESSION_SOURCES, MAX_BULK_SESSION_SOURCES * 4]) {
+      const coverage = Array.from({ length: size }, (_, i) => ({ source: `source-${i}`, state: 'complete' }));
+      coverage.push({ source: 'tls', state: 'error' }, { source: 'technology', state: 'error' });
+      for (const sourceCoverage of [coverage, [...coverage].reverse()]) {
+        const candidate = { sourceCoverage, comparisonEvidence };
+        for (const { item, rows } of [bulkPair(candidate, {}), bulkPair({}, candidate)]) {
+          assert.equal(item.completeness, 'partial');
+          for (const field of ['TLS issuer', 'TLS public key', 'Technology IDs']) {
+            const detail = rows.find(row => row.field === field);
+            assert.equal(detail?.state, 'collection_changed');
+            assert.equal(detail?.completeness, 'partial');
+            assert.ok([detail?.earlier.sourceState, detail?.later.sourceState].includes('partial'));
+          }
+        }
+      }
+    }
+  });
+
+  test('Website and Opportunity deltas require their respective collection quality on both sides', () => {
+    for (const webCollectionQuality of [undefined, { ...completeWeb, page: 'partial', combined: 'partial' },
+      { ...completeWeb, favicon: 'unavailable', combined: 'partial' }, completeWeb]) {
+      const candidate = { activityStatus: 'parked', opportunity: 70, webCollectionQuality };
+      for (const { rows } of [bulkPair(candidate, {}), bulkPair({}, candidate)]) {
+        const website = rows.find(row => row.field === 'Website activity');
+        const opportunity = rows.find(row => row.field === 'Opportunity score');
+        assert.equal(website?.state, webCollectionQuality?.page === 'complete' ? 'different' : 'not_compared');
+        assert.equal(opportunity?.state, webCollectionQuality?.combined === 'complete' ? 'different' : 'not_compared');
+      }
+    }
+  });
+
+  test('a missing TLS issuer or key is not a complete addition, removal or agreement', () => {
+    for (const [key, field] of [['issuerLabel', 'TLS issuer'], ['spkiSha256', 'TLS public key']] as const) {
+      const original = bulkResult('comparison.example').comparisonEvidence;
+      const missing = { comparisonEvidence: { ...original, tls: { ...original.tls, [key]: null } } };
+      for (const { rows, item } of [bulkPair(missing, {}), bulkPair({}, missing)]) {
+        const detail = rows.find(row => row.field === field);
+        assert.equal(detail?.state, 'not_compared');
+        assert.equal(detail?.completeness, 'partial');
+        assert.equal(item.completeness, 'partial');
+      }
+      assert.equal(bulkPair(missing, missing).rows[0]?.state, 'incomplete');
+    }
+  });
+
+  test('duplicate coverage must agree before a Website change is comparable', () => {
+    const http = { source: 'http', state: 'complete', observedAt: EARLIER };
+    const other = { ...http, state: 'error' };
+    const activity = (sourceCoverage: unknown[]) => bulkPair({ sourceCoverage }, { activityStatus: 'parked' })
+      .rows.find(row => row.field === 'Website activity');
+    assert.equal(activity([http, http])?.state, 'different');
+    for (const coverage of [[http, other], [other, http]]) {
+      const detail = activity(coverage);
+      assert.equal(detail?.state, 'collection_changed');
+      assert.equal(detail?.completeness, 'partial');
+      assert.equal(detail?.earlier.observedAt, null);
+    }
+  });
+
+  test('explicitly truncated and projection-clipped technology sets are never complete or equivalent', () => {
+    const technology = (ids: string[], truncated = false) => ({ comparisonEvidence: {
+      version: 1, technology: { state: 'success', ids, truncated }, tls: bulkResult('comparison.example').comparisonEvidence.tls,
+    } });
+    const ids = Array.from({ length: 12 }, (_, i) => `id-${i}`);
+    for (const clipped of [technology(ids, true), technology([...ids, 'tail'])]) {
+      for (const full of [technology(ids), technology(['different'])]) {
+        for (const { rows, item } of [bulkPair(clipped, full), bulkPair(full, clipped)]) {
+          assert.equal(item.completeness, 'partial');
+          assert.equal(item.truncated, true);
+          const detail = rows.find(candidate => candidate.field === 'Technology IDs');
+          assert.equal(detail?.state, 'incomplete');
+          assert.equal(detail?.truncated, true);
+          assert.equal(detail?.completeness, 'partial');
+        }
+      }
+    }
+  });
+
   test('compares every retained technology ID rather than display-bounded serialisation', () => {
     const common = Array.from({ length: 11 }, (_, index) => `tech-${String(index).padStart(2, '0')}`);
     const evidence = (ids: string[]) => ({
@@ -1305,10 +1549,10 @@ describe('retained comparison adapters', () => {
       tls: { state: 'success', issuerLabel: 'Example CA', spkiSha256: 'a'.repeat(64) },
     });
     const earlier = bulkSession('bulk-tail-earlier', 'Earlier tail', EARLIER, [
-      bulkResult('tail.reservation.invalid', { comparisonEvidence: evidence([...common, 'zz-tail-a']) }),
+      bulkResult('tail.reservation.invalid', { webCollectionQuality: completeWeb, comparisonEvidence: evidence([...common, 'zz-tail-a']) }),
     ]);
     const later = bulkSession('bulk-tail-later', 'Later tail', LATER, [
-      bulkResult('tail.reservation.invalid', { comparisonEvidence: evidence([...common, 'zz-tail-b']) }),
+      bulkResult('tail.reservation.invalid', { webCollectionQuality: completeWeb, comparisonEvidence: evidence([...common, 'zz-tail-b']) }),
     ]);
     const input = {
       bulkSessions: [earlier, later],

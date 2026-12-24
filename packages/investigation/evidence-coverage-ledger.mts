@@ -1,42 +1,7 @@
 // Pure evidence-coverage projection shared by Lookup artefact builders.
-export type EvidenceCoverageCategory = 'analysis' | 'external' | 'network' | 'registry' | 'web';
-export type EvidenceCoverageState =
-  | 'complete'
-  | 'not_found'
-  | 'partial'
-  | 'skipped'
-  | 'unavailable'
-  | 'unknown'
-  | 'unsupported';
-
-export type EvidenceCoverageInput = Readonly<{
-  id: string;
-  label: string;
-  category: EvidenceCoverageCategory;
-  status?: unknown;
-  complete?: unknown;
-  truncated?: unknown;
-  limitations?: unknown;
-}>;
-
-export type EvidenceCoverageEntry = Readonly<{
-  id: string;
-  label: string;
-  category: EvidenceCoverageCategory;
-  state: EvidenceCoverageState;
-  statusLabel: string;
-  truncated: boolean;
-  limitations: readonly string[];
-  manualReviewSuggested: boolean;
-}>;
-
-export type EvidenceCoverageLedger = Readonly<{
-  version: 1;
-  entries: readonly EvidenceCoverageEntry[];
-  counts: Readonly<Record<EvidenceCoverageState, number>>;
-  completeCount: number;
-  limitedCount: number;
-}>;
+import { compactDnsLimited, dnsQueryState } from '../evidence/dns-query-outcome.mts';
+import type { EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
+export type { EvidenceCoverageCategory, EvidenceCoverageState, EvidenceCoverageInput, EvidenceCoverageEntry, EvidenceCoverageLedger } from './lookup-artefact-inputs.mts';
 
 export type LookupEvidenceCoverageInput = Readonly<{
   targetType?: unknown;
@@ -120,7 +85,7 @@ function dnsLimitations(dnsEvidence: Record<string, unknown>): string[] {
   const limitations = stringList(dnsEvidence.limitations);
   const failures = Object.entries(record(dnsEvidence.diagnostics))
     .slice(0, 16)
-    .filter(([, value]) => record(value).status === 'error')
+    .filter(([, value]) => dnsQueryState(value) === 'error')
     .map(([name, value]) => `${name.toUpperCase()}: ${record(value).error || 'query failed'}`)
     .join(' · ');
   return failures ? [...limitations, failures] : limitations;
@@ -322,7 +287,7 @@ export function buildLookupEvidenceCoverageLedger(
         label: 'DNS',
         category: 'network',
         status: dnsEvidence.status,
-        complete: dnsEvidence.complete,
+        complete: compactDnsLimited(dnsEvidence) ? false : dnsEvidence.complete,
         truncated: dnsEvidence.truncated,
         limitations: dnsLimitations(dnsEvidence),
       },
@@ -396,7 +361,9 @@ export function buildLookupEvidenceCoverageLedger(
       id: 'security-txt',
       label: 'security.txt',
       category: 'web',
-      status: securityTxt.state,
+      status: securityTxt.status ?? securityTxt.state,
+      complete: securityTxt.complete,
+      truncated: securityTxt.truncated,
       limitations: stringList(securityTxt.limitations),
     });
   }
@@ -436,5 +403,13 @@ export function buildLookupEvidenceCoverageLedger(
     });
   }
 
-  return buildEvidenceCoverageLedger(items);
+  const ledger = buildEvidenceCoverageLedger(items);
+  // A miss in the retired archive is a permanent limitation, not a task.
+  // Keep the partial count, and still flag matches and failed comparisons.
+  if (sslbl.sslblVersion !== 1 || sslbl.status !== 'stale' || sslbl.verdict !== 'inconclusive' || sslbl.complete !== false) return ledger;
+  return {
+    ...ledger,
+    entries: ledger.entries.map(entry => entry.id === 'sslbl-certificate'
+      ? { ...entry, manualReviewSuggested: false } : entry),
+  };
 }

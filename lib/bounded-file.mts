@@ -49,6 +49,48 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
     : new DOMException('The operation was aborted.', 'AbortError');
 }
 
+// Opening a pipe on Windows can connect to a server before stat can check
+// the descriptor. Reject the local and UNC pipe namespaces before any I/O.
+export function isWindowsPipePath(filename: string): boolean {
+  return process.platform === 'win32' && /^\\\\(?:\?\\UNC\\)?[^\\]+\\pipe(?:\\|$)/iu.test(path.win32.normalize(filename));
+}
+
+/** Bind the final path component before reading. The caller checks type and size and closes the handle. */
+export async function openFileForInspection(
+  filePath: string,
+  label: string,
+  options: Pick<BoundedFileOptions, 'signal' | 'allowSymbolicLink'>,
+  dependencies: BoundedFileDependencies = {},
+) {
+  // Non-blocking open prevents a named pipe from stalling the process before
+  // the descriptor can be classified. Final-component symlinks remain denied
+  // unless an analyst-facing input explicitly opts in; artefacts resolved
+  // inside a verified directory must retain the default confinement boundary.
+  if (isWindowsPipePath(filePath)) throw new TypeError(`${label} must be a regular file.`);
+  const flags = constants.O_RDONLY
+    | constants.O_NONBLOCK
+    | (options.allowSymbolicLink ? 0 : constants.O_NOFOLLOW);
+  // Windows has no O_NOFOLLOW. Bind a non-symlink final component to
+  // the opened descriptor before allocating or reading its bytes.
+  const admitted = process.platform === 'win32' && !options.allowSymbolicLink
+    ? await lstat(filePath, { bigint: true }) : null;
+  if (admitted?.isSymbolicLink()) throw new TypeError(`${label} must not be a symbolic link.`);
+  if (admitted && !admitted.isFile()) throw new TypeError(`${label} must be a regular file.`);
+  const handle = await (dependencies.openFile ?? open)(filePath, flags);
+  try {
+    throwIfAborted(options.signal);
+    const before = await handle.stat({ bigint: true });
+    throwIfAborted(options.signal);
+    if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
+      throw new BoundedFileChangedError(label, 'identity_changed');
+    }
+    return { handle, before };
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
 async function readBoundedRegularFileIdentity(
   filePath: string,
   options: BoundedFileOptions,
@@ -68,27 +110,8 @@ async function readBoundedRegularFileIdentity(
   }
   throwIfAborted(options.signal);
 
-  // Non-blocking open prevents a named pipe from stalling the process before
-  // the descriptor can be classified. Final-component symlinks remain denied
-  // unless an analyst-facing input explicitly opts in; artefacts resolved
-  // inside a verified directory must retain the default confinement boundary.
-  const flags = constants.O_RDONLY
-    | constants.O_NONBLOCK
-    | (options.allowSymbolicLink ? 0 : constants.O_NOFOLLOW);
-  // Windows has no O_NOFOLLOW. Bind a non-symlink final component to
-  // the opened descriptor before allocating or reading its bytes.
-  const admitted = process.platform === 'win32' && !options.allowSymbolicLink
-    ? await lstat(filePath, { bigint: true }) : null;
-  if (admitted?.isSymbolicLink()) throw new TypeError(`${label} must not be a symbolic link.`);
-  if (admitted && !admitted.isFile()) throw new TypeError(`${label} must be a regular file.`);
-  const handle = await (dependencies.openFile ?? open)(filePath, flags);
+  const { handle, before } = await openFileForInspection(filePath, label, options, dependencies);
   try {
-    throwIfAborted(options.signal);
-    const before = await handle.stat({ bigint: true });
-    throwIfAborted(options.signal);
-    if (admitted && (admitted.dev !== before.dev || admitted.ino !== before.ino)) {
-      throw new BoundedFileChangedError(label, 'identity_changed');
-    }
     if (!before.isFile()) throw new TypeError(`${label} must be a regular file.`);
     if (before.size < minimumBytes) throw new TypeError(`${label} is smaller than its ${minimumBytes}-byte minimum.`);
     if (before.size > maximumBytes) throw new TypeError(`${label} exceeds its ${maximumBytes}-byte maximum.`);

@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 
+import { RISK_CALIBRATION_SCHEMA_LIFECYCLE } from '../packages/contracts/risk-calibration-lifecycle.mts';
+
 import {
   buildRiskCalibrationReport,
   parseRiskCalibrationDataset,
@@ -42,7 +44,6 @@ import {
   RISK_CALIBRATION_REPORT_VERSION,
   RISK_CALIBRATION_MUTATION_TYPES,
   RISK_CALIBRATION_REVIEW_REASON_VALUES,
-  RISK_CALIBRATION_SCHEMA_LIFECYCLE,
   serializeRiskCalibrationSnapshot,
   snapshotRiskCalibrationDatasetExportForSerialization,
   snapshotRiskCalibrationReportForSerialization,

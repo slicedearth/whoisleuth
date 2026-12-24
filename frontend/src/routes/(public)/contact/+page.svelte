@@ -262,11 +262,13 @@
     <label>
       Contact category
       <select bind:value={category} onchange={resetResolvedContact} disabled={loading || submitting || !categories.length}>
+        {#if !categories.length}<option value={category}>{loading ? 'Loading categories…' : 'Categories unavailable'}</option>{/if}
         {#each categories as option}
           <option value={option}>{CATEGORY_LABELS[option]}</option>
         {/each}
       </select>
     </label>
+    {#if error && !categories.length}<p class="form-error" role="alert">{error}</p>{/if}
     <label>
       Subject
       <input bind:value={subject} maxlength="120" autocomplete="off" placeholder="Briefly describe the request">
@@ -277,7 +279,7 @@
       <small>{message.length} / 3000 characters · retained only in this page</small>
     </label>
 
-    <div class="challenge-shell" class:loading aria-busy={loading}>
+    <div class={['challenge-shell', { loading }]} aria-busy={loading}>
       {#if loading}<p>Loading verification…</p>{/if}
       <div bind:this={widgetElement}></div>
     </div>
@@ -287,7 +289,7 @@
     </button>
 
     <div class="form-feedback" aria-live="polite" aria-atomic="true">
-      {#if error}<p class="form-error">{error}</p>{/if}
+      {#if error && categories.length}<p class="form-error">{error}</p>{/if}
       {#if resolvedRoute && mailtoHref}
         <section class="prepared">
           <p class="eyebrow">Email ready</p>
@@ -314,12 +316,12 @@
   .contact-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(260px,.8fr);align-items:start;gap:18px}
   .contact-form,.contact-notes{padding:clamp(18px,3vw,28px)}
   .contact-form{display:grid;gap:16px}
-  label{display:grid;gap:7px;color:var(--text);font:700 var(--text-xs) var(--mono)}
+  label{display:grid;gap:7px;color:var(--text);font:700 var(--text-xs) var(--font-heading)}
   input,select,textarea{width:100%;font-family:var(--font-sans)}
   textarea{resize:vertical;line-height:1.55}
   label small{color:var(--muted);font:var(--text-2xs) var(--mono);text-align:right}
   .privacy-boundary{padding:13px 14px;border:1px solid color-mix(in srgb,var(--accent) 34%,var(--border));border-radius:var(--radius-sm);background:rgb(var(--accent-rgb) / .055)}
-  .privacy-boundary strong{color:var(--accent);font:750 var(--text-sm) var(--mono)}
+  .privacy-boundary strong{color:var(--accent);font:750 var(--text-sm) var(--font-heading)}
   .privacy-boundary p,.challenge-shell p,.prepared p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .challenge-shell{min-height:66px;display:grid;grid-template-columns:minmax(0,1fr);align-content:center;overflow:hidden}
   .challenge-shell>div{min-width:0}
@@ -334,7 +336,7 @@
   .contact-notes{display:grid;gap:15px}
   .contact-notes dl{display:grid;gap:14px;margin:0}
   .contact-notes dl div{display:grid;gap:4px;padding-bottom:13px;border-bottom:1px solid var(--border)}
-  .contact-notes dt{font:750 var(--text-xs) var(--mono);color:var(--text)}
+  .contact-notes dt{font:750 var(--text-xs) var(--font-heading);color:var(--text)}
   .contact-notes dd,.contact-notes>p:not(.eyebrow){margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.6}
   @media(max-width:780px){.contact-layout{grid-template-columns:1fr}.contact-notes dl{grid-template-columns:1fr}.contact-form,.contact-notes{padding:16px}.challenge-shell{max-width:100%}}
 </style>

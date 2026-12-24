@@ -194,7 +194,7 @@ test('lifecycle explanations preserve supplied values and missing provenance acr
 test('registry interpretation retains late lifecycle evidence and role-scoped disclosure', async ({ page }, testInfo) => {
   const parsed = parseRdap('domain', {
     objectClassName: 'domain', ldhName: 'example.test',
-    status: [...Array.from({ length: 99 }, (_, index) => `status-${index}`), 'pending delete'],
+    status: [...Array.from({ length: 98 }, (_, index) => `status-${index}`), 'pending delete', 'pending restore'],
     entities: [{ roles: ['registrant'], vcardArray: ['vcard', [['fn', {}, 'text', 'Published Contact']]] }],
     redacted: [{ name: { description: 'Technical Email' }, method: 'removal' }],
     events: [{ eventAction: 'registration', eventDate: '2020-01-01T00:00:00Z', eventActor: 'x'.repeat(161) }],
@@ -216,6 +216,8 @@ test('registry interpretation retains late lifecycle evidence and role-scoped di
   await expandLookupFamilies(page);
   const interpretation = page.locator('details.registry-insights');
   await interpretation.locator(':scope > summary').click();
+  await expect(interpretation.locator('summary').first()).toContainText('Restoration pending');
+  await expect(interpretation.locator('.acquisition-path')).toContainText(/current registrant.*sponsoring registrar/isu);
   await expect(interpretation.getByText('Redemption: unavailable · pending delete: observed', { exact: true })).toBeVisible();
   await expect(interpretation.getByText('RDAP: public · WHOIS: unavailable', { exact: true })).toBeVisible();
   await expect(interpretation.locator('.raw-statuses code')).toHaveCount(40);
@@ -237,6 +239,8 @@ test('registry interpretation retains late lifecycle evidence and role-scoped di
 });
 
 test('bounded RDAP contact roles and repeated channels render in Lookup', async ({ page }) => {
+  const generatedAt = '2026-07-13T03:05:00.000Z';
+  await page.clock.setFixedTime('2026-07-13T03:00:00.000Z');
   const rdapParsed = {
     domain: 'EXAMPLE.COM', handle: 'DOMAIN-1', statuses: ['active'], nameservers: ['NS1.EXAMPLE.COM'],
     nameserverDetails: [{ name: 'NS1.EXAMPLE.COM', addresses: ['192.0.2.10'] }],
@@ -270,9 +274,12 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
     contentType: 'application/json',
     body: JSON.stringify({
       query: 'example.com', type: 'domain', registrableDomain: 'example.com',
+      generatedAt,
+      observedAt: '2026-07-13T03:04:30.000Z',
       availability: { state: 'registered', confidence: 'high', domain: 'example.com' },
       rdap: {
         upstreamStatus: 200,
+        fetchedAt: '2026-07-13T03:04:05.000Z',
         rdapServer: 'https://rdap.example/domain/example.com',
         attempts: [
           { outcome: 'rate_limited', selected: false },
@@ -334,6 +341,8 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   expect(capsulePath).not.toBeNull();
   const capsuleArtifact = JSON.parse(await readFile(capsulePath!, 'utf8'));
   expect(capsuleArtifact.schemaVersion).toBe(INVESTIGATION_CAPSULE_VERSION);
+  expect.soft(capsuleArtifact.generatedAt).toBe(generatedAt);
+  expect.soft(capsuleArtifact.investigationBrief.generatedAt).toBe(generatedAt);
   expect(capsuleArtifact.investigationBrief.schemaVersion).toBe(LOOKUP_INVESTIGATION_BRIEF_VERSION);
   expect(capsuleArtifact.sourceContracts.find((item: { id: string }) => item.id === 'investigation-brief')?.version).toBe(LOOKUP_INVESTIGATION_BRIEF_VERSION);
   const capsuleFacts = capsuleArtifact.investigationBrief.decisionFacts;
@@ -346,10 +355,15 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   const packageDownload = await packageDownloadPromise;
   const packageBytes = Buffer.concat(await (await packageDownload.createReadStream()).toArray());
   const packageReview = await inspectInvestigationPackage(packageBytes);
+  expect.soft(packageReview.manifest.generatedAt).toBe(generatedAt);
+  expect.soft(packageReview.manifest.steps).toMatchObject([{ occurredAt: generatedAt }, { occurredAt: generatedAt }]);
+  const packagedCapsule = JSON.parse(new TextDecoder().decode(packageReview.contents.get('artifact-1')));
+  expect.soft(packagedCapsule.generatedAt).toBe(generatedAt);
   expect(packageReview.identityVerified).toBe(true);
   expect(packageReview.links).toEqual([{ capsuleEntryId: 'artifact-1', sourceEntryId: 'artifact-2', state: 'linked' }]);
   const sourceFile = JSON.parse(new TextDecoder().decode(packageReview.contents.get('artifact-2')));
   expect(sourceFile.schemaVersion).toBe(LOOKUP_EVIDENCE_SCHEMA_VERSION);
+  expect(sourceFile.generatedAt).toBe(generatedAt);
   expect(sourceFile.query.submitted).toBe(capsuleArtifact.target.value);
   expect((await verifyOfflineInvestigationPackage(packageBytes)).state).toBe('verified');
   const packagePassphrase = 'capsule package fixture passphrase';
@@ -366,6 +380,7 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   expect(encryptedDownload.suggestedFilename()).toMatch(/\.wlep$/u);
   const encryptedBytes = Buffer.concat(await (await encryptedDownload.createReadStream()).toArray());
   const encryptedReview = (await decryptInvestigationPackage(encryptedBytes, packagePassphrase)).review;
+  expect.soft(encryptedReview.manifest.generatedAt).toBe(generatedAt);
   expect(encryptedReview.links).toEqual(packageReview.links);
   expect(encryptedReview.contents.get('artifact-2')).toEqual(packageReview.contents.get('artifact-2'));
   expect((await verifyOfflineInvestigationPackage(encryptedBytes, packagePassphrase)).checks.authenticatedEncryption).toBe('verified');
@@ -373,7 +388,9 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   const comparison = page.locator('.comparison');
   await expect(comparison.getByText(/0 source-only · 0 redacted · 4 not comparable/)).toBeVisible();
   await comparison.locator('summary').click();
-  await expect(comparison.getByText('WHOIS incomplete').first()).toBeVisible();
+  const nameservers = comparison.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Name servers' }) });
+  await expect(nameservers.getByText('RDAP and WHOIS incomplete', { exact: true })).toBeVisible();
+  await expect(nameservers.getByText('Not observed (partial source)', { exact: true })).toBeVisible();
 
   const disclosurePlanner = page.locator('details.disclosure-planner');
   await expect(disclosurePlanner).not.toHaveAttribute('open', '');
@@ -392,6 +409,12 @@ test('bounded RDAP contact roles and repeated channels render in Lookup', async 
   await disclosurePlanner.getByLabel(/Requester identity, authority/).check();
   await expect(disclosurePlanner.getByText('review cautions')).toBeVisible();
   await expect(disclosurePlanner.getByRole('button', { name: 'Export review packet' })).toBeEnabled();
+  const disclosureDownload = page.waitForEvent('download');
+  await disclosurePlanner.getByRole('button', { name: 'Export review packet' }).click();
+  const disclosureFile = await disclosureDownload;
+  const packet = JSON.parse(await readFile(await disclosureFile.path(), 'utf8'));
+  expect(packet.generatedAt).toBe(generatedAt);
+  expect(packet.observedEvidence.observedAt).toBe('2026-07-13T03:04:05.000Z');
   await expect(disclosurePlanner.getByRole('link', { name: 'Review current service information' })).toHaveAttribute('href', 'https://www.icann.org/rdrs-en/');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -859,7 +882,7 @@ test('field checkpoints retain the supplying publication and reject an unknown o
       ...lookupDomainIdentity('checkpoint-source.invalid'),
       availability: { state: 'registered', confidence: 'high', domain: 'checkpoint-source.invalid' },
       rdap: { upstreamStatus: 200, fetchedAt: observedAt, parsed: { domain: 'checkpoint-source.invalid', statuses: ['active'] } },
-      whois: { parsed: { registrar: 'Fallback Registrar' }, chain: [] },
+      whois: { parsed: { domainName: 'checkpoint-source.invalid', registrar: 'Fallback Registrar' }, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'partial', complete: false, queriedAt: dated ? observedAt : null }, availability: { status: 'complete' } },
     }),
   }));
@@ -894,6 +917,52 @@ test('field checkpoints retain the supplying publication and reject an unknown o
     if (captureVisualEvidenceEnabled()) { await checkpoint.screenshot({ path: testInfo.outputPath(`checkpoint-${theme}.png`) }); }
   }
 });
+
+for (const { reason, width, theme, fetchedAt } of [
+  { reason: 'rejected timestamp', width: 320, theme: 'dark', fetchedAt: null },
+  { reason: 'truncated notices', width: 1280, theme: 'light', fetchedAt: '2026-07-14T01:02:03.000Z' },
+] as const) {
+  test(`partial registrar RDAP keeps its comparison and published contacts: ${reason}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await useTheme(page, theme);
+    const domain = 'partial-registrar.example';
+    const registrar = { status: 'partial', fetchedAt, timeStatus: fetchedAt ? 'accepted' : 'rejected' };
+    await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+      query: domain, type: 'domain', registrableDomain: domain, generatedAt: '2026-07-14T01:02:04.000Z',
+      availability: { state: 'registered', confidence: 'high', domain },
+      rdap: {
+        upstreamStatus: 200, parsed: { domain, entitiesByRole: {} },
+        registrarRdap: {
+          status: registrar.status, fetchedAt, upstreamStatus: 200, endpoint: 'https://registrar.example/',
+          parsed: {
+            domain, objectClassName: 'domain', noticesTruncated: fetchedAt !== null,
+            entitiesByRole: { abuse: [{ name: 'Registrar abuse desk', emails: ['abuse@registrar.example'] }] },
+          },
+        },
+      },
+      whois: { parsed: {}, chain: [] },
+      diagnostics: {
+        version: 7, rdap: { status: 'success', registrar },
+        whois: { status: 'partial' }, availability: { status: 'complete' },
+      },
+    } }));
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup' }).click();
+    await expandLookupFamilies(page);
+    const section = page.locator('details.registrar-rdap');
+    const summary = section.locator(':scope > summary');
+    await expect(summary.locator('.evidence-status')).toHaveText('partial');
+    await summary.press('Enter');
+    await expect(section.locator('.publication-comparison table')).toBeVisible();
+    const provenance = section.locator('.registrar-provenance');
+    await expect(provenance).toContainText('HTTP 200');
+    if (fetchedAt) await expect(provenance).toContainText('Fetched');
+    else await expect(provenance).not.toContainText('Fetched');
+    await section.getByText('Published contacts · 1 role').click();
+    await expect(section.getByText('Email: abuse@registrar.example')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+}
 
 test('registrar RDAP unsupported and error states remain neutral source rows', async ({ page }) => {
   for (const state of [
@@ -979,10 +1048,10 @@ test('registry access constraints remain neutral, explicit, and mobile-safe', as
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        query: `example.${suffix}`, type: 'domain', registrableDomain: `example.${suffix}`,
-        availability: { state: newlyPublished ? 'registered' : 'unknown', confidence: newlyPublished ? 'high' : 'low', domain: `example.${suffix}`, detail: newlyPublished ? 'The discovered registry returned this domain.' : 'Registry sources were inconclusive.' },
+        query, type: 'domain', registrableDomain: query,
+        availability: { state: newlyPublished ? 'registered' : 'unknown', confidence: newlyPublished ? 'high' : 'low', domain: query, detail: newlyPublished ? 'The discovered registry returned this domain.' : 'Registry sources were inconclusive.' },
         rdap: failed ? { error: 'Fixture RDAP discovery failed.' } : isDev || newlyPublished
-          ? { parsed: { domain: `example.${suffix}` } }
+          ? { parsed: { domain: query } }
           : { status: 'unsupported', detail: 'No RDAP service is listed for this target in the IANA bootstrap.' },
         whois: failed ? { error: 'Fixture WHOIS transport failed.', chain: [] } : {
           status: whoisState, chain: [], detail: whoisState === 'skipped'
@@ -1444,7 +1513,9 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
     await page.locator('#query').fill(hostname);
     await page.getByRole('button', { name: 'Run lookup' }).click();
     await expect(page.getByRole('heading', { name: hostname, exact: true })).toBeVisible();
-    await expect(page.getByText(`Registration: scope.test. Submitted hostname: ${hostname}.`, { exact: true })).toBeVisible();
+    const roles = page.getByLabel('Host roles', { exact: true });
+    await expect(roles).toBeVisible();
+    await expect(roles).toHaveText(`Registration: scope.test. Submitted hostname: ${hostname}.`);
     await expandLookupFamilies(page);
   };
   const retainedCase = async (minimumRevision = 1) => {
@@ -1621,6 +1692,115 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
   await guidanceSummary.press('Enter');
   await expect(guidance.getByRole('link', { name: new URL(entry!.officialSourceUrl).host })).toHaveAttribute('href', entry!.officialSourceUrl);
   await expect(guidance).not.toContainText(/recorded/iu);
+});
+
+test('a server clock rollback keeps untimed evidence and explains it in the result and download', async ({ page }) => {
+  const domain = 'example.test';
+  const generatedAt = '2026-07-11T01:02:03.000Z';
+  const observedAt = '2026-07-11T01:02:03.001Z';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    generatedAt, query: domain, type: 'domain', registrableDomain: domain,
+    rdap: { parsed: { domain }, fetchedAt: generatedAt }, whois: { skipped: true },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    availability: {
+      domain, state: 'registered', confidence: 'high', source: 'rdap',
+      dns: { source: 'dns', status: 'success', observedAt, records: { ns: ['ns.example.test'] } },
+    },
+  } }));
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  const summary = page.locator('summary').filter({ hasText: 'Observation time limits (1)' });
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  const panel = summary.locator('..');
+  await expect(panel.getByText(/DNS: observation time withheld/u)).toBeVisible();
+  for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: 720 });
+    await useTheme(page, theme);
+    await summary.focus();
+    await expect(summary).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const file = JSON.parse(await readFile(await (await download).path(), 'utf8'));
+  expect(file.diagnostics.clockIssues).toEqual({ dns: { timeStatus: 'rejected' } });
+  expect(file.analysis.availability.dns.records.ns).toEqual(['ns.example.test']);
+  expect(file.analysis.availability.dns.observedAt).toBeFalsy();
+  expect(file.sources.rdap.fetchedAt).toBe(generatedAt);
+});
+
+test('a slow browser keeps registry dates when the later WHOIS referral fails', async ({ page }) => {
+  const domain = 'example.test';
+  const dates = { createdDateIso: '2020-01-02T00:00:00.000Z', expiryDateIso: '2030-01-02T00:00:00.000Z' };
+  const hops = { authoritativeHop: 'whois.registry.example', failedHop: 'whois.registrar.example', conflictingHop: null };
+  const discoveryAt = '2020-01-01T23:59:59.000Z';
+  const registryAt = '2020-01-02T00:00:01.000Z';
+  await page.clock.setFixedTime('2020-01-02T00:00:00.000Z');
+  const chain = [
+    { server: 'whois.iana.org', queriedAt: discoveryAt },
+    { server: hops.authoritativeHop, queriedAt: registryAt },
+    { server: hops.failedHop, queriedAt: '2020-01-02T00:00:02.000Z', error: 'timeout' },
+  ];
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    query: domain, type: 'domain', registrableDomain: domain,
+    availability: {
+      domain, state: 'registered', confidence: 'high', source: 'whois', ...dates,
+      dns: { source: 'dns', status: 'partial', observedAt: registryAt, records: { ns: ['ns.example.test'] } },
+    },
+    rdap: { status: 'unsupported' },
+    whois: { chain, parsed: { domainName: domain, registrationStatus: 'registered', chainStatus: 'partial', ...hops, ...dates } },
+    diagnostics: {
+      rdap: { status: 'unsupported' }, availability: { status: 'complete' },
+      whois: { status: 'partial', queriedAt: discoveryAt, ...hops },
+    },
+  } }));
+  await page.locator('#query').fill(domain);
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await expect(page.locator('[data-fact-id="registration.created"] dd')).toContainText('WHOIS · partial');
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const file = await download;
+  const report = await readFile(await file.path(), 'utf8');
+  expect(report.replaceAll('\\', '')).toContain('**Queried:** ' + registryAt);
+  expect(report).toContain('later than the export clock; not used for chronology');
+  expect(report).toContain('DNS: observation time withheld');
+  await page.locator('.export-menu > summary').click();
+  const jsonDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export evidence JSON' }).click();
+  const jsonFile = await jsonDownload;
+  const evidence = JSON.parse(await readFile(await jsonFile.path(), 'utf8'));
+  expect(evidence.generatedAt).toBe('2020-01-02T00:00:00.000Z');
+  expect(evidence.sources.whois.queriedAt).toBeNull();
+  expect(evidence.analysis.availability.dns.observedAt).toBeNull();
+  expect(evidence.diagnostics.clockIssues.dns).toEqual({ timeStatus: 'after_export', reportedAt: registryAt });
+  expect(evidence.diagnostics.whois).toMatchObject({
+    status: 'partial', queriedAt: null, timeStatus: 'after_export', reportedAt: registryAt,
+  });
+  await expandLookupFamilies(page);
+  for (const label of ['Registration', 'Created', 'Expires']) {
+    const fact = page.locator('.summaries article').filter({ has: page.getByText(label, { exact: true }) });
+    await fact.getByText('Inspect evidence').click();
+    await expect(fact.locator('dt').filter({ hasText: /^Observed$/u }).locator('+ dd')).toHaveText('02 Jan 2020, 00:00:01 UTC');
+  }
+  await page.getByRole('tab', { name: /^Timeline/ }).click();
+  const lifecycle = page.getByRole('region', { name: 'Observed lifecycle' });
+  const list = lifecycle.locator('ol[aria-label="Lookup lifecycle events"]');
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      const events = width === 320 ? list : lifecycle.locator('svg.data-chart');
+      await expect(events).toBeVisible();
+      await expect(events).toContainText('Domain created');
+      await expect(events).toContainText('Domain expires');
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+  await expect(list.locator('li.event-registry time')).toHaveText(['2 Jan 2020', '2 Jan 2030']);
 });
 
 test('bounded WHOIS lifecycle and role-based contacts render in Lookup', async ({ page }) => {

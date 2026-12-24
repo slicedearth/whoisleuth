@@ -1,4 +1,3 @@
-import 'reflect-metadata';
 import { CertificateChainValidationEngine, CryptoEngine, AltName, ExtKeyUsage, CertificatePolicies, BasicConstraints } from 'pkijs';
 import { AsnConvert } from '@peculiar/asn1-schema';
 import { LogotypeExtn } from '@peculiar/asn1-x509-logotype';

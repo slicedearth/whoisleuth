@@ -41,13 +41,13 @@ for (const outcome of ['unknown-first', 'unknown-later', 'success'] as const) {
     await workspace.getByLabel('Next review / expiry date (UTC)', { exact: true }).fill('2099-01-01');
     const failAt = outcome === 'unknown-first' ? 1 : 2;
     let commits = 0;
-    await page.route('**/api/local-workspace/commit', async route => {
+    await page.route(`${localApplication.instance.origin}/api/local-workspace/commit`, async route => {
       commits++;
       if (outcome !== 'success' && commits === failAt) {
-        const response = await route.fetch();
+        const response = await route.fetch({ maxRedirects: 0 });
         expect(response.ok()).toBe(true);
         await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-      } else await route.continue();
+      } else await route.fallback();
     });
     await page.route('**/api/local-workspace/receipt/*', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     const save = workspace.getByRole('button', { name: 'Defer selected until review', exact: true });
@@ -69,7 +69,7 @@ for (const outcome of ['unknown-first', 'unknown-later', 'success'] as const) {
     }
     await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) await workspace.screenshot({ path: testInfo.outputPath(`candidate-${outcome}.png`), animations: 'disabled' });
-    await page.unroute('**/api/local-workspace/commit');
+    await page.unroute(`${localApplication.instance.origin}/api/local-workspace/commit`);
     await page.unroute('**/api/local-workspace/receipt/*');
     if (outcome.startsWith('unknown')) await workspace.getByRole('button', { name: 'Reload saved decisions', exact: true }).click();
     else await page.reload();

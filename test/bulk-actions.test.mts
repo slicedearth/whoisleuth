@@ -212,8 +212,9 @@ for (const scope of ['all', 'selected', 'row'] as const) test(`Monitor ${scope} 
       assert.notEqual(scope, 'row');
       writes++; assert.equal(reviewed.input.length, 1); assert.equal(reviewed.mode, 'fast'); return [];
     },
-    saveSingle: async (name, result, mode) => {
+    saveSingle: async (name, result, mode, observedAt) => {
       assert.equal(scope, 'row');
+      assert.equal(observedAt, '2026-01-01T00:00:00.000Z');
       writes++; assert.equal(result.domain, 'candidate.example'); assert.equal(mode, 'fast');
       return { changes: [], created: true, name };
     },

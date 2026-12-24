@@ -114,7 +114,7 @@
   {#if verifying}<p role="status">Checking the selected packet…</p>
   {:else if !packet}<p role="alert">The response packet could not be verified. Its format, size or integrity check failed.</p>
   {:else}
-    {@const contents = packet.contents}
+    {const contents = $derived(packet.contents)}
     <p role="status"><strong>Packet integrity verified.</strong> This checks the file, not delivery or its claims.</p>
     <p>{packet.domain} · format v{packet.version} · prepared {formatEvidenceDate(packet.preparedAt)}</p>
     <details class="packet-contents">

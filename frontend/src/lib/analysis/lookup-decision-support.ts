@@ -1,3 +1,4 @@
+import { observedDestinationHostname } from '../../../../packages/evidence/registration-object-scope.mts';
 import type {
   EvidenceCoverageLedger,
   EvidenceCoverageState,
@@ -115,7 +116,6 @@ const TIMING_TO_EVIDENCE: Readonly<Record<LookupTimingSource, readonly string[]>
     'page-identity',
     'page-role',
     'security-posture',
-    'sslbl',
     'technology',
     'tls',
   ]),
@@ -142,7 +142,7 @@ const SUPPORTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   technology: Object.freeze(['Technology profile']),
   'security-posture': Object.freeze(['Passive security posture']),
   'security-txt': Object.freeze(['Security contact route']),
-  sslbl: Object.freeze(['Certificate warning-data comparison']),
+  'sslbl-certificate': Object.freeze(['Historical fingerprint comparison']),
   'external-intelligence': Object.freeze(['Optional external context']),
 });
 
@@ -160,7 +160,7 @@ const ENDPOINT_CLASS: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Derived analysis',
   'security-posture': 'Derived analysis',
   'security-txt': 'Selected well-known resource',
-  sslbl: 'Local warning-data snapshot',
+  'sslbl-certificate': 'Historical certificate archive',
   'external-intelligence': 'Optional external provider',
 });
 
@@ -178,7 +178,7 @@ const SOURCE_DESCRIPTION: Readonly<Record<string, string>> = Object.freeze({
   technology: 'Curated technology signatures evaluated against already observed page evidence.',
   'security-posture': 'Passive security controls derived from collected DNS, HTTP, TLS, and page evidence.',
   'security-txt': 'A bounded request for the selected well-known security contact resource.',
-  sslbl: 'A local comparison against a versioned certificate warning-data snapshot.',
+  'sslbl-certificate': 'A local fingerprint comparison with the retired SSLBL archive. A miss is inconclusive.',
   'external-intelligence': 'Optional provider context retained with its own source state and limitations.',
 });
 
@@ -270,7 +270,7 @@ function comparisonEntries(
         state: 'uncertain',
         importance: 'low',
         title: `${label} comparison is incomplete`,
-        detail: 'At least one registration source did not provide complete evidence, so no disagreement or equivalence conclusion is available.',
+        detail: 'At least one source returned incomplete data. The values can’t be compared.',
         sources: kind === 'registry-whois'
           ? ['Registry RDAP', 'WHOIS']
           : ['Registry RDAP', 'Registrar RDAP'],
@@ -302,7 +302,6 @@ function sameRegistrableScope(left: string, right: string, registrableDomain: st
 }
 
 function identityEntries(input: Readonly<{
-  requestedHost?: unknown;
   registrableDomain?: unknown;
   finalUrl?: unknown;
   canonicalUrl?: unknown;
@@ -310,7 +309,6 @@ function identityEntries(input: Readonly<{
   tlsAuthorization?: unknown;
 }>): LookupDecisionEntry[] {
   const output: LookupDecisionEntry[] = [];
-  const requestedHost = hostname(input.requestedHost);
   const registrableDomain = hostname(input.registrableDomain);
   const finalHost = hostname(input.finalUrl);
   const canonicalHost = hostname(input.canonicalUrl);
@@ -325,17 +323,6 @@ function identityEntries(input: Readonly<{
       detail: text(tlsAuthorization.error, 240) || 'TLS hostname authorisation failed for the requested host.',
       sources: ['TLS'],
       href: '#evidence-tls',
-    });
-  }
-  if (requestedHost && finalHost && !sameRegistrableScope(requestedHost, finalHost, registrableDomain)) {
-    output.push({
-      id: 'http-cross-site-final-origin',
-      state: 'conflict',
-      importance: 'medium',
-      title: 'The final website origin is outside the requested domain',
-      detail: `${requestedHost} redirected to ${finalHost}. Review the redirect chain before interpreting identity or control.`,
-      sources: ['HTTP'],
-      href: '#evidence-http',
     });
   }
   if (finalHost && canonicalHost && !sameRegistrableScope(finalHost, canonicalHost, registrableDomain)) {
@@ -498,9 +485,24 @@ export function buildLookupDecisionSupport(input: Readonly<{
       id: 'review-priority-conflict',
       label: 'Review the highest-priority disagreement',
       reason: firstConflict.title,
-      expectedOutcome: 'Establish which separately attributed observation is current, authoritative, or still unresolved.',
+      expectedOutcome: 'Compare the sources and their dates. Leave the question unresolved if neither settles it.',
       href: firstConflict.href,
       priority: 'high',
+    });
+  }
+  // A single HTTP observation can show a destination change, not a disagreement.
+  const requestedHost = hostname(input.requestedHost);
+  const destination = observedDestinationHostname(input.finalUrl);
+  if (requestedHost && destination && !sameRegistrableScope(requestedHost, destination, hostname(input.registrableDomain))
+    && input.coverage.entries.some(entry => entry.id === 'http')
+    && supportsDecisionDestination('#evidence-http', availableEvidence)) {
+    actions.push({
+      id: 'review-website-destination',
+      label: 'Review the website destination',
+      reason: summary(`The request for ${requestedHost} ended at ${destination}.`, MAX_LOOKUP_DECISION_DETAIL),
+      expectedOutcome: 'Check the redirect steps before attributing the final response to the original site.',
+      href: '#evidence-http',
+      priority: 'medium',
     });
   }
   if (input.refreshPlan.items.length) {

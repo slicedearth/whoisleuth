@@ -16,6 +16,15 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await selectBulkResultView(page, 'List');
   const picker = page.locator('.column-picker');
   await picker.locator('summary').click();
+  const empty = picker.getByRole('button', { name: /^Hide empty columns/u });
+  await expect(empty).toHaveText('Hide empty columns (Registrar, Mutation)');
+  await empty.click();
+  await expect(empty).toBeDisabled();
+  await expect(picker.locator('summary')).toHaveText('List columns · 2 hidden');
+  await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"]')).toHaveCount(0);
+  await expect(page.locator('td[data-label="Website"]')).toBeVisible();
+  await picker.getByRole('button', {name:'Show all columns'}).click();
+  await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"]')).toHaveCount(2);
   const registration = picker.getByRole('checkbox', { name: 'Registration', exact: true });
   await registration.focus();
   await page.keyboard.press('Space');
@@ -57,12 +66,25 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
       await picker.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (width >= 1024) {
-        const wrappedLabels = await page.locator('.results-table th,.results-table .draft-actions .open-lookup').evaluateAll(elements => elements.filter(element => {
-          const range = document.createRange(); range.selectNodeContents(element.querySelector('button') ?? element);
-          const lines = new Set([...range.getClientRects()].filter(rect => rect.height > 0).map(rect => Math.round(rect.top)));
-          return lines.size > 1;
-        }).map(element => element.textContent));
-        expect(wrappedLabels).toEqual([]);
+        const labels = await page.locator('.results-table th,.results-table .row-primary-actions .open-lookup').evaluateAll(elements =>
+          elements.flatMap(element => {
+            // Tablet cards retain a clipped table header for assistive technology.
+            const header = element.closest('thead');
+            if ((header && header.offsetHeight <= 1) || element.getBoundingClientRect().height <= 1) return [];
+            const label = element.querySelector('button') ?? element;
+            const text = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+            const tops = new Set<number>();
+            for (let node = text.nextNode(); node; node = text.nextNode()) {
+              if (!node.textContent?.trim()) continue;
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              for (const rect of range.getClientRects()) if (rect.height > 0) tops.add(Math.round(rect.top));
+            }
+            return [{ text: label.textContent.trim(), lines: tops.size }];
+          }));
+        expect(labels).toContainEqual({ text: 'Open Lookup', lines: 1 });
+        if (width >= 2560) expect(labels).toContainEqual({ text: 'Risk', lines: 1 });
+        expect(labels.filter(label => label.lines !== 1)).toEqual([]);
       }
       for (const input of await picker.getByRole('checkbox').all()) {
         await expect(input).toBeVisible();

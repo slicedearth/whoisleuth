@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
+import { privateTempDirectory } from './helpers/private-storage.mts';
 import express from 'express';
 import { request as httpRequest, type Server } from 'node:http';
 import { deferred } from './deferred.mts';
@@ -22,7 +23,7 @@ process.env.SITE_PASSWORD ||= 'fixture-stream-password';
 process.env.SESSION_SECRET ||= 'fixture-stream-session-key-long-enough';
 
 test('portable monitoring routes keep request admission and share only configured encrypted state with the worker', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-portable-http-'));
+  const directory = await privateTempDirectory(join(tmpdir(), 'whoisleuth-portable-http-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await initialisePortableOperationState(directory);
   const env = {
@@ -144,6 +145,29 @@ async function active() {
 }
 
 for (const kind of ['express', 'native'] as const) {
+  test(`${kind} rejects invalid Lookup modes before starting a collector or opening retained editions`, async () => {
+    let calls = 0, reads = 0;
+    const server = await fixture(kind, async () => { calls++; return {} as Awaited<ReturnType<LookupHandlerDependencies['runUnifiedLookup']>>; },
+      async () => { reads++; return {}; });
+    try {
+      for (const mode of ['&fast=TRUE', '&fast=yes', '&fast=', '&compact=TRUE', '&compact=', '&fast=1&compact=yes']) {
+        for (const init of [{}, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ url: 'https://example.test/review' }) }]) {
+          const response = await server.response(mode, init);
+          assert.equal(response.status, 400, mode);
+          assert.doesNotMatch(await response.text(), /example\.test/u);
+        }
+      }
+      assert.equal(calls, 0);
+      assert.equal(reads, 0);
+      const explicitDeep = await server.response('&fast=false&compact=0', { headers: { Accept: 'application/json' } });
+      assert.equal(explicitDeep.status, 200);
+      assert.deepEqual(await explicitDeep.json(), RESULT);
+      assert.equal(calls, 1);
+      assert.equal(reads, 1);
+    } finally { await server.close(); }
+  });
+
   test(`${kind} delivers a real source frame before the held final response and retains its lease`, async () => {
     const release = deferred<void>(); const seen = deferred<void>(); let calls = 0;
     const server = await fixture(kind, async (classified, options) => {
@@ -159,7 +183,7 @@ for (const kind of ['express', 'native'] as const) {
       const response = await server.response();
       assert.match(response.headers.get('content-type') ?? '', /application\/x-ndjson/u);
       assert.equal(response.headers.get('cache-control'), 'no-store');
-      const result = requestLookup('/api/lookup', { fetchImpl: async () => response, onProgress: update => {
+      const result = requestLookup('/api/lookup?q=example.test', { fetchImpl: async () => response, onProgress: update => {
         if (update.snapshot?.settledSources.length === 1) seen.resolve();
       } }).then(value => { finished = true; return value; });
       await seen.promise; assert.equal(finished, false); assert.equal(await active(), 1);
@@ -180,7 +204,7 @@ for (const kind of ['express', 'native'] as const) {
     });
     try {
       const controller = new AbortController();
-      const result = requestLookup('/api/lookup', { signal: controller.signal, fetchImpl: () => server.response(),
+      const result = requestLookup('/api/lookup?q=example.test', { signal: controller.signal, fetchImpl: () => server.response(),
         onProgress: update => { if (update.snapshot?.settledSources.length) seen.resolve(); } });
       await seen.promise; controller.abort();
       const cancelled = await result;

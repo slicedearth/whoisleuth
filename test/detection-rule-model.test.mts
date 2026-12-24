@@ -215,7 +215,15 @@ test('store recovery drops invalid, duplicate and excess records', () => {
 test('import validates schema and version and merges by stable id', () => {
   assert.throws(() => mergeDetectionRules([], { schema: 'other', rules: [] }), /not a WHOISleuth/);
   assert.throws(() => mergeDetectionRules([], { schema: 'whoisleuth.detection-rules', version: 3, rules: [] }), /newer schema/);
-  const result = mergeDetectionRules([rule()], { schema: 'whoisleuth.detection-rules', version: 1, rules: [rule({ name: 'Replacement' }), rule({ id: 'rule-2' }), { name: 'invalid' }] });
+  const incoming = { schema: 'whoisleuth.detection-rules', version: 1, rules: [rule({ name: 'Replacement' }), rule({ id: 'rule-2' }), { name: 'invalid' }] };
+  const kept = mergeDetectionRules([rule({ enabled: false })], incoming);
+  assert.equal(kept.rulesKept, 1);
+  assert.equal(kept.rules[0]?.enabled, false);
+  assert.equal(kept.updated, 0);
+  assert.equal(kept.added, 1);
+  assert.equal(mergeDetectionRules([rule()], { ...incoming, rules: [rule()] }).rulesKept, 0);
+  assert.throws(() => mergeDetectionRules([], { ...incoming, rules: [rule(), rule({ enabled: false })] }), /same ID/);
+  const result = mergeDetectionRules([rule()], incoming, 'replace');
   assert.deepEqual({ added: result.added, updated: result.updated, skipped: result.skipped }, { added: 1, updated: 1, skipped: 1 });
   const replacement = result.rules.find((item) => item.id === 'rule-1');
   assert.ok(replacement);

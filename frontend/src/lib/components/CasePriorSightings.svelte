@@ -18,7 +18,7 @@
     <h4>Seen before in {total === 1 ? '1 saved Case' : `${total} saved Cases`}</h4>
     <ul>
       {#each sightings.cases as sighting (sighting.caseId)}
-        {@const record = records.find(item => item.id === sighting.caseId)}
+        {const record = $derived(records.find(item => item.id === sighting.caseId))}
         <li>
           <a href={caseWorkspaceHref(sighting.caseId)}>{sighting.caseTitle ?? sighting.caseDomain}</a>
           <span>{sighting.caseDomain} · as {sighting.sources.map((source) => CASE_PRIOR_SIGHTING_SOURCE_LABELS[source]).join(', ')} · {sighting.latestObservedAt ? `last observed ${formatEvidenceDate(sighting.latestObservedAt)}` : 'observation time not recorded'}</span>

@@ -11,6 +11,7 @@ import { canonicalArtifactJson, canonicalArtifactJsonV2 } from '../packages/evid
 import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
 import { parseArchiveContentDigest } from './archive-content-digest.mts';
 import { verifyOfflineWorkspaceArchive } from './artifact-verify.mts';
+import { OfflineCheckFailure } from './offline-review-errors.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 
 export const ARCHIVE_INSPECTION_SCHEMA = 'whoisleuth.workspace-archive-inspection';
@@ -83,16 +84,16 @@ function record(value: unknown): UnknownRecord | null {
     : null;
 }
 
-function normalizeSearch(value: unknown): string | null | undefined {
-  if (value === null || value === undefined || value === '') return undefined;
+function normalizeSearch(value: unknown): string | undefined {
+  if (value === null || value === undefined) return undefined;
   if (typeof value !== 'string'
     || value.length > MAX_ARCHIVE_SEARCH_LENGTH
     || CONTROL_RE.test(value)) {
-    throw new TypeError(`Archive search must be at most ${MAX_ARCHIVE_SEARCH_LENGTH} control-free characters.`);
+    throw new OfflineCheckFailure('invalid_search');
   }
-  const trimmed = value.trim();
-  if (!trimmed || /^\.+$/u.test(trimmed)) throw new TypeError('Archive search must not be empty.');
-  return canonicalSearchValue(trimmed);
+  const target = canonicalSearchValue(value.trim());
+  if (target === null) throw new OfflineCheckFailure('invalid_search');
+  return target;
 }
 
 function canonicalSearchValue(value: string): string | null {
@@ -199,9 +200,10 @@ export async function inspectWorkspaceArchive(
   if (expectedDigest && expectedDigest.digestSha256 !== (
     expectedDigest.canonicalization === 'sorted-json-v2' ? digests.current : digests.legacy
   )) {
-    throw new TypeError('Workspace archive content digest did not match the expected value.');
+    throw new OfflineCheckFailure('archive_digest_mismatch');
   }
   const search = normalizeSearch(options.search);
+  if (options.requireMatch && !search) throw new OfflineCheckFailure('invalid_search');
   const reveal = options.reveal === true;
   if (reveal && search === undefined) throw new TypeError('--reveal requires --search.');
   const results: ArchiveSearchMatch[] = [];
@@ -212,11 +214,8 @@ export async function inspectWorkspaceArchive(
       if (results.length >= MAX_ARCHIVE_SEARCH_MATCHES || searchState.truncated) break;
     }
   }
-  if (options.requireMatch === true && search !== undefined && results.length === 0) {
-    if (searchState.truncated) {
-      throw new TypeError('Archive search reached a configured bound before an exact canonical match could be established.');
-    }
-    throw new TypeError('Archive search found no exact canonical match.');
+  if (options.requireMatch && results.length === 0) {
+    throw new OfflineCheckFailure(searchState.truncated ? 'search_incomplete' : 'no_match');
   }
   return Object.freeze({
     schema: ARCHIVE_INSPECTION_SCHEMA,

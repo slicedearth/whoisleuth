@@ -30,12 +30,12 @@
   >
   <ol start={(page - 1) * PAGE_SIZE + 1}>
     {#each visible as file (file.digestSha256)}
-      {@const guidance = recoveryFileGuidance(file)}
-      {@const referencePage = referencePages[file.digestSha256] ?? 1}
-      {@const referencePageCount = Math.max(
+      {const guidance = $derived(recoveryFileGuidance(file))}
+      {const referencePage = $derived(referencePages[file.digestSha256] ?? 1)}
+      {const referencePageCount = $derived(Math.max(
         1,
         Math.ceil(file.references.length / REFERENCES_PER_PAGE),
-      )}
+      ))}
       <li>
         {#if !selectionOnly}<strong>{guidance.label}</strong>
           <p>{guidance.next}</p>{/if}

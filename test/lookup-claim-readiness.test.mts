@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildLookupClaimReadiness, lookupQuestionsNeedingEvidence } from '../frontend/src/lib/analysis/lookup-claim-readiness.ts';
+import { requirementStateLabel } from '../frontend/src/lib/analysis/lookup-requirement-display.ts';
 import type { EvidenceCoverageLedger } from '../frontend/src/lib/analysis/evidence-coverage-ledger.ts';
 import type { LookupDecisionSupport } from '../frontend/src/lib/analysis/lookup-decision-support.ts';
 
@@ -33,6 +34,25 @@ const decisionSupport: LookupDecisionSupport = {
   actions: [],
   counts: { conflicts: 0, uncertainties: 0 },
 };
+
+test('questions and missing source destinations distinguish skipped, failed and unrecorded observations', () => {
+  for (const [state, expected] of [
+    ['unknown', 'Not recorded'],
+    ['skipped', 'Not collected'],
+    ['unavailable', 'Did not complete'],
+    ['partial', 'Only partly completed'],
+    ['unsupported', 'Not supported for this target'],
+  ] as const) {
+    const readiness = buildLookupClaimReadiness({
+      targetType: 'domain', task: 'incident', decisionSupport, availabilityState: 'registered',
+      coverage: ledger({ availability: 'complete', http: 'complete', tls: state }),
+    });
+    const tls = lookupQuestionsNeedingEvidence(readiness).flatMap(item => item.requirements)
+      .find(item => item.href === '#evidence-tls');
+    assert.ok(tls);
+    assert.equal(requirementStateLabel(tls), expected);
+  }
+});
 
 test('unanswered questions use the task readiness and preserve local review versus collection', () => {
   const readiness = buildLookupClaimReadiness({

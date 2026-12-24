@@ -4,6 +4,7 @@
 
 import { readTextCapped, safeFetch, safeFetchDetailed } from './safe-fetch.mts';
 import { abortable } from './abort.mts';
+import { parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 
 type RdapFetchResult = {
   status: number;
@@ -25,6 +26,10 @@ type RdapTransportDependencies = Readonly<{
 }>;
 
 const MAX_RDAP_BYTES = 2000000;
+
+export function parseRdapBody(text: string): unknown {
+  return parseBoundedJson(text, { maximumBytes: MAX_RDAP_BYTES, label: 'RDAP response' });
+}
 
 export class RdapBodyAdmissionError extends Error {
   readonly status: number;

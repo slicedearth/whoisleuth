@@ -60,6 +60,14 @@ function assuranceDomain(value: unknown): string {
   return requireDomainName(input.domain, 'assurance.domain');
 }
 
+/** A pair of complete sets still needs ordered observation windows. */
+export function reversedChangeWindow(
+  before: readonly { observedAt: string }[], after: readonly { observedAt: string }[],
+): boolean {
+  const latest = before.reduce((time, item) => Math.max(time, Date.parse(item.observedAt)), -Infinity);
+  return after.some(item => Date.parse(item.observedAt) < latest);
+}
+
 function changeSummary(
   before: ReturnType<typeof reviewDomainChange>,
   after: ReturnType<typeof reviewDomainChange>,
@@ -97,6 +105,10 @@ function changeSummary(
     const afterEvidence = rowEvidence(right);
     if (beforeEvidence.state !== 'complete' || afterEvidence.state !== 'complete') {
       reasons.push(`Comparison evidence is incomplete for ${owner} ${type}.`);
+      continue;
+    }
+    if (left && right && reversedChangeWindow(left.observations, right.observations)) {
+      reasons.push(`Post-change evidence predates the baseline for ${owner} ${type}.`);
       continue;
     }
     if (JSON.stringify(beforeEvidence.values) === JSON.stringify(afterEvidence.values)) continue;

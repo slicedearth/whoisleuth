@@ -30,6 +30,9 @@ export async function parseLinuxVerificationArguments(args: readonly string[]) {
     return Object.freeze({ mode: args[0] === '--full' ? 'full' as const : 'build-image' as const, arguments: Object.freeze([...args]) });
   }
   if (args[0] === '--focused') {
+    if (args.slice(1).some(arg => arg.startsWith('-') && arg !== '--list' && arg !== '--')) {
+      throw new TypeError('Linux focused verification supports only --list and explicit changed paths.');
+    }
     // Full verification can bootstrap before host dependencies are installed.
     // Only focused planning needs the repository's dependency-aware selector.
     const { parseFocusedVerificationOptions } = await import('./focused-verification.mts');
@@ -140,6 +143,17 @@ async function downloadSeccomp(filename: string, browser: string, signal: AbortS
   writeFileSync(filename, body, { flag: 'wx', mode: 0o600 });
 }
 
+export function localDockerEnvironment(env: NodeJS.ProcessEnv, inspect = output): NodeJS.ProcessEnv {
+  if (env.DOCKER_CONTEXT && env.DOCKER_HOST) throw new Error('Select one local Docker endpoint.');
+  const endpoint = env.DOCKER_HOST || inspect('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], ROOT, env);
+  if (!/^(?:unix:\/\/\/[^/]|npipe:\/\/\/\/\.\/pipe\/[^/])/u.test(endpoint) || /[\0\r\n]/u.test(endpoint)) {
+    throw new Error('Verification requires a local Docker engine; remote engines are not selected implicitly.');
+  }
+  const pinned: NodeJS.ProcessEnv = { ...env, DOCKER_HOST: endpoint };
+  delete pinned.DOCKER_CONTEXT;
+  return pinned;
+}
+
 export async function main(args = process.argv.slice(2)): Promise<number> {
   let selection: Awaited<ReturnType<typeof parseLinuxVerificationArguments>>;
   try {
@@ -165,7 +179,8 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   let accepted = false;
   let dockerEnvironment = process.env;
   try {
-    const engine = JSON.parse(output('docker', ['info', '--format', '{{json .}}']));
+    dockerEnvironment = localDockerEnvironment(process.env);
+    const engine = JSON.parse(output('docker', ['info', '--format', '{{json .}}'], ROOT, dockerEnvironment));
     const environment = linuxVerificationEnvironment(engine, selection.mode === 'full');
     process.stdout.write(`Native verification platform: ${environment.platform}; engine memory: ${Math.floor(environment.engineMemoryBytes / 1024 / 1024)} MiB; analysis allocation: ${environment.analysisMemoryMiB === null ? 'not selected' : `${environment.analysisMemoryMiB} MiB`}.\n`);
     process.stdout.write(`Linux verification selection: ${selection.arguments.join(' ')}\n`);
@@ -180,8 +195,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     if (!browser) throw new Error('The lockfile does not identify the browser runtime.');
     const images = linuxVerificationImages(primary, browser);
     temporary = mkdtempSync(path.join(tmpdir(), 'whoisleuth-linux-verification-'));
-    const endpoint = process.env.DOCKER_HOST || output('docker', ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}']);
-    if (!/^(?:unix|npipe):\/\//u.test(endpoint)) throw new Error('Verification requires a local Docker engine; remote engines are not selected implicitly.');
     const registryConfig = path.join(temporary, 'registry-config');
     mkdirSync(registryConfig, { mode: 0o700 });
     const buildPlugins = (engine.ClientInfo?.Plugins ?? []).filter((plugin: { Name?: string }) => plugin.Name === 'buildx');
@@ -194,8 +207,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     mkdirSync(plugins, { mode: 0o700 });
     symlinkSync(realpathSync(buildPlugins[0].Path), path.join(plugins, 'docker-buildx'));
     // Public image downloads need no registry credential helper or stored login.
-    dockerEnvironment = { ...process.env, DOCKER_HOST: endpoint, DOCKER_CONFIG: registryConfig };
-    delete dockerEnvironment.DOCKER_CONTEXT;
+    dockerEnvironment = { ...dockerEnvironment, DOCKER_CONFIG: registryConfig };
     const context = path.join(temporary, 'image');
     mkdirSync(context);
     for (const file of ['linux-verification.Dockerfile', 'linux-verification-entrypoint.sh']) {

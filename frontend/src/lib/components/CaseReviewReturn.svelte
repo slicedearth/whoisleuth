@@ -3,18 +3,17 @@
   import { onDestroy, tick } from 'svelte';
   import type { CaseRecord } from '#lib/cases.ts';
   import { buildCaseExport } from '../../../../packages/cases/case-storage-model.mts';
-  import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import { MAX_CASE_IMPORT_BYTES } from '../../../../packages/contracts/case-portability.mts';
   import { canonicalArtifactJsonV2, sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
   import { CASE_REVIEW_KINDS, previewCaseReviewReturn, selectedCaseReviewRows, type CaseReviewReturn, type CaseReviewRow } from '../../../../packages/cases/case-review-return.mts';
   import { parseBoundedJson, boundedJsonLimitsForBytes } from '#lib/bounded-json.ts';
   import CaseReviewPackage from './CaseReviewPackage.svelte';
-  import CaseHandoffComparison from './CaseHandoffComparison.svelte';
   import EvidencePackageInput from './EvidencePackageInput.svelte';
   import { runInvestigationPackageWorker } from '#lib/investigation-package-worker.ts';
   import { readPackagedCaseReview } from '#lib/case-review-package.ts';
 
-  let { record, mutationBusy, persist }: {
+  let { record, mutationBusy, persist, heading }: {
+    heading: HTMLHeadingElement;
     record: CaseRecord;
     mutationBusy: boolean;
     persist: (preview: CaseReviewReturn, keys: readonly string[], focus: () => HTMLElement | null) => Promise<boolean>;
@@ -28,9 +27,7 @@
   let message = $state('');
   let page = $state(1);
   let filter = $state<'changed' | 'all'>('changed');
-  let heading: HTMLHeadingElement;
   let generation = 0;
-  let comparing = $state(false);
   const stale = $derived(preview !== null && canonicalArtifactJsonV2(record) !== preview.expectedCase);
   const rows = $derived(preview?.rows.filter(row => filter === 'all' || row.state !== 'unchanged') ?? []);
   const pages = $derived(Math.max(1, Math.ceil(rows.length / 10)));
@@ -117,68 +114,57 @@
   }
 </script>
 
-<section class="case-response-stage review-return" aria-labelledby={`case-review-heading-${record.id}`}>
-  <h3 id={`case-review-heading-${record.id}`} tabindex="-1" bind:this={heading}>Review with another analyst</h3>
-  <details ontoggle={event => comparing = event.currentTarget.open}>
-    <summary>Compare Case exports or response packets</summary>
-    {#if comparing}{#key record.id}<CaseHandoffComparison caseId={record.id} domain={record.domain} deliveries={caseRecordedDeliveries(record)} />{/key}{/if}
-  </details>
-  <details>
-    <summary>Share a copy or review returned entries</summary>
-    <div class="stack">
-      <CaseReviewPackage {record} disabled={mutationBusy || parsing} onbusy={value => exporting = value} />
-      <details><summary>Unencrypted Case-only copy</summary><p>This JSON contains the full private Case and file references, not original file bytes. It is neither redacted nor encrypted.</p>
-      <button class="btn" type="button" onclick={exportCopy} disabled={mutationBusy || parsing || exporting}>Export this Case for review</button></details>
-      <EvidencePackageInput label="Returned Case package" disabled={mutationBusy || parsing || exporting} onreview={selectPackage}
-        onselect={() => { generation++; preview = null; selected = []; page = 1; message = ''; packageMessage = ''; }} />
-      <label for={`case-review-file-${record.id}`}>Returned Case file (JSON)</label>
-      <input id={`case-review-file-${record.id}`} type="file" accept="application/json,.json" onchange={selectFile} disabled={mutationBusy || parsing || exporting}>
-      {#if packageMessage}<p class="muted">{packageMessage}</p>{/if}
-      <p class="muted">Choose new notes, pins, decisions and assertions to add. Status, authorisations, actions, closures and independent outcome reviews are not inherited. This preview stays in page memory; matching IDs do not authenticate the reviewer.</p>
-      <p role="status" aria-label="Case review return status">{parsing ? 'Reading the selected review file…' : message}</p>
-      {#if preview}
-        <p class="digest">Case file: <code>{preview.fileDigest}</code></p>
-        {#if preview.isCliPack}<p>This preview checks Case data, not the CLI pack's checksum or report binding. Verify the pack separately before relying on those claims.</p>{/if}
-        {#if stale}<p role="alert">This Case changed after the preview. Reload it and select the returned file again before applying entries.</p>{/if}
-        <div class="toolbar">
-          <label><input type="checkbox" checked={filter === 'all'} onchange={(event) => { filter = event.currentTarget.checked ? 'all' : 'changed'; page = 1; }}> Show unchanged entries</label>
-          <button class="btn" type="button" disabled={!selected.length || mutationBusy} onclick={() => { selected = []; }}>Clear selection</button>
-        </div>
-        <p>{rows.length} displayed entries · {selected.length} selected across all pages</p>
-        <ul class="records">
-          {#each visibleRows as row (row.key)}
-            <li>
-              {#if row.state === 'new'}
-                <label class="entry-heading">
-                  <input type="checkbox" aria-label={`Select ${CASE_REVIEW_KINDS[row.kind].label.toLowerCase()} ${title(row)}`} checked={selected.includes(row.key)} disabled={mutationBusy || stale} onchange={(event) => select(row.key, event.currentTarget.checked)}>
-                  <strong>{CASE_REVIEW_KINDS[row.kind].label} · New entry</strong>
-                </label>
-              {:else}<strong>{CASE_REVIEW_KINDS[row.kind].label} · {row.state === 'conflict' ? 'Conflicting content — not selectable' : 'Already retained'}</strong>{/if}
-              <p class="entry-title">{title(row)}</p>
-              <p class="muted">Recorded: {row.returned.createdAt} · ID: {row.returned.id}</p>
-              {#if row.evidencePinIds.length}<p>Linked pins: {row.evidencePinIds.join(', ')}. Select each new linked pin; conflicting pins cannot support an imported claim.</p>{/if}
-              <details><summary>Full returned entry{row.local ? ' and local comparison' : ''}</summary>
-                {#if row.local}<h4>Retained locally</h4><pre>{JSON.stringify(row.local, null, 2)}</pre>{/if}
-                <h4>Returned entry</h4><pre>{JSON.stringify(row.returned, null, 2)}</pre>
-              </details>
-            </li>
-          {/each}
-        </ul>
-        {#if pages > 1}<nav class="toolbar" aria-label="Review entry pages">
-          <button class="btn" type="button" disabled={page <= 1} onclick={() => { page--; }}>Previous entries</button>
-          <span>Page {page} of {pages}</span>
-          <button class="btn" type="button" disabled={page >= pages} onclick={() => { page++; }}>Next entries</button>
-        </nav>{/if}
-        {#if selectionError}<p role="alert">{selectionError}</p>{/if}
-        <button class="btn" type="button" disabled={!selected.length || !!selectionError || stale || mutationBusy} onclick={() => void apply()}>Add selected review entries</button>
-      {/if}
+<div class="stack">
+  <CaseReviewPackage {record} disabled={mutationBusy || parsing} onbusy={value => exporting = value} />
+  <details><summary>Unencrypted Case-only copy</summary><p>This JSON contains the full private Case and file references, not original file bytes. It is neither redacted nor encrypted.</p>
+  <button class="btn" type="button" onclick={exportCopy} disabled={mutationBusy || parsing || exporting}>Export this Case for review</button></details>
+  <EvidencePackageInput label="Returned Case package" disabled={mutationBusy || parsing || exporting} onreview={selectPackage}
+    onselect={() => { generation++; preview = null; selected = []; page = 1; message = ''; packageMessage = ''; }} />
+  <label for={`case-review-file-${record.id}`}>Returned Case file (JSON)</label>
+  <input id={`case-review-file-${record.id}`} type="file" accept="application/json,.json" onchange={selectFile} disabled={mutationBusy || parsing || exporting}>
+  {#if packageMessage}<p class="muted">{packageMessage}</p>{/if}
+  <p class="muted">Choose new notes, pins, decisions and assertions to add. Status, authorisations, actions, closures and independent outcome reviews are not inherited. This preview stays in page memory; matching IDs do not authenticate the reviewer.</p>
+  <p role="status" aria-label="Case review return status">{parsing ? 'Reading the selected review file…' : message}</p>
+  {#if preview}
+    <p class="digest">Case file: <code>{preview.fileDigest}</code></p>
+    {#if preview.isCliPack}<p>This preview checks Case data, not the CLI pack's checksum or report binding. Verify the pack separately before relying on those claims.</p>{/if}
+    {#if stale}<p role="alert">This Case changed after the preview. Reload it and select the returned file again before applying entries.</p>{/if}
+    <div class="toolbar">
+      <label><input type="checkbox" checked={filter === 'all'} onchange={(event) => { filter = event.currentTarget.checked ? 'all' : 'changed'; page = 1; }}> Show unchanged entries</label>
+      <button class="btn" type="button" disabled={!selected.length || mutationBusy} onclick={() => { selected = []; }}>Clear selection</button>
     </div>
-  </details>
-</section>
+    <p>{rows.length} displayed entries · {selected.length} selected across all pages</p>
+    <ul class="records">
+      {#each visibleRows as row (row.key)}
+        <li>
+          {#if row.state === 'new'}
+            <label class="entry-heading">
+              <input type="checkbox" aria-label={`Select ${CASE_REVIEW_KINDS[row.kind].label.toLowerCase()} ${title(row)}`} checked={selected.includes(row.key)} disabled={mutationBusy || stale} onchange={(event) => select(row.key, event.currentTarget.checked)}>
+              <strong>{CASE_REVIEW_KINDS[row.kind].label} · New entry</strong>
+            </label>
+          {:else}<strong>{CASE_REVIEW_KINDS[row.kind].label} · {row.state === 'conflict' ? 'Conflicting content — not selectable' : 'Already retained'}</strong>{/if}
+          <p class="entry-title">{title(row)}</p>
+          <p class="muted">Recorded: {row.returned.createdAt} · ID: {row.returned.id}</p>
+          {#if row.evidencePinIds.length}<p>Linked pins: {row.evidencePinIds.join(', ')}. Select each new linked pin; conflicting pins cannot support an imported claim.</p>{/if}
+          <details><summary>Full returned entry{row.local ? ' and local comparison' : ''}</summary>
+            {#if row.local}<h4>Retained locally</h4><pre>{JSON.stringify(row.local, null, 2)}</pre>{/if}
+            <h4>Returned entry</h4><pre>{JSON.stringify(row.returned, null, 2)}</pre>
+          </details>
+        </li>
+      {/each}
+    </ul>
+    {#if pages > 1}<nav class="toolbar" aria-label="Review entry pages">
+      <button class="btn" type="button" disabled={page <= 1} onclick={() => { page--; }}>Previous entries</button>
+      <span>Page {page} of {pages}</span>
+      <button class="btn" type="button" disabled={page >= pages} onclick={() => { page++; }}>Next entries</button>
+    </nav>{/if}
+    {#if selectionError}<p role="alert">{selectionError}</p>{/if}
+    <button class="btn" type="button" disabled={!selected.length || !!selectionError || stale || mutationBusy} onclick={() => void apply()}>Add selected review entries</button>
+  {/if}
+</div>
 
 <style>
-  .review-return { border-top: 1px solid var(--border); padding-top: 16px; }
-  h3, h4, p { margin: 0; overflow-wrap: anywhere; }
+  h4, p { margin: 0; overflow-wrap: anywhere; }
   p { max-width: 75ch; }
   .muted { color: var(--muted); font-size: var(--text-xs); }
   .toolbar, .entry-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

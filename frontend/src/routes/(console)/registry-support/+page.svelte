@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { browser } from '$app/env';
   import { onMount } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
@@ -106,15 +107,183 @@
   <meta name="description" content="Review WHOISleuth's fixture-backed and access-documented registry compatibility coverage.">
 </svelte:head>
 
-<PageHeading eyebrow="Reference" title="Registry support" description="Inspect the versioned compatibility catalogue behind exceptional WHOIS query, parser, and access behaviour.">
+<PageHeading eyebrow="Reference" title="Registry support">
   <span class="version">Catalogue v{catalogue.version}</span>
 </PageHeading>
+
+<section class="inspector-section" aria-labelledby="inspector-title">
+  <header class="section-intro">
+    <h2 id="inspector-title">Inspect a domain or suffix</h2>
+    <p id="inspector-help">Check the local catalogue without contacting the registry. This does not test live availability.</p>
+  </header>
+
+  <form class="inspector-form card" onsubmit={inspectSupport}>
+    <label for="support-inspection">Domain or suffix
+      <input id="support-inspection" type="search" maxlength="253" placeholder="For example: example.invalid or .uk" aria-describedby="inspector-help" autocapitalize="none" spellcheck="false" bind:value={inspectionInput}>
+    </label>
+    <div class="inspector-actions">
+      <button class="btn primary" type="submit" disabled={!browser || !hydrated}>Inspect support</button>
+      <button class="btn" type="button" onclick={clearInspection} disabled={!browser || !hydrated || (!inspectionInput && !inspectionActive)}>Clear</button>
+    </div>
+  </form>
+
+  <p class="sr-only" role="status">{inspectionOutcome}</p>
+  {#if inspectionActive}
+    <div class="inspection-output">
+      {#if inspection.state === 'empty'}
+        <section class="empty-state card"><InvestigationSketch scene="search" /><h3>Enter a domain or suffix</h3><p>The inspector accepts one DNS hostname or suffix at a time.</p></section>
+      {:else if inspection.state === 'invalid' || !inspection.profile}
+        <section class="empty-state card"><InvestigationSketch scene="search" /><h3>Unsupported input format</h3><p>Enter one bounded DNS hostname or suffix without a URL, path, port, or control character.</p></section>
+      {:else}
+        {const profile = $derived(inspection.profile)}
+        {const officialLookupUrl = $derived(safeOfficialRegistryLookupUrl(profile.officialLookupUrl))}
+        <article class="inspection-card card">
+          <header>
+            <div><p class="eyebrow">{profile.explicitSuffixProfile ? 'Explicit suffix profile' : 'Generic fallback'}</p><h3>.{profile.suffixes[0]}</h3></div>
+            <span class={['coverage-badge', { documented: profile.coverageState === 'access_documented' }]}>{registryCoverageLabel(profile.coverageState)}</span>
+          </header>
+          <dl>
+            <div><dt>Catalogue</dt><dd>Version {catalogue.version}</dd></div>
+            <div><dt>Registry class</dt><dd>{registrySupportLabel(profile.registryClass)}</dd></div>
+            <div><dt>RDAP discovery</dt><dd>{registryAccessLabel(profile.rdapDiscovery)}</dd></div>
+            <div><dt>WHOIS discovery</dt><dd>{registryAccessLabel(profile.whoisDiscovery)}</dd></div>
+            <div><dt>RDAP access</dt><dd>{registryAccessLabel(profile.rdapAccessProfile)}</dd></div>
+            <div><dt>WHOIS access</dt><dd>{registryAccessLabel(profile.whoisAccessProfile)}</dd></div>
+            <div><dt>Service profile</dt><dd>{registryServiceCoverageLabel(registryServiceCoverage(profile))}</dd></div>
+            <div><dt>WHOIS query</dt><dd>{registrySupportLabel(profile.whoisQueryProfile)}</dd></div>
+            <div><dt>Parser</dt><dd>{registrySupportLabel(profile.whoisParserProfile)}</dd></div>
+          </dl>
+          {#if profile.explicitSuffixProfile && profile.suffixes[0]}
+            <div class="inspection-handoff">
+              <a class="btn" href="#registry-catalogue" onclick={() => showInspectedProfile(profile.suffixes[0])}>Show in catalogue</a>
+              <span>Jump to this suffix’s profile in the catalogue.</span>
+            </div>
+          {/if}
+          {#if officialLookupUrl}
+            <div class="inspection-handoff official-lookup">
+              <a class="btn" href={officialLookupUrl} target="_blank" rel="noopener noreferrer">Open official registry lookup<span class="sr-only"> (opens in a new tab)</span></a>
+              <span>The inspected domain is not appended to the link; enter it on the registry site if you continue.</span>
+            </div>
+          {/if}
+          <p class="limitation"><strong>Limitation:</strong> {profile.limitation}</p>
+          <p class="no-inference">This catalogue result does not decide registration, availability, ownership, safety, or maliciousness.</p>
+        </article>
+      {/if}
+    </div>
+  {/if}
+</section>
 
 <nav class="registry-tasks" aria-label="Registry support tasks">
   <a href="#support-inspection">Check a domain or suffix</a>
   <a href="#registry-filter">Search registry profiles</a>
   <a href="#capability-title">Compare collection modes</a>
 </nav>
+
+<section class="catalogue-section" id="registry-catalogue" aria-labelledby="catalogue-title">
+  <header class="section-intro">
+    <p class="eyebrow">Compatibility catalogue</p>
+    <h2 id="catalogue-title">Implemented registry profiles</h2>
+    <p>Start with a dot for an exact suffix, such as <code>.pr</code>, or search by capability. Unlisted suffixes still use standard IANA discovery, without suffix-specific test coverage.</p>
+  </header>
+
+  <fieldset class="filters card">
+    <legend>Filter registry profiles</legend>
+    <label class="search" for="registry-filter">Suffix or capability
+      <input id="registry-filter" type="search" maxlength="100" placeholder="For example: .pr, access, bracketed" value={query} oninput={(event) => { query = event.currentTarget.value; page = 1; }}>
+    </label>
+    <label for="coverage-filter">Coverage
+      <select id="coverage-filter" value={coverage} onchange={(event) => { coverage = event.currentTarget.value; page = 1; }}>
+        <option value="all">All coverage states</option>
+        <option value="fixture_verified">Fixture verified</option>
+        <option value="access_documented">Access documented</option>
+      </select>
+    </label>
+    <label for="service-filter">Service path
+      <select id="service-filter" value={serviceCoverage} onchange={(event) => { serviceCoverage = event.currentTarget.value; page = 1; }}>
+        <option value="all">All service paths</option>
+        <option value="both">RDAP and WHOIS ({catalogue.summary.serviceCoverage.both})</option>
+        <option value="rdap_only">RDAP only ({catalogue.summary.serviceCoverage.rdapOnly})</option>
+        <option value="whois_only">WHOIS path only ({catalogue.summary.serviceCoverage.whoisOnly})</option>
+        <option value="neither">No IANA service ({catalogue.summary.serviceCoverage.neither})</option>
+      </select>
+    </label>
+    <label for="registry-sort">Sort by
+      <select id="registry-sort" value={sortKey} onchange={(event) => { sortKey = event.currentTarget.value; page = 1; }}>
+        <option value="suffix">Suffix</option>
+        <option value="coverage">Coverage</option>
+        <option value="registry_class">Registry class</option>
+        <option value="service_path">Service path</option>
+        <option value="rdap_access">RDAP access</option>
+        <option value="whois_access">WHOIS access</option>
+        <option value="whois_query">WHOIS query</option>
+      </select>
+    </label>
+    <label for="registry-sort-direction">Order
+      <select id="registry-sort-direction" value={sortDirection} onchange={(event) => { sortDirection = event.currentTarget.value; page = 1; }}>
+        <option value="asc">Ascending</option>
+        <option value="desc">Descending</option>
+      </select>
+    </label>
+    <div class="filter-actions">
+      <button class="btn" type="button" onclick={resetCatalogueView} disabled={activeRefinementCount === 0}>Reset view</button>
+      <span aria-live="polite">{activeRefinementCount ? `${activeRefinementCount} refinement${activeRefinementCount === 1 ? '' : 's'} active` : 'Default view'}</span>
+    </div>
+  </fieldset>
+
+  <p class="result-count" role="status" aria-live="polite">
+    {#if sortedRows.length}
+      Showing {firstVisibleRow}–{lastVisibleRow} of {sortedRows.length} matching profile{sortedRows.length === 1 ? '' : 's'} ({catalogue.rows.length} total).
+    {:else}
+      No profiles match the current filters ({catalogue.rows.length} total).
+    {/if}
+  </p>
+
+  {#if visibleRows.length}
+    <div class="table-wrap">
+      <table>
+        <caption>Registry compatibility profiles</caption>
+        <thead><tr><th>Suffix</th><th>Coverage</th><th>Registry access</th><th>WHOIS behaviour</th><th>Profile details</th></tr></thead>
+        <tbody>
+          {#each visibleRows as row}
+            {const officialLookupUrl = $derived(safeOfficialRegistryLookupUrl(row.officialLookupUrl))}
+            {const documentationLinks = $derived(registryDocumentationLinks(row.documentationUrls))}
+            <tr>
+              <td data-label="Suffix"><code>.{row.suffixes[0]}</code><small>{registrySupportLabel(row.registryClass)}</small></td>
+              <td data-label="Coverage"><span class={['coverage-badge', { documented: row.coverageState === 'access_documented' }]}>{registryCoverageLabel(row.coverageState)}</span></td>
+              <td data-label="Registry access"><strong>RDAP</strong><span>{registryAccessLabel(row.rdapAccessProfile)}</span><strong>WHOIS</strong><span>{registryAccessLabel(row.whoisAccessProfile)}</span></td>
+              <td data-label="WHOIS behaviour"><strong>{registrySupportLabel(row.whoisQueryProfile)}</strong><span>{registrySupportLabel(row.whoisParserProfile)}</span></td>
+              <td data-label="Profile details">
+                <details>
+                  <summary>Review {(row.suffixes[0] ?? 'unknown').toUpperCase()} profile</summary>
+                  <div class="profile-detail">
+                    <dl>
+                      <div><dt>Profile ID</dt><dd><code>{row.id}</code></dd></div>
+                      <div><dt>Discovery</dt><dd>RDAP: {registryAccessLabel(row.rdapDiscovery)} · WHOIS: {registryAccessLabel(row.whoisDiscovery)}</dd></div>
+                      <div><dt>Query scope</dt><dd>{registrySupportLabel(row.whoisQueryScope)} · {registrySupportLabel(row.whoisEncodingProfile)}</dd></div>
+                      <div><dt>Test scenarios</dt><dd>{row.fixtureScenarios.length ? row.fixtureScenarios.map(registrySupportLabel).join(', ') : 'None documented'}</dd></div>
+                    </dl>
+                    {#if officialLookupUrl}<div><h3>Manual lookup</h3><a href={officialLookupUrl} target="_blank" rel="noopener noreferrer">Open the official registry lookup<span class="sr-only"> (opens in a new tab)</span></a></div>{/if}
+                    {#if documentationLinks.length}<div><h3>Documentation</h3><ul>{#each documentationLinks as link (link.href)}<li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<span class="sr-only"> (opens in a new tab)</span></a></li>{/each}</ul></div>{/if}
+                    <p class="limitation"><strong>Limitation:</strong> {row.limitation}</p>
+                    {#if row.verificationFiles.length}
+                      <details class="verification-files">
+                        <summary>Repository test files</summary>
+                        <ul>{#each row.verificationFiles as file}<li><code class="reference">{file}</code></li>{/each}</ul>
+                      </details>
+                    {/if}
+                  </div>
+                </details>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Registry support pages" />
+  {:else}
+    <section class="empty-state card"><InvestigationSketch scene="search" /><h3>No matching profiles</h3><p>Check the suffix, try a different keyword, or clear a filter.</p></section>
+  {/if}
+</section>
 
 <section class="summary-grid" aria-label="Registry capability summary">
   <article class="card"><span>Explicit suffixes</span><strong>{catalogue.summary.profiles}</strong><p>Versioned profiles in this catalogue</p></article>
@@ -207,175 +376,6 @@
 
 <SourceReliabilityDashboard />
 
-<section class="inspector-section" aria-labelledby="inspector-title">
-  <header class="section-intro">
-    <p class="eyebrow">Local inspector</p>
-    <h2 id="inspector-title">Inspect a domain or suffix</h2>
-    <p id="inspector-help">Resolve one value against the embedded catalogue. This does not contact a registry or test current reachability.</p>
-  </header>
-
-  <form class="inspector-form card" onsubmit={inspectSupport}>
-    <label for="support-inspection">Domain or suffix
-      <input id="support-inspection" type="search" maxlength="253" placeholder="For example: example.invalid or .uk" aria-describedby="inspector-help" autocapitalize="none" spellcheck="false" bind:value={inspectionInput}>
-    </label>
-    <div class="inspector-actions">
-      <button class="btn primary" type="submit" disabled={!browser || !hydrated}>Inspect support</button>
-      <button class="btn" type="button" onclick={clearInspection} disabled={!browser || !hydrated || (!inspectionInput && !inspectionActive)}>Clear</button>
-    </div>
-  </form>
-
-  <p class="sr-only" role="status">{inspectionOutcome}</p>
-  {#if inspectionActive}
-    <div class="inspection-output">
-      {#if inspection.state === 'empty'}
-        <section class="empty-state card"><h3>Enter a domain or suffix</h3><p>The inspector accepts one DNS hostname or suffix at a time.</p></section>
-      {:else if inspection.state === 'invalid' || !inspection.profile}
-        <section class="empty-state card"><h3>Unsupported input format</h3><p>Enter one bounded DNS hostname or suffix without a URL, path, port, or control character.</p></section>
-      {:else}
-        {@const profile = inspection.profile}
-        {@const officialLookupUrl = safeOfficialRegistryLookupUrl(profile.officialLookupUrl)}
-        <article class="inspection-card card">
-          <header>
-            <div><p class="eyebrow">{profile.explicitSuffixProfile ? 'Explicit suffix profile' : 'Generic fallback'}</p><h3>.{profile.suffixes[0]}</h3></div>
-            <span class="coverage-badge" class:documented={profile.coverageState === 'access_documented'}>{registryCoverageLabel(profile.coverageState)}</span>
-          </header>
-          <dl>
-            <div><dt>Catalogue</dt><dd>Version {catalogue.version}</dd></div>
-            <div><dt>Registry class</dt><dd>{registrySupportLabel(profile.registryClass)}</dd></div>
-            <div><dt>RDAP discovery</dt><dd>{registryAccessLabel(profile.rdapDiscovery)}</dd></div>
-            <div><dt>WHOIS discovery</dt><dd>{registryAccessLabel(profile.whoisDiscovery)}</dd></div>
-            <div><dt>RDAP access</dt><dd>{registryAccessLabel(profile.rdapAccessProfile)}</dd></div>
-            <div><dt>WHOIS access</dt><dd>{registryAccessLabel(profile.whoisAccessProfile)}</dd></div>
-            <div><dt>Service profile</dt><dd>{registryServiceCoverageLabel(registryServiceCoverage(profile))}</dd></div>
-            <div><dt>WHOIS query</dt><dd>{registrySupportLabel(profile.whoisQueryProfile)}</dd></div>
-            <div><dt>Parser</dt><dd>{registrySupportLabel(profile.whoisParserProfile)}</dd></div>
-          </dl>
-          {#if profile.explicitSuffixProfile && profile.suffixes[0]}
-            <div class="inspection-handoff">
-              <a class="btn" href="#registry-catalogue" onclick={() => showInspectedProfile(profile.suffixes[0])}>Show in catalogue</a>
-              <span>Jump to this suffix’s profile in the catalogue.</span>
-            </div>
-          {/if}
-          {#if officialLookupUrl}
-            <div class="inspection-handoff official-lookup">
-              <a class="btn" href={officialLookupUrl} target="_blank" rel="noopener noreferrer">Open official registry lookup<span class="sr-only"> (opens in a new tab)</span></a>
-              <span>The inspected domain is not appended to the link; enter it on the registry site if you continue.</span>
-            </div>
-          {/if}
-          <p class="limitation"><strong>Limitation:</strong> {profile.limitation}</p>
-          <p class="no-inference">This catalogue result does not decide registration, availability, ownership, safety, or maliciousness.</p>
-        </article>
-      {/if}
-    </div>
-  {/if}
-</section>
-
-<section class="catalogue-section" id="registry-catalogue" aria-labelledby="catalogue-title">
-  <header class="section-intro">
-    <p class="eyebrow">Compatibility catalogue</p>
-    <h2 id="catalogue-title">Implemented registry profiles</h2>
-    <p>Start with a dot for an exact suffix, such as <code>.pr</code>, or search by capability. Unlisted suffixes still use standard IANA discovery, without suffix-specific test coverage.</p>
-  </header>
-
-  <fieldset class="filters card">
-    <legend>Filter registry profiles</legend>
-    <label class="search" for="registry-filter">Suffix or capability
-      <input id="registry-filter" type="search" maxlength="100" placeholder="For example: .pr, access, bracketed" value={query} oninput={(event) => { query = event.currentTarget.value; page = 1; }}>
-    </label>
-    <label for="coverage-filter">Coverage
-      <select id="coverage-filter" value={coverage} onchange={(event) => { coverage = event.currentTarget.value; page = 1; }}>
-        <option value="all">All coverage states</option>
-        <option value="fixture_verified">Fixture verified</option>
-        <option value="access_documented">Access documented</option>
-      </select>
-    </label>
-    <label for="service-filter">Service path
-      <select id="service-filter" value={serviceCoverage} onchange={(event) => { serviceCoverage = event.currentTarget.value; page = 1; }}>
-        <option value="all">All service paths</option>
-        <option value="both">RDAP and WHOIS ({catalogue.summary.serviceCoverage.both})</option>
-        <option value="rdap_only">RDAP only ({catalogue.summary.serviceCoverage.rdapOnly})</option>
-        <option value="whois_only">WHOIS path only ({catalogue.summary.serviceCoverage.whoisOnly})</option>
-        <option value="neither">No IANA service ({catalogue.summary.serviceCoverage.neither})</option>
-      </select>
-    </label>
-    <label for="registry-sort">Sort by
-      <select id="registry-sort" value={sortKey} onchange={(event) => { sortKey = event.currentTarget.value; page = 1; }}>
-        <option value="suffix">Suffix</option>
-        <option value="coverage">Coverage</option>
-        <option value="registry_class">Registry class</option>
-        <option value="service_path">Service path</option>
-        <option value="rdap_access">RDAP access</option>
-        <option value="whois_access">WHOIS access</option>
-        <option value="whois_query">WHOIS query</option>
-      </select>
-    </label>
-    <label for="registry-sort-direction">Order
-      <select id="registry-sort-direction" value={sortDirection} onchange={(event) => { sortDirection = event.currentTarget.value; page = 1; }}>
-        <option value="asc">Ascending</option>
-        <option value="desc">Descending</option>
-      </select>
-    </label>
-    <div class="filter-actions">
-      <button class="btn" type="button" onclick={resetCatalogueView} disabled={activeRefinementCount === 0}>Reset view</button>
-      <span aria-live="polite">{activeRefinementCount ? `${activeRefinementCount} refinement${activeRefinementCount === 1 ? '' : 's'} active` : 'Default view'}</span>
-    </div>
-  </fieldset>
-
-  <p class="result-count" role="status" aria-live="polite">
-    {#if sortedRows.length}
-      Showing {firstVisibleRow}–{lastVisibleRow} of {sortedRows.length} matching profile{sortedRows.length === 1 ? '' : 's'} ({catalogue.rows.length} total).
-    {:else}
-      No profiles match the current filters ({catalogue.rows.length} total).
-    {/if}
-  </p>
-
-  {#if visibleRows.length}
-    <div class="table-wrap">
-      <table>
-        <caption>Registry compatibility profiles</caption>
-        <thead><tr><th>Suffix</th><th>Coverage</th><th>Registry access</th><th>WHOIS behaviour</th><th>Profile details</th></tr></thead>
-        <tbody>
-          {#each visibleRows as row}
-            {@const officialLookupUrl = safeOfficialRegistryLookupUrl(row.officialLookupUrl)}
-            {@const documentationLinks = registryDocumentationLinks(row.documentationUrls)}
-            <tr>
-              <td data-label="Suffix"><code>.{row.suffixes[0]}</code><small>{registrySupportLabel(row.registryClass)}</small></td>
-              <td data-label="Coverage"><span class:documented={row.coverageState === 'access_documented'} class="coverage-badge">{registryCoverageLabel(row.coverageState)}</span></td>
-              <td data-label="Registry access"><strong>RDAP</strong><span>{registryAccessLabel(row.rdapAccessProfile)}</span><strong>WHOIS</strong><span>{registryAccessLabel(row.whoisAccessProfile)}</span></td>
-              <td data-label="WHOIS behaviour"><strong>{registrySupportLabel(row.whoisQueryProfile)}</strong><span>{registrySupportLabel(row.whoisParserProfile)}</span></td>
-              <td data-label="Profile details">
-                <details>
-                  <summary>Review {(row.suffixes[0] ?? 'unknown').toUpperCase()} profile</summary>
-                  <div class="profile-detail">
-                    <dl>
-                      <div><dt>Profile ID</dt><dd><code>{row.id}</code></dd></div>
-                      <div><dt>Discovery</dt><dd>RDAP: {registryAccessLabel(row.rdapDiscovery)} · WHOIS: {registryAccessLabel(row.whoisDiscovery)}</dd></div>
-                      <div><dt>Query scope</dt><dd>{registrySupportLabel(row.whoisQueryScope)} · {registrySupportLabel(row.whoisEncodingProfile)}</dd></div>
-                      <div><dt>Test scenarios</dt><dd>{row.fixtureScenarios.length ? row.fixtureScenarios.map(registrySupportLabel).join(', ') : 'None documented'}</dd></div>
-                    </dl>
-                    {#if officialLookupUrl}<div><h3>Manual lookup</h3><a href={officialLookupUrl} target="_blank" rel="noopener noreferrer">Open the official registry lookup<span class="sr-only"> (opens in a new tab)</span></a></div>{/if}
-                    {#if documentationLinks.length}<div><h3>Documentation</h3><ul>{#each documentationLinks as link (link.href)}<li><a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<span class="sr-only"> (opens in a new tab)</span></a></li>{/each}</ul></div>{/if}
-                    <p class="limitation"><strong>Limitation:</strong> {row.limitation}</p>
-                    {#if row.verificationFiles.length}
-                      <details class="verification-files">
-                        <summary>Repository test files</summary>
-                        <ul>{#each row.verificationFiles as file}<li><code class="reference">{file}</code></li>{/each}</ul>
-                      </details>
-                    {/if}
-                  </div>
-                </details>
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Registry support pages" />
-  {:else}
-    <section class="empty-state card"><h3>No matching profiles</h3><p>Check the suffix, try a different keyword, or clear a filter.</p></section>
-  {/if}
-</section>
-
 <aside class="interpretation card" aria-labelledby="interpretation-title">
   <div><p class="eyebrow">Interpretation</p><h2 id="interpretation-title">Coverage is not live registry status.</h2></div>
   <p>Fixture verification describes implemented parsing behaviour. Access documentation describes collection constraints. Neither tests current reachability nor decides registration, availability, ownership, safety, or maliciousness.</p>
@@ -383,26 +383,26 @@
 </aside>
 
 <style>
-  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:0 14px}
-  .registry-tasks a{min-height:36px;align-content:center;text-underline-offset:3px}
+  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:10px var(--section-gap);border-bottom:1px solid var(--border)}
+  .registry-tasks a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px;font-size:var(--text-xs);font-weight:620;color:var(--interface-accent)}
   #support-inspection,#registry-filter,#capability-title{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
-  .version{align-self:center;border:1px solid var(--border);border-radius:999px;padding:7px 10px;color:var(--accent2);font:700 var(--text-2xs) var(--mono);white-space:nowrap}
-  .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-  .summary-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:16px}
-  .summary-grid span{color:var(--muted);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}
-  .summary-grid strong{grid-row:1 / span 2;grid-column:2;color:var(--accent2);font:750 1.55rem var(--mono)}
-  .summary-grid p{margin:0;color:var(--text);font-size:var(--text-xs);line-height:1.45}
+  .version{align-self:center;color:var(--muted);font:550 var(--text-xs) var(--mono)}
+  .summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1px;margin-top:var(--section-gap);border-block:1px solid var(--border)}
+  .summary-grid article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:14px;border:0;border-radius:0;box-shadow:none}
+  .summary-grid span{font:650 var(--text-sm) var(--font-heading)}
+  .summary-grid strong{grid-column:2;color:var(--text);font:670 1.15rem var(--font-heading);font-variant-numeric:tabular-nums}
+  .summary-grid p{grid-column:1/-1;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .standards-section{margin-top:34px}.standards-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.standards-grid article{display:grid;gap:6px;padding:16px}.standards-grid span{color:var(--muted);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.standards-grid strong{color:var(--accent2);font:750 1.2rem var(--mono);overflow-wrap:anywhere}.standards-grid p{margin:0;color:var(--text);font-size:var(--text-xs);line-height:1.45}.standards-notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:8px;padding:16px}.standards-notes h3{margin:0 0 6px;font:700 var(--text-sm) var(--font-heading)}.standards-notes p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.standards-notes code{color:var(--accent)}
   .capability-section{margin-top:34px}.capability-intro{display:flex;max-width:none;gap:16px;align-items:end;justify-content:space-between}.capability-intro>div{max-width:840px}.capability-filter{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;padding:12px 15px}.capability-filter legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-filter label{display:flex;gap:7px;align-items:center;font-size:var(--text-xs)}.capability-filter input{margin:0}.capability-table-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}.capability-table{min-width:1040px}.capability-table td{min-width:120px;max-width:290px;line-height:1.45}.capability-table td:first-child{min-width:190px}.capability-table td:last-child{min-width:260px;color:var(--muted)}.capability-table td>strong{font-size:var(--text-xs)}.capability-table td>small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-state{display:inline-block!important;width:max-content;max-width:100%;margin:0!important;border:1px solid var(--border);border-radius:999px;padding:4px 7px;color:var(--muted)!important;font:700 var(--text-2xs) var(--mono);white-space:nowrap}.capability-state.collected{border-color:color-mix(in srgb,var(--accent2) 42%,var(--border));color:var(--accent2)!important}.capability-state.conditional{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));color:var(--amber)!important}.capability-state.not-collected,.capability-state.not-applicable{color:var(--muted)!important}.matrix-note{margin:9px 2px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
-  .catalogue-section{margin-top:34px;scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
-  .inspector-section{margin-top:34px}
+  .catalogue-section{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
+  .inspector-section{min-width:0}
   .section-intro{max-width:840px;margin-bottom:14px}.section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
-  .inspector-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;padding:15px}.inspector-form label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--mono)}.inspector-form input{width:100%;min-height:var(--control-h)}.inspector-actions{display:flex;flex-wrap:wrap;gap:8px}.inspection-output{margin-top:10px}.inspection-card{display:grid;gap:14px;padding:18px}.inspection-card>header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:start;justify-content:space-between}.inspection-card h3{margin:3px 0 0;color:var(--accent);font:750 1.25rem var(--font-heading)}.inspection-card dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.inspection-card dl>div{min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}.inspection-card dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}.inspection-card dd{margin:5px 0 0;overflow-wrap:anywhere}.no-inference{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  .inspector-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;padding:15px}.inspector-form label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-sm) var(--font-heading)}.inspector-form input{width:100%;min-height:var(--control-h)}.inspector-actions{display:flex;flex-wrap:wrap;gap:8px}.inspection-output{margin-top:10px}.inspection-card{display:grid;gap:14px;padding:18px}.inspection-card>header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:start;justify-content:space-between}.inspection-card h3{margin:3px 0 0;color:var(--accent);font:750 1.25rem var(--font-heading)}.inspection-card dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.inspection-card dl>div{min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}.inspection-card dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}.inspection-card dd{margin:5px 0 0;overflow-wrap:anywhere}.no-inference{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .inspection-handoff{display:flex;flex-wrap:wrap;align-items:center;gap:9px}.inspection-handoff span{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .official-lookup{padding-top:12px;border-top:1px solid var(--border)}
   .filters{display:flex;min-width:0;flex-wrap:wrap;gap:12px;align-items:end;padding:15px}
-  .filters legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}
-  .filters label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--mono)}
+  .filters legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--font-sans)}
+  .filters label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-xs) var(--font-sans)}
   .filters .search{flex:1;min-width:240px}.filters input,.filters select{min-height:var(--control-h)}
   .filter-actions{display:flex;min-width:150px;align-items:center;gap:9px}.filter-actions span{color:var(--muted);font:600 var(--text-2xs) var(--mono);white-space:nowrap}
   .result-count{margin:12px 2px;color:var(--muted);font-size:var(--text-xs)}

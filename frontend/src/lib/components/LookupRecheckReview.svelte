@@ -47,6 +47,10 @@
 <section class="recheck-comparison" aria-labelledby="lookup-recheck-comparison-title">
   <header><strong id="lookup-recheck-comparison-title">Recheck comparison</strong><span>{comparison.observedAt || 'Time unavailable'}</span></header>
   <p>{comparison.detail}</p>
+  {#if comparison.publications?.length}
+    <p>Reported values only. Compare checkpoints from the same publisher to verify a change.</p>
+    <ul>{#each comparison.publications as row}<li><strong>{row.label}</strong><span>Earlier: {row.earlier} · Later: {row.later}</span></li>{/each}</ul>
+  {/if}
   {#if changes.length}<ul>{#each changes as change}<li data-tone={change.tone}><strong>{change.label}</strong><span>{change.beforeText} → {change.afterText}</span></li>{/each}</ul>{/if}
   {#if comparison.available}
     <form bind:this={form} aria-label="Record Lookup recheck" oninput={() => { error = ''; changed(true); }} onsubmit={event => { event.preventDefault(); void submit(); }}>

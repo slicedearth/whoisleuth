@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import {
   cleanupPendingOutputFiles,
   createBufferedOutput,
+  checkNewReportSupport,
   writePrivateFile,
   type OutputFileOperations,
 } from '../cli/output-file.mts';
@@ -124,6 +125,58 @@ test('publication preconditions run after the temporary file is closed and failu
   assert.deepEqual(calls, ['open', 'write', 'sync', 'close', 'validate', 'unlink']);
 });
 
+test('an unsupported report folder stops collection before a request and leaves no probe files', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-volume-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'private.json');
+  let requests = 0;
+  for (const code of ['ENOTSUP', 'EPERM']) {
+    let message = '';
+    const exit = await runCli(['lookup', 'example.test', '--json', '--output', target, '--force'], {
+      stdout: { write() { throw new Error('Unexpected report'); } },
+      stderr: { write(value) { message += value; } },
+      checkNewReportSupport: path => checkNewReportSupport(path, async (from, to) => {
+        assert.notEqual(from, target);
+        assert.notEqual(to, target);
+        assert.equal((await readFile(from)).length, 0);
+        throw Object.assign(new Error(root), { code });
+      }),
+      async runUnifiedLookup() { requests++; throw new Error('Unexpected collection'); },
+    });
+    assert.equal(exit, EXIT_CODES.LOOKUP_FAILED);
+    assert.equal(requests, 0);
+    assert.match(message, /hard links/u);
+    assert.ok(message.includes(code) && !message.includes(root));
+    assert.deepEqual(await readdir(root), []);
+  }
+  await checkNewReportSupport(target);
+  assert.deepEqual(await readdir(root), []);
+});
+
+test('a late hard-link failure leaves a competing report untouched and allows saving elsewhere', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cli-output-recover-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, 'selected.json');
+  const alternate = join(root, 'alternative.json');
+  await writePrivateFile(target, 'new report', {
+    async recover(message) {
+      assert.match(message, /hard links/u);
+      assert.ok(!message.includes(root));
+      return { saveAs: alternate };
+    },
+  }, {
+    randomUUID, open, unlink, rename,
+    async link(from, to) {
+      if (to !== target) return link(from, to);
+      await writeFile(to, 'other writer', { flag: 'wx' });
+      throw Object.assign(new Error(root), { code: 'EOPNOTSUPP' });
+    },
+  });
+  assert.equal(await readFile(target, 'utf8'), 'other writer');
+  assert.equal(await readFile(alternate, 'utf8'), 'new report');
+  assert.deepEqual((await readdir(root)).sort(), ['alternative.json', 'selected.json']);
+});
+
 test('storage failure at each save boundary preserves the last file and permits a fresh save', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cli-output-faults-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -164,7 +217,12 @@ test('storage failure at each save boundary preserves the last file and permits 
 test('a busy replacement only retries unchanged files with fresh publication checks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'cli-replacement-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const scenario of ['transient', 'locked', 'destination', 'temporary', 'cancel', 'denied', 'other']) {
+  for (const [scenario, triggerMs] of [
+    ['transient', 250], ['transient', 1_200], ['locked', 0],
+    ['destination', 25], ['temporary', 25], ['cancel', 25],
+    ['destination', 1_200], ['temporary', 1_200], ['cancel', 1_200],
+    ['denied', 0], ['other', 0],
+  ] as const) {
     const target = join(root, 'output');
     await writeFile(target, 'original');
     let temporary = '', attempts = 0, checks = 0, waited = 0;
@@ -175,18 +233,19 @@ test('a busy replacement only retries unchanged files with fresh publication che
       force: true,
       beforePublish: async () => {
         checks++;
-        if (scenario === 'cancel' && waited) throw new Error('cancelled');
+        if (scenario === 'cancel' && waited >= triggerMs) throw new Error('cancelled');
       },
     }, {
       randomUUID, open, link, unlink,
       async rename(from, to) {
         temporary = from;
         attempts++;
-        if (waited < 250 || scenario !== 'transient') throw blocked;
+        if (waited < triggerMs || scenario !== 'transient') throw blocked;
         await rename(from, to);
       },
       async waitForRename(ms) {
         waited += ms;
+        if (waited < triggerMs) return;
         if (scenario === 'destination') await writeFile(target, 'concurrent edit');
         if (scenario === 'temporary') {
           await unlink(temporary);
@@ -201,14 +260,16 @@ test('a busy replacement only retries unchanged files with fresh publication che
       assert.ok(error instanceof Error && 'code' in error);
       assert.equal(error.code, blocked.code);
       assert.ok(!error.message.includes(target) && !error.message.includes('.tmp'));
-      if (scenario === 'locked') assert.match(error.message, /6 attempts/u);
+      if (scenario === 'locked') assert.match(error.message, /7 attempts/u);
       if (scenario === 'denied') assert.match(error.message, /permission/iu);
       return true;
     });
-    if (scenario === 'locked' || scenario === 'transient') assert.ok(attempts > 1 && attempts <= 6);
+    if (scenario === 'locked' || triggerMs === 1_200) {
+      assert.equal(waited, 1_275);
+      assert.equal(attempts, scenario === 'locked' || scenario === 'transient' ? 7 : 6);
+    } else if (scenario === 'transient') assert.ok(attempts > 1 && waited < 1_000);
     else assert.equal(attempts, 1);
-    assert.equal(checks, scenario === 'cancel' ? 2 : attempts);
-    assert.ok(waited < 1_000);
+    assert.equal(checks, scenario === 'cancel' ? attempts + 1 : attempts);
     if (scenario === 'other' || scenario === 'denied') assert.equal(waited, 0);
     assert.equal(await readFile(target, 'utf8'), scenario === 'transient' ? 'new'
       : scenario === 'destination' ? 'concurrent edit' : 'original');

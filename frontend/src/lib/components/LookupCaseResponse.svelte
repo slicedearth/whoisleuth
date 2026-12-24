@@ -122,6 +122,7 @@
   } = $derived(actions);
   const {
     names: linkedWatchlistNames,
+    membershipPaused,
     sourceState: watchlistSourceState,
     name: watchlistName,
     status: watchlistStatus,
@@ -457,10 +458,10 @@
                 {/if}
                 <div class="conclusion-facts">
                   {#each selectableConclusionFacts as fact (fact.field)}
-                    {@const selected = draft.conclusionEvidence.some(
+                    {const selected = $derived(draft.conclusionEvidence.some(
                       (item) => item.field === fact.field,
-                    )}
-                    <div class:selected>
+                    ))}
+                    <div class={{ selected }}>
                       <label>
                         <input
                           type="checkbox"
@@ -531,11 +532,13 @@
                     >{name}</a
                   >{index < linkedWatchlistNames.length - 1 ? ', ' : ''}{/each}</p
               >
+            {:else if membershipPaused}
+              <p class="field-note warn-text">A saved watchlist containing this target is paused for membership recovery. Review it in Monitor.</p>
             {:else}
               <p class="field-note">This observation target is not in a readable saved watchlist.</p
               >
             {/if}
-            {#if record.status === 'monitoring' && watchlistSourceState === 'ready' && !linkedWatchlistNames.length}
+            {#if record.status === 'monitoring' && watchlistSourceState === 'ready' && !membershipPaused && !linkedWatchlistNames.length}
               <p class="monitoring-warning" role="note"
                 >This Case is marked Monitoring, but no readable watchlist currently contains {lookupTarget}.
                 Add a local baseline or change its status in Cases.</p

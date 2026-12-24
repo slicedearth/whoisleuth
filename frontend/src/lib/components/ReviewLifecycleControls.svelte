@@ -21,18 +21,20 @@
     restoredDraft,
     ondraft,
     draftCapacityReached = false,
+    canAdvance = false,
   }: {
     item: AnalystReviewItem;
     lifecycle: AnalystReviewLifecycle;
     restoredDraft?: ReviewFormDraft;
     ondraft?: (draft: ReviewFormDraft | null) => void;
     draftCapacityReached?: boolean;
+    canAdvance?: boolean;
     onreview?: (item: AnalystReviewItem, input: {
       disposition: AnalystReviewDisposition;
       rationale: string;
       expiresAt: string | null;
       reviewDueAt: string | null;
-    }) => void | Promise<void>;
+    }, advance: boolean) => void | Promise<void>;
   } = $props();
 
   const initialDraft = untrack(() => restoredDraft?.id === item.id && restoredDraft.subjectKey === item.subjectKey ? restoredDraft : undefined);
@@ -59,7 +61,8 @@
     if (serialised !== reported) { reported = serialised; untrack(() => ondraft?.(value)); }
   });
 
-  async function submit() {
+  const cannotSave = $derived(busy || uncertain || changedEvidence || draftCapacityReached || !disposition || !rationale.trim() || (needsExpiry && !expiresAt));
+  async function submit(advance: boolean) {
     if (!onreview || busy || uncertain || changedEvidence || draftCapacityReached) return;
     message = '';
     const selectedDisposition = disposition;
@@ -90,7 +93,7 @@
         rationale: submittedRationale,
         expiresAt: isoFromUtcInput(expiresAt),
         reviewDueAt: isoFromUtcInput(reviewDueAt),
-      });
+      }, advance);
       if (!unchanged()) return;
       rationale = '';
       disposition = '';
@@ -144,7 +147,7 @@
   {#if draftCapacityReached}<p class="message" role="status">The current queue already has its maximum number of unfinished review forms. Finish or discard a retained draft before starting another.</p>{/if}
   {#if uncertain}<p class="message" role="status">This draft may already have been saved. Review the current decision before discarding it and starting another review.</p><button type="button" class="btn" disabled={busy} onclick={() => { disposition = ''; rationale = ''; expiresAt = ''; reviewDueAt = ''; uncertain = false; draftFingerprint = null; draft.changed(); }}>Discard uncertain draft</button>{/if}
   {#if changedEvidence}<p class="message" role="status">The evidence changed while this draft was open. Review the current item before applying this rationale.</p><button type="button" class="btn" disabled={busy || uncertain} onclick={() => { draftFingerprint = item.materialFingerprint; draft.changed(); }}>Use draft with current evidence</button>{/if}
-  <form class="decision-grid responsive-grid" bind:this={form} aria-label={`Review decision for ${item.title}`} oninput={() => { draft.changed(); draftFingerprint ??= item.materialFingerprint; }} onsubmit={(event) => { event.preventDefault(); void submit(); }}>
+  <form class="decision-grid responsive-grid" bind:this={form} aria-label={`Review decision for ${item.title}`} oninput={() => { draft.changed(); draftFingerprint ??= item.materialFingerprint; }} onsubmit={(event) => { event.preventDefault(); void submit(event.submitter?.getAttribute('value') === 'advance'); }}>
     <label class="field">Review outcome
       <select bind:value={disposition} required disabled={busy || uncertain || draftCapacityReached}>
         <option value="">Choose an outcome</option>
@@ -162,7 +165,10 @@
     <label class="field">Next review
       <input type="datetime-local" {...utcDateTimeInputAttributes} bind:value={reviewDueAt} disabled={busy || uncertain || draftCapacityReached} />
     </label>
-    <button type="submit" class="btn" disabled={busy || uncertain || changedEvidence || draftCapacityReached || !disposition || !rationale.trim() || (needsExpiry && !expiresAt)}>{busy ? 'Saving…' : 'Record decision'}</button>
+    <button type="submit" class="btn" disabled={cannotSave}>{busy ? 'Saving…' : 'Record decision'}</button>
+    {#if canAdvance}
+      <button type="submit" class="btn" value="advance" disabled={cannotSave}>Save and review next</button>
+    {/if}
   </form>
   <small>Enter times in UTC. Saved review drafts keep that interpretation when resumed on a device in another timezone. Material evidence changes or expiry reopen the item; earlier rationale remains historical.</small>
   {#if message}<p class="message" bind:this={statusElement} tabindex="-1" role="status" aria-live="polite">{message}</p>{/if}

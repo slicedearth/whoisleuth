@@ -1,7 +1,7 @@
 # Retained source maintenance
 
 The website and CLI ship reviewed fallback projections. An opted-in deployment
-can refresh certificate and known-exploited vulnerability data independently of
+can refresh known-exploited vulnerability data independently of
 the application release. Dependency updates do not refresh these projections.
 
 ## Check
@@ -25,8 +25,8 @@ coverage share describes the accepted rows only; missing counts are omitted,
 duplicate sponsor IDs are refused and registry-sponsored rows are not ranked as
 registrar gaps.
 
-The weekly **Source and registry drift audit** notes verified routine certificate
-and known-exploited catalogue updates in the job summary without failing that
+The weekly **Source and registry drift audit** notes verified routine
+known-exploited catalogue updates in the job summary without failing that
 job. It compares the bundled data, not the deployment. Removals, rollback,
 inconsistent provenance, overdue publisher data and unavailable sources still
 require attention. Missing or malformed reports cannot pass the audit, even if
@@ -37,15 +37,21 @@ For `sources:drift`, exit 0 means compared sources match, 1 means drift/review i
 due, and 2 means at least one comparison is inconclusive. Inspect individual
 rows: an unavailable source is not an empty catalogue.
 
-The source check covers SSLBL, KEV, browser-library advisories, official AWS and
+The live comparisons cover KEV, browser-library advisories, official AWS and
 Google Cloud ranges, the retained edge list, both official Cloudflare range lists,
 the latest Unicode confusables release and RDAP extensions. Unrelated changes elsewhere in an
 upstream repository do not require a new pin.
 
-To check and prepare routine certificate and KEV updates in one pass, use
+The SSLBL check is local. The [publisher retired the feed](https://abuse.ch/blog/sslbl-is-being-retired/)
+and stopped adding certificates on 3 December 2026. The archive keeps the
+11,413 fingerprints published on 2 December. A passing check verifies the
+original publication and membership digests, not freshness. A match is
+historical context only. A miss is inconclusive.
+
+To check and prepare routine KEV updates in one pass, use
 `npm run sources:drift -- --live --json --prepare-dir=/tmp/new-source-review`.
-It creates a new directory and prepares candidates from the exact response
-already checked, with separate digest receipts. It does not refetch, activate
+It creates a new directory and prepares a candidate from the exact response
+already checked, with a separate digest receipt. It does not refetch, activate
 or overwrite data. The usual drift exit codes still apply.
 
 ## Refresh a data edition without a build
@@ -57,11 +63,11 @@ do not read the store. Subsequent data and control changes do not require a
 build, CLI release, separate service or public endpoint.
 
 The production scheduled function runs daily at 03:17 UTC. It uses one fixed
-publisher URL each for certificate and known-exploited data when configured for
+publisher URL for known-exploited vulnerability data when configured for
 automatic updates. Missing or held controls do not contact publishers. Failed
 downloads, older or malformed editions and removals leave the last accepted
-data in place. A repeated check cannot renew provenance. An ageing certificate
-edition can be renewed only by a genuinely newer publisher timestamp.
+data in place. A repeated check cannot renew provenance. Existing `sslbl`
+controls and stored editions are ignored, not deleted.
 Registrar standing and infrastructure ranges can be checked on the same
 schedule. A check can prepare a candidate, but cannot activate it. Registrar
 checks compare the IANA ID catalogue and the current-year ICANN notice index.
@@ -69,13 +75,11 @@ Infrastructure checks use the official AWS and Google Cloud feeds and verify
 both Cloudflare address families against the pinned edge list. A Cloudflare
 mismatch requires a separately reviewed pin; it does not renew the old list.
 The worker logs the outcome, known digest and check time; check time is not a
-source timestamp. Wait at least five minutes between certificate downloads,
-including manual downloads and reruns.
+source timestamp.
 
 Prepare reviewed files without writing into the checkout:
 
 ```bash
-npm run sources:prepare -- sslbl /tmp/certificate-edition.json /tmp/certificate-feed.csv
 npm run sources:prepare -- kev /tmp/kev-edition.json /tmp/known-exploited.json
 npm run sources:prepare -- registrar /tmp/registrar-edition.json /tmp/registrars.csv /tmp/notices.html '<observed-at-ISO>'
 npm run sources:prepare -- infrastructure /tmp/infrastructure-edition.json --upstream '<reviewed-full-revision>'
@@ -90,7 +94,7 @@ bytes; it is not a publisher signature.
 ### Hosted controls
 
 On the intended authenticated site, use the existing [Blob CLI commands](https://cli.netlify.com/commands/blobs/)
-or hosting UI. Source IDs are `sslbl`, `kev`, `registrar` and `infrastructure`. Inspect
+or hosting UI. Active source IDs are `kev`, `registrar` and `infrastructure`. Inspect
 `state/<source>` first: `from` is its `current.digest`, or null if no edition is
 active. Stage a candidate before writing a promotion control:
 
@@ -101,7 +105,7 @@ netlify blobs:set retained-source-editions-v1 control/registrar --input /tmp/reg
 
 | Version 1 control JSON | Effect |
 | --- | --- |
-| `{"version":1,"action":"automatic"}` | Check the certificate or KEV publisher on the next scheduled run. |
+| `{"version":1,"action":"automatic"}` | Check the KEV publisher on the next scheduled run. |
 | `{"version":1,"action":"stage"}` | Check `registrar` or `infrastructure` and prepare a candidate under `staged/<source>`. Serving data stays unchanged. |
 | `{"version":1,"action":"hold"}` | Pause refreshes; keep the active edition. |
 | `{"version":1,"action":"promote","from":null,"digest":"sha256:…"}` | Activate a current candidate. Replace null with the active digest on later promotions. |
@@ -140,7 +144,7 @@ The installed CLI also supports explicit, target-free scheduled checks via
 [`whoisleuth sources sync`](cli.md#first-commands). It requires no site login,
 worker configuration or CLI release for each subsequent data refresh.
 
-Use one local certificate, KEV or registrar file with
+Use one local KEV or registrar file with
 `whoisleuth lookup example.test --deep --source-edition FILE --source-digest sha256:…`.
 It verifies locally before collection and adds no requests. In the browser,
 **Use a reviewed infrastructure edition** applies a verified local file to
@@ -164,7 +168,7 @@ cluster reviews or the bundled range catalogue.
 
 | Source | Owner / refresh command |
 | --- | --- |
-| SSLBL | `npm run sslbl:snapshot -- --input=/path/to/sslblacklist.csv`; repeat with `--check-only` |
+| SSLBL (historical) | `npm run sslbl:status` verifies the frozen archive offline. Do not refresh it. |
 | KEV | Pins in `tools/cisa-kev-catalog.mts`; `npm run catalog:kev -- --source /path/to/feed.json --write`, then `--check` |
 | Browser-library advisories | Pins in `tools/retire-browser-catalog.mts`; `npm run catalog:retire -- --source /path/to/jsrepository.json --write`, then `--check`; expression qualification is mandatory |
 | Infrastructure ranges | `npm run common-infrastructure:update -- --commit <reviewed-full-revision>` reads the official cloud publishers and pinned edge list; then `npm run common-infrastructure:check` |

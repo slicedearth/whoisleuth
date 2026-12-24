@@ -109,7 +109,12 @@ export function comparePageBehaviour(before: PageBehaviour | null, after: PageBe
   const navigation = (value: PageBehaviour) => value.requests.filter(row => row.kind === 'navigation').map(row => [row.origin, row.status]);
   const navigationChanged = before && after ? JSON.stringify(navigation(before)) !== JSON.stringify(navigation(after)) : null;
   const clipboardWriteDelta = before && after ? after.clipboardWriteAttempts - before.clipboardWriteAttempts : null;
-  const requestChannelsChanged = before && after ? JSON.stringify(before.coverage) !== JSON.stringify(after.coverage) : null;
+  // Positions run across the whole capture. Compare attempts in stage order
+  // without counting requests made on the way to this stage as differences.
+  const channels = ({ coverage }: PageBehaviour) => JSON.stringify({
+    ...coverage, attempts: coverage.attempts.map((attempt, position) => ({ ...attempt, position })),
+  });
+  const requestChannelsChanged = before && after ? channels(before) !== channels(after) : null;
   return { state: !before || !after ? 'unavailable' as const : complete ? added.length || notReobserved.length || navigationChanged || clipboardWriteDelta || requestChannelsChanged ? 'changed' as const : 'unchanged' as const : 'inconclusive' as const,
     navigationChanged, clipboardWriteDelta, requestChannelsChanged,
     added: before ? added : [], notReobserved: after ? notReobserved : [], removalEstablished: false as const,

@@ -1,6 +1,6 @@
 import { readBoundedRegularFile } from '../lib/bounded-file.mts';
 import { assembleSelectedProofInput, SELECTED_PROOF_FILES, type SelectedProofFile, type SelectedProofKind } from '../packages/evidence/selected-proof-input.mts';
-import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
+import { boundedInteractiveAnswer, canReadInteractiveLine, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 import type { WritableTerminal } from './terminal-presentation.mts';
 import { CliUsageError } from './errors.mts';
 
@@ -19,7 +19,7 @@ export async function readAssistedProofInput(kind: SelectedProofKind, options: R
   for (const field of SELECTED_PROOF_FILES[kind]) {
     files[field.id] = [];
     for (let index = 0; index < field.maximumFiles; index++) {
-      const path = await ask(`${field.label}${field.maximumFiles > 1 ? ` ${index + 1} (blank to finish)` : ''} file: `);
+      const path = interactivePath(await ask(`${field.label}${field.maximumFiles > 1 ? ` ${index + 1} (blank to finish)` : ''} file: `));
       if (!path && field.optional) break;
       if (!path || path === '-') throw new CliUsageError('Choose a named local proof file; stdin is not a material file.');
       const bytes = options.readFile ? await options.readFile(path) : await readBoundedRegularFile(path, {

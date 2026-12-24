@@ -89,15 +89,21 @@ function normalizeDescription(value: unknown): string {
     .trim();
 }
 
-export function normalizeCampaignDomains(value: unknown): string[] {
+const MAX_DOMAIN_INPUTS = MAX_CAMPAIGN_DOMAINS * 4;
+
+function campaignDomains(value: unknown, limit: number): string[] {
   if (!Array.isArray(value)) return [];
   const domains = new Set<string>();
-  for (const item of value.slice(0, MAX_CAMPAIGN_DOMAINS * 4)) {
+  for (const item of value.slice(0, MAX_DOMAIN_INPUTS)) {
     const domain = normalizeDomain(item);
     if (domain) domains.add(domain);
-    if (domains.size >= MAX_CAMPAIGN_DOMAINS) break;
+    if (domains.size >= limit) break;
   }
   return [...domains].sort();
+}
+
+export function normalizeCampaignDomains(value: unknown): string[] {
+  return campaignDomains(value, MAX_CAMPAIGN_DOMAINS);
 }
 
 /** Normalize one record, or return null when it has no usable name. */
@@ -282,20 +288,31 @@ export function mergeCampaigns(localRaw: unknown, importedRaw: unknown) {
   let added = 0;
   let updated = 0;
   const importedList = asCampaignList(importedRaw);
+  const omitted = new Set<string>();
   let skipped = Math.max(0, importedList.length - MAX_CAMPAIGN_INPUT_RECORDS);
   for (const raw of importedList.slice(0, MAX_CAMPAIGN_INPUT_RECORDS)) {
     const imported = normalizeCampaign(raw, '1970-01-01T00:00:00.000Z');
     if (!imported) { skipped++; continue; }
     const existing = byId.get(imported.id);
-    if (existing) {
-      byId.set(imported.id, mergeCampaign(existing, imported));
-      updated++;
-    } else if (byId.size < MAX_CAMPAIGNS) {
-      byId.set(imported.id, imported);
-      added++;
-    } else skipped++;
+    if (!existing && byId.size >= MAX_CAMPAIGNS) { skipped++; continue; }
+    const members = plainRecord(raw)?.domains;
+    if (Array.isArray(members) && members.length > MAX_DOMAIN_INPUTS) {
+      throw new Error(`A campaign contains more than ${MAX_DOMAIN_INPUTS} domain entries. Split the list before importing.`);
+    }
+    const merged = existing ? mergeCampaign(existing, imported) : imported;
+    byId.set(imported.id, merged);
+    if (existing) updated++;
+    else added++;
+    const retained = new Set(merged.domains);
+    const candidates = Array.isArray(members) && members.length > MAX_CAMPAIGN_DOMAINS
+      ? campaignDomains(members, MAX_DOMAIN_INPUTS) : imported.domains;
+    for (const domain of candidates) {
+      const key = `${imported.id}:${domain}`;
+      if (retained.has(domain)) omitted.delete(key);
+      else omitted.add(key);
+    }
   }
-  return { ...normalizeCampaignStore([...byId.values()]), added, updated, skipped };
+  return { ...normalizeCampaignStore([...byId.values()]), added, updated, skipped, campaignDomainsOmitted: omitted.size };
 }
 
 export function serializeCampaignStore(campaigns: unknown): string {

@@ -70,6 +70,32 @@ function packetInput() {
 }
 
 describe('domain change packet', () => {
+  test('post-change evidence must not predate the baseline, nor milestones postdate the review', async () => {
+    const reversed = packetInput();
+    reversed.postChange.authoritySnapshots[0]!.observedAt = '2026-08-05T05:30:00Z';
+    const packet = await buildDomainChangePacket(reversed, NOW);
+    assert.equal(packet.state, 'review');
+    assert.match(packet.gate.reasons.join(' '), /predates the baseline/);
+    assert.deepEqual(packet.summary.changedAuthoritativeRecordSets, []);
+    assert.equal((await verifyOfflineArtifact(JSON.stringify(packet))).state, 'verified');
+    const future = packetInput();
+    future.assurance.change.milestones[0]!.observedAt = '2026-08-05T06:00:01Z';
+    await assert.rejects(buildDomainChangePacket(future, NOW), /after the review/);
+  });
+
+  test('repeated conflicts count once per automation type and remain verifiable', async () => {
+    const value = packetInput();
+    value.postChange.authoritySnapshots.forEach((snapshot, index) => {
+      snapshot.records = Array.from({ length: 4 }, (_, zone) => ({
+        owner: 'zone' + zone + '.example.test', type: 'CSYNC', value: (index + 1) + ' 3 A', ttl: 300,
+      }));
+    });
+    const packet = await buildDomainChangePacket(value, NOW);
+    assert.deepEqual(packet.evidence.postChange.dnssecAutomation.conflictingTypes, ['CSYNC']);
+    assert.match(packet.gate.reasons.join(' '), /Comparison evidence is incomplete for example.test A/u);
+    assert.equal((await verifyOfflineArtifact(JSON.stringify(packet))).state, 'verified');
+  });
+
   test('continues to verify the immutable published packet shape without inventing missing times', async () => {
     const bytes = readFileSync(new URL('./fixtures/cli-domain-change-packet-v2.json', import.meta.url), 'utf8');
     assert.equal(createHash('sha256').update(bytes).digest('hex'), 'fa140ed955f32ed351a37316c5e0ca28cd0b85376d96afe051e0d7836d837868');
@@ -116,6 +142,21 @@ describe('domain change packet', () => {
     const verified = await verifyOfflineArtifact(JSON.stringify(packet));
     assert.equal(verified.artifact.kind, 'signed_review_artifact');
     assert.equal(verified.state, 'verified');
+  });
+
+  test('future authority observations cannot claim a change in a verifiable packet', async () => {
+    for (const side of ['preChange', 'postChange'] as const) {
+      const value = packetInput();
+      value[side].authoritySnapshots[0]!.observedAt = '2026-08-05T06:00:00.001Z';
+      const packet = await buildDomainChangePacket(value, NOW);
+      assert.equal(packet.state, 'review');
+      assert.equal(packet.gate.pass, false);
+      assert.match(packet.gate.reasons.join(' '), /after the review time/u);
+      assert.match(packet.gate.reasons.join(' '), /Comparison evidence is incomplete for example.test A/u);
+      assert.deepEqual(packet.summary.changedAuthoritativeRecordSets, []);
+      assert.equal(packet.evidence[side].sourceObservations.authorities[0]!.queries[0]!.state, 'partial');
+      assert.equal((await verifyOfflineArtifact(JSON.stringify(packet))).state, 'verified');
+    }
   });
 
   test('keeps unavailable and inconsistent authority evidence out of the changed-set summary', async () => {

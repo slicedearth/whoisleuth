@@ -94,13 +94,13 @@
   {#if records.length}
     <ol class="independent-grid">
       {#each visibleRecords as record (record.id)}
-        <li id={`retained-${record.id}`} tabindex="-1" class:focused={record.id === focusId}>
+        <li id={`retained-${record.id}`} tabindex="-1" class={{ focused: record.id === focusId }}>
           <div class="record-heading">
             <div>
               <span class="type">{typeLabel(record.type)}</span>
               <h3>{record.label}</h3>
             </div>
-            <span class:partial={!record.complete || record.truncated}>{record.complete && !record.truncated ? 'Complete input' : 'Partial input'}</span>
+            <span class={{ partial: !record.complete || record.truncated }}>{record.complete && !record.truncated ? 'Complete input' : 'Partial input'}</span>
           </div>
           <dl>
             <div><dt>Method</dt><dd>{record.method || 'Unavailable'}</dd></div>

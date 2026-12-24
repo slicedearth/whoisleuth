@@ -30,7 +30,6 @@ import {
   DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
   DOMAIN_CONTROL_MANIFEST_SCHEMA,
   DOMAIN_CONTROL_MANIFEST_VERSION,
-  DOMAIN_CONTROL_SCHEMA_LIFECYCLE,
   MAX_DOMAIN_CONTROL_BROWSER_PROFILE_ENTRIES,
   MAX_DOMAIN_CONTROL_CLI_REVIEW_JSON_DEPTH,
   MAX_DOMAIN_CONTROL_CLI_REVIEW_JSON_KEYS,
@@ -47,6 +46,7 @@ import {
   MIN_DOMAIN_CONTROL_MONITOR_DOMAINS,
   SUPPORTED_DOMAIN_CONTROL_MANIFEST_VERSIONS,
 } from '../packages/contracts/domain-control-manifest.mts';
+import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-manifest-lifecycle.mts';
 import {
   defineSchemaLifecycleFamily,
   type SchemaLifecycleBound,

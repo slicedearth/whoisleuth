@@ -54,8 +54,16 @@ export function boundedJsonLimitsForBytes(maximumBytes: number): Readonly<{ maxi
   };
 }
 
+export class InvalidJsonTextError extends TypeError {
+  readonly reason: 'syntax' | 'duplicate';
+  constructor(reason: 'syntax' | 'duplicate') {
+    super(reason === 'duplicate' ? 'Artefact JSON contains a duplicate object key.' : 'Artefact input is not valid JSON.');
+    this.reason = reason;
+  }
+}
+
 function syntaxError(): never {
-  throw new TypeError('Artefact input is not valid JSON.');
+  throw new InvalidJsonTextError('syntax');
 }
 
 export function isSafeJsonObjectKey(value: string): boolean {
@@ -75,6 +83,20 @@ export function assertBoundedJsonStructure(
   let values = 0;
   let stringCodeUnits = 0;
   const ancestors = new Set<object>();
+  // Inspect data properties without invoking getters or building a second,
+  // potentially unbounded, object containing every property descriptor.
+  const property = (object: object, key: string): PropertyDescriptor => {
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Object.getOwnPropertyDescriptor(object, key);
+    } catch {
+      throw new TypeError(`${label} could not be inspected safely.`);
+    }
+    if (!descriptor || !Object.hasOwn(descriptor, 'value')) {
+      throw new TypeError(`${label} contains an accessor property.`);
+    }
+    return descriptor;
+  };
   const text = (value: string): void => {
     stringCodeUnits += value.length;
     if (limits.maximumStringCodeUnits !== undefined && stringCodeUnits > limits.maximumStringCodeUnits) {
@@ -100,23 +122,15 @@ export function assertBoundedJsonStructure(
     if (ancestors.has(current)) throw new TypeError(`${label} contains a cyclic object reference.`);
 
     let prototype: object | null;
-    let ownKeys: readonly PropertyKey[];
-    let descriptors: PropertyDescriptorMap;
+    let ownKeys: (string | symbol)[];
     try {
       prototype = Object.getPrototypeOf(current);
       ownKeys = Reflect.ownKeys(current);
-      descriptors = Object.getOwnPropertyDescriptors(current);
     } catch {
       throw new TypeError(`${label} could not be inspected safely.`);
     }
     if (ownKeys.some((key) => typeof key !== 'string')) {
       throw new TypeError(`${label} contains a symbol key.`);
-    }
-    if (ownKeys.some((key) => {
-      const descriptor = descriptors[String(key)];
-      return !descriptor || !Object.hasOwn(descriptor, 'value');
-    })) {
-      throw new TypeError(`${label} contains an accessor property.`);
     }
 
     ancestors.add(current);
@@ -124,16 +138,20 @@ export function assertBoundedJsonStructure(
       if (prototype !== Array.prototype) {
         throw new TypeError(`${label} contains an array with a custom prototype.`);
       }
-      const length = descriptors.length?.value;
+      const length: unknown = property(current, 'length').value;
       if (!Number.isSafeInteger(length) || (length as number) < 0 || (length as number) > maximumContainerItems) {
         throw new TypeError(`${label} contains a container with more than ${maximumContainerItems} items.`);
       }
-      const indexes = ownKeys.filter((key) => key !== 'length') as string[];
-      if (indexes.length !== length
-        || indexes.some((key, index) => key !== String(index) || descriptors[key]?.enumerable !== true)) {
-        throw new TypeError(`${label} contains a sparse, extended, or non-enumerable array.`);
+      const invalidArray = () => new TypeError(`${label} contains a sparse, extended, or non-enumerable array.`);
+      if (ownKeys.length - 1 !== length) throw invalidArray();
+      let index = 0;
+      for (const key of ownKeys) {
+        if (key === 'length') continue;
+        if (key !== String(index++)) throw invalidArray();
+        const descriptor = property(current, key);
+        if (!descriptor.enumerable) throw invalidArray();
+        visit(descriptor.value, depth + 1);
       }
-      for (const key of indexes) visit(descriptors[key]!.value, depth + 1);
     } else {
       if (prototype !== Object.prototype && prototype !== null) {
         throw new TypeError(`${label} contains an object with a custom prototype.`);
@@ -142,17 +160,16 @@ export function assertBoundedJsonStructure(
       if (objectKeys.length > maximumContainerItems) {
         throw new TypeError(`${label} contains a container with more than ${maximumContainerItems} items.`);
       }
-      if (objectKeys.some((key) => descriptors[key]?.enumerable !== true)) {
-        throw new TypeError(`${label} contains a non-enumerable object property.`);
-      }
       keys += objectKeys.length;
       if (keys > maximumKeys) {
         throw new TypeError(`${label} exceeds the ${maximumKeys}-key limit.`);
       }
       for (const key of objectKeys) {
         if (!isSafeJsonObjectKey(key)) throw new TypeError(`${label} contains an unsafe object key.`);
+        const descriptor = property(current, key);
+        if (!descriptor.enumerable) throw new TypeError(`${label} contains a non-enumerable object property.`);
         text(key);
-        visit(descriptors[key]!.value, depth + 1);
+        visit(descriptor.value, depth + 1);
       }
     }
     ancestors.delete(current);
@@ -262,7 +279,7 @@ export function scanBoundedJson(
         if (keys > maximumKeys) {
           throw new TypeError(`Artefact JSON exceeds the ${maximumKeys}-key limit.`);
         }
-        if (seen.has(key)) throw new TypeError('Artefact JSON contains a duplicate object key.');
+        if (seen.has(key)) throw new InvalidJsonTextError('duplicate');
         if (!isSafeJsonObjectKey(key)) throw new TypeError('Artefact JSON contains an unsafe object key.');
         seen.add(key);
         observeString?.({ ...parsedKey, kind: 'key' });

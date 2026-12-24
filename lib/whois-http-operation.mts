@@ -15,6 +15,7 @@ export function prepareWhoisHttpOperation(input: string) {
       return {
         ...identity, chain,
         parsed: parseChain(chain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
+        generatedAt: new Date().toISOString(),
       };
     },
   };

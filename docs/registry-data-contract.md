@@ -181,7 +181,9 @@ profile and does not run the parent walk. Each record family has an independent
 `success`/`not_found`/`error` diagnostic, malformed neighbours are counted and
 discarded, and capped inventories set their truncation flag.
 Resolver failure produces `null` for the compatible `hasMx`, `hasSpf`, or
-`hasDmarc` signal; authoritative absence produces `false`. DNSSEC remains
+`hasDmarc` signal; authoritative absence produces `false`. A saved `false`
+beside its own failed, contradictory or incomplete query is read as unknown;
+the other two signals and older files without that query are unaffected. DNSSEC remains
 registry-derived because recursive-resolver validation is not equivalent to
 delegation data.
 
@@ -459,7 +461,7 @@ the represented diagnostics version must fail conservatively rather than
 reinterpret a disabled, skipped, unsupported, or failed source as upstream
 absence. The source objects use explicit status values:
 
-- RDAP: `success`, `not_found`, `unsupported`, `disabled`, or `error`.
+- RDAP: `success`, `partial`, `not_found`, `unsupported`, `disabled`, or `error`.
 - WHOIS: `complete`, `partial`, `unsupported`, `skipped`, `disabled`, or `error`.
 - Availability: `complete`, `not_applicable`, `disabled`, or `error`.
 
@@ -490,9 +492,72 @@ attempts. IP RDAP `not_found`, missing bootstrap coverage, and transient errors
 are source states only. They never change the domain's availability result.
 
 WHOIS diagnostics may include query time, authoritative hop, failed hop, and
-conflicting hop. A partial chain can still contain useful published values;
-field comparison uses those values but does not treat a missing field in a
-partial chain as proof that WHOIS omitted it.
+conflicting hop. For a live domain publication the registry hop supplies the
+query time. Neither the discovery query nor a later registrar query can date
+that publication. Older saved records may have only the discovery time.
+
+Live registration dates require a valid registry RDAP fetch time or WHOIS
+registry query time no later than that collector's completion. Registrar
+RDAP has a separate cutoff, even when the registry responded first. A missing,
+invalid or later time makes an otherwise complete result partial. It does
+not change the authority of the reply or the domain's registration state.
+The brief, readable report and replay retain that qualification. A timestamp
+rejected at collection cannot become valid just because a later export
+contains it in the list of WHOIS hops. The raw fetch time can remain
+in a private Lookup, but it cannot date a graph edge, reporting route,
+DNS recheck, registration recovery or domain-control observation after
+the collector rejects it. A registrar catalogue match uses the time of
+a publication identifying that registrar for the domain, not that of
+a later website response.
+Truncation also keeps RDAP partial in progress, receipts and diagnostics.
+A shortened notice or omitted link does not hide an intact creation or
+expiry date that agrees with the registration decision. The CLI brief,
+Lookup and Bulk can show that date. Full Lookup can also show the registry's
+last change in the summary and activation timeline when the event, domain
+and source clock are intact. The inspector keeps the selected publication
+and its observation time with each date, even when two sources publish
+the same value. The last change provides context only. A shortened
+event list, conflicting dates or an invalid time still withhold it. Strict
+checks still report the partial source, and it cannot establish a
+prior-registration comparison.
+
+For creation and update events, a calendar date later than the UTC
+observation day is context only. A registry may use another time zone.
+The normalised midnight is not a published event time. An explicit offset
+is checked against the observation as an instant.
+
+When RDAP establishes registration but is partial, the Deep compact HTTP
+response can carry `whoisDates`: the matched domain and usable creation or
+expiry dates from a complete WHOIS publication. Browser Bulk uses them for
+missing dates without changing registration authority or retaining the raw
+reply. Fast responses, CLI Bulk output and CLI checkpoints omit this field.
+
+Non-compact Lookup responses and successful source refreshes from
+`/api/rdap`, `/api/whois` and domain `/api/availability` include `generatedAt`
+as the server's upper bound. This never replaces a source observation time,
+including for cached replies. The browser measures elapsed review time from
+receipt of a live Lookup and records refresh request times separately.
+The receipt time stays in memory when switching console pages in the same
+tab. Evidence ages, reporting guidance and catalogue review deadlines use
+that review clock. The investigation brief, evidence JSON, readable report,
+claim passport, acquisition decision packet, registration disclosure plan,
+DNS rehearsal, capsule and its plain or encrypted package use the same
+clock, including timestamps in filenames. This is not an independently
+verified timestamp.
+Older results without a receipt use device time, no earlier than the
+server time when available.
+
+A Case checkpoint cannot use a source dated after the Lookup response.
+Website snapshots use the latest usable observation among the included
+website, DNS and TLS sources. A registry reply or the local save time cannot
+substitute for a missing website observation. The local save time is kept
+separately.
+
+A partial chain can still contain useful published values. Field
+comparison uses those values but does not treat a missing field in a
+partial chain as proof that WHOIS omitted it. If an onward referral fails,
+a complete, non-conflicting registry reply can still establish registration
+dates. The overall chain remains partial.
 
 `unsupported` means no service was published through the applicable IANA
 discovery source; it is not a failed query or evidence that the domain is absent.
@@ -551,6 +616,15 @@ when the upstream value cannot be normalised. `lifecycle.databaseUpdatedDate` se
 the latest valid `last update of RDAP database` event as the server's own data
 freshness claim; `databaseUpdatedDateIso` is its canonical companion, not the
 application's fetch time.
+
+The event inventory is limited to 100 entries. When the server or local
+normaliser reports an incomplete inventory, the retained dates are for
+inspection only. They cannot establish a change, enter a Case as complete
+evidence, or decide a prior-registration review. Compact results withhold
+those dates and the associated age and expiry counts. The same checks apply
+to a repeated availability value and to incomplete WHOIS fields. Creation
+and update times cannot follow the source observation or capture, and a
+source observation cannot follow its export. A future expiry is valid.
 
 Server-declared truncation is distinct from local normalisation caps. Only the
 registered typed notice/remark values set `serverTruncated`; prose containing
@@ -775,7 +849,7 @@ performance, identity, ownership, safety, or maliciousness conclusions.
 ## Evidence export and privacy boundary
 
 Lookup evidence uses schema `whoisleuth.lookup-evidence`. Exact v1 version 26,
-supported v2 versions 27–30, and current version 31 form its complete durable reader
+supported v2 versions 27–32, and current version 33 form its complete durable reader
 boundary. Version 27 added bounded homepage publication and delivery/cache
 metadata and the privacy-minimised registration projection. Version 28 adds a
 bounded registrar-standing projection from the checked-in IANA registrar-ID and
@@ -783,8 +857,31 @@ current-year ICANN compliance-notice catalogues. Version 29 adds the explicit
 DNS, TLS and web observation hostname. Registration identity stays separately
 attributed; readers preserve the registrable-domain scope of older captures.
 Version 30 adds attributed form destinations. Version 31 retains the WHOIS
-registration classification separately from collection completion. Versions
-26–30 keep their original registry-insight derivation when replayed.
+registration classification separately from collection completion. Version 32 attributes the lifecycle to its publication and
+interprets pending deletion alongside redemption and pending restoration.
+Its comparison and insights must both follow the current derivation.
+Versions 26–31 keep their original registry-insight derivation when replayed.
+Version 33 adds `timeStatus` to each RDAP and WHOIS diagnostic, including
+the optional registrar diagnostic. `accepted` means the time passed its
+own collector's cutoff. `legacy` identifies a retained timestamp for
+which the original collector did not record that check. `missing` and
+`rejected` carry no publication time. Check the source against its
+original capture boundary when present, before checking the export clock.
+If an otherwise valid source time falls after the export, `after_export`
+retains that discrepancy in `reportedAt` for display only. The source
+remains partial, its observation time stays empty and the export time
+does not move. Individual WHOIS hop times remain
+separate context. In older exports, a partial source with a timestamp
+but a cleared diagnostic cannot date a recovery, expiry or DNS change.
+Other observation families use the same bounds. Schema 33 records exceptions
+under `diagnostics.clockIssues`, keyed by source. A rejected clock carries
+only `timeStatus: rejected`. A source later than the export can carry
+`timeStatus: after_export` and a canonical `reportedAt` for context only.
+Neither case supplies an observation time. Collection outcomes remain
+distinct from whether an observation can be dated. Registrar standing
+depends on both reviews and is withheld as a unit if either is too late.
+These checks do not treat certificate validity, registration events or
+publisher update dates as collection clocks.
 Other historical reader shapes
 and unreleased checkpoints are unsupported.
 
@@ -797,7 +894,7 @@ HTTPS service-binding, page, HTTP, DNS, and TLS evidence when the selected
 Lookup represented them. Missing, partial, unavailable, direct no-data, and
 failed observations remain distinct and do not change availability or Risk.
 
-Versions 27–31 exclude raw RDAP payloads, expanded RDAP and WHOIS
+Versions 27–33 exclude raw RDAP payloads, expanded RDAP and WHOIS
 contacts, vCards, entity inventories, attributed contact routes, request and
 response headers, cookies, session and credential fields, URL credentials,
 queries, and fragments. Positive source allowlists retain only reviewed
@@ -808,7 +905,17 @@ reviewed before sharing. The file is generated locally and remains the user's
 responsibility after download.
 
 Registrar standing is keyed only when the normalised registration publications
-provide one unambiguous numeric IANA ID. IANA accreditation status and ICANN
+provide one unambiguous numeric IANA ID. Lookup checks each retained
+registrar-role entity and each of its public IDs, plus repeated WHOIS registrar
+IDs. Leading zeroes do not distinguish IDs. Conflicts and incomplete
+identifier inventories cannot decide standing or a change of registrar.
+Multiple registrar entities make the name ambiguous, even if an older
+Lookup also lists a single name. Such an observation cannot establish a
+registrar change or an absence. A separate WHOIS publication can still
+report its own name. Portable files omit the role inventory, so a missing
+name alone cannot establish ambiguity. Historical documents can still be verified against
+their recorded scalar ID; a conflicting retained identity is not promoted
+again in replay. IANA accreditation status and ICANN
 compliance actions remain separately attributed, dated and source-health aware.
 They are operational provider context, not a registrar reputation score or
 evidence that the target is malicious, safe, owned or controlled.
@@ -845,7 +952,10 @@ human-readable view of that JSON contract rather than defining additional
 evidence schemas. Both escape upstream strings, disclose omitted list values,
 and exclude raw RDAP JSON and full WHOIS responses. HTML adds no scripts,
 forms, active links, or external resources and includes a restrictive embedded
-Content Security Policy. The versioned JSON package contains the complete
+Content Security Policy. The numbered contents match the included sections,
+including optional registry evidence. Use heading navigation or Find to move
+between them. Printed comparison tables repeat the column headings.
+The versioned JSON package contains the complete
 supported minimised evidence projection, not the original source payloads.
 The Console's readable Markdown download uses a strict known-field projection
 of the typed Lookup response. It is created entirely in the browser, makes no

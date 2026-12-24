@@ -5,6 +5,7 @@
 
 import type { ClassifiedQuery } from './classify.mts';
 import { whoisCollectionStatus } from './whois-authority.mts';
+import { rdapCollectionDiagnostic } from './lookup-diagnostics.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_RESULT_STATES,
@@ -15,7 +16,7 @@ import type {
   LookupProgressSource,
   LookupProgressState,
 } from './lookup-progress.mts';
-import { plannedLookupSources } from './lookup-progress.mts';
+import { domainEvidenceComplete, lookupSourceTruncated, plannedLookupSources } from './lookup-progress.mts';
 
 type LookupSourceSettlement = Readonly<{
   source: LookupProgressSource;
@@ -68,12 +69,6 @@ function record(value: unknown): UnknownRecord {
     : {};
 }
 
-function sourceTruncated(value: unknown): boolean {
-  // RDAP's normalised *Truncated fields describe loss independently of HTTP success.
-  return [record(value), record(record(value).parsed)].some(part => Object.entries(part)
-    .some(([key, field]) => field === true && (key === 'truncated' || key.endsWith('Truncated'))));
-}
-
 function plannedLookupProgressSources(
   classified: ClassifiedQuery,
   options: PlannedLookupProgressOptions = {},
@@ -85,24 +80,25 @@ function normalizedState(
   source: LookupProgressSource,
   outcome: 'fulfilled' | 'rejected',
   value: unknown,
+  truncated: boolean,
   requestedDomain?: string,
   requested = true,
+  collectedAt?: string,
 ): LookupProgressState {
   if (outcome === 'rejected') return 'error';
   if (value === null || value === undefined) return source === 'rdap' && requested ? 'unsupported' : 'skipped';
 
   if (source === 'rdap') {
     const rdap = record(value);
-    if (rdap.upstreamStatus === 404) return 'not_found';
-    if (rdap.upstreamStatus !== 200 || !Object.keys(record(rdap.parsed)).length) return 'error';
-    return sourceTruncated(rdap) ? 'partial' : 'success';
+    if (rdap.upstreamStatus !== 404 && (rdap.upstreamStatus !== 200 || !Object.keys(record(rdap.parsed)).length)) return 'error';
+    return rdapCollectionDiagnostic(rdap, collectedAt, truncated).status;
   }
   if (source === 'whois') {
-    const status = whoisCollectionStatus(value, requestedDomain);
+    const status = whoisCollectionStatus(value, requestedDomain, collectedAt);
     return status === 'complete' ? 'success' : status;
   }
   if (source === 'domain_evidence') {
-    return record(value).deepScanComplete === true ? 'success' : 'partial';
+    return domainEvidenceComplete(record(value), truncated) ? 'success' : 'partial';
   }
   if (THREAT_INTELLIGENCE_SOURCES.has(source)) {
     const intelligence = record(value);
@@ -115,8 +111,11 @@ function normalizedState(
   }
 
   const status = record(value).status;
+  if (source === 'registrar_rdap' && (status === 'success' || status === 'not_found')) {
+    return rdapCollectionDiagnostic(record(value), collectedAt, truncated).status;
+  }
   if (typeof status === 'string' && DIRECT_STATES.has(status as LookupProgressState)) {
-    if (status === 'success' && (sourceTruncated(value) || record(value).complete === false)) return 'partial';
+    if (status === 'success' && (truncated || record(value).complete === false)) return 'partial';
     return status as LookupProgressState;
   }
   if (status === 'not_applicable' || status === 'disabled') return 'skipped';
@@ -129,12 +128,14 @@ function normalizeLookupSourceSettlement(
   value: unknown,
   requestedDomain?: string,
   requested = true,
+  collectedAt?: string,
 ): LookupSourceSettlement {
-  const state = normalizedState(source, outcome, value, requestedDomain, requested);
   const sourceRecord = record(value);
   const threatObservation = THREAT_INTELLIGENCE_SOURCES.has(source)
     ? record(sourceRecord.observation)
     : null;
+  const truncated = threatObservation ? threatObservation.truncated === true : lookupSourceTruncated(value, source === 'domain_evidence');
+  const state = normalizedState(source, outcome, value, truncated, requestedDomain, requested, collectedAt);
   const resultState = source === 'domain_evidence'
     && typeof sourceRecord.state === 'string'
     && RESULT_STATES.has(sourceRecord.state)
@@ -143,9 +144,6 @@ function normalizeLookupSourceSettlement(
   const complete = threatObservation
     ? state !== 'error' && threatObservation.complete === true
     : ['success', 'not_found'].includes(state) && sourceRecord.complete !== false;
-  const truncated = threatObservation
-    ? threatObservation.truncated === true
-    : sourceTruncated(value);
   const limitation = outcome === 'rejected'
     ? 'This source did not complete. No absence or safety conclusion was inferred.'
     : state === 'skipped'

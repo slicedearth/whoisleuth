@@ -82,6 +82,37 @@ test('future or malformed source envelopes cannot acquire completeness or a gues
   assert.ok(legacy.sourceEvidence.every((entry) => entry.observedAt === null));
 });
 
+test('restoring a current pivot cannot substitute an aggregate timestamp for a missing source clock', () => {
+  const current = createRelationshipObservation(certificateGroup(false), { retainedAt: RETAINED });
+  const exported = buildRelationshipObservationExport([current], RETAINED);
+  const [first, last] = current.sourceEvidence;
+  assert.ok(first && last);
+  for (const sourceEvidence of [[first, { ...last, observedAt: null }], [first], []]) {
+    const imported = { ...exported, observations: [{ ...current, observedAt: RETAINED, sourceEvidence }] };
+    const restored = requiredValue(mergeRelationshipObservations([], imported).observations[0]);
+    assert.equal(restored.observedAt, null);
+    assert.equal(restored.complete, false);
+    assert.equal(normalizeRelationshipObservationStore([restored]).observations[0]?.observedAt, null);
+    const timeline = buildRetainedEvidenceTimeline({ relationships: [restored], now: RETAINED });
+    const event = requiredValue(timeline.items.find(item => item.kind === 'relationship'));
+    assert.deepEqual([event.freshness, event.observedAt, event.storedAt], ['unknown', null, RETAINED]);
+  }
+  const { sourceEvidence: _sources, ...scan } = current;
+  const oldCaller = createRelationshipObservation(scan, { observedAt: FIRST, retainedAt: RETAINED });
+  assert.equal(normalizeRelationshipObservationStore([oldCaller]).observations[0]?.observedAt, FIRST);
+});
+
+test('a clipped relationship cannot be complete, even when every retained member has a clock', () => {
+  const group = certificateGroup(false);
+  const domains = Array.from({ length: 51 }, (_, index) => `member-${index}.example`);
+  const sourceEvidence = domains.map(domain => ({ ...requiredValue(group.sourceEvidence[0]), domain }));
+  const stored = createRelationshipObservation({ ...group, domains, sourceEvidence }, { retainedAt: RETAINED });
+  assert.deepEqual([stored.domains.length, stored.truncated, stored.complete], [50, true, false]);
+  const imported = { ...stored, domains, sourceEvidence, truncated: false, complete: true };
+  const restored = requiredValue(normalizeRelationshipObservationStore([imported]).observations[0]);
+  assert.deepEqual([restored.truncated, restored.complete], [true, false]);
+});
+
 test('public retained pivots preserve their identity and original scan time without inventing source provenance', () => {
   const current = createRelationshipObservation(certificateGroup(), { retainedAt: RETAINED });
   const { sourceEvidence: _sources, ...legacy } = current;

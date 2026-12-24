@@ -1,5 +1,6 @@
 import {
   terminalPresentation,
+  terminalCharacterWidth,
   tone,
   type TerminalEnvironment,
   type TerminalPalette,
@@ -26,10 +27,18 @@ const MAX_PROGRESS_MESSAGE_LENGTH = 160;
 
 function safeProgressMessage(value: unknown): string {
   return String(value || 'Working')
-    .replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+    .slice(0, MAX_PROGRESS_MESSAGE_LENGTH * 2)
+    .replace(/[\u0000-\u001f\u007f-\u009f]+|\p{Default_Ignorable_Code_Point}/gu, ' ')
     .replace(/\s+/gu, ' ')
     .trim()
     .slice(0, MAX_PROGRESS_MESSAGE_LENGTH) || 'Working';
+}
+
+export function lookupStage(source: Readonly<{ state: string; complete: boolean; truncated: boolean }>) {
+  if (source.state === 'pending') return 'pending';
+  if (source.state === 'error') return 'failed';
+  if (!source.complete || source.truncated || !['success', 'not_found'].includes(source.state)) return 'limited';
+  return 'completed';
 }
 
 function createTerminalProgress(
@@ -52,7 +61,13 @@ function createTerminalProgress(
     const elapsedSeconds = Math.max(0, Math.floor((now() - startedAt) / 1000));
     const marker = tone(PROGRESS_FRAMES[frame % PROGRESS_FRAMES.length] || '·', 'accent', presentation.color ? presentation.palette : false);
     const elapsed = tone(`${elapsedSeconds}s`, 'dim', presentation.color ? presentation.palette : false);
-    stream.write(`\r\u001b[2K${marker} ${message} · ${elapsed}`);
+    let space = Math.max(1, (stream.columns ?? 100) - String(elapsedSeconds).length - 7);
+    let visible = '';
+    for (const character of message) {
+      if ((space -= terminalCharacterWidth(character)) < 0) break;
+      visible += character;
+    }
+    stream.write(`\r\u001b[2K${marker} ${visible} · ${elapsed}`);
     frame += 1;
   }
 

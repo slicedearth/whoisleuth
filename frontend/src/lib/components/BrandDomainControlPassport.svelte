@@ -185,7 +185,7 @@
       <h2 id="domain-passport-title">Portable domain settings</h2>
       <p>Move selected official-domain expectations between the browser Console and CLI. Integrity is verified locally before import.</p>
     </div>
-    <label class="btn file-btn" class:disabled={busy || writeDisabled}>Review passport<input type="file" accept="application/json,.json" onchange={choosePassport} disabled={busy || writeDisabled}></label>
+    <label class={['btn file-btn', { disabled: busy || writeDisabled }]}>Review passport<input type="file" accept="application/json,.json" onchange={choosePassport} disabled={busy || writeDisabled}></label>
   </header>
 
   <div class="passport-grid">
@@ -215,10 +215,10 @@
     <div class="preview">
       <header><div><p class="eyebrow">Format and digest checked</p><h3>Import preview</h3></div><p>Expires {formatEvidenceDate(imported.expiresAt)}</p></header>
       {#each imported.entries as entry}
-        {@const isOfficial = active.officialDomains.includes(entry.domain)}
-        {@const importEligible = isOfficial || addDomains.includes(entry.domain)}
-        {@const configuredFields = passportConfiguredFields(entry)}
-        {@const capacityIssue = passportImportCapacityIssue(active, entry.domain)}
+        {const isOfficial = $derived(active.officialDomains.includes(entry.domain))}
+        {const importEligible = $derived(isOfficial || addDomains.includes(entry.domain))}
+        {const configuredFields = $derived(passportConfiguredFields(entry))}
+        {const capacityIssue = $derived(passportImportCapacityIssue(active, entry.domain))}
         <fieldset>
           <legend><label><input type="checkbox" disabled={Boolean(capacityIssue)} checked={selectedImports.includes(entry.domain)} onchange={(event) => toggleImport(entry.domain, event.currentTarget.checked)}> <span>{entry.domain}</span></label></legend>
           {#if capacityIssue}<p class="limitation">{capacityIssue}</p>{/if}
@@ -227,7 +227,7 @@
           {/if}
           <div class="field-grid">
             {#each DOMAIN_CONTROL_PASSPORT_FIELDS as field}
-              <label class:unavailable={!configuredFields.includes(field)}>
+              <label class={{ unavailable: !configuredFields.includes(field) }}>
                 <input type="checkbox" disabled={Boolean(capacityIssue) || !configuredFields.includes(field) || !selectedImports.includes(entry.domain) || !importEligible} checked={(importFields[entry.domain] ?? []).includes(field)} onchange={(event) => toggleField(entry.domain, field, event.currentTarget.checked)}>
                 <span>{fieldLabels[field]}</span>
                 <small>{passportFieldSummary(entry, field)}</small>

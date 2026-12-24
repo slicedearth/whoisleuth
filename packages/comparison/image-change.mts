@@ -11,6 +11,42 @@ function admit(image: PixelImage): ImageDimensions {
   return size;
 }
 
+// Equality of four bytes does not depend on byte order. For different
+// words use the original channels so alpha also works on unaligned views.
+function words(pixels: PixelImage['pixels']) {
+  return pixels.byteOffset % 4 === 0 ? new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4) : null;
+}
+function white(value: number, alpha: number) {
+  return Math.round((value * alpha + 255 * (255 - alpha)) / 255);
+}
+function different(a: PixelImage['pixels'], b: PixelImage['pixels'], at: number) {
+  const left = a[at + 3]!, right = b[at + 3]!;
+  return white(a[at]!, left) !== white(b[at]!, right)
+    || white(a[at + 1]!, left) !== white(b[at + 1]!, right)
+    || white(a[at + 2]!, left) !== white(b[at + 2]!, right);
+}
+
+// The horizontal union is constant until a rectangle starts or ends. The
+// caller supplies masks in left-edge order, separate from the reported order.
+function maskBand(masks: readonly ImageRegion[], y: number, height: number) {
+  let end = height;
+  const intervals: Array<[number, number]> = [];
+  for (const mask of masks) {
+    if (mask.y > y) {
+      end = Math.min(end, mask.y);
+      continue;
+    }
+    const bottom = mask.y + mask.height;
+    if (bottom <= y) continue;
+    end = Math.min(end, bottom);
+    const right = mask.x + mask.width;
+    const prior = intervals.at(-1);
+    if (prior && mask.x <= prior[1]) prior[1] = Math.max(prior[1], right);
+    else intervals.push([mask.x, right]);
+  }
+  return { end, intervals };
+}
+
 /** Every pixel is compared; the bounded grid groups results, it does not downsample evidence. */
 export function compareImagePixels(left: PixelImage, right: PixelImage, exclusions: readonly ImageRegion[] = []) {
   const dimensions = admit(left), other = admit(right);
@@ -27,24 +63,35 @@ export function compareImagePixels(left: PixelImage, right: PixelImage, exclusio
   const columns = Math.ceil(width / tileWidth), rows = Math.ceil(height / tileHeight);
   const changed = new Uint32Array(columns * rows), compared = new Uint32Array(columns * rows);
   let excludedPixels = 0, changedPixels = 0;
-  const channel = (pixels: PixelImage['pixels'], offset: number, colour: number) => Math.round((pixels[offset + colour]! * pixels[offset + 3]! + 255 * (255 - pixels[offset + 3]!)) / 255);
+  const a = left.pixels, b = right.pixels, l = words(a), r = words(b);
+  const byLeft = [...masks].sort((a, b) => a.x - b.x);
+  let band = maskBand(byLeft, 0, height);
   for (let y = 0; y < height; y++) {
-    // Merge at most 64 row intervals. Overlapping masks are counted once.
-    const intervals = masks.filter(mask => y >= mask.y && y < mask.y + mask.height).map(mask => [mask.x, mask.x + mask.width] as [number, number]).sort((a, b) => a[0] - b[0]);
-    const merged: Array<[number, number]> = [];
-    for (const interval of intervals) {
-      const prior = merged.at(-1);
-      if (prior && interval[0] <= prior[1]) prior[1] = Math.max(prior[1], interval[1]); else merged.push(interval);
-    }
-    let maskIndex = 0;
-    for (let x = 0; x < width; x++) {
-      while (merged[maskIndex] && x >= merged[maskIndex]![1]) maskIndex++;
-      if (merged[maskIndex] && x >= merged[maskIndex]![0]) { excludedPixels++; continue; }
-      const tile = Math.floor(y / tileHeight) * columns + Math.floor(x / tileWidth), offset = (y * width + x) * 4;
-      compared[tile]!++;
-      if (channel(left.pixels, offset, 0) !== channel(right.pixels, offset, 0)
-        || channel(left.pixels, offset, 1) !== channel(right.pixels, offset, 1)
-        || channel(left.pixels, offset, 2) !== channel(right.pixels, offset, 2)) { changed[tile]!++; changedPixels++; }
+    if (y === band.end) band = maskBand(byLeft, y, height);
+    const merged = band.intervals;
+    const row = Math.floor(y / tileHeight) * columns;
+    let x = 0;
+    // Count whole visible spans per tile, outside the pixel loop.
+    for (let i = 0; i <= merged.length; i++) {
+      const mask = merged[i], stop = mask?.[0] ?? width;
+      while (x < stop) {
+        const column = Math.floor(x / tileWidth), end = Math.min(stop, (column + 1) * tileWidth);
+        const limit = y * width + end;
+        let count = 0;
+        for (let pixel = y * width + x; pixel < limit; pixel++) {
+          const at = pixel * 4;
+          if (l && r) {
+            if (l[pixel] === r[pixel]) continue;
+            if (a[at + 3] === 255 && b[at + 3] === 255) { count++; continue; }
+          }
+          if (different(a, b, at)) count++;
+        }
+        compared[row + column]! += end - x;
+        changed[row + column]! += count;
+        changedPixels += count;
+        x = end;
+      }
+      if (mask) { excludedPixels += mask[1] - mask[0]; x = mask[1]; }
     }
   }
   const tiles: ImageChangeTile[] = [];

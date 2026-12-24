@@ -10,10 +10,15 @@ export const WEB_CAPTURE_DOM_DIGEST_SCHEMA = 'whoisleuth.dom-digest';
 export const WEB_CAPTURE_DOM_DIGEST_VERSION = 1;
 export const WEB_CAPTURE_COMPARISON_SCHEMA = 'whoisleuth.web-capture-comparison';
 export const WEB_CAPTURE_COMPARISON_VERSION = 6;
+/** Version 4 can record both a missing main frame and refused direct connections. */
+export function captureLimitationLimit(version: unknown): 8 | 9 {
+  return version === 4 ? 9 : 8;
+}
 export const MAX_WEB_CAPTURE_DOM_DIGEST_BYTES = 1024 * 1024;
 export const MAX_WEB_CAPTURE_SCREENSHOT_BYTES = 10 * 1024 * 1024;
 export const MAX_WEB_CAPTURE_DOM_ELEMENTS = 20_000;
 export const MAX_WEB_CAPTURE_DOM_PROJECTION_CHARACTERS = 256 * 1024;
+export const MAX_WEB_CAPTURE_INLINE_SCRIPT_BYTES = 256 * 1024;
 export const MAX_WEB_CAPTURE_VISIBLE_TEXT_BYTES = 256 * 1024;
 export const MAX_CAPTURE_REQUESTS = 100;
 export const MAX_CAPTURE_HOSTS = 30;

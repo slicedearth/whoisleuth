@@ -1,4 +1,5 @@
 <script lang="ts">
+  import IntelligenceIcon from './IntelligenceIcon.svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { getContext } from 'svelte';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
@@ -6,6 +7,8 @@
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import { currentCaseEvidence } from '../../../../packages/cases/case-evidence-model.mts';
   import CollectionReceiptReview from './CollectionReceiptReview.svelte';
+  import TimelineOverview from './TimelineOverview.svelte';
+  import { inTimelinePeriod, type TimelinePeriod } from '../analysis/timeline-periods.ts';
   import {
     currentEvidenceSummary,
     deriveTimeline,
@@ -21,13 +24,15 @@
   const presentation = getContext<ConsolePresentationContext | undefined>(CONSOLE_PRESENTATION_CONTEXT);
   let timelineExpanded = $state(true);
   let changedOnly = $state(false);
+  let period = $state<TimelinePeriod | null>(null);
   let expandedSnapshots = $state(new Set<string>());
 
   const summary = $derived(currentEvidenceSummary(record.evidenceHistory));
   const selection = $derived(currentCaseEvidence(record));
   const timeline = $derived(deriveTimeline(record.evidenceHistory));
-  const visibleTimeline = $derived(changedOnly ? filterChangedOnly(timeline) : timeline);
-  const filteredIncomparable = $derived(changedOnly && timeline.some(entry => entry.hasIncomparableChange && !visibleTimeline.includes(entry)));
+  const matching = $derived(changedOnly ? filterChangedOnly(timeline) : timeline);
+  const visibleTimeline = $derived(period ? matching.filter(entry => inTimelinePeriod(entry.snapshot.capturedAt, period!)) : matching);
+  const filteredIncomparable = $derived(changedOnly && timeline.some(entry => entry.hasIncomparableChange && !matching.includes(entry)));
 
   function incomparableLabel(reasons: string[]) {
     if (reasons.includes('observation-context')) return 'Observation context differs';
@@ -41,7 +46,7 @@
 
   function incomparableNote(reasons: string[]) {
     const notes = [];
-    if (reasons.includes('collection-quality')) notes.push('Some fields were unobserved, incomplete or came from different page origins. Incomparable fields are not treated as additions or removals.');
+    if (reasons.includes('collection-quality')) notes.push('Some fields were unobserved, incomplete or lack comparable sources. Incomparable fields are not treated as additions or removals.');
     if (reasons.includes('observation-context')) notes.push('The submitted hostname differs. This is observation context and is not evidence that domain or infrastructure state changed.');
     if (reasons.includes('risk-model')) notes.push('Risk scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
     if (reasons.includes('opportunity-model')) notes.push('Opportunity scores and factors use different or unversioned models, so their numeric difference is not treated as a domain change.');
@@ -59,6 +64,16 @@
     if (next.has(id)) next.delete(id);
     else next.add(id);
     expandedSnapshots = next;
+  }
+
+  export function revealCheckpoint(id: string): string | null {
+    const exact = timeline.filter(entry => entry.snapshot.id === id);
+    if (exact.length !== 1) return null;
+    timelineExpanded = true;
+    if (!visibleTimeline.includes(exact[0]!)) period = null;
+    if (!matching.includes(exact[0]!)) changedOnly = false;
+    if (!expandedSnapshots.has(id)) toggleSnapshot(id);
+    return `snap-${record.id}-${id}`;
   }
 </script>
 
@@ -79,13 +94,13 @@
   </dl>
 {/if}
 
-<section class="timeline" class:journal={presentation?.current === 'journal'} aria-labelledby={`timeline-heading-${record.id}`}>
+<section class={['timeline', { journal: presentation?.current === 'journal' }]} aria-labelledby={`timeline-heading-${record.id}`}>
   <div class="timeline-header">
     <h3 id={`timeline-heading-${record.id}`}>Evidence timeline <small>{timeline.length} snapshot{timeline.length===1?'':'s'}</small></h3>
     {#if timeline.length}
       <div class="timeline-controls">
         <button aria-expanded={timelineExpanded} aria-controls={timelineExpanded ? `timeline-list-${record.id}` : undefined} onclick={()=>timelineExpanded=!timelineExpanded}>{timelineExpanded?'Collapse all':'Expand all'}</button>
-        <button aria-pressed={changedOnly} onclick={()=>changedOnly=!changedOnly}>Material changes only</button>
+        <button aria-pressed={changedOnly} onclick={()=>{ changedOnly=!changedOnly; period=null; }}>Material changes only</button>
       </div>
     {/if}
   </div>
@@ -93,21 +108,32 @@
   {#if !timeline.length}
     <p class="timeline-empty">No evidence captured yet. Open this case from a Lookup or Bulk result to record the first observation.</p>
   {:else if timelineExpanded}
-    <ol id={`timeline-list-${record.id}`} class="timeline-list" aria-labelledby={`timeline-heading-${record.id}`}>
+    <TimelineOverview times={matching.map(entry => entry.snapshot.capturedAt)} selected={period} choose={value => period = value}
+      clock="Each retained snapshot counts once at its latest capture. Comparisons use the full retained history." />
+    {#if visibleTimeline.some(entry => entry.hasRepeatedObservation)}
+      <p class="timeline-filter-note">First and last observed mark repeat captures of the same snapshot. Captured marks a single observation.</p>
+    {/if}
+    {#if period && !visibleTimeline.length}<p class="timeline-filter-note">No retained snapshots in this period.</p>{/if}
+    <ol id={`timeline-list-${record.id}`} class="timeline-list evidence-path" aria-labelledby={`timeline-heading-${record.id}`}>
       {#each visibleTimeline as entry (entry.snapshot.id)}
-        {@const snapId=`snap-${record.id}-${entry.snapshot.id}`}
-        {@const bodyId=`snap-body-${record.id}-${entry.snapshot.id}`}
-        {@const isExpanded=expandedSnapshots.has(entry.snapshot.id)}
-        <li class="timeline-entry">
+        {const snapId = $derived(`snap-${record.id}-${entry.snapshot.id}`)}
+        {const bodyId = $derived(`snap-body-${record.id}-${entry.snapshot.id}`)}
+        {const isExpanded = $derived(expandedSnapshots.has(entry.snapshot.id))}
+        <li class="timeline-step"><div class="timeline-entry">
           <div class="timeline-entry-head">
             <button id={snapId} class="timeline-toggle" aria-expanded={isExpanded} aria-controls={isExpanded ? bodyId : undefined} onclick={()=>toggleSnapshot(entry.snapshot.id)}>
               <span class="timeline-index">#{entry.displayIndex}</span>
-              <span>{entry.hasRepeatedObservation?'Last observed':'Captured'}</span>{' '}<time datetime={entry.snapshot.capturedAt}>{date(entry.snapshot.capturedAt)}</time>
+              <span class="observation-dates">
+                <span>{entry.hasRepeatedObservation?'Last observed':'Captured'}</span>
+                <time datetime={entry.snapshot.capturedAt}>{date(entry.snapshot.capturedAt)}</time>
+                {#if entry.hasRepeatedObservation}
+                  <span>First observed</span>
+                  <time datetime={entry.snapshot.firstCapturedAt}>{date(entry.snapshot.firstCapturedAt)}</time>
+                {/if}
+              </span>
+              <span class="toggle-label">{isExpanded ? 'Hide details' : 'Details'}</span>
             </button>
             {#if onpincheckpoint}<button type="button" class="btn small" aria-label={`Pin checkpoint ${entry.snapshot.id} for comparison`} onclick={() => onpincheckpoint?.(entry.snapshot.id)}>Pin checkpoint</button>{/if}
-            {#if entry.hasRepeatedObservation}
-              <span class="timeline-repeat">First observed <time datetime={entry.snapshot.firstCapturedAt}>{date(entry.snapshot.firstCapturedAt)}</time></span>
-            {/if}
             <span class="timeline-badges">
               <span class="timeline-badge">{evidenceSourceLabel(entry.snapshot.source)}</span>
               <span class="timeline-badge">{scanDepthLabel(entry.snapshot.scanDepth)}</span>
@@ -120,18 +146,35 @@
             </span>
           </div>
 
+          {#if entry.earlierEndpoint && !entry.orderingLimitation}
+            <p class="timeline-incomparable-note">Earlier observation retained in a repeated snapshot:
+              <time datetime={entry.earlierEndpoint.at}>{date(entry.earlierEndpoint.at)}</time>
+            </p>
+          {/if}
           {#if entry.changes?.length}
             <ul class="timeline-changes" aria-label="Material changes from previous snapshot">
               {#each entry.changes as change}
-                {@const formatted=formatChangeEntry(change)}
-                <li class="timeline-change" class:tone-danger={formatted.tone==='danger'} class:tone-warn={formatted.tone==='warn'} class:tone-good={formatted.tone==='good'}>
+                {const formatted = $derived(formatChangeEntry(change))}
+                <li class={['timeline-change', {
+                  'tone-danger': formatted.tone==='danger',
+                  'tone-warn': formatted.tone==='warn',
+                  'tone-good': formatted.tone==='good',
+                }]}>
                   <strong>{formatted.label}</strong><span class="change-kind">{formatted.kind}</span>
-                  <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true">→</span><span>{formatted.afterText}</span></span>
+                  <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><span>{formatted.afterText}</span></span>
                 </li>
               {/each}
             </ul>
           {/if}
-          {#if entry.hasIncomparableChange}<p class="timeline-incomparable-note">{entry.orderingLimitation ?? incomparableNote(entry.incomparableReasons)}</p>{/if}
+          {#if entry.publications?.length}
+            <div class="timeline-publications">
+              <p>Reported values only. Compare checkpoints from the same publisher to verify a change.</p>
+              {#each entry.publications as row}
+                <p><strong>{row.label}</strong> · Earlier: {row.earlier} · Later: {row.later}</p>
+              {/each}
+            </div>
+          {/if}
+          {#if entry.hasIncomparableChange}<p class="timeline-incomparable-note">{entry.nameserverLimitation ?? ''} {entry.orderingLimitation ?? incomparableNote(entry.incomparableReasons)}</p>{/if}
           {#if entry.collectionContextChanged}<p class="timeline-incomparable-note">Collection choices or execution context differ. This does not establish a change in the domain evidence.</p>{/if}
 
           {#if isExpanded}
@@ -150,10 +193,10 @@
               {/each}
             </div>
           {/if}
-        </li>
+        </div></li>
       {/each}
     </ol>
-    {#if changedOnly && visibleTimeline.length===1 && timeline.length>1}
+    {#if changedOnly && matching.length===1 && timeline.length>1}
       <p class="timeline-filter-note">{filteredIncomparable?'No reliable comparable changes matched. Some observations differ only in context, scan depth, or score-model comparability.':'No reliable comparable changes matched.'}</p>
     {/if}
   {/if}
@@ -161,14 +204,34 @@
 
 <style>
   .journal .timeline-list{gap:18px}.journal .timeline-entry{padding:clamp(16px,3vw,26px);background:color-mix(in srgb,var(--panel-raised) 94%,#d5ad64);border-radius:var(--radius-sm)}.journal .timeline-changes{gap:10px}.journal .timeline-change{line-height:1.7}.journal .timeline-incomparable-note{line-height:1.7;max-width:75ch}
-  .evidence{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-xs)}.evidence dt{color:var(--muted)}.evidence dd{margin:0;overflow-wrap:anywhere}.evidence small{display:block;margin-top:3px;color:var(--amber);line-height:1.45}
+  .evidence{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;margin:0;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-xs)}.evidence dt{color:var(--muted)}.evidence dd{margin:0;overflow-wrap:anywhere}.evidence small{display:block;margin-top:3px;color:var(--amber);font-size:inherit;line-height:1.45}
   .evidence-risk,.risk-model{display:flex;align-items:baseline;column-gap:7px}.evidence-risk{flex-wrap:wrap;row-gap:2px}.risk-model{color:var(--muted);font-size:var(--text-2xs)}
-  .timeline{margin-top:4px}.timeline-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px}.timeline-header h3{margin:0;font:700 var(--text-sm) var(--font-heading)}.timeline-header small{margin-left:8px;color:var(--muted);font-size:var(--text-2xs);font-weight:400}.timeline-controls{display:flex;flex-wrap:wrap;gap:7px}.timeline-controls button,.timeline-toggle{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--mono)}.timeline-controls button[aria-pressed="true"]{color:var(--interface-accent);border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .07)}.timeline-empty,.timeline-filter-note,.timeline-incomparable-note{color:var(--muted);font-size:var(--text-xs)}.timeline-empty{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  .timeline-list,.timeline-changes{display:grid;gap:10px;margin:0;padding:0;list-style:none}.timeline-entry{padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}.timeline-entry-head,.timeline-badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.timeline-toggle{display:flex;gap:8px;align-items:baseline;padding-block:6px;text-align:start;background:var(--panel);cursor:pointer;font-size:var(--text-xs);line-height:1.45}.timeline-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.timeline-toggle time{min-width:0;overflow-wrap:anywhere}.timeline-index{color:var(--muted);font-size:var(--text-2xs);font-weight:700}.timeline-badge{padding:3px 8px;border:1px solid var(--border);border-radius:99px;font:600 var(--text-2xs) var(--mono)}.timeline-baseline{color:var(--accent2)}.timeline-changed{color:var(--danger)}.timeline-incomparable{color:var(--amber)}.timeline-repeat{display:flex;flex-wrap:wrap;gap:2px 6px;color:var(--muted);font:600 var(--text-2xs)/1.45 var(--mono)}
-  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values span{overflow-wrap:anywhere;word-break:break-word}.change-arrow{color:var(--muted)}
-  .timeline-detail{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.timeline-group:not(:last-child){margin-bottom:10px}.timeline-group h4{margin:0 0 6px;color:var(--muted);font:600 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.timeline-group dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:var(--text-xs)}.timeline-group dt{color:var(--muted)}.timeline-group dd{margin:0;overflow-wrap:anywhere;word-break:break-word}.timeline-filter-note{margin-top:10px}
-  @media(max-width:800px){.timeline-change,.timeline-group dl{grid-template-columns:1fr}.timeline-entry-head{align-items:flex-start;flex-direction:column}.timeline-toggle{width:100%;justify-content:flex-start}.change-values{display:grid;grid-template-columns:1fr}}
-  @media(max-width:480px){.timeline-toggle{display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:2px}.timeline-toggle time{grid-column:1 / -1;color:var(--muted);font-size:var(--text-2xs)}}
+  .timeline-publications { display: grid; gap: 4px; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .timeline-publications p { margin: 0; }
+  .timeline{margin-top:4px}.timeline-header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:10px}.timeline-header h3{margin:0;font:700 var(--text-sm) var(--font-heading)}.timeline-header small{margin-left:8px;color:var(--muted);font-size:var(--text-2xs);font-weight:400}.timeline-controls{display:flex;flex-wrap:wrap;gap:7px}.timeline-controls button,.timeline-toggle{min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);font:600 var(--text-2xs) var(--font-sans)}.timeline-controls button[aria-pressed="true"]{color:var(--interface-accent);border-color:rgb(var(--interface-accent-rgb) / .55);background:rgb(var(--interface-accent-rgb) / .07)}.timeline-empty,.timeline-filter-note,.timeline-incomparable-note{color:var(--muted);font-size:var(--text-xs)}.timeline-empty{padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
+  .timeline-list.evidence-path,.journal .timeline-list.evidence-path{gap:0;--track-node:30px}
+  .timeline-step{padding-inline-start:var(--track-indent);padding-bottom:12px;min-width:0}
+  .timeline-list,.timeline-changes{display:grid;gap:10px;margin:0;padding:0;list-style:none}.timeline-entry{padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel-raised)}.timeline-entry-head,.timeline-badges{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.timeline-toggle{display:flex;gap:8px;align-items:baseline;padding-block:6px;text-align:start;background:var(--panel);cursor:pointer;font-size:var(--text-xs);line-height:1.45}.timeline-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.timeline-toggle time{min-width:0;overflow-wrap:anywhere}.timeline-index{color:var(--muted);font-size:var(--text-2xs);font-weight:700}.timeline-badge{padding:3px 8px;border:1px solid var(--border);border-radius:99px;font:600 var(--text-2xs) var(--mono)}.timeline-baseline{color:var(--accent2)}.timeline-changed{color:var(--danger)}.timeline-incomparable{color:var(--amber)}
+  .timeline-toggle{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-height:44px;max-width:100%;align-items:center}
+  .observation-dates{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
+  .observation-dates span{color:var(--muted);font-weight:500}
+  .toggle-label{color:var(--interface-accent);font-weight:650}
+  .timeline-entry{container-type:inline-size;border:0;border-radius:var(--radius-sm)}
+  .timeline-entry-head .btn,.timeline-controls button{min-height:44px}
+  .timeline-badges{min-width:0}
+  .timeline-badge{overflow-wrap:anywhere;white-space:normal}
+  .timeline-detail{border:0;border-top:1px solid var(--border);border-radius:0;background:transparent}
+  .evidence{padding-inline:0;border-inline:0;border-radius:0}
+  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values span{overflow-wrap:anywhere;word-break:break-word}.change-arrow{display:grid;place-items:center;color:var(--muted)}
+  .timeline-detail{margin-top:10px;padding-block:10px}.timeline-group:not(:last-child){margin-bottom:10px}.timeline-group h4{margin:0 0 6px;color:var(--muted);font:600 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.timeline-group dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:var(--text-xs)}.timeline-group dt{color:var(--muted)}.timeline-group dd{margin:0;overflow-wrap:anywhere;word-break:break-word}.timeline-filter-note{margin-top:10px}
+  @media(max-width:800px){.timeline-change,.timeline-group dl{grid-template-columns:1fr}.timeline-entry-head{align-items:flex-start;flex-direction:column}.timeline-toggle{width:100%;justify-content:flex-start}.change-values{display:grid;grid-template-columns:1fr}.change-arrow :global(svg){transform:rotate(90deg)}}
+  @container(max-width:29rem){
+    .timeline-toggle{width:100%;grid-template-columns:auto minmax(0,1fr);row-gap:4px}
+    .observation-dates{grid-template-columns:minmax(0,1fr);gap:1px}
+    .timeline-index{align-self:start}
+    .toggle-label{grid-column:2}
+    .timeline-change,.timeline-group dl{grid-template-columns:minmax(0,1fr)}
+  }
   .collection-limit{display:block;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   .snapshot-factors{display:grid;gap:6px;margin:0;padding-left:18px}
 </style>

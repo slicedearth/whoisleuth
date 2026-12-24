@@ -2,7 +2,7 @@ import { expect, test, isLookupEndpointUrl } from './fixtures';
 import type { Page } from '@playwright/test';
 import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openPacketWizardStep } from './case-response-fixtures';
-import { openCasePacket } from './console-navigation';
+import { openCasePacket, openTabFavourites } from './console-navigation';
 import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { correctionFixture } from '../test/case-delivery-correction-fixture.mts';
@@ -21,9 +21,7 @@ async function clearTabReferences(page: Page) {
 }
 
 async function addLookupFavourite(page: Page) {
-  const summary = page.locator('#console-navigation').getByText('Favourites in this tab', { exact: true });
-  if (await summary.locator('..').getAttribute('open') === null) await summary.click();
-  const favourites = page.getByRole('region', { name: 'Favourites in this tab', exact: true });
+  const favourites = await openTabFavourites(page);
   await favourites.getByRole('combobox', { name: 'Tool, view or reference', exact: true }).selectOption('/lookup');
   await favourites.getByRole('button', { name: 'Add destination favourite', exact: true }).click();
   await expect(favourites.getByRole('navigation', { name: 'Favourite destinations' }).locator('a[href="/lookup"]')).toBeVisible();

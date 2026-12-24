@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 
 import {
+  ArtifactIntegrityError,
   canonicalArtifactJson,
   canonicalArtifactJsonV2,
   SORTED_JSON_V2,
 } from '../packages/evidence/artifact-integrity.mts';
-import { buildCaseReport, buildCaseReportVerificationProjection } from '../packages/cases/case-report.mts';
+import { buildCaseReport, buildCaseReportVerificationProjection, publishedQualityTimeline } from '../packages/cases/case-report.mts';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
 import { assertBoundedJsonStructure, scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { assertCaseBrandProfileIds } from '../packages/cases/case-brand-profile-references.mts';
@@ -22,6 +23,7 @@ import { safeId } from '../packages/cases/case-record-core.mts';
 import type { CaseAudience, CaseRecord } from '../packages/cases/case-model.mts';
 import {
   CASE_REPORT_SCHEMA,
+  CASE_REPORT_SCHEMA_VERSION,
   CASE_IMPORT_VERSIONS,
   CASE_SCHEMA_VERSION,
   INCIDENT_CASE_SCHEMA_VERSION,
@@ -296,14 +298,22 @@ function assertCurrentReportProjection(report: Record<string, unknown>, rawCase:
   if (typeof report.generatedAt !== 'string') {
     throw new TypeError('The CLI case pack contains an invalid or mismatched Case report.');
   }
-  const expected = buildCaseReportVerificationProjection(rawCase, {
+  const options = {
     applicationVersion: reportApplicationVersion(report),
     includeNotes: false,
     generatedAt: report.generatedAt,
-  }, report.schemaVersion as number);
-  if (!canonicalValuesMatch(report, expected)) {
-    throw new TypeError('The CLI case pack contains an invalid or mismatched Case report projection.');
+  };
+  const version = report.schemaVersion as number;
+  const expected = buildCaseReportVerificationProjection(rawCase, options, version);
+  if (canonicalValuesMatch(report, expected)) return;
+  if (version === CASE_REPORT_SCHEMA_VERSION) {
+    // Earlier reports used last-capture chronology, initially with a one-sided
+    // nameserver guard. Admit only the complete, exact prior projections.
+    const prior = buildCaseReportVerificationProjection(rawCase, options, version, true);
+    if (canonicalValuesMatch(report, prior)
+      || canonicalValuesMatch(report, { ...prior, evidenceTimeline: publishedQualityTimeline(rawCase) })) return;
   }
+  throw new TypeError('The CLI case pack contains an invalid or mismatched Case report projection.');
 }
 
 export function buildCliCasePack(
@@ -533,7 +543,7 @@ export function verifyCliCasePack(input: unknown): Readonly<{ caseCount: number 
     throw new TypeError('The CLI case pack structure is not serializable.');
   }
   if (calculated !== integrity.digestSha256) {
-    throw new TypeError('The CLI case pack failed its SHA-256 integrity check.');
+    throw new ArtifactIntegrityError('The CLI case pack failed its SHA-256 integrity check.');
   }
   return Object.freeze({ caseCount: normalised.length });
 }

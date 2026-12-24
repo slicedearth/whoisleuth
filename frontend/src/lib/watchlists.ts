@@ -1,3 +1,5 @@
+import { reviewedDeletion } from './local-mutation-outcome.ts';
+import { singleWatchlistDestination } from './analysis/lookup-watchlist-handoff.ts';
 import { downloadLocalFile } from './download-local-file.ts';
 import {
   appendWatchlistScan,
@@ -12,6 +14,7 @@ import {
   serializeWatchlistStore,
   resolveWatchlistMutationTarget,
   planWatchlistUpdate,
+  assertWatchlistCheckOrder,
   applyReviewedWatchlistUpdate,
   type WatchlistUpdatePreview,
   planHostedWatchlistRestore,
@@ -89,8 +92,12 @@ export async function saveReviewedWatchlistUpdate(reviewed: WatchlistUpdatePrevi
   });
 }
 
-export async function writeWatchlists(all: Watchlists): Promise<void> {
-  await updateBrowserLocalData('watchlists', () => ({ document: boundedWatchlists(all), result: undefined }));
+export async function clearWatchlists(expected: Watchlists): Promise<void> {
+  const verify = reviewedDeletion(expected, 'watchlist collection');
+  await updateBrowserLocalData('watchlists', (current) => {
+    verify(current);
+    return { document: {}, result: undefined };
+  });
 }
 
 export function mergeHostedWatchlist(
@@ -118,21 +125,20 @@ export async function saveSingleDomainWatchlist(
   if (!normalizedName) throw new Error('Watchlist names must be 1–100 characters and use a safe name.');
   const domain = normalizeDomain(result.domain);
   if (!domain) throw new Error('The Lookup target is not a valid watchlist domain.');
-  const checkedAt = observedAt === undefined ? undefined : normalizeExplicitIsoTimestamp(observedAt);
-  if (checkedAt === null) throw new Error('The Lookup observation time is unavailable.');
+  const checkedAt = normalizeExplicitIsoTimestamp(observedAt);
+  if (observedAt !== undefined && checkedAt === null) throw new Error('The Lookup observation time is unavailable.');
   return updateBrowserLocalData('watchlists', (current) => {
     const all = { ...current } as Watchlists;
     const target = resolveWatchlistMutationTarget(all, normalizedName);
     const effectiveName = target.name;
     const previous = target.previous;
-    if (previous && (previous.results.length !== 1 || previous.results[0]?.domain !== domain)) {
+    if (previous && !singleWatchlistDestination(previous, domain)) {
       throw new Error('That name belongs to a different or multi-domain watchlist. Choose another name so unrelated domains are not presented as rechecked.');
     }
     // Compare within the write so a newer check saved by another tab wins.
-    if (checkedAt && previous?.history.some(event => event.checkedAt && event.checkedAt > checkedAt)) {
-      throw new Error('This watchlist already contains a newer check. Run a new Lookup or save this observation to a separate watchlist.');
-    }
-    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain }], { mode, checkedAt });
+    assertWatchlistCheckOrder(previous, checkedAt);
+    // The caller supplies when this result was observed, not when it is saved.
+    const { entry, changes } = appendWatchlistScan(previous, [{ ...result, domain, ...(checkedAt ? { observedAt: checkedAt } : {}) }], { mode, checkedAt });
     Object.defineProperty(all, effectiveName, {
       value: entry,
       writable: true,
@@ -146,7 +152,16 @@ export async function saveSingleDomainWatchlist(
   });
 }
 
-export async function deleteWatchlist(name:string):Promise<Watchlists>{return updateBrowserLocalData('watchlists',(current)=>{const all={...current} as Watchlists;delete all[name];const document=boundedWatchlists(all);return{document,result:document};});}
+export async function deleteWatchlist(name: string, expected: WatchlistEntry): Promise<Watchlists> {
+  const verify = reviewedDeletion(expected, 'watchlist');
+  return updateBrowserLocalData('watchlists', (current) => {
+    verify(Object.hasOwn(current, name) ? current[name] : undefined);
+    const all = { ...current };
+    delete all[name];
+    const document = boundedWatchlists(all);
+    return { document, result: document };
+  });
+}
 
 export async function importWatchlists(value:unknown){return updateBrowserLocalData('watchlists',(current)=>{const result=mergeWatchlistStores(current,value);const watchlists=boundedWatchlists(result.watchlists as Watchlists);return{document:watchlists,result:{added:result.added,updated:result.updated,skipped:result.skipped}};});}
 

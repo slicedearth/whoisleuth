@@ -6,6 +6,7 @@ import { abortable } from './abort.mts';
 
 import {
   fetchRdapDetailedWithTimeout,
+  parseRdapBody,
   type RdapFetch,
 } from './rdap-transport.mts';
 
@@ -163,7 +164,7 @@ function startBootstrap(kind: string, options: BootstrapOptions): BootstrapFligh
       }
       let data: unknown;
       try {
-        data = JSON.parse(response.text);
+        data = parseRdapBody(response.text);
       } catch {
         throw new Error(`IANA bootstrap returned invalid JSON for ${kind}`);
       }

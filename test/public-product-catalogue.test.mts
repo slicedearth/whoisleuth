@@ -52,6 +52,7 @@ import { PUBLIC_CLI_CATALOGUE } from '../frontend/src/lib/generated/public-cli-c
 import { PUBLIC_CLI_GRAMMAR } from '../frontend/src/lib/generated/public-cli-grammar.ts';
 import { PUBLIC_CLI_GUIDANCE } from '../frontend/src/lib/generated/public-cli-guidance.ts';
 import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
+import { locateExampleCue, publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings.ts';
 
 const GENERATED_DIRECTORY = new URL('../frontend/src/lib/generated/', import.meta.url);
 const ROUTES_DIRECTORY = new URL('../frontend/src/routes/(public)/', import.meta.url);
@@ -64,6 +65,24 @@ function strings(value: unknown): string[] {
 }
 
 describe('public product catalogue', () => {
+  test('each interpretation points to a line in the generated example or its safe package summary', async () => {
+    for (const load of Object.values(PUBLIC_EXAMPLE_LOADERS)) {
+      const example = await load();
+      const reading = publicExampleReadings[example.id];
+      const anchor = locateExampleCue(example.id, example.content);
+      assert.ok(anchor, example.id);
+      assert.equal(example.content.slice(anchor.start, anchor.end), reading.cue);
+      assert.ok(example.content.split('\n')[anchor.line - 1]?.includes(reading.cue));
+      assert.ok(example.content.includes(anchor.before + reading.cue + anchor.after));
+      assert.equal(locateExampleCue(example.id, example.content + '\n' + example.content), null);
+      assert.equal(locateExampleCue(example.id, 'missing'), null);
+      if (example.id === 'case-handoff') {
+        assert.equal(anchor.start, example.content.indexOf(reading.cue));
+        assert.equal(locateExampleCue(example.id, example.content.replace(reading.cue, '')), null);
+      }
+      if ('binaryBase64' in example) assert.ok(!example.content.includes(example.binaryBase64));
+    }
+  });
   test('the two-command Lookup handoff retains a private original and creates a validated browser replay', async t => {
     const now = '2026-10-01T00:00:00.000Z';
     t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
@@ -239,6 +258,7 @@ describe('public product catalogue', () => {
     const files = publicExamples().examples.filter(example => example.id.startsWith('saved-lookup-'));
     assert.equal(files.length, 2);
     const [earlier, later] = files;
+    assert.deepEqual(files.map(file => file.downloadName), ['earlier.json', 'later.json']);
     const first = parseCliLookupDocument(earlier!.content);
     assert.equal(first.query, 'example.test');
     const second = parseCliLookupDocument(later!.content);
@@ -274,7 +294,8 @@ describe('public product catalogue', () => {
     assert.equal(recheck.sources[1]!.sourceState, 'unavailable');
     assert.equal(recheck.sources[1]!.observationHostname, null);
     assert.ok(Date.parse(recheck.sources[0]!.observedAt) < Date.parse(recheck.sources[1]!.observedAt));
-    assert.match(recheck.sources[0]!.role, /not current contrary evidence/u);
+    assert.match(recheck.sources[0]!.role, /Earlier capture only/u);
+    assert.match(recheck.conclusion, /not evidence for or against the current state/u);
     assert.match(recheck.conclusion, /Not established.*no later page content/u);
     for (const example of methodology.examples) {
       assert.ok(METHODOLOGY_TOPICS.some(topic => example.rule.href === `#method-${topic.id}`));

@@ -1,5 +1,5 @@
 import { analyzeDomainIdn } from '../lib/idn-confusables.mts';
-import { profileSignals, type BrandProfileSignalProfile } from '../packages/analysis/brand-profile-signals.mts';
+import { prepareProfileSignals, type BrandProfileSignalProfile } from '../packages/analysis/brand-profile-signals.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import { canonicalRegistrableDomain } from '../packages/analysis/registrable-domain.mts';
 import { explainRiskScore } from '../packages/analysis/risk-scoring.mts';
@@ -50,6 +50,7 @@ export function explainCliLookupRisk(
   document: UnknownRecord,
   profile: BrandProfileSignalProfile | null,
   mode: unknown = document.mode,
+  signals = prepareProfileSignals(profile),
 ) {
   if (document.type !== undefined && document.type !== 'domain') return null;
   const availability = record(document.availability);
@@ -66,7 +67,7 @@ export function explainCliLookupRisk(
   return explainRiskScore({
     domain,
     availability: availability.state,
-    ...profileSignals(domain, availability, profile),
+    ...signals(domain, availability),
     hasActiveBrandProfile: Boolean(profile),
     idnReferenceMatch: profile ? Boolean(analyzeDomainIdn(domain, profile.officialDomains)?.referenceMatches.length) : null,
     mutationTypes: document.mutationTypes,

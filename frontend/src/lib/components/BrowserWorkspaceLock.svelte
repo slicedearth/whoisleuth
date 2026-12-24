@@ -23,12 +23,19 @@
     mounted = true;
     try { minutes = readWorkspaceIdleMinutes(id); } catch (cause) { error = cause instanceof Error ? cause.message : 'Idle-lock settings could not be read.'; }
     arm();
-    const activity = (event: Event) => { if (event.isTrusted) { timer?.activity(); message = ''; } };
+    const activity = (event: Event) => { if (event.isTrusted) { message = ''; timer?.activity(); } };
     const visibility = () => { timer?.check(); };
     const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart'] as const;
     for (const event of events) window.addEventListener(event, activity, { capture: true, passive: true });
     document.addEventListener('visibilitychange', visibility);
-    return () => { mounted = false; timer?.dispose(); for (const event of events) window.removeEventListener(event, activity, true); document.removeEventListener('visibilitychange', visibility); };
+    window.addEventListener('focus', visibility);
+    return () => {
+      mounted = false;
+      timer?.dispose();
+      for (const event of events) window.removeEventListener(event, activity, true);
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('focus', visibility);
+    };
   });
   function select(event: Event) {
     if (!mounted) return;
@@ -43,7 +50,7 @@
   <label>Auto-lock<select value={minutes} onchange={select} aria-describedby={`lock-policy-${id}`}>
     {#each WORKSPACE_IDLE_MINUTES as value}<option value={value}>{value ? `${value} minutes idle` : 'Off'}</option>{/each}
   </select></label>
-  <span id={`lock-policy-${id}`} class:inactive={minutes === 0} class="lock-policy">Locking reloads this tab. Saved encrypted drafts remain; other unsaved page state is lost. This setting applies only to this tab and workspace.</span>
+  <span id={`lock-policy-${id}`} class={['lock-policy', { inactive: minutes === 0 }]}>Locking reloads this tab. Saved encrypted drafts remain; other unsaved page state is lost. This setting applies only to this tab and workspace.</span>
   {#if error}<span role="alert">{error}</span>{/if}
   {#if message}<span role="status">{message}</span>{/if}
 </span>

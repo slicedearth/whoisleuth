@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { Encoder, Byte } from '@nuintun/qrcode';
-import { encode } from 'fast-png';
+import { decode, encode } from 'fast-png';
 import { zlibSync } from 'fflate';
 import { reviewQrInput } from '../packages/investigation/qr-intake.mts';
-import { decodeEvidencePng } from '../packages/evidence/png-pixels.mts';
+import { decodeEvidencePng, decodeWorkerPng } from '../packages/evidence/png-pixels.mts';
+import { loadRegionKernel } from '../frontend/src/lib/region-kernel.ts';
 import { updateCrc32 } from '../packages/interchange/crc32.mts';
 import { createDocumentIntake } from '../packages/investigation/document-intake.mts';
 import { selectedQrFixture } from '../fixtures/selected-input-examples.mts';
@@ -34,6 +35,95 @@ function png(header: Uint8Array, raw: Uint8Array) {
   for (const part of parts) { bytes.set(part, offset); offset += part.length; }
   return bytes;
 }
+
+test('RGBA decoding respects input views and owns the returned pixel bytes', () => {
+  const data = Uint8Array.of(3, 15, 33, 0, 197, 176, 5, 255);
+  const encoded = encode({ width: 2, height: 1, data, channels: 4 });
+  const buffer = new Uint8Array(encoded.length + 9);
+  buffer.set(encoded, 5);
+  const decoded = decodeEvidencePng(buffer.subarray(5, -4));
+  buffer.fill(0);
+  assert.deepEqual(decoded.pixels, new Uint8ClampedArray(data));
+});
+
+for (const channels of [3, 4] as const) test(`all five row filters preserve ${channels}-channel pixels and reject malformed data`, async () => {
+  const { rows } = await loadRegionKernel();
+  const header = new Uint8Array(13), view = new DataView(header.buffer);
+  const width = 421, height = 31;
+  view.setUint32(0, width); view.setUint32(4, height);
+  header.set([8, channels === 3 ? 2 : 6], 8);
+  const stride = width * channels + 1;
+  let seed = 7001;
+  const raw = Uint8Array.from({ length: height * stride }, (_, i) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return i % stride ? seed >>> 24 : (i / stride) % 5;
+  });
+  for (let first = 0; first < 5; first++) {
+    raw[0] = first;
+    const data = png(header, raw);
+    const independent = decode(data);
+    const pixels = Uint8ClampedArray.from({ length: width * height * 4 }, (_, index) => {
+      const component = index % 4;
+      return component >= channels ? 255 : independent.data[Math.floor(index / 4) * channels + component]!;
+    });
+    for (const decoder of [undefined, rows]) {
+      assert.deepEqual(decodeEvidencePng(data, decoder), { width, height, pixels });
+      assert.deepEqual(await decodeWorkerPng(data, decoder), { width, height, pixels });
+    }
+  }
+  const corrupt = png(header, raw);
+  corrupt[corrupt.length - 1]! ^= 1;
+  for (const data of [corrupt, png(header, raw.subarray(1)), png(header, new Uint8Array(raw.length + 1))]) {
+    assert.throws(() => decodeEvidencePng(data));
+    assert.throws(() => decodeEvidencePng(data, rows));
+    await assert.rejects(decodeWorkerPng(data, rows));
+  }
+  raw[stride] = 5;
+  assert.throws(() => decodeEvidencePng(png(header, raw), rows));
+  await assert.rejects(decodeWorkerPng(png(header, raw), rows));
+  assert.throws(() => decodeEvidencePng(png(header, raw)));
+});
+
+test('split image data keeps its pixels when metadata surrounds the stream', async () => {
+  const { rows } = await loadRegionKernel();
+  const original = encode({ width: 1, height: 1, channels: 4, data: Uint8Array.of(17, 3, 72, 208) });
+  const header = original.subarray(0, 33);
+  const end = original.subarray(-12);
+  const note = chunk('tEXt', Uint8Array.of(120, 0, 49));
+  const stream = zlibSync(Uint8Array.of(0, 17, 3, 72, 208));
+  const first = chunk('IDAT', stream.subarray(0, 1)), last = chunk('IDAT', stream.subarray(1));
+  const empty = chunk('IDAT', new Uint8Array());
+  const split = Buffer.concat([header, note, note, first, ...Array(512).fill(empty), last, note, end]);
+  for (const decoder of [undefined, rows]) {
+    assert.deepEqual(decodeEvidencePng(split, decoder), decodeEvidencePng(original));
+    for (const invalid of [
+      [header, first, note, last, end],
+      [header, header.subarray(8), first, last, end],
+      [header, chunk('acTL', new Uint8Array(8)), first, last, end],
+      [header, chunk('tRNS', Uint8Array.of(0, 0)), first, last, end],
+      [header, first, last, end, note],
+    ]) assert.throws(() => decodeEvidencePng(Buffer.concat(invalid), decoder));
+  }
+});
+
+test('complex layouts keep the portable decoder and exact transparency', () => {
+  const unexpected = (): never => { throw new Error('Unexpected truecolour filter path'); };
+  const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+  const palette = chunk('PLTE', Uint8Array.of(3, 6, 9, 23, 29, 31));
+  for (const [depth, colour, interlace, extra, scanline, pixel] of [
+    [8, 3, 0, [palette, chunk('tRNS', Uint8Array.of(255, 64))], [1], [23, 29, 31, 64]],
+    [8, 2, 0, [chunk('tRNS', Uint8Array.of(0, 3, 0, 6, 0, 9))], [3, 6, 9], [3, 6, 9, 0]],
+    [8, 2, 0, [palette], [85, 72, 65], [85, 72, 65, 255]],
+    [16, 2, 0, [chunk('tRNS', Uint8Array.of(3, 3, 6, 6, 9, 9))], [3, 4, 6, 6, 9, 9], [3, 6, 9, 255]],
+    [16, 0, 0, [], [128, 128], [128, 128, 128, 255]],
+    [8, 6, 1, [], [3, 6, 9, 254], [3, 6, 9, 254]],
+  ] as const) {
+    const header = chunk('IHDR', Uint8Array.of(0, 0, 0, 1, 0, 0, 0, 1, depth, colour, 0, 0, interlace));
+    const bytes = Buffer.concat([signature, header, ...extra,
+      chunk('IDAT', zlibSync(Uint8Array.of(0, ...scanline))), chunk('IEND', new Uint8Array())]);
+    assert.deepEqual([...decodeEvidencePng(bytes, unexpected).pixels], pixel);
+  }
+});
 
 test('packed grayscale images preserve row padding and unsupported interlacing is explicit', () => {
   for (const depth of [1, 2, 4]) {
@@ -116,8 +206,39 @@ test('blank, corrupt, oversized and truncated PNGs remain distinct from decoded 
   assert.throws(() => decodeEvidencePng(oversized), /width/u);
 });
 
-test('PNG inflation cannot exceed its declared image dimensions', () => {
+test('PNG inflation cannot exceed its declared image dimensions', async () => {
   const header = new Uint8Array(13), hv = new DataView(header.buffer); hv.setUint32(0, 1); hv.setUint32(4, 1); header.set([8, 6, 0, 0, 0], 8);
   const bomb = png(header, new Uint8Array(1_000_000));
   assert.throws(() => decodeEvidencePng(bomb), /decompression bound/u);
+  await assert.rejects(decodeWorkerPng(bomb), /decompression bound/u);
+});
+
+test('worker and synchronous decoding accept an image split across tiny and empty data chunks', async () => {
+  const header = new Uint8Array(13), view = new DataView(header.buffer);
+  view.setUint32(0, 3); view.setUint32(4, 1); header.set([8, 6], 8);
+  const raw = Uint8Array.from({ length: 13 }, (_, index) => index);
+  const original = png(header, raw);
+  const split = Buffer.concat([
+    original.subarray(0, 33),
+    ...Array.from(zlibSync(raw), byte => chunk('IDAT', Uint8Array.of(byte))),
+    chunk('IDAT', new Uint8Array()),
+    original.subarray(-12),
+  ]);
+  const expected = decodeEvidencePng(original);
+  assert.deepEqual(await decodeWorkerPng(split), expected);
+  assert.deepEqual(decodeEvidencePng(split), expected);
+});
+
+test('workers may lack native inflation but cannot fall back after a stream failure', async t => {
+  const bytes = encode({ width: 1, height: 1, data: Uint8Array.of(20, 40, 60, 255), channels: 4 });
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'DecompressionStream')!;
+  t.after(() => { Object.defineProperty(globalThis, 'DecompressionStream', saved); });
+  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: undefined });
+  assert.deepEqual(await decodeWorkerPng(bytes), decodeEvidencePng(bytes));
+
+  const error = new Error('Decoder refused the stream');
+  Object.defineProperty(globalThis, 'DecompressionStream', { configurable: true, value: class extends TransformStream {
+    constructor() { super({ transform() { throw error; } }); }
+  } });
+  await assert.rejects(decodeWorkerPng(bytes), caught => caught === error);
 });

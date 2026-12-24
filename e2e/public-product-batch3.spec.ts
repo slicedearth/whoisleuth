@@ -103,6 +103,10 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
     await expect(documentation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
   }
   const productReferences = page.getByRole('navigation', { name: 'Product references' });
+  await expect(productReferences.getByRole('heading')).toHaveText(['Start', 'Learn', 'Reference']);
+  const inPage = await productReferences.locator('a[href^="#"]').evaluateAll(links => links.map(link => link.getAttribute('href')!));
+  expect(inPage).toContain('#topics');
+  for (const fragment of inPage) await expect(page.locator(fragment)).toHaveCount(1);
   for (const href of ['/cli', '/cli/commands', '/methodology', '/coverage', '/examples']) {
     await expect(productReferences.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
@@ -127,7 +131,12 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await visitPublicPage(page, '/cli');
   await expect(page.locator('.reference-tree')).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  const toggle = page.locator('.page-sections summary');
+  await toggle.press('Enter');
   await expect(page.locator('.page-sections').getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(page.locator('.page-sections details')).not.toHaveAttribute('open');
   await expect(page.locator('.public-section-navigation')).toHaveCount(0);
   expect((await page.locator('.reference-document').boundingBox())?.width ?? 0).toBeGreaterThan(800);
   const configuration = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Configuration profiles$/u }) });
@@ -159,13 +168,13 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await page.setViewportSize({ width: 320, height: 700 });
   await visitPublicPage(page, '/cli');
   const siteMenu = page.locator('.site-menu');
-  await siteMenu.getByText('Menu', { exact: true }).click();
+  await siteMenu.locator('summary').click();
   const mobileNavigation = siteMenu.getByRole('navigation', { name: 'Public navigation' });
   for (const [label, href] of [['Demo', '/demo'], ['Resources', '/resources'], ['CLI', '/cli']] as const) {
     await expect(mobileNavigation.getByRole('link', { name: label, exact: true })).toHaveAttribute('href', href);
   }
   await expect(mobileNavigation.getByRole('link', { name: 'Overview', exact: true })).toHaveCount(0);
-  await siteMenu.getByText('Menu', { exact: true }).click();
+  await siteMenu.locator('summary').click();
   await page.getByRole('button', { name: 'Browse documentation', exact: true }).click();
   documentation = page.getByRole('navigation', { name: 'Documentation' });
   await expect(documentation.getByRole('link', { name: 'Methodology', exact: true })).toBeVisible();
@@ -178,9 +187,10 @@ test('the narrow homepage menu closes on outside clicks without blocking other c
   await page.setViewportSize({ width: 390, height: 844 });
   await visitPublicPage(page, '/');
   const menu = page.locator('.site-menu');
-  const trigger = menu.getByText('Menu', { exact: true });
+  const trigger = menu.locator('summary');
   const navigation = menu.getByRole('navigation', { name: 'Public navigation' });
 
+  await expect(trigger).toHaveAccessibleName('Menu');
   await trigger.press('Enter');
   await expect(navigation).toBeVisible();
   await navigation.click({ position: { x: 4, y: 4 } });
@@ -218,6 +228,7 @@ test('long reference labels remain distinct and the mobile navigator works by ke
         await expect(page.locator('.reference-tree').getByRole('link', { name: 'Reporting and takedown guidance', exact: true })).toHaveAttribute('aria-current', 'page');
       } else {
         await expect(trigger).toBeVisible();
+        await expect(trigger).toBeEnabled();
         await trigger.focus();
         await page.keyboard.press('Enter');
         const dialog = page.getByRole('dialog', { name: 'Documentation', exact: true });
@@ -299,14 +310,36 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
       expect(JSON.parse(await readFile((await download.path())!, 'utf8')).query).toBe('example.test');
     }
 
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const ends = await quickTasks.locator('.copyable-command').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().bottom));
-    expect(ends).toHaveLength(3);
-    expect(Math.max(...ends) - Math.min(...ends)).toBeLessThanOrEqual(1);
+    for (const width of [1180, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const boxes = await quickTasks.locator('.copyable-command').evaluateAll(elements => elements.map(element => {
+        const { top, bottom } = element.getBoundingClientRect();
+        return { top, bottom };
+      }));
+      expect(boxes).toHaveLength(3);
+      const sampleStarts = await quickTasks.locator('.sample-downloads').evaluateAll(groups =>
+        groups.map(group => group.querySelector('button,a')!.getBoundingClientRect().top));
+      expect(sampleStarts).toHaveLength(3);
+      expect(Math.max(...sampleStarts) - Math.min(...sampleStarts)).toBeLessThanOrEqual(1);
+      const copyBoxes = await quickTasks.locator('li .copy-control button').evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().top + button.getBoundingClientRect().height / 2));
+      expect(copyBoxes).toHaveLength(3);
+      const headings = await quickTasks.locator('li header').evaluateAll(elements =>
+        elements.map(element => element.getBoundingClientRect().top + element.getBoundingClientRect().height / 2));
+      expect(headings).toHaveLength(3);
+      for (const [i, box] of boxes.entries()) {
+        expect(copyBoxes[i]!).toBeLessThan(box.top);
+        expect(Math.abs(copyBoxes[i]! - headings[i]!)).toBeLessThanOrEqual(1);
+      }
+      for (const edge of ['top', 'bottom'] as const) {
+        const positions = boxes.map(box => box[edge]);
+        expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
+      }
+    }
 
     for (const width of [1920, 3840]) {
       await page.setViewportSize({ width, height: 1080 });
-      await page.goto('/resources/lookalike-domain-checker');
+      await visitPublicPage(page, '/resources/lookalike-domain-checker');
       const paragraph = page.locator('.reference-heading > p:not(.eyebrow)');
       await expect(paragraph).toContainText('Similar spelling is a lead');
       const proseBox = await paragraph.boundingBox();
@@ -315,6 +348,29 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
       await expectNoHorizontalOverflow(page);
     }
   }
+});
+
+test('the command index stays beside the current detail on wide screens, with a filtered keyboard return', async ({ page }) => {
+  await page.setViewportSize({ width: 1680, height: 900 });
+  await page.goto('/cli/commands#command-lookup');
+  const index = page.getByRole('navigation', { name: 'Filtered commands' });
+  const detail = page.locator('[data-command-detail="lookup"]');
+  await expect(detail).toBeFocused();
+  await expect(index.locator('[aria-current] code')).toHaveText('lookup');
+  const left = (await index.boundingBox())!;
+  expect(left.x + left.width).toBeLessThanOrEqual((await detail.boundingBox())!.x);
+  const search = page.getByRole('searchbox', { name: 'Search commands' });
+  await search.fill('workflow-plan');
+  await expect(index.getByRole('link')).toHaveCount(1);
+  await detail.locator('.back-to-results').click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('workflow-plan');
+  await page.locator('article[data-command="workflow-plan"] .command-open').press('Enter');
+  await expect(index.locator('[aria-current] code')).toHaveText('workflow-plan');
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect(index).toBeHidden();
+  await expect(page.locator('[data-command-detail="workflow-plan"]')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('filters and opens the canonical CLI catalogue entirely by keyboard', async ({ page }) => {
@@ -340,7 +396,8 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${CLI_COMMANDS.length} commands.`);
 
   const command = catalogue.locator('article[data-command="workflow-plan"]');
-  const open = command.getByRole('button');
+  const open = command.getByRole('link');
+  await expect(open).toHaveAttribute('href', '#command-workflow-plan');
   await expect(open).toHaveAccessibleName(/^workflow-plan\b.*View command$/u);
   await expect(open).toContainText('View command');
   await open.focus();
@@ -355,7 +412,9 @@ test('filters and opens the canonical CLI catalogue entirely by keyboard', async
   await expect(page).toHaveURL(/\?q=workflow-plan#commands$/u);
   await open.click();
   await workspace.getByRole('combobox', { name: 'Jump to command' }).selectOption('lookup');
-  await expect(catalogue.locator('article[data-command-detail="lookup"]')).toBeFocused();
+  const lookup = catalogue.locator('article[data-command-detail="lookup"]');
+  await expect(lookup).toBeFocused();
+  await expect(lookup).toContainText('Network unless --plan');
   await expect(page).toHaveURL(/\/cli\/commands#command-lookup$/u);
   await catalogue.locator('summary').filter({ hasText: /^Interpretation and limits$/u }).click();
   await expect(catalogue.getByRole('region', { name: 'Operational boundary' })).toBeVisible();
@@ -376,7 +435,7 @@ test('keeps legacy CLI filters shareable and distinguishes conditional networkin
   await expect(group).toHaveValue('utilities');
   await expect(mode).toHaveValue('network');
   await expect(catalogue.getByRole('checkbox', { name: 'Common commands only' })).toBeChecked();
-  await expect(doctor).toContainText('Conditional network');
+  await expect(doctor).toContainText('Offline unless --network');
   await mode.selectOption('conditional_network');
   await expect(doctor).toBeVisible();
   const status = catalogue.getByRole('status');
@@ -476,6 +535,30 @@ test('opens a directly linked CLI command without loading unrelated command deta
   await expect(command.getByRole('heading', { name: 'workflow-plan', exact: true })).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalOverflow(page);
   expect(investigationRequests).toEqual([]);
+});
+
+test('narrow command filters stay in place when a result opens in a separate tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cli/commands');
+  const catalogue = page.getByTestId('public-cli-catalogue');
+  const filters = catalogue.getByRole('button', { name: /^Filters/u });
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await filters.click();
+  await catalogue.getByRole('combobox', { name: 'Group' }).selectOption('utilities');
+  await filters.click();
+  await expect(filters).toHaveAccessibleName('Filters (1 active)');
+  await expect(page).toHaveURL(/group=utilities/u);
+  const result = catalogue.locator('article[data-command="doctor"]').getByRole('link');
+  const destination = await openNativeLinkInNewTab(page, result);
+  try {
+    await expect(destination).toHaveURL(/group=utilities#command-doctor$/u);
+    await expect(destination.locator('[data-command-detail="doctor"]')).toBeVisible();
+  } finally {
+    await destination.close();
+    await page.bringToFront();
+  }
+  await expect(result).toBeVisible();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
 });
 
 test('command and return links preserve open-in-new-tab activation @timing-sensitive', { tag: '@cross-browser-critical' }, async ({ page }) => {
@@ -605,7 +688,7 @@ test('reveals related CLI commands even when the current filters exclude them', 
   const search = catalogue.getByRole('searchbox', { name: 'Search commands' });
   await search.fill('lookup');
   const source = catalogue.locator('article[data-command="lookup"]');
-  await source.locator(':scope > .command-row > button').click();
+  await source.locator(':scope > .command-row > a').click();
   const sourceDetail = catalogue.locator('article[data-command-detail="lookup"]');
   const related = sourceDetail.locator('.related-commands a').first();
   const targetId = (await related.getAttribute('href'))?.replace('#command-', '') ?? '';
@@ -622,10 +705,19 @@ test('keeps the final CLI section current at the end of the document', async ({ 
   await page.goto('/cli');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const contents = page.locator('.page-sections');
-  await expect(contents.getByRole('link', { name: 'More documentation' })).toHaveAttribute('aria-current', 'location');
+  await expect(contents.locator('summary')).toContainText('Examples, evidence rules and request policy');
+  await contents.locator('summary').click();
+  await expect(contents.getByRole('link', { name: 'Examples, evidence rules and request policy' })).toHaveAttribute('aria-current', 'location');
 });
 
 test('the reference sidebar keeps the current page and active section in view without scrolling the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto('/coverage');
+  const coverage = page.locator('.desktop-navigation').getByRole('link', { name: 'Coverage', exact: true });
+  await expect(coverage).toHaveAttribute('aria-current', 'page');
+  await expect(coverage).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/methodology');
   const sidebar = page.locator('.reference-sidebar');
@@ -641,19 +733,28 @@ test('the reference sidebar keeps the current page and active section in view wi
   // Methodology is listed below the first viewport of the sidebar tree.
   await expect.poll(() => tree.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await within(current);
+  await expect(current).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const sections = sidebar.getByRole('navigation', { name: 'Methodology sections' });
+  const trigger = sections.locator('summary');
+  await expect(trigger).toContainText('Analyst field cards');
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  const atEnd = await page.evaluate(() => window.scrollY);
+  await trigger.press('Enter');
   const last = sections.getByRole('link').last();
   await expect(last).toHaveAttribute('aria-current', 'location');
-  // This page's sections scroll in their own area above the page tree.
-  const sectionArea = sidebar.locator('.current-sections');
+  // The compact outline scrolls independently of the page tree.
+  const sectionArea = sections.locator('details ul');
   await expect.poll(async () => {
     const [outer, inner] = await Promise.all([sectionArea.boundingBox(), last.boundingBox()]);
     return Boolean(outer && inner && inner.y + inner.height <= outer.y + outer.height);
   }).toBe(true);
   await within(last, sectionArea);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(atEnd);
   await within(current);
 });
 
@@ -669,9 +770,9 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   });
   await page.goto('/methodology');
   await expect(page.locator('.topic-grid article')).toHaveCount(PUBLIC_METHODOLOGY.topics.length);
-  await expect(page.getByRole('heading', { name: 'Authority-aware registration decisions' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Deliberate non-inferences' })).toBeVisible();
-  const authority = page.locator('.topic-grid article').filter({ has: page.getByRole('heading', { name: 'Authority-aware registration decisions' }) });
+  await expect(page.getByRole('heading', { name: 'How to tell whether a domain is registered' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What the evidence cannot prove' })).toBeVisible();
+  const authority = page.locator('#method-authority');
   await expect(authority).toContainText('positive authoritative DNS delegation can support registered status at medium confidence');
   await expect(authority).toContainText('Missing DNS never proves availability');
   for (const theme of ['light', 'dark'] as const) {
@@ -692,12 +793,17 @@ test('renders methodology and deferred coverage from fixed metadata without requ
 
   await page.goto('/coverage');
   await expect(page.locator('.distinction-grid article')).toHaveCount(PUBLIC_COVERAGE_SUMMARY.distinctions.length);
+  await expect(page.getByRole('heading', { name: 'What we test' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Which sources responded during your lookup' })).toBeVisible();
   const open = page.getByRole('button', { name: 'Open capability catalogue' });
+  await expect(open).toBeEnabled();
   await open.focus();
   await page.keyboard.press('Enter');
   const catalogue = page.getByTestId('public-coverage-catalogue');
   await expect(catalogue).toBeVisible();
-  await expect(catalogue.getByRole('status')).toContainText('implemented capability families');
+  await expect(catalogue.getByRole('status')).toContainText('capabilities');
+  await expect(catalogue).toContainText('tested behaviour, not live availability');
+  await expect(catalogue.locator('dd').filter({ hasText: /^\s*$/u })).toHaveCount(0);
   const optional = catalogue.getByRole('heading', { name: 'Optional scheduled monitoring worker', exact: true });
   const standard = catalogue.getByRole('heading', { name: 'DNS intelligence', exact: true });
   await expect(optional).toBeVisible();
@@ -718,7 +824,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await expect(cards).toHaveCount(1);
   await expect(standard).toBeVisible();
   await expect(cards).toContainText('Resolver answers are point-in-time publications and do not prove provider ownership or control.');
-  await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${total} implemented capability families.`);
+  await expect(catalogue.getByRole('status')).toHaveText(`Showing 1 of ${total} capabilities.`);
   await search.fill('point-in-time publications');
   await expect(cards).toHaveCount(1);
   await expect(standard).toBeVisible();
@@ -726,7 +832,7 @@ test('renders methodology and deferred coverage from fixed metadata without requ
   await expect(cards).toHaveCount(0);
   await optionalOnly.check();
   await search.fill('private-coverage-query.example.test');
-  await expect(catalogue.getByRole('status')).toHaveText(`Showing 0 of ${total} implemented capability families.`);
+  await expect(catalogue.getByRole('status')).toHaveText(`Showing 0 of ${total} capabilities.`);
   await expect(catalogue.getByText(/No capabilities match the selected filters/u)).toBeVisible();
   expect(await page.evaluate(() => `${location.href} ${JSON.stringify(localStorage)} ${JSON.stringify(sessionStorage)}`)).not.toContain('private-coverage-query');
   await reset.focus(); await page.keyboard.press('Enter');
@@ -789,15 +895,19 @@ test('contains an optional chunk preload failure without a page error', async ({
     : route.fallback()));
   const failedChunk = page.waitForRequest((request) => isCoverageChunk(request.url()));
   await page.goto('/coverage');
-  await page.getByRole('button', { name: 'Open capability catalogue' }).hover();
+  const open = page.getByRole('button', { name: 'Open capability catalogue' });
+  await expect(open).toBeEnabled();
+  await open.hover();
   await failedChunk;
   await page.waitForFunction(() => Reflect.get(window, '__coverageFailureEvaluated') === true);
-  await page.getByRole('button', { name: 'Open capability catalogue' }).click();
+  await open.click();
   await expect(page.getByRole('alert')).toContainText('Capability details could not be loaded.');
   expect(pageErrors).toEqual([]);
 });
 
-test('opens, filters and downloads a large synthetic example without workspace access', async ({ page }, testInfo) => {
+test('opens, filters and downloads a large synthetic example without workspace access', async ({ page, browserName }, testInfo) => {
+  // Include links in native keyboard navigation on macOS WebKit.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   const investigationRequests = collectInvestigationRequests(page);
   const exampleChunks = new Map(PUBLIC_EXAMPLES_INDEX.examples.map(example =>
     [productionChunkPath(`src/lib/generated/public-example-outputs/${example.id}.ts`), example.id]));
@@ -824,7 +934,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
   await accountDetails.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(accountDetails).toHaveAttribute('open', '');
-  await expect(accounts).toContainText('neither its path nor viewport');
+  await expect(accounts).toContainText('neither the page path nor the size of the browser window');
   for (const story of await stories.all()) {
     const details = story.locator('details');
     if (await details.getAttribute('open') === null) await details.locator('summary').click();
@@ -899,10 +1009,27 @@ test('opens, filters and downloads a large synthetic example without workspace a
       await useTheme(page, theme);
       for (const [width, height] of [[1280, 720], [1024, 768], [390, 844], [320, 700]] as const) {
         await page.setViewportSize({ width, height });
-        await outcomes.scrollIntoViewIfNeeded();
+        // Start at the same anchor as the page outline. Centring the entire
+        // expanded section can place an arbitrary control under the sticky bar.
+        const heading = outcomes.locator('#worked-outcomes-title');
+        await heading.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
         await expectNoHorizontalOverflow(page);
         if (width === 320) {
+          const toolbar = page.locator('.reference-sidebar');
+          const bar = await toolbar.boundingBox();
+          expect(bar).not.toBeNull();
+          const belowToolbar = bar!.y + bar!.height;
+          expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(belowToolbar);
           expect((await new AxeBuilder({ page }).include('.worked-outcomes').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+          const controls = outcomes.locator('summary, a');
+          await expect(controls).toHaveCount(9);
+          await controls.first().focus();
+          for (const [index, control] of (await controls.all()).entries()) {
+            if (index) await page.keyboard.press(nextControl);
+            await expect(control).toBeFocused();
+            await expect(control).toBeInViewport({ ratio: 1 });
+            expect((await control.boundingBox())!.y).toBeGreaterThanOrEqual(belowToolbar);
+          }
         }
         if (density === 'comfortable' && (width === 320 || width === 1280) && captureVisualEvidenceEnabled()) {
           await outcomes.screenshot({ path: testInfo.outputPath(`examples-outcomes-${theme}-${width}.png`) });
@@ -911,7 +1038,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
     }
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await accounts.getByRole('link', { name: 'Inspect the two source accounts', exact: true }).click();
+  await accounts.getByRole('link', { name: 'Compare the two reports', exact: true }).click();
   await expect(page).toHaveURL(/\/methodology#method-example-conflicting-page-accounts$/u);
   await expect(page.locator('#method-example-conflicting-page-accounts')).toHaveAttribute('open', '');
   await page.goto('/examples');

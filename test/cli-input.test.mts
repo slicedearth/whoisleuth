@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { inputPipe } from './helpers/input-pipe.mts';
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { promisify } from 'node:util';
 
 import { readCliHeaderInput, readCliTextInput } from '../cli/input.mts';
 import { CLI_SOURCE_EXECUTABLE } from '../tools/cli-source-executable.mts';
+import { interruptCli, interruptPreload } from './helpers/cli-interrupt.mts';
 import { environmentWithoutV8Coverage } from './helpers/subprocess-environment.mts';
 
 const execFileAsync = promisify(execFile);
@@ -28,12 +30,13 @@ test('reads bounded regular files and explicit symbolic-link targets', async () 
   }
 });
 
-test('rejects a named pipe promptly at the shared CLI path boundary', { skip: process.platform === 'win32' }, async () => {
+test('rejects a named pipe promptly at the shared CLI path boundary', { timeout: 10_000 }, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-input-'));
   try {
-    const fifo = path.join(directory, 'input.pipe');
-    await execFileAsync('mkfifo', [fifo]);
-    await assert.rejects(readCliTextInput(fifo, null, { maximumBytes: 64, label: 'Fixture' }), /regular file/iu);
+    const fifo = await inputPipe(t, directory);
+    for (const read of [readCliTextInput, readCliHeaderInput]) {
+      await assert.rejects(read(fifo, null, { maximumBytes: 64, label: 'Fixture' }), /regular file/iu);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -95,13 +98,11 @@ test('cancels header input while standard input remains open', async () => {
 });
 
 test('the repository CLI rejects a named-pipe operand without blocking', {
-  skip: process.platform === 'win32',
   timeout: 30_000,
-}, async () => {
+}, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-process-input-'));
   try {
-    const fifo = path.join(directory, 'input.pipe');
-    await execFileAsync('mkfifo', [fifo]);
+    const fifo = await inputPipe(t, directory);
     const entryPoint = path.join(import.meta.dirname, '..', CLI_SOURCE_EXECUTABLE);
     await assert.rejects(
       execFileAsync(process.execPath, [entryPoint, 'export', fifo], { timeout: 10_000 }),
@@ -122,7 +123,7 @@ test('the repository CLI honours one interrupt while standard input remains open
       if (event === 'SIGINT') queueMicrotask(() => process.send?.({ type: 'ready' }));
     });
   `)}`;
-  const child = spawn(process.execPath, ['--import', readinessModule, entryPoint, 'lookup'], {
+  const child = spawn(process.execPath, [...interruptPreload, '--import', readinessModule, entryPoint, 'lookup'], {
     env: environmentWithoutV8Coverage(),
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   });
@@ -145,7 +146,7 @@ test('the repository CLI honours one interrupt while standard input remains open
       const timeout = setTimeout(() => reject(new Error('CLI did not settle after SIGINT.')), 3_000);
       child.once('exit', (code) => { clearTimeout(timeout); resolve(code); });
     });
-    child.kill('SIGINT');
+    interruptCli(child, 'SIGINT');
     assert.equal(await settled, 130);
     assert.equal(stdout, '');
     assert.equal(stderr, 'Cancelled by analyst.\n');

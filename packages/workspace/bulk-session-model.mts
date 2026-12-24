@@ -7,7 +7,9 @@ import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domai
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
+import { canonicalNameservers, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, type RegistrationProvenance } from '../evidence/registration-nameservers.mts';
+import { registryDateIso } from '../evidence/registry-dates.mts';
+import { bulkTechnologyAllowsComparison, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import { RELATIONSHIP_EVIDENCE_VERSION, RELATIONSHIP_SOURCE_PROVENANCE_VERSION, SUPPORTED_RELATIONSHIP_EVIDENCE_VERSIONS } from '../contracts/offline-comparison.mts';
 import { normalizeRelationshipSourceProjection } from '../comparison/relationship-provenance.mts';
 import type { RelationshipObservation } from '../comparison/relationship-evidence.mts';
@@ -129,7 +131,7 @@ export type BulkSessionComparisonEvidence = {
   };
 };
 
-export type BulkSessionResult = {
+export type BulkSessionResult = RegistrationProvenance & {
   domain: string;
   status: 'complete' | 'error';
   availability: string;
@@ -144,6 +146,8 @@ export type BulkSessionResult = {
   scanDepth: BulkSessionMode;
   webCollectionQuality?: WebCollectionQuality;
   observedAt: string | null;
+  /** Set when the response gave no overall time and the browser's receipt of it dates the row. */
+  observedAtBasis?: 'receipt';
   createdDate: string | null;
   expiryDate: string | null;
   privacyProtected?: boolean | null;
@@ -336,6 +340,9 @@ function nullableVersion(value: unknown): number | null {
     : null;
 }
 
+// Older compact results carry no marker when the nameserver list hits this bound.
+export const MAX_BULK_NAMESERVERS = 20;
+
 function boundedStrings(value: unknown, maximum = MAX_BULK_SESSION_ARRAY_VALUES): string[] {
   if (!Array.isArray(value)) return [];
   const output = new Set<string>();
@@ -369,7 +376,7 @@ function domainList(value: unknown): string[] {
   return [...output];
 }
 
-function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCoverage[]; truncated: boolean } {
+function normalizeSourceCoverage(value: unknown, legacy: boolean): { rows: BulkSessionSourceCoverage[]; truncated: boolean } {
   if (!Array.isArray(value)) return { rows: [], truncated: false };
   const output: BulkSessionSourceCoverage[] = [];
   const seen = new Map<string, BulkSessionSourceCoverage>();
@@ -379,10 +386,11 @@ function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCover
     const item = record(candidate);
     const source = boundedText(item?.source, 40);
     const state = boundedText(item?.state, 20);
-    if (!SOURCE_RE.test(source) || !SOURCE_STATES.has(state)) continue;
+    if (!SOURCE_RE.test(source)) continue;
+    const observedAt = legacy ? null : normalizeExplicitIsoTimestamp(item?.observedAt);
     const previous = seen.get(source);
     if (previous) {
-      if (source === 'dns' && previous.state !== state) {
+      if (previous.state !== state || previous.observedAt !== observedAt) {
         previous.state = 'unavailable';
         previous.observedAt = null;
       }
@@ -392,14 +400,16 @@ function normalizeSourceCoverage(value: unknown): { rows: BulkSessionSourceCover
       truncated = true;
       continue;
     }
-    const retained = { source, state: state as BulkSessionSourceState, observedAt: normalizeExplicitIsoTimestamp(item?.observedAt) };
+    const retained: BulkSessionSourceCoverage = SOURCE_STATES.has(state)
+      ? { source, state: state as BulkSessionSourceState, observedAt }
+      : { source, state: 'unavailable', observedAt: null };
     seen.set(source, retained);
     output.push(retained);
   }
-  const dns = seen.get('dns');
-  if (truncated && dns) {
-    dns.state = 'unavailable';
-    dns.observedAt = null;
+  // Beyond the inspection bound a duplicate could contradict any retained source.
+  if (truncated) for (const row of output) {
+    row.state = 'unavailable';
+    row.observedAt = null;
   }
   return { rows: output, truncated };
 }
@@ -427,7 +437,7 @@ function normalizeRelationship(value: unknown): BulkSessionRelationship {
   }
   return {
     version: RELATIONSHIP_EVIDENCE_VERSION,
-    nameservers: boundedStrings(item?.nameservers, 20),
+    nameservers: boundedStrings(item?.nameservers, MAX_BULK_NAMESERVERS),
     ipAddresses: boundedStrings(item?.ipAddresses, 50),
     trackingIdentifiers: boundedTrackingIdentifiers(item?.trackingIdentifiers),
     officialAssetHosts: boundedStrings(item?.officialAssetHosts, 30),
@@ -483,6 +493,13 @@ export function normalizeBulkDnsEvidence(
   return { status, records: retained };
 }
 
+export function retainedBulkTlsState(result: Pick<BulkSessionResult, 'comparisonEvidence' | 'sourceCoverage'>): BulkSessionSourceState | 'not_recorded' {
+  const recorded = result.sourceCoverage.find(item => item.source === 'tls');
+  if (recorded && recorded.state !== 'complete') return recorded.state;
+  const embedded = result.comparisonEvidence?.tls.state;
+  return embedded === 'success' ? 'complete' : embedded ?? recorded?.state ?? 'not_recorded';
+}
+
 /** Compact results retain aggregate coverage, not individual DNS query outcomes. */
 export function retainedBulkDnsSourceState(
   result: Pick<BulkSessionResult, 'dns' | 'sourceCoverage'>,
@@ -518,7 +535,7 @@ export function normalizeBulkComparisonEvidence(value: unknown): BulkSessionComp
     technology: {
       state: technologyState as BulkSessionComparisonEvidence['technology']['state'],
       ids: technologyUsable ? ids : [],
-      truncated: technologyUsable && technology.truncated === true,
+      truncated: technologyUsable && (technology.truncated !== false || !Array.isArray(technology.ids) || technology.ids.length > ids.length),
     },
     tls: {
       state: tlsState as BulkSessionComparisonEvidence['tls']['state'],
@@ -532,6 +549,7 @@ export function normalizeBulkSessionResult(
   value: unknown,
   inheritedProfileContext?: BulkProfileContextProvenance,
   onDnsRetention?: (retention: BulkDnsRetention) => void,
+  legacy = false,
 ): BulkSessionResult | null {
   const item = record(value);
   const domain = normalizeDomain(item?.domain);
@@ -559,10 +577,17 @@ export function normalizeBulkSessionResult(
   const profileClaimsUsable = profileContextReady && !impossibleNoProfileClaim;
   if (!profileClaimsUsable || readyWithoutActiveProfile) relationship.officialAssetHosts = [];
   const webCollectionQuality = normalizeWebCollectionQuality(item.webCollectionQuality, scanDepth);
-  const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage);
+  const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage, legacy);
+  const observedAt = normalizeExplicitIsoTimestamp(item.observedAt);
   const dns = normalizeBulkDnsEvidence(item.dns, sourceCoverage.truncated ? undefined : onDnsRetention);
-  // An omitted coverage entry could contradict the retained DNS block's status.
-  if (dns && sourceCoverage.truncated) dns.status = 'unavailable';
+  const comparisonEvidence = normalizeBulkComparisonEvidence(item.comparisonEvidence);
+  // An omitted source could contradict a successful embedded summary. Carry
+  // that uncertainty through a save/reload even when the coverage row was lost.
+  if (sourceCoverage.truncated) {
+    if (dns) dns.status = 'unavailable';
+    if (comparisonEvidence?.tls.state === 'success') comparisonEvidence.tls.state = 'partial';
+    if (comparisonEvidence?.technology.state === 'success') comparisonEvidence.technology.state = 'partial';
+  }
   return {
     domain,
     status: status as BulkSessionResult['status'],
@@ -577,11 +602,13 @@ export function normalizeBulkSessionResult(
     error: boundedText(item.error),
     scanDepth: scanDepth as BulkSessionMode,
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
-    observedAt: normalizeExplicitIsoTimestamp(item.observedAt),
+    observedAt,
+    ...(observedAt && item.observedAtBasis === 'receipt' ? { observedAtBasis: 'receipt' as const } : {}),
     createdDate: boundedText(item.createdDate, 64) || null,
     expiryDate: boundedText(item.expiryDate, 64) || null,
     privacyProtected: nullableBoolean(item.privacyProtected),
-    nameservers: boundedStrings(item.nameservers, 20),
+    nameservers: boundedStrings(item.nameservers, MAX_BULK_NAMESERVERS),
+    ...readRegistrationProvenance(item),
     hasMx: nullableBoolean(item.hasMx),
     hasNullMx: nullableBoolean(item.hasNullMx),
     hasSpf: nullableBoolean(item.hasSpf),
@@ -605,7 +632,7 @@ export function normalizeBulkSessionResult(
     riskFactors: profileClaimsUsable ? normalizeRiskFactors(item.riskFactors) : [],
     dns,
     dnssec: boundedText(item.dnssec, 40) || null,
-    comparisonEvidence: normalizeBulkComparisonEvidence(item.comparisonEvidence),
+    comparisonEvidence,
     relationship,
     sourceCoverage: sourceCoverage.rows,
     profileContext,
@@ -650,6 +677,13 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
   const results: BulkSessionResult[] = [];
   const seen = new Set<string>();
   for (const candidate of Array.isArray(item.results) ? item.results.slice(0, MAX_BULK_SESSION_ROWS * 2) : []) {
+    if (sourceStoreVersion !== undefined && sourceStoreVersion < 8
+      && ['registrationSource', 'registrationFieldSources'].some(key => Object.hasOwn(record(candidate) ?? {}, key))) {
+      throw new TypeError('Registration source provenance requires Bulk schema 8 or later; historical evidence was not reinterpreted.');
+    }
+    if (sourceStoreVersion !== undefined && sourceStoreVersion < 8 && Object.hasOwn(record(candidate) ?? {}, 'observedAtBasis')) {
+      throw new TypeError('A receipt time requires Bulk schema 8 or later; historical evidence was not reinterpreted.');
+    }
     if (sourceStoreVersion !== undefined && sourceStoreVersion < 7 && Object.hasOwn(record(candidate) ?? {}, 'hasExternalPasswordForm')) {
       throw new TypeError('Form attribution requires Bulk schema 7 or later; historical evidence was not reinterpreted.');
     }
@@ -660,7 +694,7 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
     if (publicLegacyRow && Number(record(record(candidate)?.relationship)?.version) >= RELATIONSHIP_SOURCE_PROVENANCE_VERSION) {
       throw new TypeError('Bulk schema 4 cannot contain newer relationship source evidence; no evidence was interpreted.');
     }
-    const result = normalizeBulkSessionResult(candidate, inheritedProfileContext);
+    const result = normalizeBulkSessionResult(candidate, inheritedProfileContext, undefined, publicLegacyRow);
     if (!result || !allowed.has(result.domain) || seen.has(result.domain)) {
       return null;
     }
@@ -669,7 +703,6 @@ export function normalizeBulkSession(value: unknown, sourceStoreVersion?: number
     if (publicLegacyRow) {
       result.observedAt = null;
       result.relationship.sourceEvidence = {};
-      result.sourceCoverage = result.sourceCoverage.map((source) => ({ ...source, observedAt: null }));
     }
     seen.add(result.domain);
     results.push(result);
@@ -835,7 +868,8 @@ function sourceStateMap(value: BulkSessionResult): Map<string, string> {
 }
 
 export function areBulkRiskScoresComparable(previous: BulkSessionResult, current: BulkSessionResult): boolean {
-  return previous.profileContext.sourceState === 'ready'
+  return previous.status === 'complete' && current.status === 'complete'
+    && previous.profileContext.sourceState === 'ready'
     && current.profileContext.sourceState === 'ready'
     && bulkProfileContextsMatch(previous.profileContext, current.profileContext)
     && previous.scanDepth === current.scanDepth
@@ -847,30 +881,96 @@ export function areBulkRiskScoresComparable(previous: BulkSessionResult, current
     && previous.riskModelVersion === current.riskModelVersion;
 }
 
+/** Compare only compact values qualified by their own source, collection and observation time. */
+export function bulkRetainedFieldDifferences(previous: BulkSessionResult, current: BulkSessionResult) {
+  const fields = (row: BulkSessionResult) => {
+    const observation = (field: string, family: string, value: string[] | string | boolean | null,
+      source: string | null, state: string, eligible = true) => ({
+      field, family, value, source: source ?? undefined, state,
+      observedAt: row.sourceCoverage.find(item => item.source === source)?.observedAt,
+      eligible: eligible && state === 'complete' && value !== null && row.status === 'complete' && row.scanDepth === 'deep',
+    });
+    const nameservers = registrationFieldSource(row, 'nameservers');
+    const expiry = registrationFieldSource(row, 'expiryDate');
+    const dns = retainedBulkDnsSourceState(row);
+    const http = row.sourceCoverage.find(item => item.source === 'http')?.state ?? 'not_recorded';
+    return [
+      observation('Nameservers', 'registration', canonicalNameservers(row.nameservers), nameservers,
+        nameservers ? compactRegistrationState(row.sourceCoverage, nameservers) : 'not_recorded', row.nameservers.length < MAX_BULK_NAMESERVERS),
+      observation('Expiry date', 'registration', registryDateIso(row.expiryDate), expiry,
+        expiry ? compactRegistrationState(row.sourceCoverage, expiry) : 'not_recorded'),
+      observation('MX observed', 'mail', row.hasMx, 'dns', dns),
+      observation('SPF observed', 'mail', row.hasSpf, 'dns', dns),
+      observation('Password field flag', 'website', row.hasPasswordField, 'http', http,
+        webCollectionAllowsComparison('hasPasswordField', row.webCollectionQuality, row.scanDepth)),
+    ];
+  };
+  const later = fields(current);
+  return fields(previous).flatMap((before, index) => {
+    const after = later[index]!;
+    if (JSON.stringify(before.value) === JSON.stringify(after.value)) return [];
+    const undated = !before.observedAt && !after.observedAt;
+    const ordered = Boolean(before.observedAt && after.observedAt && before.observedAt < after.observedAt);
+    const comparable = Boolean(before.eligible && after.eligible && before.source && before.source === after.source && (undated || ordered));
+    return [{ before, after, comparable, undated }];
+  });
+}
+
+export function areBulkActivitiesComparable(previous: BulkSessionResult, current: BulkSessionResult): boolean {
+  return [previous, current].every(row => row.status === 'complete' && row.scanDepth === 'deep'
+    && (row.activityStatus === 'active' || row.activityStatus === 'parked')
+    && webCollectionAllowsComparison('activityStatus', row.webCollectionQuality, row.scanDepth));
+}
+
+/** Qualify the availability value against its own clock, never the row or session receipt. */
+export function bulkAvailabilityComparison(previous: BulkSessionResult, current: BulkSessionResult) {
+  const before = previous.sourceCoverage.find(source => source.source === 'availability');
+  const after = current.sourceCoverage.find(source => source.source === 'availability');
+  if (previous.scanDepth !== current.scanDepth || before?.state !== 'complete' || after?.state !== 'complete'
+    || [previous, current].some(row => row.status !== 'complete'
+      || !['registered', 'available', 'for_sale', 'expiring'].includes(row.availability))) return 'inconclusive';
+  if (!before.observedAt && !after.observedAt) return 'retained_only';
+  if (!before.observedAt || !after.observedAt || before.observedAt > after.observedAt
+    || (before.observedAt === after.observedAt && previous.availability !== current.availability)) return 'unordered';
+  return 'ordered';
+}
+
 function resultChanges(previous: BulkSessionResult, current: BulkSessionResult): string[] {
   const changes: string[] = [];
-  if (previous.availability !== current.availability) changes.push(`Registration: ${previous.availability} → ${current.availability}`);
+  const previousSources = sourceStateMap(previous);
+  const currentSources = sourceStateMap(current);
+  const comparable = (source: string, embedded = false) => previous.status === 'complete' && current.status === 'complete'
+    && previous.scanDepth === current.scanDepth && [previousSources, currentSources]
+      .every(states => states.get(source) === 'complete' || (embedded && !states.has(source)));
+  if (previous.status !== current.status) changes.push(`Lookup status: ${previous.status} → ${current.status}`);
+  if (previous.availability !== current.availability) {
+    const order = bulkAvailabilityComparison(previous, current);
+    if (order === 'ordered') changes.push(`Registration: ${previous.availability} → ${current.availability}`);
+    if (order === 'retained_only') changes.push(`Saved availability values: ${previous.availability} vs ${current.availability} (observation order unknown).`);
+  }
   if (areBulkRiskScoresComparable(previous, current) && previous.risk !== current.risk) {
     changes.push(`Risk: ${previous.risk ?? 'unavailable'} → ${current.risk ?? 'unavailable'}`);
   }
-  if (previous.registrar !== current.registrar) changes.push(`Registrar: ${previous.registrar} → ${current.registrar}`);
-  if (previous.activity !== current.activity
-    && webCollectionAllowsComparison('activityStatus', previous.webCollectionQuality, previous.scanDepth)
-    && webCollectionAllowsComparison('activityStatus', current.webCollectionQuality, current.scanDepth)) changes.push(`Website: ${previous.activity} → ${current.activity}`);
+  if (previous.activityStatus !== current.activityStatus && comparable('http') && areBulkActivitiesComparable(previous, current)) {
+    changes.push(`Website: ${previous.activityStatus} → ${current.activityStatus}`);
+  }
   const previousComparison = previous.comparisonEvidence;
   const currentComparison = current.comparisonEvidence;
-  if (JSON.stringify(previousComparison?.technology.ids ?? null)
+  if (comparable('technology', true) && bulkTechnologyAllowsComparison(previousComparison?.technology, previous.webCollectionQuality)
+    && bulkTechnologyAllowsComparison(currentComparison?.technology, current.webCollectionQuality)
+    && JSON.stringify(previousComparison?.technology.ids ?? null)
     !== JSON.stringify(currentComparison?.technology.ids ?? null)) {
     changes.push(`Technology IDs: ${previousComparison?.technology.ids.join(', ') || 'not recorded'} → ${currentComparison?.technology.ids.join(', ') || 'not recorded'}`);
   }
-  if ((previousComparison?.tls.issuerLabel ?? null) !== (currentComparison?.tls.issuerLabel ?? null)) {
-    changes.push(`TLS issuer: ${previousComparison?.tls.issuerLabel || 'not recorded'} → ${currentComparison?.tls.issuerLabel || 'not recorded'}`);
+  const tlsComparable = previousComparison?.tls.state === 'success' && currentComparison?.tls.state === 'success' && comparable('tls', true);
+  if (tlsComparable && previousComparison?.tls.issuerLabel && currentComparison?.tls.issuerLabel
+    && previousComparison.tls.issuerLabel !== currentComparison.tls.issuerLabel) {
+    changes.push(`TLS issuer: ${previousComparison.tls.issuerLabel} → ${currentComparison.tls.issuerLabel}`);
   }
-  if ((previousComparison?.tls.spkiSha256 ?? null) !== (currentComparison?.tls.spkiSha256 ?? null)) {
-    changes.push(`TLS public key: ${previousComparison?.tls.spkiSha256 || 'not recorded'} → ${currentComparison?.tls.spkiSha256 || 'not recorded'}`);
+  if (tlsComparable && previousComparison?.tls.spkiSha256 && currentComparison?.tls.spkiSha256
+    && previousComparison.tls.spkiSha256 !== currentComparison.tls.spkiSha256) {
+    changes.push(`TLS public key: ${previousComparison.tls.spkiSha256} → ${currentComparison.tls.spkiSha256}`);
   }
-  const previousSources = sourceStateMap(previous);
-  const currentSources = sourceStateMap(current);
   for (const source of [...new Set([...previousSources.keys(), ...currentSources.keys()])].sort()) {
     const before = previousSources.get(source) ?? 'not recorded';
     const after = currentSources.get(source) ?? 'not recorded';
@@ -885,10 +985,11 @@ export function compareBulkSessions(
 ): BulkSessionComparison | null {
   const baseline = normalizeBulkSession(baselineRaw);
   const current = normalizeBulkSession(currentRaw);
-  if (!baseline || !current || baseline.id === current.id) return null;
+  if (!baseline || !current || baseline.id === current.id || baseline.updatedAt > current.updatedAt) return null;
   const before = new Map(baseline.results.map((result) => [result.domain, result]));
   const after = new Map(current.results.map((result) => [result.domain, result]));
   const rows: BulkSessionComparisonRow[] = [];
+  const withheld = new Set<string>();
   let riskIncomparable = false;
   let added = 0;
   let removed = 0;
@@ -904,8 +1005,16 @@ export function compareBulkSessions(
       rows.push({ domain, changes: ['Absent from the later settled result set.'] });
     } else {
       if (!areBulkRiskScoresComparable(previous, next)) riskIncomparable = true;
-      const changes = resultChanges(previous, next);
-      if (changes.length) rows.push({ domain, changes });
+      const changes: string[] = [];
+      for (const { before, after, comparable, undated } of bulkRetainedFieldDifferences(previous, next)) {
+        if (!comparable) { withheld.add(before.field); continue; }
+        const values = (value: typeof before.value) => Array.isArray(value) ? value.join(', ') : String(value);
+        changes.push(undated
+          ? `Saved ${before.field}: ${values(before.value)} vs ${values(after.value)} (observation order unknown).`
+          : `${before.field}: ${values(before.value)} → ${values(after.value)}`);
+      }
+      changes.push(...resultChanges(previous, next));
+      if (changes.length) rows.push({ domain, changes: changes.slice(0, 20) });
       else unchanged += 1;
     }
   }
@@ -920,7 +1029,12 @@ export function compareBulkSessions(
     limitations: [
       'This compares compact saved observations, not historical provider data or raw source payloads.',
       'A source-state change may reflect collection availability rather than a change to the domain.',
+      'Availability changes require conclusive values and ordered source times. Two undated values can only be compared as saved values.',
       'A missing row means it was not completed in that saved session; it does not establish domain removal.',
+      'Registrar text is not compared. Earlier saved rows do not name its source, and a different publication does not establish a registrar change. Missing TLS values are not removals.',
+      ...([baseline, current].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated))
+        ? ['Truncated technology identifiers are not compared as complete sets.'] : []),
+      ...(withheld.size ? [`Some retained fields differed but could not be compared: ${[...withheld].join(', ')}. Missing values, limited collection, different or unknown sources and uncertain timing do not establish equivalence or removal.`] : []),
       ...(riskIncomparable
         ? ['Risk deltas are omitted unless both rows retain the same ready Brand Profile provenance, scan depth, versioned Risk model and complete web collection for Deep observations.']
         : []),

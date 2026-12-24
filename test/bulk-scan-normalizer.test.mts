@@ -13,21 +13,21 @@ import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/loo
 
 test('DNS comparison uses qualified live queries without upgrading lost or contradictory evidence after compaction', () => {
   const observedAt = '2026-07-20T00:00:00.000Z';
-  const row = (domain: string, hasMx: boolean, mxPresent: boolean) => {
+  const row = (domain: string, hasMx: boolean, mxPresent: boolean, contradictory = false) => {
     const body = {
       observedAt,
       availability: {
         applicable: true, domain, state: 'registered', confidence: 'high', hasMx, hasNullMx: false,
         dns: {
-          status: 'partial', source: 'dns', observedAt, complete: false,
+          status: contradictory ? 'success' : 'partial', source: 'dns', observedAt, complete: contradictory,
           records: {
             a: ['192.0.2.1'], aaaa: [], cname: [], caa: [],
             mx: mxPresent ? [{ priority: 10, exchange: 'mail.example' }] : [],
           },
           diagnostics: {
-            a: { status: 'success', detail: 'records' },
-            mx: mxPresent ? { status: 'success', detail: 'records' } : { status: 'not_found', detail: 'no_data' },
-            dmarc: { status: 'error', detail: 'server_failure' },
+            a: { status: 'success', detail: 'records', ...(contradictory ? { error: 'SERVFAIL' } : {}) },
+            mx: mxPresent ? { status: 'success', detail: 'records', ...(contradictory ? { error: 'SERVFAIL' } : {}) } : { status: 'not_found', detail: 'no_data' },
+            dmarc: contradictory ? { status: 'not_found', detail: 'no_data' } : { status: 'error', detail: 'server_failure' },
           },
         },
       },
@@ -46,6 +46,13 @@ test('DNS comparison uses qualified live queries without upgrading lost or contr
   assert.equal(live.rows.find(field => field.id === 'mail')?.state, 'different');
   const contradictory = compare(row('left.example', false, true), right);
   assert.equal(contradictory.rows.find(field => field.id === 'mail')?.state, 'unavailable');
+
+  const failed = row('left.example', true, true, true);
+  const reopened = fromBulkSessionResult(normalizeBulkSessionResult(toBulkSessionResult(failed))!);
+  for (const candidate of [failed, reopened]) {
+    const comparison = compare(candidate, right);
+    for (const id of ['dns-a', 'mail']) assert.equal(comparison.rows.find(item => item.id === id)?.state, 'unavailable', id);
+  }
 
   const saved = toBulkSessionResult(left);
   assert.equal(Object.hasOwn(saved, 'dnsQueryStates'), false);
@@ -238,6 +245,27 @@ describe('Bulk scan normalizer', () => {
     ]);
   });
 
+  test('no unsupported URL can fall back to a raw queue or failed-row identity', () => {
+    const context = { mode: 'fast', profile: null, candidate: null } as const;
+    const rejected = [
+      'https://192.0.2.1/path?private=value#fragment', 'https://[2001:db8::1]/path',
+      'https://intranet/path', '192.0.2.1:80/path', 'intranet?private=value',
+      '[2001:db8::1]/path', '[2001:db8::1]:443', 'https://[2001:db8::1]:8443/path',
+      'https://synthetic@alpha.example/path', 'ftp://alpha.example/path',
+      'https:///alpha.example', 'mailto:one@alpha.example', 'not a target', '',
+    ];
+    assert.deepEqual(canonicalBulkTargets(rejected), []);
+    for (const targetDomain of rejected) {
+      assert.throws(() => failedBulkScanResult('Failed', { ...context, targetDomain }), /no admitted target/u);
+    }
+    const plain = ['192.0.2.1', '2001:db8::1', 'as64496', '064496', 'bad-label'];
+    assert.deepEqual(canonicalBulkTargets(plain), plain);
+    assert.deepEqual(canonicalBulkTargets(['[2001:DB8::1]', '2001:db8::1']), ['2001:db8::1']);
+    for (const targetDomain of plain) {
+      assert.equal(failedBulkScanResult('Failed', { ...context, targetDomain }).domain, targetDomain);
+    }
+  });
+
   test('uses the validated registrable evidence target as every Bulk row identity', () => {
     const body = {
       availability: {
@@ -304,5 +332,14 @@ test('Bulk qualifies the creation date by the registration source that supplied 
   assert.equal(normalizeBulkScanResult(body({ status: 'partial', complete: false }, 'rdap'), context).registrationCreation, null);
   assert.equal(normalizeBulkScanResult(body({ status: 'complete' }, undefined), context).registrationCreation, null, 'an unattributed date is not used');
   assert.equal(qualified.saved.createdDate, '2024-03-01T00:00:00.000Z', 'the displayed date is unchanged');
+  for (const incomplete of [
+    body({ status: 'success', fetchedAt: '2024-01-01T00:00:00Z' }, 'rdap'),
+    body({ status: 'success', truncated: true }, 'rdap'),
+    { ...body({ status: 'success' }, 'rdap'), observedAt: '2023-01-01T00:00:00Z' },
+  ]) {
+    const limited = normalizeBulkScanResult(incomplete, context);
+    assert.equal(limited.saved.createdDate, null);
+    assert.equal(limited.registrationCreation, null);
+  }
   assert.equal(Object.hasOwn(toBulkSessionResult(qualified), 'registrationCreation'), false);
 });

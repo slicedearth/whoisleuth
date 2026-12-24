@@ -76,8 +76,8 @@
   {#if record.brandProfileIds.length}
     <ul>
       {#each record.brandProfileIds as profileId (profileId)}
-        {@const profile = profileById.get(profileId)}
-        <li class:unresolved={!profile && !profilesUnavailable}>
+        {const profile = $derived(profileById.get(profileId))}
+        <li class={{ unresolved: !profile && !profilesUnavailable }}>
           <span class="association-label">{profile ? profile.name : profilesUnavailable ? 'Profile details unavailable' : 'Unavailable profile'}<code>{profileId}</code></span>
           <button
             id={`case-brand-remove-${record.id}-${profileId}`}

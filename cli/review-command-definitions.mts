@@ -1,16 +1,17 @@
 import { CASE_SCHEMA_VERSION, CLI_CASE_PACK_INPUT_CASE_VERSIONS, MAX_CASE_STORE_BYTES, MAX_EDITABLE_CASE_INPUT_BYTES } from '../packages/contracts/case-portability.mts';
-import { MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_SCHEMA } from '../packages/contracts/message-intake.mts';
+import { INTAKE_CONTEXT_SCHEMA, MESSAGE_INTAKE_KINDS, MESSAGE_INTAKE_SCHEMA } from '../packages/contracts/message-intake.mts';
 import { DKIM_VERIFICATION_SCHEMA } from '../packages/contracts/dkim-verification.mts';
 import { IDENTITY_EVENTS_INPUT_SCHEMA } from '../packages/contracts/identity-events.mts';
 import { CONTEXT_INPUT_SCHEMAS, CONTEXT_REVIEW_SCHEMA } from '../packages/contracts/context-review.mts';
-import { CASE_CONTAINMENT_INPUT_SCHEMA, CASE_CONTAINMENT_HANDOFF_SCHEMA } from '../packages/cases/case-containment-handoff.mts';
+import { DNSSEC_ROLLOVER_SCHEMA } from '../packages/contracts/dnssec-rollover.mts';
+import { RELEASE_INPUT_SCHEMA, RECOVERY_INPUT_SCHEMA } from '../packages/contracts/release-dependencies.mts';
+import { CASE_CONTAINMENT_INPUT_SCHEMA, CASE_CONTAINMENT_HANDOFF_SCHEMA } from '../packages/contracts/case-containment.mts';
 import { BIMI_CERTIFICATE_INPUT_SCHEMA, BIMI_CERTIFICATE_REVIEW_SCHEMA } from '../packages/contracts/bimi-certificate.mts';
 import { CT_INCLUSION_INPUT_SCHEMA, CT_INCLUSION_REVIEW_SCHEMA } from '../packages/contracts/ct-inclusion-proof.mts';
 import { TIMESTAMP_TOKEN_INPUT_SCHEMA, TIMESTAMP_TOKEN_REVIEW_SCHEMA } from '../packages/contracts/timestamp-token.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
 import { SELECTED_SERVICE_CONTEXT_INPUT_SCHEMA, SELECTED_SERVICE_CONTEXT_SCHEMA } from '../packages/contracts/selected-service-context.mts';
-import { INTAKE_CONTEXT_SCHEMA } from '../packages/investigation/intake-context.mts';
-import { MANAGED_INDICATOR_SET_SCHEMA, MAX_MANAGED_INDICATOR_SET_BYTES, MAX_MANAGED_INDICATOR_PLAN_BYTES } from '../packages/contracts/analyst-interchange.mts';
+import { MANAGED_INDICATOR_SET_SCHEMA, MAX_MANAGED_INDICATOR_SET_BYTES, MAX_MANAGED_INDICATOR_PLAN_BYTES } from '../packages/contracts/cli-artefact-parameters.mts';
 import { CLI_CASE_OPERATIONS, CLI_INDICATOR_OPERATIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed } from './command-definition.mts';
 
 export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
@@ -197,9 +198,9 @@ export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
   }),
   "review-evidence": commandSeed({
     reference: {
-      description: 'Review supplied protocol evidence, certificate-log inclusion proofs, timestamp tokens, BIMI certificate/logo material, selected warning lists, monitoring workload plans, infrastructure snapshots/comparisons, incident sequences, domain history, platform objects, storefronts, connector configuration or an explicitly selected internal containment handoff offline. Use --against-lookup to verify a DNS rehearsal against later evidence, adding --check-intended mx to compare its intended MX set and --require-intended mx to make that comparison an exit gate, or --anchor-at to inspect a root trust-anchor publication. Use --assist-proof ct or --assist-proof timestamp for guided local proof selection; prompts use stderr and require a terminal.',
+      description: 'Review supplied protocol evidence, certificate-log inclusion proofs, timestamp tokens, BIMI certificate/logo material, selected warning lists, monitoring workload plans, infrastructure snapshots/comparisons, incident sequences, domain history, two-provider DNSSEC rollovers, release dependencies, recovery drills, platform objects, storefronts, connector configuration, an explicitly selected internal containment handoff or a containment rehearsal offline. Use --against-lookup to verify a DNS rehearsal against later evidence, adding --check-intended mx to compare its intended MX set and --require-intended mx to make that comparison an exit gate, or --anchor-at to inspect a root trust-anchor publication. Use --assist-proof ct or --assist-proof timestamp for guided local proof selection; prompts use stderr and require a terminal.',
       example: 'whoisleuth review-evidence domain-change.json --json --strict-exit',
-      boundary: 'Reads only explicitly supplied local inputs. DNS rehearsal verification uses separately dated source observations and does not establish global propagation. An intended MX check uses only the later resolver answer for the exact rehearsal hostname, does not prove mail delivery and does not change the --strict-exit result. Root trust-anchor review optionally checks a detached signature against an independently pinned CA, without consulting ambient trust or checking revocation or live signing. Each root trust-anchor input is limited to 64 KiB. With --mmdb, one selected database up to 512 MiB is read in a disposable worker with a ten-second processing deadline and an 8 KiB result limit; none is bundled, downloaded or updated. Version-2 MMDB queries require a justified age policy; v1 retains its original semantics. Domain-history v2 accepts explicit source-linked registration boundaries; v1 retains its original semantics. Internal containment reviews selected next-step assertions and pins without changing state or executing controls. Incomplete verification returns 4 under --strict-exit. Nothing is sent or collected.',
+      boundary: 'Reads only explicitly supplied local inputs. DNS rehearsal verification uses separately dated source observations and does not establish global propagation. An intended MX check uses only the later resolver answer for the exact rehearsal hostname, does not prove mail delivery and does not change the --strict-exit result. Root trust-anchor review optionally checks a detached signature against an independently pinned CA, without consulting ambient trust or checking revocation or live signing. Each root trust-anchor input is limited to 64 KiB. With --mmdb, one selected database up to 512 MiB is read in a disposable worker with a ten-second processing deadline and an 8 KiB result limit; none is bundled, downloaded or updated. Version-2 MMDB queries require a justified age policy; v1 retains its original semantics. Domain-history v2 accepts explicit source-linked registration boundaries; v1 retains its original semantics. Internal containment reviews selected next-step assertions and pins without changing state or executing controls. A rollover checks all four key and answer pairs under the supplied parent DS and TTLs. A recovery drill uses aliases and simulated loss, never real account access. A release dependency review checks one exact host across supplied client releases. Under --strict-exit an in-scope reference or incomplete coverage returns 4. A containment rehearsal compares one literal host or URL-path rule with selected Case objects and protected references, redacts paths by default and never asserts enforcement; --strict-exit returns 4 unless every selected input is distinguished. Incomplete verification returns 4 under --strict-exit. Nothing is sent or collected.',
     },
     collection: { scope: 'Reads one bounded versioned evidence or planning document. With --mmdb, reads a selected local database; with --against-lookup, compares a rehearsal with a selected later Lookup. With --anchor-at, reads selected root trust-anchor XML and optional detached signature and pinned CA material. Performs no collection.' },
     summary: 'Review supplied evidence offline',
@@ -220,6 +221,9 @@ export const REVIEW_COMMAND_DEFINITIONS = Object.freeze({
     schemaIdentifiers: Object.freeze([
     CONTEXT_REVIEW_SCHEMA,
     CASE_CONTAINMENT_INPUT_SCHEMA,
+    DNSSEC_ROLLOVER_SCHEMA,
+    RELEASE_INPUT_SCHEMA,
+    RECOVERY_INPUT_SCHEMA,
     CASE_CONTAINMENT_HANDOFF_SCHEMA,
     ...CONTEXT_INPUT_SCHEMAS,
     'whoisleuth.cli.offline-evidence-review',

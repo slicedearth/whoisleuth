@@ -1,4 +1,4 @@
-import { LOOKUP_CHOICE_KEYS, LOOKUP_CHOICE_SOURCES, parseLookupCollectionReceipt, type LookupCollectionSource, type LookupSourceId } from './lookup-collection-receipt.mts';
+import { LOOKUP_CHOICE_KEYS, LOOKUP_CHOICE_SOURCES, parseLookupCollectionReceipt, plannedLookupSources, type LookupCollectionSource, type LookupSourceId, type LookupSourceState } from './lookup-collection-receipt.mts';
 
 export const LOOKUP_SOURCE_LABELS: Readonly<Record<LookupSourceId, string>> = Object.freeze({
   rdap: 'Registry RDAP', whois: 'WHOIS chain', domain_evidence: 'Domain evidence',
@@ -57,19 +57,41 @@ export function lookupSourceStateExplanation(
 }
 
 /** One presentation of the closed receipt vocabulary for browser and terminal. */
-export function lookupCollectionReceiptReview(raw: unknown) {
+export function lookupCollectionReceiptReview(raw: unknown, diagnostics: Readonly<Record<string, LookupSourceState | null>> = {}) {
   const receipt = parseLookupCollectionReceipt(raw);
   if (!receipt) return null;
+  const eligible = plannedLookupSources(receipt.targetClass, receipt.requestedDepth, receipt.originalChoices);
+  const canonical = (state: string) => state === 'complete' ? 'success' : state;
   return {
     receipt,
     selection: `${receipt.requestedDepth === 'deep' ? 'Deep' : 'Fast'} Lookup · ${receipt.webSelection === 'selected_url'
       ? 'selected URL' : receipt.webSelection === 'hostname' ? 'hostname' : 'no web target'}`,
     choices: LOOKUP_CHOICE_KEYS.map(choice => ({ label: LOOKUP_SOURCE_LABELS[LOOKUP_CHOICE_SOURCES[choice]], selected: receipt.originalChoices[choice] })),
-    sources: receipt.sources.map(row => ({
-      id: row.source, label: LOOKUP_SOURCE_LABELS[row.source],
-      summary: `${row.intent === 'requested' ? 'Requested' : 'Not requested'} · ${ADMISSION_LABELS[row.admission]} · ${ATTEMPT_LABELS[row.attempt]}`,
-      outcome: `Source result: ${row.settlement.replaceAll('_', ' ')} · ${row.complete === null ? 'completeness unknown' : row.complete ? 'complete' : 'not complete'} · ${row.truncated === null ? 'truncation unknown' : row.truncated ? 'truncated' : 'not truncated'}`,
-      explanation: lookupSourceStateExplanation(row.settlement, row.source, row),
-    })),
+    sources: receipt.sources.map(row => {
+      const id = row.source, label = LOOKUP_SOURCE_LABELS[id];
+      const state = diagnostics[id === 'domain_evidence' ? 'availability' : id];
+      // Successful transport can still deliver a partial publication.
+      const mismatch = state && row.settlement !== 'unknown' && canonical(state) !== canonical(row.settlement)
+        && !(canonical(state) === 'success' && row.settlement === 'partial');
+      // An unknown start does not make an affirmative result possible for
+      // an excluded source, nor override independent source diagnostics.
+      const claimsExecution = row.attempt === 'started'
+        || ['success', 'complete', 'not_found', 'partial', 'stale'].includes(row.settlement);
+      const excluded = !eligible.includes(id) || row.intent !== 'requested'
+        || (row.admission !== 'admitted' && row.admission !== 'unknown');
+      if (mismatch || claimsExecution && excluded) return {
+        id, label, summary: 'Inconsistent collection receipt', outcome: 'Execution and result unconfirmed',
+        explanation: !excluded
+          ? 'The recorded outcome conflicts with the source diagnostics or retained quality.'
+          : 'This collector was not eligible for the recorded target, depth, choices or admission.',
+      };
+      return {
+        id, label,
+        summary: `${row.intent === 'requested' ? 'Requested' : 'Not requested'} · ${ADMISSION_LABELS[row.admission]} · ${ATTEMPT_LABELS[row.attempt]}`,
+        outcome: `Source result: ${row.settlement.replaceAll('_', ' ')} · ${row.complete === null ? 'completeness unknown' : row.complete ? 'complete' : 'not complete'} · ${row.truncated === null ? 'truncation unknown' : row.truncated ? 'truncated' : 'not truncated'}`,
+        explanation: lookupSourceStateExplanation(canonical(row.settlement) === 'success'
+          && (row.complete === false || row.truncated === true) ? 'partial' : row.settlement, row.source, row),
+      };
+    }),
   };
 }

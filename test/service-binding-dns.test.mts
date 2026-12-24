@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   MAX_SERVICE_BINDING_RECORDS,
   ServiceBindingDnsError,
@@ -296,8 +296,8 @@ test('maps authoritative no-data and NXDOMAIN responses to stable missing states
   );
 });
 
-test('property checks keep arbitrary DNS input deterministic, bounded, and terminating', () => {
-  fc.assert(fc.property(
+test('property checks keep arbitrary DNS input deterministic, bounded, and terminating', async () => {
+  await fc.assert(fc.property(
     fc.uint8Array({ maxLength: 2048 }),
     (bytes: Uint8Array) => {
       const expected: { transactionId: number; name: string; type: ServiceBindingRecordType } = {
@@ -320,8 +320,8 @@ test('property checks keep arbitrary DNS input deterministic, bounded, and termi
   ), fastCheckParameters(600));
 });
 
-test('property checks format all 16-byte IPv6 hints as valid addresses', () => {
-  fc.assert(fc.property(
+test('property checks format all 16-byte IPv6 hints as valid addresses', async () => {
+  await fc.assert(fc.property(
     fc.uint8Array({ minLength: 16, maxLength: 16 }),
     (bytes: Uint8Array) => assert.equal(net.isIP(formatIpv6(Buffer.from(bytes))), 6),
   ), fastCheckParameters(600));

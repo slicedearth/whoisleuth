@@ -60,18 +60,16 @@
 
 <svelte:window onkeydown={keydown} />
 <section class="workbench" aria-label={label} bind:this={root}>
-  <div class="workbench-layout" class:inspecting={selected !== null}>
+  <div class={['workbench-layout', { inspecting: selected !== null }]}>
     <div class="workbench-queue" bind:this={queuePane} tabindex="-1" aria-label={`${label} queue`}>
       {@render queue()}
     </div>
-    <div class="workbench-reading" class:empty={selected === null} data-presentation={presentation?.current ?? 'desk'} bind:this={readingPane}>
+    <div class="workbench-reading" hidden={selected === null} data-presentation={presentation?.current ?? 'desk'} bind:this={readingPane}>
       {#if selected !== null}
         <header>
           <button class="btn" type="button" onclick={event => activateRetainedControl(event.currentTarget, onclose)} aria-keyshortcuts="Escape">Back to queue</button>
           <h3 bind:this={heading} tabindex="-1">{detailTitle}</h3>
         </header>
-      {:else}
-        <p>Choose <strong>Inspect</strong> beside an item to read its retained evidence.</p>
       {/if}
       <div class="workbench-detail" hidden={selected === null}>{@render children()}</div>
       {#if inspector}<aside aria-label="Retained evidence inspector" hidden={selected === null}>{@render inspector()}</aside>{/if}
@@ -85,24 +83,23 @@
   .workbench-layout:not(.inspecting) { grid-template-columns: minmax(0, 1fr); }
   .workbench-queue, .workbench-reading, .workbench-detail, aside { min-width: 0; overflow-wrap: anywhere; }
   .workbench-queue { max-height: 42rem; overflow: auto; scrollbar-gutter: stable; }
-  .workbench-queue :global(.inspected) { background: var(--panel-raised); box-shadow: inset 3px 0 var(--text); }
+  .workbench-queue :global(.inspected) { background: color-mix(in srgb, var(--accent) 6%, var(--panel)); box-shadow: inset 3px 0 var(--interface-accent); }
   .workbench-queue :global(.inspected .btn[aria-pressed='true']) { color: var(--text); border-color: var(--border-strong); background: var(--panel-raised); }
   .workbench-reading { border-inline-start: 1px solid var(--border); padding-inline-start: 1.25rem; }
-  .workbench-reading.empty { color: var(--muted); border: 0; padding: 0; }
-  header { display: flex; align-items: start; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; grid-column: 1 / -1; }
-  header h3 { flex: 1 1 15rem; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+  header { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .5rem; grid-column: 1 / -1; }
+  header h3 { flex: 1 1 7rem; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
   header button { min-height: 44px; }
   aside { margin-top: 1.25rem; border-top: 1px solid var(--border); padding-top: 1rem; }
   @container workbench (min-width: 1100px) {
     .workbench-layout { grid-template-columns: minmax(15rem, 1fr) minmax(0, 3fr); }
-    .workbench-reading:has(aside) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; }
+    .workbench-reading:not([hidden]):has(aside) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 1.5rem; }
     .workbench-reading[data-presentation='bench']:has(aside) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
     .workbench-reading[data-presentation='journal']:has(aside) { grid-template-columns: minmax(0, 1fr); }
     aside { margin: 0; padding: 0; border: 0; }
   }
   @container workbench (max-width: 700px) {
     .workbench-layout { display: block; }
-    .workbench-layout.inspecting .workbench-queue, .workbench-reading.empty { display: none; }
+    .workbench-layout.inspecting .workbench-queue { display: none; }
     .workbench-queue { max-height: none; }
     .workbench-reading { border: 0; padding: 0; }
   }

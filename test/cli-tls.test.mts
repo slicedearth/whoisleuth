@@ -264,7 +264,8 @@ describe('TLS CLI runner', () => {
       collectTlsIntelligence: async () => { throw new Error(`collector failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^TLS evidence collection failed: collector failed /);
+    assert.match(stderr.value(), /^TLS evidence collection failed: .*Diagnostic details withheld\. Next: Run "whoisleuth tls --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: collector failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

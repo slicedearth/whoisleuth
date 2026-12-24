@@ -1,6 +1,8 @@
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION, V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
-import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed } from './command-definition.mts';
+import { PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS, positional, OPTIONAL_FILE_POSITIONAL, constraint, EMPTY_CONSTRAINTS, commandSeed, file } from './command-definition.mts';
 import { MAX_MCP_EVIDENCE_FILES, MAX_MCP_EVIDENCE_BYTES, MAX_MCP_TOTAL_BYTES, MAX_MCP_MESSAGE_BYTES, MAX_MCP_OUTPUT_BYTES } from '../packages/contracts/local-tool-adapter.mts';
+
+const previousCertificateCache = file('Earlier SSLBL cache to compare with the selected edition.');
 
 export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
   mcp: commandSeed({
@@ -28,14 +30,20 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Read one saved Lookup or Lookup evidence export without collecting again.',
       example: 'whoisleuth view lookup.json --browse',
-      boundary: 'The command validates one saved Lookup or Lookup evidence export offline. Evidence exports, including browser downloads, use the same validation and summary as browser evidence replay. --browse opens the existing searchable terminal panels for a saved Lookup and reserves interactive stdin for navigation; it cannot be combined with redirected output. For a private Deep domain Lookup, --source-cache (or --source-edition with --source-digest) rechecks the retained leaf SHA-1 offline; --previous may select an earlier SSLBL cache. No file is modified and no source is contacted.',
+      boundary: 'No file is modified and no source is contacted. --browse opens searchable panels and needs an interactive terminal for input and output. Evidence exports use the same checks and summary as browser replay. Read the target, facts and unresolved items against each source’s observation time, not the export time. For a private Deep domain Lookup, use --source-cache or --source-edition with --source-digest to recheck the retained leaf SHA-1 offline. --previous selects an earlier SSLBL cache.',
     },
     collection: { scope: 'Reads one saved Lookup capped at 8 MiB or one evidence export capped at 5 MiB.' },
-    summary: 'Read a saved Lookup or evidence export offline, or browse a saved Lookup',
-    options: ['--browse', '--source-cache', '--source-edition', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
+    summary: 'Read or browse a saved Lookup or evidence export offline',
+    options: ['--source-cache', '--source-edition', '--browse', '--plain', '--linear', '--source-digest', '--previous', '--json', '--quiet', '--no-color'],
+    optionOverrides: {
+      '--source-cache': file('Recheck the saved certificate against a local SSLBL cache without refreshing it.'),
+      '--source-edition': file('Recheck the saved certificate against a local SSLBL edition with --source-digest.'),
+      '--previous': previousCertificateCache,
+    },
     positionals: OPTIONAL_FILE_POSITIONAL,
     constraints: Object.freeze([
       constraint({ kind: 'excludes_all', option: '--browse', excludedOptions: ['--json', '--quiet', '--source-cache', '--source-edition'] }),
+      constraint({ kind: 'excludes_all', option: '--plain', excludedOptions: ['--source-cache', '--source-edition'] }),
       constraint({ kind: 'mutually_exclusive', options: ['--source-cache', '--source-edition'] }),
       constraint({ kind: 'requires_all', option: '--source-edition', requiredOptions: ['--source-digest'] }),
       constraint({ kind: 'requires_all', option: '--source-digest', requiredOptions: ['--source-edition'] }),
@@ -52,13 +60,13 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
   }),
   diff: commandSeed({
     reference: {
-      description: 'Compare two artefacts from the same saved Lookup, Lookup evidence export, Bulk-session, or domain-portfolio family.',
+      description: 'Compare two saved Lookups, two Lookup evidence exports, two Bulk sessions or two domain portfolios.',
       example: 'whoisleuth diff left.json right.json --json',
-      boundary: 'Comparison is offline, and both inputs must belong to the same supported family. Saved Lookups and Lookup evidence exports are compared as left and right in the order given; each side keeps its own observation or export time. Bulk-session and domain-portfolio exports must be given earlier first, by saved-session or review time. Saved Lookups can describe the same or different domains; --browse opens their searchable comparison panels. Same-domain comparisons preserve observation times and collection uncertainty. Two Lookup evidence exports for one target, including browser downloads, use the same validation and difference classes as browser evidence replay. For a multi-session Bulk export, --left-session selects a session from the left file and --right-session selects one from the right; missing, unavailable, equal, and different evidence remain separate states.',
+      boundary: 'Comparison is offline, and both inputs must belong to the same supported family. Saved Lookups and Lookup evidence exports are compared as left and right in the order given; each side keeps its own observation or export time. Bulk-session and domain-portfolio exports must be given earlier first, by saved-session or review time. Saved Lookups can describe the same or different domains; --browse opens their searchable comparison panels, and for two evidence exports it separates observed changes, collection differences, interpretation differences and not-comparable rows. Same-domain comparisons preserve observation times and collection uncertainty. Two Lookup evidence exports for one target, including browser downloads, use the same validation and difference classes as browser evidence replay. For a multi-session Bulk export, --left-session selects a session from the left file and --right-session selects one from the right; missing, unavailable, equal, and different evidence remain separate states.',
     },
     collection: { scope: 'Reads two compatible retained artefacts capped at 8 MiB each, or 5 MiB for a Lookup evidence export, and retains no source paths.' },
     summary: 'Compare two compatible retained artefacts',
-    options: ['--left-session', '--right-session', '--browse', '--json', '--quiet', '--no-color'],
+    options: ['--left-session', '--right-session', '--browse', '--plain', '--linear', '--json', '--quiet', '--no-color'],
     positionals: Object.freeze([positional('sources', 'file', 2, 2)]),
     constraints: Object.freeze([
       constraint({ kind: 'excludes_all', option: '--browse', excludedOptions: ['--json', '--quiet', '--left-session', '--right-session'] }),
@@ -68,6 +76,32 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     common: true,
     schemaIdentifiers: Object.freeze(['whoisleuth.cli.lookup-diff', 'whoisleuth.cli.lookup-evidence-diff']),
     primaryArtefacts: Object.freeze(['Retained-evidence comparison']),
+    planSupport: false,
+    additionalOutputFormats: Object.freeze([]),
+    bootstrapProfile: 'allowed',
+  }),
+  'certificate-editions': commandSeed({
+    reference: {
+      description: 'Review how two selected SSLBL editions treat the TLS leaf retained in each of several saved Deep Lookups.',
+      example: 'whoisleuth certificate-editions first.json second.json --source-cache current-sslbl.json --previous earlier-sslbl.json --json',
+      boundary: 'The command is offline. It reads 1 to 12 private saved Deep domain Lookups in the order given, together with one selected SSLBL cache or reviewed edition (--source-cache, or --source-edition with --source-digest) and one earlier SSLBL cache (--previous); each edition is admitted once. Each observation is newly listed, no longer listed, unchanged or unassessed, using only its exact retained leaf SHA-1; a leaf is never inferred from other certificate details. The leaf needs a measured TLS time no later than its saved file and the review. Missing, undated, stale, incomparable or out-of-order evidence is unassessed, not a membership change. Hostnames and fingerprints are omitted unless --include-identifiers is given, and file paths are never shown, including when a file cannot be read. No file is modified and no source is contacted. This is not a live-host, safety or risk verdict.',
+    },
+    collection: { scope: 'Reads 1 to 12 saved Lookups capped at 8 MiB each and 32 MiB in total, plus two local SSLBL files.' },
+    summary: 'Compare two SSLBL editions across saved Deep Lookups',
+    options: ['--source-cache', '--source-edition', '--source-digest', '--previous', '--include-identifiers', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--previous': previousCertificateCache },
+    positionals: Object.freeze([positional('sources', 'file', 1, 12)]),
+    constraints: Object.freeze([
+      constraint({ kind: 'required', options: ['--previous'] }),
+      constraint({ kind: 'mutually_exclusive', options: ['--source-cache', '--source-edition'] }),
+      constraint({ kind: 'requires_all', option: '--source-edition', requiredOptions: ['--source-digest'] }),
+      constraint({ kind: 'requires_all', option: '--source-digest', requiredOptions: ['--source-edition'] }),
+    ]),
+    handlerOwner: 'history',
+    networkEffect: 'offline',
+    common: false,
+    schemaIdentifiers: Object.freeze(['whoisleuth.cli.certificate-edition-batch-review']),
+    primaryArtefacts: Object.freeze([]),
     planSupport: false,
     additionalOutputFormats: Object.freeze([]),
     bootstrapProfile: 'allowed',
@@ -137,7 +171,7 @@ export const HISTORY_COMMAND_DEFINITIONS = Object.freeze({
     reference: {
       description: 'Convert one saved lookup into a versioned evidence report.',
       example: 'whoisleuth export lookup.json --markdown',
-      boundary: `Supported saved Lookups are capped at 8 MiB and scanned for duplicate keys, the prototype-sensitive __proto__ key, and bounded nesting, key, value, and per-container counts before parsing. Current schema-${LOOKUP_EVIDENCE_SCHEMA_VERSION} exports preserve evidence-source attribution and limitations; published v2 schemas ${PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable, while other historical and unreleased shapes are unsupported. Markdown and HTML include a presentation-only generator footer unless --no-attribution is selected; JSON retains bounded generator provenance. Compact output intentionally omits raw registry payloads.`,
+      boundary: `Supported saved Lookups are capped at 8 MiB and scanned for duplicate keys, the prototype-sensitive __proto__ key, and bounded nesting, key, value, and per-container counts before parsing. Current schema-${LOOKUP_EVIDENCE_SCHEMA_VERSION} exports preserve evidence-source attribution and limitations; supported v2 schemas ${PUBLISHED_V2_LOOKUP_EVIDENCE_VERSIONS} and exact v1 schema ${V1_PUBLIC_LOOKUP_EVIDENCE_SCHEMA_VERSION} remain readable, while other historical and unreleased shapes are unsupported. Markdown and HTML include a presentation-only generator footer unless --no-attribution is selected; JSON retains bounded generator provenance. Compact output intentionally omits raw registry payloads.`,
     },
     collection: { scope: 'Reads one saved Lookup and writes one bounded report.' },
     summary: 'Convert a lookup to an evidence report',

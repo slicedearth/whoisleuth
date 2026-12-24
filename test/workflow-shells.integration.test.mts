@@ -8,7 +8,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { test } from 'node:test';
 import { parse } from 'yaml';
-import { unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
+import { propertyTestInvocation, unitTestExecutablePath } from '../tools/toolchain-compatibility.mts';
 
 type CiGateWorkflow = {
   jobs: {
@@ -133,9 +133,9 @@ for (const failure of [null, ...expectedHealthCommands.map((_, index) => index)]
       assert.deepEqual(candidate.samples, [1, 2, 3].map(sample => ({ kind: 'complete-unit-run', sample })));
       const uploads = healthSteps.filter(step => step.uses?.startsWith('actions/upload-artifact@'));
       const uploaded = new Set(uploads.flatMap(step => String(step.with?.path).trim().split(/\r?\n/u)
-        .flatMap(pattern => globSync(pattern.trim().replace('${{ runner.temp }}', directory)))));
+        .flatMap(pattern => globSync(pattern.trim().replace('${{ runner.temp }}', directory)))).map(file => path.normalize(file)));
       const duration = requiredValue(contents.find(item => item.text.includes('fixture-duration-health')));
-      for (const file of [...candidate.reports, candidateFile.file, duration.file]) assert.ok(uploaded.has(file), `Missing evidence upload: ${path.basename(file)}`);
+      for (const file of [...candidate.reports, candidateFile.file, duration.file]) assert.ok(uploaded.has(path.normalize(file)), `Missing evidence upload: ${path.basename(file)}`);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -251,9 +251,14 @@ test('stress and property scripts keep independent repetition, retry and seed ex
   assert.ok(properties.argv.includes('--lane=properties'));
   assert.ok(properties.argv.includes('--test'));
   const expanded = run('test:properties:stress');
-  assert.deepEqual(expanded.argv, ['npm', 'run', 'test:properties']);
-  assert.equal(expanded.multiplier, '10');
-  assert.equal(expanded.seed, '334462');
+  assert.deepEqual(expanded.argv, ['npm', 'run', 'test:properties', '--', '--property-stress']);
+  const args = properties.argv.slice(4);
+  const environment = { WHOISLEUTH_FAST_CHECK_SEED: '42' };
+  const stress = propertyTestInvocation([...args, ...expanded.argv.slice(4)], environment);
+  assert.deepEqual(stress.args, args);
+  assert.equal(stress.environment.WHOISLEUTH_FAST_CHECK_RUN_MULTIPLIER, '10');
+  assert.equal(stress.environment.WHOISLEUTH_FAST_CHECK_SEED, '334462');
+  assert.deepEqual(propertyTestInvocation(args, environment).environment, { WHOISLEUTH_FAST_CHECK_SEED: '42' });
   assert.deepEqual(run('test:duration-health').argv, ['node', 'tools/test-duration-health.mts']);
   assert.deepEqual(capturedCommands("playwright 'test' --repeat-each 10 --retries=0 --workers '1' --grep '@timing-sensitive'").calls[0]?.argv,
     ['playwright', 'test', '--repeat-each', '10', '--retries=0', '--workers', '1', '--grep', '@timing-sensitive']);
@@ -379,13 +384,17 @@ test('requires readable registry evidence, reports unresolved drift and accepts 
     assert.doesNotMatch(rendered, /<source>|`/u);
     assert.match(result.stdout, /::error title=Registry maintenance requires review::/u);
 
-    const routine = { id: 'sslbl', status: 'drift', routineUpdate: true };
-    await writeFile(sources, JSON.stringify({ checks: [routine] }));
+    const routine = { id: 'kev', status: 'drift', routineUpdate: true };
+    await writeFile(sources, JSON.stringify({ checks: [{ ...routine, id: 'sslbl' }] }));
     await writeFile(registrar, JSON.stringify({ checks: [{ id: 'iana_registrar_ids', status: 'current' }] }));
+    const retired = await execute();
+    assert.equal(retired.status, 1, retired.stderr);
+    assert.match(retired.rendered, /sslbl: drift/u);
+    await writeFile(sources, JSON.stringify({ checks: [routine] }));
     const accepted = await execute();
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.match(accepted.rendered, /Retained source catalogues \| Passed/u);
-    assert.match(accepted.rendered, /sslbl: routine publisher update/u);
+    assert.match(accepted.rendered, /kev: routine publisher update/u);
 
     for (const invalid of [null, '{invalid', '{"checks":[]}', '{"checks":[{"id":"iana_registrar_ids"}]}']) {
       if (invalid === null) await rm(registrar);

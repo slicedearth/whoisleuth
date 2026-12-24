@@ -11,6 +11,7 @@ import { sourceImage } from './case-image-fixtures';
 import { extractHtmlSignals } from '../lib/html-signals.mts';
 import { LEGACY_WEBSITE_SNAPSHOTS_KEY } from '../frontend/src/lib/browser-local-data-contract.ts';
 import { PROFILES_KEY, ACTIVE_KEY, ISO, profileFixture, cleanBrandStorage, openProfileForm } from './brand-profile-fixtures';
+import { brandPostureObservationContext, type BrandProfile } from '../packages/workspace/brand-profile-model.mts';
 
 const SHA_A = 'a'.repeat(64);
 const SHA_B = 'b'.repeat(64);
@@ -180,6 +181,7 @@ test('Brand Profile saving preserves a newer editable draft', async ({ page }) =
 test('Brand refresh preserves separate profile, allowlist and account-control drafts', async ({ page }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Unsaved profile name');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -327,6 +329,7 @@ test('account controls preserve failed and later drafts without refreshing untou
 test('a committed Brand review with failed refresh retains drafts and retries only the read', async ({ page }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Retained primary draft');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -396,6 +399,7 @@ test('Brand editors reject same-clock peer changes without replacing unsaved dra
   await page.clock.setFixedTime(ISO);
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   await page.getByLabel('Brand name', { exact: true }).fill('Local name draft');
   const allowlist = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -408,6 +412,7 @@ test('Brand editors reject same-clock peer changes without replacing unsaved dra
   try {
     await peer.clock.setFixedTime(ISO);
     await peer.goto('/brands');
+    await openBrandProfileList(peer);
     await peer.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
     await peer.getByLabel('Brand name', { exact: true }).fill('Peer profile');
     await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
@@ -449,6 +454,7 @@ for (const peerChangesBaseline of [false, true]) {
         desiredPostureBaselines: [{ domain: 'stored.example', nameservers: ['ns.original.example'], updatedAt: ISO }],
       }]), [ACTIVE_KEY]: 'profile-1',
     });
+    await openBrandProfileList(page);
     await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
     await page.getByLabel('Official domains').fill('kept.example');
     page.once('dialog', async dialog => {
@@ -491,9 +497,11 @@ for (const peerChangesBaseline of [false, true]) {
 test('deleting a Brand Profile preserves later typing as a distinct new-identity draft', async ({ page, context }) => {
   await page.goto('/brands');
   await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([profileFixture()]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Stored Brand', exact: true }).click();
   const peer = await context.newPage();
   await peer.goto('/brands');
+  await openBrandProfileList(peer);
   await expect(peer.getByRole('button', { name: 'Edit Stored Brand', exact: true })).toBeVisible();
   const dialogPromise = page.waitForEvent('dialog');
   const deletion = page.getByRole('button', { name: 'Delete Stored Brand', exact: true }).click();
@@ -580,6 +588,7 @@ test('official channels and rights references remain editable and browser-local'
   expect(stored.rightsReferences).toEqual([expect.objectContaining({ kind: 'trademark', owner: 'Example Rights Holder', identifier: 'TM-123', jurisdiction: 'AU' })]);
 
   await page.reload();
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByText('Rights and official channels', { exact: true }).click();
   await expect(page.getByLabel('Official channel 1 exact public URL')).toHaveValue('https://social.example/example/');
@@ -625,6 +634,7 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
 
   await page.reload();
   await expect(page.getByRole('region', { name: 'Allowlist' }).getByText('reviewed.example', { exact: true })).toBeVisible();
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Allowlisted domains')).toHaveCount(0);
   await expect(page.getByLabel('Allowlisted registrars')).toHaveCount(0);
@@ -646,6 +656,20 @@ test('the active Brand Profile has a separate maintainable allowlist', async ({ 
   expect(edited.allowlistedDomains).toEqual(['reviewed.example', 'later-review.example']);
   expect(edited.allowlistedRegistrars).toEqual(['Example Registrar']);
   await expectNoHorizontalOverflow(page);
+});
+
+test('a domain-only identity capture never submits a pasted URL or falls through to another host', async ({ page }) => {
+  await cleanBrandStorage(page);
+  await openProfileForm(page, 'Official-site identity');
+  let requests = 0;
+  await page.route('**/api/availability?*', async route => {
+    requests++;
+    await route.fulfill({ status: 400, body: '{}' });
+  });
+  await page.getByLabel('Official domains').fill('https://portal.example.test/private?dummy=example#fragment\nother.test');
+  await page.getByRole('button', { name: 'Capture official-site baseline' }).click();
+  await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Enter a hostname only');
+  expect(requests).toBe(0);
 });
 
 test('captures and persists only a bounded official-site baseline after profile save', async ({ page }) => {
@@ -719,6 +743,7 @@ test('public HTML baselines migrate unchanged and a deliberate recapture adopts 
   expect(website.records[0]?.value.identity).toEqual(publishedIdentity);
   expect(website.records[0]?.value.profileProvenance.pageFingerprint).toEqual({ version: 1, state: 'known' });
   expect(requests).toBe(0);
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit Example account', exact: true }).click();
   await page.getByText('Official-site identity', { exact: true }).click();
   await page.getByRole('button', { name: 'Update official-site baseline' }).click();
@@ -922,6 +947,7 @@ test('a browser quota failure reports a stable message and preserves the previou
   const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   await failBrowserLocalManifestWrites(page, 'brand_profiles');
 
+  await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Brand name').fill('Changed name');
   await page.getByRole('button', { name: 'Save profile' }).click();
@@ -931,4 +957,78 @@ test('a browser quota failure reports a stable message and preserves the previou
   await expect(page.getByRole('button', { name: 'Save profile', exact: true })).toBeFocused();
   const after = await readBrowserLocalCollection(page, 'brand_profiles');
   expect(after.records.map((entry) => entry.value)).toEqual(before.records.map((entry) => entry.value));
+});
+
+test('Domain controls preview one nameserver without treating partial or older answers as complete', async ({ page }, testInfo) => {
+  const requests: string[] = [];
+  // Session and capability reads are page infrastructure, not collection.
+  page.on('request', request => { const path = new URL(request.url()).pathname; if (path.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(path)) requests.push(path); });
+  await page.clock.setFixedTime(ISO);
+  const shell = { ...profileFixture(), officialDomains: ['alpha.example', 'beta.example', 'gamma.example', 'delta.example'] };
+  const recent = '2026-07-13T03:05:06.000Z', older = '2026-05-01T03:05:06.000Z';
+  const observation = (domain: string, records: string[], observedAt: string, state: 'complete' | 'partial' = 'complete') => ({
+    observedAt, context: brandPostureObservationContext(shell as unknown as BrandProfile, domain),
+    checks: [{ id: 'nameservers', status: 'pass', records, sourceContext: { version: 1, source: 'dns_ns', observedAt, state, omittedRecords: state === 'complete' ? 0 : null } }],
+  });
+  const baseline = (domain: string, nameservers: string[], retained: ReturnType<typeof observation>) => ({
+    domain, nameservers, updatedAt: ISO, previousObservation: retained, observationHistory: [retained],
+  });
+  await page.goto('/brands');
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore([{ ...shell, desiredPostureBaselines: [
+    baseline('alpha.example', ['ns1.alpha.example', 'ns2.shared.example'], observation('alpha.example', ['ns2.shared.example', 'ns1.alpha.example'], recent)),
+    baseline('beta.example', ['ns2.shared.example', 'ns3.beta.example'], observation('beta.example', ['ns3.beta.example', 'ns4.beta.example'], recent)),
+    baseline('gamma.example', ['ns2.shared.example'], observation('gamma.example', ['ns2.shared.example'], recent, 'partial')),
+    baseline('delta.example', ['ns2.shared.example'], observation('delta.example', ['ns2.shared.example'], older)),
+  ] }]), [ACTIVE_KEY]: 'profile-1' });
+  await openBrandWorkbench(page, 'control');
+  const controls = page.getByRole('region', { name: 'Domain controls', exact: true });
+  const preview = controls.getByRole('region', { name: 'Nameserver dependency preview', exact: true });
+  const choice = preview.getByRole('combobox', { name: 'Nameserver', exact: true });
+  await expect(choice.locator('option')).toHaveText(['Choose a nameserver', 'ns1.alpha.example', 'ns2.shared.example', 'ns3.beta.example', 'ns4.beta.example']);
+  await choice.focus();
+  await choice.selectOption('ns2.shared.example');
+  await expect(preview.getByRole('status')).toHaveText('4 of 4 domains name ns2.shared.example in expected settings. Retained answers: 1 include it, 1 don’t, 2 not assessed.');
+  const rows = preview.getByRole('list', { name: 'Official domains for ns2.shared.example', exact: true }).locator(':scope > li');
+  await expect(rows).toHaveCount(4);
+  const row = (domain: string) => rows.filter({ has: page.getByText(domain, { exact: true }) });
+  await expect(row('alpha.example')).toHaveAttribute('data-retained', 'includes');
+  await expect(row('beta.example')).toHaveAttribute('data-declaration', 'includes');
+  await expect(row('beta.example')).toHaveAttribute('data-retained', 'excludes');
+  await expect(row('gamma.example')).toHaveAttribute('data-retained', 'unassessed');
+  await expect(row('gamma.example')).toContainText('Not assessed: The source observation is incomplete');
+  await expect(row('delta.example')).toHaveAttribute('data-retained', 'unassessed');
+  await expect(row('delta.example')).toContainText('more than 30 days old');
+  const evidence = row('gamma.example').locator('details');
+  const summary = evidence.locator(':scope > summary');
+  await expect(summary).toHaveAccessibleName('Retained nameserver evidence for gamma.example');
+  await summary.focus();
+  await summary.press('Enter');
+  await expect(evidence).toContainText('partial');
+  await expect(evidence).toContainText('These values weren’t used in this preview.');
+  await summary.press('Enter');
+  await expect(evidence).not.toHaveAttribute('open');
+  await expect(summary).toBeFocused();
+  await choice.selectOption('ns1.alpha.example');
+  await expect(preview.getByRole('status')).toHaveText('1 of 4 domains name ns1.alpha.example in expected settings. Retained answers: 1 include it, 1 don’t, 2 not assessed.');
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    if (captureVisualEvidenceEnabled()) await preview.screenshot({ path: testInfo.outputPath(`nameserver-preview-${theme}-${width}.png`) });
+  }
+  expect((await new AxeBuilder({ page }).include('.dependency-preview').analyze()).violations).toEqual([]);
+  expect(requests).toEqual([]);
+
+  // Preparing the existing Deep Lookup review fills the form without collecting; Back restores the preview and row.
+  await choice.selectOption('ns2.shared.example');
+  const prepare = row('gamma.example').getByRole('link', { name: 'Prepare Deep Lookup for gamma.example', exact: true });
+  await expect(preview).toContainText('nothing is collected until you run it');
+  await prepare.focus();
+  await prepare.press('Enter');
+  await expect(page).toHaveURL(/\/lookup\?q=gamma\.example&depth=deep#query$/u);
+  await expect(page.locator('#query')).toHaveValue('gamma.example');
+  await page.goBack();
+  await expect(choice).toHaveValue('ns2.shared.example');
+  await expect(prepare).toBeFocused();
+  expect(requests).toEqual([]);
 });

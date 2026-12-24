@@ -25,8 +25,9 @@ import {
 import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
+import { plainReplay, plainSavedLookup } from './formatters/lookup-reading.mts';
 import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
-import { browseLookupDocument, browseLookupComparison, offlineBrowserOptions } from './lookup-browser.mts';
+import { browseLookupDocument, browseLookupComparison, browseOfflinePanels, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { HISTORY_INLINE_COMMANDS } from './inline-command-families.mts';
@@ -92,11 +93,15 @@ async function runViewCommand(
   if (selected.kind === 'lookup_evidence') {
     context.setFailureLabel('Lookup evidence export');
     if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
-    if (browser) throw new CliUsageError('--browse opens saved Lookups. Omit it to read an evidence export.');
-    const { buildCliLookupEvidenceView, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
+    const { buildCliLookupEvidenceView, buildCliLookupEvidenceViewPanels, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
     const evidence = await buildCliLookupEvidenceView(input, context.now());
+    if (browser) {
+      await browseOfflinePanels(evidence.replay.target, 'offline evidence export', buildCliLookupEvidenceViewPanels(evidence), browser);
+      return EXIT_CODES.SUCCESS;
+    }
     if (!args.quiet) context.writeStdout(args.output === 'json'
-      ? formatJsonDocument(evidence) : context.terminal(formatCliLookupEvidenceView(evidence), args.color));
+      ? formatJsonDocument(evidence) : context.terminal(args.reading === 'plain'
+        ? plainReplay(evidence.replay) : formatCliLookupEvidenceView(evidence), args.color));
     return EXIT_CODES.SUCCESS;
   }
   const { document } = selected;
@@ -106,7 +111,36 @@ async function runViewCommand(
     if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
   } else if (browser) await browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
-    ? formatJsonDocument(document) : context.terminal(formatTerminalLookup(document, { detail: 'verbose' }), args.color));
+    ? formatJsonDocument(document) : context.terminal(args.reading === 'plain'
+      ? plainSavedLookup(document) : formatTerminalLookup(document, { detail: 'verbose' }), args.color));
+  return EXIT_CODES.SUCCESS;
+}
+
+async function runCertificateEditionsCommand(
+  args: Extract<HistoryCommandArguments, { action: 'certificate-editions' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
+): Promise<number> {
+  context.setFailureLabel('Certificate edition batch review');
+  const { MAX_CERTIFICATE_EDITION_BATCH_BYTES, boundedReadFailure, reviewCertificateEditionBatch, formatCertificateEditionBatch } = await import('./certificate-edition-review.mts');
+  const documents = [];
+  let remaining = MAX_CERTIFICATE_EDITION_BATCH_BYTES;
+  for (const [index, source] of args.sources.entries()) {
+    // Each read is bounded by the per-file limit and the remaining batch allowance before it accumulates.
+    const limit = Math.min(MAX_SAVED_LOOKUP_INPUT_BYTES, remaining);
+    if (limit <= 0) throw new CliUsageError(`Selected saved Lookups are limited to ${MAX_CERTIFICATE_EDITION_BATCH_BYTES} bytes in total.`);
+    let input: string;
+    try { input = dependencies.readDiffInput ? await dependencies.readDiffInput(source) : await context.readInput(source, limit, 'Saved Lookup'); }
+    catch (error) { throw new CliUsageError(`Saved Lookup ${index + 1} could not be read: ${boundedReadFailure(error)}.`); }
+    remaining -= Buffer.byteLength(input, 'utf8');
+    if (remaining < 0) throw new CliUsageError(`Selected saved Lookups are limited to ${MAX_CERTIFICATE_EDITION_BATCH_BYTES} bytes in total.`);
+    let selected: ReturnType<typeof readCliLookupReviewInput>;
+    try { selected = readCliLookupReviewInput(input); }
+    catch { throw new CliUsageError(`Saved Lookup ${index + 1} is not a valid saved Lookup.`); }
+    if (selected.kind !== 'saved_lookup') throw new CliUsageError(`Saved Lookup ${index + 1} is an evidence export; select private saved Deep domain Lookups.`);
+    documents.push(selected.document);
+  }
+  const review = await reviewCertificateEditionBatch(documents, args.edition, args.previousCache, context.readInput, context.now(),
+    { includeIdentifiers: args.includeIdentifiers });
+  if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionBatch(review), args.color));
   return EXIT_CODES.SUCCESS;
 }
 
@@ -133,25 +167,29 @@ async function runRetainedDiffCommand(
   const selected = prepareCliRetainedArtifactDiff(
     leftInput, rightInput, { leftSessionId: args.leftSessionId, rightSessionId: args.rightSessionId }, true,
   );
+  const width = args.reading ? null : context.presentation(args.color).width;
   if (selected.kind === 'lookup_evidence') {
-    if (browser) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
-    const { buildCliLookupEvidenceDiff, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
-    const evidenceDiff = await buildCliLookupEvidenceDiff(leftInput, rightInput, context.now());
+    const { reviewCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
+    const { document: evidenceDiff, observations } = await reviewCliLookupEvidenceDiff(leftInput, rightInput, context.now());
+    if (browser) {
+      await browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff, observations), browser);
+      return EXIT_CODES.SUCCESS;
+    }
     if (!args.quiet) {
       context.writeStdout(args.output === 'json'
         ? formatJsonDocument(evidenceDiff)
-        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff), args.color));
+        : context.terminal(formatCliLookupEvidenceDiff(evidenceDiff, observations, args.reading === 'plain', width), args.color));
     }
     return EXIT_CODES.SUCCESS;
   }
-  const document = selected.compare(context.now());
+  const { document, observations } = selected.review(context.now());
   if (browser) {
-    if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse currently supports two saved Lookup files. Omit it for other retained artefacts.');
-    await browseLookupComparison(document, browser);
+    if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse supports two saved Lookups or two Lookup evidence exports. Omit it for other retained artefacts.');
+    await browseLookupComparison(document, browser, observations);
   } else if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
-      : context.terminal(formatCliRetainedArtifactDiff(document), args.color));
+      : context.terminal(formatCliRetainedArtifactDiff(document, observations, args.reading === 'plain', width), args.color));
   }
   return EXIT_CODES.SUCCESS;
 }
@@ -272,6 +310,7 @@ async function runPriorRegistrationCommand(
 const HISTORY_COMMAND_HANDLERS = Object.freeze({
   'mcp': runMcpCommand,
   'view': runViewCommand,
+  'certificate-editions': runCertificateEditionsCommand,
   'diff': runRetainedDiffCommand,
   'reconcile': runReconciliationCommand,
   'timeline': runTimelineCommand,

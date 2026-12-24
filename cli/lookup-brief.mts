@@ -3,7 +3,15 @@ import { safeTerminalValue } from './formatters/terminal.mts';
 import { compareRdapPublications, compareRegistrySources } from '../lib/registry-comparison.mts';
 import { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION } from '../packages/contracts/cli-lookup-brief.mts';
 import { isWebCollectionQuality, webCollectionAllowsComparison, webCollectionQualityForCapture } from '../packages/evidence/collection-quality.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import { normalizeExplicitIsoTimestamp, qualifyPublishedTime } from '../packages/evidence/observation.mts';
+import { clockIssueSummary } from '../lib/lookup-observation-times.mts';
+import { eligibleLookupDate, lookupRegistrationCreatedObservations, registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import { DATE_ONLY_ORDER_UNKNOWN } from '../packages/evidence/registry-dates.mts';
+import {
+  AMBIGUOUS_REGISTRAR, publishedRegistration, registrationPublications, registrationSourceState, registrationValueLimited, type RegistrationPublication,
+} from '../packages/evidence/registration-nameservers.mts';
 
 export { CLI_LOOKUP_BRIEF_SCHEMA, CLI_LOOKUP_BRIEF_VERSION };
 
@@ -46,19 +54,7 @@ type BriefSource = Readonly<{
   observedAt: string | null;
 }>;
 
-function sourceObservation(
-  id: string,
-  label: string,
-  stateValue: unknown,
-  ...timeValues: unknown[]
-): BriefSource {
-  return Object.freeze({
-    id,
-    label,
-    state: sourceState(stateValue),
-    observedAt: timeValues.map((value) => text(value, 64)).find(Boolean) ?? null,
-  });
-}
+const LATE_LOOKUP = 'The saved Lookup time is later than this brief. Only sources observed by both times are dated.';
 
 function contradictionRows(
   value: unknown,
@@ -111,19 +107,40 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
   const registrarRdapDiagnostics = record(rdapDiagnostics.registrar);
   const whoisDiagnostics = record(diagnostics.whois);
   const availabilityDiagnostics = record(diagnostics.availability);
-  const rdap = record(record(document.rdap).parsed);
-  const whois = record(record(document.whois).parsed);
-  const registrarRdap = record(record(record(document.rdap).registrarRdap).parsed);
-  const preferred = Object.keys(rdap).length ? rdap : whois;
-  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapDiagnostics.status, rdapDiagnostics.observedAt, rdapDiagnostics.fetchedAt, record(document.rdap).observedAt, record(document.rdap).fetchedAt);
-  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarRdapDiagnostics.status, registrarRdapDiagnostics.observedAt, registrarRdapDiagnostics.fetchedAt);
-  const whoisSource = sourceObservation('whois', 'WHOIS', whoisDiagnostics.status, whoisDiagnostics.observedAt, whoisDiagnostics.queriedAt, record(document.whois).observedAt, record(document.whois).queriedAt);
+  const registrarAnswer = record(record(document.rdap).registrarRdap);
+  const clocks = registrationObservationClocks(document);
+  const { rdap, whois, decision, whoisLeads } = registrationPublications(document);
+  const rdapLeads = Object.keys(rdap.parsed).length > 0 && !whoisLeads;
+  const preferred = rdapLeads ? rdap : whois;
+  const rdapStatus = registrationSourceState(rdapDiagnostics, record(document.rdap));
+  const registrarStatus = registrationSourceState(registrarRdapDiagnostics, registrarAnswer);
+  const whoisStatus = registrationSourceState(whoisDiagnostics, record(document.whois));
+  function sourceObservation(
+    id: string,
+    label: string,
+    stateValue: unknown,
+    ...timeValues: unknown[]
+  ): BriefSource {
+    const times = timeValues.filter(value => value != null)
+      .map(value => qualifyPublishedTime(value, document.generatedAt, generatedAt).observedAt);
+    return Object.freeze({
+      id,
+      label,
+      state: sourceState(stateValue),
+      observedAt: times.length && times.every(time => time === times[0]) ? times[0] ?? null : null,
+    });
+  }
+  const savedLater = qualifyPublishedTime(document.generatedAt, undefined, generatedAt).timeStatus === 'after_export';
+  const rdapSource = sourceObservation('rdap', 'Registry RDAP', rdapStatus, normalizeExplicitIsoTimestamp(clocks.rdapFetchedAt));
+  const registrarRdapSource = sourceObservation('registrar_rdap', 'Registrar RDAP', registrarStatus, normalizeExplicitIsoTimestamp(clocks.registrarFetchedAt));
+  const whoisSource = sourceObservation('whois', 'WHOIS', whoisStatus, normalizeExplicitIsoTimestamp(clocks.whoisQueriedAt));
   const availabilitySource = sourceObservation('availability', 'Authority-aware availability', availabilityDiagnostics.status ?? availability.status, availabilityDiagnostics.observedAt, availability.observedAt);
   const dns = record(availability.dns);
+  const mail = dnsMailFlags(dns, availability);
   const http = record(availability.http);
   const tls = record(availability.tls);
   const dnsSource = sourceObservation('dns', 'DNS', dns.status ?? dns.state, dns.observedAt, dns.checkedAt);
-  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, http.observedAt, http.checkedAt, record(availability.pageIdentity).observedAt);
+  const httpSource = sourceObservation('http', 'HTTP and static page identity', http.status ?? http.state, http.observedAt, http.checkedAt);
   const tlsSource = sourceObservation('tls', 'TLS', tls.status ?? tls.state, tls.observedAt, tls.checkedAt);
   const pageIdentity = record(availability.pageIdentity);
   const technology = record(availability.technologyProfile);
@@ -134,14 +151,12 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     webQuality.page,
     pageIdentity.observedAt,
     technology.observedAt,
-    http.observedAt,
   );
   const sslblSource = sourceObservation(
     'sslbl',
     'Local SSLBL certificate snapshot',
     sslbl.status,
     sslbl.observedAt,
-    record(sslbl.snapshot).sourceUpdatedAt,
   );
   const sources = [
     rdapSource,
@@ -155,28 +170,39 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     ...(Object.keys(sslbl).length ? [sslblSource] : []),
   ];
   const sourceById = new Map(sources.map((source) => [source.id, source]));
-  const preferredRegistrationSource = Object.keys(rdap).length ? rdapSource : whoisSource;
+  const preferredRegistrationSource = rdapLeads ? rdapSource : whoisSource;
+  const created = eligibleLookupDate(document, 'createdDate');
+  const creationNotes = created ? [] : lookupRegistrationCreatedObservations(document)
+    .filter(item => item.dateOnlyOrderUnknown)
+    .map(item => `${item.source} creation date ${item.value}: ${DATE_ONLY_ORDER_UNKNOWN}`);
+  const expires = eligibleLookupDate(document, 'expiryDate');
   // The registration lookup retains this publication; it is not a service-host DNS check.
   const dnssecPublicationSource = availability.source === 'rdap' ? rdapSource
     : availability.source === 'whois' ? whoisSource : availabilitySource;
+  const registrar = record(preferred.parsed.registrar).name ?? preferred.parsed.registrar, nameservers = joinedText(preferred.parsed.nameservers);
+  // A publication supplies a fact only if it names this domain and no recorded limit can affect the value.
+  const omitted = (publication: RegistrationPublication, field: 'registrar' | 'nameservers' | 'dnssec') =>
+    !publication.identified || registrationValueLimited(publication, field);
+  const registrarOmitted = omitted(preferred, 'registrar'), nameserversOmitted = omitted(preferred, 'nameservers');
+  // A decision that names RDAP or WHOIS only repeats that publication, so the value is read from there.
+  const dnssec = decision ? decision.parsed.dnssec : availability.dnssec;
+  const dnssecOmitted = decision !== null && (dnssec == null || omitted(decision, 'dnssec'));
   const externalFormActions = record(pageIdentity.forms).externalActionOrigins;
   const passwordField = availability.hasPasswordField === true
     || webCollectionAllowsComparison('hasPasswordField', webQuality, document.mode)
     ? availability.hasPasswordField : null;
   const facts = [
     ['registration-state', 'Registration state', availability.state, availabilitySource.id],
-    ['registrar', 'Registrar', record(preferred.registrar).name ?? preferred.registrar, preferredRegistrationSource.id],
-    ['created', 'Created', record(preferred.lifecycle).createdDateIso
-      ?? record(preferred.lifecycle).createdIso ?? preferred.createdDateIso, preferredRegistrationSource.id],
-    ['expires', 'Expires', record(preferred.lifecycle).expiryDateIso
-      ?? record(preferred.lifecycle).expiryIso ?? preferred.expiryDateIso, preferredRegistrationSource.id],
-    ['name-servers', 'Name servers', joinedText(preferred.nameservers), preferredRegistrationSource.id],
-    ['dnssec', 'DNSSEC publication', availability.dnssec, dnssecPublicationSource.id],
+    ['registrar', 'Registrar', registrarOmitted ? null : registrar, preferredRegistrationSource.id],
+    ['created', 'Created', created?.value, created?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
+    ['expires', 'Expires', expires?.value, expires?.source === 'WHOIS' ? whoisSource.id : rdapSource.id],
+    ['name-servers', 'Name servers', nameserversOmitted ? null : nameservers, preferredRegistrationSource.id],
+    ['dnssec', 'DNSSEC publication', dnssecOmitted ? null : dnssec, dnssecPublicationSource.id],
     ['website-activity', 'Website activity', availability.activityStatus, httpSource.id],
     ['page-title', 'Page title', availability.pageTitle, httpSource.id],
-    ['mail-exchanger', 'Mail exchanger', observedBoolean(availability.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
-    ['spf', 'SPF publication', observedBoolean(availability.hasSpf, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
-    ['dmarc', 'DMARC publication', observedBoolean(availability.hasDmarc, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['mail-exchanger', 'Mail exchanger', observedBoolean(mail.hasMx, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['spf', 'SPF publication', observedBoolean(mail.hasSpf, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
+    ['dmarc', 'DMARC publication', observedBoolean(mail.hasDmarc, 'Observed', 'Not observed in retained DNS evidence'), dnsSource.id],
     ['password-input', 'Password input', observedBoolean(passwordField, 'Observed in static HTML', 'Not observed in retained static HTML'), pageAnalysisSource.id],
     ['external-form-actions', 'External form actions', Array.isArray(externalFormActions)
       && (externalFormActions.length > 0 || webCollectionAllowsComparison('hasExternalFormAction', webQuality, document.mode))
@@ -189,7 +215,7 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
         : null,
     ), pageAnalysisSource.id],
     ['certificate-warning-data', 'Certificate warning data', sslbl.verdict === 'listed'
-      ? 'Listed certificate review lead'
+      ? sslbl.status === 'stale' ? 'Historical fingerprint match' : 'Listed certificate review lead'
       : sslbl.verdict === 'not_listed' && sslbl.status === 'success' && sslbl.complete === true
         ? 'No match in retained local snapshot'
         : Object.keys(sslbl).length
@@ -201,13 +227,15 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     return normalized && source ? [Object.freeze({ id: String(id), label: String(label), value: normalized, source })] : [];
   });
   const incomplete = sources.filter((item) => !['complete', 'success'].includes(item.state));
-  const registryComparison = compareRegistrySources(rdap, whois, {
-    rdapStatus: rdapDiagnostics.status,
-    whoisStatus: whoisDiagnostics.status,
+  const registryComparison = compareRegistrySources(rdap.parsed, whois.parsed, {
+    rdapFetchedAt: clocks.rdapFetchedAt, whoisQueriedAt: clocks.whoisQueriedAt, generatedAt: document.generatedAt,
+    rdapStatus,
+    whoisStatus,
   });
-  const registrarComparison = compareRdapPublications(rdap, registrarRdap, {
-    registryStatus: rdapDiagnostics.status,
-    registrarStatus: registrarRdapDiagnostics.status,
+  const registrarComparison = compareRdapPublications(rdap.parsed, publishedRegistration(registrarRdapDiagnostics, registrarAnswer), {
+    registryFetchedAt: clocks.rdapFetchedAt, registrarFetchedAt: clocks.registrarFetchedAt, generatedAt: document.generatedAt,
+    registryStatus: rdapStatus,
+    registrarStatus,
   });
   const contradictions = [
     ...contradictionRows(registryComparison, rdapSource, whoisSource, 'rdapState', 'whoisState', 'rdapDisplay', 'whoisDisplay'),
@@ -238,8 +266,8 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     ...(sslbl.verdict === 'listed' ? [{
       id: 'certificate-warning-review',
       action: 'Review the matching certificate fingerprint alongside current TLS, page, and infrastructure evidence.',
-      reason: 'The retained local warning-data snapshot contains the observed certificate fingerprint as a review lead.',
-      expectedOutcome: 'Determine whether the listing is relevant and current without treating it alone as a maliciousness verdict.',
+      reason: 'The fingerprint appears in a historical certificate list that is no longer updated.',
+      expectedOutcome: 'Assess the historical match against current evidence without treating it alone as a maliciousness verdict.',
       evidence: 'local SSLBL certificate snapshot',
     }] : []),
     {
@@ -262,10 +290,18 @@ export function buildCliLookupBriefFromDocument(document: SavedLookupDocument, g
     facts: Object.freeze(facts),
     sourceHealth: Object.freeze(sources),
     contradictions: Object.freeze(contradictions),
-    unknowns: Object.freeze(incomplete.map((item) => `${item.id}: ${item.state}`)),
+    unknowns: Object.freeze([
+      ...incomplete.map((item) => `${item.id}: ${item.state}`),
+      ...(preferred.identified && preferred.registrarAmbiguous ? [`${preferred.label}: ${AMBIGUOUS_REGISTRAR}.`] : []),
+      ...creationNotes,
+    ]),
     actionPlan: Object.freeze(actionPlan),
     recommendedActions: Object.freeze(recommendedActions.slice(0, 6)),
     limitations: Object.freeze([
+      ...(savedLater ? [LATE_LOOKUP] : []),
+      ...clockIssueSummary(diagnostics.clockIssues),
+      ...(registrarOmitted && registrar || nameserversOmitted && nameservers || dnssecOmitted && (dnssec ?? availability.dnssec)
+        ? ['Some registration values are left out because no complete publication for this domain states them.'] : []),
       'This brief is derived from one saved Lookup and makes no request.',
       'It organises bounded facts and uncertainty but does not create an analyst assertion, decide maliciousness, or establish current state.',
       'Raw registry, provider, HTTP and page payloads are excluded.',
@@ -286,11 +322,16 @@ export function formatCliLookupBrief(document: ReturnType<typeof buildCliLookupB
   return [
     `Lookup brief: ${safeTerminalValue(document.target)}`,
     `Service hostname: ${safeTerminalValue(document.observationHostname, 'Not recorded', 253)}`,
-    `Observed  ${safeTerminalValue(document.observedAt)}`,
+    ...(document.limitations.includes(LATE_LOOKUP)
+      ? [`Saved     ${safeTerminalValue(document.observedAt)}`, LATE_LOOKUP]
+      : [`Observed  ${safeTerminalValue(document.observedAt)}`]),
     `Mode      ${safeTerminalValue(document.mode)}`,
     '',
     'Source-attributed facts',
     ...sourceFacts,
+    // Source states already appear beside their labels. Show only the field-level gaps here.
+    ...document.unknowns.filter(item => !document.sourceHealth.some(source => item === `${source.id}: ${source.state}`))
+      .map(item => `  ${safeTerminalValue(item)}`),
     '',
     'Contradictions',
     ...(document.contradictions.length ? document.contradictions.flatMap((item) => [

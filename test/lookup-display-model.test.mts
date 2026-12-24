@@ -124,24 +124,60 @@ test('qualifies incomplete homepage counts and malformed cache values without in
   assert.equal(deliveryDisplay?.rows.find((row) => row.id === 'delivery.cache.age')?.value, 'Not established');
 });
 
+test('live timelines use source clocks, not a slow or fast browser clock', t => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const createdDateIso = '2026-08-02T00:00:02.000Z';
+  const expiryDateIso = '2027-08-13T04:00:00.000Z';
+  const authoritativeHop = 'whois.registry.example';
+  const lookup = {
+    type: 'domain' as const, query: 'example.test', registrableDomain: 'example.test',
+    diagnostics: { whois: { status: 'complete' } }, rdap: {}, availability: {},
+    whois: {
+      parsed: { domainName: 'example.test', authoritativeHop, createdDateIso, expiryDateIso },
+      chain: [
+        { server: 'whois.iana.org', queriedAt: '2026-08-02T00:00:01Z' },
+        { server: authoritativeHop, queriedAt: '2026-08-02T00:00:07Z' },
+      ],
+    },
+  };
+  const rdap = {
+    ...lookup, whois: {}, diagnostics: { rdap: { status: 'success' } },
+    rdap: { fetchedAt: '2026-08-02T00:00:07Z', parsed: { domain: 'example.test', createdDateIso, expiryDateIso } },
+  };
+  const dates = { created: createdDateIso, expires: expiryDateIso, updated: null };
+  for (const clock of ['2026-08-01T23:55:07Z', '2026-08-02T00:00:06Z', '2026-08-02T00:00:08Z']) {
+    t.mock.timers.setTime(Date.parse(clock));
+    for (const result of [lookup, rdap]) {
+      assert.deepEqual(buildLookupLifecycleDates(result), dates);
+      assert.deepEqual(buildLookupLifecycleDates({ ...result, observedAt: '2026-08-02T00:00:06Z' }),
+        { created: null, expires: null, updated: null });
+      assert.deepEqual(buildLookupLifecycleDates({ ...result, observedAt: '2026-08-02T00:00:07Z' }), dates);
+    }
+  }
+});
+
 test('selects separately sourced lifecycle dates without treating missing values as dates', () => {
-  const dates = buildLookupLifecycleDates({
-    availability: { createdDate: '2025-01-02T03:04:05.000Z' },
-    rdapParsed: {
+  const lookup = {
+    type: 'domain' as const, query: 'example.test', observedAt: '2026-06-01T00:00:00.000Z',
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' } },
+    availability: { source: 'rdap', createdDate: '2025-01-02T03:04:05.000Z' },
+    rdap: { parsed: {
       events: [
         { action: 'expiration', date: '2027-01-02T03:04:05.000Z' },
         { action: 'last changed', date: '2026-01-02T03:04:05.000Z' },
       ],
       lifecycle: {},
-    },
-    whoisParsed: { lifecycle: {} },
-  });
+    } },
+    whois: { parsed: { lifecycle: {} } },
+  };
 
-  assert.deepEqual(dates, {
+  assert.deepEqual(buildLookupLifecycleDates(lookup), {
     created: '2025-01-02T03:04:05.000Z',
     expires: '2027-01-02T03:04:05.000Z',
     updated: '2026-01-02T03:04:05.000Z',
   });
+  Object.assign(lookup.rdap.parsed, { eventsTruncated: true });
+  assert.deepEqual(buildLookupLifecycleDates(lookup), { created: null, expires: null, updated: null });
 });
 
 test('bounds page, technology, and posture presentation models', () => {
@@ -680,6 +716,7 @@ test('keeps registry comparison and source diagnostics separately attributed', (
   assert.equal(registry.registrarRdap.comparisonRows[0]?.tone, 'danger');
   assert.equal(registry.whoisContactRoles[0]?.contacts[0]?.identity, 'Abuse desk');
   assert.equal(registry.registrarRdap.label, 'partial');
+  assert.equal(registry.registrarRdap.hasPublication, false);
   assert.deepEqual(registry.registrationTrace, { registry: 'partial', whois: 'complete' });
   assert.match(registry.diagnosticDetail({
     status: 'partial',

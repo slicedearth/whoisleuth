@@ -153,6 +153,16 @@ describe('fixture-injected Netlify network handlers', () => {
       },
     );
     const handler = createAvailabilityHandler({ checkDomainAvailability });
+    const request = event({ q: 'sub.example.test', fast: '1' });
+    for (const invalid of [
+      { ...request, rawQuery: 'q=sub.example.test&fast=1&%66ast=1' },
+      { ...request, rawUrl: 'https://console.example/api/availability?q=sub.example.test&fast=0&fast=1' },
+      { ...request, multiValueQueryStringParameters: { fast: ['1', '1'] } },
+      { ...request, multiValueQueryStringParameters: { q: ['sub.example.test', 'sub.example.test'] } },
+      { ...request, rawQuery: 'q=sub.example.test&fast=0' },
+      event({ q: 'sub.example.test', fast: '' }), event({ q: 'sub.example.test', fast: 'yes' }),
+    ]) assert.equal((await handler(invalid)).statusCode, 400);
+    assert.equal(calls.length, 0);
 
     const response = await handler(event({ q: 'sub.example.test', fast: 'true' }));
     assert.equal(response.statusCode, 200);
@@ -171,6 +181,11 @@ describe('fixture-injected Netlify network handlers', () => {
     const notApplicable = await handler(event({ q: '192.0.2.1' }));
     assert.deepEqual(body(notApplicable), { applicable: false, type: 'ipv4' });
     assert.equal(calls.length, 2);
+    for (const fast of ['0', 'false', '1', 'true']) {
+      assert.equal((await handler({ ...event({ q: 'sub.example.test', fast }),
+        rawQuery: `q=sub.example.test&fast=${fast}`, multiValueQueryStringParameters: { fast: [fast] } })).statusCode, 200);
+      assert.equal(calls.at(-1)?.[1].fast, fast === '1' || fast === 'true');
+    }
   });
 
   test('projects WHOIS chain and parser output without transport traffic', async () => {

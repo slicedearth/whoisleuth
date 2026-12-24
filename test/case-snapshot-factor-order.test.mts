@@ -23,7 +23,8 @@ test('historical identities remain verifiable while ordering alone is not new ev
   assert.deepEqual(normalizeSnapshot(historical, { sourceVersion: 15 }), historical);
   assert.deepEqual(normalizeSnapshot(historical, { sourceVersion: CASE_SCHEMA_VERSION }), historical);
   const { id: _id, fingerprint: _fingerprint, ...capture } = historical;
-  const current = normalizeSnapshot({ ...capture, capturedAt: '2026-01-02T00:00:00.000Z' });
+  const { firstCapturedAt: _first, ...independent } = capture;
+  const current = normalizeSnapshot({ ...independent, capturedAt: '2026-01-02T00:00:00.000Z' });
   assert.ok(current);
   assert.notEqual(current.fingerprint, historical.fingerprint);
   assert.deepEqual(compareCaseEvidence(historical, current), []);

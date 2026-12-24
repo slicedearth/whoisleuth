@@ -1,10 +1,12 @@
 <script lang="ts">
+  import CoverageTrack from './CoverageTrack.svelte';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let {
     label,
     description,
     metrics = [],
+    coverage,
     expanded = false,
     onpreload,
     onshow,
@@ -13,6 +15,7 @@
     label: string;
     description: string;
     metrics?: readonly string[];
+    coverage?: { complete: number; total: number };
     expanded?: boolean;
     onpreload?: () => void;
     onshow: () => void;
@@ -32,8 +35,7 @@
 </script>
 
 <div
-  class="family-summary card"
-  class:expanded
+  class={['family-summary card', { expanded }]}
 >
   <span class="family-copy">
     <span class="description" id={descriptionId}>{description}</span>
@@ -42,6 +44,7 @@
         {#each metrics as metric}<span class="metric">{metric}</span>{/each}
       </span>
     {/if}
+    {#if coverage}<CoverageTrack {...coverage} />{/if}
   </span>
   <button class="section-toggle" type="button"
     aria-label={`${actionLabel}: ${accessibleLabel}`} aria-describedby={descriptionId}
@@ -61,8 +64,8 @@
   .family-copy{display:block;min-width:0}
   .description{display:block;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .metrics{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .metric{padding:4px 7px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--muted);font:650 var(--text-2xs) var(--mono)}
-  .section-toggle{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;gap:7px;min-height:28px;padding:0;border:0;background:none;white-space:nowrap;color:var(--text);font:700 var(--text-2xs) var(--mono);cursor:pointer}
+  .metric{padding:4px 7px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--muted);font:580 var(--text-xs) var(--font-sans);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .section-toggle{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;gap:7px;min-height:28px;padding:0;border:0;background:none;white-space:nowrap;color:var(--text);font:650 var(--text-xs) var(--font-sans);cursor:pointer}
   .section-toggle::after{content:"";position:absolute;inset:0;border-radius:inherit}
   .section-toggle:focus-visible{outline:none}
   .family-summary:hover .section-toggle{color:var(--accent)}

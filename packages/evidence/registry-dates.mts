@@ -3,6 +3,8 @@
 // helpers only produce additive Date/ISO companions for comparison, storage,
 // and presentation.
 
+import { normalizeExplicitIsoTimestamp, qualifyObservationTime as registrationTime } from './observation.mts';
+
 const REGISTRY_MONTHS: Readonly<Record<string, number>> = Object.freeze({
   jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
   jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
@@ -253,6 +255,114 @@ function parseRegistryDate(input: unknown): Date | null {
 function registryDateIso(value: unknown): string | null {
   const date = parseRegistryDate(value);
   return date ? date.toISOString() : null;
+}
+
+type Publication = Readonly<Record<string, unknown>>;
+export type RegistrationDateField = 'createdDate' | 'expiryDate' | 'updatedDate';
+export const DATE_ONLY_ORDER_UNKNOWN = 'Date only, with no time or time zone. The day is later than the UTC check date, so it cannot be used for chronology.';
+
+export { registrationTime };
+
+/** A partial collector explicitly clearing its timestamp is not the same as
+ * an older record omitting the field. Never recover that time from raw data. */
+export function registrationClockRejected(source: 'rdap' | 'whois', diagnostic: Publication): boolean {
+  if (diagnostic.timeStatus !== undefined) {
+    return diagnostic.timeStatus !== 'accepted' && diagnostic.timeStatus !== 'legacy';
+  }
+  return diagnostic.status === 'partial' && diagnostic[source === 'rdap' ? 'fetchedAt' : 'queriedAt'] === null;
+}
+
+/** A cleared or contradictory clock must not be treated like a field omitted
+ * by an older writer. The empty string keeps registrationDate constrained. */
+export function rdapPublicationTime(source: Publication, diagnostic: Publication, boundary?: unknown) {
+  if (registrationClockRejected('rdap', diagnostic)) return '';
+  const value = source.fetchedAt ?? diagnostic.fetchedAt;
+  if (value == null) return null;
+  const time = registrationTime(value, boundary ?? value).observedAt;
+  if (!time || (diagnostic.fetchedAt != null && normalizeExplicitIsoTimestamp(diagnostic.fetchedAt) !== time)) return '';
+  return time;
+}
+
+// Display can retain an incomplete publication's date. Compact projections,
+// comparisons and chronology must additionally require complete === true.
+// A repeated availability value belongs to the same source, not a new one.
+export function registrationDate(
+  publication: Publication,
+  field: RegistrationDateField,
+  observedAt?: unknown,
+  boundary?: unknown,
+  fallback?: Publication,
+): { value: string | null; raw: string | null; iso: string | null; complete: boolean; sourceComplete: boolean; dateOnlyOrderUnknown: boolean } {
+  const created = field === 'createdDate';
+  const expiry = field === 'expiryDate';
+  const alias = created ? 'created' : expiry ? 'expires' : 'updated';
+  const action = created ? 'registration' : expiry ? 'expiration' : 'last changed';
+  const observed = normalizeExplicitIsoTimestamp(observedAt);
+  const limit = normalizeExplicitIsoTimestamp(boundary);
+  function limited(source: Publication) {
+    const omitted = source.fieldsTruncated;
+    return source.eventsTruncated === true || source.serverTruncated === true
+      || source.truncated === true || source.complete === false || source.chainStatus === 'partial'
+      || source[field + 'Truncated'] === true
+      || Array.isArray(omitted) && (omitted.length > 64 || omitted.includes('events') || omitted.includes('lifecycle')
+        || omitted.includes(field) || omitted.includes(field + 'Iso'));
+  }
+  let sourceComplete = !limited(publication);
+  let complete = sourceComplete && !(observedAt != null && !observed
+    || boundary != null && !limit || observed && limit && observed > limit);
+  const lifecycle = publication.lifecycle && typeof publication.lifecycle === 'object'
+    ? publication.lifecycle as Publication : {};
+  let raw: string | null = null, value: string | null = null, iso: string | null = null;
+  let hasClock = false, laterDay: string | null = null;
+  function retain(input: unknown, companion: boolean) {
+    if (input == null) return;
+    if (typeof input !== 'string' || input.length > 64) { complete = false; return; }
+    const time = companion ? normalizeExplicitIsoTimestamp(input) : registryDateIso(input);
+    if (!time || iso && iso !== time) complete = false;
+    if (time && !expiry && (observed && time > observed || limit && time > limit)) laterDay = time.slice(0, 10);
+    value ??= input;
+    iso ??= time;
+    if (!companion) {
+      raw ??= input;
+      // All accepted clock forms contain a colon. A generated ISO companion does not supply a source clock.
+      if (input.includes(':')) hasClock = true;
+    }
+  }
+  for (const key of [field + 'Iso', alias + 'Iso', field, alias]) {
+    retain(lifecycle[key], key.endsWith('Iso'));
+    retain(publication[key], key.endsWith('Iso'));
+  }
+  // Legacy publications may only carry events. Apply the parser's earliest
+  // registration / latest update or expiry rule, never first array position.
+  const events = publication.events;
+  if (events != null && (!Array.isArray(events) || events.length > 100)) complete = false;
+  else if (Array.isArray(events)) {
+    let selected: string | null = null, selectedTime: string | null = null;
+    for (const event of events) {
+      if (typeof event?.action !== 'string') { complete = false; continue; }
+      if (event.action !== action) continue;
+      const time = typeof event.date === 'string' && event.date.length <= 64 ? registryDateIso(event.date) : null;
+      if (!time) { complete = false; continue; }
+      if (!selectedTime || (created ? time < selectedTime : time > selectedTime)) {
+        selected = event.date;
+        selectedTime = time;
+      }
+    }
+    retain(selected, false);
+  }
+  if (!value && fallback) {
+    if (limited(fallback)) {
+      sourceComplete = false;
+      complete = false;
+    }
+    retain(fallback[field + 'Iso'], true);
+    retain(fallback[field], false);
+  }
+  // Only consistent values can still be complete. Keep the chronology gate for both calendar dates and instants,
+  // but never present a parser's midnight as the time of an event that the source could not place before capture.
+  const dateOnlyOrderUnknown = complete && laterDay !== null && raw !== null && !hasClock;
+  return { value: dateOnlyOrderUnknown ? laterDay : value, raw, iso, complete: complete && laterDay === null,
+    sourceComplete, dateOnlyOrderUnknown };
 }
 
 export { parseRegistryDate, registryDateIso };

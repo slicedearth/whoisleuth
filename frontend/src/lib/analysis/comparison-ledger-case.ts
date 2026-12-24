@@ -3,6 +3,7 @@ import { domainTransitionReview } from '../../../../packages/investigation/domai
 import { MAX_CASES, MAX_EVIDENCE_SNAPSHOTS_PER_CASE } from '../../../../packages/contracts/case-portability.mts';
 import {
   caseEvidenceIncomparableReasons,
+  casePublicationDifferences,
   compareCaseEvidence,
 } from '../../../../packages/cases/case-evidence-model.mts';
 import { normalizeCase } from '../../../../packages/cases/case-record-operations.mts';
@@ -112,13 +113,21 @@ function buildCaseRows(
       limitations: ['A missing, unknown, or failed later registration observation cannot establish removal, availability, or resolution.'],
     });
   }
+  const publications = casePublicationDifferences(earlier, later);
+  for (const { field, label } of publications) {
+    output.add({ comparisonId, ownerId, entityId, mode: 'temporal', state: 'not_compared',
+      field: label, family: caseFamily(field),
+      earlier: caseSide(earlier, earlier[field], 'retained'), later: caseSide(later, later[field], 'retained'),
+      completeness: 'partial', limitations: ['These reported values lack per-field publisher identity. Compare checkpoints from the same source to verify a change.'],
+    });
+  }
   for (const reason of reasons) {
     if (reason === 'collection-quality') {
       output.add({ comparisonId, ownerId, entityId, mode: 'temporal', state: 'not_compared',
-        field: 'Web collection quality', family: 'collection',
+        field: 'Collection quality and source attribution', family: 'collection',
         earlier: caseSide(earlier, earlier.webCollectionQuality ?? 'Unknown', 'retained'),
         later: caseSide(later, later.webCollectionQuality ?? 'Unknown', 'incomplete'), completeness: 'partial',
-        limitations: ['Affected fields need complete collection, and page fields cannot establish a change across different response origins.'],
+        limitations: ['Compare only complete observations. Compact registration values lack per-field publisher identity, and page observations require matching response origins.'],
       });
       continue;
     }

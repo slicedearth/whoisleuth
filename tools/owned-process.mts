@@ -11,8 +11,14 @@ export function forceStopOwnedTree(child: ChildProcess): readonly number[] {
     const result = spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], {
       shell: false, windowsHide: true, timeout: 5_000, maxBuffer: 64 * 1024,
     });
-    if (result.error || result.status !== 0) throw new Error('Could not terminate the owned process tree.');
-    return [];
+    if (!result.error && result.status === 0) return [pid];
+    // Output can arrive after a short-lived process exits but before Node
+    // reports its exit. Never retry a kill against a potentially reused PID.
+    if (!result.error) {
+      try { process.kill(pid, 0); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return []; }
+    }
+    throw new Error('Could not terminate the owned process tree.');
   }
 
   // A descendant can create its own process group. Group signals alone miss

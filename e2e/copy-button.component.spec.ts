@@ -33,7 +33,13 @@ test('shared copy failure retains selectable text across layouts and themes', as
   const command = page.locator('.start-steps .copyable-command').first();
   const value = await command.locator('code').textContent();
   await command.getByRole('button', { name: 'Copy run-once help command', exact: true }).click();
-  await expect(command.locator('.copy-fallback')).toHaveText(value!);
+  const manual = command.getByRole('textbox', { name: 'Copy run-once help command manually' });
+  await expect(manual).toHaveText(value!);
+  await expect(manual).toHaveAttribute('aria-readonly', 'true');
+  await manual.focus();
+  expect(await manual.evaluate(() => window.getSelection()?.toString())).toBe(value);
+  await manual.press('Control+a');
+  expect(await manual.evaluate(() => window.getSelection()?.toString())).toBe(value);
   await expect(command.locator('[aria-live="polite"]')).toHaveText('Clipboard unavailable. Select the value below to copy it.');
   await expect(command).not.toContainText('Private clipboard failure');
   for (const theme of ['light', 'dark'] as const) {
@@ -42,6 +48,12 @@ test('shared copy failure retains selectable text across layouts and themes', as
       await page.setViewportSize({ width, height: 844 });
       await expectNoHorizontalOverflow(page);
       await expect(command.locator('.copy-control button')).toBeVisible();
+      await expect(manual).toBeVisible();
+      expect(await manual.evaluate(field => {
+        const outer = field.closest('.copyable-command')!.getBoundingClientRect();
+        const inner = field.getBoundingClientRect();
+        return inner.width >= 140 && inner.left >= outer.left && inner.right <= outer.right;
+      })).toBe(true);
     }
     expect((await new AxeBuilder({ page }).include('.start-steps').analyze()).violations).toEqual([]);
   }

@@ -8,7 +8,7 @@ import {
 import { createCase, openOrCreateCase, updateCase } from '../frontend/src/lib/analysis/case-model.ts';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export.ts';
 import type { ResolvedAbuseRecipient } from '../frontend/src/lib/analysis/abuse-recipient-resolver.ts';
-import type { CheckpointFact } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
+import { buildLookupCheckpointFacts, type CheckpointFact } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { MAX_CASE_CHECKPOINT_FACTS } from '../packages/contracts/case-portability.mts';
 import { readFileSync } from 'node:fs';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
@@ -67,6 +67,23 @@ describe('Lookup case controller', () => {
       assert.equal(result.record, record);
     }
     assert.equal(writes, 0);
+  });
+  test('a registration publication for another or an unnamed domain cannot be saved to a Case', async () => {
+    const at = '2026-07-29T01:00:00.000Z';
+    const record = createCase({ domain: 'example.test' }, at);
+    let writes = 0;
+    const write = async () => { writes += 1; return { record, cases: [record], pruned: 0 }; };
+    const controller = new LookupCaseController(fixtureApi({ edit: write, conclude: write }));
+    const fields = ['registration.registrar', 'registration.statuses'];
+    for (const domain of ['example.test', 'other.test', undefined]) {
+      const facts = buildLookupCheckpointFacts({ query: 'www.example.test', type: 'domain', inputHostname: 'www.example.test', registrableDomain: 'example.test',
+        rdap: { fetchedAt: at, parsed: { ...(domain ? { domain } : {}), registrar: { name: 'Example Registrar' }, statuses: ['active'] } }, whois: {}, availability: {},
+        diagnostics: { rdap: { status: 'success' } } });
+      const outcomes = [await controller.recordCheckpoint(record, facts, fields),
+        await controller.recordConclusion(record, facts, 'suspicious', '', 'Review the retained observations.', fields.map(field => ({ field, stance: 'supports' as const })))];
+      assert.deepEqual(outcomes.map(outcome => outcome.mutationOutcome), Array(2).fill(domain === 'example.test' ? 'committed' : 'rejected'), String(domain));
+    }
+    assert.equal(writes, 2);
   });
   test('reads and writes only an explicitly selected same-domain incident without granting selection from domain membership', async () => {
     const domain = 'incident.example';

@@ -133,6 +133,29 @@ test('linked decisions require reviewed pin dependencies and cannot inherit a co
   assert.throws(() => selectedCaseReviewRows(preview, []), /Select at least one/u);
 });
 
+test('a recheck baseline requires the exact reviewed pin even without a direct evidence link', () => {
+  const { current, returned, pin } = fixture();
+  const question = updateCase([returned], returned.id, { assertion: {
+    kind: 'next_step', statement: 'Has the title changed?',
+    recheck: { targetHostname: current.domain, baselinePinId: pin.id, conditions: 'Compare the same page.' },
+  } }, AFTER).record;
+  const file = buildCaseExport([question], AFTER);
+  const preview = previewCaseReviewReturn(current, file, DIGEST);
+  const row = preview.rows.find(item => 'recheck' in item.returned && item.returned.recheck)!;
+  assert.deepEqual(row.evidencePinIds, [pin.id]);
+  assert.throws(() => selectedCaseReviewRows(preview, [row.key]), /linked evidence first/u);
+  assert.throws(() => applyCaseReviewReturn([current], preview, [row.key], AFTER), /linked evidence first/u);
+  const selected = applyCaseReviewReturn([current], preview, [row.key, `evidencePins:${pin.id}`], AFTER);
+  assert.equal(selected.record.assertions[0]?.recheck?.baselinePinId, pin.id);
+  assert.deepEqual(selected.record.assertions[0]?.evidencePinIds, []);
+  const identical = { ...current, evidencePins: [...current.evidencePins, pin] };
+  const accepted = previewCaseReviewReturn(identical, file, DIGEST);
+  assert.equal(applyCaseReviewReturn([identical], accepted, [row.key], AFTER).record.assertions.length, 1);
+  const changed = { ...current, evidencePins: [...current.evidencePins, { ...pin, value: 'Different title' }] };
+  const conflict = previewCaseReviewReturn(changed, file, DIGEST);
+  assert.throws(() => applyCaseReviewReturn([changed], conflict, [row.key], AFTER), /linked evidence first/u);
+});
+
 test('return admission fails closed for wrong identities, future versions, malformed and duplicate history', () => {
   const { current, file } = fixture();
   for (const changed of [{ ...file, version: CASE_SCHEMA_VERSION + 1 }, { ...file, version: 15 },

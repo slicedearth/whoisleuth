@@ -1,7 +1,8 @@
 import { requiredValue } from './value-assertions.mts';
 import { describe, test } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
@@ -463,7 +464,7 @@ describe('risk-calibrate runner', () => {
   });
 
   test('writes terminal, detailed JSON, and target-free summary output through the private file route', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-risk-calibration-output-'));
+    const directory = await privateTempDirectory(join(tmpdir(), 'whoisleuth-risk-calibration-output-'));
     const routes = [
       { name: 'terminal', arguments: [] as string[], file: 'risk.txt' },
       { name: 'detailed', arguments: ['--json'], file: 'risk.json' },
@@ -488,7 +489,7 @@ describe('risk-calibrate runner', () => {
         assert.equal(code, EXIT_CODES.SUCCESS, route.name);
         assert.equal(stdout.value(), '', route.name);
         assert.equal(stderr.value(), '', route.name);
-        assert.equal((await stat(destination)).mode & 0o777, 0o600, route.name);
+        await assertPrivateOutput(destination, 0o600, route.name);
         const output = await readFile(destination, 'utf8');
         assert.ok(Buffer.byteLength(output, 'utf8') <= MAX_CLI_OUTPUT_BYTES, route.name);
         assert.equal(output.endsWith('\n'), true, route.name);
@@ -523,7 +524,7 @@ describe('risk-calibrate runner', () => {
         now: () => '2026-08-10T00:00:00.000Z',
       }), EXIT_CODES.SUCCESS);
       assert.equal(JSON.parse(await readFile(destination, 'utf8')).mode, 'detailed');
-      assert.equal((await stat(destination)).mode & 0o777, 0o600);
+      await assertPrivateOutput(destination, 0o600);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

@@ -26,7 +26,81 @@ the save transaction checks the complete reviewed collection again before any
 confirmed removal. A failed refresh after a successful write is reported as a
 refresh failure, not a request to repeat the write.
 
-Watchlist schema 6 retains schema-5 membership overflow as a paused recovery
+Workspace backups keep existing custom rules when the same ID has different
+settings. To replace them, use **Custom rules** to import a rule file or a
+page-pattern pack. Compare the saved and incoming settings, including whether
+each rule is enabled, then confirm or cancel the whole import. A change in
+another tab requires a fresh review.
+
+At the Brand candidate limit, a profile can still accept new evidence for
+an existing domain. If combining two profiles would exceed the candidate
+domain or exception limit, the profile import stops. A workspace backup
+keeps the Brand profiles section unselected and explains why.
+
+Campaign merges keep saved members first and report how many distinct incoming
+domains did not fit, separately from skipped campaigns. Case imports reserve
+space for saved actions and investigation branches before adding incoming
+records. The preview includes omitted actions and branches in its history
+total. If merging would remove or rewrite a saved response event, the import
+stops. Open the backup in a separate workspace to inspect both histories.
+
+Website snapshot imports check each ID before updating local history. An ID
+cannot move to a different domain or observation scope, and an older snapshot
+cannot replace a newer one. Conflicting copies of one ID stop the import.
+If the collection is full, the import reports how many snapshots it skipped
+and keeps the existing history.
+
+Saving a Bulk result to Monitor uses the time in the response, not the time the
+session was reopened. If the response gave no overall time, Monitor orders the
+row by its local check time, which is when this browser received the response.
+Watchlists do not mark which kind of time they keep, so a member's check time
+does not show when a source observed the evidence. A dated baseline cannot be
+overwritten by older or undated results. Each member is ordered by its own
+check, so one member's result can be earlier than another member's. The list
+keeps the time of its latest check. If a member's stored check is newer, rescan
+or use a separate watchlist.
+
+A live Bulk response normally has no overall observation time, so each new row
+takes the time this browser received its response, by this device's clock. The
+saved session marks that time as a receipt time. A time in the response is kept
+as given, and one that is invalid or marked unavailable leaves the row undated.
+Scores, registration dates and source times do not use the receipt time, and
+Case evidence still uses the time its sources answered. Review manifests,
+indicator files and saved-session comparisons show the observation time as
+unknown when a row has only a receipt time; source times stay as they were.
+Imported and reopened rows are never given a new time. Rescan an undated row to
+date it.
+
+Watchlist schema 7 keeps a check time for each member. Updating some members
+leaves the others with their own time, or with none. A result supplied without
+an observation time stays undated: the time of the save or scheduled run is not
+used instead. Two different results for one member at the same time are
+inconclusive and are not saved. Repeating the same result adds no history.
+Members saved under schemas 2–6 have no time of their own, so a different
+result at the list's latest check time is also refused until the domain is
+scanned again. An import or backup does not replace a list if the file has an
+earlier check of a member, a different one at the same time, the same one
+without a registration source that the list records, or no check of a member
+that has a dated one. A reviewed hosted restore can still go back to an earlier
+check.
+
+Watchlist schema 7 and Bulk schema 8 also keep the source that supplied each
+registration value. Monitor keeps a new value only when that source answered
+completely. Another source's success does not stand in for it. A single Lookup
+checks each value on its own, so a withheld registrar does not remove complete
+nameservers that the other source published. Watchlist history does not report
+a change between values known to come from different sources. For each registrar,
+nameserver set, creation date, expiry date and privacy flag, a baseline can keep
+the last comparable value from each of two named sources. A second value is
+stored in `registrationAlternates` only when the latest result no longer holds
+it. For example, a missing registrar does not erase the previous WHOIS answer
+or turn it into a current observation. A newer value
+without a recorded source, including one from an import or backup, is kept as
+the latest result. It is not reported as a change and does not replace a
+baseline value whose source is known. A reviewed hosted restore still replaces
+the result and its baselines. In older records the source stays unknown.
+
+Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and
 exportable; no targets are activated or pruned. Other watchlists remain usable.
 Export the preserved records before creating a separate watchlist with at most
@@ -325,8 +399,13 @@ Cases retain up to 500 records in a 4-MiB collection. Case-file imports allow
 allowance. CLI working files use this same Case format and reject mutations
 that would shorten earlier evidence to fit.
 
-Histories are stored in the same atomic collection records. Normalisation and
-storage-pressure reporting perform no network operation.
+Histories are stored in the same atomic collection records. The browser
+validates the full collection and checks the current manifest before writing.
+For a plaintext edit that keeps the same keys and order, only changed records
+need writing. Moving a Case to the front also updates the affected positions
+in the same transaction. Encryption, migration and other reordering still
+replace the full collection. Normalisation and storage-pressure reporting
+perform no network operation.
 
 ## Separate storage boundaries
 

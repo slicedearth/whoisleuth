@@ -7,7 +7,7 @@ import type { CliCommandContext } from './runner-types.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { compareDefensiveIndicatorImpact, MAX_DNS_RULE_PREVIEW_BYTES, reviewDefensiveIndicatorImpact } from '../packages/interchange/defensive-indicator-export.mts';
-import { CliUsageError } from './errors.mts';
+import { CliReviewError, CliUsageError } from './errors.mts';
 
 export type IndicatorSetCommandDependencies = {
   signal?: AbortSignal;
@@ -44,6 +44,9 @@ export async function runIndicatorSetCommand(args: Extract<CliArguments, { actio
   context.setFailureLabel('Indicator revision');
   const raw = dependencies.readArtifactInput ? await dependencies.readArtifactInput(args.source)
     : await context.readInput(args.source, args.operation === 'revise' ? MAX_MANAGED_INDICATOR_PLAN_BYTES : MAX_MANAGED_INDICATOR_SET_BYTES, 'Indicator input');
+  const maximum = args.operation === 'revise' ? MAX_MANAGED_INDICATOR_PLAN_BYTES : MAX_MANAGED_INDICATOR_SET_BYTES;
+  if (dependencies.readArtifactInput && (raw.length > maximum || Buffer.byteLength(raw) > maximum))
+    throw new CliReviewError(`Managed indicator input is limited to ${maximum} bytes.`);
   const input = parseManagedIndicatorJson(raw, args.operation === 'revise');
   const now = context.now();
   const revision = args.operation === 'revise' ? await buildManagedIndicatorRevision(input, now) : null;

@@ -79,7 +79,7 @@
     </div>
     <p>The new workspace stays closed to other tabs during verification. Leaving keeps any completed writes; an interrupted copy may be incomplete. Export and rehearse a separate backup before deliberately deleting an older workspace.</p>
   {/if}
-  <p bind:this={status} role={error ? 'alert' : 'status'} tabindex="-1" class:error>{error}{error && message ? ' ' : ''}{message}</p>
+  <p bind:this={status} role={error ? 'alert' : 'status'} tabindex="-1" class={{ error }}>{error}{error && message ? ' ' : ''}{message}</p>
 </details>
 
 <style>

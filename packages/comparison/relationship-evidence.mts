@@ -5,6 +5,7 @@
 // boundary.
 
 import { normalizeDomain } from '../evidence/domain-name.mts';
+import { dnsQueryLimited } from '../evidence/dns-query-outcome.mts';
 import { canonicalPublicIpAddress } from '../evidence/public-address-policy.mts';
 import { groupBySimilarFavicon } from './favicon-similarity.mts';
 import {
@@ -224,18 +225,19 @@ export function relationshipObservation(
   const certificateFingerprint = tlsCertificateFingerprint(availability);
   const dnsSource = relationshipSourceEvidence('dns', availability.dns);
   const httpSource = relationshipSourceEvidence('http', availability.http);
-  const projectedSource = (source: typeof dnsSource, truncated: boolean) => truncated
-    ? { ...source, complete: false, truncated: true } : source;
+  const projectedSource = (source: typeof dnsSource, truncated: boolean, ...families: string[]) => truncated
+    ? { ...source, complete: false, truncated: true }
+    : families.some(family => dnsQueryLimited(availability.dns, family)) ? { ...source, complete: false } : source;
   const sourceEvidence: RelationshipSourceProjection = {};
   if (nameservers.values.length) sourceEvidence.nameserver_set = [
     // The compact availability nameserver list can be registration data or a
     // DNS fallback. Its source is not distinguishable from this projection.
     ...(Array.isArray(availability.nameservers) && availability.nameservers.length
-      ? [availability.source === 'dns' ? projectedSource(dnsSource, nameservers.truncated)
+      ? [availability.source === 'dns' ? projectedSource(dnsSource, nameservers.truncated, 'ns')
         : unknownRelationshipSource('registration_or_dns')] : []),
-    ...(Array.isArray(records.ns) && records.ns.length ? [projectedSource(dnsSource, nameservers.truncated)] : []),
+    ...(Array.isArray(records.ns) && records.ns.length ? [projectedSource(dnsSource, nameservers.truncated, 'ns')] : []),
   ];
-  if (ipAddresses.values.length) sourceEvidence.ip_address = [projectedSource(dnsSource, ipAddresses.truncated)];
+  if (ipAddresses.values.length) sourceEvidence.ip_address = [projectedSource(dnsSource, ipAddresses.truncated, 'a', 'aaaa')];
   if (certificateFingerprint) sourceEvidence.certificate = [relationshipSourceEvidence('tls', availability.tls)];
   if (trackingIdentifiers.values.length) sourceEvidence.tracking_identifier = [
     projectedSource(httpSource, trackingIdentifiers.truncated),

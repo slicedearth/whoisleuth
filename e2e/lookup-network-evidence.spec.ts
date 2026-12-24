@@ -1,16 +1,18 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { readFile } from 'node:fs/promises';
-import { expandLookupFamilies, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { expandLookupFamilies, openLookupOptions, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, holdBrowserLocalReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { BRAND_PROFILE_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
+import { MAX_REHEARSAL_RECORDS } from '../packages/interchange/dns-change-rehearsal.mts';
 import {
   BROWSER_LIBRARY_PROFILE_VERSION,
   TECHNOLOGY_PROFILE_VERSION,
   WEBSITE_SECURITY_POSTURE_VERSION,
 } from '../lib/lookup-child-profile-contract.mts';
 import { TLS_PROFILE_VERSION } from '../lib/lookup-network-evidence-bounds.mts';
+import { DNS_QUERY_OUTCOMES } from '../packages/evidence/dns-query-outcome.mts';
 import { analyzeWebsiteTechnology } from '../lib/website-technology.mts';
 import { analyzeWebsiteSecurityPosture } from '../lib/website-security-posture.mts';
 import { expectLookupTargetAligned, sectionedLookupFixture } from './lookup-design-fixtures';
@@ -69,8 +71,8 @@ test('selected resolver review uses the observed child hostname and leaves the o
   const lookup = { ...base, query: hostname, inputHostname: hostname, isSubdomain: true,
     availability: { ...base.availability, observationHostname: hostname } };
   // The real server keeps this feature off by default; enable only its capability entry here.
-  await page.route('**/api/capabilities', async route => {
-    const response = await route.fetch();
+  await page.route(`${ALLOWED_ORIGIN}/api/capabilities`, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
     const report = await response.json() as { features: Array<{ id: string; status: string; reason?: string }> };
     const resolver = report.features.find(feature => feature.id === 'resolver_comparison');
     expect(resolver?.status).toBe('disabled');
@@ -177,7 +179,10 @@ test('source scope keeps completed identities separate from query drafts and rep
     requests += 1;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
   });
-  await page.locator('#query').fill('portal.example.test');
+  await page.locator('#query').fill(http.requestUrl);
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  const selectedUrl = page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u });
+  await selectedUrl.check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
   const scope = page.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'What each source describes' }) });
@@ -218,7 +223,9 @@ test('source scope keeps completed identities separate from query drafts and rep
   expect(requests).toBe(1);
   Object.assign(http, { status: 'error', complete: false, finalUrl: null, response: null });
   expect(parseLookupHttpResponse(fixture).ok).toBe(true);
-  await page.locator('#query').fill('portal.example.test');
+  await page.locator('#query').fill(http.requestUrl);
+  await openLookupOptions(page);
+  await selectedUrl.check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
   if (await scope.getAttribute('open') === null) await summary.click();
@@ -229,36 +236,62 @@ test('source scope keeps completed identities separate from query drafts and rep
 
 test('DNS review separates IPv4 negative answers from working IPv6 and failed queries', async ({ page }, testInfo) => {
   let requests = 0;
-  let outcome = 'no_data';
+  type Answer = Readonly<{ values?: readonly unknown[]; status: string; detail: string; limit?: Readonly<Record<string, unknown>> }>;
+  let answers: Readonly<Record<string, Answer>> = {};
   await page.route('**/api/lookup?*', async route => {
     requests += 1;
+    const families = Object.entries(answers);
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
       query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test',
       rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
       availability: { state: 'registered', domain: 'example.test', dns: {
         version: 1, source: 'dns', status: 'partial', complete: false, observedAt: '2026-09-01T00:00:00.000Z',
-        records: { a: [], aaaa: ['2001:db8::1'] }, diagnostics: {
-          a: { status: outcome === 'timeout' ? 'error' : 'not_found', detail: outcome },
+        records: { ...Object.fromEntries(families.map(([family, { values }]) => [family, values ?? []])), aaaa: ['2001:db8::1'] }, diagnostics: {
+          ...Object.fromEntries(families.map(([family, { status, detail, limit }]) => [family, { status, detail, ...limit }])),
           aaaa: { status: 'success', detail: 'records' }, mx: { status: 'error' },
         },
       } },
     }) });
   });
-  for (const [detail, label] of [
-    ['no_data', 'No data for this record type (NODATA)'],
-    ['name_not_found', 'Name not found by resolver'],
-    ['timeout', 'DNS query timed out'],
-  ]) {
-    outcome = detail!;
+  // A status that contradicts its own detail is neither an answer nor an absence, with or without retained values.
+  const unreadable = DNS_QUERY_OUTCOMES.invalid_response.label;
+  const cases: ReadonlyArray<Readonly<{ name: string; answers: Readonly<Record<string, Answer>>; rows: Readonly<Record<string, string | RegExp>>; layout?: boolean }>> = [
+    { name: 'no_data', answers: { a: { status: 'not_found', detail: 'no_data' } }, rows: { A: 'No data for this record type (NODATA)' }, layout: true },
+    { name: 'name_not_found', answers: { a: { status: 'not_found', detail: 'name_not_found' } }, rows: { A: 'Name not found by resolver' } },
+    { name: 'timeout', answers: { a: { status: 'error', detail: 'timeout' } }, rows: { A: 'DNS query timed out' } },
+    { name: 'contradictory-populated', layout: true, answers: {
+      a: { values: ['192.0.2.1'], status: 'success', detail: 'timeout' },
+      ns: { values: ['ns1.example.test'], status: 'success', detail: 'name_not_found' },
+      caa: { values: [{ critical: 0, tag: 'issue', value: 'ca.example' }], status: 'success', detail: 'records' },
+    }, rows: { A: `192.0.2.1 · ${unreadable}`, Nameservers: `ns1.example.test · ${unreadable}`, CAA: '0 issue ca.example' } },
+    { name: 'contradictory-empty', answers: {
+      a: { status: 'success', detail: 'timeout' },
+      ns: { status: 'success', detail: 'name_not_found' },
+      caa: { status: 'not_found', detail: 'timeout' },
+      spf: { status: 'not_found', detail: 'no_data' },
+    }, rows: { A: unreadable, Nameservers: /^Not established/u, CAA: /^Not established/u, SPF: 'Not observed' } },
+    // A cut answer keeps the values it returned, but shows neither a complete set nor an absence.
+    { name: 'cut', answers: {
+      a: { values: ['192.0.2.1'], status: 'success', detail: 'records', limit: { discarded: 1 } },
+      ns: { status: 'success', detail: 'records', limit: { discarded: 1 } },
+      caa: { status: 'success', detail: 'records', limit: { truncated: true } },
+      spf: { status: 'not_found', detail: 'no_data' },
+    }, rows: { A: /^192\.0\.2\.1 · ./u, Nameservers: /^Not established/u, CAA: /^Not established/u, SPF: 'Not observed' } },
+  ];
+  for (const { name, answers: supplied, rows, layout } of cases) {
+    answers = supplied;
     await page.locator('#query').fill('example.test');
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expandLookupFamilies(page);
     const card = page.locator('.dns-card');
     if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
-    await expect(card.getByText(label!, { exact: true })).toBeVisible();
-    await expect(card.getByText('2001:db8::1', { exact: true })).toBeVisible();
-    if (detail === 'no_data') {
+    for (const [label, value] of Object.entries({ ...rows, AAAA: '2001:db8::1' })) {
+      const row = card.locator('.dns-grid article').filter({ has: page.getByText(label, { exact: true }) }).locator('strong');
+      await expect(row).toHaveText(value);
+      await expect(row).toBeVisible();
+    }
+    if (layout) {
       for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768 },
         { width: 390, height: 844 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
@@ -266,12 +299,12 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
           await useTheme(page, theme);
           await expectNoHorizontalOverflow(page);
           await card.scrollIntoViewIfNeeded();
-          if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`dns-outcome-${viewport.width}-${theme}.png`) });
+          if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`dns-outcome-${name}-${viewport.width}-${theme}.png`) });
         }
       }
     }
   }
-  expect(requests).toBe(3);
+  expect(requests).toBe(cases.length);
 });
 
 for (const viewport of [
@@ -542,10 +575,13 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
 });
 
 test('DNS rehearsal retains null MX and exposes incomplete intent in the view and download', async ({ page }, testInfo) => {
+  const generatedAt = '2026-09-01T00:02:00.000Z';
+  await page.clock.setFixedTime('2026-08-31T23:57:00.000Z');
   await page.route('**/api/lookup?*', async (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({
       query: 'rehearsal.example.test', type: 'domain', registrableDomain: 'example.test',
+      generatedAt,
       rdap: { parsed: {} }, whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
       availability: { state: 'registered', domain: 'example.test', dns: {
@@ -573,6 +609,9 @@ test('DNS rehearsal retains null MX and exposes incomplete intent in the view an
   await card.locator(':scope > summary').click();
   await expect(card.getByText('0 .', { exact: true })).toBeVisible();
   await card.getByText('Plan a domain control change', { exact: true }).click();
+  for (const label of ['Proposed in-bailiwick glue', 'Critical intended addresses']) {
+    await expect(card.getByLabel(label)).toHaveAccessibleName(new RegExp(`${MAX_REHEARSAL_RECORDS} distinct addresses per .+ across all lines`));
+  }
   await card.getByLabel('Intended MX routing', { exact: false }).fill('0 .');
   await card.getByLabel('Intended CAA policy', { exact: false }).fill('0 iodef https://REPORTS.EXAMPLE/Case?Ticket=One');
   await card.getByRole('button', { name: 'Evaluate rehearsal' }).click();
@@ -588,6 +627,8 @@ test('DNS rehearsal retains null MX and exposes incomplete intent in the view an
   const downloadPath = await download.path();
   expect(downloadPath).not.toBeNull();
   const exported = JSON.parse(await readFile(downloadPath!, 'utf8'));
+  expect(download.suggestedFilename()).toContain('2026-09-01');
+  expect(exported.generatedAt).toBe(generatedAt);
   expect(exported.reviewState).toBe('unresolved');
   expect(exported.observed.mx).toEqual(['0 .']);
   expect(exported.analystProposed.caa).toEqual(['0 iodef https://reports.example/Case?Ticket=One']);
@@ -746,9 +787,10 @@ test('the service catalogue shows a generic title cue with its age and provider 
     },
   });
   for (const [now, stale] of [['2027-06-09T12:00:00.000Z', false], ['2027-06-10T12:00:00.000Z', true]] as const) {
-    const body = fixture(new Date(Date.parse(now) - 60_000).toISOString());
+    const body = { ...fixture(new Date(Date.parse(now) - 60_000).toISOString()), generatedAt: now };
     expect(parseLookupHttpResponse(body).ok).toBe(true);
-    await page.clock.setFixedTime(now);
+    // The device is on the opposite side of the catalogue review deadline.
+    await page.clock.setFixedTime(stale ? '2027-06-08T12:00:00.000Z' : '2027-06-11T12:00:00.000Z');
     await page.unroute('**/api/lookup?*');
     await page.route('**/api/lookup?*', route => { requests += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }); });
     await page.goto('/lookup');
@@ -805,6 +847,7 @@ test('the service catalogue shows a generic title cue with its age and provider 
 
 test('HTTP evidence presents bounded redirect provenance and response metadata', async ({ page }) => {
   test.slow();
+  await page.clock.setFixedTime('2026-07-12T23:55:00.000Z');
   await page.evaluate((profileVersion) => {
     const observedAt = '2026-07-12T00:00:00.000Z';
     const profile = {
@@ -833,6 +876,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
     contentType: 'application/json',
     body: JSON.stringify({
       query: 'http-evidence.test', type: 'domain', registrableDomain: 'http-evidence.test',
+      generatedAt: '2026-07-13T00:05:00.000Z',
       availability: {
         state: 'registered', confidence: 'high', domain: 'http-evidence.test',
         nameservers: ['ns1.example.test'],
@@ -1078,6 +1122,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(snapshots).toHaveAttribute('aria-busy', 'false');
   const sslblReviewLead = page.getByRole('complementary', { name: 'The observed leaf certificate matched the local SSLBL snapshot' });
   await expect(sslblReviewLead).toBeVisible();
+  await expect(sslblReviewLead).toContainText('historical match does not establish current activity');
   await expect(sslblReviewLead).toContainText('does not change Risk scoring');
   await expect(sslblReviewLead.getByRole('link', { name: 'Review certificate evidence' })).toHaveAttribute('href', '#evidence-sslbl');
   // Derive direct-hash coverage from the actual cards, not a second anchor inventory.
@@ -1268,7 +1313,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(technologyCard.getByText(/without additional requests or changes to availability or Risk scoring/i)).toBeVisible();
   await expect(technologyCard.locator(':scope > .evidence-body > .observation-time time')).toHaveAttribute('datetime', '2026-07-13T00:00:00.000Z');
   await expect(technologyCard.locator('.library-profile > .observation-time time')).toHaveAttribute('datetime', '2026-07-12T00:00:00.000Z');
-  await expect(technologyCard.locator('.observation-time')).toContainText(['old at review', 'old at review']);
+  await expect(technologyCard.locator('.observation-time')).toContainText(['Less than a day old at review', '1 day old at review']);
   await page.setViewportSize({ width: 320, height: 700 });
   await expectNoHorizontalOverflow(page);
   await expect(technologyCard.getByText('Application-platform indicator', { exact: true }).locator('..'))
@@ -1659,6 +1704,31 @@ test('IP results use network-specific RDAP labels instead of domain fields', asy
   await expect(page.getByRole('button', { name: 'Download report' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
+});
+
+test('a downloaded IP report distinguishes missing RDAP time from a rejected clock', async ({ page }) => {
+  await page.route('**/api/lookup?*', route => route.fulfill({
+    json: {
+      query: '192.0.2.8', type: 'ipv4', generatedAt: '2026-07-29T01:02:03.000Z',
+      availability: { applicable: false, type: 'ipv4' },
+      rdap: { upstreamStatus: 200, parsed: { handle: 'NET-EXAMPLE' } },
+      whois: {},
+      diagnostics: {
+        rdap: { status: 'partial', fetchedAt: null, timeStatus: 'missing' },
+        whois: { status: 'skipped' }, availability: { status: 'not_applicable' },
+      },
+    },
+  }));
+  await page.locator('#query').fill('192.0.2.8');
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await page.locator('.export-menu > summary').click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download report' }).click();
+  const path = await (await download).path();
+  const report = (await readFile(path, 'utf8')).replaceAll('\\', '');
+  expect(report).toContain('**Handle:** NET-EXAMPLE');
+  expect(report).toContain('**RDAP fetched:** Not reported');
+  expect(report).not.toContain('RDAP: observation time withheld');
 });
 
 test('ASN results retain allocation status and lifecycle metadata at narrow widths', async ({ page }) => {

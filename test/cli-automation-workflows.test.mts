@@ -10,6 +10,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { CliUsageError, parseCliArguments } from '../cli/arguments.mts';
+import { writeSourceCache } from '../cli/source-cache.mts';
 import { createBulkCheckpointWriter, parseBulkCheckpoint } from '../cli/bulk-checkpoint.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { dnsChangeMxRecheck } from './dns-change-verification-fixture.mts';
@@ -27,6 +28,8 @@ import { writePrivateFile } from '../cli/output-file.mts';
 import { lookupStrictExitFindings } from '../cli/strict-exit.mts';
 import type { BulkLookupResult } from '../cli/bulk.mts';
 import { classifyQuery, type ClassifiedQuery } from '../lib/classify.mts';
+import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { runUnifiedLookup, type LookupOptions } from '../lib/lookup.mts';
 import { deferred } from './deferred.mts';
 
 const NOW = '2026-08-01T00:00:00.000Z';
@@ -232,7 +235,7 @@ function scopedLookup(
     ...(options.nameserversTruncated ? { nameserversTruncated: true } : {}) };
   return JSON.stringify(buildCliLookupDocument(hostname, classifyQuery(hostname), {
     ...source,
-    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: publication }, diagnostics: {
+    ...(options.publisher === 'whois' ? { rdap: null, whois: { parsed: { ...publication, domainName: domain } }, diagnostics: {
       ...source.diagnostics, rdap: { status: 'error' }, whois: { status: 'success' },
     } } : { rdap: { parsed: publication } }),
     availability: {
@@ -248,6 +251,38 @@ function scopedLookup(
     },
   }, timestamp, 'deep'));
 }
+
+test('saved date comparisons withhold unqualified dates without losing unrelated expiry evidence', () => {
+  const capture = '2026-08-02T00:00:00.000Z';
+  const earlier = JSON.parse(savedLookup('example.test', NOW));
+  earlier.rdap.parsed.lifecycle.expiryDateIso = '2030-01-01T00:00:00.000Z';
+  const left = JSON.stringify(earlier);
+  for (const condition of ['complete', 'clipped', 'future', 'partial', 'error', 'post-capture', 'future-expiry']) {
+    const later = structuredClone(earlier);
+    later.generatedAt = capture;
+    const parsed = later.rdap.parsed;
+    parsed.lifecycle.createdDateIso = '2020-01-01T00:00:00.000Z';
+    if (condition === 'future') parsed.lifecycle.createdDateIso = '2099-01-01T00:00:00.000Z';
+    if (condition === 'clipped') parsed.eventsTruncated = true;
+    if (condition === 'partial' || condition === 'error') later.diagnostics.rdap.status = condition;
+    if (condition === 'post-capture') later.rdap.fetchedAt = '2026-09-01T00:00:00.000Z';
+    if (condition === 'future-expiry') parsed.lifecycle.expiryDateIso = '2031-01-01T00:00:00.000Z';
+    const right = JSON.stringify(later);
+    const changed = condition === 'complete' || condition === 'future-expiry';
+    for (const [a, b] of [[left, right], [right, left]] as const) {
+      const diff = buildCliLookupDiff(a, b, capture, { domainMode: 'same' }).comparison;
+      const timeline = buildCliLookupTimeline([a, b], capture);
+      for (const { rows } of [diff, timeline.transitions[0]!.comparison]) {
+        assert.equal(rows.find(row => row.id === 'created')?.state, changed ? 'different' : 'unavailable', condition);
+        assert.equal(rows.find(row => row.id === 'expires')?.state, condition === 'future-expiry' ? 'different'
+          : changed || condition === 'future' ? 'equal' : 'unavailable', condition);
+      }
+      const row = buildCliLookupReconciliation([a, b], capture).fields.find(row => row.id === 'created');
+      assert.equal(row?.state, changed ? 'disagreement' : 'non_comparable', condition);
+      assert.ok(row?.values.every(value => value.comparable === changed));
+    }
+  }
+});
 
 test('keeps registry publication separate from service scope and resolver nameservers', () => {
   const left = scopedLookup('example.test', NOW, '192.0.2.1');
@@ -353,6 +388,11 @@ test('saved Lookup comparison does not mistake omitted or capped answers for a c
   assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-a')?.state, 'unavailable');
   assert.equal(compare(earlier, omitted).find(row => row.id === 'dns-aaaa')?.state, 'different');
   assert.equal(compare(earlier, absent).find(row => row.id === 'dns-a')?.state, 'missing');
+  const failed = JSON.parse(make(next, { a: ['192.0.2.2'], aaaa: ['2001:db8::2'] }));
+  failed.availability.dns.status = 'error';
+  for (const family of ['dns-a', 'dns-aaaa']) {
+    assert.equal(compare(earlier, JSON.stringify(failed)).find(row => row.id === family)?.state, 'unavailable');
+  }
   const cappedLeft = make(NOW, { a: retained, aaaa: ['2001:db8::1'] });
   const cappedRight = make(next, { a: [...retained.slice(0, -1), '192.0.2.200'], aaaa: ['2001:db8::1'] });
   const capped = compare(cappedLeft, cappedRight).find(row => row.id === 'dns-a');
@@ -385,6 +425,166 @@ test('registration publication changes and partial nameserver sets do not establ
   const limited = scopedLookup('example.test', last, '192.0.2.1', { nameserver: 'retained.example', nameserversTruncated: true });
   assert.equal(buildCliLookupDiff(first, limited, last, { domainMode: 'same' }).comparison.rows
     .find(row => row.id === 'nameservers')?.state, 'unavailable');
+});
+
+test('saved Lookup comparisons qualify each nameserver publication before using its set', () => {
+  const next = '2026-08-02T00:00:00.000Z';
+  for (const source of ['rdap', 'whois'] as const) {
+    const make = (at: string, nameserver: string) => scopedLookup('example.test', at, '192.0.2.1',
+      source === 'whois' ? { nameserver, publisher: source } : { nameserver });
+    const first = make(NOW, 'ns1.example');
+    const change = make(next, 'ns2.example');
+    const row = (left: string, right: string) => buildCliLookupDiff(left, right, next, { domainMode: 'same' })
+      .comparison.rows.find(field => field.id === 'nameservers');
+    assert.equal(row(first, change)?.state, 'different');
+    const gaps = source === 'rdap' ? [{ domain: 'other.example' }, { serverTruncated: true }]
+      : [{ domainName: 'other.example' }, { fieldsTruncated: ['nameservers'] }, { chainStatus: 'partial' }];
+    for (const gap of gaps) {
+      const later = JSON.parse(change);
+      Object.assign(later[source].parsed, gap);
+      const incomplete = JSON.stringify(later);
+      for (const pair of [[first, incomplete], [incomplete, first]] as const) {
+        assert.equal(row(...pair)?.state, 'unavailable');
+        assert.equal(buildCliLookupTimeline([...pair], next).transitions[0]?.comparison.rows.find(item => item.id === 'nameservers')?.state, 'unavailable');
+        assert.equal(buildCliLookupReconciliation([...pair], next).fields.find(item => item.id === 'nameservers')?.state, 'non_comparable');
+      }
+    }
+  }
+});
+
+describe('saved Lookup comparisons use only a registration publication for the domain', () => {
+  const next = '2026-08-02T00:00:00.000Z', last = '2026-08-03T00:00:00.000Z';
+  const FIELDS = ['registrar', 'dnssec', 'created', 'expires', 'nameservers'];
+  const BEFORE = { registrar: 'First Registrar', dnssec: 'signed', nameservers: ['ns.first.example'], createdDateIso: '2020-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+  const AFTER = { registrar: 'Next Registrar', dnssec: 'unsigned', nameservers: ['ns.next.example'], createdDateIso: '2021-01-01T00:00:00.000Z', expiryDateIso: '2031-01-01T00:00:00.000Z' };
+  const OWN = { domainName: 'example.test', registrar: 'WHOIS Registrar', dnssec: 'signed', nameservers: ['ns.whois.example'], createdDateIso: '2020-01-01T00:00:00.000Z', expiryDateIso: '2030-01-01T00:00:00.000Z' };
+  const save = (at: string, rdap: Record<string, unknown> | null, whois: Record<string, unknown> | null = null, availability: Record<string, unknown> = {}, rdapStatus = 'success') => {
+    const base = lookupResult('example.test');
+    return JSON.stringify(buildCliLookupDocument('example.test', classifiedDomain('example.test'), {
+      ...base,
+      rdap: rdap ? { fetchedAt: at, parsed: { ...rdap, registrar: { name: rdap.registrar } } } : null,
+      whois: whois ? { queriedAt: at, parsed: whois } : null,
+      availability: { ...base.availability, source: rdap ? 'rdap' : 'whois', ...availability },
+      diagnostics: { ...base.diagnostics, rdap: rdap ? { status: rdapStatus, fetchedAt: at } : { status: 'error' }, whois: whois ? { status: 'complete', queriedAt: at } : { status: 'skipped' } },
+    }, at, 'deep'));
+  };
+  /** Field states in both input orders, from diff, timeline and reconciliation. */
+  const compare = (left: string, right: string) => {
+    const states = new Map<string, Set<string | undefined>>(['registration', ...FIELDS].map(id => [id, new Set()]));
+    for (const pair of [[left, right], [right, left]] as const) {
+      const diff = buildCliLookupDiff(...pair, last, { domainMode: 'same' }).comparison.rows;
+      const timeline = buildCliLookupTimeline([...pair], last).transitions[0]!.comparison.rows;
+      const reconciliation = buildCliLookupReconciliation([...pair], last).fields;
+      for (const [id, found] of states) {
+        for (const rows of [diff, timeline, reconciliation]) found.add(rows.find(row => row.id === id)?.state);
+      }
+    }
+    return Object.fromEntries([...states].map(([id, found]) => [id, [...found].sort().join(' ')]));
+  };
+  const all = (state: string) => Object.fromEntries(FIELDS.map(id => [id, state]));
+  const CHANGED = 'different disagreement', SAME = 'agreement equal', WITHHELD = 'non_comparable unavailable';
+
+  test('a complete change in the same source is still found', () => {
+    for (const name of ['example.test', 'EXAMPLE.TEST.']) {
+      assert.deepEqual(compare(save(NOW, { domain: 'example.test', ...BEFORE }, OWN), save(next, { domain: name, ...AFTER }, OWN)), { registration: SAME, ...all(CHANGED) });
+    }
+    assert.deepEqual(compare(save(NOW, null, { domainName: 'example.test', ...BEFORE }), save(next, null, { domainName: 'example.test', ...AFTER })), { registration: SAME, ...all(CHANGED) });
+  });
+
+  test('RDAP for another or unnamed domain cannot change the result of matching WHOIS', () => {
+    for (const domain of ['other.test', null]) {
+      const [left, right] = [save(NOW, { domain, ...BEFORE }, OWN), save(next, { domain, ...AFTER }, OWN)];
+      // The registration state came from the RDAP answer, so it is withheld with it.
+      assert.deepEqual(compare(left, right), { registration: WITHHELD, ...all(SAME) }, String(domain));
+      const row = buildCliLookupDiff(left, right, last, { domainMode: 'same' }).comparison.rows.find(item => item.id === 'registrar');
+      assert.deepEqual([row?.source, row?.left, row?.right], ['WHOIS publication', 'WHOIS Registrar', 'WHOIS Registrar']);
+      // A change WHOIS itself reports for the domain is still found.
+      assert.deepEqual(compare(left, save(next, { domain, ...BEFORE }, { ...OWN, ...AFTER })), { registration: WITHHELD, ...all(CHANGED) }, String(domain));
+      assert.equal(compare(save(NOW, { domain, ...BEFORE }, OWN, { source: 'whois' }), save(next, { domain, ...AFTER }, OWN, { source: 'whois' })).registration, SAME);
+    }
+  });
+
+  test('no value is compared when neither publication names the domain', () => {
+    for (const domain of ['other.test', null]) {
+      for (const domainName of ['third.test', null]) {
+        const [left, right] = [save(NOW, { domain, ...BEFORE }, { ...OWN, domainName }), save(next, { domain, ...AFTER }, { ...OWN, domainName }, { state: 'available' })];
+        assert.deepEqual(compare(left, right), { registration: WITHHELD, ...all(WITHHELD) }, `${domain} ${domainName}`);
+        const row = buildCliLookupDiff(left, right, last, { domainMode: 'same' }).comparison.rows.find(item => item.id === 'registrar');
+        assert.deepEqual([row?.left, row?.right], ['First Registrar', 'Next Registrar']);
+        assert.match(row?.limitations.join(' ') ?? '', /does not identify this domain/u);
+      }
+      assert.deepEqual(compare(save(NOW, null, { ...BEFORE, domainName: domain }), save(next, null, { ...AFTER, domainName: domain })), { registration: WITHHELD, ...all(WITHHELD) });
+    }
+  });
+
+  test('values repeated by the decision are not compared without a publication that states them', () => {
+    const { registrar: _, ...first } = BEFORE, { registrar: __, ...second } = AFTER;
+    const repeated = (at: string, source: 'rdap' | 'whois', parsed: object, decision: Record<string, unknown>) => {
+      const document = JSON.parse(source === 'rdap' ? save(at, { registrar: null }, null, decision) : save(at, null, {}, decision));
+      document[source].parsed = parsed;
+      return JSON.stringify(document);
+    };
+    for (const [source, name] of [['rdap', 'domain'], ['whois', 'domainName']] as const) {
+      const states = (parsed: object) => compare(repeated(NOW, source, parsed, first), repeated(next, source, parsed, second));
+      assert.deepEqual(states({}), { registration: WITHHELD, ...all(WITHHELD) }, source);
+      assert.deepEqual(states({ [name]: 'example.test' }), { registration: SAME, ...all(WITHHELD) }, source);
+    }
+  });
+
+  test('a change of publisher is not a change of registration', () => {
+    const complete = save(NOW, { domain: 'example.test', ...BEFORE }, OWN);
+    for (const other of [save(next, { domain: 'other.test', ...AFTER }, OWN), save(next, null, OWN)]) {
+      assert.deepEqual(compare(complete, other), { registration: WITHHELD, ...all(WITHHELD) });
+    }
+  });
+
+  test('an omission withholds the values it can affect, without falling back to WHOIS', () => {
+    const complete = save(NOW, { domain: 'example.test', ...BEFORE }, OWN);
+    const after = (gap: object, status?: string) => save(next, { domain: 'example.test', ...AFTER, ...gap }, OWN, {}, status);
+    assert.deepEqual(compare(complete, after({ serverTruncated: true })), { registration: SAME, ...all(WITHHELD) });
+    assert.deepEqual(compare(complete, after({}, 'partial')), { registration: SAME, ...all(WITHHELD) });
+    assert.deepEqual(compare(complete, after({ entitiesTruncated: true, truncatedEntityRoles: ['registrar'] })), { registration: SAME, ...all(CHANGED), registrar: WITHHELD });
+    assert.deepEqual(compare(complete, after({ entitiesTruncated: true, truncatedEntityRoles: ['technical'] })), { registration: SAME, ...all(CHANGED) });
+    assert.deepEqual(compare(complete, after({ eventsTruncated: true })), { registration: SAME, ...all(CHANGED), created: WITHHELD, expires: WITHHELD });
+    const whois = (at: string, value: object) => save(at, null, { domainName: 'example.test', ...value });
+    assert.deepEqual(compare(whois(NOW, BEFORE), whois(next, { ...AFTER, fieldsTruncated: ['dnssec', 'registrar'] })),
+      { registration: SAME, ...all(CHANGED), registrar: WITHHELD, dnssec: WITHHELD });
+  });
+
+  test('a not-found answer has no publication to identify, so a registration can still end', () => {
+    const missing = buildCliLookupDocument('example.test', classifiedDomain('example.test'), { ...lookupResult('example.test'),
+      rdap: { fetchedAt: next, upstreamStatus: 404, parsed: null }, availability: { ...lookupResult('example.test').availability, source: 'rdap', state: 'available' },
+      diagnostics: { ...lookupResult('example.test').diagnostics, rdap: { status: 'not_found', fetchedAt: next } } }, next, 'deep');
+    assert.equal(compare(save(NOW, { domain: 'example.test', ...BEFORE }), JSON.stringify(missing)).registration, CHANGED);
+  });
+
+  test('a timeline finds a change across a middle capture that cannot be compared', () => {
+    const first = save(NOW, { domain: 'example.test', ...BEFORE }, OWN), after = save(last, { domain: 'example.test', ...AFTER }, OWN);
+    for (const middle of [{ domain: 'example.test', serverTruncated: true }, { domain: 'other.test' }]) {
+      const transitions = buildCliLookupTimeline([first, save(next, { ...AFTER, ...middle }, OWN), after], last).transitions;
+      const states = (index: number) => FIELDS.map(id => transitions[index]?.comparison.rows.find(row => row.id === id)?.state);
+      assert.deepEqual(transitions.map(item => [item.fromObservation, item.toObservation, item.kind]), [[0, 1, 'adjacent'], [1, 2, 'adjacent'], [0, 2, 'scope_continuation']]);
+      assert.deepEqual([states(0), states(1), states(2)], [FIELDS.map(() => 'unavailable'), FIELDS.map(() => 'unavailable'), FIELDS.map(() => 'different')], JSON.stringify(middle));
+    }
+  });
+
+  test('a timeline finds a change across a middle capture whose source failed, but not across an answer without the value', () => {
+    const rdap = (at: string, value: Record<string, unknown>) => save(at, { domain: 'example.test', ...value });
+    const whois = (at: string, value: Record<string, unknown>) => save(at, null, { domainName: 'example.test', ...value });
+    const continued = (first: string, middle: string, after: string) => buildCliLookupTimeline([first, middle, after], last).transitions
+      .filter(item => item.kind === 'scope_continuation').flatMap(item => item.comparison.rows.map(row => [row.id, row.state]));
+    for (const [source, capture] of Object.entries({ rdap, whois })) {
+      const [first, after] = [capture(NOW, BEFORE), capture(last, AFTER)];
+      const rows = Object.fromEntries(continued(first, save(next, null, null, { source }), after));
+      assert.deepEqual(FIELDS.map(id => rows[id]), FIELDS.map(() => 'different'), source);
+      // A source that answered without a registrar is an observation of its own.
+      assert.deepEqual(continued(first, capture(next, { ...BEFORE, registrar: null }), after), [], source);
+    }
+    const missing = JSON.parse(save(next, null, null, { source: 'rdap', state: 'available' }));
+    missing.diagnostics.rdap = { status: 'not_found', fetchedAt: next };
+    const ended = continued(rdap(NOW, BEFORE), JSON.stringify(missing), rdap(last, AFTER)).map(([id]) => id);
+    assert.ok(!ended.includes('registrar') && !ended.includes('registration'));
+  });
 });
 
 test('joins only comparable registration assessments across intervening fallback evidence', () => {
@@ -990,10 +1190,13 @@ describe('safe local output', () => {
     }
   });
 
-  test('does not begin a local save after cancellation wins the post-browser boundary', async () => {
+  test('does not begin a local save after cancellation wins the post-browser boundary', async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), 'whoisleuth-lookup-cancelled-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const destination = join(directory, 'fixture-review.json');
     const controller = new AbortController();
     let saveCalls = 0;
-    const code = await runCli(['lookup', 'example.test', '--browse', '--save-lookup', 'fixture-review.json'], {
+    const code = await runCli(['lookup', 'example.test', '--browse', '--save-lookup', destination], {
       stdout: capture().stream,
       stderr: capture().stream,
       signal: controller.signal,
@@ -1010,7 +1213,7 @@ describe('safe local output', () => {
       },
       writePrivateFile: async () => {
         saveCalls += 1;
-        return 'fixture-review.json';
+        return destination;
       },
     });
     assert.equal(code, EXIT_CODES.CANCELLED);
@@ -1064,6 +1267,38 @@ describe('strict exit and machine progress events', () => {
         registrar: { status: 'partial' },
       },
     }), [{ path: 'diagnostics.registrar.status', state: 'partial' }]);
+  });
+
+  test('the documented monitoring examples keep file output separate from progress events', async () => {
+    const guide = await readFile(new URL('../docs/cli-specialist.md', import.meta.url), 'utf8');
+    const commands = [...guide.matchAll(/\x60(monitor-tick plan\.json --state monitor-state\.json --approve-network[^\x60]*)\x60/gu)]
+      .map(match => match[1]!.trim().split(/\s+/u));
+    assert.ok(commands.some(argv => argv.includes('--output')));
+    assert.ok(commands.some(argv => argv.includes('--events')));
+    for (const argv of commands) assert.doesNotThrow(() => parseCliArguments(argv));
+  });
+
+  test('an empty source cache warns without breaking the progress stream or disclosing paths', async t => {
+    const root = await mkdtemp(join(tmpdir(), 'source-cache-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const path = join(root, 'unaccepted-cache.json');
+    await writeFile(path, writeSourceCache({ source: 'kev', current: null, lastAttemptAt: NOW }));
+    for (const events of [false, true]) {
+      const stdout = capture(), stderr = capture();
+      const code = await runCli(['lookup', 'example.test', '--deep', '--json', '--source-cache', path, ...(events ? ['--events'] : [])], {
+        stdout: stdout.stream, stderr: stderr.stream, now: () => NOW,
+        runUnifiedLookup: async () => lookupResult('example.test'),
+      });
+      assert.equal(code, 0, stderr.value());
+      assert.equal(JSON.parse(stdout.value()).schema, 'whoisleuth.cli.lookup');
+      assert.match(stderr.value(), /using bundled data/u);
+      assert.doesNotMatch(stderr.value(), /unaccepted-cache|example\.test/u);
+      if (!events) continue;
+      const records = stderr.value().trim().split('\n').map(line => JSON.parse(line));
+      assert.deepEqual(records.map(row => row.event), ['started', 'warning', 'completed']);
+      assert.ok(records.every((row, index) => row.schema === CLI_PROGRESS_EVENT_SCHEMA
+        && row.version === CLI_PROGRESS_EVENT_VERSION && row.sequence === index));
+    }
   });
 
   test('keeps the final JSON document on stdout and emits only versioned JSONL on stderr', async () => {
@@ -1331,6 +1566,28 @@ describe('direct reports and saved Lookup diff', () => {
     assert.doesNotMatch(stdout.value(), /response|contact/iu);
   });
 
+  test('pairs only source observations and leaves document generation and JSON independent', async () => {
+    const stamp = (observedAt: string) => scopedLookup('example.test', '2026-02-08T00:00:00.000Z', '192.0.2.1', {
+      dns: { status: 'partial', complete: false, observedAt },
+    });
+    for (const flag of ['--plain', '--linear', '--json']) {
+      const stdout = capture();
+      assert.equal(await runCli(['diff', 'left.json', 'right.json', flag], {
+        stdout: stdout.stream, stderr: capture().stream, now: () => NOW,
+        readDiffInput: source => stamp(source === 'left.json' ? '2026-02-05T00:00:00.000Z' : '2026-02-02T00:00:00.000Z'),
+        runUnifiedLookup: () => assert.fail('An offline diff must not collect.'),
+      }), EXIT_CODES.SUCCESS);
+      if (flag === '--json') {
+        assert.deepEqual(Object.keys(JSON.parse(stdout.value()).left).sort(), ['domain', 'generatedAt', 'mode']);
+        assert.doesNotMatch(stdout.value(), /elapsed 3d|DNS coverage:/u);
+      } else {
+        assert.match(stdout.value(), /DNS coverage: left partial \(incomplete\) · right partial \(incomplete\)/u);
+        assert.match(stdout.value(), /Observed: left 2026-02-05.*right 2026-02-02.*elapsed 3d \(right earlier\)/u);
+        assert.doesNotMatch(stdout.value(), /observed.*2026-02-08|\u001b/iu);
+      }
+    }
+  });
+
   test('labels the saved freshness clock and distinguishes unchanged DNS from unavailable evidence', async () => {
     const captured = '2026-02-02T00:00:00.000Z';
     const addressOutcomes = { a: { status: 'success', detail: 'records' }, aaaa: { status: 'success', detail: 'records' } };
@@ -1350,7 +1607,7 @@ describe('direct reports and saved Lookup diff', () => {
       return stdout.value();
     }
     const terminal = await diff([]);
-    assert.match(terminal, /^Right observed\s+2026-02-02T00:00:00\.000Z\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
+    assert.match(terminal, /^Right generated\s+2026-02-02T00:00:00\.000Z[\s\S]*Source observation times not reported or invalid; elapsed unknown\.\nFreshness clock\s+current · 0 days as of right-hand capture \(offline\)\nChanged/mu);
     const browse = buildLookupDiffBrowserPanels(buildCliLookupDiff(left, right, NOW, { domainMode: 'same' }));
     assert.ok(browse[0]?.lines.includes('Freshness clock: current · 0 days as of right-hand capture (offline)'));
     assert.match(terminal, /^Unchanged fields: .*AAAA records/mu);
@@ -1501,6 +1758,57 @@ describe('direct reports and saved Lookup diff', () => {
 });
 
 describe('resumable Bulk checkpoints', () => {
+  test('Deep Bulk checkpoints and resumes after a partial RDAP record with usable WHOIS dates', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) });
+    const root = await mkdtemp(join(tmpdir(), 'cli-deep-checkpoint-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const path = join(root, 'state.json');
+    const queries = ['one.example', 'two.example'];
+    const argv = ['bulk', '--deep', '--concurrency', '1', '--checkpoint', path, '--json'];
+    const stdout = capture(), stderr = capture();
+    const deps = {
+      now: () => NOW, readBulkInput: async () => queries.join('\n'),
+      stdout: stdout.stream, stderr: stderr.stream, classifyQuery: classifiedDomain,
+    };
+    const code = await runCli(argv, {
+      ...deps,
+      runUnifiedLookup: (query, options) => runUnifiedLookup(query, {
+        ...options,
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({
+          upstreamStatus: 200, fetchedAt: '2099-01-01T00:00:00Z', data: {}, parsed: { domain: query.value },
+        }),
+        buildWhoisChain: async () => [
+          { server: 'whois.iana.org', queriedAt: NOW, response: 'refer: whois.registry.example' },
+          { server: 'whois.registry.example', queriedAt: NOW, response: 'Domain Name: ' + query.value + '\nCreation Date: 2020-01-01T00:00:00Z' },
+        ],
+      } as unknown as LookupOptions),
+    });
+    assert.equal(code, EXIT_CODES.SUCCESS, stderr.value());
+    assert.doesNotMatch(stdout.value(), /whoisDates/u);
+    const options = { queries, deep: true, classifyQuery: classifiedDomain };
+    const bytes = await readFile(path, 'utf8');
+    const checkpoint = parseBulkCheckpoint(bytes, options);
+    assert.deepEqual(checkpoint.results.map(row => row.query), queries);
+    for (const row of checkpoint.results) {
+      assert.ok(row.ok);
+      const result = row.result as Record<string, unknown>;
+      assert.deepEqual(Object.keys(result).sort(), ['availability', 'diagnostics']);
+      const { rdap, whois } = result.diagnostics as Record<string, { status: string }>;
+      assert.equal(rdap?.status, 'partial');
+      assert.equal(whois?.status, 'complete');
+    }
+    const altered = JSON.parse(bytes);
+    altered.results[0].result.whoisDates = { domainName: queries[0] };
+    assert.throws(() => parseBulkCheckpoint(JSON.stringify(altered), options), /invalid or duplicate result/u);
+    const resumed = capture();
+    assert.equal(await runCli([...argv, '--resume'], {
+      ...deps, stdout: resumed.stream, runUnifiedLookup: async () => assert.fail('Completed rows must not be recollected'),
+    }), EXIT_CODES.SUCCESS);
+    assert.deepEqual(JSON.parse(resumed.value()).results.map((row: { collectionOrigin: string }) => row.collectionOrigin),
+      ['resumed_checkpoint', 'resumed_checkpoint']);
+  });
+
   test('an overlapping resume cannot start collection and an external edit is preserved after settlement', async t => {
     const root = await mkdtemp(join(tmpdir(), 'cli-checkpoint-ownership-'));
     t.after(() => rm(root, { recursive: true, force: true }));

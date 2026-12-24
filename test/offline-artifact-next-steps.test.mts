@@ -20,7 +20,7 @@ async function invoke(argv: string[], raw: string, passphrase = PASSPHRASE) {
   const read = async () => { inputReads += 1; return raw; };
   const code = await runCli(argv, {
     stdout: { write(value) { stdout += value; } }, stderr: { write(value) { stderr += value; } },
-    now: () => NOW, readArtifactInput: read, readSourceReliabilityInput: read, caseFileInput: raw,
+    now: () => NOW, readArtifactInput: read, readSourceReliabilityInput: read, readDiffInput: read, caseFileInput: raw,
     readPassphraseFile: async () => { passphraseReads += 1; return passphrase; },
     runUnifiedLookup: denied, safeFetch: denied, resolvePublicAddresses: denied,
     whoisQuery: denied, fetchHomepage: denied, collectTlsIntelligence: denied,
@@ -72,7 +72,19 @@ for (const [fixture, expectedCommand] of fixtures) {
     assert.equal(terminal.stdout, formatOfflineArtifactVerification(report));
     assert.equal(JSON.stringify(report), before, 'Text suggestions do not mutate the machine report');
     const next = suggestions(terminal.stdout);
-    assert.equal(next.length, 1);
+    const lookup = report.artifact.kind === 'saved_lookup' || report.artifact.kind === 'lookup_evidence';
+    assert.equal(next.length, lookup ? 2 : 1);
+    if (lookup) {
+      const browse = next[1]!;
+      assert.deepEqual(browse, ['view', '--browse', '--', report.artifact.kind === 'saved_lookup' ? './lookup.json' : './evidence.json']);
+      assert.equal(parseCliArguments(browse).action, 'view');
+      assert.equal(cliInvocationNetworkEffect('view', browse.slice(1)), 'offline');
+      const view = await invoke(browse.filter(arg => arg !== '--browse'), raw);
+      assert.equal(view.code, EXIT_CODES.SUCCESS, view.stderr);
+      assert.equal(view.inputReads, 1);
+      assert.match(terminal.stdout, report.artifact.kind === 'saved_lookup'
+        ? /two saved domain Lookups/u : /two evidence exports of the same target/u);
+    }
     const argv = next[0]!;
     assert.equal(argv[0], expectedCommand);
     const parsed = parseCliArguments(argv);

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { expandLookupFamilies, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import { collectWebArchiveHistory } from '../lib/web-archive-history.mts';
@@ -19,8 +19,8 @@ async function openArchivePanel(page: Page) {
 
 async function enableArchiveCapability(page: Page) {
   // The real server keeps this feature off by default; enable only its capability entry here.
-  await page.route('**/api/capabilities', async route => {
-    const response = await route.fetch();
+  await page.route(`${ALLOWED_ORIGIN}/api/capabilities`, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
     const report = await response.json() as { features: Array<{ id: string; status: string; reason?: string }> };
     expect(report.features.find(feature => feature.id === 'web_archive_history')?.status).toBe('disabled');
     report.features = report.features.map(feature => {
@@ -135,7 +135,7 @@ test('certificate history is read only on request and combined with the registra
   expect(queries).toEqual([]);
   await logs.getByRole('button', { name: 'Read certificate history', exact: true }).click();
   await expect(logs).toContainText('Earliest logged');
-  await expect(logs).toContainText('2 distinct certificates');
+  await expect(logs).toContainText('2 certificate observations');
   expect(queries).toEqual([DOMAIN]);
   const comparison = history.getByRole('region', { name: 'Registration comparison' });
   await expect(comparison).toHaveAttribute('data-state', 'earlier_observation');

@@ -1,24 +1,7 @@
 // Pure acquisition-review projection shared by browser and CLI artefact consumers.
-export type AcquisitionReviewState = 'authoritative' | 'observed' | 'review' | 'unavailable';
-
-export type AcquisitionReviewItem = Readonly<{
-  id: 'availability' | 'contacts' | 'lifecycle' | 'mail' | 'nameservers' | 'operations' | 'policy_eligibility' | 'policy_lifecycle' | 'policy_transfer' | 'tls' | 'transfer' | 'web';
-  label: string;
-  state: AcquisitionReviewState;
-  detail: string;
-  provenance: string;
-}>;
-
-export type AcquisitionDueDiligence = Readonly<{
-  version: 2;
-  label: string;
-  state: 'incomplete' | 'registered' | 'review_transition' | 'sale_signal' | 'unregistered_observation';
-  items: readonly AcquisitionReviewItem[];
-  transitionDependencies: readonly AcquisitionReviewItem[];
-  policyChecks: readonly AcquisitionReviewItem[];
-  nextSteps: readonly string[];
-  limitations: readonly string[];
-}>;
+import type { AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
+import { dnsQueryLimited } from '../evidence/dns-query-outcome.mts';
+export type { AcquisitionReviewState, AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -106,13 +89,14 @@ function lifecycleItem(
   availability: UnknownRecord,
   lifecycle: UnknownRecord,
   publications: UnknownRecord[],
+  expiryWithheld: boolean,
 ): AcquisitionReviewItem {
   const stage = text(lifecycle.stage, 40).toLowerCase();
   const statuses = strings(lifecycle.rawStatuses);
   const expiresInDays = finite(availability.expiresInDays);
   const expiry = text(availability.expiryDateIso || availability.expiryDate, 64);
   const completePublication = publications.some((item) => item.state === 'complete');
-  if (stage === 'pending_delete' || stage === 'redemption' || stage === 'pending_transfer' || stage === 'hold') {
+  if (['pending_delete', 'redemption', 'pending_restore', 'restore_conflict', 'delete_unqualified', 'pending_transfer', 'hold'].includes(stage)) {
     return {
       id: 'lifecycle',
       label: text(lifecycle.label, 80) || 'Lifecycle transition observed',
@@ -135,6 +119,15 @@ function lifecycleItem(
       state: expiresInDays !== null && expiresInDays <= 30 ? 'review' : 'observed',
       detail: timing,
       provenance: 'Normalised RDAP or WHOIS lifecycle',
+    };
+  }
+  if (expiryWithheld) {
+    return {
+      id: 'lifecycle',
+      label: 'Lifecycle timing unavailable',
+      state: 'unavailable',
+      detail: 'An expiry date was withheld because the evidence for it is incomplete or unusable. It cannot establish an expiry or release window.',
+      provenance: 'Registry publication quality',
     };
   }
   return {
@@ -249,7 +242,10 @@ function transitionDependencies(
   dnsRecords: UnknownRecord,
   tlsEvidence: UnknownRecord,
 ): AcquisitionReviewItem[] {
-  const dnsComplete = sourceComplete(dnsEvidence);
+  // Each absence depends only on the queries that would have shown the dependency.
+  const complete = (...families: string[]) => sourceComplete(dnsEvidence)
+    && !families.some(family => dnsQueryLimited(dnsEvidence, family, dnsRecords));
+  const nameserversComplete = complete('ns'), webComplete = complete('a', 'aaaa', 'cname'), mailComplete = complete('mx', 'spf', 'dmarc');
   const nameservers = strings(dnsRecords.ns);
   const addresses = [...strings(dnsRecords.a), ...strings(dnsRecords.aaaa)];
   const aliases = strings(dnsRecords.cname);
@@ -272,9 +268,9 @@ function transitionDependencies(
         }
       : {
           id: 'nameservers',
-          label: dnsComplete ? 'No nameserver answer observed' : 'Nameserver dependencies unavailable',
-          state: dnsComplete ? 'review' : 'unavailable',
-          detail: dnsComplete
+          label: nameserversComplete ? 'No nameserver answer observed' : 'Nameserver dependencies unavailable',
+          state: nameserversComplete ? 'review' : 'unavailable',
+          detail: nameserversComplete
             ? 'The complete resolver capture retained no nameserver answer. Confirm the authoritative delegation before any transition.'
             : 'Incomplete DNS evidence cannot establish the current authoritative delegation.',
           provenance: 'Point-in-time DNS nameserver source health',
@@ -289,9 +285,9 @@ function transitionDependencies(
         }
       : {
           id: 'web',
-          label: dnsComplete ? 'No web-routing answer observed' : 'Web-routing dependencies unavailable',
-          state: dnsComplete ? 'review' : 'unavailable',
-          detail: dnsComplete
+          label: webComplete ? 'No web-routing answer observed' : 'Web-routing dependencies unavailable',
+          state: webComplete ? 'review' : 'unavailable',
+          detail: webComplete
             ? 'The complete DNS capture retained no address or CNAME answer. Confirm whether a web service is expected before transition.'
             : 'Incomplete DNS and activation evidence cannot establish current web routing.',
           provenance: 'Point-in-time DNS and HTTP source health',
@@ -306,9 +302,9 @@ function transitionDependencies(
         }
       : {
           id: 'mail',
-          label: dnsComplete ? 'No mail dependency observed' : 'Mail dependencies unavailable',
-          state: dnsComplete ? 'observed' : 'unavailable',
-          detail: dnsComplete
+          label: mailComplete ? 'No mail dependency observed' : 'Mail dependencies unavailable',
+          state: mailComplete ? 'observed' : 'unavailable',
+          detail: mailComplete
             ? 'The complete resolver capture retained no MX, SPF, or DMARC publication. Confirm whether the domain is intentionally mail-disabled.'
             : 'Incomplete DNS evidence cannot establish current mail routing or authentication.',
           provenance: 'Point-in-time DNS mail source health',
@@ -393,6 +389,8 @@ export function buildAcquisitionDueDiligence(input: Readonly<{
   availability?: unknown;
   dnsEvidence?: unknown;
   dnsRecords?: unknown;
+  /** An expiry date was collected but not supplied, so a missing one is not an unpublished one. The review does not retain this. */
+  expiryWithheld?: boolean;
   registryInsights?: unknown;
   tlsEvidence?: unknown;
 }>): AcquisitionDueDiligence {
@@ -403,7 +401,7 @@ export function buildAcquisitionDueDiligence(input: Readonly<{
   const registration = availabilityItem(availability);
   const items = [
     registration,
-    lifecycleItem(availability, lifecycle, publications),
+    lifecycleItem(availability, lifecycle, publications, input.expiryWithheld === true),
     transferItem(lifecycle, publications),
     operationsItem(record(input.activationContext)),
     contactsItem(insights),

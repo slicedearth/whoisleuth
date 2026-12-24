@@ -170,8 +170,8 @@
   <label class="picker">Choose a saved DNS change rehearsal <input bind:this={picker} type="file" accept=".json,application/json" onchange={read} /></label>
   <p role="status">{status}</p>
   {#if review}
-    {@const { verification: result, rechecks } = review}
-    {@const mxUnresolved = mx && mx.state !== 'matches'}
+    {const { verification: result, rechecks } = $derived(review)}
+    {const mxUnresolved = $derived(mx && mx.state !== 'matches')}
     <section class="summary" aria-labelledby={summaryHeading}>
       <h4 id={summaryHeading}>Verification summary</h4>
       <dl>
@@ -212,7 +212,7 @@
       </section>
     {/if}
     {#if mx}
-      <section class="mx" class:selected={selectedKey === MX_KEY} aria-labelledby={mxHeading} aria-current={selectedKey === MX_KEY ? 'true' : undefined}>
+      <section class={['mx', { selected: selectedKey === MX_KEY }]} aria-labelledby={mxHeading} aria-current={selectedKey === MX_KEY ? 'true' : undefined}>
         <div class="row-heading">
           <h4 id={mxHeading} tabindex="-1">Intended MX · {mx.hostname}{#if selectedKey === MX_KEY}<span class="sr-only"> (selected)</span>{/if}</h4>
           <span>{DNS_CHANGE_MX_LABELS[mx.state]}{selectedKey === MX_KEY ? ' · Selected' : ''}</span>
@@ -222,7 +222,7 @@
           <div><dt>Observed</dt><dd>{#if mx.observed?.length}<ul class="values">{#each mx.observed as value (value)}<li>{value}</li>{/each}</ul>{:else}{mx.observed === null ? 'Not comparable' : mx.observedOutcome || 'No MX records returned'}{/if}</dd></div>
         </dl>
         {#if mxChange}
-          {@const previous = mxChange.previous}
+          {const previous = $derived(mxChange.previous)}
           <div class="values-line">
             <strong>Earlier MX · {DNS_CHANGE_MX_LABELS[previous.state]}</strong>
             {#if previous.observedAt}<time datetime={previous.observedAt}>{previous.observedAt}</time>{/if}
@@ -258,8 +258,8 @@
     {/if}
     <ul class="rows" aria-label="DNS change comparison">
       {#each result.rows as row, index (rowKey(row))}
-        {@const selected = selectedKey === rowKey(row)}
-        <li class:selected aria-current={selected ? 'true' : undefined}>
+        {const selected = $derived(selectedKey === rowKey(row))}
+        <li class={{ selected }} aria-current={selected ? 'true' : undefined}>
           <div class="row-heading">
             <strong id={`${id}-row-${index}`} tabindex="-1">{row.source} · {row.record}{#if selected}<span class="sr-only"> (selected)</span>{/if}</strong>
             <span>{DNS_CHANGE_ROW_LABELS[row.state]}{selected ? ' · Selected' : ''}</span>

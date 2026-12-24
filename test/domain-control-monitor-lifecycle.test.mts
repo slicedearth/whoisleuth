@@ -27,7 +27,6 @@ import {
   DOMAIN_CONTROL_MONITOR_LIMITATIONS,
   DOMAIN_CONTROL_MONITOR_MANIFEST_KEYS,
   DOMAIN_CONTROL_MONITOR_ROOT_KEYS,
-  DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE,
   MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MAX_DOMAIN_CONTROL_MONITOR_DOMAINS,
   MAX_DOMAIN_CONTROL_MONITOR_ERROR_LENGTH,
@@ -40,6 +39,7 @@ import {
   MIN_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MIN_DOMAIN_CONTROL_MONITOR_DOMAINS,
 } from '../packages/contracts/domain-control-monitor.mts';
+import { DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-monitor-lifecycle.mts';
 import {
   MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY as MANIFEST_MONITOR_CONCURRENCY,
   MAX_DOMAIN_CONTROL_MONITOR_DOMAINS as MANIFEST_MONITOR_DOMAINS,
@@ -122,7 +122,7 @@ describe('domain-control monitor schema lifecycle', () => {
       SCHEMA_LIFECYCLE_REGISTRY.find((family) => family.id === DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.id),
       DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE,
     );
-    assert.equal(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-monitor.mts');
+    assert.equal(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-monitor-lifecycle.mts');
     assert.deepEqual(DOMAIN_CONTROL_MONITOR_SCHEMA_LIFECYCLE.contracts.map((contract) => [
       contract.schema,
       contract.version,
@@ -233,7 +233,7 @@ describe('domain-control monitor schema lifecycle', () => {
       inventory.entries.find((entry) => entry.id === DOMAIN_CONTROL_MONITOR_COMPATIBILITY.id),
       DOMAIN_CONTROL_MONITOR_COMPATIBILITY,
     );
-    assert.equal(DOMAIN_CONTROL_MONITOR_COMPATIBILITY.owner, 'packages/contracts/domain-control-monitor.mts');
+    assert.equal(DOMAIN_CONTROL_MONITOR_COMPATIBILITY.owner, 'packages/contracts/domain-control-monitor-lifecycle.mts');
     assert.equal(MANIFEST_MONITOR_DOMAINS, MAX_DOMAIN_CONTROL_MONITOR_DOMAINS);
     assert.equal(MANIFEST_MONITOR_CONCURRENCY, MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY);
     assert.equal(MANIFEST_MONITOR_MINIMUM_DOMAINS, MIN_DOMAIN_CONTROL_MONITOR_DOMAINS);
@@ -263,13 +263,15 @@ describe('domain-control monitor schema lifecycle', () => {
     }
     const input = JSON.parse(await readFile(new URL('./fixtures/cli-domain-control-review-input-v2.json', import.meta.url), 'utf8'));
     const current = await readFile(new URL(`./fixtures/domain-control-monitor-v${CLI_DOMAIN_CONTROL_MONITOR_VERSION}.json`, import.meta.url), 'utf8');
+    // The retained Lookup predates version 3 and does not name its domain. A current collection does.
+    const collected = { ...input.lookups[0], rdap: { parsed: { ...input.lookups[0].rdap.parsed, domain: 'EXAMPLE.TEST' } } };
     const modes: Array<Readonly<{ fast: boolean; compact: boolean }>> = [];
     const document = await runDomainControlMonitor(JSON.stringify(input.manifest), null, {
       executeLookup: async (classified, options) => {
         assert.equal(classified.registrableDomain, 'example.test');
         assert.ok(options);
         modes.push({ fast: options.fast === true, compact: options.compact === true });
-        return input.lookups[0];
+        return collected;
       },
       now: () => GENERATED_AT,
       limit: 1,
@@ -278,7 +280,7 @@ describe('domain-control monitor schema lifecycle', () => {
     assert.deepEqual(modes, [{ fast: false, compact: false }]);
     assert.equal(formatJsonDocument(document), current);
     const replay = await runDomainControlMonitor(JSON.stringify(input.manifest), current, {
-      executeLookup: async () => input.lookups[0],
+      executeLookup: async () => collected,
       now: () => '2026-08-21T00:00:00.000Z',
       limit: 1, concurrency: 1,
     });
@@ -602,7 +604,7 @@ describe('domain-control monitor schema lifecycle', () => {
     const document = await runDomainControlMonitor(JSON.stringify(configuredManifest), null, {
       executeLookup: async () => ({
         diagnostics: { rdap: { status: 'success', observedAt: GENERATED_AT }, whois: { status: 'unsupported' } },
-        rdap: { parsed: { nameservers: ['ns2.example.test'] } },
+        rdap: { parsed: { domain: 'example.test', nameservers: ['ns2.example.test'] } },
         whois: { parsed: {} },
         availability: {
           dns: { status: 'success', observedAt: GENERATED_AT, records: { ns: ['ns2.example.test'], mx: [], caa: [] }, delegation: { status: 'success', records: { ds: [] } } },

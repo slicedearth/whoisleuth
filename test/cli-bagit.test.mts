@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { assertPrivateOutput, privateTempDirectory } from './helpers/private-storage.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { readBagItFolder } from '../cli/bagit-folder.mts';
@@ -15,7 +16,7 @@ const content = new TextEncoder().encode('private original bytes\n');
 const text = (value: string) => new TextEncoder().encode(value);
 
 test('CLI BagIt ZIP and folder output share payloads, private atomic writes and offline redacted verification', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'whoisleuth-bagit-'));
+  const root = await privateTempDirectory(join(tmpdir(), 'whoisleuth-bagit-'));
   let stdout = '', stderr = '', requests = 0;
   const dependencies = { now: () => NOW, stdout: { write(value: string | Uint8Array) { stdout += String(value); } },
     stderr: { write(value: string | Uint8Array) { stderr += String(value); } }, runUnifiedLookup: async () => { requests++; throw new Error('No requests allowed'); } };
@@ -25,7 +26,7 @@ test('CLI BagIt ZIP and folder output share payloads, private atomic writes and 
     const create = ['manifest', source, '--workflow', 'review', '--bagit', '--package', '--output', zip];
     assert.equal(await runCli(create, dependencies), 0); assert.equal(stdout, ''); assert.equal(stderr, '');
     const archive = await readFile(zip);
-    assert.equal((await stat(zip)).mode & 0o777, 0o600);
+    await assertPrivateOutput(zip, 0o600);
     assert.deepEqual(readBagItZip(archive).get('data/artifact-1'), content);
     assert.equal(await runCli(create, dependencies), 2); assert.deepEqual(await readFile(zip), archive);
     stdout = ''; stderr = '';
@@ -38,8 +39,8 @@ test('CLI BagIt ZIP and folder output share payloads, private atomic writes and 
     assert.doesNotMatch(stdout, /private-selected|private original|bag\.zip/u); assert.equal(stderr, '');
     stdout = ''; stderr = '';
     assert.equal(await runCli(['manifest', source, '--workflow', 'review', '--bagit', '--folder', folder, '--quiet'], dependencies), 0);
-    assert.equal((await stat(folder)).mode & 0o777, 0o700);
-    assert.equal((await stat(join(folder, 'data/artifact-1'))).mode & 0o777, 0o600);
+    await assertPrivateOutput(folder, 0o700);
+    await assertPrivateOutput(join(folder, 'data/artifact-1'), 0o600);
     const saved = await readBagItFolder(folder);
     assert.deepEqual(new Uint8Array(saved.get('data/artifact-1')!), content);
     assert.equal((await inspectBagItEntries(saved)).review.state, 'valid');

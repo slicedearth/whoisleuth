@@ -75,11 +75,23 @@ function fieldsNamed(fields: readonly HeaderField[], name: string): string[] {
   return fields.filter((field) => field.name === name).map((field) => field.value);
 }
 
+const MAIL_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+// A local clock in a message is not a clock in the reader's time zone.
+function mailTimestamp(value: string): string | null {
+  if (!value || value.length > 240) return null;
+  const iso = normalizeExplicitIsoTimestamp(value);
+  if (iso) return iso;
+  const parts = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s+)?(\d{1,2})\s+([a-z]{3})\s+(\d{4})\s+(\d{2}:\d{2})(:\d{2})?\s+(UT|UTC|GMT|Z|[+-]\d{2}:?\d{2})(?:\s+\([^()]*\))?$/iu.exec(value);
+  if (!parts) return null;
+  const [, day, name, year, time, seconds, zone] = parts;
+  const month = MAIL_MONTHS.indexOf(name!.toLowerCase()) + 1;
+  const offset = zone!.length < 4 ? 'Z' : `${zone!.slice(0, 3)}:${zone!.slice(-2)}`;
+  return normalizeExplicitIsoTimestamp(`${year}-${String(month).padStart(2, '0')}-${day!.padStart(2, '0')}T${time}${seconds ?? ':00'}${offset}`);
+}
 
 function reportedDate(values: readonly string[]): string | null {
-  if (values.length !== 1 || values[0]!.length > 240) return null;
-  const parsed = Date.parse(values[0]!);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  return values.length === 1 ? mailTimestamp(values[0]!) : null;
 }
 
 function receivedHost(value: string, keyword: 'by' | 'from'): string | null {
@@ -95,11 +107,7 @@ function receivedTransport(value: string): string | null {
 
 function receivedTimestamp(value: string): string | null {
   const separator = value.lastIndexOf(';');
-  if (separator < 0) return null;
-  const raw = value.slice(separator + 1).trim();
-  if (!raw || raw.length > 240) return null;
-  const parsed = Date.parse(raw);
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null;
+  return separator < 0 ? null : mailTimestamp(value.slice(separator + 1).trim());
 }
 
 function exactAlignment(left: readonly string[], right: readonly string[]): 'aligned' | 'divergent' | 'unavailable' {

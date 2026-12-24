@@ -172,10 +172,6 @@ export async function activeProfile(): Promise<BrandProfile | null> {
   return (await loadProfiles()).find((profile) => profile.id === active) || null;
 }
 
-export function isDomainAllowlisted(domain: string, profile: BrandProfile | null = null) {
-  return profileDomainKind(domain, profile) !== null;
-}
-
 export async function upsertProfile(raw: Partial<BrandProfile>, editingId = '', expected: BrandProfile | null = null): Promise<BrandProfile> {
   const committed = await updateBrowserLocalData('brand_profiles', (current) => {
     const profiles = [...current] as BrandProfile[];

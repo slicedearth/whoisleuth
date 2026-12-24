@@ -7,6 +7,15 @@ export class LocalRecordConflictError extends Error {
   }
 }
 
+/** Detach a bounded, normalised UI snapshot synchronously; recheck it on each transaction retry. */
+export function reviewedDeletion<T extends object>(expected: T, label: string) {
+  if (!expected) throw new LocalRecordConflictError(label);
+  const snapshot = JSON.stringify(expected);
+  return (current: T | null | undefined): void => {
+    if (!current || JSON.stringify(current) !== snapshot) throw new LocalRecordConflictError(label);
+  };
+}
+
 /** Compare a submitted, normalised record inside its existing write transaction. */
 export function assertLocalRecordCurrent<Record extends { id: string }>(
   current: Record | null | undefined,

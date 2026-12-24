@@ -4,7 +4,14 @@ export const RETAINED_SOURCE_EDITION_SCHEMA = 'whoisleuth.retained-source-editio
 export const RETAINED_SOURCE_EDITION_VERSION = 1;
 export const MAX_RETAINED_SOURCE_EDITION_BYTES = 3 * 1024 * 1024;
 export const MIN_SOURCE_CHECK_INTERVAL_MS = 5 * 60_000;
-export const AUTOMATIC_SOURCE_IDS = ['sslbl', 'kev'] as const;
+// Cache and edition readers also accept the retired certificate source.
+// Being readable does not authorise a new request or promotion.
+export const AUTOMATIC_SOURCE_IDS = ['kev'] as const;
+export const CACHE_SOURCE_IDS = ['sslbl', ...AUTOMATIC_SOURCE_IDS] as const;
+export type CacheSourceId = typeof CACHE_SOURCE_IDS[number];
+export function isCacheSourceId(source: unknown): source is CacheSourceId {
+  return CACHE_SOURCE_IDS.some(id => id === source);
+}
 export type AutomaticSourceId = typeof AUTOMATIC_SOURCE_IDS[number];
 export function isAutomaticSourceId(source: unknown): source is AutomaticSourceId {
   return AUTOMATIC_SOURCE_IDS.some(id => id === source);
@@ -13,10 +20,19 @@ export const LOOKUP_SOURCE_IDS = [...AUTOMATIC_SOURCE_IDS, 'registrar'] as const
 export type LookupSourceId = typeof LOOKUP_SOURCE_IDS[number];
 export const REVIEW_SOURCE_IDS = ['registrar', 'infrastructure'] as const;
 export type ReviewSourceId = typeof REVIEW_SOURCE_IDS[number];
-export const HOSTED_SOURCE_IDS = [...AUTOMATIC_SOURCE_IDS, ...REVIEW_SOURCE_IDS] as const;
+export const REFRESH_SOURCE_IDS = [...AUTOMATIC_SOURCE_IDS, ...REVIEW_SOURCE_IDS] as const;
+export const HOSTED_SOURCE_IDS = [...CACHE_SOURCE_IDS, ...REVIEW_SOURCE_IDS] as const;
 export type HostedSourceId = typeof HOSTED_SOURCE_IDS[number];
 export const RETAINED_SOURCE_IDS = HOSTED_SOURCE_IDS;
 export type RetainedSourceId = typeof RETAINED_SOURCE_IDS[number];
+
+export type EditionReview = Readonly<{
+  reason: 'publisher_removals' | 'publisher_revision' | 'publisher_data_rejected'
+    | 'stored_edition_unverified' | 'candidate_not_current' | 'unsupported_source_action';
+  added?: number;
+  removed?: number;
+}>;
+
 export const HOSTED_INFRASTRUCTURE_EDITION_PATH = '/api/infrastructure-edition';
 export const SOURCE_EDITION_DIGEST_HEADER = 'X-WHOISleuth-Edition-Digest';
 

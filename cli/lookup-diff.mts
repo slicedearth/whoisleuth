@@ -1,4 +1,6 @@
 import { buildBulkComparisonEvidence } from '../lib/bulk-comparison-evidence.mts';
+import { lookupRegistrationDateFacts } from '../lib/lookup-key-facts.mts';
+import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { recordOrEmpty } from '../lib/bounded-contract-normalizers.mts';
 import {
   compareProjectedBulkDomains,
@@ -11,7 +13,12 @@ import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { lookupObservationHostname } from '../packages/evidence/lookup-target.mts';
+import {
+  AMBIGUOUS_REGISTRAR, completePublishedNameservers, publishedValueLimited, registrationPublications,
+} from '../packages/evidence/registration-nameservers.mts';
+import { DATE_ONLY_ORDER_UNKNOWN, registrationDate } from '../packages/evidence/registry-dates.mts';
 import { formatSavedLookupFreshness, safeTerminalValue } from './formatters/terminal-shared.mts';
+import { fieldPair } from './terminal-presentation.mts';
 
 export const CLI_LOOKUP_DIFF_SCHEMA = 'whoisleuth.cli.lookup-diff';
 export const CLI_LOOKUP_DIFF_VERSION = 1;
@@ -45,11 +52,6 @@ function stringList(value: unknown, maximum = 100): string[] {
 }
 
 const MAX_COMPARISON_NAMESERVERS = 20;
-
-function lifecycleValue(parsed: UnknownRecord, field: 'createdDate' | 'expiryDate'): string | null {
-  const lifecycle = recordOrEmpty(parsed.lifecycle);
-  return text(lifecycle[`${field}Iso`] ?? lifecycle[field] ?? parsed[`${field}Iso`] ?? parsed[field], 64);
-}
 
 function registrarLabel(parsed: UnknownRecord): string | null {
   const registrar = parsed.registrar;
@@ -86,13 +88,35 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   const availability = recordOrEmpty(document.availability);
   const registrationAssessmentSource = availability.source === 'rdap' || availability.source === 'whois' || availability.source === 'dns'
     ? availability.source : null;
-  const rdapParsed = recordOrEmpty(recordOrEmpty(document.rdap).parsed);
-  const whoisParsed = recordOrEmpty(recordOrEmpty(document.whois).parsed);
-  const registrySource = Object.keys(rdapParsed).length
-    || (!Object.keys(whoisParsed).length && availability.source === 'rdap') ? 'rdap' : 'whois';
-  const preferredRegistry = registrySource === 'rdap' ? rdapParsed : whoisParsed;
+  const publications = registrationPublications(document);
+  const registrySource = !publications.whoisLeads && (Object.keys(publications.rdap.parsed).length
+    || (!Object.keys(publications.whois.parsed).length && availability.source === 'rdap')) ? 'rdap' : 'whois';
+  const { parsed: preferredRegistry, name, source, label, registrarAmbiguous } = publications[registrySource];
+  // A not-found or failed answer has no publication to identify. A successful one without content cannot support a comparison.
+  const unidentified = (id: 'rdap' | 'whois') => {
+    const { parsed, source: { state }, identified, mismatched } = publications[id];
+    return mismatched || !identified && parsed.registrationStatus !== 'not_found' && ['complete', 'partial'].includes(sourceState(state))
+      ? 'The registration publication does not identify this domain.' : undefined;
+  };
+  // Dates must belong to the publication named by this projection. An
+  // incomplete value is unavailable, not evidence that a field is absent.
+  const dates = (key: 'createdDate' | 'expiryDate') => lookupRegistrationDateFacts(document, key)
+    .find(item => item.source === label);
+  const created = dates('createdDate'), expires = dates('expiryDate');
+  const limited = (item: typeof created) => item != null
+    && !sourceEligibility({ state: item.sourceState, complete: item.complete }).eligible;
   const attributedAvailability = availability.source === registrySource ? availability : {};
   const publishedNameservers = preferredRegistry.nameservers ?? attributedAvailability.nameservers;
+  const completeSet = completePublishedNameservers(preferredRegistry, source, document.registrableDomain, name);
+  const registrar = registrarLabel(preferredRegistry);
+  const dnssec = text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40);
+  const incomplete = (field: 'registrar' | 'dnssec', value: string | null) => publishedValueLimited(preferredRegistry, field)
+    || value !== null && !sourceEligibility(source).eligible ? 'Incomplete registration publication.' : undefined;
+  const unmatched = unidentified(registrySource);
+  // The decision can repeat a value, but only the publication supports it.
+  const unsupported = (value: unknown, published: unknown) => value != null && published == null
+    ? 'The registration publication does not state this value.' : undefined;
+  const incompleteDate = 'Incomplete or inconsistent registration date evidence.';
   const relationship = relationshipObservation(availability);
   const dns = recordOrEmpty(availability.dns);
   const hostname = lookupObservationHostname(availability);
@@ -108,7 +132,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     status: 'complete',
     availability: text(availability.state, 40) || 'unknown',
     confidence: text(availability.confidence, 40) || 'unknown',
-    registrar: registrarLabel(preferredRegistry) || '—',
+    registrar: registrar || '—',
     activity: text(availability.activityStatus) || '—',
     risk: null,
     opportunity: null,
@@ -117,8 +141,8 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     error: '',
     scanDepth: document.mode,
     webCollectionQuality: availability.webCollectionQuality,
-    createdDate: lifecycleValue(preferredRegistry, 'createdDate'),
-    expiryDate: lifecycleValue(preferredRegistry, 'expiryDate'),
+    createdDate: created?.value ?? null,
+    expiryDate: expires?.value ?? null,
     nameservers: stringList(publishedNameservers, MAX_COMPARISON_NAMESERVERS),
     hasMx: typeof availability.hasMx === 'boolean' ? availability.hasMx : null,
     hasNullMx: typeof availability.hasNullMx === 'boolean' ? availability.hasNullMx : null,
@@ -140,7 +164,7 @@ export function projectLookupComparison(document: SavedLookupDocument) {
     riskModelVersion: null,
     riskFactors: [],
     dns: availability.dns,
-    dnssec: text(preferredRegistry.dnssec ?? attributedAvailability.dnssec, 40),
+    dnssec,
     comparisonEvidence,
     relationship,
     sourceCoverage: sourceCoverage(document, availability),
@@ -153,8 +177,16 @@ export function projectLookupComparison(document: SavedLookupDocument) {
   }, {
     registrySource,
     registrationAssessmentSource,
-    nameserversTruncated: preferredRegistry.nameserversTruncated === true
-      || registrySource === 'whois' && preferredRegistry.fieldsTruncated === true
+    registrationLimitations: {
+      registration: registrationAssessmentSource === 'rdap' || registrationAssessmentSource === 'whois'
+        ? unidentified(registrationAssessmentSource) : undefined,
+      registrar: unmatched ?? (registrarAmbiguous ? AMBIGUOUS_REGISTRAR : incomplete('registrar', registrar)),
+      created: unmatched ?? (created?.dateOnlyOrderUnknown ? DATE_ONLY_ORDER_UNKNOWN
+        : limited(created) ? incompleteDate : unsupported(created?.value, registrationDate(preferredRegistry, 'createdDate').value)),
+      expires: unmatched ?? (limited(expires) ? incompleteDate : unsupported(expires?.value, registrationDate(preferredRegistry, 'expiryDate').value)),
+      dnssec: unmatched ?? incomplete('dnssec', dnssec) ?? unsupported(dnssec, preferredRegistry.dnssec),
+    },
+    nameserversTruncated: !completeSet || completeSet.length > MAX_COMPARISON_NAMESERVERS
       || Array.isArray(publishedNameservers) && publishedNameservers.length > MAX_COMPARISON_NAMESERVERS,
     savedLookupDns: dns,
     savedMx: mx,
@@ -255,17 +287,26 @@ export function compareLookupProjections(
   };
 }
 
-function formatCliLookupDiff(document: CliLookupDiffDocument): string {
+function formatCliLookupDiff(document: CliLookupDiffDocument, observations: readonly string[] = [], plain = false, width: number | null = null): string {
   const { rows, counts } = document.comparison;
+  if (plain) return [
+    `left: ${safeTerminalValue(document.left.domain)} (${document.left.mode})`,
+    `left generated: ${safeTerminalValue(document.left.generatedAt)}`,
+    `right: ${safeTerminalValue(document.right.domain)} (${document.right.mode})`,
+    `right generated: ${safeTerminalValue(document.right.generatedAt)}`,
+    ...observations,
+    ...Object.entries(counts).map(([state, count]) => `${state}: ${count}`),
+  ].join('\n') + '\n';
   const unchanged = rows.filter(row => row.state === 'equal');
   const unavailable = rows.filter(row => row.state === 'unavailable' || row.state === 'not_recorded');
   const observed = rows.filter(row => row.state === 'different' || row.state === 'conflicting' || row.state === 'missing');
   const output = [
     'Domain evidence diff',
-    `Left             ${safeTerminalValue(document.left.domain)}`,
-    `Left observed    ${safeTerminalValue(document.left.generatedAt)}`,
-    `Right            ${safeTerminalValue(document.right.domain)}`,
-    `Right observed   ${safeTerminalValue(document.right.generatedAt)}`,
+    `Left             ${safeTerminalValue(document.left.domain)} · ${document.left.mode}`,
+    `Left generated   ${safeTerminalValue(document.left.generatedAt)}`,
+    `Right            ${safeTerminalValue(document.right.domain)} · ${document.right.mode}`,
+    `Right generated  ${safeTerminalValue(document.right.generatedAt)}`,
+    ...observations,
     ...(document.freshnessReference ? [`Freshness clock  ${formatSavedLookupFreshness(document.comparison.freshness)}`] : []),
     `Changed          ${counts.different}`,
     `Conflicting      ${counts.conflicting}`,
@@ -278,8 +319,8 @@ function formatCliLookupDiff(document: CliLookupDiffDocument): string {
   if (unchanged.length) output.push(`Unchanged fields: ${unchanged.map(row => safeTerminalValue(row.label)).join(', ')}`, '');
   for (const row of [...observed, ...unavailable]) {
     output.push(`${safeTerminalValue(row.label)} [${safeTerminalValue(row.state).replaceAll('_', ' ')}]`);
-    output.push(`  Left:  ${safeTerminalValue(row.left)}`);
-    output.push(`  Right: ${safeTerminalValue(row.right)}`);
+    output.push(...fieldPair(`  Left:  ${safeTerminalValue(row.left)}`, `  Right: ${safeTerminalValue(row.right)}`,
+      row.state === 'different' ? width : null).flat());
     output.push(`  Source: ${safeTerminalValue(row.source)}`);
   }
   output.push('', 'Limitations:');

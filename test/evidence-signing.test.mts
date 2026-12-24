@@ -154,6 +154,36 @@ describe('optional local Ed25519 evidence-package signing', () => {
     assert.equal(embeddedOnly.signature.publicKeyMatched, null);
   });
 
+  test('separates signature, key and document failures without printing private input or a report', async () => {
+    const pair = keys();
+    const signed = await signEvidencePackage(JSON.stringify(await manifest()), pair.privatePem, NOW);
+    const privateValue = 'unreported-marker';
+    const changed = { ...signed, artifact: { ...signed.artifact, note: privateValue } };
+    const wrongId = { ...signed, signature: { ...signed.signature, keyIdSha256: '0'.repeat(64) } };
+    const cases = [
+      [signed, keys().publicPem, /does not match the trusted public key/iu],
+      [changed, pair.publicPem, /failed Ed25519 verification/iu],
+      [wrongId, pair.publicPem, /identifier does not match its embedded key/iu],
+      [{ schema: privateValue }, pair.publicPem, /structure or limits/iu],
+    ] as const;
+    for (const [document, publicKey, diagnostic] of cases) {
+      for (const output of [[], ['--json']]) {
+        let stdout = '', stderr = '';
+        const code = await runCli(['verify-signature', 'sensitive.json', '--public-key-file', 'selected.pem', ...output], {
+          stdout: { write(value) { stdout += value; } },
+          stderr: { write(value) { stderr += value; } },
+          readArtifactInput: async () => JSON.stringify(document),
+          readPublicKeyFile: async () => publicKey,
+        });
+        assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+        assert.equal(stdout, '');
+        assert.match(stderr, diagnostic);
+        assert.doesNotMatch(stderr, /unreported-marker|sensitive\.json|selected\.pem|BEGIN PUBLIC KEY/iu);
+        assert.ok(!stderr.includes(signed.signature.keyIdSha256));
+      }
+    }
+  });
+
   test('rejects explicitly supplied empty or invalid trust keys instead of falling back to embedded trust', async () => {
     const pair = keys();
     const raw = JSON.stringify(await signEvidencePackage(JSON.stringify(await manifest()), pair.privatePem, NOW));
@@ -266,7 +296,8 @@ describe('optional local Ed25519 evidence-package signing', () => {
       readArtifactInput: async () => JSON.stringify(await manifest()),
       readPrivateKeyFile: async () => { throw new Error('Key read failed'); },
     }), EXIT_CODES.USAGE);
-    assert.match(keyError, /Could not read private key file: Key read failed/u);
+    assert.match(keyError, /Could not read private key file: input unavailable\. Next: Check the file/u);
+    assert.doesNotMatch(keyError, /Key read failed|private\.pem/u);
 
     const signed = await signEvidencePackage(JSON.stringify(await manifest()), pair.privatePem, NOW);
     let terminal = '';

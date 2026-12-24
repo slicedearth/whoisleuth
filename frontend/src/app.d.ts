@@ -4,6 +4,8 @@ declare global {
   namespace App {
     interface PageState {
       returnToBulkResults?: true;
+      /** The Domain controls nameserver preview to restore on history return. */
+      nameserverDependency?: { nameserver: string; domain?: string };
     }
   }
 }

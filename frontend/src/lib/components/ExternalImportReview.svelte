@@ -128,8 +128,8 @@
   <ul class="records">
     {#if findings}
       {#each findings.findings.slice(offset, offset + PAGE_SIZE) as finding, localIndex (offset + localIndex)}
-        {@const index = offset + localIndex}
-        {@const projection = externalFindingCaseProjection(finding, findings.source)}
+        {const index = $derived(offset + localIndex)}
+        {const projection = $derived(externalFindingCaseProjection(finding, findings.source))}
         <li>
           <label class="record-selection"><input type="checkbox" checked={!excluded.includes(index)} disabled={applying} onchange={(event) => select(index, event.currentTarget.checked)} aria-label={`Include finding ${index + 1}: ${finding.domain}`}><strong>{finding.domain}</strong></label>
           <p class="metadata">{finding.category} · {finding.evidenceClass.replaceAll('_', ' ')} · {finding.completeness}</p>
@@ -153,7 +153,7 @@
       {/each}
     {:else if intelligence}
       {#each intelligence.items.slice(offset, offset + PAGE_SIZE) as item, localIndex (item.key)}
-        {@const index = offset + localIndex}
+        {const index = $derived(offset + localIndex)}
         <li>
           <label class="record-selection"><input type="checkbox" checked={!excluded.includes(index)} disabled={applying} onchange={(event) => select(index, event.currentTarget.checked)} aria-label={`Include claim ${index + 1}: ${item.entityValue}`}><strong>{item.entityValue}</strong></label>
           <p class="metadata">{item.entityType} · {item.claimType}{item.confidence === null ? '' : ` · confidence ${item.confidence}`}</p>

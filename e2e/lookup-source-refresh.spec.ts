@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
+import { buildFixtureRegistrarStanding } from '../test/registrar-standing-fixture.mts';
 import { holdFixtureResponse } from './held-response';
 import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, readBrowserLocalCollection, useTheme } from './helpers';
 import { formatEvidenceDate } from '../frontend/src/lib/analysis/evidence-time';
@@ -14,21 +15,32 @@ const LATER = '2026-07-14T00:00:00.000Z';
 const DOMAIN = 'source-review.test';
 
 async function start(page: Page, selected = false, includeReceipt = false) {
+  const selectedUrl = selected ? `https://${DOMAIN}/selected` : undefined;
   await page.route('**/api/lookup?*', async route => {
     const fixture = sectionedLookupFixture(DOMAIN);
     Object.assign(fixture.rdap, { fetchedAt: EARLIER });
     Object.assign(fixture.rdap.parsed, { registrar: { name: 'Original registrar' } });
     Object.assign(fixture.availability, { applicable: true, observationHostname: DOMAIN });
-    if (selected) Object.assign(fixture.availability, { webObservationMode: 'selected_url' });
+    if (selectedUrl) {
+      Object.assign(fixture.availability, { webObservationMode: 'selected_url' });
+      const { http } = fixture.availability;
+      http.requestUrl = selectedUrl;
+      if (http.redirects[0]) http.redirects[0].from = selectedUrl;
+    }
     if (includeReceipt) {
       Object.assign(fixture, { collectionReceipt: JSON.parse(readFileSync(path.resolve(__dirname, '../test/fixtures/cli-lookup-v3.json'), 'utf8')).collectionReceipt });
       Object.assign(fixture.availability.dns, {observedAt: EARLIER});
     }
     await route.fulfill({ json: fixture });
   });
+  await openSourceReview(page, selectedUrl);
+}
+
+async function openSourceReview(page: Page, selectedUrl?: string) {
   await page.goto('/lookup');
-  await page.locator('#query').fill(DOMAIN);
+  await page.locator('#query').fill(selectedUrl ?? DOMAIN);
   await page.getByRole('radio', { name: /Deep/u }).check();
+  if (selectedUrl) await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
   await page.locator('#source-quality .records-disclosure > summary').click();
@@ -140,6 +152,118 @@ test('inconclusive WHOIS discovery is explained as incomplete evidence rather th
     if (captureVisualEvidenceEnabled()) await source.screenshot({ path: testInfo.outputPath(`whois-inconclusive-${width}-${theme}.png`) });
   }
   expect(requests).toBe(1);
+});
+
+test('a fast device clock cannot age a fresh registry reply on arrival or on return to Lookup', async ({ page }) => {
+  await page.clock.setFixedTime('2026-09-14T00:00:00.000Z');
+  let requests = 0;
+  await page.route('**/api/lookup?*', route => {
+    const fixture = sectionedLookupFixture(DOMAIN);
+    const fetchedAt = ++requests === 1 ? EARLIER : '2026-05-01T00:00:00.000Z';
+    Object.assign(fixture.rdap, { fetchedAt });
+    Object.assign(fixture.diagnostics.rdap, { fetchedAt });
+    return route.fulfill({ json: { ...fixture, generatedAt: EARLIER } });
+  });
+  await openSourceReview(page);
+  const panel = page.locator('.source-refresh');
+  const registry = panel.getByRole('button', { name: 'Refresh Registry RDAP', exact: true });
+  const directory = panel.getByRole('button', { name: 'Refresh WHOIS', exact: true });
+  await expect(directory).toBeVisible();
+  await expect(registry).toHaveCount(0);
+  const navigation = page.getByRole('navigation', { name: 'Console', exact: true });
+  await navigation.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL('/dashboard');
+  await navigation.getByRole('link', { name: 'Lookup', exact: true }).click();
+  await page.getByRole('button', { name: 'Expand details: Source quality evidence', exact: true }).click();
+  await page.locator('#source-quality .records-disclosure > summary').click();
+  await expect(directory).toBeVisible();
+  await expect(registry).toHaveCount(0);
+  expect(requests).toBe(1);
+
+  // The same server clock must still expose a genuinely stale cached reply.
+  await openSourceReview(page);
+  await expect(registry).toBeVisible();
+  expect(requests).toBe(2);
+});
+
+test('the export menu and assessment downloads share the Lookup clock on a slow device', async ({ page }) => {
+  const generatedAt = '2026-09-03T08:20:00.000Z';
+  await page.clock.setFixedTime('2026-09-03T08:15:00.000Z');
+  const fixture = sectionedLookupFixture(DOMAIN);
+  Object.assign(fixture.rdap, { fetchedAt: generatedAt });
+  Object.assign(fixture.rdap.parsed, { registrarIanaId: '2' });
+  const registrarStanding = buildFixtureRegistrarStanding({ registrarIanaId: '2', now: new Date(generatedAt) });
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...fixture, generatedAt, registrarStanding } }));
+  await openSourceReview(page);
+  async function download(name: string, fromMenu = false) {
+    if (fromMenu) await page.locator('.export-menu > summary').click();
+    const ready = page.waitForEvent('download');
+    await page.getByRole('button', { name }).click();
+    const file = await ready;
+    if (name === 'Export evidence JSON' || name === 'Download report') {
+      expect.soft(file.suggestedFilename()).toContain(generatedAt.replace(/[:.]/gu, '-'));
+    }
+    return fs.readFile(await file.path(), 'utf8');
+  }
+  const evidence = JSON.parse(await download('Export evidence JSON', true));
+  expect(evidence.generatedAt).toBe(generatedAt);
+  expect(evidence.analysis.registrarStanding.ianaId).toBe('2');
+  const brief = (await download('Download brief', true)).replaceAll('\\', '');
+  const report = (await download('Download report', true)).replaceAll('\\', '');
+  expect(brief).toContain('Generated ' + generatedAt + ' from a domain Lookup.');
+  expect(report).toContain('**Generated:** ' + generatedAt);
+  await page.getByLabel('Analyst question').selectOption('acquisition');
+  await page.getByText('Open assessment', { exact: true }).click();
+  const passport = JSON.parse(await download('Download passport for Registration-state statement'));
+  expect.soft(passport.generatedAt).toBe(generatedAt);
+  await page.locator('details.acquisition > summary').click();
+  const acquisition = JSON.parse(await download('Download acquisition review'));
+  expect(acquisition.evidenceObservedAt).toBe(generatedAt);
+  expect.soft(acquisition.generatedAt).toBe(generatedAt);
+});
+
+test('an impossible original date stays unknown beside a dated refresh', async ({ page }) => {
+  const fixture = sectionedLookupFixture(DOMAIN);
+  const impossible = '2099-01-01T00:00:00.000Z';
+  Object.assign(fixture.rdap, { fetchedAt: impossible });
+  Object.assign(fixture.diagnostics.rdap, { fetchedAt: impossible, status: 'partial' });
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: { ...fixture, generatedAt: EARLIER } }));
+  await page.route('**/api/rdap?*', route => route.fulfill({ json: {
+    query: DOMAIN, type: 'domain', upstreamStatus: 200, fetchedAt: LATER, generatedAt: LATER,
+    parsed: { domain: DOMAIN, registrar: { name: 'Updated registrar' } },
+  } }));
+  await openSourceReview(page);
+  const review = page.locator('.source-refresh');
+  await review.getByRole('button', { name: 'Refresh Registry RDAP', exact: true }).click();
+  const overview = review.getByRole('region', { name: 'Original and refreshed observations' });
+  const row = overview.getByRole('listitem', { name: 'Registry RDAP', exact: true });
+  await expect(row.locator('dd').first()).toHaveText('Observation time unknown');
+  await expect(row.locator('dd').last().locator('time')).toHaveAttribute('datetime', LATER);
+});
+
+test('a slow browser shows the refreshed WHOIS registry time in the overview and creation fact', async ({ page }) => {
+  const authoritativeHop = 'whois.registry.example';
+  const registryAt = '2026-07-13T00:00:03.000Z';
+  await page.clock.setFixedTime('2026-07-13T00:00:02.000Z');
+  await page.route('**/api/whois?*', route => route.fulfill({ json: {
+    query: DOMAIN, type: 'domain', generatedAt: LATER,
+    chain: [
+      { server: 'whois.iana.org', queriedAt: EARLIER, response: 'refer: whois.registry.example' },
+      { server: authoritativeHop, queriedAt: registryAt, response: 'Domain Name: ' + DOMAIN },
+      { server: 'whois.registrar.example', queriedAt: LATER, response: 'Registrar: Example' },
+    ],
+    parsed: {
+      domainName: DOMAIN, authoritativeHop, chainStatus: 'complete', registrationStatus: 'registered',
+      createdDateIso: '2026-07-13T00:00:02.000Z',
+    },
+  } }));
+  await start(page);
+  const review = page.locator('.source-refresh');
+  await review.getByRole('button', { name: 'Refresh WHOIS', exact: true }).click();
+  const overview = review.getByRole('region', { name: 'Original and refreshed observations' });
+  await expect(overview.getByRole('listitem', { name: 'WHOIS' }).locator('dd time')).toHaveAttribute('datetime', registryAt);
+  const creation = review.locator('article', { has: page.locator('strong', { hasText: /^Creation date$/u }) });
+  await expect(creation.locator('small')).toContainText('WHOIS · ' + registryAt);
 });
 
 test('refreshed facts survive section navigation and save through the existing Case checkpoint without replacing its observation', async ({ page }, testInfo) => {

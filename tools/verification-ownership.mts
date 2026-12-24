@@ -78,12 +78,13 @@ function functionalBrowserInventory(): readonly string[] {
 }
 
 const FUNCTIONAL_BROWSER_INVENTORY = functionalBrowserInventory();
+const TEST_PATHS = new Set(readVerificationTestInventory());
 
 const RULES = createVerificationRules(REPOSITORY_ROOT, FUNCTIONAL_BROWSER_INVENTORY);
 const CONSERVATIVE_FALLBACK: VerificationRule = Object.freeze({
   id: 'unclassified', area: 'unclassified surface: conservative verification', priority: -1,
   matches: () => true,
-  focusedUnit: Object.freeze(readVerificationTestInventory().filter(file => file.startsWith('test/'))),
+  focusedUnit: Object.freeze([...TEST_PATHS].filter(file => file.startsWith('test/'))),
   focusedBrowser: FUNCTIONAL_BROWSER_INVENTORY,
   specialised: Object.freeze([...new Set(RULES.flatMap(rule => rule.specialised))].sort()),
   browserRequired: true,
@@ -114,6 +115,11 @@ function existingSourceFile(value: string): boolean {
   }
 }
 
+// A case-insensitive filesystem can resolve several spellings of the same test.
+function existingTestFile(value: string): boolean {
+  return TEST_PATHS.has(value) && existingSourceFile(value);
+}
+
 export function assertDeclaredVerificationTest(
   value: unknown,
   lane: 'unit' | 'browser',
@@ -127,7 +133,7 @@ export function assertDeclaredVerificationTest(
   if (typeof value !== 'string' || value.length > MAX_VERIFICATION_CHANGED_PATH_LENGTH || !pattern.test(value)) {
     throw new TypeError(`Declared ${lane} verification check has an invalid test-file identity.`);
   }
-  if (!existingSourceFile(value)) {
+  if (!existingTestFile(value)) {
     throw new TypeError(`Declared ${lane} verification check does not exist: ${value}.`);
   }
   return value;
@@ -151,7 +157,7 @@ function validateRules(): void {
 }
 
 function exactFocusedChecks(changedPath: string): readonly string[] {
-  if (/^test\/[^/]+\.test\.mts$/u.test(changedPath) && existingSourceFile(changedPath)) return Object.freeze([changedPath]);
+  if (/^test\/[^/]+\.test\.mts$/u.test(changedPath) && existingTestFile(changedPath)) return Object.freeze([changedPath]);
   if (changedPath.startsWith('e2e/') && /\.(?:spec|setup)\.ts$/u.test(changedPath)) return Object.freeze([]);
   const basename = path.posix.basename(changedPath).replace(/\.(?:mts|ts|svelte|json|md|yml|yaml)$/u, '');
   return Object.freeze([
@@ -159,11 +165,11 @@ function exactFocusedChecks(changedPath: string): readonly string[] {
     `test/${basename}-contract.test.mts`,
     `test/${basename}-model.test.mts`,
     ...(FACADE_CONTRACT_SOURCES.has(changedPath) ? ['test/shared-domain-facades.test.mts'] : []),
-  ].filter(existingSourceFile));
+  ].filter(existingTestFile));
 }
 
 function exactBrowserChecks(changedPath: string): readonly string[] {
-  if (changedPath.startsWith('e2e/') && changedPath.endsWith('.spec.ts') && existingSourceFile(changedPath)) return Object.freeze([changedPath]);
+  if (changedPath.startsWith('e2e/') && changedPath.endsWith('.spec.ts') && existingTestFile(changedPath)) return Object.freeze([changedPath]);
   return Object.freeze([]);
 }
 
@@ -258,7 +264,7 @@ export function buildVerificationOwnershipPlan(rawPaths: readonly string[], {
     // A Git-confirmed removal cannot execute a test body. Its timing and
     // journey checks still apply, and any added spec still runs normally.
     const removedSpec = removed.has(changedPath) && owner.id === 'browser-tests'
-      && isPlaywrightFunctionalSpec(changedPath) && !existingSourceFile(changedPath);
+      && isPlaywrightFunctionalSpec(changedPath) && !existingTestFile(changedPath);
     const browserRequired = (!removedSpec && impacts.some((rule) => rule.browserRequired))
       || [importChecks, routeReferenceChecks, analysisFallback].some(checks => checks.length > 0);
     if (browserRequired && focusedBrowserChecks.length === 0) {

@@ -382,6 +382,22 @@ describe('bulk output and runner', () => {
     assert.equal(formatBulkQueryList(items), 'one.test\n');
   });
 
+  test('CSV output reports a missing mail record only when the query of that family settled', () => {
+    const cells = (diagnostics?: Record<string, unknown>) => {
+      const result = compactResult('one.test');
+      const csv = formatBulkCsv([{ index: 0, query: 'one.test', ok: true, classified: classified('one.test'), result: {
+        ...result, availability: { ...result.availability, hasMx: false, hasNullMx: false, hasSpf: false, hasDmarc: false, dns: { status: 'success', records: {}, ...(diagnostics ? { diagnostics } : {}) } },
+      } }]);
+      const [header = [], row = []] = csv.split('\n').map(line => line.split(','));
+      return ['null_mx', 'spf', 'dmarc'].map(column => row[header.indexOf(column)]);
+    };
+    const none = { status: 'not_found', detail: 'no_data' }, timeout = { status: 'success', detail: 'timeout' };
+    assert.deepEqual(cells({ mx: none, spf: timeout, dmarc: none }), ['not_observed', 'unknown', 'not_observed']);
+    assert.deepEqual(cells({ mx: timeout, spf: none, dmarc: none }), ['unknown', 'not_observed', 'not_observed']);
+    assert.deepEqual(cells({ mx: none, spf: none, dmarc: none }), ['not_observed', 'not_observed', 'not_observed']);
+    assert.deepEqual(cells(), ['not_observed', 'not_observed', 'not_observed']);
+  });
+
   test('CSV output neutralizes untrusted query and error formulas', () => {
     const csv = formatBulkCsv([{
       index: 0,
@@ -513,6 +529,7 @@ describe('bulk output and runner', () => {
     });
     assert.equal(code, EXIT_CODES.USAGE);
     assert.equal(called, false);
-    assert.match(stderr.value(), /^Usage error: Could not read bulk input: ENOENT secret detail/);
+    assert.match(stderr.value(), /^Usage error: Could not read bulk input: ENOENT\. Next: Check the file/u);
+    assert.doesNotMatch(stderr.value(), /secret detail/u);
   });
 });

@@ -64,7 +64,16 @@ Registry signature and provenance records are surfaced as metadata, not
 reported as cryptographically verified by this check.
 
 A fresh CLI installation can resolve a transitive range differently from the
-repository lock. CLI candidates retain `installed-dependencies.json` alongside
+repository lock. `npm run cli:package:check` therefore compares the fresh
+validation install with the reviewed lock: every installed runtime package must
+match a reviewed name, version and registry integrity, each direct dependency
+must resolve to its reviewed identity from the CLI package, and every reviewed
+runtime package reached without an optional dependency edge must be present.
+Valid hoisting and absent packages reached only through optional edges, such as
+OS-gated builds, are accepted. A mismatch fails the check; align the reviewed
+lock deliberately rather than relaxing it. The comparison detects drift at
+validation time only: the published package has no shrinkwrap, so it does not
+freeze what a consumer's later installation resolves. CLI candidates retain `installed-dependencies.json` alongside
 the archive: actual versions and registry integrities, checked installed
 manifest hashes, and the candidate archive digest. Audit that recorded graph
 separately before publication:

@@ -36,6 +36,32 @@ describe('watchlist history', () => {
     assert.equal(firstEvent(normalized).changeCount, 0);
   });
 
+  test('non-Latin registrar names remain distinct even with a shared company suffix', () => {
+    for (const suffix of ['', ' Ltd']) {
+      const row = { domain: 'brand.example', registrarName: '示例甲' + suffix };
+      const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-08-01T00:00:00Z' });
+      const next = history.appendWatchlistScan(entry, [{ ...row, registrarName: '示例乙' + suffix }],
+        { checkedAt: '2026-08-02T00:00:00Z' });
+      assert.equal(changeByField(next.changes, 'registrarName').before, row.registrarName);
+    }
+  });
+
+  test('limited registration answers and placeholder registrars never replace the comparable baseline', () => {
+    const domain = 'brand.example';
+    const good = { domain, registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };
+    const first = history.appendWatchlistScan(null, [good], { checkedAt: '2026-08-01T00:00:00Z' });
+    for (const registrarName of ['—', 'Partial registrar']) {
+      const partial = history.appendWatchlistScan(first.entry, [{ domain, registrarName, nameservers: ['a.example'],
+        sourceCoverage: [{ source: 'rdap', state: 'partial' }, { source: 'availability', state: 'complete' }],
+      }], { checkedAt: '2026-08-02T00:00:00Z' });
+      assert.deepEqual(partial.changes, []);
+      assert.deepEqual(partial.entry.baseline, first.entry.baseline);
+      const next = history.appendWatchlistScan(partial.entry, [{ ...good, registrarName: 'Later registrar' }],
+        { checkedAt: '2026-08-03T00:00:00Z' });
+      assert.equal(changeByField(next.changes, 'registrarName').before, good.registrarName);
+    }
+  });
+
   test('records material registration, infrastructure, and risk-signal changes', () => {
     const first = history.appendWatchlistScan(null, [{
       domain: 'brand.example', availability: 'available', registrarName: 'Old Registrar',
@@ -66,6 +92,61 @@ describe('watchlist history', () => {
     assert.equal(second.entry.history.length, 2);
   });
 
+  test('nameserver retention is order independent across storage and inspection limits', () => {
+    const cap = history.MAX_WATCHLIST_NAMESERVERS;
+    const servers = Array.from({ length: cap * 4 + 1 }, (_, index) => 'ns' + String(index).padStart(2, '0') + '.example');
+    const scan = (previous: unknown, nameservers: unknown) => history.appendWatchlistScan(previous,
+      [{ domain: 'brand.example', availability: 'registered', nameservers }], { mode: 'fast', checkedAt: previous ? '2026-08-02T00:00:00Z' : '2026-08-01T00:00:00Z' });
+    for (const count of [cap - 1, cap, cap + 1, cap * 4, cap * 4 + 1]) {
+      const set = servers.slice(0, count);
+      const retained = count > cap * 4 ? [] : set.slice(0, cap);
+      for (const names of [set, [...set].reverse()]) {
+        const first = scan(null, names);
+        const second = scan(JSON.parse(JSON.stringify(first.entry)), [...names].reverse());
+        assert.deepEqual(first.entry.results[0]?.nameservers, retained);
+        assert.deepEqual(second.entry.results[0]?.nameservers, retained);
+        assert.deepEqual(second.changes, []);
+      }
+    }
+
+    const duplicates = Array<string>(cap * 4).fill('NS1.EXAMPLE.');
+    const complete = scan(null, duplicates);
+    assert.deepEqual(firstBaseline(complete.entry).nameservers, ['ns1.example']);
+    for (const names of [[...duplicates, 'ns2.example'], ['ns2.example', ...duplicates],
+      'ns1.example;ns2.example'.padEnd(4097), ['ns1.example', 'invalid name'],
+      ['ns2.example/path'], ['ns1.example', 'ns2.%65xample'], 'ns1.example; ns2.example?private']) {
+      const partial = scan(JSON.parse(JSON.stringify(complete.entry)), names);
+      assert.deepEqual(partial.entry.results[0]?.nameservers, []);
+      assert.deepEqual(firstBaseline(partial.entry).nameservers, ['ns1.example']);
+      assert.deepEqual(partial.changes, []);
+    }
+  });
+
+  test('legacy capped sets remain visible but never displace or compare against a usable baseline', () => {
+    const domain = 'brand.example';
+    const capped = Array.from({ length: history.MAX_WATCHLIST_NAMESERVERS }, (_, i) => 'ns-' + i + '.example').sort();
+    const usable = capped.slice(1);
+    const legacy = history.normalizeWatchlistEntry({
+      results: [{ domain, nameservers: capped }],
+      history: [{ changes: [{ domain, field: 'nameservers', before: usable, after: capped }] }],
+    });
+    assert.deepEqual(firstBaseline(legacy).nameservers, capped);
+    assert.equal(history.formatWatchlistValue('nameservers', firstEvent(legacy).changes[0]?.after), capped.join(', '));
+    let day = 1;
+    const scan = (entry: history.WatchlistEntry, nameservers: string[]) => history.appendWatchlistScan(
+      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers }], { mode: 'fast', checkedAt: new Date(Date.UTC(2026, 8, day++)).toISOString() });
+    const first = scan(legacy, usable);
+    assert.deepEqual(first.changes, []);
+    const partial = scan(first.entry, capped);
+    assert.deepEqual(partial.changes, []);
+    assert.deepEqual(partial.entry.results[0]?.nameservers, capped);
+    assert.deepEqual(firstBaseline(partial.entry).nameservers, usable);
+    const changed = [...usable.slice(1), 'replacement.example'];
+    const last = scan(partial.entry, changed);
+    assert.deepEqual(last.changes, [{ domain, field: 'nameservers', before: usable, after: changed,
+      kind: 'infrastructure_changed', tone: 'warn' }]);
+  });
+
   test('fast scans retain the previous deep baseline and do not invent removed signals', () => {
     const deep = history.appendWatchlistScan(null, [{
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
@@ -73,11 +154,11 @@ describe('watchlist history', () => {
       hasMx: false, hasSpf: false, hasDmarc: false, activityStatus: 'active',
       pageTitle: 'Original title', faviconHash: null, hasPasswordField: false,
       phishingLanguageMatch: null, reusesOfficialAssets: false,
-    }], { mode: 'deep' }).entry;
+    }], { mode: 'deep', checkedAt: '2026-08-03T00:00:00Z' }).entry;
     const fast = history.appendWatchlistScan(deep, [{
       domain: 'brand.example', availability: 'registered', scanDepth: 'fast',
       hasMx: null, pageTitle: null, hasPasswordField: null,
-    }], { mode: 'fast' });
+    }], { mode: 'fast', checkedAt: '2026-08-04T00:00:00Z' });
     assert.equal(fast.changes.length, 0);
     assert.equal(requiredValue(fast.entry.baseline[0]).pageTitle, 'Original title');
 
@@ -87,7 +168,7 @@ describe('watchlist history', () => {
       hasMx: true, hasSpf: false, hasDmarc: false, activityStatus: 'active',
       pageTitle: 'Changed title', faviconHash: null, hasPasswordField: false,
       phishingLanguageMatch: null, reusesOfficialAssets: false,
-    }], { mode: 'deep' });
+    }], { mode: 'deep', checkedAt: '2026-08-05T00:00:00Z' });
     assert.ok(nextDeep.changes.some((change) => change.field === 'hasMx'));
     assert.ok(nextDeep.changes.some((change) => change.field === 'pageTitle'));
   });
@@ -95,14 +176,14 @@ describe('watchlist history', () => {
   test('retains legacy risk scores but compares only matching explicit model versions', () => {
     const legacy = history.appendWatchlistScan(null, [{
       domain: 'brand.example', availability: 'registered', scanDepth: 'deep', riskScore: 95,
-    }], { mode: 'deep' }).entry;
+    }], { mode: 'deep', checkedAt: '2026-08-06T00:00:00Z' }).entry;
     assert.equal(requiredValue(legacy.baseline[0]).riskScore, 95);
     assert.equal(requiredValue(legacy.baseline[0]).riskModelVersion, null);
 
     const current = history.appendWatchlistScan(legacy, [{
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       domain: 'brand.example', availability: 'registered', scanDepth: 'deep', riskModelVersion: 1, riskScore: 42,
-    }], { mode: 'deep' });
+    }], { mode: 'deep', checkedAt: '2026-08-07T00:00:00Z' });
     assert.equal(current.changes.some((change) => change.field === 'riskScore'), false);
     assert.equal(requiredValue(current.entry.baseline[0]).riskModelVersion, 1);
     assert.equal(requiredValue(current.entry.baseline[0]).riskScore, 42);
@@ -110,7 +191,7 @@ describe('watchlist history', () => {
     const comparable = history.appendWatchlistScan(current.entry, [{
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       domain: 'brand.example', availability: 'registered', scanDepth: 'deep', riskModelVersion: 1, riskScore: 80,
-    }], { mode: 'deep' });
+    }], { mode: 'deep', checkedAt: '2026-08-08T00:00:00Z' });
     const riskChange = comparable.changes.find((change) => change.field === 'riskScore');
     assert.ok(riskChange);
     assert.equal(riskChange.kind, 'high_risk');
@@ -124,7 +205,7 @@ describe('watchlist history', () => {
       httpTransportSecurity: 'https', httpRedirectCount: 0, httpCrossOriginRedirect: false,
       httpHttpsDowngrade: false, httpContentType: 'text/html', httpSecurityHeaders: ['hsts'],
       rawHeaders: { server: 'secret' }, redirects: [{ to: 'https://brand.example/private/path' }],
-    }], { mode: 'deep' }).entry;
+    }], { mode: 'deep', checkedAt: '2026-08-09T00:00:00Z' }).entry;
 
     assert.equal(requiredValue(first.baseline[0]).httpFinalOrigin, 'https://brand.example');
     assert.equal('rawHeaders' in requiredValue(first.baseline[0]), false);
@@ -136,7 +217,7 @@ describe('watchlist history', () => {
       httpEvidenceStatus: 'success', httpFinalOrigin: 'http://other.example', httpResponseStatus: 403,
       httpTransportSecurity: 'http', httpRedirectCount: 1, httpCrossOriginRedirect: true,
       httpHttpsDowngrade: true, httpContentType: 'text/plain', httpSecurityHeaders: [],
-    }], { mode: 'deep' });
+    }], { mode: 'deep', checkedAt: '2026-08-10T00:00:00Z' });
     const byField = new Map(second.changes.map((change) => [change.field, change]));
     assert.equal(requiredValue(byField.get('httpFinalOrigin')).kind, 'infrastructure_changed');
     assert.equal(requiredValue(byField.get('httpTransportSecurity')).tone, 'danger');
@@ -145,7 +226,7 @@ describe('watchlist history', () => {
 
     const fast = history.appendWatchlistScan(second.entry, [{
       domain: 'brand.example', availability: 'registered', scanDepth: 'fast',
-    }], { mode: 'fast' });
+    }], { mode: 'fast', checkedAt: '2026-08-11T00:00:00Z' });
     assert.equal(fast.changes.some((change) => change.field.startsWith('http')), false);
     assert.equal(requiredValue(fast.entry.baseline[0]).httpFinalOrigin, 'http://other.example');
   });
@@ -154,12 +235,12 @@ describe('watchlist history', () => {
     const first = history.appendWatchlistScan(null, [
       { domain: 'a.example', availability: 'registered', scanDepth: 'fast' },
       { domain: 'b.example', availability: 'registered', scanDepth: 'fast' },
-    ], { mode: 'fast' }).entry;
+    ], { mode: 'fast', checkedAt: '2026-08-12T00:00:00Z' }).entry;
     // Reuse the same watchlist with a different candidate set {b, c}.
     const second = history.appendWatchlistScan(first, [
       { domain: 'b.example', availability: 'registered', scanDepth: 'fast' },
       { domain: 'c.example', availability: 'registered', scanDepth: 'fast' },
-    ], { mode: 'fast' }).entry;
+    ], { mode: 'fast', checkedAt: '2026-08-13T00:00:00Z' }).entry;
     assert.deepEqual(second.baseline.map((r) => r.domain).sort(), ['b.example', 'c.example']);
   });
 

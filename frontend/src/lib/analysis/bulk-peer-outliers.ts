@@ -1,5 +1,6 @@
 import type { ScanResult } from './bulk-result-model.ts';
-import { retainedBulkDnsSourceState } from './bulk-session-model.ts';
+import { compactRegistrationState, registrationFieldSource } from '../../../../packages/evidence/registration-nameservers.mts';
+import { MAX_BULK_NAMESERVERS, retainedBulkDnsSourceState, retainedBulkTlsState } from './bulk-session-model.ts';
 import { classifyBulkSourceCoverage, limitedBulkSources } from './bulk-source-coverage.ts';
 import { rowsToCsv } from './utils.ts';
 import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../../../../packages/evidence/collection-quality.mts';
@@ -129,21 +130,25 @@ function sourceCoverage(row: ScanResult): string | null {
 }
 
 function observedRegistrar(row: ScanResult): string | null {
-  const registrationSourceObserved = row.sourceCoverage.some((source) =>
-    ['availability', 'rdap', 'whois'].includes(source.source)
-    && ['complete', 'partial'].includes(source.state));
-  if (!registrationSourceObserved) return null;
   const value = text(row.saved.registrarName, 180) || text(row.registrar, 180);
   return value && value !== '—' ? value : null;
 }
 
 function dimensionValue(row: ScanResult, dimension: BulkPeerDimensionId): string | null {
   const webComparable = (field: string) => webCollectionAllowsComparison(field, row.saved.webCollectionQuality, row.saved.scanDepth ?? 'unknown');
+  if (dimension !== 'source_coverage' && row.status !== 'complete') return null;
+  if (dimension === 'registrar' || dimension === 'nameserver_set' || dimension === 'dnssec') {
+    const supplier = dimension === 'dnssec' ? row.saved.registrationSource ?? null
+      : registrationFieldSource(row.saved, dimension === 'registrar' ? 'registrarName' : 'nameservers');
+    if (compactRegistrationState(row.sourceCoverage, supplier) !== 'complete') return null;
+  }
+  if (['certificate_fingerprint', 'tls_issuer', 'tls_spki'].includes(dimension) && retainedBulkTlsState(row) !== 'complete') return null;
   if (dimension === 'registrar') return observedRegistrar(row);
-  if (dimension === 'nameserver_set') return normalizedSet(row.nameservers);
+  if (dimension === 'nameserver_set') return row.nameservers.length < MAX_BULK_NAMESERVERS
+    ? normalizedSet(row.nameservers, MAX_DOMAIN_NAME_LENGTH) : null;
   if (dimension === 'mail_posture') return retainedBulkDnsSourceState(row) === 'complete' ? mailPosture(row) : null;
   if (dimension === 'activity') return webComparable('activityStatus') ? text(row.saved.activityStatus, 80) || null : null;
-  if (dimension === 'dnssec') return text(row.dnssec, 80) || null;
+  if (dimension === 'dnssec') return row.dnssec?.toLowerCase() === 'unknown' ? null : text(row.dnssec, 80) || null;
   if (dimension === 'favicon') return webComparable('faviconHash') ? text(row.faviconHash, 128) || null : null;
   if (dimension === 'form_destination') {
     return row.hasExternalFormAction === null || !webComparable('hasExternalFormAction')

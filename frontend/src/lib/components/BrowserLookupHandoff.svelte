@@ -24,10 +24,13 @@
   let message = $state('');
   let openError = $state('');
 
+  function showOpenCases(records: CaseRecord[]) {
+    cases = records.filter(record => !caseStatusIsClosed(record.status)).slice(0, 500);
+    if (!cases.some(record => record.id === caseId)) caseId = '';
+  }
+
   onMount(() => {
-    void loadCases().then((records) => {
-      cases = records.filter((record) => !caseStatusIsClosed(record.status)).slice(0, 500);
-    }).catch(() => {
+    void loadCases().then(showOpenCases).catch(() => {
       message = 'Saved cases are unavailable. You can still prepare and open a handoff.';
     });
   });
@@ -91,16 +94,18 @@
     }
     try {
       const result = await editCase(record.id, {
+        requireOpenCase: true,
         trailEvent: {
           kind: 'handoff',
           summary: `Prepared ${preview.destinationLabel} handoff for ${preview.domain}.`,
           target: `browser-handoff:${preview.destinationKind}:${preview.domain}`,
         },
       });
-      cases = result.cases;
+      showOpenCases(result.cases);
       message = `Recorded the reviewed handoff in the case for ${record.domain}. No external result was saved.${casePruningNotice(result.pruned)}`;
     } catch (cause) {
       message = cause instanceof Error ? cause.message : 'Could not record the handoff in the selected case.';
+      await loadCases().then(showOpenCases).catch(() => showOpenCases([]));
     }
   }
 </script>

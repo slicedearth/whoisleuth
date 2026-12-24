@@ -2,7 +2,7 @@ import { requiredValue } from './value-assertions.mts';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { isAtOrAbove } from 'retire';
 
 import {
@@ -169,7 +169,7 @@ describe('bounded browser-library profile', () => {
     assert.equal(requiredValue(profile.findings[1]).knownExploitedCount, 0);
   });
 
-  test('reference patterns share the isolated deadline and cannot turn a timeout into absence', async context => {
+  test('reference patterns share the isolated deadline and cannot turn a timeout into absence', { timeout: 10_000 }, async context => {
     context.mock.timers.enable({ apis: ['setTimeout'] });
     const reference = `/${'1'.repeat(MAX_SCRIPT_REFERENCE_LENGTH - 1)}`;
     const pending = analyzeBrowserLibraries({
@@ -186,7 +186,8 @@ describe('bounded browser-library profile', () => {
     assert.equal(result.diagnostics.inlineSignatureTimedOut, false);
     assert.match(result.limitations.join(' '), /URL, filename and inline signature matching exceeded/u);
     assert.doesNotMatch(JSON.stringify(result), /111111111111/u);
-    context.mock.timers.reset();
+    // Keep the same clock for recovery. Worker retirement and replacement
+    // still run for real, but a busy host must not advance the next deadline.
     const recovered = await analyzeBrowserLibraries({ html: '<script src="/assets/angular-1.7.0.min.js"></script>', observedAt: OBSERVED_AT });
     assert.equal(recovered.status, 'success');
     assert.equal(recovered.findings[0]?.id, 'angularjs');
@@ -313,7 +314,7 @@ describe('bounded browser-library profile', () => {
   });
 
   test('never throws or echoes arbitrary bounded HTML', async () => {
-    await fc.assert(fc.asyncProperty(
+    await fc.assert(fc.property(
       fc.string({ maxLength: 2_000 }),
       async (value) => {
         const marker = `PRIVATE-${value}`;

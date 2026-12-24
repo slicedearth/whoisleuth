@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { PLAYWRIGHT_FUNCTIONAL_PROJECT } from './playwright-execution-contract.mts';
+import { assertRequiredBrowsersInstalled } from './playwright-browser-requirements.mts';
 import { assertFrontendBuildIntegrity } from './frontend-build-integrity.mts';
 import {
   buildBalancedBrowserShardPlan,
@@ -54,6 +55,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     }
     assertFrontendBuildIntegrity(REPOSITORY_ROOT);
     const selection = selectBalancedBrowserShard(runOptions[0]!.slice('--run='.length));
+    if (!list) assertRequiredBrowsersInstalled(REPOSITORY_ROOT, [{ lane: 'functional', specs: selection.shard.files }]);
     process.stdout.write(
       `Balanced browser shard ${selection.shard.shard}/${selection.plan.shardCount}: `
       + `${selection.shard.files.length} specs, ${selection.shard.plannedWeightMs} ms planned weight; `

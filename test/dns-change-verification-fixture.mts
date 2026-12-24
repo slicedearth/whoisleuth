@@ -6,14 +6,15 @@ export const OLD_NS = 'ns-before.example';
 export const NEW_NS = 'ns-intended.example';
 export const RECHECK_DS = { keyTag: 251, algorithm: 13, digestType: 2, digest: 'a'.repeat(64) };
 
-export function dnsChangePlan(domain: string, overrides: Partial<DnsChangeRehearsalInput> = {}) {
+export function dnsChangePlan(domain: string, overrides: Partial<DnsChangeRehearsalInput> = {},
+  observation?: Parameters<typeof buildDnsChangeRehearsalExport>[1]['observation']) {
   return buildDnsChangeRehearsalExport(buildDnsChangeRehearsal({
     domain, currentNameservers: [OLD_NS], registryNameservers: [OLD_NS],
     proposedNameservers: NEW_NS, proposedGlue: '', proposedDs: `251 13 2 ${RECHECK_DS.digest}`,
     dnssecChange: 'rotate', registrarLockChange: 'unchanged', certificateKeyChange: 'unchanged',
     certificateReplacementReady: false, ttlLowered: true, zonePrepublished: true, currentEvidenceComplete: true,
     ...overrides,
-  }), { domain, generatedAt: PLAN_AT });
+  }), { domain, generatedAt: PLAN_AT, observation });
 }
 
 export function dnsChangeRecheck(domain: string) {

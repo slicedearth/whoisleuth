@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import ComparedValue from './ComparedValue.svelte';
   import { onDestroy, onMount } from 'svelte';
   import {
     type LookupEvidenceReplay,
@@ -185,6 +187,7 @@
 
 <div class="body">
     <details class="compact-disclosure"><summary>Have a private CLI Lookup file?</summary>
+      <a class="text-link" href="/resources#files" target="_blank" rel="noopener noreferrer">Which files can I replay? (new tab)</a>
       <p>Keep <code>lookup.json</code> as your private original. Create the separate privacy-minimised browser replay below, then choose <code>evidence.json</code> here.</p>
       <CopyableCommand command="whoisleuth export lookup.json --output evidence.json" label="create a browser replay file command" compact />
     </details>
@@ -197,14 +200,20 @@
       <input bind:value={expectedSha256} maxlength="64" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Paste a trusted 64-character checksum before choosing the file" />
     </label>
     <p class="note">The file stays in this browser tab. Replay validates schema, nesting and entry bounds, calculates the file digest, optionally verifies a trusted checksum, and renders bounded normalised facts only.</p>
-    <p class="replay-status" class:status-success={statusState === 'success'} class:status-error={statusState === 'error'} role={statusState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{status}</p>
+    <p class={['replay-status', {
+      'status-success': statusState === 'success',
+      'status-error': statusState === 'error',
+    }]} role={statusState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{status}</p>
 
     {#if replay}
       <section class="comparison" aria-labelledby="replay-comparison-title">
         <h2 id="replay-comparison-title">Compare another capture</h2>
         <p class="note">Choose a second export for the same target. The comparison separates observed value changes from source-quality and application-interpretation differences.</p>
         <label class="picker"><span>{comparisonLoading ? 'Reading second evidence…' : 'Choose second evidence JSON'}</span><input type="file" accept="application/json,.json" disabled={loading || comparisonLoading} onchange={loadComparison} /></label>
-        <p class="comparison-status" class:status-success={comparisonState === 'success'} class:status-error={comparisonState === 'error'} role={comparisonState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{comparisonStatus}</p>
+        <p class={['comparison-status', {
+          'status-success': comparisonState === 'success',
+          'status-error': comparisonState === 'error',
+        }]} role={comparisonState === 'error' ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">{comparisonStatus}</p>
         {#if comparison}
           <dl class="comparison-sides" aria-label="Compared exports">
             {#each [{ label: 'Left', name: replayFileName, side: comparison.left }, { label: 'Right', name: comparisonFileName, side: comparison.right }] as item (item.label)}
@@ -213,7 +222,18 @@
           </dl>
           <p class="note">Sides keep the order the files were chosen; an export time does not show when each source was observed.</p>
           <div class="comparison-counts"><span><strong>{comparison.counts.observedChanges}</strong> observed</span><span><strong>{comparison.counts.collectionDifferences}</strong> collection limits</span><span><strong>{comparison.counts.interpretationDifferences}</strong> interpretation</span></div>
-          <ol>{#each comparison.rows.filter((item) => item.kind !== 'unchanged') as row}<li data-comparison-kind={row.kind}><div><strong>{row.label}</strong><span>{lookupEvidenceReplayDiffLabel(row)}</span></div><dl class="comparison-values"><div><dt>Left</dt><dd>{row.left}</dd></div><div><dt>Right</dt><dd>{row.right}</dd></div></dl><small>{row.explanation}</small></li>{/each}</ol>
+          <ol>
+            {#each comparison.rows.filter((item) => item.kind !== 'unchanged') as row}
+              <li data-comparison-kind={row.kind}>
+                <div><strong>{row.label}</strong><span>{lookupEvidenceReplayDiffLabel(row)}</span></div>
+                <dl class="comparison-values">
+                  <div><dt>Left</dt><dd><ComparedValue value={row.left} other={row.right} comparable={row.kind === 'observed_change'} /></dd></div>
+                  <div><dt>Right</dt><dd><ComparedValue value={row.right} other={row.left} comparable={row.kind === 'observed_change'} /></dd></div>
+                </dl>
+                <small>{row.explanation}</small>
+              </li>
+            {/each}
+          </ol>
           {#if !comparison.rows.some((item) => item.kind !== 'unchanged')}<p>{LOOKUP_EVIDENCE_REPLAY_DIFF_NO_CHANGES}</p>{/if}
         {/if}
       </section>
@@ -245,7 +265,7 @@
               <button class="btn" type="button" disabled={caseBusy || (caseCandidates.length > 0 && !caseRecord)} onclick={() => void saveReplayToCase()}>{caseBusy ? 'Saving…' : caseRecord ? 'Add replay evidence to Case' : 'Create Case'}</button>
             {/if}
             <p class="case-status" role="status" aria-live="polite" aria-atomic="true">{caseStatus}</p>
-            {#if caseRecord}<a class="case-link" href={`/monitor?case=${encodeURIComponent(caseRecord.id)}`}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
+            {#if caseRecord}<a class="case-link" href={caseWorkspaceHref(caseRecord.id)}>Open Case in Respond <IntelligenceIcon name="arrow-right" size={16} /></a>{/if}
           </section>
 
           {#if caseRecord && replayCheckpointFacts.length}

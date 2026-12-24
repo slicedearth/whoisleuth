@@ -152,7 +152,7 @@
       <div class="intent-actions"><button class="primary" type="button" disabled={busy || intent.kind !== 'switch' && !available || intent.kind === 'delete' && confirmation !== intent.workspace.name || intent.kind === 'rename' && !renameValue.trim()} onclick={confirm}>{intent.kind === 'switch' ? 'Switch workspace' : intent.kind === 'rename' ? 'Save workspace name' : 'Delete workspace data'}</button><button class="btn" type="button" disabled={busy} onclick={cancel}>Cancel workspace change</button></div>
     </section>
   {/if}
-  <p bind:this={statusNode} class:error={Boolean(error)} role={error ? 'alert' : 'status'} tabindex="-1">{error || status}</p>
+  <p bind:this={statusNode} class={{ error: Boolean(error) }} role={error ? 'alert' : 'status'} tabindex="-1">{error || status}</p>
   <p class="recovery">Backups contain the selected workspace’s supported collections, not the workspace directory or tab state. Restore into the workspace you explicitly open. Clearing site data in browser settings removes all workspaces.</p>
   <BrowserWorkspaceCopy disabled={busy || !available || !supported} onbusy={value => busy = value} onchange={() => void load()} />
 </section>

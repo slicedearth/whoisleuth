@@ -2,6 +2,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, tick, untrack } from 'svelte';
+  import CommandKey from './CommandKey.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import { isNavigationItemActive, type NavigationItem } from '#lib/workspaces.ts';
@@ -14,9 +15,13 @@
 
   let {
     onclose,
+    reading,
+    onreading,
     startInSavedWork = false,
     keyboardHints = $bindable(false),
   }: {
+    reading: boolean;
+    onreading: () => void;
     onclose: (restoreFocus?: boolean) => void | Promise<void>;
     startInSavedWork?: boolean;
     keyboardHints?: boolean;
@@ -27,6 +32,21 @@
   let query = $state('');
   let mode = $state<'pages' | 'saved' | 'documentation'>(untrack(() => startInSavedWork ? 'saved' : 'pages'));
   let searchFocused = $state(false);
+
+  const localControls = ['findings', 'filters', 'questions', 'unresolved'] as const;
+  let actions = $state.raw<HTMLButtonElement[]>([]);
+  function visibleAction(button: HTMLButtonElement) {
+    return button.isConnected && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
+      && button.getClientRects().length > 0;
+  }
+  async function runHere(target?: HTMLButtonElement) {
+    await onclose();
+    if (!target) { onreading(); return; }
+    if (visibleAction(target)) {
+      target.focus();
+      target.click();
+    }
+  }
 
   async function selectMode(next: typeof mode) {
     searchFocused = false;
@@ -88,6 +108,10 @@
     : []);
 
   onMount(() => {
+    actions = localControls.flatMap(action => {
+      const button = document.querySelector<HTMLButtonElement>(`#main-content button[data-console-action="${action}"]`);
+      return button && visibleAction(button) ? [button] : [];
+    });
     const controller = new AbortController();
     void loadDeferredModule(() => import('#lib/console-command-navigation.ts'), { signal: controller.signal }).then(({ consoleCommandNavigation }) => {
       if (controller.signal.aborted) return;
@@ -228,13 +252,14 @@
     bind:this={dialog}
   >
     <header>
-      <div>
-        <p class="eyebrow">Navigation</p>
-        <h2 id="command-palette-title">Go to</h2>
-      </div>
+      <h2 id="command-palette-title">Go to</h2>
       <button type="button" class="palette-close" aria-label="Close command palette" onclick={close}>Close <kbd aria-hidden="true">Esc</kbd></button>
     </header>
-    <div class="search-modes" role="group" aria-label="Search scope"><button type="button" aria-pressed={mode === 'pages'} onclick={() => void selectMode('pages')}>Pages and tools</button><button type="button" aria-pressed={mode === 'saved'} onclick={() => void selectMode('saved')}>Saved work</button><button type="button" aria-pressed={mode === 'documentation'} onclick={() => void selectMode('documentation')}>Documentation</button></div>
+    <div class="search-modes" role="group" aria-label="Search scope">
+      <button type="button" aria-pressed={mode === 'pages'} onclick={() => void selectMode('pages')} aria-label="Pages and tools">Pages<span class="long-mode">{' and tools'}</span></button>
+      <button type="button" aria-pressed={mode === 'saved'} onclick={() => void selectMode('saved')}>Saved work</button>
+      <button type="button" aria-pressed={mode === 'documentation'} onclick={() => void selectMode('documentation')}>Documentation</button>
+    </div>
     {#if mode === 'saved'}
       <div class="saved-search"><DeferredSurface load={() => import('./SavedWorkSearch.svelte')} props={{compact:true,onopen:openSaved}} loadingLabel="Opening saved-work search…" unavailableLabel="Saved-work search could not be opened." /></div>
     {:else if mode === 'documentation'}
@@ -242,7 +267,6 @@
     {:else}
     <label for="command-search">Search pages and tools</label>
     <div class="command-search">
-      <span aria-hidden="true">❯</span>
       <input
         id="command-search"
         bind:this={searchInput}
@@ -274,7 +298,7 @@
     {:else if filteredCommands.length}
       <ul id="command-results" role="listbox" tabindex="-1" aria-label="Console destinations" bind:this={resultsList}>
         {#each filteredCommands as command,index (command.href)}
-          <li role="presentation" class:selected={index === selectedIndex}>
+          <li role="presentation" class={{ selected: index === selectedIndex }}>
             <button
               id={`command-option-${index}`}
               type="button"
@@ -301,69 +325,94 @@
     {:else}
       <p class="no-results">No page or tool matches that search.</p>
     {/if}
+    <div class="local-actions" role="group" aria-label="On this page">
+      <span>On this page</span>
+      <button type="button" onclick={() => void runHere()}>{reading ? 'Exit reading mode' : 'Reading mode'}</button>
+      {#each actions as action (action)}
+        <button type="button" onclick={() => void runHere(action)}>{action.getAttribute('aria-label') ?? action.querySelector('strong')?.textContent ?? action.textContent?.trim()}</button>
+      {/each}
+    </div>
     {/if}
     <footer><details class="shortcut-help"><summary>Keyboard shortcuts</summary>
     <label class="hint-choice"><input type="checkbox" bind:checked={keyboardHints} />Show brief keyboard hints</label>
     <p class="hint-scope">Resets when you reload or leave the Console.</p>
     <dl>
-      <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dt><dd>Open or close this palette</dd></div>
+      <div><dt><kbd>Ctrl+K</kbd> or <kbd><CommandKey />+K</kbd></dt><dd>Open or close this palette</dd></div>
       {#if mode === 'pages'}
         {#each searchShortcuts as shortcut}<div><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>{/each}
       {/if}
       <div><dt><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd></dt><dd>Move between controls</dd></div>
       <div><dt><kbd>Esc</kbd></dt><dd>Close and return to the previous control</dd></div>
-    </dl></details></footer>
+    </dl>
+    <a class="text-link" href="/resources#keys" target="_blank" rel="noopener noreferrer">Search and print shortcuts (new tab)</a>
+    </details></footer>
   </div>
 </div>
 
 <style>
-  .documentation-search{min-height:0;overflow:auto;padding:14px;overscroll-behavior:contain}.search-modes{flex-wrap:wrap}
-  .search-modes{display:flex;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border)}.search-modes button{min-height:40px;padding:6px 12px;border:1px solid transparent;background:transparent;color:var(--muted);font:inherit}.search-modes button[aria-pressed='true']{border-color:var(--border);background:var(--panel-raised);color:var(--text)}.saved-search{min-height:0;overflow:auto;overscroll-behavior:contain}
+  .documentation-search{min-height:0;overflow:auto;padding:14px;overscroll-behavior:contain}
+  .search-modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px;margin:0 14px 4px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius-md)}
+  .search-modes button{min-height:42px;padding:4px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
+  .search-modes button[aria-pressed='true']{color:var(--text);border-color:var(--interface-accent);background:var(--selection-surface)}
+  .saved-search{min-height:0;overflow:auto;overscroll-behavior:contain}
   .palette-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:start center;padding:clamp(72px,12vh,130px) 14px 24px}
+  :global(:root[data-effects="minimal"]) .palette-backdrop{backdrop-filter:none}
   .palette-backdrop{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0;background:rgb(var(--shadow-rgb) / .76);backdrop-filter:blur(4px)}
-  .command-palette{position:relative;display:flex;flex-direction:column;width:min(650px,100%);max-height:min(620px,calc(100dvh - 100px));padding:0;overflow:hidden;border-color:var(--border-strong);box-shadow:0 32px 100px rgb(var(--shadow-rgb) / .5)}
-  header{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 17px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025)}
-  header p{margin:0}h2{margin:2px 0 0;font:700 var(--text-lg) var(--font-heading)}
-  .palette-close{min-height:30px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  .command-palette{position:relative;display:flex;flex-direction:column;width:min(650px,100%);max-height:min(620px,calc(100dvh - 100px));padding:0;overflow:hidden;border-color:var(--border-strong);box-shadow:var(--floating-shadow)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 14px}
+  h2{margin:0;font:650 var(--text-md) var(--font-heading)}
+  .palette-close{min-height:40px;padding:4px;border:0;background:transparent;color:var(--text);font:600 var(--text-xs) var(--font-sans)}
+  .palette-close:hover{text-decoration:underline}
   label[for='command-search']{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .brief-hints{display:flex;flex:none;flex-wrap:wrap;gap:4px 14px;margin:-4px 14px 10px;color:var(--muted);font:var(--text-2xs)/1.6 var(--font-sans)}
   .brief-hints span{min-width:0;overflow-wrap:anywhere}
   .hint-choice{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;color:var(--text)}
   .hint-choice input{width:18px;height:18px;flex:none}
   .hint-scope{margin:0 0 14px}
-  .command-search{display:grid;flex:none;grid-template-columns:34px minmax(0,1fr);align-items:center;margin:14px;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden;background:var(--panel-raised);box-shadow:inset 0 1px rgb(var(--overlay-rgb) / .035);transition:border-color .14s ease,box-shadow .14s ease,background-color .14s ease}
+  .command-search{display:grid;flex:none;grid-template-columns:minmax(0,1fr);align-items:center;margin:14px;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden;background:var(--panel-raised);box-shadow:inset 0 1px rgb(var(--overlay-rgb) / .035);transition:border-color .14s ease,box-shadow .14s ease,background-color .14s ease}
   .command-search:focus-within{border-color:var(--interface-accent);background:rgb(var(--panel-rgb) / .98);box-shadow:0 0 0 2px rgb(var(--interface-accent-rgb) / .16),inset 3px 0 var(--interface-accent)}
-  .command-search span{align-self:stretch;display:grid;place-items:center;border-right:1px solid var(--border);background:rgb(var(--interface-accent-rgb) / .045);color:var(--interface-accent);font:700 var(--text-sm) var(--mono)}
-  .command-search input{width:100%;min-width:0;padding:12px;border:0;background:transparent;font:500 var(--text-sm) var(--font-sans);outline:0}
+  .command-search input{box-shadow:none;width:100%;min-width:0;padding:12px;border:0;background:transparent;font:500 var(--text-sm) var(--font-sans);outline:0}
   .command-search input:focus{box-shadow:none}
   ul{display:grid;flex:1 1 auto;gap:4px;min-height:0;max-height:360px;margin:0;padding:0 10px 12px;overflow-y:auto;list-style:none}
   li button{display:flex;width:100%;min-width:0;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text);text-align:left}
   li.selected button,li button:hover,li button:focus-visible{border-color:var(--border);background:rgb(var(--accent-rgb) / .08)}
-  li.selected button{box-shadow:inset 2px 0 var(--interface-accent)}
+  li.selected button{border-color:var(--control-border);background:var(--selection-surface)}
+  li button[aria-current="page"]{box-shadow:inset 3px 0 var(--interface-accent)}
+  @media(forced-colors:active){li.selected button{outline:2px solid Highlight;outline-offset:-3px}}
   .command-main{display:grid;grid-template-columns:28px minmax(0,1fr);min-width:0;align-items:center}
   .command-glyph{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:rgb(var(--overlay-rgb) / .025)}
   li.selected .command-glyph{border-color:rgb(var(--interface-accent-rgb) / .42);color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .07)}
   .command-copy{min-width:0}strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font:650 var(--text-sm) var(--font-sans)}small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}
-  .command-meta{display:grid;flex:0 0 auto;justify-items:end;gap:3px}
-  em,.command-current,.command-new-tab{color:var(--accent);font:650 .55rem var(--mono);font-style:normal;letter-spacing:.07em;text-transform:uppercase}
+  .command-meta{display:flex;flex:0 0 auto;align-items:center;gap:8px}
+  em,.command-current,.command-new-tab{color:var(--accent);font:650 var(--text-2xs) var(--font-sans)}
+  em[data-command-group]{color:var(--muted);font-weight:500}
   .command-current{color:var(--interface-accent)}
   .command-new-tab{color:var(--muted)}
   .open-error{margin:0 14px 10px;color:var(--danger);font-size:var(--text-xs)}
   .no-results{margin:0;padding:28px;color:var(--muted);text-align:center}
   footer{flex:none;padding:0 14px;border-top:1px solid var(--border);color:var(--muted);font:var(--text-2xs)/1.5 var(--font-sans)}
+  .local-actions{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--rule-minor);max-height:max(62px,18dvh);overflow:auto;flex-shrink:0}
+  .local-actions span{align-self:center;font-size:var(--text-xs);color:var(--muted)}
+  .local-actions button{color:var(--interface-accent);font-size:var(--text-xs);background:var(--panel-raised);padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);min-height:36px}
   .shortcut-help{max-height:180px;overflow:auto}.shortcut-help summary{display:list-item;min-height:44px;padding:12px 0;color:var(--text)}
   .shortcut-help dl{display:grid;gap:10px;margin:0 0 14px}.shortcut-help dl>div{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.2fr);gap:12px}.shortcut-help dd{margin:0}
-  kbd{margin-right:3px;padding:2px 4px;border:1px solid var(--border);border-radius:4px;background:var(--panel-raised);font:var(--text-2xs) var(--mono);white-space:nowrap}
+  kbd{margin-right:3px}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   @media(max-width:600px){
     .palette-layer{place-items:start center;padding:10px}
     .command-palette{width:100%;max-height:calc(100dvh - 20px)}
-    header{padding:12px 13px 10px}
+    header{padding:2px 10px}
+    .search-modes{margin-inline:10px;grid-template-columns: .8fr 1.2fr 1.65fr}
+    .search-modes button{font-size:var(--text-xs);min-height:44px;padding-inline:1px}
+    .long-mode{display:none}
+    .local-actions{padding:6px 10px;gap:4px 6px;max-height:max(80px,20dvh)}
+    .local-actions span{flex-basis:100%;font-size:var(--text-2xs);font-weight:650}
+    .local-actions button{flex:auto;min-height:44px;padding-inline:6px}
     .command-search{margin:10px}
     ul{grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;padding:0 8px 12px;overflow-y:auto}
     li button{min-height:44px;padding:7px 9px}
     small,em[data-command-group]{display:none}
-    .command-current{font-size:.5rem}
+    .command-current{font-size:var(--text-2xs)}
     strong{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
   }
   @media(prefers-reduced-motion:no-preference){.command-palette{animation:palette-enter .16s ease-out both}@keyframes palette-enter{from{opacity:0;transform:translateY(-7px) scale(.99)}to{opacity:1;transform:none}}}

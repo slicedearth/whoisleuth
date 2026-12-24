@@ -18,9 +18,8 @@ import { HOSTED_INFRASTRUCTURE_EDITION_PATH, SOURCE_EDITION_DIGEST_HEADER } from
 import { digestSourceEdition } from '../packages/evidence/retained-source-edition.mts';
 import { CLOUDFLARE_RANGE_URLS } from '../packages/relationships/common-infrastructure-health.mts';
 import { infrastructureSource } from './fixtures/common-infrastructure-sources.mts';
-import { buildSslblSnapshotData, parseSslblCertificateCsv, SSLBL_SOURCE_URL } from '../lib/sslbl-source.mts';
-import { parseKevSource } from '../lib/cisa-kev-source.mts';
-import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
+import { buildSslblSnapshotData, parseSslblCertificateCsv } from '../lib/sslbl-source.mts';
+import { KEV_SOURCE_URL, MAX_KEV_SOURCE_BYTES, parseKevSource } from '../lib/cisa-kev-source.mts';
 import { runRetainedSourceRefresh } from '../netlify/functions/retained-source-refresh.mts';
 import { config as infrastructureConfig, createInfrastructureEditionHandler } from '../netlify/functions/infrastructure-edition.mts';
 import { prepareSourceEdition } from '../tools/source-edition-prepare.mts';
@@ -36,6 +35,9 @@ import { buildSessionCookie, createSessionToken } from '../lib/auth.mts';
 import type { safeFetchDetailed } from '../lib/safe-fetch.mts';
 
 const NOW = new Date('2026-11-15T09:00:00.000Z');
+const CVE_ONE = 'CVE-2026-12345';
+const CVE_TWO = 'CVE-2026-12346';
+const kevEdition = (raw: string) => prepareRetainedSourceData('kev', parseKevSource(raw), NOW);
 const FIRST = 'a'.repeat(40);
 const SECOND = 'b'.repeat(40);
 const PROD = { deploy: { context: 'production' } };
@@ -117,103 +119,106 @@ function blobs() {
 
 test('only opted-in production runs the target-free scheduler; an accepted edition and rollback change the same lookup reader', async () => {
   const source = blobs();
-  const initial = await edition(ssl(14, FIRST));
-  source.seed('state/sslbl', active(initial));
+  const initial = await kevEdition(kev(14, CVE_ONE));
+  source.seed('state/kev', active(initial));
+  source.seed('control/kev', control({ action: 'automatic' }));
   source.seed('control/sslbl', control({ action: 'automatic' }));
   let downloads = 0;
   const options = {
     enabled: '1', now: NOW, openStore: () => source.store,
     readPublisher: async (id: string) => {
-      assert.equal(id, 'sslbl');
+      assert.equal(id, 'kev');
       downloads++;
-      return ssl(15, FIRST, SECOND);
+      return kev(15, CVE_ONE, CVE_TWO);
     },
   };
   assert.deepEqual(await runRetainedSourceRefresh(PREVIEW, options), []);
   assert.deepEqual(await runRetainedSourceRefresh(PROD, { ...options, enabled: '0' }), []);
-  assert.deepEqual(source.reads, []);
+  assert.equal(source.reads.length, 0);
   let readTime = NOW.getTime();
   const read = createRetainedLookupSourceReader(options.openStore, () => readTime);
-  const match = async () => inspectSslblCertificate(CERTIFICATE, { snapshot: (await read()).sslbl, now: NOW });
-  assert.equal((await match()).verdict, 'not_listed');
+  const hasSecond = async () => (await read()).kev?.identifiers.includes(CVE_TWO);
+  assert.equal(await hasSecond(), false);
   const [first, second] = await Promise.all([runRetainedSourceRefresh(PROD, options), runRetainedSourceRefresh(PROD, options)]);
   assert.equal(downloads, 1);
   assert.deepEqual([first[0]?.status, second[0]?.status].sort(), ['not_due', 'updated']);
-  const promoted = parseEditionState(source.get('state/sslbl')).current!;
+  const promoted = parseEditionState(source.get('state/kev')).current!;
   assert.notEqual(promoted.digest, initial.digest);
   readTime += 10 * 60_000;
-  assert.equal((await match()).verdict, 'listed');
-  source.seed('control/sslbl', control({ action: 'rollback', from: promoted.digest, digest: initial.digest }));
+  assert.equal(await hasSecond(), true);
+  source.seed('control/kev', control({ action: 'rollback', from: promoted.digest, digest: initial.digest }));
   assert.equal((await runRetainedSourceRefresh(PROD, options))[0]?.status, 'rolled_back');
   readTime += 10 * 60_000;
-  assert.equal((await match()).verdict, 'not_listed');
+  assert.equal(await hasSecond(), false);
   assert.equal((await runRetainedSourceRefresh(PROD, options))[0]?.status, 'unchanged');
   assert.equal(downloads, 1);
+  assert.deepEqual(first.map(item => item.source), ['kev', 'registrar', 'infrastructure']);
+  assert.ok(!source.reads.some(key => key.endsWith('/sslbl')));
 });
 
 test('rejects removals, tampered candidates and control races without replacing the active bytes', async () => {
   const source = blobs();
-  const original = await edition(ssl(14, FIRST, SECOND));
-  const candidate = await edition(ssl(15, FIRST));
-  source.seed('state/sslbl', active(original));
-  const options = { source: 'sslbl' as const, store: source.store, now: NOW, signal: new AbortController().signal,
-    observe: async () => assessAutomaticSourceEdition('sslbl', ssl(15, FIRST), original, NOW) };
-  source.seed('control/sslbl', control({ action: 'automatic' }));
+  const original = await kevEdition(kev(14, CVE_ONE, CVE_TWO));
+  const candidate = await kevEdition(kev(15, CVE_ONE));
+  source.seed('state/kev', active(original));
+  const options = { source: 'kev' as const, store: source.store, now: NOW, signal: new AbortController().signal,
+    observe: async () => assessAutomaticSourceEdition('kev', kev(15, CVE_ONE), original, NOW) };
+  source.seed('control/kev', control({ action: 'automatic' }));
   assert.equal((await runSourceEditionCycle(options)).status, 'review_required');
-  source.seed('control/sslbl', control({ action: 'promote', from: original.digest, digest: candidate.digest }));
-  source.seed('candidate/sslbl', candidate.text + ' ');
+  source.seed('control/kev', control({ action: 'promote', from: original.digest, digest: candidate.digest }));
+  source.seed('candidate/kev', candidate.text + ' ');
   assert.equal((await runSourceEditionCycle(options)).status, 'unavailable');
-  assert.equal(parseEditionState(source.get('state/sslbl')).current?.digest, original.digest);
-  source.seed('candidate/sslbl', candidate.text);
+  assert.equal(parseEditionState(source.get('state/kev')).current?.digest, original.digest);
+  source.seed('candidate/kev', candidate.text);
   const racingStore = {
     ...source.store,
     async read(key: string) {
-      if (key === 'candidate/sslbl') source.seed('control/sslbl', control({ action: 'hold' }));
+      if (key === 'candidate/kev') source.seed('control/kev', control({ action: 'hold' }));
       return source.store.read(key);
     },
   };
   assert.equal((await runSourceEditionCycle({ ...options, store: racingStore })).status, 'conflict');
-  assert.equal(parseEditionState(source.get('state/sslbl')).current?.digest, original.digest);
-  source.seed('control/sslbl', control({ action: 'promote', from: original.digest, digest: candidate.digest }));
+  assert.equal(parseEditionState(source.get('state/kev')).current?.digest, original.digest);
+  source.seed('control/kev', control({ action: 'promote', from: original.digest, digest: candidate.digest }));
   assert.equal((await runSourceEditionCycle(options)).status, 'updated');
   // Recovery is possible even when the active bytes have since been damaged.
-  source.seed('state/sslbl', active({ ...candidate, text: 'damaged' }, original));
-  source.seed('control/sslbl', control({ action: 'rollback', from: candidate.digest, digest: original.digest }));
+  source.seed('state/kev', active({ ...candidate, text: 'damaged' }, original));
+  source.seed('control/kev', control({ action: 'rollback', from: candidate.digest, digest: original.digest }));
   assert.equal((await runSourceEditionCycle(options)).status, 'rolled_back');
-  assert.deepEqual(parseEditionState(source.get('state/sslbl')), { version: 1, current: original, previous: null });
+  assert.deepEqual(parseEditionState(source.get('state/kev')), { version: 1, current: original, previous: null });
 });
 
 test('coalesces source reads and distinguishes a short provider outage from a successful fallback to bundled data', async () => {
   const source = blobs();
-  const initial = await edition(ssl(14, FIRST, SECOND));
-  source.seed('state/sslbl', active(initial));
+  const initial = await kevEdition(kev(14, CVE_ONE, CVE_TWO));
+  source.seed('state/kev', active(initial));
   let time = NOW.getTime();
   let down = false;
   const read = createRetainedLookupSourceReader(() => {
     if (down) throw new Error('storage offline');
     return source.store;
   }, () => time);
-  assert.ok((await Promise.all([read(), read()])).every(result => result.sslbl?.entryCount === 2));
-  assert.deepEqual(source.reads.sort(), ['state/kev', 'state/registrar', 'state/sslbl']);
+  assert.ok((await Promise.all([read(), read()])).every(result => result.kev?.identifiers.length === 2));
+  assert.deepEqual(source.reads.sort(), ['state/kev', 'state/registrar']);
   time += 10 * 60_000;
   down = true;
-  assert.equal((await read()).sslbl?.entryCount, 2);
+  assert.equal((await read()).kev?.identifiers.length, 2);
   time = NOW.getTime() + 60 * 60_000 - 1;
-  assert.equal((await read()).sslbl?.entryCount, 2);
+  assert.equal((await read()).kev?.identifiers.length, 2);
   time += 1;
-  assert.equal((await read()).sslbl, undefined);
+  assert.equal((await read()).kev, undefined);
   down = false;
   time += 60_000;
-  source.seed('state/sslbl', active(initial));
-  assert.ok((await read()).sslbl);
-  source.seed('state/sslbl', active(null, initial));
+  source.seed('state/kev', active(initial));
+  assert.ok((await read()).kev);
+  source.seed('state/kev', active(null, initial));
   time += 10 * 60_000;
-  assert.equal((await read()).sslbl, undefined);
+  assert.equal((await read()).kev, undefined);
 });
 
 test('revalidates a verified edition without a body, and discards changed invalid or deleted state', async () => {
-  const first = await edition(ssl(14, FIRST));
-  const next = await edition(ssl(15, FIRST, SECOND));
+  const first = await kevEdition(kev(14, CVE_ONE));
+  const next = await kevEdition(kev(15, CVE_ONE, CVE_TWO));
   let upstream: { etag: string; text: string } | null = { etag: '"v1"', text: active(first) };
   let conflictingConfirmation = false;
   let time = NOW.getTime();
@@ -225,7 +230,7 @@ test('revalidates a verified edition without a body, and discards changed invali
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       assert.equal(url.origin, 'https://blobs.example');
-      if (!url.pathname.endsWith('/state/sslbl')) return new Response(null, { status: 404 });
+      if (!url.pathname.endsWith('/state/kev')) return new Response(null, { status: 404 });
       const tag = new Headers(init?.headers).get('if-none-match');
       requests.push(tag);
       if (!upstream) return new Response(null, { status: 404 });
@@ -238,61 +243,61 @@ test('revalidates a verified edition without a body, and discards changed invali
   });
   const read = createRetainedLookupSourceReader(() => createNetlifyBlobTextStore(backend, MAX_EDITION_STATE_BYTES), () => time);
   const expire = () => { time += 10 * 60_000; };
-  const admitted = (await read()).sslbl;
-  assert.equal(admitted?.entryCount, 1);
-  assert.strictEqual((await read()).sslbl, admitted);
+  const admitted = (await read()).kev;
+  assert.equal(admitted?.identifiers.length, 1);
+  assert.strictEqual((await read()).kev, admitted);
   assert.deepEqual(requests, [null]);
   expire();
-  assert.strictEqual((await read()).sslbl, admitted, 'Do not reparse or renew the publisher provenance.');
+  assert.strictEqual((await read()).kev, admitted, 'Do not reparse or renew the publisher provenance.');
   assert.deepEqual(requests, [null, '"v1"']);
   assert.equal(transfers, 1);
 
   upstream = { etag: '"v2"', text: active(next, first) };
   expire();
-  assert.equal((await read()).sslbl?.entryCount, 2);
+  assert.equal((await read()).kev?.identifiers.length, 2);
   assert.equal(requests.at(-1), '"v1"');
   assert.equal(transfers, 2);
 
   upstream = { etag: '"bad"', text: active({ ...next, text: 'damaged' }, first) };
   expire();
-  assert.equal((await read()).sslbl, undefined);
+  assert.equal((await read()).kev, undefined);
   assert.equal(requests.at(-1), '"v2"');
 
   upstream = { etag: '"restored"', text: active(first) };
   expire();
-  assert.equal((await read()).sslbl?.entryCount, 1);
+  assert.equal((await read()).kev?.identifiers.length, 1);
   assert.equal(requests.at(-1), null);
   upstream = null;
   expire();
-  assert.equal((await read()).sslbl, undefined);
+  assert.equal((await read()).kev, undefined);
   assert.equal(requests.at(-1), '"restored"');
 
   upstream = { etag: '"v3"', text: active(next) };
   expire();
-  assert.equal((await read()).sslbl?.entryCount, 2);
+  assert.equal((await read()).kev?.identifiers.length, 2);
   assert.equal(requests.at(-1), null);
   conflictingConfirmation = true;
   expire();
-  assert.equal((await read()).sslbl, undefined, 'A conflicting bodyless response does not justify serving the cached edition.');
+  assert.equal((await read()).kev, undefined, 'A conflicting bodyless response does not justify serving the cached edition.');
   assert.equal(requests.at(-1), '"v3"');
 });
 
 test('a fixed publisher response cannot redirect, truncate or introduce invalid UTF-8', async () => {
   const fetcher = (response: Response, redirectLimitReached = false) =>
     (async (url, options, dependencies) => {
-      assert.equal(url, SSLBL_SOURCE_URL);
+      assert.equal(url, KEV_SOURCE_URL);
       assert.ok(options?.signal);
       assert.equal(dependencies?.maxRedirects, 0);
       return { response, redirectLimitReached, finalUrl: url };
     }) as typeof safeFetchDetailed;
   const signal = new AbortController().signal;
-  assert.equal(await readAutomaticPublisher('sslbl', signal, fetcher(new Response('text'))), 'text');
+  assert.equal(await readAutomaticPublisher('kev', signal, fetcher(new Response('text'))), 'text');
   for (const [response, redirected] of [
     [new Response(null, { status: 301 }), true],
     [new Response('partial', { status: 206 }), false],
     [new Response(new Uint8Array([0xff])), false],
-    [new Response('x'.repeat(2 * 1024 * 1024 + 1)), false],
-  ] as const) await assert.rejects(readAutomaticPublisher('sslbl', signal, fetcher(response, redirected)));
+    [new Response('x'.repeat(MAX_KEV_SOURCE_BYTES + 1)), false],
+  ] as const) await assert.rejects(readAutomaticPublisher('kev', signal, fetcher(response, redirected)));
 });
 
 function publisherFixture(responses: ReadonlyMap<string, () => Response>, visited: string[]) {
@@ -522,40 +527,72 @@ test('known-exploited updates use existing advisory matching and preserve editio
   assert.ok(profile.findings.some(item => item.knownExploitedIdentifiers.includes('CVE-2019-11358')));
 });
 
+test('a retired certificate sync never contacts a publisher or touches an existing cache', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'historical-source-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'certificate-cache.json');
+  const old = await edition(ssl(14, FIRST));
+  const cache = writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() });
+  await writeFile(path, cache);
+  const visited: string[] = [];
+  let errors = '';
+  const result = await runCli(['sources', 'sync', 'sslbl', path], {
+    sourcePublisherFetch: publisherFixture(new Map(), visited),
+    stderr: { write(value: string) { errors += value; } },
+  });
+  assert.equal(result, 4);
+  assert.match(errors, /historical only/u);
+  assert.deepEqual(visited, []);
+  assert.equal(await readFile(path, 'utf8'), cache);
+  assert.equal((await readSourceCache(cache, NOW, 'sslbl')).cache.current?.digest, old.digest);
+  const file = join(dir, 'edition.json');
+  await writeFile(file, old.text);
+  let collected = false;
+  for (const flags of [['--source-cache', path], ['--source-edition', file, '--source-digest', old.digest]]) {
+    const code = await runCli(['lookup', TARGET, '--deep', ...flags], {
+      now: () => NOW.toISOString(),
+      stderr: { write() {} },
+      async runUnifiedLookup() { collected = true; throw new Error('Unexpected collection.'); },
+    });
+    assert.equal(code, 2);
+    assert.equal(collected, false);
+  }
+});
+
 test('CLI source sync updates the explicitly selected cache, preserves verified bytes on failures, and Lookup reads it without refreshing', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'source-sync-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const path = join(dir, 'certificate-cache.json');
-  const first = await edition(ssl(14, FIRST));
-  await writeFile(path, writeSourceCache({ source: 'sslbl', current: first, lastAttemptAt: '2026-11-14T09:00:00.000Z' }));
+  const path = join(dir, 'kev-cache.json');
+  const first = await kevEdition(kev(14, CVE_ONE));
+  await writeFile(path, writeSourceCache({ source: 'kev', current: first, lastAttemptAt: '2026-11-14T09:00:00.000Z' }));
   const visited: string[] = [];
   let now = NOW;
-  let feed = ssl(15, FIRST, SECOND);
+  let feed = kev(15, CVE_ONE, CVE_TWO);
   let status = 200;
   let errors = '';
   let stdout = '';
   let inspected = 0;
   const deps = {
     now: () => now.toISOString(), sourcePublisherFetch: publisherFixture(new Map([
-      [SSLBL_SOURCE_URL, () => new Response(feed, { status })],
+      [KEV_SOURCE_URL, () => new Response(feed, { status })],
     ]), visited),
     stdout: { write: (value: string) => { stdout += value; } }, stderr: { write: (value: string) => { errors += value; } },
     async runUnifiedLookup(_target: unknown, options?: Parameters<typeof runUnifiedLookup>[1]) {
-      assert.equal(inspectSslblCertificate(CERTIFICATE, { snapshot: options?.sourceEditions?.sslbl, now }).verdict, 'listed');
+      assert.deepEqual(options?.sourceEditions?.kev?.identifiers, [CVE_ONE, CVE_TWO]);
       inspected++;
       return { rdap: { parsed: {} }, whois: {}, availability: { applicable: true, state: 'registered' },
         diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } } };
     },
   };
-  const sync = ['sources', 'sync', 'sslbl', path];
+  const sync = ['sources', 'sync', 'kev', path];
   assert.equal(await runCli(sync, deps), 0, errors);
   const accepted = (await readSourceCache(await readFile(path, 'utf8'), now)).cache.current;
   assert.ok(accepted && accepted.digest !== first.digest);
   assert.ok(stdout.includes(accepted.digest));
   assert.equal(await runCli(sync, deps), 0);
-  assert.deepEqual(visited, [SSLBL_SOURCE_URL], 'The same cache serialises publisher attempts.');
+  assert.deepEqual(visited, [KEV_SOURCE_URL], 'The same cache serialises publisher attempts.');
   now = new Date('2026-11-16T09:07:00.000Z');
-  feed = ssl(16, FIRST); // A later publisher edition with a removal must not replace accepted bytes.
+  feed = kev(16, CVE_ONE); // A later publisher edition with a removal must not replace accepted bytes.
   assert.equal(await runCli(sync, deps), 4);
   assert.match(errors, /publisher removals/u);
   now = new Date('2026-11-16T09:14:00.000Z');
@@ -571,7 +608,7 @@ test('CLI source sync updates the explicitly selected cache, preserves verified 
   assert.equal(inspected, 1);
   assert.equal(await runCli(['lookup', 'AS64496', '--deep', '--source-cache', path], deps), 2);
   assert.equal(await runCli(['lookup', TARGET, '--plan', '--deep', '--source-cache', path], deps), 2);
-  assert.equal(await runCli(['sources', 'sync', 'kev', path], deps), 2);
+  assert.equal(await runCli(['sources', 'sync', 'registrar', path], deps), 2);
   assert.equal(await readFile(path, 'utf8'), current);
   const damaged = current.replace(accepted.digest, first.digest);
   assert.notEqual(damaged, current);
@@ -622,15 +659,17 @@ test('the authenticated hosted handler uses editions only on opted-in production
   } });
   const source = blobs();
   const staged = await edition(ssl(15, SECOND));
+  source.seed('state/kev', active(await kevEdition(kev(15, CVE_ONE))));
   source.seed('state/sslbl', active(staged));
   const sourceReader = createRetainedLookupSourceReader(() => source.store, () => NOW.getTime());
   const modes: boolean[] = [];
   const handler = createLookupHandler({
     sourceEditionsEnabled: '1', readSourceEditions: sourceReader, createLookupHttpResponse,
     runUnifiedLookup: (target, options) => {
-      modes.push(Boolean(options?.sourceEditions?.sslbl));
+      assert.ok(!Object.hasOwn(options?.sourceEditions ?? {}, 'sslbl'));
+      modes.push(Boolean(options?.sourceEditions?.kev));
       return runUnifiedLookup(target, {
-        ...options, sslblNow: NOW,
+        ...options, sslblNow: '2027-02-10T00:00:00.000Z',
         fetchRdapRecord: async () => null,
         buildWhoisChain: async () => [],
         checkDomainAvailability: async () => ({ applicable: true, state: 'registered', tls: CERTIFICATE }) as never,
@@ -646,9 +685,140 @@ test('the authenticated hosted handler uses editions only on opted-in production
   for (const [query, ctx] of [[`${TARGET}&fast=1`, PROD], [`${TARGET}&compact=1`, PROD], [TARGET, PREVIEW]] as const) {
     assert.equal((await handler(request(query), ctx)).status, 200);
   }
-  assert.deepEqual(source.reads, []);
+  assert.equal(source.reads.length, 0);
   const response = await handler(request(TARGET), PROD);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).sslbl?.verdict, 'listed');
+  const comparison = (await response.json()).sslbl;
+  assert.equal(comparison.status, 'stale');
+  assert.equal(comparison.verdict, 'inconclusive');
+  assert.equal(comparison.complete, false);
+  assert.ok(!source.reads.includes('state/sslbl'));
   assert.deepEqual(modes, [false, false, false, true]);
+});
+
+test('a certificate edition batch keeps selected order, admits each edition once and hides identifiers by default', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'certificate-batch-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const THIRD = 'c'.repeat(40), FOURTH = 'd'.repeat(40);
+  const current = await edition(ssl(15, FIRST, SECOND)), old = await edition(ssl(14, FIRST, THIRD));
+  const cache = join(dir, 'previous.json'), newerCache = join(dir, 'newer.json'), selected = join(dir, 'edition.json');
+  await writeFile(cache, writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(newerCache, writeSourceCache({ source: 'sslbl', current, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(selected, current.text);
+  const observedAt = '2026-11-13T18:00:00.000Z';
+  const lookup = (host: string, certificate: object, mode: 'deep' | 'fast' = 'deep') => serializeCliLookupDocument(buildCliLookupDocument(host, classifyQuery(host), {
+    availability: { domain: TARGET, observationHostname: host, state: 'registered', tls: { status: 'success', observedAt, sniHost: host, certificate } },
+    rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, observedAt, mode));
+  const files: Record<string, string> = {
+    'newly.json': lookup('newly.example.test', { fingerprintSha1: SECOND }),
+    'unchanged.json': lookup('kept.example.test', { fingerprintSha1: FIRST }),
+    'removed.json': lookup('removed.example.test', { fingerprintSha1: THIRD }),
+    'absent.json': lookup('absent.example.test', { fingerprintSha1: FOURTH }),
+    'spki-only.json': lookup('spki.example.test', { fingerprintSha256: SECOND.padEnd(64, 'b') }),
+    'fast.json': lookup('fast.example.test', { fingerprintSha1: SECOND }, 'fast'),
+  };
+  const run = async (args: string[], clock = NOW) => {
+    let stdout = '', stderr = '';
+    const code = await runCli(['certificate-editions', ...args], { readDiffInput: (source: string) => files[source] ?? assert.fail(`unexpected ${source}`), now: () => clock.toISOString(),
+      runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
+      stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+    return { code, stdout, stderr };
+  };
+  const names = Object.keys(files), editions = ['--source-edition', selected, '--source-digest', current.digest, '--previous', cache];
+  const result = await run([...names, ...editions, '--json']);
+  assert.equal(result.code, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.deepEqual([report.schema, report.version, report.chronology, report.identifiers], ['whoisleuth.cli.certificate-edition-batch-review', 1, 'publisher_order', 'omitted']);
+  assert.deepEqual([report.current.editionDigest, report.previous.editionDigest], [current.digest, old.digest]);
+  assert.deepEqual(report.observations.map((item: { position: number; change: string }) => [item.position, item.change]),
+    [[1, 'newly_listed'], [2, 'unchanged'], [3, 'no_longer_listed'], [4, 'unchanged'], [5, 'unassessed'], [6, 'unassessed']]);
+  assert.deepEqual(report.observations[4].reasons, ['no_exact_leaf_fingerprint']);
+  assert.deepEqual(report.observations[5].reasons, ['not_private_deep_domain_lookup']);
+  assert.deepEqual(report.counts, { newlyListed: 1, noLongerListed: 1, unchanged: 2, unassessed: 2 });
+  assert.equal(report.observations[0].observedAt, observedAt);
+  // Hostnames, leaf fingerprints and paths stay out of default output.
+  for (const value of [result.stdout, (await run([...names, ...editions])).stdout]) {
+    assert.doesNotMatch(value, /example\.test|aaaaaaaaaa|bbbbbbbbbb|cccccccccc|dddddddddd|previous\.json|edition\.json/u);
+  }
+  const text = (await run([...names, ...editions])).stdout;
+  assert.match(text, /Newly listed 1 · no longer listed 1 · unchanged 2 · unassessed 2/u);
+  assert.match(text, /Observation 5: unassessed · .*unassessed because no exact retained leaf SHA-1/u);
+  const identified = JSON.parse((await run([...names, ...editions, '--include-identifiers', '--json'])).stdout);
+  assert.equal(identified.identifiers, 'included');
+  assert.deepEqual([identified.observations[0].observationHostname, identified.observations[0].fingerprintSha1], ['newly.example.test', SECOND]);
+  // Reversed or equal publications and expired editions are unassessed, never a membership change.
+  const reversed = JSON.parse((await run([...names.slice(0, 3), '--source-cache', cache, '--previous', newerCache, '--json'])).stdout);
+  assert.equal(reversed.chronology, 'reversed');
+  assert.ok(reversed.observations.every((item: { change: string; reasons: string[] }) => item.change === 'unassessed' && item.reasons.includes('editions_not_in_publisher_order')));
+  assert.equal(JSON.parse((await run(['newly.json', '--source-cache', cache, '--previous', cache, '--json'])).stdout).chronology, 'same_publication');
+  const expired = JSON.parse((await run(['newly.json', ...editions, '--json'], new Date('2027-02-01T00:00:00Z'))).stdout);
+  assert.equal(expired.observations[0].change, 'unassessed');
+  assert.ok(expired.observations[0].reasons.includes('edition_not_current'));
+  // Bounded, explicit selection: distinct files, both editions, no stdin, and the single-file view stays separate.
+  for (const args of [['newly.json', 'newly.json', ...editions], ['newly.json', '--source-edition', selected, '--source-digest', current.digest],
+    ['newly.json', '--previous', cache], [...Array.from({ length: 13 }, (_, index) => `extra-${index}.json`), ...editions], ['-', ...editions]]) {
+    assert.equal((await run(args)).code, 2, args.join(' '));
+  }
+  assert.notEqual((await run(['newly.json', '--source-edition', selected, '--source-digest', old.digest, '--previous', cache])).code, 0);
+  assert.equal(await readFile(selected, 'utf8'), current.text);
+});
+
+test('a certificate edition batch needs a coherent measured TLS time and keeps read failures path-free', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'certificate-batch-time-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const current = await edition(ssl(15, FIRST, SECOND)), old = await edition(ssl(14, FIRST));
+  const cache = join(dir, 'previous.json'), selected = join(dir, 'edition.json');
+  await writeFile(cache, writeSourceCache({ source: 'sslbl', current: old, lastAttemptAt: NOW.toISOString() }));
+  await writeFile(selected, current.text);
+  const savedAt = '2026-11-13T18:00:00.000Z';
+  const lookup = (tlsObservedAt: string | null) => serializeCliLookupDocument(buildCliLookupDocument('portal.example.test', classifyQuery('portal.example.test'), {
+    availability: { domain: TARGET, observationHostname: 'portal.example.test', state: 'registered',
+      tls: { status: 'success', ...(tlsObservedAt ? { observedAt: tlsObservedAt } : {}), sniHost: 'portal.example.test', certificate: { fingerprintSha1: SECOND } } },
+    rdap: { parsed: {} }, whois: {}, diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+  }, savedAt, 'deep'));
+  const files: Record<string, string> = { 'coherent.json': lookup('2026-11-13T17:00:00.000Z'), 'undated.json': lookup(null), 'after-save.json': lookup('2026-11-14T00:00:00.000Z') };
+  const editions = ['--source-edition', selected, '--source-digest', current.digest, '--previous', cache];
+  let stdout = '', stderr = '';
+  const run = async (args: string[], readDiffInput?: (source: string) => string) => {
+    stdout = ''; stderr = '';
+    return runCli(['certificate-editions', ...args], { ...(readDiffInput ? { readDiffInput } : {}), now: () => NOW.toISOString(),
+      runUnifiedLookup: () => assert.fail('Offline review must not collect'), sourcePublisherFetch: () => assert.fail('Offline review must not refresh'),
+      stdout: { write: text => { stdout += text; } }, stderr: { write: text => { stderr += text; } } });
+  };
+  assert.equal(await run([...Object.keys(files), ...editions, '--json'], (source) => files[source]!), 0, stderr);
+  const report = JSON.parse(stdout);
+  assert.deepEqual(report.observations.map((item: { change: string; reasons: string[]; observedAt: string | null }) => [item.change, item.reasons, item.observedAt]), [
+    ['newly_listed', [], '2026-11-13T17:00:00.000Z'],
+    ['unassessed', ['tls_observation_time_unavailable'], null],
+    ['unassessed', ['tls_observation_time_incoherent'], null],
+  ]);
+  // The historical single-file view still reviews an undated leaf as before.
+  stdout = '';
+  assert.equal(await runCli(['view', 'undated.json', '--json', ...editions], { readDiffInput: () => files['undated.json']!, now: () => NOW.toISOString(),
+    stdout: { write: text => { stdout += text; } }, stderr: { write: () => {} } }), 0);
+  assert.equal(JSON.parse(stdout).change, 'newly_listed_between_editions');
+
+  // A clock withheld at capture is not a legacy file without a measured time.
+  stdout = '';
+  assert.equal(await runCli(['view', 'after-save.json', '--json', ...editions], { readDiffInput: () => files['after-save.json']!, now: () => NOW.toISOString(),
+    stdout: { write: text => { stdout += text; } }, stderr: { write: () => {} } }), 0);
+  assert.equal(JSON.parse(stdout).change, 'not_comparable');
+
+  // Real missing files at each slot: the usage-error class is kept and no path or operating-system text is shown.
+  const missingLookup = join(dir, 'synthetic-missing-lookup.json'), missingEdition = join(dir, 'synthetic-missing-edition.json');
+  await writeFile(join(dir, 'coherent.json'), files['coherent.json']!);
+  for (const [args, slot] of [
+    [[missingLookup, ...editions], /^Usage error: Saved Lookup 1 could not be read: it was not found\. Next: Run "whoisleuth certificate-editions --help"\.$/mu],
+    [[join(dir, 'coherent.json'), missingLookup, ...editions], /Saved Lookup 2 could not be read: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-cache', missingEdition, '--previous', cache], /The selected SSLBL edition could not be used: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-edition', selected, '--source-digest', current.digest, '--previous', missingEdition], /The earlier SSLBL cache could not be used: it was not found\./u],
+    [[join(dir, 'coherent.json'), '--source-edition', selected, '--source-digest', old.digest, '--previous', cache], /The selected SSLBL edition could not be used: it could not be read or verified\./u],
+  ] as const) {
+    for (const extra of [[], ['--json', '--include-identifiers']]) {
+      assert.equal(await run([...args, ...extra]), 2, `${stderr}`);
+      assert.match(stderr, slot);
+      assert.doesNotMatch(`${stdout}${stderr}`, /synthetic-missing|ENOENT|no such file|\/private\/|\/tmp\/|\/var\/folders/u);
+    }
+  }
 });

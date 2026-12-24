@@ -4,6 +4,7 @@ import type { CliArguments } from './arguments.mts';
 import { createBulkCheckpointWriter } from './bulk-checkpoint.mts';
 import {
   MAX_BULK_INPUT_BYTES,
+  bulkLookupIdentity,
   parseBulkQueries,
   runBulkLookups,
   type BulkLookupResult,
@@ -55,16 +56,23 @@ async function runBulkCommand(
   }
 
   const parsed = parseBulkQueries(input, { deep: args.deep });
+  const classify = dependencies.classifyQuery || classifyQuery;
   if (args.plan) {
+    const targets = new Set<string>();
+    let invalid = 0;
+    for (const query of parsed.queries) {
+      try { targets.add(bulkLookupIdentity(classify(query))); }
+      catch { invalid++; }
+    }
     const document = buildCollectionPreflight({
-      command: 'bulk', targetCount: parsed.queries.length,
+      command: 'bulk', targetCount: targets.size,
+      bulkRows: { unique: parsed.queries.length, invalid, duplicates: parsed.duplicates },
       deep: args.deep, concurrency: args.concurrency, output: args.output, checkpoint: false,
     });
     context.writeStdout(args.output === 'json' ? formatJsonDocument(document) : context.terminal(formatCollectionPreflight(document), args.color));
     return EXIT_CODES.SUCCESS;
   }
   const riskProfile = await readCliRiskProfile(args.brandProfileSource, context.readInput, args.brandProfileId);
-  const classify = dependencies.classifyQuery || classifyQuery;
   const checkpointWriter = dependencies.createBulkCheckpointWriter || createBulkCheckpointWriter;
   const checkpoint = args.checkpoint
     ? await checkpointWriter({

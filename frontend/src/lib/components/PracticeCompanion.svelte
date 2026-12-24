@@ -7,7 +7,7 @@
     <path d="M28 35h8" />
     <circle cx="46" cy="43" r="8" class="glass" /><path d="m51 49 8 9" class="glass" />
   </svg>
-  <p><strong>Practice companion</strong><span>Keep the source, scope and unknowns beside every conclusion.</span></p>
+  <p><strong>Practice companion</strong><span>Say what you found, where it came from and what you still don’t know.</span></p>
 </aside>
 
 <style>

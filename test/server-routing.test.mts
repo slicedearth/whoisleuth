@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import type { Server } from 'node:http';
 import { join, relative, sep } from 'node:path';
@@ -14,7 +14,8 @@ import { csr as missingPageClientRouting } from '../frontend/src/routes/404/+pag
 process.env.SITE_PASSWORD = process.env.SITE_PASSWORD || 'test-only-secret';
 process.env.SESSION_SECRET = process.env.SESSION_SECRET || 'test-only-session-signing-secret';
 
-const { app, sendPrerenderedHtmlFile, notFoundPageHandler } = await import('../server.mts');
+const { app, sendPrerenderedHtmlFile, registerNotFoundPage, registerPrerenderedPages, requireAuth } = await import('../server.mts');
+const { COOKIE_NAME, createSessionToken } = await import('../lib/auth.mts');
 const {
   CANONICAL_TRAILING_SLASH_REDIRECTS,
   PERMANENT_ROUTE_REDIRECTS,
@@ -129,7 +130,8 @@ describe('canonical route redirects', () => {
     const directory = await mkdtemp(join(tmpdir(), 'missing-page-'));
     const filename = join(directory, '404.html');
     await writeFile(filename, '<!doctype html><title>Page not found</title><a href="/">Home</a>');
-    const isolatedApp = express().use(notFoundPageHandler(filename));
+    const isolatedApp = express();
+    registerNotFoundPage(isolatedApp, directory);
     const listener = await new Promise<Server>(resolve => {
       const value = isolatedApp.listen(0, '127.0.0.1', () => resolve(value));
     });
@@ -154,10 +156,11 @@ describe('canonical route redirects', () => {
   });
 
   test('falls through without exposing a missing prerendered file path', async () => {
-    const missingFile = '/definitely-missing/whoisleuth/resources.html';
+    const missingRoot = '/definitely-missing/whoisleuth';
+    const missingFile = `${missingRoot}/resources.html`;
     const isolatedApp = express();
     isolatedApp.get('/resources', (_request, response, next) => {
-      sendPrerenderedHtmlFile(missingFile, response, next);
+      sendPrerenderedHtmlFile(missingRoot, 'resources.html', response, next);
     });
 
     const isolatedServer = await new Promise<Server>((resolve, reject) => {
@@ -178,6 +181,74 @@ describe('canonical route redirects', () => {
       await new Promise<void>((resolve, reject) => {
         isolatedServer.close((error) => error ? reject(error) : resolve());
       });
+    }
+  });
+
+  test('serves fixed build files from ordinary and dot-directory build roots without exposing hidden files', async () => {
+    assert.throws(() => registerNotFoundPage(express(), '/build', '../404.html'), /plain HTML filename/u);
+    const parent = await mkdtemp(join(tmpdir(), 'build-roots-'));
+    try {
+      for (const root of [join(parent, 'ordinary', 'build'), join(parent, '.hidden-parent', 'build')]) {
+        await mkdir(join(root, '_app', 'immutable'), { recursive: true });
+        await mkdir(join(root, '.hidden-in-build'), { recursive: true });
+        await mkdir(join(root, 'resources'), { recursive: true });
+        await Promise.all([
+          writeFile(join(root, 'resources.html'), '<!doctype html><title>Resources</title>'),
+          writeFile(join(root, 'resources', 'guide.html'), '<!doctype html><title>Guide</title>'),
+          writeFile(join(root, 'cli.html'), '<!doctype html><title>CLI</title>'),
+          writeFile(join(root, 'lookup.html'), '<!doctype html><title>Lookup</title>'),
+          writeFile(join(root, '404.html'), '<!doctype html><title>Page not found</title>'),
+          writeFile(join(root, '_app', 'immutable', 'entry.js'), 'export {};\n'),
+          writeFile(join(root, '.secret'), 'hidden build file'),
+          writeFile(join(root, '.hidden-in-build', 'page.html'), 'hidden page'),
+          writeFile(join(parent, 'outside.html'), 'outside the build'),
+        ]);
+        const isolatedApp = express();
+        registerPrerenderedPages(isolatedApp, root);
+        isolatedApp.get('/api/probe', requireAuth, (_request, response) => { response.json({ ok: true }); });
+        registerNotFoundPage(isolatedApp, root);
+        const listener = await new Promise<Server>(resolve => { const value = isolatedApp.listen(0, '127.0.0.1', () => resolve(value)); });
+        try {
+          const address = listener.address();
+          assert.ok(address && typeof address !== 'string');
+          const base = `http://127.0.0.1:${address.port}`;
+          const get = (route: string, init: RequestInit = {}) => fetch(`${base}${route}`, { redirect: 'manual', ...init });
+          for (const [route, title] of [['/resources', 'Resources'], ['/cli', 'CLI'], ['/lookup', 'Lookup'], ['/resources/guide', 'Guide']]) {
+            const response = await get(route!);
+            assert.equal(response.status, 200, `${route} under ${root.includes('.hidden') ? 'a dot-directory' : 'an ordinary'} root`);
+            assert.match(response.headers.get('content-type') ?? '', /^text\/html/u);
+            assert.match(response.headers.get('cache-control') ?? '', /max-age=0/u);
+            assert.match(await response.text(), new RegExp(`<title>${title}</title>`, 'u'));
+          }
+          const canonical = await get('/resources/');
+          assert.equal(canonical.status, 308);
+          assert.equal(canonical.headers.get('location'), '/resources');
+          const asset = await get('/_app/immutable/entry.js');
+          assert.equal(asset.status, 200);
+          assert.match(asset.headers.get('cache-control') ?? '', /max-age=31536000.*immutable/u);
+          await asset.text();
+          // Hidden files, hidden directories and traversal stay unserved and reach the fixed missing page.
+          for (const route of ['/.secret', '/.hidden-in-build/page', '/.hidden-in-build/page.html', '/%2e%2e/outside.html', '/..%2foutside.html', '/missing']) {
+            const response = await get(route);
+            assert.ok([400, 403, 404].includes(response.status), `${route} returned ${response.status}`);
+            const body = await response.text();
+            assert.doesNotMatch(body, /hidden build file|hidden page|outside the build/u, route);
+            if (response.status === 404) {
+              assert.equal(response.headers.get('cache-control'), 'no-store');
+              assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
+              assert.match(body, /<title>Page not found<\/title>/u, route);
+            }
+          }
+          assert.equal((await get('/api/probe')).status, 401);
+          const signedIn = await get('/api/probe', { headers: { cookie: `${COOKIE_NAME}=${encodeURIComponent(createSessionToken())}` } });
+          assert.equal(signedIn.status, 200);
+          assert.deepEqual(await signedIn.json(), { ok: true });
+        } finally {
+          await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
+        }
+      }
+    } finally {
+      await rm(parent, { recursive: true, force: true });
     }
   });
 
@@ -205,6 +276,10 @@ describe('canonical route redirects', () => {
     assert.equal((await refused.json()).errorCode, 'RATE_LIMITED');
     assert.ok(Number(refused.headers.get('retry-after')) > 0);
     assert.doesNotMatch(refused.headers.get('content-type') ?? '', /text\/html/u);
+    const head = await fetch(`${origin}/missing-head`, { method: 'HEAD' });
+    assert.equal(head.status, 429);
+    assert.ok(Number(head.headers.get('retry-after')) > 0);
+    assert.equal(await head.text(), '');
 
     const session = await fetch(`${origin}/api/session`);
     assert.equal(session.status, 200, 'HTML capacity must not consume the independent API boundary');

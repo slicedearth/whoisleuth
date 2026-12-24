@@ -30,17 +30,31 @@ export function createWorkspaceIdleTimer(minutes: number, options: Readonly<{
 }>) {
   const duration = workspaceIdleMinutes(minutes) * 60_000;
   let last = options.now(), expired = false, disposed = false, cancel: (() => void) | undefined;
+  function due(elapsed: number) {
+    return !Number.isFinite(elapsed) || elapsed < 0 || elapsed >= duration;
+  }
+  function expire() {
+    expired = true;
+    options.expire();
+  }
   function check() {
     cancel?.(); cancel = undefined;
     if (disposed || expired || !duration) return;
     const elapsed = options.now() - last;
     // Clock rollback cannot extend an unlocked session indefinitely.
-    if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= duration) { expired = true; options.expire(); }
+    if (due(elapsed)) expire();
     else cancel = options.schedule(check, duration - elapsed);
   }
   function activity() {
     if (disposed || !duration) return;
-    last = options.now();
+    // Input can arrive before the queued timeout when a tab wakes.
+    const now = options.now();
+    if (!expired && due(now - last)) {
+      cancel?.(); cancel = undefined;
+      expire();
+      return;
+    }
+    last = now;
     // After cancelled navigation, deliberate activity starts a fresh interval.
     if (expired) { expired = false; check(); }
   }

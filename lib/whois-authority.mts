@@ -3,11 +3,11 @@
 // output is diagnostic and cannot replace an inconclusive registry result.
 
 import type { WhoisHop } from './whois-chain.mts';
-import type { WhoisAuthority } from './whois-contracts.mts';
+import { whoisPublicationTime, type WhoisAuthority } from './whois-contracts.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
+import { WHOIS_FIELD_PATTERNS } from './whois-parser-support.mts';
 import { MAX_WHOIS_BYTES } from './whois-transport.mts';
-import { domainToASCII } from 'node:url';
-import { isValidAsciiHostname } from '../packages/contracts/domain-name.mts';
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
 import {
   parseIndentedWhoisValue,
   whoisFieldLimit,
@@ -49,6 +49,15 @@ const RETRY_LINE_RE = /^[ \t]*(?:[%#*;>-]+[ \t]*)?(?:(?:error|status)[ \t:.-]+)?
 const POSITIVE_REGISTRATION_RE = /^[ \t*]*(?:Domain(?:[ \t]+Name)?|domainname|Registrar|Registrar WHOIS Server|Creation Date|Created(?: On)?|Registry Expiry Date|Registered(?: On)?|Name Server|nserver|Sponsoring Registrar)[ \t.]*:[ \t]*\S/im;
 const POSITIVE_BRACKET_RE = /\[(?:Domain Name|Registrant|Name Server)\][ \t]*\S/i;
 
+// A negative response may repeat the domain name or say "Registered: no".
+// Neither is a registration detail. Other object fields can instead mean
+// that a bare "Not found" line describes only a contact or another section.
+const REGISTRATION_DETAIL_RE = /^[ \t*]*(?:Registry Domain ID|Registrar|Registrar WHOIS Server|Creation Date|Created(?: On)?|Registry Expiry Date|Registered(?: On)?|Name ?Servers?|nserver|Sponsoring Registrar|Registrant(?: Name)?)[ \t.]*:[ \t]*(?!(?:no|false)[ \t]*$)\S/im;
+const REGISTERED_STATUS_RE = /^[ \t]*(?:domain[ \t]+|registration[ \t]+)?status[ \t]*:[ \t]*(?:active|busy|registered|ok|(?:client|server)[a-z]+|redemptionPeriod|pendingDelete)\b/im;
+const SECTIONED_NAMESERVER_RE = /^[ \t*]*(?:(?:Domain )?Name ?Servers|Domain Servers|DNS Servers|Name Server Information)[ \t.]*(?::[ \t]*)?\r?\n[ \t]*[a-z0-9.-]+\.[a-z]{2,}(?:[ \t]|$)/im;
+const CREATED_RECORD_RE = /^[ \t]*Record created(?: on)?(?:[ \t]*:[ \t]*|[ \t]+)\d/im;
+const SUBSECTION_ABSENCE_RE = /^[ \t]*(?:(?:administrative|technical|billing|registrant)[ \t]+)?(?:contact|dnssec|nameservers?)[ \t]*:[ \t]*\r?\n[ \t]*(?:not found|no data found|no object found)[.!]?[ \t]*$/im;
+
 function hasSectionedRegistrationEvidence(text: string): boolean {
   if (
     !/^[ \t]*Relevant dates[ \t]*:[ \t]*$/im.test(text)
@@ -77,8 +86,7 @@ export function hasNicKgRegistrationEvidence(text: string): boolean {
 }
 
 function canonicalObjectName(value: string): string | null {
-  const name = domainToASCII(value.trim().replace(/^["']|["'.]+$/gu, '')).toLowerCase();
-  return isValidAsciiHostname(name) ? name : null;
+  return normalizeEvidenceHostname(value.trim().replace(/^["']|["'.]+$/gu, ''), false) || null;
 }
 
 /** An echoed object may qualify this response, never a different query. */
@@ -109,17 +117,44 @@ export function whoisResponseMatchesDomain(text: string, requestedDomain: string
   return true;
 }
 
-function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: string): string {
+export function whoisHopFailure(hop: WhoisHop): 'error' | 'rate_limited' | null {
   if (hop.error) return 'error';
   const text = hop.response || '';
+  return RATE_LIMIT_LINE_RE.test(text) || RETRY_LINE_RE.test(text) || NZ_TEMPORARY_FAILURE_RE.test(text)
+    ? 'rate_limited' : null;
+}
+
+// Use the parser's aliases, including country-specific lifecycle labels.
+// A domain echo or a negative registration flag is not a positive field.
+const publicationDetails = [
+  ...WHOIS_FIELD_PATTERNS.registrar, ...WHOIS_FIELD_PATTERNS.registrarIanaId,
+  ...WHOIS_FIELD_PATTERNS.createdDate, ...WHOIS_FIELD_PATTERNS.expiryDate,
+  ...WHOIS_FIELD_PATTERNS.updatedDate,
+].map(pattern => new RegExp(pattern.source, 'gim'));
+
+function hasPublicationDetails(text: string): boolean {
+  for (const pattern of publicationDetails) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[1]!.trim();
+      if (value && !/^(?:no|false|available|free)$/iu.test(value)) return true;
+    }
+  }
+  return false;
+}
+
+function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: string): string {
+  const failure = whoisHopFailure(hop);
+  if (failure) return failure;
+  const text = hop.response || '';
   if (!text.trim()) return 'inconclusive';
-  if (RATE_LIMIT_LINE_RE.test(text) || RETRY_LINE_RE.test(text)) return 'rate_limited';
-  if (NZ_TEMPORARY_FAILURE_RE.test(text)) return 'rate_limited';
-  if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'inconclusive';
-  if (NZ_NOT_FOUND_RE.test(text)) return 'negative';
-  if (
-    LINE_NOT_FOUND_PATTERNS.some((pattern) => pattern.test(text))
-  ) {
+  if (index > 0 && requestedDomain !== undefined && !whoisResponseMatchesDomain(text, requestedDomain)) return 'conflicting';
+  if (NZ_NOT_FOUND_RE.test(text) || LINE_NOT_FOUND_PATTERNS.some(pattern => pattern.test(text))) {
+    if (index > 0 && (REGISTRATION_DETAIL_RE.test(text) || REGISTERED_STATUS_RE.test(text) || hasPublicationDetails(text)
+      || SECTIONED_NAMESERVER_RE.test(text) || CREATED_RECORD_RE.test(text) || SUBSECTION_ABSENCE_RE.test(text)
+      || /\[(?:Registrant|Name Server)\][ \t]*\S/i.test(text)
+      || NZ_POSITIVE_RE.test(text) || hasSectionedRegistrationEvidence(text) || hasNicKgRegistrationEvidence(text))) {
+      return 'conflicting';
+    }
     return 'negative';
   }
   if (
@@ -143,8 +178,12 @@ function normalizedWhoisServer(value: unknown): string | null {
   return /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/u.test(normalized) ? normalized : null;
 }
 
-function ianaRegistryReferral(hop: WhoisHop | undefined): string | null {
+function ianaRegistryReferral(hop: WhoisHop | undefined, requestedDomain?: string): string | null {
   if (!hop || normalizedWhoisServer(hop.server) !== 'whois.iana.org' || typeof hop.response !== 'string') return null;
+  if (requestedDomain !== undefined) {
+    const root = canonicalObjectName(requestedDomain)?.split('.').at(-1);
+    if (!root || !whoisResponseMatchesDomain(hop.response, root)) return null;
+  }
   for (const pattern of [
     /^[ \t]*refer:[ \t]*([a-zA-Z0-9.\-]+)/mi,
     /^[ \t]*ReferralServer:[ \t]*whois:\/\/([a-zA-Z0-9.\-]+)/mi,
@@ -205,7 +244,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
   const failed = evidence.filter(
     (item) => item.kind === 'error' || item.kind === 'rate_limited',
   );
-  const registryReferral = ianaRegistryReferral(source[0]);
+  const registryReferral = ianaRegistryReferral(source[0], requestedDomain);
   const registryServer = normalizedWhoisServer(source[1]?.server);
   const registryEvidence = registryReferral && registryServer === registryReferral ? evidence[1] : null;
   const authoritative = registryEvidence
@@ -215,7 +254,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
   const conflict = authoritative
     ? evidence.find(
       (item) => item.index > authoritative.index
-        && (item.kind === 'positive' || item.kind === 'negative')
+        && (item.kind === 'positive' || item.kind === 'negative' || item.kind === 'conflicting')
         && item.kind !== authoritative.kind,
     )
     : null;
@@ -233,7 +272,7 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
         : null,
     authoritativeHop: authoritative?.server ?? null,
     failedHop: failed[0]?.server ?? null,
-    conflictingHop: conflict?.server ?? null,
+    conflictingHop: registryEvidence?.kind === 'conflicting' ? registryEvidence.server : conflict?.server ?? null,
     chainStatus:
       authoritative && failed.length === 0 && !conflict
         ? 'complete'
@@ -242,7 +281,9 @@ export function analyzeWhoisChainAuthority(chain: unknown, requestedDomain?: str
 }
 
 /** Collection status shared by final and incremental Lookup presentation. */
-export function whoisCollectionStatus(chain: unknown, requestedDomain?: string): 'error' | 'unsupported' | 'skipped' | 'complete' | 'partial' {
+export function whoisCollectionStatus(
+  chain: unknown, requestedDomain?: string, collectedAt = new Date().toISOString(),
+): 'error' | 'unsupported' | 'skipped' | 'complete' | 'partial' {
   const source = normalizeWhoisChain(chain);
   if (!source.length || source[0]?.error) return 'error';
   const first = source[0]!;
@@ -253,5 +294,12 @@ export function whoisCollectionStatus(chain: unknown, requestedDomain?: string):
     return 'error';
   }
   if (source.length === 1) return ianaDiscoveryHasNoWhoisService(chain, first, requestedDomain) ? 'unsupported' : 'partial';
-  return analyzeWhoisChainAuthority(source, requestedDomain).chainStatus;
+  const authority = analyzeWhoisChainAuthority(source, requestedDomain);
+  if (authority.chainStatus === 'complete') {
+    // Only the collector shares a clock with the registry query. The
+    // browser's local time is not a capture boundary for a live response.
+    const queriedAt = whoisPublicationTime(chain, authority.authoritativeHop, 'live');
+    if (!queriedAt || queriedAt > collectedAt) return 'partial';
+  }
+  return authority.chainStatus;
 }

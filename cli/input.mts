@@ -1,8 +1,6 @@
 import { Buffer } from 'node:buffer';
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
 
-import { decodeBoundedUtf8, readBoundedRegularTextFile } from '../lib/bounded-file.mts';
+import { decodeBoundedUtf8, openFileForInspection, readBoundedRegularTextFile } from '../lib/bounded-file.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import { CliUsageError } from './errors.mts';
 
@@ -11,6 +9,15 @@ type CliInputOptions = Readonly<{
   label: string;
   signal?: AbortSignal;
 }>;
+
+function inputFailure(error: unknown, label: string): CliUsageError {
+  if (error instanceof TypeError) return new CliUsageError(error.message, 'invalid_input');
+  const code = error instanceof Error && 'code' in error ? error.code : null;
+  const known = typeof code === 'string' && /^(?:ENOENT|EACCES|EPERM|ENOTDIR|EISDIR|ELOOP)$/u.test(code);
+  const failure = new CliUsageError(`${label} could not be read${known ? ' (' + code + ')' : ''}.`, 'input_unavailable');
+  if (known) Object.assign(failure, { code });
+  return failure;
+}
 
 function headerEnd(bytes: Uint8Array): number {
   for (let index = 0; index < bytes.length - 1; index += 1) {
@@ -72,8 +79,7 @@ export async function readCliTextInput(
     } catch (error) {
       if (options.signal?.aborted) throw abortError(options.signal);
       if (error instanceof CliUsageError) throw error;
-      const message = error instanceof Error ? error.message : `${options.label} could not be read.`;
-      throw new CliUsageError(message, error instanceof TypeError ? 'invalid_input' : 'input_unavailable');
+      throw inputFailure(error, options.label);
     }
   }
   if (!stdin || stdin.isTTY) return '';
@@ -124,8 +130,9 @@ export async function readCliHeaderInput(
   if (source) {
     let handle;
     try {
-      handle = await open(source, constants.O_RDONLY | constants.O_NONBLOCK);
-      const before = await handle.stat({ bigint: true });
+      const opened = await openFileForInspection(source, options.label, { ...options, allowSymbolicLink: true });
+      handle = opened.handle;
+      const { before } = opened;
       if (!before.isFile()) throw new CliUsageError(`${options.label} must be a regular file.`);
       let offset = 0;
       let complete = false;
@@ -145,8 +152,7 @@ export async function readCliHeaderInput(
       return decodeHeaderStorage(storage, offset, options.maximumBytes, options.label);
     } catch (error) {
       if (error instanceof CliUsageError || options.signal?.aborted) throw error;
-      const message = error instanceof Error ? error.message : `${options.label} could not be read.`;
-      throw new CliUsageError(message, error instanceof TypeError ? 'invalid_input' : 'input_unavailable');
+      throw inputFailure(error, options.label);
     } finally {
       await handle?.close();
     }

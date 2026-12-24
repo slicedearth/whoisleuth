@@ -1,4 +1,6 @@
 import { CliUsageError } from './errors.mts';
+import { registrationObservationClocks } from '../lib/lookup-key-facts.mts';
+import { hasMultipleRegistrars, publishedRegistration, publishedValueLimited, registrationPublications, registrationSourceState } from '../packages/evidence/registration-nameservers.mts';
 import {
   isRdapRegistryAccessProfile,
   isWhoisRegistryAccessProfile,
@@ -49,6 +51,7 @@ type RegistryAccessContext = {
 };
 
 type CliLookupComparisonInput = {
+  clocks: ReturnType<typeof registrationObservationClocks>;
   query: string;
   registrableDomain: string;
   lookupGeneratedAt: string;
@@ -66,13 +69,13 @@ type CliLookupComparisonInput = {
 type RegistryComparison = (
   rdap: ProjectedSource,
   whois: ProjectedSource,
-  status: { rdapStatus: string; whoisStatus: string },
+  status: { rdapStatus: string; whoisStatus: string; rdapFetchedAt: unknown; whoisQueriedAt: unknown; generatedAt: string },
 ) => UnknownRecord;
 
 type RdapPublicationComparison = (
   registry: ProjectedSource,
   registrar: ProjectedSource,
-  status: { registryStatus: string; registrarStatus: string | null },
+  status: { registryStatus: string; registrarStatus: string | null; registryFetchedAt: unknown; registrarFetchedAt: unknown; generatedAt: string },
 ) => UnknownRecord;
 
 async function readCompareInputBounded(
@@ -158,8 +161,25 @@ function projectLifecycle(value: unknown, prefix: string): SourceLifecycle {
   };
 }
 
+function projectSets(source: UnknownRecord, prefix: string) {
+  const nameservers = boundedSourceList(source.nameservers, `${prefix}.nameservers`);
+  const statuses = boundedSourceList(source.statuses, `${prefix}.statuses`);
+  return {
+    nameservers, statuses, truncated: source.truncated === true,
+    ...(source.complete === false ? { complete: false } : {}),
+    ...(publishedValueLimited(source, 'registrar') ? { registrarTruncated: true } : {}),
+    ...(publishedValueLimited(source, 'dnssec') ? { dnssecTruncated: true } : {}),
+    createdDateTruncated: source.createdDateTruncated === true,
+    expiryDateTruncated: source.expiryDateTruncated === true,
+    updatedDateTruncated: source.updatedDateTruncated === true,
+    nameserversTruncated: source.nameserversTruncated === true || Array.isArray(source.nameservers) && nameservers.length < source.nameservers.length,
+    statusesTruncated: source.statusesTruncated === true || Array.isArray(source.statuses) && statuses.length < source.statuses.length,
+  };
+}
+
 function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSource {
   const source = objectOrNull(value) || {};
+  const ambiguous = hasMultipleRegistrars(source);
   const registrar = objectOrNull(source.registrar);
   const events = source.events === null || source.events === undefined ? [] : source.events;
   if (!Array.isArray(events)) throw new CliUsageError(`${prefix}.events must be an array when present.`);
@@ -167,9 +187,13 @@ function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSou
     throw new CliUsageError(`${prefix}.events exceeds the comparison item limit.`);
   }
   return {
+    serverTruncated: source.serverTruncated === true,
+    eventsTruncated: source.eventsTruncated === true,
+    ...projectSets(source, prefix),
     domain: boundedSourceString(source.domain, `${prefix}.domain`),
     handle: boundedSourceString(source.handle, `${prefix}.handle`),
-    registrar: registrar ? {
+    ...(ambiguous ? { registrarAmbiguous: true } : {}),
+    registrar: ambiguous ? null : registrar ? {
       name: boundedSourceString(registrar.name, `${prefix}.registrar.name`),
       org: boundedSourceString(registrar.org, `${prefix}.registrar.org`),
       handle: boundedSourceString(registrar.handle, `${prefix}.registrar.handle`),
@@ -185,8 +209,6 @@ function projectRdapSource(value: unknown, prefix = 'rdap.parsed'): ProjectedSou
       };
     }),
     dnssec: boundedSourceString(source.dnssec, `${prefix}.dnssec`),
-    statuses: boundedSourceList(source.statuses, `${prefix}.statuses`),
-    nameservers: boundedSourceList(source.nameservers, `${prefix}.nameservers`),
   };
 }
 
@@ -218,13 +240,13 @@ function projectCliRegistrarPublicationInput(document: SavedLookupDocument): {
   if (status === 'success' && !parsed) {
     throw new CliUsageError('Successful registrar RDAP input is missing normalised parsed data.');
   }
-  const projected = projectRdapSource(parsed, 'rdap.registrarRdap.parsed');
+  const projected = projectRdapSource(publishedRegistration(registrarDiagnostics ?? {}, registrar ?? {}), 'rdap.registrarRdap.parsed');
   delete projected.handle;
   const projectedRegistrar = objectOrNull(projected.registrar);
   if (projectedRegistrar) delete projectedRegistrar.handle;
   return {
     represented: true,
-    status,
+    status: registrationSourceState({ ...registrarDiagnostics, status }, registrar ?? {}) ?? status,
     parsed: projected,
   };
 }
@@ -232,6 +254,9 @@ function projectCliRegistrarPublicationInput(document: SavedLookupDocument): {
 function projectWhoisSource(value: unknown): ProjectedSource {
   const source = objectOrNull(value) || {};
   return {
+    chainStatus: source.chainStatus === 'partial' ? 'partial' : null,
+    ...projectSets(source, 'whois.parsed'),
+    fieldsTruncated: boundedSourceList(source.fieldsTruncated, 'whois.parsed.fieldsTruncated'),
     domainName: boundedSourceString(source.domainName, 'whois.parsed.domainName'),
     registryDomainId: boundedSourceString(source.registryDomainId, 'whois.parsed.registryDomainId'),
     registrar: boundedSourceString(source.registrar, 'whois.parsed.registrar'),
@@ -244,8 +269,6 @@ function projectWhoisSource(value: unknown): ProjectedSource {
     updatedDateIso: boundedSourceString(source.updatedDateIso, 'whois.parsed.updatedDateIso'),
     lifecycle: projectLifecycle(source.lifecycle, 'whois.parsed.lifecycle'),
     dnssec: boundedSourceString(source.dnssec, 'whois.parsed.dnssec'),
-    statuses: boundedSourceList(source.statuses, 'whois.parsed.statuses'),
-    nameservers: boundedSourceList(source.nameservers, 'whois.parsed.nameservers'),
   };
 }
 
@@ -256,20 +279,20 @@ function parseCliLookupDocument(text: unknown): CliLookupComparisonInput {
 
 function projectCliLookupComparisonInput(document: SavedLookupDocument): CliLookupComparisonInput {
   const diagnostics = document.diagnostics;
-  const rdapStatus = document.diagnostics.rdap.status;
-  const whoisStatus = document.diagnostics.whois.status;
-  const rdapParsed = objectOrNull(document.rdap?.parsed);
-  const whoisParsed = objectOrNull(document.whois?.parsed);
+  const rdapStatus = registrationSourceState(diagnostics.rdap, document.rdap ?? {}) ?? diagnostics.rdap.status;
+  const whoisStatus = registrationSourceState(diagnostics.whois, document.whois ?? {}) ?? diagnostics.whois.status;
+  const { rdap, whois } = registrationPublications(document);
   const registrarPublication = projectCliRegistrarPublicationInput(document);
   return {
+    clocks: registrationObservationClocks(document),
     query: document.query,
     registrableDomain: document.registrableDomain,
     lookupGeneratedAt: document.generatedAt,
     lookupMode: document.mode,
     rdapStatus,
     whoisStatus,
-    rdapParsed: projectRdapSource(rdapParsed),
-    whoisParsed: projectWhoisSource(whoisParsed),
+    rdapParsed: projectRdapSource(rdap.parsed),
+    whoisParsed: projectWhoisSource(whois.parsed),
     registrarRdapRepresented: registrarPublication.represented,
     registrarRdapStatus: registrarPublication.status,
     registrarRdapParsed: registrarPublication.parsed,
@@ -286,6 +309,8 @@ function compareLookupDocument(
     throw new TypeError('Registry comparison dependency is required.');
   }
   const comparison = compareRegistrySources(input.rdapParsed, input.whoisParsed, {
+    rdapFetchedAt: input.clocks.rdapFetchedAt, whoisQueriedAt: input.clocks.whoisQueriedAt,
+    generatedAt: input.lookupGeneratedAt,
     rdapStatus: input.rdapStatus,
     whoisStatus: input.whoisStatus,
   });
@@ -294,6 +319,8 @@ function compareLookupDocument(
   }
   const registrarPublicationComparison = input.registrarRdapRepresented
     ? compareRdapPublications!(input.rdapParsed, input.registrarRdapParsed, {
+      registryFetchedAt: input.clocks.rdapFetchedAt, registrarFetchedAt: input.clocks.registrarFetchedAt,
+      generatedAt: input.lookupGeneratedAt,
       registryStatus: input.rdapStatus,
       registrarStatus: input.registrarRdapStatus,
     })

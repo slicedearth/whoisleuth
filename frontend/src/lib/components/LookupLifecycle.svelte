@@ -52,10 +52,10 @@
         </defs>
         <rect width={timeline.width} height={timeline.height} class="timeline-background" />
         <rect width={timeline.width} height={timeline.height} fill="url(#lifecycle-grid)" />
-        <line x1="54" x2="846" y1={timeline.axisY} y2={timeline.axisY} class="timeline-axis chart-draw" pathLength="1" />
+        <line x1={timeline.events[0]!.x} x2={timeline.events.at(-1)!.x} y1={timeline.axisY} y2={timeline.axisY} class="timeline-axis chart-draw" pathLength="1" />
         {#each timeline.events as event, eventIndex (event.id)}
           <g class={`event event-${event.kind} chart-fade`} style={`--chart-index:${eventIndex + 3}`} data-kind={event.kind}>
-            <line x1={event.x} x2={event.x} y1={timeline.axisY} y2={event.labelY < timeline.axisY ? event.labelY + 14 : event.labelY - 12} />
+            <line x1={event.x} x2={event.x} y1={timeline.axisY} y2={event.labelY < timeline.axisY ? event.labelY + 22 : event.labelY - 16} />
             {#if event.kind === 'certificate'}
               <rect x={event.x - 5} y={timeline.axisY - 5} width="10" height="10" class="event-shape certificate-shape" transform={`rotate(45 ${event.x} ${timeline.axisY})`} />
             {:else if event.kind === 'observation'}
@@ -87,14 +87,14 @@
 <style>
   .timeline-background{fill:var(--panel-raised)}
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
-  .timeline-axis{stroke:var(--border-strong);stroke-width:2}
+  .timeline-axis{stroke:var(--border-strong);stroke-width:var(--chart-line);stroke-linecap:round}
   .event-registry{--event-color:var(--visual-registration-stroke)}
   .event-certificate{--event-color:var(--visual-certificate-stroke)}
   .event-observation{--event-color:var(--visual-observation-stroke)}
-  .event line{stroke:color-mix(in srgb,var(--event-color) 48%,var(--border-strong));stroke-width:1}
-  .event-shape{fill:var(--panel);stroke:var(--event-color);stroke-width:3}
+  .event line{stroke:color-mix(in srgb,var(--event-color) 58%,var(--border-strong));stroke-width:1.25;stroke-linecap:round}
+  .event-shape{fill:var(--panel);stroke:var(--event-color);stroke-width:var(--chart-marker);stroke-linejoin:round}
   .latest-ping{fill:none;stroke:var(--event-color);stroke-width:2}
-  .event-label,.event-date{font-family:var(--mono)}
+  .event-label,.event-date{font-family:var(--font-sans);font-variant-numeric:tabular-nums}
   .event-label{fill:var(--text);font-size:13px;font-weight:750}
   .event-date{fill:var(--muted);font-size:12px}
   .timeline-list{--marker-column:8px;display:grid;gap:6px;margin:9px 0 0;padding:0;list-style:none}
@@ -103,14 +103,14 @@
   .event-certificate .event-marker{border-radius:1px;transform:rotate(45deg)}
   .event-observation .event-marker{border-radius:2px}
   .timeline-list strong,.timeline-list small{display:block}
-  .timeline-list strong{font:680 var(--text-xs) var(--mono)}
+  .timeline-list strong{font:650 var(--text-xs) var(--font-sans)}
   .timeline-list small{margin-top:2px;color:var(--muted);font-size:var(--text-2xs);line-height:1.4}
-  .timeline-list time{grid-column:2;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
+  .timeline-list time{grid-column:2;color:var(--muted);font:500 var(--text-xs) var(--font-sans);font-variant-numeric:tabular-nums}
   @media(max-width:620px){
     .timeline-list{--marker-column:14px;grid-template-columns:minmax(0,1fr);gap:0}
     .timeline-list li{position:relative;gap:0 10px;min-height:58px;padding:7px 0 12px;border:0;border-radius:0;background:transparent}
-    .timeline-list li:not(:last-child)::after{position:absolute;z-index:0;top:17px;bottom:-7px;inset-inline-start:calc(var(--marker-column) / 2 - .5px);width:1px;background:var(--border-strong);content:""}
-    .event-marker{z-index:1;width:9px;height:9px;margin-top:3px;background:var(--panel)}
+    .timeline-list li:not(:last-child)::after{position:absolute;z-index:0;top:15px;bottom:-15px;inset-inline-start:calc(var(--marker-column) / 2 - .5px);width:1px;background:var(--border-strong);content:""}
+    .event-marker{z-index:1;width:10px;height:10px;margin-top:3px;background:var(--panel)}
     .timeline-list time{grid-column:2;margin-top:4px}
   }
 </style>

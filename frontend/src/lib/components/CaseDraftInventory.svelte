@@ -7,6 +7,7 @@
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import Pagination from './Pagination.svelte';
 
+  let { requestInventory, resumeInventory }: { requestInventory: () => void; resumeInventory: () => boolean } = $props();
   let inventoryState = $state.raw<CaseDraftInventoryState>({ state: 'idle', entries: [] });
   let warnings = $state.raw<readonly UnconfirmedCaseDraft[]>([]);
   let page = $state(1), preview = $state<string | null>(null);
@@ -22,6 +23,7 @@
   onMount(() => {
     const refreshWarnings = () => { warnings = unconfirmedCaseDrafts(); };
     refreshWarnings();
+    if (resumeInventory()) void inventory.refresh();
     const stops = [subscribeCaseDraftState(refreshWarnings),
       subscribeBrowserLocalData('cases', inventory.refreshIfRequested),
       subscribeBrowserLocalData('case_drafts', inventory.refreshIfRequested)];
@@ -38,7 +40,7 @@
       <ul>{#each warnings as warning (warning.owner)}<li>{warning.form.replaceAll('-', ' ')} · Case <code>{warning.caseId}</code></li>{/each}</ul>
     </div>
   {/if}
-  <button class="btn" type="button" disabled={inventoryState.state === 'loading'} onclick={() => void inventory.refresh()}>
+  <button class="btn" type="button" disabled={inventoryState.state === 'loading'} onclick={() => { requestInventory(); void inventory.refresh(); }}>
     {inventoryState.state === 'loading' ? 'Reading saved drafts…' : inventoryState.state === 'idle' ? 'Read saved drafts' : 'Refresh saved drafts'}
   </button>
   <div role="status" aria-live="polite">

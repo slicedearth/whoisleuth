@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, test } from 'node:test';
+
+import { WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/workspace-portability-lifecycle.mts';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +21,6 @@ import { assertWorkspaceInputGraph, ordinaryWorkspaceRecord } from '../packages/
 import {
   MAX_WORKSPACE_INPUT_ARRAY_LENGTH,
   WORKSPACE_PORTABILITY_ARCHIVE_SECTION_REFERENCES,
-  WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY,
   serialiseWorkspacePortableJson,
   serialiseWorkspacePortableJsonLine,
 } from '../packages/contracts/workspace-portability.mts';

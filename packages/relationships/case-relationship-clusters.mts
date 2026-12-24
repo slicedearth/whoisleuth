@@ -61,6 +61,8 @@ export type RelationshipClusterAdjustments = Readonly<{
   labels: Readonly<Record<string, string>>;
   dismissed: readonly string[];
   merged: readonly (readonly string[])[];
+  /** A selected component of a split cluster can change its identifier on the next split. */
+  mergedParts?: Readonly<Record<string, { source: string; members: readonly string[] }>>;
   splitCases: Readonly<Record<string, readonly string[]>>;
 }>;
 
@@ -272,41 +274,82 @@ function normalizedIds(value: unknown, allowed: ReadonlySet<string>): string[] {
     .slice(0, MAX_CLUSTER_ADJUSTMENTS);
 }
 
+/** A split changes membership, not the underlying evidence. Aggregate
+ * provenance from a larger group cannot be attributed to its subset. */
+function reviewedGroups(groups: readonly CaseRelationshipGroup[], members: readonly CaseRelationshipMember[]): CaseRelationshipGroup[] {
+  const ids = new Set(members.map(member => member.id));
+  const retained: CaseRelationshipGroup[] = [];
+  for (const group of groups) {
+    const cases = group.cases.filter(member => ids.has(member.id));
+    if (cases.length < 2) continue;
+    if (cases.length === group.cases.length) retained.push(group);
+    else {
+      const { type, label, method, value, description, entityId } = group;
+      retained.push({ type, label, method, value, description, cases, ...(entityId ? { entityId } : {}),
+        complete: false, truncated: true,
+        limitations: ['Review subset only. The original group’s source, timing and lineage details cover other members.'] });
+    }
+  }
+  return retained;
+}
+
 export function applyCaseRelationshipClusterAdjustments(
   summary: RelationshipClusterSummary,
   raw: RelationshipClusterAdjustments,
 ): ReviewedRelationshipClusterSummary {
-  const sourceById = new Map(summary.clusters.map((cluster) => [cluster.id, cluster]));
-  const sourceIds = new Set(sourceById.keys());
-  const dismissed = new Set(normalizedIds(raw.dismissed, sourceIds));
+  const sourceById = new Map<string, RelationshipCluster>();
+  const parts: Array<{ sourceId: string; part: RelationshipCluster }> = [];
   const consumed = new Set<string>();
+  const groupedMembers = new Set<string>();
   const reviewed: ReviewedRelationshipCluster[] = [];
   let adjustmentsTruncated = raw.dismissed.length > MAX_CLUSTER_ADJUSTMENTS
     || raw.merged.length > MAX_CLUSTER_ADJUSTMENTS;
 
-  function adjustedCluster(cluster: RelationshipCluster): ReviewedRelationshipCluster {
-    const split = new Set(normalizedIds(raw.splitCases[cluster.id], new Set(cluster.cases.map((item) => item.id))));
-    const cases = cluster.cases.filter((item) => !split.has(item.id));
-    return {
-      ...cluster,
-      cases,
-      sourceClusterIds: [cluster.id],
-      label: boundedText(raw.labels[cluster.id], 80) || null,
-      dismissed: dismissed.has(cluster.id),
-    };
+  for (const cluster of summary.clusters) {
+    const split = new Set(normalizedIds(raw.splitCases[cluster.id], new Set(cluster.cases.map(item => item.id))));
+    if (!split.size) {
+      sourceById.set(cluster.id, cluster);
+      parts.push({ sourceId: cluster.id, part: cluster });
+      continue;
+    }
+    const cases = cluster.cases.filter(item => !split.has(item.id));
+    const groups = reviewedGroups(cluster.groups, cases);
+    // A prior explicit manual merge still owns its selected surviving members,
+    // including singletons. Automatic clusters require a surviving connection.
+    sourceById.set(cluster.id, { ...cluster, cases, groups });
+    const rebuilt = buildCaseRelationshipClusters({ version: summary.version, groups, truncated: cluster.truncated, limitations: [] });
+    if (rebuilt.truncated) adjustmentsTruncated = true;
+    for (const part of rebuilt.clusters) {
+      sourceById.set(part.id, part);
+      parts.push({ sourceId: cluster.id, part });
+    }
   }
+  // Manual selection binds to the exact members chosen, never the entire
+  // parent. Further splits can only remove members, even down to a singleton.
+  for (const [id, selection] of Object.entries(raw.mergedParts ?? {}).slice(0, MAX_CLUSTER_ADJUSTMENTS)) {
+    if (sourceById.has(id)) continue;
+    const parent = sourceById.get(selection.source);
+    if (!parent) continue;
+    const selected = new Set(selection.members.slice(0, MAX_CLUSTER_CASES));
+    const cases = parent.cases.filter(member => selected.has(member.id));
+    sourceById.set(id, { ...parent, id, cases, groups: reviewedGroups(parent.groups, cases) });
+  }
+  const sourceIds = new Set(sourceById.keys());
+  const dismissed = new Set(normalizedIds(raw.dismissed, sourceIds));
 
   for (const rawMerge of raw.merged.slice(0, MAX_CLUSTER_ADJUSTMENTS)) {
     const mergeIds = normalizedIds(rawMerge, sourceIds).filter((id) => !consumed.has(id));
     if (mergeIds.length < 2) continue;
     const clusters = mergeIds.map((id) => sourceById.get(id)).filter((value): value is RelationshipCluster => Boolean(value));
-    clusters.forEach((cluster) => consumed.add(cluster.id));
-    const cases = [...new Map(clusters.flatMap((cluster) => adjustedCluster(cluster).cases)
+    const cases = [...new Map(clusters.flatMap((cluster) => cluster.cases)
       .map((member) => [member.id, member])).values()]
       .sort((left, right) => left.domain.localeCompare(right.domain))
       .slice(0, MAX_CLUSTER_CASES);
-    const groups = [...new Map(clusters.flatMap((cluster) => cluster.groups)
-      .map((group) => [groupKey(group), group])).values()]
+    if (cases.length < 2) continue;
+    clusters.forEach((cluster) => consumed.add(cluster.id));
+    cases.forEach(member => groupedMembers.add(member.id));
+    const groups = [...new Map(reviewedGroups(clusters.flatMap(cluster => cluster.groups), cases)
+      .map(group => [groupKey(group), group])).values()]
       .slice(0, MAX_CLUSTER_RELATIONSHIPS);
     const infrastructureMatches = infrastructureMatchesFor(groups);
     const confidence = confidenceFor(groups, infrastructureMatches);
@@ -315,24 +358,27 @@ export function applyCaseRelationshipClusterAdjustments(
       cases,
       groups,
       confidence,
-      firstObservedAt: clusters.map((cluster) => cluster.firstObservedAt).filter((value): value is string => value !== null).sort()[0] ?? null,
-      lastObservedAt: clusters.map((cluster) => cluster.lastObservedAt).filter((value): value is string => value !== null).sort().at(-1) ?? null,
+      firstObservedAt: groups.map(group => validTimestamp(group.firstObservedAt)).filter((value): value is string => value !== null).sort()[0] ?? null,
+      lastObservedAt: groups.map(group => validTimestamp(group.lastObservedAt)).filter((value): value is string => value !== null).sort().at(-1) ?? null,
       complete: completenessFor(groups),
       truncated: clusters.some((cluster) => cluster.truncated)
         || cases.length >= MAX_CLUSTER_CASES
         || groups.length >= MAX_CLUSTER_RELATIONSHIPS,
-      sources: [...new Set(clusters.flatMap((cluster) => cluster.sources))].sort(),
+      sources: [...new Set(groups.flatMap(group => group.sources ?? []))].sort(),
       infrastructureMatches,
-      limitations: limitationsFor(groups, confidence, infrastructureMatches),
+      limitations: ['Manually grouped for review. Relationships apply only to their listed members, not every pair in this group.',
+        ...limitationsFor(groups, confidence, infrastructureMatches)].slice(0, 8),
       sourceClusterIds: mergeIds,
       label: mergeIds.map((id) => boundedText(raw.labels[id], 80)).find(Boolean) ?? null,
       dismissed: mergeIds.every((id) => dismissed.has(id)),
     });
   }
 
-  for (const cluster of summary.clusters) {
-    if (consumed.has(cluster.id)) continue;
-    reviewed.push(adjustedCluster(cluster));
+  for (const { sourceId, part } of parts) {
+    if (consumed.has(sourceId) || consumed.has(part.id) || part.cases.every(member => groupedMembers.has(member.id))) continue;
+    reviewed.push({ ...part, sourceClusterIds: [sourceId],
+      label: boundedText(raw.labels[part.id] ?? raw.labels[sourceId], 80) || null,
+      dismissed: dismissed.has(part.id) || dismissed.has(sourceId) });
   }
 
   reviewed.sort((left, right) => Number(left.dismissed) - Number(right.dismissed)
@@ -341,9 +387,9 @@ export function applyCaseRelationshipClusterAdjustments(
 
   return {
     version: CASE_RELATIONSHIP_CLUSTER_VERSION,
-    clusters: reviewed,
+    clusters: reviewed.slice(0, MAX_RELATIONSHIP_CLUSTERS),
     sourceRelationshipCount: summary.sourceRelationshipCount,
-    adjustmentsTruncated,
+    adjustmentsTruncated: adjustmentsTruncated || reviewed.length > MAX_RELATIONSHIP_CLUSTERS,
     limitations: summary.limitations,
   };
 }

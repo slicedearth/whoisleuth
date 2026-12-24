@@ -273,6 +273,11 @@ function createThreatfoxIntelligenceAdapter(dependencies: AdapterDependencies = 
 
       const queryStatus = parsed.query_status.trim().toLowerCase();
       if (queryStatus === 'no_result' || queryStatus === 'no_results') {
+        if (parsed.data != null && (!Array.isArray(parsed.data) || parsed.data.length !== 0)) {
+          return result(targetDomain, {
+            state: 'error', detail: 'The indicator response contradicted its no-results status.', upstreamStatus,
+          }, observedAt);
+        }
         return result(targetDomain, {
           state: 'not_found',
           detail: 'The provider returned no retained malware-IOC record for this registrable domain.',

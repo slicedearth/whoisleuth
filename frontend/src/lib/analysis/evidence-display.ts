@@ -5,6 +5,7 @@
 
 import {
   caseEvidenceTimeline,
+  casePublicationDifferences,
   compareCaseEvidence,
   latestCaseEvidence,
 } from '../../../../packages/cases/case-evidence-model.mts';
@@ -75,6 +76,8 @@ type SnapshotField = keyof CaseEvidenceSnapshot;
 type EvidenceChange = ReturnType<typeof compareCaseEvidence>[number];
 export type TimelineEntry = ReturnType<typeof caseEvidenceTimeline>[number] & {
   displayIndex: number;
+  nameserverLimitation?: string;
+  publications?: ReturnType<typeof reportedPublicationValues>;
 };
 type SnapshotGroup = {
   name: string;
@@ -150,7 +153,7 @@ export function formatSnapshotValue(field: string, value: unknown): string {
   if (field === 'httpTransportSecurity' && (value === 'http' || value === 'https')) return value.toUpperCase();
   if (typeof value === 'boolean') return value ? 'Detected' : 'Not detected';
   if (Array.isArray(value)) {
-    if (value.length === 0) return 'None';
+    if (value.length === 0) return field === 'nameservers' ? 'Not observed' : 'None';
     if (field === 'httpSecurityHeaders') return value.map(httpSecurityHeaderLabel).join(', ');
     // Factor arrays: each element is { label, points }.
     if (field === 'riskFactors' || field === 'opportunityFactors') {
@@ -243,10 +246,16 @@ export function recheckComparisonSummary(changes: readonly EvidenceChange[]): {
   };
 }
 
+export function reportedPublicationValues(before: CaseEvidenceSnapshot, after: CaseEvidenceSnapshot) {
+  return casePublicationDifferences(before, after).map(({ field, label }) => ({
+    field, label, earlier: formatChangeValue(field, before[field]), later: formatChangeValue(field, after[field]),
+  }));
+}
+
 function formatChangeValue(field: string, value: unknown): string {
   if (value === null || value === undefined) return 'Not observed';
   if (Array.isArray(value)) {
-    if (value.length === 0) return 'None';
+    if (value.length === 0) return field === 'nameservers' ? 'Not observed' : 'None';
     if (field === 'httpSecurityHeaders') return value.map(httpSecurityHeaderLabel).join(', ');
     if (field === 'riskFactors' || field === 'opportunityFactors') {
       return value.map((f) => {
@@ -268,6 +277,7 @@ function formatChangeValue(field: string, value: unknown): string {
 function classifyChangeKind(field: string, before: unknown, after: unknown): string {
   const bPresent = before !== null && before !== undefined && (!Array.isArray(before) || before.length > 0);
   const aPresent = after !== null && after !== undefined && (!Array.isArray(after) || after.length > 0);
+  if (field === 'nameservers' && (!bPresent || !aPresent)) return 'not comparable';
   if (!bPresent && aPresent) return 'added';
   if (bPresent && !aPresent) return 'removed';
   if (field === 'riskFactors' || field === 'opportunityFactors') return 'factor-change';
@@ -289,7 +299,14 @@ function classifyChangeKind(field: string, before: unknown, after: unknown): str
  * @returns {TimelineEntry[]}
  */
 export function deriveTimeline(evidenceHistory: CaseEvidenceSnapshot[] | null | undefined): TimelineEntry[] {
-  return caseEvidenceTimeline(evidenceHistory).reverse().map((entry, index) => ({ ...entry, displayIndex: index + 1 }));
+  return caseEvidenceTimeline(evidenceHistory).reverse().map((entry, index, entries) => {
+    const previous = entry.earlierEndpoint?.snapshot ?? entries[index + 1]?.snapshot;
+    const current = entry.snapshot.nameservers.length > 0;
+    const gap = previous && entry.incomparableReasons.includes('collection-quality') && Boolean(previous.nameservers.length) !== current;
+    const publications = previous && !entry.orderingLimitation ? reportedPublicationValues(previous, entry.snapshot) : [];
+    return { ...entry, displayIndex: index + 1, publications, ...(gap ? { nameserverLimitation: current
+      ? 'Earlier nameserver evidence was unavailable.' : 'Later nameserver evidence was unavailable.' } : {}) };
+  });
 }
 
 /**

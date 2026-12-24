@@ -10,6 +10,7 @@ import {
   type ExternalFindingsDocument,
 } from './external-findings-import.mts';
 import {
+  captureLimitationLimit,
   MAX_WEB_CAPTURE_DOM_DIGEST_BYTES,
   MAX_WEB_CAPTURE_SCREENSHOT_BYTES,
   WEB_CAPTURE_MANIFEST_SCHEMA,
@@ -257,7 +258,7 @@ export type CaptureArtifactDeclaration = Readonly<{
   sha256: string;
   bytes: number;
 }>;
-export type CaptureManifestContext = ObservationContext & Readonly<{ domain: string; completeness: string; pageBehaviour: PageBehaviour | null }>;
+export type CaptureManifestContext = ObservationContext & Readonly<{ domain: string; finalOrigin?: string | null; completeness: string; pageBehaviour: PageBehaviour | null }>;
 
 export function readWebCaptureManifest(value: unknown): Readonly<{
   document: ExternalFindingsDocument;
@@ -309,14 +310,15 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     const completeness = ['complete', 'inconclusive', 'partial', 'unknown'].includes(String(capture.completeness))
       ? capture.completeness
       : 'unknown';
-    const limitations = stringList(capture.limitations, 8, 240, `Web capture manifest ${index + 1} limitations`);
+    const limit = captureLimitationLimit(root.schemaVersion);
+    const limitations = stringList(capture.limitations, limit, 240, `Web capture manifest ${index + 1} limitations`);
     const pageBehaviour = readManifestPageBehaviour(capture.pageBehaviour, root.schemaVersion);
     if (pageBehaviour?.state === 'partial' && completeness === 'complete') throw new Error('Partial page observations cannot declare a complete capture.');
-    contexts.push({ domain, observedAt, completeness: String(completeness), conditions, observerLabel, vantageLabel, pageBehaviour });
     const page = record(capture.page);
     if (page && !onlyKeys(page, PAGE_KEYS)) throw new Error(`Web capture manifest ${index + 1} page metadata contains unsupported fields.`);
     const pageTitle = text(page?.title, 300, `Web capture manifest ${index + 1} title`, true);
     const finalOrigin = origin(page?.finalOrigin, `Web capture manifest ${index + 1} final origin`);
+    contexts.push({ domain, finalOrigin, observedAt, completeness: String(completeness), conditions, observerLabel, vantageLabel, pageBehaviour });
     const technologies = stringList(capture.technologies, MAX_CAPTURE_TECHNOLOGIES, 80, `Web capture manifest ${index + 1} technologies`);
     const requestDomains = stringList(capture.requestDomains, MAX_CAPTURE_ORIGINS, 253, `Web capture manifest ${index + 1} request domains`)
       .map((item) => normalizeDomain(item))
@@ -384,7 +386,7 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     findingCounts.set(domain, priorFindingCount + summaries.length);
     const retainedLimitations = retainExternalFindingLimitations(limitations, [
       'Imported capture metadata, not independently collected website evidence; artefact bytes and separate byte checks are not retained in these findings.',
-    ]);
+    ], limit);
     for (const summary of summaries) {
       findings.push({
         domain,

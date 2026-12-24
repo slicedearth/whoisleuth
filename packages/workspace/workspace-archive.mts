@@ -8,6 +8,7 @@ import type { CaseRecord } from '../cases/case-model.mts';
 import {
   assertBrandProfileStoreBudget,
   buildBrandProfileExport,
+  conflictingBrandProfileIds,
   mergeBrandProfiles,
   normalizeBrandProfileId,
 } from './brand-profile-model.mts';
@@ -17,6 +18,7 @@ import {
   buildCampaignExport,
   mergeCampaigns,
 } from './campaign-model.mts';
+import { ArtifactIntegrityError } from '../evidence/artifact-integrity.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceInputGraph } from './hostile-input.mts';
 import {
@@ -183,6 +185,10 @@ export interface WorkspaceArchivePreviewSection extends Omit<WorkspaceArchiveSec
   pruned?: number;
   brandProfileReferencesOmitted?: number;
   authoredHistoryOmitted?: number;
+  actionsOmitted?: number;
+  branchesOmitted?: number;
+  campaignDomainsOmitted?: number;
+  rulesKept?: number;
   evidenceHistoryOmitted?: number;
   selected: boolean;
   normalizedSettings?: WorkspaceSettings | null;
@@ -192,6 +198,7 @@ interface NormalizedWorkspaceInput {
   cases: CaseRecord[];
   campaigns: unknown[];
   brandProfiles: BrandProfile[];
+  archivedBrandProfiles?: unknown;
   watchlists: UnknownRecord;
   shortlist: unknown[];
   detectionRules: unknown[];
@@ -212,6 +219,10 @@ interface WorkspaceMergeResult {
   pruned?: number;
   brandProfileReferencesOmitted?: number;
   authoredHistoryOmitted?: number;
+  actionsOmitted?: number;
+  branchesOmitted?: number;
+  campaignDomainsOmitted?: number;
+  rulesKept?: number;
   evidenceHistoryOmitted?: number;
   profiles?: BrandProfile[];
   settings?: WorkspaceSettings;
@@ -402,7 +413,8 @@ const SECTION_DEFINITIONS: readonly WorkspaceSectionDefinition[] = [
     ...sectionContract('watchlists'), label: 'Watchlists',
     count: (data) => objectCount(data, 'watchlists'),
     merge: (local, data) => {
-      const result = mergeWatchlistStores(local.watchlists, data);
+      const conflicts = conflictingBrandProfileIds(local.brandProfiles, local.archivedBrandProfiles);
+      const result = mergeWatchlistStores(local.watchlists, data, conflicts);
       return { ...result, document: assertWatchlistStoreBudget(result.watchlists).watchlists };
     },
   },
@@ -513,11 +525,13 @@ export function mergeReadyWorkspaceArchiveData(
   localInput: unknown,
   sections: readonly Pick<WorkspaceArchivePreviewSection, 'id' | 'data' | 'status'>[],
   generatedAt: string | null,
+  archivedBrandProfiles: unknown = sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data,
 ): readonly Readonly<WorkspaceMergeResult & { id: string; document: unknown }>[] {
   if (sections.length > MAX_WORKSPACE_ARCHIVE_SECTIONS || new Set(sections.map(section => section.id)).size !== sections.length) {
     throw new Error('Workspace data sections exceed their count or contain duplicate identities.');
   }
   const local = normalizedInput(localInput);
+  local.archivedBrandProfiles = archivedBrandProfiles;
   return sections.map(section => {
     const definition = DEFINITION_BY_ID.get(section.id);
     if (section.status !== 'ready' || !definition?.merge) throw new Error('Only verified, supported workspace data sections can be merged.');
@@ -674,7 +688,7 @@ export async function readWorkspaceArchive(raw: unknown, options: WorkspaceArchi
     const actualBytes = byteLength(serialize(data));
     if (actualBytes !== entry.bytes) throw new Error(`${entry.id} failed its archive byte-count check.`);
     if (await checksum(data, options.cryptoProvider) !== entry.checksum) {
-      throw new Error(`${entry.id} failed its archive checksum check.`);
+      throw new ArtifactIntegrityError(`${entry.id} failed its archive checksum check.`);
     }
     const embedded = record(data);
     const embeddedVersion = embedded?.version;
@@ -801,6 +815,7 @@ export async function prepareWorkspaceArchive(raw: unknown, options: WorkspaceAr
       previewVerifiedWorkspaceArchive(clone(archive), localInput, selection),
     preparePreview(localInput: unknown) {
       const local = normalizedInput(localInput);
+      local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
       const estimates = new Map<string, WorkspaceSectionEstimate>();
       for (const section of archive.sections) {
         if (section.status !== 'ready' || section.id === 'settings') continue;
@@ -855,6 +870,7 @@ function previewVerifiedWorkspaceArchive(
   estimates?: ReadonlyMap<string, WorkspaceSectionEstimate>,
 ) {
   const local = normalizedInput(localInput);
+  local.archivedBrandProfiles = archive.sections.find(section => section.id === 'brandProfiles' && section.status === 'ready')?.data;
   const results: WorkspaceArchivePreviewSection[] = [];
   let mergedProfiles = local.brandProfiles;
   const selectedIds = options.selectedSectionIds
@@ -896,6 +912,10 @@ function previewVerifiedWorkspaceArchive(
       pruned: result.pruned ?? 0,
       brandProfileReferencesOmitted: result.brandProfileReferencesOmitted ?? 0,
       authoredHistoryOmitted: result.authoredHistoryOmitted ?? 0,
+      actionsOmitted: result.actionsOmitted ?? 0,
+      branchesOmitted: result.branchesOmitted ?? 0,
+      campaignDomainsOmitted: result.campaignDomainsOmitted ?? 0,
+      rulesKept: result.rulesKept ?? 0,
       evidenceHistoryOmitted: result.evidenceHistoryOmitted ?? 0,
       selected,
       normalizedSettings: result.settings || null,

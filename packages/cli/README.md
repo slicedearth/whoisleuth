@@ -6,7 +6,7 @@ commands run from your computer; offline commands read selected local input.
 The CLI does not use the hosted WHOISleuth login or workspace.
 
 [CLI guide](https://github.com/slicedearth/whoisleuth/blob/main/docs/cli.md) ·
-[Searchable commands](https://www.whoisleuth.com/cli) ·
+[Searchable commands](https://www.whoisleuth.com/cli/commands) ·
 [Compatibility reference](https://github.com/slicedearth/whoisleuth/blob/main/docs/cli-reference.md)
 
 ## Install and update

@@ -155,7 +155,7 @@
   {#if loadingComparison}<p role="status">Verifying comparison bytes…</p>{/if}
   {#if comparison && !prepared}<p>{attachment.digestSha256 === comparison.attachment.digestSha256 ? 'The two references contain identical bytes. Their source observations remain separate.' : 'The file digests differ. Review the images and their source context before drawing a conclusion.'}</p>{/if}
   {#if !sourcePresent}<p role="alert">The source reference changed or was removed. Unsaved edits remain here, but cannot be retained against that source.</p>{/if}
-  <div class="image-pair" class:paired={right !== null}>
+  <div class={['image-pair', { paired: right !== null }]}>
     <section class="image-column" aria-label="Selected source image">
       <h5>{attachment.derivation ? 'Retained derivative' : 'Retained file'} · {attachment.fileName}</h5>
       <p>{attachment.source ?? 'Source not declared'} · <EvidenceTimestamp value={attachment.observedAt} label="source observation time" unavailable="Observation time unknown" /></p>

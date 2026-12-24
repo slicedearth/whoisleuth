@@ -3,6 +3,7 @@
   import {
     buildDnsChangeRehearsal,
     buildDnsChangeRehearsalExport,
+    MAX_REHEARSAL_RECORDS,
     type DnssecChange,
     type RegistrarLockChange,
     type CertificateKeyChange,
@@ -11,10 +12,12 @@
 
   let {
     domain,
+    getExportTime,
     currentNameservers,
     registryNameservers,
     currentGlue = [],
     currentDs = [],
+    observation = null,
     currentMx = [],
     currentCaa = [],
     currentCriticalAddresses = [],
@@ -23,10 +26,12 @@
     evidenceComplete,
   }: {
     domain: string;
+    getExportTime: () => string;
     currentNameservers: readonly string[];
     registryNameservers: readonly string[];
     currentGlue?: readonly unknown[];
     currentDs?: readonly unknown[];
+    observation?: Parameters<typeof buildDnsChangeRehearsalExport>[1]['observation'];
     currentMx?: readonly unknown[];
     currentCaa?: readonly unknown[];
     currentCriticalAddresses?: readonly unknown[];
@@ -80,8 +85,9 @@
   const { nameservers: nameserverLimit, addressesPerNameserver: addressLimit } = DNS_DELEGATION_SAMPLE_LIMITS;
 
   function downloadReview() {
-    const payload = buildDnsChangeRehearsalExport(result, { domain });
-    downloadLocalFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `whoisleuth-dns-change-rehearsal-${domain}-${new Date().toISOString().slice(0, 10)}.json`);
+    const payload = buildDnsChangeRehearsalExport(result, { domain, observation, generatedAt: getExportTime() });
+    const filename = `whoisleuth-dns-change-rehearsal-${domain}-${payload.generatedAt.slice(0, 10)}.json`;
+    downloadLocalFile(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), filename);
   }
 </script>
 
@@ -102,7 +108,7 @@
       <label class="field">
         Proposed in-bailiwick glue
         <textarea bind:value={proposedGlue} rows="3" placeholder="ns1.example.test [public IP address]"></textarea>
-        <small>Optional. Enter one nameserver followed by up to two public addresses per line.</small>
+        <small>Optional. Start each line with a nameserver, then its public IP addresses. Up to {MAX_REHEARSAL_RECORDS} distinct addresses per nameserver across all lines.</small>
       </label>
       <label class="field">
         Intended DS publication
@@ -122,7 +128,7 @@
       <label class="field">
         Critical intended addresses
         <textarea bind:value={proposedCriticalAddresses} rows="3" placeholder="www.example.test [public IP address]"></textarea>
-        <small>Enter a critical hostname followed by up to two intended A or AAAA values per line.</small>
+        <small>Start each line with a hostname, then its intended public A or AAAA addresses. Up to {MAX_REHEARSAL_RECORDS} distinct addresses per hostname across all lines.</small>
       </label>
       <label class="field">
         DNSSEC change
@@ -173,7 +179,7 @@
       <section class="result">
         <div class="result-head">
           <strong>{result.ready ? 'Plan is ready for procedural review' : 'Plan has unresolved gates'}</strong>
-          <span class:ready={result.ready}>{result.ready ? 'ready' : 'review'}</span>
+          <span class={{ ready: result.ready }}>{result.ready ? 'ready' : 'review'}</span>
         </div>
         <div class="findings">
           {#each result.findings as finding}

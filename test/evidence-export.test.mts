@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parseLookupEvidenceReplay } from '../frontend/src/lib/analysis/lookup-evidence-replay.ts';
 import { validateLookupEvidenceArtifactStructure } from '../cli/artifact-validation/lookup-evidence.mts';
+import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
 import { analyzeStructuredDataIdentity } from '../lib/structured-data-identity.mts';
 import { analyzeCredentialSurfaceProfile } from '../lib/credential-surface-profile.mts';
+import { analyzePageRole } from '../lib/page-role-profile.mts';
+import { analyzeClientBehavior } from '../lib/client-behavior-profile.mts';
 import { arrayValue, recordValue, requiredValue } from './value-assertions.mts';
 import {
   httpDeliveryMetadataFixture,
@@ -384,6 +387,230 @@ function fixtureResponse(): Record<string, unknown> {
 }
 
 describe('lookup evidence export', () => {
+  test('qualifies portable registration sets when validation or the entry limit drops a member', () => {
+    const source = fixtureResponse();
+    recordValue(recordValue(source.rdap).parsed).nameservers = ['ns1.example', null];
+    recordValue(recordValue(source.whois).parsed).statuses = Array(101).fill('clientTransferProhibited');
+    const exported = evidence.buildLookupEvidence(source, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    assert.equal(recordValue(exported.sources.rdap.parsed).nameserversTruncated, true);
+    assert.equal(recordValue(exported.sources.whois.parsed).statusesTruncated, true);
+    const fields = exported.analysis.registryComparison.fields;
+    assert.equal(fields.find(field => field.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.equal(fields.find(field => field.label === 'Statuses')?.status, 'whois_incomplete');
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(exported));
+  });
+
+  test('retains a frozen 2.13.0 interpretation without admitting it for a new publication', async () => {
+    const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-comparison.json', import.meta.url));
+    const earlier = JSON.parse(bytes.toString('utf8'));
+    assert.equal(earlier.schemaVersion, 31);
+    validateLookupEvidenceArtifactStructure(earlier);
+    assert.equal((await parseLookupEvidenceReplay(bytes)).schemaVersion, 31);
+    assert.equal(earlier.analysis.registryComparison.counts.conflict, 2);
+  });
+
+  test('legacy partial evidence stays readable but its ambiguous time cannot order a recovery', async () => {
+    const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v32-partial.json', import.meta.url), 'utf8');
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), '6f1200930d419790c124631d33084d1f1e7d234ddc4f908ff1b5f48581bb0316');
+    const file = JSON.parse(bytes);
+    validateLookupEvidenceArtifactStructure(file);
+    assert.equal(file.diagnostics.rdap.fetchedAt, null);
+    assert.equal(file.sources.rdap.fetchedAt, '2026-05-01T00:00:00.000Z');
+    const report = buildLookupEvidenceReport(file);
+    const group = requiredValue(report.registryGroups.find(row => row.title === 'Registry RDAP'));
+    assert.equal(group.fields.find(row => row.label === 'Fetched')?.value, 'Not reported');
+    const replay = await parseLookupEvidenceReplay(bytes, {
+      includeRecovery: true, includeRegistrationExpiry: true, includeDnsChangeObservation: true,
+    });
+    const registry = requiredValue(replay.sources.find(source => source.id === 'rdap'));
+    assert.equal(registry.observedAt, null);
+    assert.match(registry.limitations.join(' '), /earlier export/i);
+    assert.equal(replay.recoveryPublication, undefined);
+    assert.equal(replay.registrationExpiry?.observedAt, null);
+    assert.equal(replay.dnsChangeObservation?.registryNs.observedAt, null);
+    assert.equal(replay.graph.edges.find(row => row.kind === 'registered-via')?.observedAt, null);
+  });
+
+  test('a slow export clock does not date an unbounded older publication or move the export', async () => {
+    const generatedAt = '2026-09-03T12:00:00.000Z';
+    const later = '2026-09-03T12:00:00.001Z';
+    const response = {
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      rdap: { fetchedAt: later, registrarRdap: { fetchedAt: later, status: 'success' } },
+      whois: { queriedAt: later },
+      diagnostics: {
+        rdap: { status: 'success', fetchedAt: later, registrar: { status: 'success', fetchedAt: later } },
+        whois: { status: 'complete', queriedAt: later },
+      },
+    };
+    const file = evidence.buildLookupEvidence(response, { generatedAt });
+    assert.equal(file.generatedAt, generatedAt);
+    assert.equal(file.sources.rdap.fetchedAt, null);
+    assert.equal(file.sources.whois.queriedAt, null);
+    for (const row of [file.diagnostics.rdap, file.diagnostics.rdap.registrar, file.diagnostics.whois]) {
+      assert.equal(row?.timeStatus, 'after_export');
+      assert.equal(row?.status, 'partial');
+      assert.equal(recordValue(row).reportedAt, later);
+    }
+    validateLookupEvidenceArtifactStructure(file);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(file));
+    for (const id of ['rdap', 'whois']) {
+      const source = requiredValue(replay.sources.find(row => row.id === id));
+      assert.equal(source.observedAt, null);
+      assert.match(source.limitations.join(' '), /later than the export/i);
+    }
+    const captured = evidence.buildLookupEvidence({ ...response, generatedAt }, { generatedAt: later });
+    assert.equal(captured.diagnostics.rdap.timeStatus, 'rejected');
+    assert.equal(captured.diagnostics.whois.timeStatus, 'rejected');
+    assert.equal(Object.hasOwn(captured.diagnostics.whois, 'reportedAt'), false);
+    const beforeBoth = evidence.buildLookupEvidence({ ...response, generatedAt }, { generatedAt: '2026-09-03T11:59:59.999Z' });
+    for (const row of [beforeBoth.diagnostics.rdap, beforeBoth.diagnostics.rdap.registrar, beforeBoth.diagnostics.whois]) {
+      assert.equal(row?.timeStatus, 'rejected', 'a source later than capture was never eligible for clock context');
+      assert.equal(Object.hasOwn(recordValue(row), 'reportedAt'), false);
+    }
+    for (const patch of [{ reportedAt: generatedAt }, { reportedAt: null }, { timeStatus: 'rejected' }, { queriedAt: later }]) {
+      const invalid = structuredClone(file);
+      Object.assign(invalid.diagnostics.whois, patch);
+      assert.throws(() => validateLookupEvidenceArtifactStructure(invalid));
+      await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(invalid)));
+    }
+  });
+
+  test('a historical late observation is undated on replay, not rewritten or allowed to claim a newer diagnostic', async () => {
+    const historical = JSON.parse(readFileSync(new URL('./fixtures/lookup-evidence-v32-partial.json', import.meta.url), 'utf8'));
+    const observedAt = '2026-06-01T00:00:00.001Z';
+    historical.analysis.availability.dns = { status: 'success', observedAt, complete: true };
+    validateLookupEvidenceArtifactStructure(historical);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(historical));
+    const source = requiredValue(replay.sources.find(row => row.id === 'dns'));
+    assert.equal(source.observedAt, null);
+    assert.equal(source.complete, false);
+    assert.equal(historical.analysis.availability.dns.observedAt, observedAt);
+    const malformed = structuredClone(historical);
+    malformed.analysis.availability.dns.observedAt = '2026-06-01T00:00:00';
+    assert.throws(() => validateLookupEvidenceArtifactStructure(malformed));
+    await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(malformed)));
+    historical.diagnostics.clockIssues = { dns: { timeStatus: 'rejected' } };
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical));
+    await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(historical)));
+  });
+
+  test('uses the correct singular form for one conflict in new exports', async () => {
+    const response = fixtureResponse();
+    const whois = recordValue(recordValue(response.whois).parsed);
+    whois.nameservers = ['other.example'];
+    const build = () => evidence.buildLookupEvidence(response, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    const file = build();
+    const summary = recordValue(recordValue(file.analysis.registryInsights).reconciliation);
+    assert.equal(summary.summary, '1 normalised registry conflict requires source review.');
+    validateLookupEvidenceArtifactStructure(file);
+    const earlier = '1 normalised registry conflict require source review.';
+    await parseLookupEvidenceReplay(JSON.stringify(file));
+    summary.summary = earlier;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(file), /registry insight derivation/u);
+    whois.registrar = 'Other Registrar';
+    const plural = build();
+    const several = recordValue(recordValue(plural.analysis.registryInsights).reconciliation);
+    assert.equal(several.summary, '2 normalised registry conflicts require source review.');
+    several.summary = earlier;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(plural), /registry insight derivation/u);
+  });
+
+  test('both readers bind each time qualification to its own source and schema', async () => {
+    const response = fixtureResponse();
+    const generatedAt = '2026-09-03T12:00:00.000Z';
+    const evidenceFile = evidence.buildLookupEvidence(response, { generatedAt });
+    assert.equal(evidenceFile.diagnostics.rdap.timeStatus, 'legacy');
+    assert.equal(evidenceFile.diagnostics.whois.timeStatus, 'legacy');
+    assert.equal(evidenceFile.diagnostics.rdap.registrar?.timeStatus, 'missing');
+    validateLookupEvidenceArtifactStructure(evidenceFile);
+    await parseLookupEvidenceReplay(JSON.stringify(evidenceFile));
+    for (const change of [
+      (file: typeof evidenceFile) => { file.schemaVersion = 32; },
+      (file: typeof evidenceFile) => { delete recordValue(file.diagnostics.whois).timeStatus; },
+      (file: typeof evidenceFile) => { recordValue(file.diagnostics.rdap).timeStatus = 'unchecked'; },
+      (file: typeof evidenceFile) => { recordValue(file.diagnostics.rdap.registrar).timeStatus = 'accepted'; },
+      (file: typeof evidenceFile) => { recordValue(file.diagnostics.whois).timeStatus = 'missing'; },
+      (file: typeof evidenceFile) => { file.sources.rdap.fetchedAt = generatedAt; },
+      (file: typeof evidenceFile) => {
+        file.sources.rdap.fetchedAt = file.diagnostics.rdap.fetchedAt = '2026-09-03T12:00:00.001Z';
+      },
+    ]) {
+      const file = structuredClone(evidenceFile);
+      change(file);
+      assert.throws(() => validateLookupEvidenceArtifactStructure(file));
+      await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(file)));
+    }
+  });
+
+  test('rejects obsolete interpretations even when comparison and reconciliation agree', async () => {
+    const response = fixtureResponse();
+    recordValue(recordValue(response.whois).parsed).nameservers = ['ns2.example'];
+    const options = { generatedAt: '2026-09-03T12:00:00.000Z' };
+    const original = evidence.buildLookupEvidence(response, options);
+    recordValue(recordValue(response.rdap).parsed).nameserversTruncated = true;
+    const corrected = evidence.buildLookupEvidence(response, options);
+    assert.equal(corrected.analysis.registryComparison.fields.find(field => field.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(corrected));
+    // Earlier producers retained the loss flag but compared the visible subset.
+    const historical = structuredClone(corrected);
+    historical.analysis.registryComparison = original.analysis.registryComparison;
+    historical.analysis.registryInsights = original.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical), /registry comparison derivation/u);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(historical));
+    assert.ok(!replay.contradictions.some(item => item.includes('Name servers')));
+    corrected.analysis.registryInsights = original.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(corrected), /registry insight derivation/u);
+  });
+
+  test('checks earlier DNSSEC and calendar comparisons without repeating those conclusions on new exports', () => {
+    const response = fixtureResponse();
+    const whois = recordValue(recordValue(response.whois).parsed);
+    const options = { generatedAt: '2026-09-03T12:00:00.000Z' };
+    Object.assign(whois, { dnssec: 'Signed', createdDate: '2025-03-03' });
+    // Historical comparison matched a substring and compared the raw date
+    // prefix. Its derived counts and states were equivalent and conflict.
+    const historical = evidence.buildLookupEvidence(response, options);
+    const published = { dnssec: 'not secure', createdDate: '2025-02-31' };
+    Object.assign(recordValue(historical.sources.whois.parsed), published);
+    const fields = historical.analysis.registryComparison.fields;
+    const dnssec = fields.find(field => field.label === 'DNSSEC')!;
+    const created = fields.find(field => field.label === 'Created')!;
+    assert.equal(dnssec.status, 'equivalent');
+    assert.equal(created.status, 'conflict');
+    dnssec.whoisDisplay = published.dnssec;
+    created.whoisDisplay = published.createdDate;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical), /registry comparison derivation/u);
+    Object.assign(whois, published);
+    const current = evidence.buildLookupEvidence(response, options);
+    for (const label of ['DNSSEC', 'Created']) {
+      assert.equal(current.analysis.registryComparison.fields.find(field => field.label === label)?.status, 'whois_incomplete');
+    }
+    assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
+    current.analysis.registryInsights = historical.analysis.registryInsights;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(current), /registry insight derivation/u);
+  });
+
+  test('restoration qualifiers apply to new publications, never to the interpretation of an earlier export', async () => {
+    const bytes = readFileSync(new URL('./fixtures/lookup-evidence-v31-pending-delete.json', import.meta.url), 'utf8');
+    const earlier = JSON.parse(bytes);
+    validateLookupEvidenceArtifactStructure(earlier);
+    assert.equal((await parseLookupEvidenceReplay(bytes)).schemaVersion, 31);
+    assert.equal(earlier.analysis.registryInsights.lifecycle.stage, 'pending_delete');
+    const response = fixtureResponse();
+    recordValue(recordValue(response.rdap).parsed).statuses = earlier.analysis.registryInsights.lifecycle.rawStatuses;
+    const current = evidence.buildLookupEvidence(response, { generatedAt: '2026-09-03T12:00:00.000Z' });
+    validateLookupEvidenceArtifactStructure(current);
+    const lifecycle = recordValue(recordValue(current.analysis.registryInsights).lifecycle);
+    assert.equal(lifecycle.stage, 'redemption');
+    assert.equal(lifecycle.source, 'registry_rdap');
+    assert.equal(lifecycle.pendingDelete, true);
+    assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 33);
+    earlier.schemaVersion = 32;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(earlier), /registry insight derivation/u);
+    await assert.rejects(() => parseLookupEvidenceReplay(JSON.stringify(earlier)), /registry interpretation.*schema version/u);
+  });
+
   test('keeps WHOIS registration authority in new evidence without changing historical verification', async () => {
     // Frozen pre-repair schema-30 producer output, not recomputed expectations.
     const historicalBytes = readFileSync(new URL('./fixtures/lookup-evidence-v30-negative-whois.json', import.meta.url));
@@ -395,7 +622,7 @@ describe('lookup evidence export', () => {
     assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(historical));
     assert.equal((await parseLookupEvidenceReplay(historicalBytes.toString('utf8'))).schemaVersion, 30);
     const relabelled = structuredClone(historical);
-    relabelled.schemaVersion = evidence.LOOKUP_EVIDENCE_SCHEMA_VERSION;
+    relabelled.schemaVersion = 31;
     assert.throws(() => validateLookupEvidenceArtifactStructure(relabelled), /registry insight derivation/u);
     await assert.rejects(() => parseLookupEvidenceReplay(JSON.stringify(relabelled)), /registry interpretation.*schema version/u);
 
@@ -406,22 +633,22 @@ describe('lookup evidence export', () => {
       recordValue(response.diagnostics).rdap = { status: 'error', errorCode: 'RDAP_UPSTREAM_FAILED', attempts: [] };
       recordValue(response.whois).parsed = { ...(registrationStatus === undefined ? {} : { registrationStatus }), statuses: [], chainStatus: 'complete', registrantEmail: 'private-authority@example.test' };
       const current = evidence.buildLookupEvidence(response);
-      assert.equal(current.schemaVersion, 31);
+      assert.equal(current.schemaVersion, 33);
       const parsed = recordValue(current.sources.whois.parsed);
       assert.equal(parsed.registrationStatus, registrationStatus);
       const insights = recordValue(current.analysis.registryInsights);
-      assert.equal(insights.version, 2);
+      assert.equal(insights.version, 3);
       const lifecycle = recordValue(insights.lifecycle);
       assert.equal(lifecycle.stage, registrationStatus === 'registered' ? 'registered' : 'unknown');
       assert.equal(recordValue(lifecycle.locks).server, registrationStatus === 'registered' ? false : null);
       assert.doesNotMatch(JSON.stringify(current), /private-authority/u);
       assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
-      assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 31);
+      assert.equal((await parseLookupEvidenceReplay(JSON.stringify(current))).schemaVersion, 33);
 
       for (const change of [
         (value: typeof current) => { value.schemaVersion = 30; },
         (value: typeof current) => { recordValue(value.sources.whois.parsed).registrationStatus = 'private arbitrary value'; },
-        (value: typeof current) => { value.schemaVersion = 32; },
+        (value: typeof current) => { value.schemaVersion = 34; },
         (value: typeof current) => { recordValue(value.analysis.registryInsights).version = 1; },
       ]) {
         const altered = structuredClone(current); change(altered);
@@ -450,14 +677,17 @@ describe('lookup evidence export', () => {
     });
     Object.assign(recordValue(response.availability), { credentialSurfaceProfile: profile, hasExternalPasswordForm: true });
     const current = evidence.buildLookupEvidence(response);
-    assert.equal(current.schemaVersion, 31);
+    assert.equal(current.schemaVersion, 33);
     assert.doesNotThrow(() => validateLookupEvidenceArtifactStructure(current));
     const availability = recordValue(current.analysis.availability);
     assert.equal(availability.hasExternalPasswordForm, true);
     const retained = recordValue(availability.credentialSurfaceProfile);
     assert.deepEqual(retained.formAttribution, profile.formAttribution);
     assert.doesNotMatch(JSON.stringify(retained), /private-form|private-field|private-value|\/private|secret=fixture/u);
-    assert.throws(() => validateLookupEvidenceArtifactStructure({ ...current, schemaVersion: 29 }), /form-attribution epoch/u);
+    const historical = JSON.parse(readFileSync(new URL('./fixtures/lookup-evidence-v30-negative-whois.json', import.meta.url), 'utf8'));
+    historical.schemaVersion = 29;
+    historical.analysis.availability = availability;
+    assert.throws(() => validateLookupEvidenceArtifactStructure(historical), /form-attribution epoch/u);
     const conflicting = structuredClone(current);
     recordValue(conflicting.analysis.availability).hasExternalPasswordForm = false;
     assert.throws(() => validateLookupEvidenceArtifactStructure(conflicting), /form-attribution consistency/u);
@@ -747,7 +977,7 @@ describe('lookup evidence export', () => {
     assert.equal(requiredValue(securityFindings[0]).state, 'observed_absence');
     assert.equal(result.analysis.idn, null);
     assert.equal(result.analysis.registryComparison.counts.conflict, 0);
-    assert.equal(registryInsights.version, 2);
+    assert.equal(registryInsights.version, 3);
     assert.equal(Object.hasOwn(registryInsights, 'abuseRouting'), false);
     assert.equal(JSON.stringify(registryInsights).includes('untrusted-registry-insight'), false);
     assert.equal(registrarComparison.counts.conflict, 1);
@@ -778,10 +1008,96 @@ describe('lookup evidence export', () => {
       evidence.buildLookupEvidence(fixtureResponse(), { generatedAt: '2026-09-03T12:00:00+01:00' }).generatedAt,
       '2026-09-03T11:00:00.000Z',
     );
-    assert.throws(
-      () => evidence.buildLookupEvidence(fixtureResponse(), { generatedAt: '2026-09-03T08:00:00.000Z' }),
-      /observed after the evidence export time/iu,
-    );
+  });
+
+  test('withholds only out-of-time standing without concealing an invalid assessment or identifier', async () => {
+    const response = fixtureResponse();
+    const generatedAt = '2026-09-03T08:00:00.000Z';
+    const file = evidence.buildLookupEvidence(response, { generatedAt });
+    assert.equal(file.analysis.registrarStanding, null);
+    assert.equal(file.diagnostics.clockIssues?.['registrar-standing']?.timeStatus, 'after_export');
+    assert.equal(file.sources.rdap.fetchedAt, '2026-07-11T01:02:03.000Z');
+    validateLookupEvidenceArtifactStructure(file);
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(file));
+    assert.match(replay.limitations.join(' '), /Registrar standing: assessment withheld.*later than the export/u);
+    assert.match(buildLookupEvidenceReport(file).limitations.join(' '), /Registrar standing: assessment withheld/u);
+    assert.equal(replay.sources.some(row => row.id === 'registrar-accreditation'), false);
+    const stale = { ...file, analysis: { ...file.analysis, registrarStanding: response.registrarStanding } };
+    assert.throws(() => validateLookupEvidenceArtifactStructure(stale));
+    await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(stale)));
+    for (const registrarStanding of [{}, { ...recordValue(response.registrarStanding), ianaId: '7' }]) {
+      assert.throws(() => evidence.buildLookupEvidence({ ...response, registrarStanding }, { generatedAt }), /standing/u);
+    }
+  });
+
+  test('qualifies individual observations through export, verification, replay and claim projections', async () => {
+    const response = fixtureResponse();
+    const generatedAt = '2026-07-11T01:02:04.000Z';
+    const later = '2026-07-11T01:02:05.000Z';
+    const available = recordValue(response.availability);
+    Object.assign(recordValue(available.dns), {
+      observedAt: later, source: 'dns',
+      delegation: { observedAt: later, status: 'partial' },
+      caaPolicy: { observedAt: later, status: 'partial', policyVersion: 1 },
+    });
+    const page = { html: '<main>Example</main>', observedAt: later };
+    available.pageRoleProfile = analyzePageRole(page);
+    available.clientBehaviorProfile = analyzeClientBehavior(page);
+    recordValue(recordValue(available.tls).certificate).validTo = '2027-05-01T12:00:00.000Z';
+    const original = structuredClone(response);
+    const file = evidence.buildLookupEvidence(response, { generatedAt });
+    assert.deepEqual(response, original);
+    validateLookupEvidenceArtifactStructure(file);
+    assert.equal(file.sources.whois.queriedAt, generatedAt);
+    assert.equal(file.sources.network?.rdap?.fetchedAt, null);
+    const projected = requiredValue(file.analysis.availability);
+    const children = {
+      delegation: recordValue(projected.dns).delegation,
+      caa: recordValue(projected.dns).caaPolicy,
+      'browser-libraries': recordValue(projected.technologyProfile).browserLibraryProfile,
+      credentialSurface: projected.credentialSurfaceProfile,
+      'structured-data': projected.structuredDataIdentity,
+      'page-role': projected.pageRoleProfile,
+      'client-behaviour': projected.clientBehaviorProfile,
+    };
+    for (const [id, child] of Object.entries(children)) {
+      assert.equal(recordValue(child).observedAt, null, id);
+      assert.deepEqual(recordValue(file.diagnostics.clockIssues)[id], { timeStatus: 'after_export', reportedAt: later }, id);
+    }
+    assert.equal(file.sources.network?.network?.databaseUpdatedAt, '2026-07-10T00:00:00.000Z');
+    assert.equal(recordValue(recordValue(file.analysis.availability?.tls).certificate).validTo, '2027-05-01T12:00:00.000Z');
+    const replay = await parseLookupEvidenceReplay(JSON.stringify(file), {
+      includeTlsLeafObservation: true, includeMxObservation: true, includeAddressObservations: true, includeDnsChangeObservation: true,
+    });
+    for (const id of ['dns', 'http', 'tls', 'page-identity', 'technology', 'security-posture',
+      'security-txt', 'sslbl', 'network-context', 'reverse-dns'] as const) {
+      assert.equal(file.diagnostics.clockIssues?.[id]?.timeStatus, 'after_export', id);
+      const item = requiredValue(replay.sources.find(row => row.id === id));
+      assert.equal(item.observedAt, null, id);
+      assert.equal(item.complete, false, id);
+      assert.match(item.limitations.join(' '), /later than the export/u);
+    }
+    assert.equal(replay.tlsLeafObservation?.complete, false);
+    assert.equal(replay.mxObservation?.complete, false);
+    assert.equal(replay.dnsChangeObservation?.recursiveNs.observedAt, null);
+    assert.ok(replay.graph.edges.length);
+    assert.ok(replay.graph.edges.every(edge => !edge.observedAt || edge.observedAt <= generatedAt));
+    for (const change of [
+      { dns: { timeStatus: 'after_export', reportedAt: generatedAt } },
+      { other: { timeStatus: 'rejected' } },
+      { tls: { timeStatus: 'rejected', reportedAt: later } },
+    ]) {
+      const bad = structuredClone(file);
+      Object.assign(recordValue(bad.diagnostics.clockIssues), change);
+      assert.throws(() => validateLookupEvidenceArtifactStructure(bad));
+      await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(bad)));
+    }
+    for (const time of [generatedAt, later]) {
+      const bad = structuredClone(file);
+      recordValue(bad.sources.reverseDns).observedAt = time;
+      assert.throws(() => validateLookupEvidenceArtifactStructure(bad));
+      await assert.rejects(parseLookupEvidenceReplay(JSON.stringify(bad)));
+    }
   });
 
   test('retains an explicitly supplied bounded IDN analysis without reading browser state', () => {

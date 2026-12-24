@@ -21,18 +21,33 @@ function qr() {
 export function selectedQrFixture(): Uint8Array { return encode(qr()); }
 
 /** A small genuine PDF with text, a URI annotation and an embedded QR image. */
-export function selectedPdfFixture(encrypted = false, lines = ['https://pdf-text.example/private?token=private-value']): Uint8Array {
+export function selectedPdfFixture(encrypted = false, lines = ['https://pdf-text.example/private?token=private-value'], layout: 'plain' | 'repeat' | 'skew' | 'appearance' | 'clip' | 'form' | 'oversized' = 'plain'): Uint8Array {
   const image = qr(), pixels = zlibSync(image.data);
   const labels = lines.map(line => '(' + line.replace(/[\\()]/gu, '\\$&') + ') Tj').join(' 0 -20 Td ');
-  const content = 'BT /F1 12 Tf 20 760 Td ' + labels + ' ET\nq 220 0 0 220 20 400 cm /Im0 Do Q';
+  const content = layout === 'appearance' ? 'q Q' : layout === 'oversized' ? 'q Q '.repeat(100_001)
+    : layout === 'clip' ? 'q 0 0 60 60 re W n 220 0 0 220 20 400 cm /Im0 Do Q'
+    : layout === 'form' ? 'q /Panel Do Q'
+    : 'BT /F1 12 Tf 20 760 Td ' + labels + ' ET\nq 220 0 0 220 20 400 cm /Im0 Do Q' +
+    (layout === 'repeat' ? '\nq 220 0 0 220 250 400 cm /Im0 Do Q\nq 220 0 0 220 20 120 cm /Im0 Do Q'
+      : layout === 'skew' ? '\nq 220 15 0 220 250 400 cm /Im0 Do Q' : '');
+  const extra = layout === 'repeat' ? [
+    ['20 400 240 620','https://document-qr.example/private?token=private-value'],
+    ['20 400 240 620','https://document-qr.example/other'],
+    ['260 400 470 620','https://billing.example/other'],
+    ['260 400 470 620','mailto:help@example.test'],
+    ['240 120 341 340','https://adjacent.example/'],
+  ].map(([rect,uri]) => `<< /Type /Annot /Subtype /Link /Rect [${rect}] /A << /S /URI /URI (${uri}) >> >>`) : [];
   const objects = [
     text('<< /Type /Catalog /Pages 2 0 R >>'),
     text('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'),
-    text('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> /XObject << /Im0 7 0 R >> >> /Contents 5 0 R /Annots [6 0 R] >>'),
+    text(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> /XObject << /Im0 7 0 R ${layout === 'form' ? '/Panel 8 0 R' : ''} >> >> /Contents 5 0 R ${extra.length ? '/Rotate 90 /CropBox [10 10 590 790]' : ''} /Annots [6 0 R ${extra.join(' ')}] >>`),
     text('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'),
     text(`<< /Length ${text(content).length} >>\nstream\n${content}\nendstream`),
-    text('<< /Type /Annot /Subtype /Link /Rect [20 740 200 780] /A << /S /URI /URI (https://pdf-link.example/private?token=private-value) >> >>'),
+    text(`<< /Type /Annot /Subtype /Link /Rect [20 740 200 780] ${layout === 'appearance' ? '/AP << /N 8 0 R >>' : ''} /A << /S /URI /URI (https://pdf-link.example/private?token=private-value) >> >>`),
     join([text(`<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${pixels.length} >>\nstream\n`), pixels, text('\nendstream')]),
+    ...(layout === 'appearance' || layout === 'form' ? [
+      text('<< /Type /XObject /Subtype /Form /BBox [0 0 128 128] /Resources << /XObject << /Im0 7 0 R >> >> /Length 11 >>\nstream\nq /Im0 Do Q\nendstream'),
+    ] : []),
     ...(encrypted ? [text(`<< /Filter /Standard /V 1 /R 2 /O <${'00'.repeat(32)}> /U <${'00'.repeat(32)}> /P -4 >>`)] : []),
   ];
   const parts: Uint8Array[] = [text('%PDF-1.7\n')], offsets = [0];

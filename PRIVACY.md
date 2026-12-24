@@ -77,6 +77,10 @@ The optional decorative source-map cover reduces only the selected fictional
 map to numeric geometry in page memory. It has no labels, export or saved state
 and clears on replacement, stage change or reset. It is not anonymisation.
 
+An explicit mail posture review can query the initial SPF record and up to
+ten more DNS TXT records for reachable include or redirect names. Those
+names are disclosed to the resolver. This is not a sender verification.
+
 ## Standalone local application
 
 The optional local application stores saved collections, recovery drafts and
@@ -108,6 +112,14 @@ machine under the existing request policy; `--offline` disables collection.
 
 ## Browser-local processing
 
+The Lookup comparison shelf keeps selected facts in page memory for the
+current result. Reviewing the shelf shows selected values. Presentation mode
+conceals values and sources until you reveal them. Changing presentation
+layouts, stepping between facts or leaving the tab hides them again.
+Leaving presentation mode shows the full result again. Neither feature
+sends the selection anywhere or redacts saved files, exports or the rest of
+your screen.
+
 The default workspace and unencrypted named workspaces store bounded
 collections in IndexedDB as plaintext JSON. These include Cases, Brand Profiles, watchlists, shortlist
 entries, campaigns, certificate-search history, custom rules, retained
@@ -119,6 +131,19 @@ Saved Case, Bulk and watchlist evidence can retain page and favicon collection
 outcomes, not response bodies. Incomplete checks do not replace usable watchlist
 baselines or establish signal removal. Historical records without these
 outcomes remain readable with unknown collection quality.
+
+Saved Bulk rows and watchlists record whether RDAP, WHOIS or a live DNS answer
+supplied the registrar, nameservers, registration dates and privacy status.
+Watchlist baselines can retain the last comparable value from up to two named
+sources per field, including across incomplete checks. These values are included
+in watchlist exports, workspace backups and deliberately scheduled watchlists.
+Keeping them makes no additional requests.
+Each watchlist member can also keep the time of its own last check. If a Bulk
+response gives no overall time, the saved row keeps the time this browser
+received it, marked as a receipt time. Local storage, watchlist and Bulk
+exports, and workspace backups include these details. Bulk review manifests and
+indicator files leave a receipt time out. In older records these details stay
+unknown and are never filled in.
 
 Brand candidate review retains bounded source names/revisions, full observed
 hostnames, source-reported intervals, local first-retention times, matching
@@ -144,6 +169,16 @@ timestamps, query types, response codes, answer counts and truncation flags
 reach the preview. Raw answer values, client and resolver addresses, connection
 identifiers and other log fields are not shown or retained. There is no export,
 Case import, upload or source request for this preview.
+
+In a Case's **Response** section, the private DNS exposure replay reads one
+selected Zeek DNS excerpt the same way, for an explicitly chosen cohort of up
+to 20 exact hostnames and a required time window. The derived result holds
+only per-hostname row counts, times, question types, response codes, answer
+presence, truncation flags and sensor names seen on those cohort rows. For the
+rest of the excerpt only row counts are kept. Client identifiers, addresses,
+ports, connection identifiers, answer values, unrelated rows and their sensor
+names and times are dropped, and the file is not retained. The result enters a containment
+rehearsal only when you select it, and a download contains only that result.
 
 Domain-feed file import processes a selected plain-domain file locally, without
 uploading it or querying its domains. Only deliberately retained candidates,
@@ -197,6 +232,9 @@ Brand domain-exclusion previews use entered examples and optionally selected
 Case domains already retained in the current workspace. Inputs and preview
 results stay in page memory. Discover's excluded-candidate disclosure reuses its
 existing transient candidate set; neither view collects or saves new evidence.
+When you continue to Bulk, Lookalikes and Name ideas can include excluded names
+as local coverage context, not as collection targets. Other Discover handoffs
+transfer only selected candidates.
 
 Image comparison and region editing run in page memory. Explicitly retained
 edits are separate PNG files with their own digests, source-file fingerprints
@@ -534,6 +572,16 @@ security.txt and external intelligence results are not retained as a hosted
 investigation record. Hosting, edge and function providers can retain ordinary
 request or function-log metadata under their own configured policies.
 
+When you open Lookup from the Dashboard with a URL, only the hostname and
+selected depth go into the destination address. The original path, query and
+fragment are not included.
+
+Bulk and multi-target Lookup process pasted URLs in your browser. Only the
+hostname passes from Lookup to Bulk. Bulk scans and saves the registrable
+domain, not the URL path, query or fragment. URLs with credentials, IP
+addresses or single-label hosts are rejected before collection. Put each
+URL on its own line or quote its CSV field.
+
 By default, for a URL pasted into Lookup, the browser sends only its full hostname for
 collection, without the port, path, query or fragment. Credential-bearing URLs
 are rejected. Deliberate retention of an exact Incident URL in a Case remains
@@ -631,9 +679,9 @@ analyst search terms. Disabling the connection does not delete its cache;
 deletion is a separate operator action. Feed membership and a missing match
 are not verdicts about a domain.
 
-The retained SSLBL certificate projection is matched locally. Lookup
-does not send its target or certificate to SSLBL. Opening a separately labelled
-matching-record link is ordinary deliberate navigation to that provider.
+The historical SSLBL archive is matched locally. No refresh contacts SSLBL
+and Lookup does not send it a target or certificate. Opening a matching-record
+link in an older result is deliberate navigation to that provider.
 
 Registrar standing is matched locally using only the numeric IANA ID already
 present in registration evidence. Lookup makes no additional IANA or ICANN
@@ -656,8 +704,8 @@ selected ordinary Case export prepares an isolated in-memory index. The selected
 file is not merged with the workspace, and its record IDs are not used as links
 to records in the workspace. Closing either review discards its selection.
 
-An optional hosted source-edition worker contacts fixed public certificate,
-known-exploited, registrar-standing and infrastructure publishers independently
+An optional hosted source-edition worker contacts fixed public
+known-exploited vulnerability, registrar-standing and infrastructure publishers independently
 of lookups. Its site store contains bounded public projections, digests and
 controls. Registrar and infrastructure candidates require operator review. Authenticated
 production Deep domain Lookup reads fixed edition keys, not target-derived
@@ -674,7 +722,8 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection and ordinary storage metadata needed to operate it. The configured
+projection, including each member's check time and source-labelled registration baselines, and
+ordinary storage metadata needed to operate it. The configured
 store (the hosting platform's Blob store or a private SQLite file on a
 self-hosted Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key
@@ -838,6 +887,18 @@ timestamps, version metadata and free-form diagnostic details. Normal detailed
 diagnostics can include error messages and should be inspected before sharing.
 The summary does not enable network checks or automatically save or upload anything.
 
+Local continuity reviews use selected release inventories, service
+declarations, recovery aliases, communication samples, aggregate asset logs,
+app associations and certificate observations. Registration recovery compares
+two selected Lookup files. Optional DNS and HAR excerpts may contain
+sensitive data. Supply only the necessary rows. These reviews do not upload
+files, save inventories or test a live service.
+An optional continuity follow-up note lists review times, release
+positions or route counts and next steps, without hostnames, versions or
+account aliases. Local command output includes the supplied aliases;
+handle it
+privately.
+
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
 their times. When the intended MX check is selected, it also shows the
@@ -948,6 +1009,13 @@ rank and digest as analyst context, separate from its evidence. If there is
 no room for a new rank, existing ranks stay and the evidence refresh still runs.
 Private backups and internal and trusted packs keep retained ranks; public packs leave them out.
 
+The optional comparisons of return addresses, post-reset access, forwarded
+messages, PDF link and code placement, mail signing keys and checkout scripts
+run locally. They can reveal address differences, account aliases, message
+relationships or page locations on screen. These comparisons do not save the
+supplied reference values or add the previews to intake exports. Saving an
+original or exporting an ordinary intake review remains a separate choice.
+
 Message intake processes selected text, email, calendar, still PNG, PDF, DOCX and HAR files
 locally, without opening links or executing attachments. Exact URLs remain in
 the temporary review; downloaded summaries omit paths, queries, fragments,
@@ -1029,6 +1097,33 @@ preview excludes these requests and cannot be exported as a containment handoff.
 The handoff performs no action and does not resolve open requests. Registration
 history boundaries are separately declared references to retained Case evidence,
 not verified ownership events, and leave historical decisions unchanged.
+
+Comparing two controls, reviewing follow-up cohorts and replaying frozen Case
+exports use local evidence only. The comparison does not apply a policy.
+Replay choices stay in the open review unless you explicitly download a
+private false-positive reference. Treat that file and the Cases it refers to
+as private.
+
+A containment rehearsal compares one literal proposed rule with Case objects
+and protected references you select, offline. It records hosts, schemes and
+ports, and exact paths only if you choose to include them; otherwise paths are
+digests. Rejected input, credentials, queries and fragments are never included. A reviewed rehearsal and a later
+containment outcome review are saved only when you choose to, as retained Case
+files with a local review summary; neither changes an action, request, closure
+or Case status, and no control is sent, applied or scheduled.
+
+The optional local browser companion is a separate unpacked extension you
+load yourself. When you select a link from its context menu, the companion
+reads the link and the address of the page you selected it on. You can also
+choose the current tab's address instead. For an accepted selection it keeps
+the selected address without its query or fragment, the source page's origin
+(scheme, host and port) and the selection time in session memory for that tab.
+A refused link clears the previous selection and badge. Neither address is
+saved on refusal. You can save the selected address as a local text file and
+an optional intake declaration that includes the selection time and the source
+hostname when its complete reference fits within 160 characters.
+The companion reads no page content, cookies, sign-in state or form
+values, makes no network request and sends nothing to WHOISleuth or anyone else.
 
 The isolated `dnssec-validate` and `mail-transport` commands require a selected
 literal public resolver, local trust-anchor document and explicit
@@ -1167,6 +1262,10 @@ An explicit comparison opens only the selected pair, preserving each Case and
 file-source declaration. Prepared bytes and results stay in page memory, are
 excluded from printing and exports, and clear when the selection, source state,
 workspace or page changes. No content index, upload or collection is added.
+Masks change the local comparison only. Both crop previews still show the
+original pixels. Separate destination context comes from the retained Case,
+not a request to the site.
+
 Screenshot region search reads one selected local PNG and up to eight selected
 retained originals after an explicit search. Regions and matches stay in memory
 and are not saved, sent, printed or exported.
@@ -1256,10 +1355,16 @@ Different exports have different sensitivity:
 
 - a full saved Lookup can contain targets, bounded source endpoints and timings,
   raw RDAP publications, WHOIS response bodies and publicly published contacts;
-- current Lookup evidence schema 31 excludes raw registration payloads,
-  expanded contacts, credentials and complete query-bearing URLs. Published v2
-  schemas 27–30 and exact v1 schema 26 remain readable; schema 26 may contain public
-  contact fields. Schema 31 retains the bounded WHOIS registration classification,
+- current Lookup evidence schema 33 excludes raw registration payloads,
+  expanded contacts, credentials and complete query-bearing URLs. It records
+  how each registration time was checked, without using a rejected time to
+  date a publication. If an otherwise valid source time falls after the
+  export, that time is retained only to explain the clock difference.
+  Clock notes identify affected evidence, not the underlying response.
+  Registrar standing is omitted if either review is too late.
+  Supported v2 schemas 27–32 and exact v1 schema 26 remain readable;
+  schema 26 may contain public contact fields.
+  Schema 31 retains the bounded WHOIS registration classification,
   not the underlying raw response or contacts;
 - Case, workspace, Case-pack, graph, campaign and response files can identify
   investigated targets or contain analyst-authored material; and

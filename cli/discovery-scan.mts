@@ -9,6 +9,7 @@ import { REGISTERED_STATES, BULK_CSV_METADATA_COLUMNS, availabilityState, bulkCs
 import { cliCsvCell } from './csv.mts';
 import { CliUsageError } from './errors.mts';
 import { terminalSafeJson } from './formatters/json.mts';
+import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
 
 export const CLI_DISCOVERY_SCAN_SCHEMA = 'whoisleuth.cli.discovery-scan';
@@ -124,6 +125,7 @@ function normalizedCandidate(candidate: Candidate) {
 function reviewFor(item: BulkLookupResult, domain: string, allowlist: ReadonlySet<string>) {
   const state = availabilityState(item) || 'unknown';
   const dns = bulkDnsSummary(item);
+  const { hasNullMx } = dnsMailFlags(item.ok ? record(record(item.result).availability).dns : null, dns);
   const reasons: string[] = [];
   let lane: ReviewLane;
   if (allowlist.has(domain)) {
@@ -141,7 +143,7 @@ function reviewFor(item: BulkLookupResult, domain: string, allowlist: ReadonlySe
       ? 'Registration evidence indicates that the candidate is registered or in a registered lifecycle state.'
       : 'The observed state warrants analyst review before any conclusion.');
   }
-  if (dns.hasNullMx === true) reasons.push('A null MX record was observed, indicating that the domain does not accept mail under the published policy.');
+  if (hasNullMx === true) reasons.push('A null MX record was observed, indicating that the domain does not accept mail under the published policy.');
   else if (dns.mx.length) reasons.push('One or more MX records were observed; mail capability requires separate passive review.');
   return { lane, reasons, state };
 }

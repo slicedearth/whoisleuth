@@ -14,7 +14,15 @@ export type TerminalInput = {
   off?(event: 'data' | 'end', listener: (chunk?: unknown) => void): unknown;
 };
 
-type TerminalQuestionOptions = Readonly<{ input: TerminalInput; output: WritableTerminal; signal?: AbortSignal }>;
+type LineNavigation = Readonly<{
+  render(text: string, movement: number): void;
+  select(): string | null;
+  listen?(callback: () => void): void;
+  unlisten?(callback: () => void): void;
+}>;
+type TerminalQuestionOptions = Readonly<{
+  input: TerminalInput; output: WritableTerminal; signal?: AbortSignal; navigation?: LineNavigation;
+}>;
 
 export function terminalInputWasIdle(input: TerminalInput): boolean {
   // A new Node TTY has readableFlowing === null and isPaused() === false.
@@ -67,6 +75,27 @@ function boundedInteractiveAnswer(value: unknown): string {
   return supplied.trim();
 }
 
+/** A dropped file is one literal argument, not shell input. Only decode one
+ * outer quote pair or Finder's escaping. Never expand variables or globs. */
+export function interactivePath(answer: unknown): string {
+  const value = boundedInteractiveAnswer(answer);
+  if (!value) return '';
+  const quote = value[0];
+  const invalid = () => new CliUsageError('Enter one local file path with matching quotes, or drop a single file.');
+  let path = value;
+  if (quote === '"' || quote === "'") {
+    path = value.slice(1, -1);
+    if (!value.endsWith(quote) || !path.trim() || path.includes(quote)) throw invalid();
+  } else {
+    if (/["']$/u.test(value) && !/\\["']$/u.test(value)) throw invalid();
+    if (!/^(?:[a-z]:|\\\\)/iu.test(value)) {
+      path = value.replace(/\\([ !"#$&'()*;<>?\[\]\\`{|}~])/gu, '$1');
+    }
+  }
+  if (/^(?:[a-z][a-z0-9+.-]*:\/\/|\\\\|\/\/)/iu.test(path)) throw invalid();
+  return path;
+}
+
 function abortError(): DOMException {
   return new DOMException('Aborted', 'AbortError');
 }
@@ -75,7 +104,7 @@ function readBoundedInteractiveLine(
   prompt: string,
   options: TerminalQuestionOptions,
 ): Promise<string> {
-  const { input, output, signal } = options;
+  const { input, output, signal, navigation } = options;
   if (signal?.aborted) return Promise.reject(signal.reason || abortError());
   const previousRaw = input.isRaw === true;
   const wasIdle = terminalInputWasIdle(input);
@@ -85,6 +114,8 @@ function readBoundedInteractiveLine(
   let characters: string[] = [];
   const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
   const decoder = new StringDecoder('utf8');
+  let escape = '';
+  let escapeTimer: ReturnType<typeof setTimeout> | undefined;
 
   return new Promise<string>((resolve, reject) => {
     const cleanup = (): Error | null => {
@@ -94,6 +125,8 @@ function readBoundedInteractiveLine(
           failure ||= error instanceof Error ? error : new Error('Interactive terminal cleanup failed.');
         }
       };
+      if (escapeTimer) clearTimeout(escapeTimer);
+      attempt(() => navigation?.unlisten?.(redraw));
       attempt(() => input.off?.('data', onData));
       attempt(() => input.off?.('end', onEnd));
       attempt(() => signal?.removeEventListener('abort', onAbort));
@@ -117,6 +150,11 @@ function readBoundedInteractiveLine(
     const rejectUsage = () => finish(undefined, new CliUsageError(
       'Interactive input must be bounded text without control characters.',
     ));
+    const redraw = (movement = 0) => {
+      try { navigation?.render(characters.join(''), movement); } catch (error) {
+        finish(undefined, error instanceof Error ? error : new Error('Interactive menu output failed.'));
+      }
+    };
     const onData = (chunk: unknown) => {
       if (settled) return;
       let rawChunk: Buffer;
@@ -145,7 +183,28 @@ function readBoundedInteractiveLine(
         return;
       }
       for (const character of value) {
+        if (settled) return;
+        if (navigation && (escape || character === '\u001b')) {
+          if (escapeTimer) clearTimeout(escapeTimer);
+          escape += character;
+          if (escape === '\u001b' || escape === '\u001b[' || escape === '\u001bO') {
+            escapeTimer = setTimeout(() => finish(undefined, abortError()), 80);
+          } else if (/^\u001b[\[O][ABCD]$/u.test(escape)) {
+            redraw(/[AD]$/u.test(escape) ? -1 : 1);
+            escape = '';
+          } else {
+            finish(undefined, abortError());
+            return;
+          }
+          continue;
+        }
         if (character === '\r' || character === '\n') {
+          if (navigation) {
+            redraw();
+            const selection = navigation.select();
+            if (selection !== null) finish(selection);
+            return;
+          }
           try { output.write('\n'); } catch (error) {
             finish(undefined, error instanceof Error ? error : new Error('Interactive terminal output failed.'));
             return;
@@ -165,6 +224,7 @@ function readBoundedInteractiveLine(
             const last = graphemes.segment(line).containing(line.length - 1)!;
             const removed = Array.from(last.segment);
             characters.length -= removed.length;
+            if (navigation) continue;
             const cells = Math.max(...removed.map(terminalCharacterWidth));
             const back = '\b'.repeat(cells);
             try { output.write(back + ' '.repeat(cells) + back); } catch (error) {
@@ -179,11 +239,16 @@ function readBoundedInteractiveLine(
           return;
         }
         characters.push(character);
+        if (navigation) {
+          if (characters.length > 80) return rejectUsage();
+          continue;
+        }
         try { output.write(character); } catch (error) {
           finish(undefined, error instanceof Error ? error : new Error('Interactive terminal output failed.'));
           return;
         }
       }
+      if (navigation) redraw();
     };
     const onEnd = () => {
       const remainder = decoder.end();
@@ -193,7 +258,11 @@ function readBoundedInteractiveLine(
     const onAbort = () => finish(undefined, signal?.reason instanceof Error ? signal.reason : abortError());
 
     try {
-      output.write(prompt);
+      if (navigation) {
+        navigation.listen?.(redraw);
+        navigation.render('', 0);
+      }
+      else output.write(prompt);
       input.on?.('data', onData);
       input.on?.('end', onEnd);
       signal?.addEventListener('abort', onAbort, { once: true });

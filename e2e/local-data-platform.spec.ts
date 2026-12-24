@@ -386,24 +386,24 @@ for (const scenario of ['records without legacy', 'records with stale legacy', '
   });
 }
 
-test('collection reads use a bounded cursor and stop at the configured maximum', async ({ page }) => {
+test('over-capacity collections are rejected before the first record body is read', async ({ page }) => {
   await page.addInitScript(({ casesId }) => {
-    const originalOpenCursor = IDBIndex.prototype.openCursor;
+    const originalCount = IDBIndex.prototype.count;
     const originalGetAll = IDBIndex.prototype.getAll;
-    const originalContinue = IDBCursor.prototype.continue;
-    const calls = { openCursor: [] as Array<string | null>, getAll: [] as Array<string | null>, casesContinued: 0 };
-    Object.defineProperty(window, '__whoisleuthCursorCalls', { value: calls, configurable: true });
-    IDBIndex.prototype.openCursor = function openCursor(query?: IDBValidKey | IDBKeyRange | null, direction?: IDBCursorDirection) {
-      calls.openCursor.push(typeof query === 'string' ? query : null);
-      return originalOpenCursor.call(this, query, direction);
+    const originalOpenCursor = IDBIndex.prototype.openCursor;
+    const calls = { counts: 0, reads: 0 };
+    Object.defineProperty(window, '__collectionReads', { value: calls });
+    IDBIndex.prototype.count = function (query) {
+      if (query === casesId) calls.counts++;
+      return originalCount.call(this, query);
     };
-    IDBIndex.prototype.getAll = function getAll(query?: IDBValidKey | IDBKeyRange | null, count?: number) {
-      calls.getAll.push(typeof query === 'string' ? query : null);
+    IDBIndex.prototype.getAll = function (query?: IDBValidKey | IDBKeyRange | null, count?: number) {
+      if (query === casesId || (query instanceof IDBKeyRange && query.lower[0] === casesId)) calls.reads++;
       return originalGetAll.call(this, query, count);
     };
-    IDBCursor.prototype.continue = function continueCursor(key?: IDBValidKey) {
-      if (this.key === casesId) calls.casesContinued += 1;
-      return key === undefined ? originalContinue.call(this) : originalContinue.call(this, key);
+    IDBIndex.prototype.openCursor = function (query, direction) {
+      if (query === casesId) calls.reads++;
+      return originalOpenCursor.call(this, query, direction);
     };
   }, { casesId: CASES_COLLECTION.id });
   await page.goto('/dashboard');
@@ -459,12 +459,7 @@ test('collection reads use a bounded cursor and stop at the configured maximum',
 
   await expect(page.getByRole('heading', { name: 'Browser-local data unavailable' })).toBeVisible();
   await expect(page.getByText('Cases exceeds its bounded record count.')).toBeVisible();
-  const calls = await page.evaluate(() => (
-    window as typeof window & {
-      __whoisleuthCursorCalls?: { openCursor: Array<string | null>; getAll: Array<string | null>; casesContinued: number };
-    }
-  ).__whoisleuthCursorCalls);
-  expect(calls?.openCursor).toContain(CASES_COLLECTION.id);
-  expect(calls?.getAll).not.toContain(CASES_COLLECTION.id);
-  expect(calls?.casesContinued).toBe(CASES_COLLECTION.maximumRecords);
+  const calls = await page.evaluate(() => Reflect.get(window, '__collectionReads') as { counts: number; reads: number });
+  expect(calls.counts).toBeGreaterThan(0);
+  expect(calls.reads).toBe(0);
 });

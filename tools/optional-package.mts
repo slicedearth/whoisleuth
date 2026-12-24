@@ -67,27 +67,58 @@ export function optionalPackageInputs(value: unknown, policy: Readonly<{
   return Object.freeze({ sources: [...sources].sort(), dependencies: [...dependencies].sort() });
 }
 
-export function assertInstalledPackageDependencies(installedValue: unknown, reviewedValue: unknown, direct: readonly string[], packageName: string): number {
+/**
+ * Every installed dependency must carry a reviewed identity (name, version and
+ * integrity). With `installedFrom`, direct dependencies are compared where the
+ * installed package actually resolves them, which keeps valid hoisting. With
+ * `requireReviewedClosure`, every reviewed identity reached without an optional
+ * edge from the direct dependencies must also be installed. Packages reached only
+ * through optional edges (for example OS-gated) may be absent; the lock entry's
+ * own `optional` flag describes the whole application install, not this closure.
+ * This detects drift in one validation install; it does not freeze later installs.
+ */
+export function assertInstalledPackageDependencies(installedValue: unknown, reviewedValue: unknown, direct: readonly string[], packageName: string,
+  options: Readonly<{ installedFrom?: string; requireReviewedClosure?: boolean }> = {}): number {
   const installed = object(object(installedValue, 'Installed lockfile').packages, 'Installed packages');
   const reviewed = object(object(reviewedValue, 'Reviewed lockfile').packages, 'Reviewed packages');
-  const allowed = new Set(productionDependencyInstallPaths(reviewedValue, direct).map(location => {
-    const entry = object(reviewed[location], 'Reviewed dependency');
-    return JSON.stringify([location.split('node_modules/').at(-1), entry.version, entry.integrity]);
-  }));
+  const identity = (location: string, entry: Record<string, unknown>) => JSON.stringify([location.split('node_modules/').at(-1), entry.version, entry.integrity]);
+  const reviewedLocations = productionDependencyInstallPaths(reviewedValue, direct);
+  const allowed = new Set(reviewedLocations.map(location => identity(location, object(reviewed[location], 'Reviewed dependency'))));
   const entries = Object.entries(installed);
   if (entries.length > MAX_PACKAGE_PROCESSING_ITEMS) throw new Error('Installed package dependencies exceed their processing bound.');
   let count = 0;
+  const present = new Set<string>();
   for (const [location, value] of entries) {
     if (!location || location === `node_modules/${packageName}`) continue;
     boundedSafeRelativePath(location, 'Installed dependency');
     const entry = object(value, 'Installed dependency');
     const name = location.split('node_modules/').at(-1)!;
-    if (!allowed.has(JSON.stringify([name, entry.version, entry.integrity]))) {
+    const installedIdentity = identity(location, entry);
+    if (!allowed.has(installedIdentity)) {
       throw new Error(`Installed dependency ${name}@${String(entry.version).slice(0, 80)} differs from the reviewed lockfile (version or integrity).`);
     }
+    present.add(installedIdentity);
     count++;
   }
-  for (const name of direct) if (!installed[`node_modules/${name}`]) throw new Error('An installed package dependency is missing.');
+  if (options.installedFrom === undefined) {
+    for (const name of direct) if (!installed[`node_modules/${name}`]) throw new Error('An installed package dependency is missing.');
+  } else {
+    for (const name of direct) {
+      const actual = resolveInstalledDependency(installed, options.installedFrom, name);
+      const expected = resolveInstalledDependency(reviewed, '', name);
+      if (!actual || !expected || identity(actual, object(installed[actual], 'Installed dependency')) !== identity(expected, object(reviewed[expected], 'Reviewed dependency'))) {
+        throw new Error(`Installed direct dependency ${name} does not resolve to its reviewed identity.`);
+      }
+    }
+  }
+  if (options.requireReviewedClosure) {
+    for (const location of productionDependencyInstallPaths(reviewedValue, direct, { omitOptionalDependencies: true })) {
+      const entry = object(reviewed[location], 'Reviewed dependency');
+      if (!present.has(identity(location, entry))) {
+        throw new Error(`Reviewed runtime dependency ${location.split('node_modules/').at(-1)} is missing from the installation.`);
+      }
+    }
+  }
   return count;
 }
 

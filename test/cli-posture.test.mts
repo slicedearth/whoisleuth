@@ -232,7 +232,8 @@ describe('posture runner', () => {
       checkDomainPosture: async () => { throw new Error(`resolver failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Domain posture audit failed: resolver failed /);
+    assert.match(stderr.value(), /^Domain posture audit failed: .*Diagnostic details withheld\. Next: Run "whoisleuth posture --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: resolver failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

@@ -387,3 +387,36 @@ test('identity recovery comes only from reported actions and never treats page r
   assert.match(consent.nextSteps.find(step => step.id === 'followup')!.detail, /does not show/u);
   assert.throws(() => reviewIdentityIncident({ reportedActions: ['unknown'] }), /Reported action/u);
 });
+
+test('supplier changes require linked originals, not an edited quote or a reused message ID', async () => {
+  const email = (id:string, day:number, body:string, reply='') => [
+    'From: accounts@sender.example', 'Message-ID: <' + id + '@sender.example>',
+    'Date: ' + day + ' Apr 2026 13:00:00 +0000', 'Content-Type: text/plain',
+    ...(reply ? ['In-Reply-To: <' + reply + '@sender.example>', 'Reply-To: another@sender.example'] : []),
+    '', body,
+  ].join('\r\n');
+  const account = 'BSB: 111-222\r\nAccount no: 123456';
+  const earlier = email('original',1,account);
+  const later = email('reply',2,account + '7\r\n> Account no: 1234567','original');
+  async function read(...items:string[]) {
+    const response = await runMessageBatchOperation({kind:'email-batch',reviewedAt:now,files:items.map(item => new Blob([item]))});
+    assert.equal(response.kind,'email-batch');
+    assert.doesNotMatch(JSON.stringify(response.result.conversation), /sender\.example|123456|111-222|sha256/);
+    return response.result.conversation;
+  }
+  const result = await read(later, earlier);
+  assert.equal(result.first,'2026-04-02T13:00:00.000Z');
+  assert.equal(result.rows[1]?.payment,'Changed');
+  assert.equal(result.rows[1]?.route,'Changed');
+  assert.equal(result.rows[1]?.quoted,true);
+  for (const copy of [earlier+'8', earlier.replaceAll('\r\n','\n'), earlier + '\r\n']) {
+    const ambiguous = await read(earlier, copy, later);
+    assert.equal(ambiguous.first, null);
+    assert.equal(ambiguous.rows.at(-1)?.payment, 'Unknown');
+    assert.match(ambiguous.rows.at(-1)!.status, /different bytes/u);
+  }
+  const quote = await read(earlier,email('followup',2,'> '+account,'missing'));
+  assert.match(quote.rows[1]!.status,/Request the original/);
+  assert.equal(quote.rows[1]?.payment,'Unknown');
+  assert.equal((await read(earlier, later.replace('From:', 'Unknown:'))).first, null);
+});

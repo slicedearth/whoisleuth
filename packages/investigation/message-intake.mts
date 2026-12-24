@@ -46,7 +46,7 @@ type EmailPartDigest = MessageIntakeResult['report']['messageParts'][number];
 /** Each reviewed part's ARC headers, for a transient structure preview; they never enter the intake report. */
 export type ArcHeaderObserver = (part: number, headers: readonly Readonly<{ name: string; value: string }>[]) => void;
 
-export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest) => void, onArcHeaders?: ArcHeaderObserver): Promise<MessageIntakeResult> {
+export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeKind, reviewedAt: string, qrText?: readonly string[], selectedEmail?: SelectedEmailObserver, onEmailPart?: (value: EmailPartDigest, headers: Email['headers'], plain: string | null) => void, onArcHeaders?: ArcHeaderObserver): Promise<MessageIntakeResult> {
   const base = await createIntakeReport(bytes, kind, reviewedAt);
   if (!['text', 'email', 'calendar', 'qr'].includes(kind)) throw new TypeError('Use the selected-file intake entry point for this format.');
   const links = createLinkIntake(), indicators = createIndicatorIntake(), identities: MessageIdentity[] = [], authenticationClaims: MessageAuthenticationClaim[] = [];
@@ -187,7 +187,12 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     const part = ++reviewedParts;
     const identity = { part, parentPart, digestSha256: parentPart === null ? base.source.digestSha256 : await sha256ArtifactBytes(input), byteLength: input.byteLength };
     messageParts.push(identity);
-    onEmailPart?.(identity);
+    if (onEmailPart) {
+      const types = mail.headers.filter(header => header.key === 'content-type');
+      const plain = types.length <= 1 && !mail.attachments.length &&
+        (types[0]?.value.split(';', 1)[0]?.trim().toLowerCase() ?? 'text/plain') === 'text/plain';
+      onEmailPart(identity, mail.headers, plain ? mail.text ?? null : null);
+    }
     headers(mail, part);
     const observer = parentPart === null ? selectedEmail : undefined;
     observer?.replyTo(mail.headers.filter(header => header.key === 'reply-to').map(header => header.value));

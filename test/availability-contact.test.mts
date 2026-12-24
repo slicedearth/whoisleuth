@@ -31,6 +31,7 @@ test('availability keeps the compact contact shape when RDAP exposes richer arra
     fast: true,
     rdapRecord: {
       upstreamStatus: 200,
+      fetchedAt: '2026-01-01T00:00:00.000Z',
       rdapServer: 'https://rdap.example/domain/example.com',
       parsed: {
         statuses: ['active'], nameservers: [], events: [],

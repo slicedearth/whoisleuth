@@ -1,7 +1,9 @@
 import { registryAccessProfileLabel } from '../registry-access.mts';
-import { isSupportedRegistryInsightsVersion } from '../../packages/contracts/registry-insights.mts';
-import { dnsAddressFamilyEvidence } from '../../packages/evidence/dns-query-outcome.mts';
+import { clockIssueSummary } from '../../lib/lookup-observation-times.mts';
+import { isSupportedRegistryInsightsVersion, registrationGuidanceLabel } from '../../packages/contracts/registry-insights.mts';
+import { dnsAddressFamilyEvidence, dnsMailFlags, dnsQueryAnswered, dnsQueryState, readDnsQueryOutcome } from '../../packages/evidence/dns-query-outcome.mts';
 import { lookupCollectionReceiptReview } from '../../packages/evidence/lookup-collection-review.mts';
+import { lookupReceiptDiagnosticStates } from '../../lib/lookup-progress.mts';
 import { resolveRegistrarReportingRoute } from '../../packages/investigation/registrar-reporting-routes.mts';
 import { registrationResellers } from '../../packages/investigation/registration-resellers.mts';
 import { appendTechnologyLines } from './terminal-technology.mts';
@@ -154,6 +156,7 @@ function addressSelectionLabel(value: unknown): string {
 }
 
 function certificateWarningVerdict(value: TerminalRecord): string {
+  if (value.verdict === 'listed' && value.status === 'stale') return 'Historical fingerprint match';
   if (value.verdict === 'listed') return 'Listed certificate review lead';
   if (value.verdict === 'not_listed' && value.status === 'success' && value.complete === true) {
     return 'No match in retained snapshot';
@@ -270,6 +273,7 @@ function formatTerminalLookup(
   const registrationLines = [
     `RDAP           ${titleCase(rdapDiagnostics.status)}`,
     `WHOIS          ${titleCase(whoisDiagnostics.status)}`,
+    ...clockIssueSummary(diagnostics.clockIssues),
   ];
   if (detail !== 'summary') {
     for (const [source, status] of [['rdap', rdapDiagnostics.status], ['whois', whoisDiagnostics.status]] as const) {
@@ -313,6 +317,13 @@ function formatTerminalLookup(
       unavailable: publications.filter((item) => item.state === 'unavailable').length,
     };
     registrationLines.push(`Lifecycle      ${titleCase(lifecycle.label)}`);
+    if (lifecycle.source === 'registry_rdap' || lifecycle.source === 'whois') {
+      const source = lifecycle.source === 'whois' ? 'WHOIS' : 'Registry RDAP';
+      const step = Array.isArray(lifecycle.acquisitionPath) && lifecycle.acquisitionPath[0];
+      if (typeof step === 'string' && (lifecycle.redemption === true || lifecycle.pendingRestore === true || lifecycle.pendingDelete === true)) {
+        registrationLines.push(`Next step      ${source} · ${registrationGuidanceLabel(lifecycle.stage, 'pendingRestore' in lifecycle)} · ${safeTerminalValue(step.slice(0, 500))}`);
+      }
+    }
     registrationLines.push(`Disclosure     RDAP ${titleCase(registryDisclosure.state)} · WHOIS ${titleCase(whoisDisclosure.state)}`);
     registrationLines.push(`Reconciliation ${titleCase(reconciliation.state)}`);
     registrationLines.push(`Publications   ${publicationCounts.complete} complete · ${publicationCounts.partial} partial · ${publicationCounts.unavailable} unavailable`);
@@ -384,9 +395,9 @@ function formatTerminalLookup(
       if (detail === 'verbose') {
         const unsettled = recordTypes.flatMap(([key, label]) => {
           const diagnostic = terminalRecord(dnsDiagnostics[key]);
-          return diagnostic.status && !['success', 'not_found'].includes(String(diagnostic.status))
-            ? [`${label} ${titleCase(diagnostic.status)}`]
-            : [];
+          if (!diagnostic.status || dnsQueryAnswered(diagnostic, dnsRecords[key] ?? null)) return [];
+          const limited = ['success', 'not_found'].includes(dnsQueryState(diagnostic));
+          return [`${label} ${titleCase(limited ? 'partial' : readDnsQueryOutcome(diagnostic) === 'invalid_response' ? 'error' : diagnostic.status)}`];
         });
         if (unsettled.length) dnsLines.push(`Query states   ${safeTerminalValue(unsettled.join(' · '))}`);
       }
@@ -395,9 +406,10 @@ function formatTerminalLookup(
       }
 
       mailLines.push(`Evidence       ${titleCase(dns.status)}`);
-      mailLines.push(`Mail exchange  ${lookupObservationLabel(dns.hasNullMx === true ? true : dns.hasMx, dns.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
-      mailLines.push(`SPF            ${lookupObservationLabel(dns.hasSpf, 'Record observed', 'No record observed')}`);
-      mailLines.push(`DMARC          ${lookupObservationLabel(dns.hasDmarc, 'Record observed', 'No record observed')}`);
+      const mail = dnsMailFlags(dns, dns);
+      mailLines.push(`Mail exchange  ${lookupObservationLabel(mail.hasNullMx === true ? true : mail.hasMx, mail.hasNullMx === true ? 'Null MX observed' : 'MX observed', 'No MX observed')}`);
+      mailLines.push(`SPF            ${lookupObservationLabel(mail.hasSpf, 'Record observed', 'No record observed')}`);
+      mailLines.push(`DMARC          ${lookupObservationLabel(mail.hasDmarc, 'Record observed', 'No record observed')}`);
       if (detail !== 'summary') {
         appendLookupRecordLine(mailLines, 'MX hosts', Array.isArray(dns.mxHosts) ? dns.mxHosts : []);
         appendLookupRecordLine(mailLines, 'SPF policy', dnsRecords.spf);
@@ -493,7 +505,9 @@ function formatTerminalLookup(
       certificateWarningLines.push(`Result         ${certificateWarningVerdict(sslbl)}`);
       const completeness = sourceCompleteness(sslbl);
       if (completeness) certificateWarningLines.push(`Completeness   ${completeness}`);
-      certificateWarningLines.push('Interpretation Review lead only; not a maliciousness verdict');
+      certificateWarningLines.push(sslbl.status === 'stale'
+        ? 'Interpretation Historical context only; no current verdict'
+        : 'Interpretation Review lead only; not a maliciousness verdict');
       if (detail !== 'summary' && sslbl.observedAt) certificateWarningLines.push(`Observed       ${safeTerminalValue(sslbl.observedAt)}`);
       if (detail === 'verbose') {
         const snapshot = terminalRecord(sslbl.snapshot);
@@ -759,7 +773,7 @@ function formatTerminalLookup(
   const collectionLines: string[] = [];
   if (detail === 'verbose') {
     collectionLines.push(`Generated      ${safeTerminalValue(document.generatedAt, 'unknown')}`);
-    const receipt = lookupCollectionReceiptReview(document.collectionReceipt);
+    const receipt = lookupCollectionReceiptReview(document.collectionReceipt, lookupReceiptDiagnosticStates(document));
     if (receipt) {
       collectionLines.push(`Original plan  ${receipt.selection}`);
       for (const choice of receipt.choices) collectionLines.push(`${choice.label}: ${choice.selected ? 'selected' : 'not selected'}`);

@@ -12,7 +12,7 @@ import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECKS, MAX_POSTURE_CHEC
 import { normalizeOpaqueReferenceId } from '../cases/opaque-reference-id.mts';
 import { normalizePageBaseline } from './page-baseline.mts';
 import { readCustomerActionReferences, type CustomerActionReference } from './brand-customer-actions.mts';
-import { normalizeCandidateObservations, normalizeCandidateExceptions, type BrandCandidateObservation, type BrandCandidateException } from './brand-candidate-workflow.mts';
+import { mergeCandidateObservations, normalizeCandidateObservations, normalizeCandidateExceptions, type BrandCandidateObservation, type BrandCandidateException } from './brand-candidate-workflow.mts';
 import { normalizeBrandKeywordCampaigns, mergeBrandKeywordCampaigns, type BrandKeywordCampaign } from './brand-keyword-campaign.mts';
 import type { PageBaseline } from './page-baseline.mts';
 import { isInformativePerceptualHash as isInformativeFaviconHash } from '../analysis/perceptual-hash-comparison.mts';
@@ -20,6 +20,8 @@ import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorksp
 import {
   BRAND_PROFILE_SCHEMA,
   BRAND_PROFILE_SCHEMA_VERSION,
+  MAX_CANDIDATE_OBSERVATIONS,
+  MAX_CANDIDATE_EXCEPTIONS,
   MAX_DESIRED_POSTURE_BASELINES,
   MAX_DESIRED_POSTURE_CHANGE_WINDOWS,
   MAX_DESIRED_POSTURE_OBSERVATIONS,
@@ -696,9 +698,9 @@ function normalizeOfficialChannels(value: unknown): OfficialChannel[] {
       : null;
     const url = normalizePublicUrl(item.url);
     if (!platform || !url) continue;
-    const key = url.toLowerCase();
-    if (output.has(key)) continue;
-    output.set(key, {
+    // URL parsing already canonicalises the host. Paths and other components can be case-sensitive.
+    if (output.has(url)) continue;
+    output.set(url, {
       platform,
       url,
       handle: boundedText(item.handle),
@@ -906,6 +908,32 @@ export function assertBrandProfileStoreBudget(profiles: unknown): BrandProfileSt
   return store;
 }
 
+function profileIdentityPairs(raw: unknown): [string, string][] {
+  const pairs: [string, string][] = [];
+  for (const item of profileList(raw).slice(0, MAX_PROFILES * 4)) {
+    const value = record(item);
+    const id = normalizeBrandProfileId(value.id);
+    const name = boundedText(value.name, MAX_PROFILE_NAME_LENGTH);
+    if (id && name) pairs.push([id, name.toLowerCase()]);
+  }
+  return pairs;
+}
+
+/** Check exact references even when the profile section itself is deselected. */
+export function conflictingBrandProfileIds(local: unknown, archived: unknown): ReadonlySet<string> {
+  const conflicts = new Set<string>();
+  if (archived === undefined) return conflicts;
+  const names = new Map<string, string>();
+  for (const input of [local, archived]) {
+    assertWorkspaceInputGraph(input, 'Brand Profile document', { maximumBytes: MAX_PROFILE_STORE_BYTES });
+    for (const [id, name] of profileIdentityPairs(input)) {
+      if (names.has(id) && names.get(id) !== name) conflicts.add(id);
+      names.set(id, name);
+    }
+  }
+  return conflicts;
+}
+
 export function mergeBrandProfiles(
   localRaw: unknown,
   importedRaw: unknown,
@@ -938,12 +966,7 @@ export function mergeBrandProfiles(
     }
     idNames.set(id, nameKey);
   };
-  for (const item of profileList(localRaw).slice(0, MAX_PROFILES * 4)) {
-    const value = record(item);
-    const id = normalizeBrandProfileId(value.id);
-    const name = boundedText(value.name, MAX_PROFILE_NAME_LENGTH);
-    if (id && name) retainIdName(id, name);
-  }
+  for (const [id, name] of profileIdentityPairs(localRaw)) retainIdName(id, name);
   for (const profile of local) retainIdName(profile.id, profile.name);
   const byName = new Map(local.map((profile) => [profile.name.toLowerCase(), profile]));
   const input = profileList(importedRaw);
@@ -979,14 +1002,28 @@ export function mergeBrandProfiles(
     if (!profile) { skipped++; continue; }
     if (existing) {
       profile.keywordCampaigns = keywordCampaigns;
-      profile.candidateObservations = normalizeCandidateObservations([...existing.candidateObservations, ...profile.candidateObservations]);
+      // Each collection has already been normalised. Combine by identity
+      // before enforcing capacity so a full list still accepts new evidence
+      // for a retained domain, without dropping another domain to make room.
+      const observations = new Map(existing.candidateObservations.map(candidate => [candidate.domain, candidate]));
+      for (const incoming of profile.candidateObservations) {
+        const previous = observations.get(incoming.domain);
+        if (!previous && observations.size >= MAX_CANDIDATE_OBSERVATIONS) {
+          throw new RangeError(`Combining these Brand Profiles exceeds the candidate domain limit of ${MAX_CANDIDATE_OBSERVATIONS}. No profiles were imported.`);
+        }
+        observations.set(incoming.domain, previous ? mergeCandidateObservations(previous, incoming)! : incoming);
+      }
+      profile.candidateObservations = [...observations.values()];
       const exceptions = new Map(existing.candidateExceptions.map(exception => [exception.id, exception]));
       for (const incoming of profile.candidateExceptions) {
         const old = exceptions.get(incoming.id);
+        if (!old && exceptions.size >= MAX_CANDIDATE_EXCEPTIONS) {
+          throw new RangeError(`Combining these Brand Profiles exceeds the candidate exception limit of ${MAX_CANDIDATE_EXCEPTIONS}. No profiles were imported.`);
+        }
         if (old && (old.domain !== incoming.domain || old.ruleKey !== incoming.ruleKey || old.purpose !== incoming.purpose)) throw new Error('An imported exception identifier changes its exact scope or purpose; no profiles were imported.');
         if (!old || incoming.revision > old.revision) exceptions.set(incoming.id, incoming);
       }
-      profile.candidateExceptions = normalizeCandidateExceptions([...exceptions.values()]);
+      profile.candidateExceptions = [...exceptions.values()];
     }
     retainIdName(profile.id, profile.name);
     if (existing) { byName.set(profile.name.toLowerCase(), profile); updated++; }

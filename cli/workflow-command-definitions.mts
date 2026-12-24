@@ -1,6 +1,6 @@
 import { INVESTIGATION_PLAN_RECIPES, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from './investigation-recipes.mts';
 import { positional, OPTIONAL_FILE_POSITIONAL, constraint, commandSeed, integer, BASE_INTEGER_RANGE, file, optionDefinition } from './command-definition.mts';
-import { DOMAIN_FEED_CATALOGUE } from '../packages/monitoring/domain-feed.mts';
+import { DOMAIN_FEED_CATALOGUE } from '../packages/monitoring/domain-feed-selection.mts';
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
 

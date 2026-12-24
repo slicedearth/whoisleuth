@@ -31,7 +31,7 @@
         </label>
         <ul>
           {#each selected.cases as sighting (sighting.caseId)}
-            {@const record = selected.type === 'hostname' ? cases.find(item => item.id === sighting.caseId) : undefined}
+            {const record = $derived(selected.type === 'hostname' ? cases.find(item => item.id === sighting.caseId) : undefined)}
             <li>
               <a href={caseWorkspaceHref(sighting.caseId, 'evidence')}>{sighting.caseTitle ?? sighting.caseDomain}</a>
               <p>{sighting.sources.map(source => CASE_PRIOR_SIGHTING_SOURCE_LABELS[source]).join(' · ')}</p>

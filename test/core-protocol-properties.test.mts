@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { domainToASCII } from 'node:url';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   MAX_ADVANCED_CONFUSABLE_VARIANTS,
@@ -55,8 +55,8 @@ function compressIpv6(groups: readonly number[]): string {
 }
 
 describe('core protocol property coverage', () => {
-  test('matches the IPv4 range table while rejecting unsafe transition forms', () => {
-    fc.assert(fc.property(ipv4Bytes, (bytes) => {
+  test('matches the IPv4 range table while rejecting unsafe transition forms', async () => {
+    await fc.assert(fc.property(ipv4Bytes, (bytes) => {
       const expected = referencePrivateIpv4(bytes);
       const [high, low] = ipv4HexGroups(bytes);
       assert.equal(isPrivateAddress(ipv4String(bytes)), expected);
@@ -66,8 +66,8 @@ describe('core protocol property coverage', () => {
     }), fastCheckParameters(500));
   });
 
-  test('classifies equivalent full and compressed IPv6 forms identically', () => {
-    fc.assert(fc.property(
+  test('classifies equivalent full and compressed IPv6 forms identically', async () => {
+    await fc.assert(fc.property(
       fc.array(fc.nat(0xffff), { minLength: 8, maxLength: 8 }),
       (groups) => {
         const full = groups.map((group) => group.toString(16).padStart(4, '0')).join(':');
@@ -76,8 +76,8 @@ describe('core protocol property coverage', () => {
     ), fastCheckParameters(300));
   });
 
-  test('rejects Teredo regardless of its embedded addresses', () => {
-    fc.assert(fc.property(ipv4Bytes, ipv4Bytes, (server, client) => {
+  test('rejects Teredo regardless of its embedded addresses', async () => {
+    await fc.assert(fc.property(ipv4Bytes, ipv4Bytes, (server, client) => {
       const [serverHigh, serverLow] = ipv4HexGroups(server);
       const [clientHigh, clientLow] = ipv4HexGroups(client);
       const obfuscatedHigh = ((~Number.parseInt(clientHigh, 16)) & 0xffff).toString(16);
@@ -87,7 +87,7 @@ describe('core protocol property coverage', () => {
     }), fastCheckParameters(300));
   });
 
-  test('keeps RDAP lifecycle conclusions independent of bounded event order', () => {
+  test('keeps RDAP lifecycle conclusions independent of bounded event order', async () => {
     const event = fc.record({
       eventAction: fc.constantFrom(
         'registration',
@@ -101,7 +101,7 @@ describe('core protocol property coverage', () => {
         .map((milliseconds) => new Date(milliseconds).toISOString()),
       eventActor: fc.string({ maxLength: 180 }),
     });
-    fc.assert(fc.property(
+    await fc.assert(fc.property(
       fc.array(event, { maxLength: 100 }),
       (events) => {
         const forward = normalizeRdapEvents(events);
@@ -115,8 +115,8 @@ describe('core protocol property coverage', () => {
     ), fastCheckParameters(200));
   });
 
-  test('keeps arbitrary bounded WHOIS text within normalized collection limits', () => {
-    fc.assert(fc.property(fc.string({ maxLength: 8_192 }), (response) => {
+  test('keeps arbitrary bounded WHOIS text within normalized collection limits', async () => {
+    await fc.assert(fc.property(fc.string({ maxLength: 8_192 }), (response) => {
       const parsed = parseWhoisChain([{
         server: 'whois.registry.example',
         response,
@@ -130,8 +130,8 @@ describe('core protocol property coverage', () => {
     }), fastCheckParameters(300));
   });
 
-  test('keeps generated confusables deterministic, unique, and within declared budgets', () => {
-    fc.assert(fc.property(asciiLabel, (label) => {
+  test('keeps generated confusables deterministic, unique, and within declared budgets', async () => {
+    await fc.assert(fc.property(asciiLabel, (label) => {
       const result = advancedConfusableVariantsForAscii(label);
       const estimate = estimateAdvancedConfusableVariants(label);
       assert.deepEqual(advancedConfusableVariantsForAscii(label), result);

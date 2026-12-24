@@ -26,7 +26,7 @@
   const chartId = $props.id();
 </script>
 
-<section class="collection-timing" class:card={!embedded} class:embedded aria-labelledby="collection-timing-title">
+<section class={['collection-timing', { card: !embedded, embedded }]} aria-labelledby="collection-timing-title">
   <header>
     <div>
       {#if !embedded}<p class="eyebrow">Request diagnostics</p>{/if}
@@ -71,7 +71,7 @@
 
   {#if chart.sources.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable diagnostic chart must be keyboard reachable -->
-    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`} use:horizontalKeyboardScroll>
+    <div class="timing-chart" role="img" tabindex="0" aria-label={`Overlapping collection timing for ${chart.sources.length} source branches`} {@attach horizontalKeyboardScroll}>
       <svg class="data-chart" width={chart.width} height={chart.height} viewBox={`0 0 ${chart.width} ${chart.height}`} aria-hidden="true">
         <defs>
           <linearGradient id={`${chartId}-bar`}><stop offset="0" class="bar-stop-start" /><stop offset="1" class="bar-stop-end" /></linearGradient>
@@ -82,7 +82,7 @@
           <text x={tick.x} y="13" text-anchor="middle" class="tick-label chart-axis-text">{formatCollectionDuration(tick.value)}</text>
         {/each}
         {#each chart.sources as source, sourceIndex}
-          <g class:rejected={source.outcome === 'rejected'} class="timing-source">
+          <g class={['timing-source', { rejected: source.outcome === 'rejected' }]}>
             <text x="8" y={source.y + 13}>{displaySourceLabel(source.label)}</text>
             <!-- Bars grow from their exact start and rest at their exact measured width. -->
             <rect class="chart-grow" style={`--chart-index:${sourceIndex}`} fill={`url(#${chartId}-${source.outcome === 'rejected' ? 'bar-rejected' : 'bar'})`} x={source.x} y={source.y} width={source.width} height="17" rx="4">
@@ -94,7 +94,7 @@
       </svg>
       <div class="mobile-timing" aria-hidden="true">
         {#each chart.sources as source}
-          <div class:rejected={source.outcome === 'rejected'} class="mobile-timing-source">
+          <div class={['mobile-timing-source', { rejected: source.outcome === 'rejected' }]}>
             <span>{displaySourceLabel(source.label)}</span>
             <strong>{formatCollectionDuration(source.durationMs)} · +{formatCollectionDuration(source.completedAfterMs)}</strong>
             <i style={mobileBarStyle(source)}><b class="chart-grow"></b></i>
@@ -109,7 +109,7 @@
     {#each timing.sources as source}
       <li>
         <span class="source">{sourceLabels[source.source]}</span>
-        <span class:rejected={source.outcome === 'rejected'} class="outcome">
+        <span class={['outcome', { rejected: source.outcome === 'rejected' }]}>
           {source.outcome === 'rejected' ? 'request error' : 'finished'}
         </span>
         <span class="duration">{formatCollectionDuration(source.durationMs)}</span>
@@ -141,7 +141,7 @@
   .bar-stop-start{stop-color:var(--accent);stop-opacity:.12}
   .bar-stop-end{stop-color:var(--accent);stop-opacity:.36}
   .rejected .bar-stop-start,.rejected .bar-stop-end{stop-color:var(--danger)}
-  .timing-source circle{fill:var(--accent);stroke:var(--panel);stroke-width:2}
+  .timing-source circle{fill:var(--accent);stroke:var(--panel);stroke-width:var(--chart-line)}
   .timing-source.rejected rect{stroke:var(--danger)}
   .timing-source.rejected circle{fill:var(--danger)}
   .timing-limit{margin:7px 0 0;color:var(--muted);font-size:var(--text-2xs)}

@@ -47,6 +47,24 @@ test('case decision quality finds inconsistent dispositions and unsupported reas
   assert.match(report.limitation, /does not decide/u);
 });
 
+test('a late high-priority consistency finding survives the cap, with omissions disclosed only on overflow', () => {
+  const medium = Array.from({ length: 500 }, (_, index) => ({
+    ...caseRecord(`case-${index}`, `case-${index}.example`, 'expected'), decisions: [], assertions: [],
+  }));
+  const exact = buildCaseDecisionQualityReport(medium);
+  assert.equal(exact.findingCount, 500);
+  assert.equal(exact.truncated, false);
+  const mixed = [...medium.slice(0, -1), { ...medium[499]!, disposition: 'suspicious' as const }];
+  const report = buildCaseDecisionQualityReport(mixed);
+  assert.equal(report.findingCount, 500);
+  assert.equal(report.truncated, true);
+  assert.equal(report.findings[0]?.kind, 'inconsistent_disposition');
+  assert.equal(report.counts.disposition_without_reason, 499);
+  assert.match(report.limitation, /report is partial/u);
+  assert.deepEqual(buildCaseDecisionQualityReport([...mixed].reverse()).findings.map(item => item.id),
+    report.findings.map(item => item.id));
+});
+
 test('flags strong or operational states that have no supporting decision path', () => {
   const confirmed = caseRecord('confirmed', 'confirmed.example', 'confirmed_abuse');
   const escalated: CaseRecord = { ...caseRecord('escalated', 'escalated.example', 'suspicious'), status: 'escalated', reviewReasonCode: 'other' };

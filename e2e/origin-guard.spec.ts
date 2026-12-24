@@ -127,7 +127,10 @@ test.describe('network origin guard', () => {
       const independentlyOwned = await browser.newPage(); owned.push(independentlyOwned.context());
       const pages = [first, await existing.newPage(), await separate.newPage(), independentlyOwned];
       for (const [index, page] of pages.entries()) {
-        const target = `http://127.0.0.1:${address.port}/denied-${index}`;
+        // A matching application path on another port must still reach the
+        // context guard, even with a local capability override installed.
+        await page.route(`${ALLOWED_ORIGIN}/api/capabilities`, route => route.fulfill({ json: {} }));
+        const target = `http://127.0.0.1:${address.port}/api/capabilities`;
         const failed = page.waitForEvent('requestfailed', request => request.url() === target);
         await page.evaluate(url => fetch(url).then(() => 'unexpected', () => 'denied'), target);
         expect((await failed).failure()?.errorText).toContain('ERR_BLOCKED_BY_CLIENT');
@@ -137,7 +140,7 @@ test.describe('network origin guard', () => {
       }
       await guard.dispose(); disposed = true;
       expect(connections).toBe(0);
-      expect(guard.offOriginRequests).toEqual(pages.map((_, index) => `GET http://127.0.0.1:${address.port}/denied-${index}`));
+      expect(guard.offOriginRequests).toEqual(pages.map(() => `GET http://127.0.0.1:${address.port}/api/capabilities`));
       expect(guard.consoleIssues.filter(value => value.startsWith('pageerror:'))).toEqual(pages.map((_, index) => `pageerror: page-${index}-sentinel`));
     } finally {
       if (!disposed) await guard.dispose();

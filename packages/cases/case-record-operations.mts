@@ -172,6 +172,7 @@ export function normalizeCase(
     pinIds,
     sightingIds,
     timestampOptions,
+    { closures: record.closures, actions },
   );
   const closures = normalizeCaseClosureHistory(
     record.closures,
@@ -259,6 +260,7 @@ export function createCase(input: CaseInput, nowIso?: string): CaseRecord {
         now,
         pinIds,
         new Set(sightings.map((item) => item.id)),
+        evidencePins,
       )
     : normalizeCaseObservedEffectHistory(undefined, now);
   for (const review of observedEffects.reviews) {
@@ -400,6 +402,9 @@ export function updateCase(
     assertCaseResponseObject(readCaseResponseObject(objectRecord(objectRecord(raw).recheck).responseObject), scopedCase);
   }
   if (patch.evidenceLink !== undefined && patch.evidenceLinkWithdrawal !== undefined) throw new TypeError('Record or withdraw one evidence relationship at a time.');
+  if (patch.requireOpenCase && caseStatusIsClosed(current.status)) {
+    throw new Error('This Case has closed. Select an open Case before saving.');
+  }
   if (patch.title !== undefined && patch.expectedTitle !== undefined && patch.expectedTitle !== (current.title ?? '')) {
     throw new Error('The incident title changed after this draft was started. Reload and review the current title before saving; your draft has not been applied.');
   }
@@ -519,6 +524,7 @@ export function updateCase(
       now,
       pinIds,
       new Set(sightings.map((item) => item.id)),
+      evidencePins,
     );
   }
   let closures = normalizeCaseClosureHistory(
@@ -529,6 +535,9 @@ export function updateCase(
     {},
     buildCaseClosureLinkContext(observedEffects, actions),
   );
+  if (closures.records.length !== current.closures.records.length) {
+    throw new Error('This change would remove an existing closure. No changes were saved.');
+  }
   if (patch.closure !== undefined) {
     closures = appendCaseClosure(closures, patch.closure, now, observedEffects, actions, evidencePins);
   }

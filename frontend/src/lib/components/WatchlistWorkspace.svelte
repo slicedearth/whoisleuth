@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { tick } from 'svelte';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import Pagination from '#lib/components/Pagination.svelte';
@@ -107,20 +108,28 @@
   $effect(()=>{if(page>pageCount)page=pageCount;});
 </script>
 
-<section class="wl-toolbar card" bind:this={componentRoot}><div class="top-actions toolbar"><button class="btn" onclick={downloadWatchlists} disabled={!names.length}>Export JSON</button><label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label><button class="btn danger" onclick={() => void clearAllAndFocus()} disabled={!names.length}>Clear all watchlists</button></div></section>
+<section class="wl-toolbar" bind:this={componentRoot} aria-label="Watchlist files">
+  <div class="top-actions toolbar">
+    <label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label>
+    {#if names.length}
+      <button class="btn" onclick={downloadWatchlists}>Export JSON</button>
+      <button class="btn danger" onclick={() => void clearAllAndFocus()}>Clear all watchlists</button>
+    {/if}
+  </div>
+</section>
 {#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
 
 {#if names.length}
   <section class="watchlists card">
     <p class="scroll-hint">Scroll across for all watchlist columns and actions.</p>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
-    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" use:horizontalKeyboardScroll>
+    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" {@attach horizontalKeyboardScroll}>
       <table>
         <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
-        <tbody>{#each pagedNames as name}{@const item=watchlists[name]}{#if item}{@const latest=item.history.at(-1)}
+        <tbody>{#each pagedNames as name}{const item = $derived(watchlists[name])}{#if item}{const latest = $derived(item.history.at(-1))}
           <tr>
             <th scope="row">{name}</th><td>{#if item.membershipRecovery}Paused — recovery required{:else}{watchlistActiveDomains(item).length}{/if}</td><td>{item.history.length}</td>
-            <td><span class:changed={(latest?.changeCount || 0) > 0}>{latest?.changeCount || 0}</span></td>
+            <td><span class={{ changed: (latest?.changeCount || 0) > 0 }}>{latest?.changeCount || 0}</span></td>
             <td>{formatDate(item.updatedAt)}</td>
             <td><div class="actions toolbar">
               <button class="btn small" onclick={() => rescan(name)} disabled={Boolean(item.membershipRecovery)}>Rescan in Bulk</button>
@@ -134,7 +143,7 @@
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
   </section>
 {:else}
-  <section class="empty-state card"><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><a id="empty-watchlist-open-bulk" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a></section>
+  <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}
 
 {#if entry}
@@ -157,7 +166,7 @@
         <p>{entry.history.length} retained watchlist check{entry.history.length === 1 ? '' : 's'} · {entry.results.length} current domain{entry.results.length === 1 ? '' : 's'}</p>
       </div>
       <div class="toolbar">
-        {#if !focusedDomain}<button class="btn" class:active={changedOnly} aria-pressed={changedOnly} onclick={() => setChangedOnly(!changedOnly)}>Material changes only</button>{/if}
+        {#if !focusedDomain}<button class={['btn', { active: changedOnly }]} aria-pressed={changedOnly} onclick={() => setChangedOnly(!changedOnly)}>Material changes only</button>{/if}
         <button class="btn" onclick={() => setSelected('')}>Close</button>
       </div>
     </header>
@@ -213,14 +222,15 @@
         {/if}
       </section>
     {:else}
-      <div class="events">{#each [...history].reverse() as event}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class:changed={event.changeCount > 0}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<ul>{#each event.changes as change}<li class={change.tone}><strong>{change.domain}</strong><span>{fieldLabels[change.field] || change.field}</span><small>{formatValue(change.before, change.field)} → {formatValue(change.after, change.field)}</small></li>{/each}</ul>{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
+      <div class="events">{#each [...history].reverse() as event}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<ul>{#each event.changes as change}<li class={change.tone}><strong>{change.domain}</strong><span>{fieldLabels[change.field] || change.field}</span><small>{formatValue(change.before, change.field)} → {formatValue(change.after, change.field)}</small></li>{/each}</ul>{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
     {/if}
   </section>
 {/if}
 
 <style>
   .message{color:var(--accent);font-size:var(--text-sm)}
-  .wl-toolbar{padding:16px}
+  .wl-toolbar{margin:0 0 var(--space-3)}
+  .top-actions .danger{margin-inline-start:auto}
   .watchlists,.history,.recovery{padding:var(--card-pad)}
   .watchlists table{min-width:44rem;table-layout:fixed}
   .watchlists th,.watchlists td{overflow-wrap:anywhere}

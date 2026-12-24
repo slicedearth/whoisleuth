@@ -7,7 +7,7 @@ import {
 } from '../frontend/src/lib/appearance.ts';
 
 test('appearance preserves legacy choices and admits only explicit terminal variants', () => {
-  for (const density of ['comfortable', 'compact'] as const) {
+  for (const density of ['comfortable', 'compact', 'spacious'] as const) {
     for (const effects of ['full', 'minimal'] as const) {
       for (const consoleStyle of ['desk', 'terminal'] as const) {
         const stored = `${density}:${effects}${consoleStyle === 'terminal' ? ':terminal' : ''}`;

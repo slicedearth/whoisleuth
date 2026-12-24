@@ -74,7 +74,7 @@ export const INVESTIGATION_PROJECTIONS_LIFECYCLE_FAMILY = defineSchemaLifecycleF
   formats: [
     {
       descriptor: CAMPAIGN_TEMPORAL_COMPATIBILITY,
-      lifecycleSchema: CAMPAIGN_TEMPORAL_REVIEW_SCHEMA,
+      schema: CAMPAIGN_TEMPORAL_REVIEW_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'campaign', 'review', 'integrity'], optionalKeys: [],
       hook: { module: 'packages/investigation/campaign-temporal-review.mts', exportName: 'buildCampaignTemporalExport', role: 'builder', runtime: 'shared' },
       fixtures: [
@@ -84,28 +84,28 @@ export const INVESTIGATION_PROJECTIONS_LIFECYCLE_FAMILY = defineSchemaLifecycleF
     },
     {
       descriptor: PARENT_DOMAIN_CAMPAIGN_REVIEW_COMPATIBILITY,
-      lifecycleSchema: PARENT_DOMAIN_CAMPAIGN_REVIEW_SCHEMA,
+      schema: PARENT_DOMAIN_CAMPAIGN_REVIEW_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'campaign', 'review'], optionalKeys: [],
       hook: { module: 'packages/investigation/parent-domain-campaign-review.mts', exportName: 'buildParentDomainCampaignReviewExport', role: 'builder', runtime: 'shared' },
       fixtures: [{ id: 'parent-domain-campaign-review-v1', path: 'test/fixtures/extracted-domain-lifecycle/parent-domain-campaign-review-v1.json', bytes: 755, sha256: '621af44f8168df35b97c8c8d0b37176e2f369b734c39d3ad53bda12e162cfb3d', version: PARENT_DOMAIN_CAMPAIGN_REVIEW_VERSION }],
     },
     {
       descriptor: OBSERVATION_ENVELOPE_COMPATIBILITY,
-      lifecycleSchema: OBSERVATION_ENVELOPE_SCHEMA,
+      schema: OBSERVATION_ENVELOPE_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'adapter', 'entities', 'observations', 'relationships', 'artifactReferences', 'assertions', 'quota', 'rollback', 'limitations'], optionalKeys: [],
       hook: { module: 'packages/investigation/observation-envelope.mts', exportName: 'adaptRelationshipObservationsToEnvelope', role: 'normaliser', runtime: 'shared' },
       fixtures: [{ id: 'observation-envelope-domain-v1', path: 'test/fixtures/extracted-domain-lifecycle/observation-envelope-v1.json', bytes: 639, sha256: 'ddc750b78d2c56c9adecb6eb225fcbefc901bc4dace1d51b84a76b9e38353e37', version: OBSERVATION_ENVELOPE_VERSION }],
     },
     {
       descriptor: INVESTIGATION_PROJECTION_COMPATIBILITY,
-      lifecycleSchema: INVESTIGATION_PROJECTION_SCHEMA,
+      schema: INVESTIGATION_PROJECTION_SCHEMA,
       requiredKeys: ['schema', 'version', 'generatedAt', 'sources', 'entities', 'observations', 'relationships', 'truncated', 'limitations', 'counts'], optionalKeys: [],
       hook: { module: 'packages/investigation/investigation-projection.mts', exportName: 'buildInvestigationProjection', role: 'builder', runtime: 'shared' },
       fixtures: [{ id: 'investigation-projection-v1', path: 'test/fixtures/extracted-domain-lifecycle/investigation-projection-v1.json', bytes: 260, sha256: '15a6deae5a05b5208d691debef99123062cb663a849d7fcde3699430a62a2b2e', version: INVESTIGATION_PROJECTION_VERSION }],
     },
     {
       descriptor: INVESTIGATION_SEARCH_COMPATIBILITY,
-      lifecycleSchema: INVESTIGATION_SEARCH_SCHEMA,
+      schema: INVESTIGATION_SEARCH_SCHEMA,
       requiredKeys: ['schema', 'version', 'state', 'generatedAt', 'projectionVersion', 'sources', 'entries', 'entityCount', 'termCount', 'truncated', 'limitations'], optionalKeys: [],
       hook: { module: 'packages/investigation/investigation-search.mts', exportName: 'buildInvestigationSearchIndex', role: 'builder', runtime: 'shared' },
       fixtures: [{ id: 'investigation-search-v1', path: 'test/fixtures/extracted-domain-lifecycle/investigation-search-v1.json', bytes: 233, sha256: '10a24322f33d859e1c6505f9ff5603c2e00909defbcd7e320b83aa3052e1e3fe', version: INVESTIGATION_SEARCH_VERSION }],

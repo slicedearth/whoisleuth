@@ -44,12 +44,14 @@
   import {
     brandPostureCollectionFingerprint,
     brandPostureObservationContext,
+    MAX_DKIM_SELECTORS,
     currentDesiredPostureObservation,
     desiredPostureObservations,
     normalizeDesiredPostureObservationHistory,
   } from '#lib/analysis/brand-profile-model.ts';
   import {
     buildDesiredPostureObservation,
+    canReviewOfficialDomain,
     officialDomainReviewBatch,
     type DomainPostureAuditResult as AuditResult,
   } from '#lib/analysis/owned-domain-posture-review.ts';
@@ -107,6 +109,31 @@
       label: 'Expected domain settings',
       load: () => import('#lib/components/BrandDesiredPostureBaselines.svelte'),
       retainDraft: true,
+    },
+    continuity: {
+      label: 'Client releases and recovery',
+      load: () => import('#lib/components/BrandContinuity.svelte'),
+      retainDraft: false,
+    },
+    association: {
+      label: 'App and site declarations',
+      load: () => import('#lib/components/AppAssociations.svelte'),
+      retainDraft: false,
+    },
+    preflight: {
+      label: 'Customer communication preflight',
+      load: () => import('#lib/components/CustomerPreflight.svelte'),
+      retainDraft: false,
+    },
+    referrers: {
+      label: 'Review referring origins',
+      load: () => import('#lib/components/AssetTrail.svelte'),
+      retainDraft: false,
+    },
+    migration: {
+      label: 'Plan a DNS migration',
+      load: () => import('#lib/components/BrandDnsMigrationAssurance.svelte'),
+      retainDraft: false,
     },
     passport: {
       label: 'Portable domain settings',
@@ -208,9 +235,14 @@
     const requested = BRAND_VIEWS.find((view) => view.id === page.url.searchParams.get('view'));
     return requested?.id ?? (brandWorkbench ? 'tools' : 'overview');
   });
-  let profilesOpen = $state(true);
+  let profilesOpen = $state(false);
   $effect(() => {
-    profilesOpen = brandsView === 'overview';
+    // An explicit search result must be visible before focus is restored.
+    profilesOpen = Boolean(page.url.searchParams.get('profile'));
+  });
+  $effect(() => {
+    // Reveal missing selections without closing the controls during a save or switch.
+    if (brandsView === 'overview' && !active && activePreferenceSourceState === 'ready') profilesOpen = true;
   });
   const brandWorkbench = $derived.by<BrandWorkbench | null>(() => {
     if (page.url.searchParams.has('baseline')) return 'baselines';
@@ -962,6 +994,11 @@
     }
     if (!active?.officialDomains.length) return;
     const profileSnapshot = normalizeProfile(active);
+    if (profileSnapshot.dkimSelectors.length + profileSnapshot.retiredDkimSelectors.length > MAX_DKIM_SELECTORS) {
+      cancelAudit();
+      message = 'No requests sent. Choose at most 10 active and retired DKIM selectors combined before reviewing.';
+      return;
+    }
     const domains = officialDomainReviewBatch(profileSnapshot, batchIndex);
     if (!domains.length) {
       message = 'Select a current official-domain batch before reviewing.';
@@ -993,6 +1030,14 @@
         const index = cursor++,
           domain = domains[index];
         if (domain === undefined) break;
+        if (!canReviewOfficialDomain(domain)) {
+          next[index] = {
+            domain,
+            report: null,
+            error: 'Not reviewed. Settings review only supports registrable domains. No request was made for this entry.',
+          };
+          continue;
+        }
         try {
           const params = new URLSearchParams({
             q: domain,
@@ -1010,7 +1055,7 @@
           );
           if (!response.ok)
             throw new Error(clientHttpErrorMessage(raw, response.status, 'Review failed'));
-          const parsed = parseDomainPostureHttpResponse(raw, domain);
+          const parsed = parseDomainPostureHttpResponse(raw, domain, profileSnapshot);
           if (!parsed.ok) throw new Error(parsed.error);
           next[index] = {
             domain,
@@ -1108,7 +1153,7 @@
 </script>
 
 <svelte:head><title>Brands · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Assure" title="Brands" description="Review owned-domain profiles, trusted dependencies and externally visible security settings."><div class="top-actions toolbar"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
+<PageHeading eyebrow="Assure" title="Brands" description={active ? `Active profile: ${active.name}` : 'Choose a profile to review official domains and trusted services.'}><div class="top-actions toolbar" role="group" aria-label="Profile management"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
 {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
 {#if message}<p class="message" role="status" aria-label="Brand Profile action status" aria-live="polite" aria-atomic="true">{message}</p>{/if}
 {#if profileRefreshRequired}<button id="refresh-brand-profiles" class="btn" type="button" onclick={retryProfiles} disabled={profileMutationPending||refreshingProfiles}>Refresh saved profiles</button>{/if}
@@ -1125,13 +1170,17 @@
 {:else if profileSourceState === 'unavailable'}
   <section id="brand-profile-source-state" tabindex="-1" class="profile-source-state unavailable card" role="alert">Saved Brand Profiles could not be loaded. Refresh to try again. Your open drafts are still here.</section>
 {:else}
-  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Brand profiles <span>{profiles.length}</span><small>{active ? `Active: ${active.name}` : 'No active profile'}</small></summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
+  {#if profiles.length}<details class="brand-profiles" bind:open={profilesOpen}><summary id="brand-profiles-summary">Manage profiles ({profiles.length}){#if active && !profilesOpen}<span>Page baseline · {active.pageBaseline ? active.pageBaseline.complete ? 'Complete' : 'Partial' : 'Not captured'}</span>{/if}</summary><div>{@render profilesList()}</div></details>{:else if !showForm}{@render profilesList()}{/if}
 {/if}
 {#if showForm}<BrandProfileEditor editing={Boolean(editing)} values={editorState.values} setValue={(field,value)=>profileEditor.setValue(field,value)} officialChannels={editorState.officialChannels} rightsReferences={editorState.rightsReferences} setOfficialChannels={value=>profileEditor.setOfficialChannels(value)} setRightsReferences={value=>profileEditor.setRightsReferences(value)} customerActionReferences={editorState.customerActionReferences} setCustomerActionReferences={value=>profileEditor.setCustomerActionReferences(value)} pageBaseline={editorState.baseline} capturingIdentity={editorState.capturing} busy={savingProfile} saveDisabled={profileWriteDisabled} orphaned={orphanedProfileDraft} disabledReason={siteIdentityReason} {captureSiteIdentity} save={orphanedProfileDraft?saveProfileAsNew:save} close={()=>profileEditor.close()} formatDate={baselineDate} />{/if}
 {#if hasBrandWorkspace}
 
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
   <div hidden={brandsView==='assets'}>
+    <div class="profile-overview" hidden={brandsView!=='overview'}>
+      <BrandReviewInbox inbox={brandReviewInbox} />
+      <BrandAssetRegisterSummary projection={brandAssetRegister} />
+    </div>
     {#if draftProfile}
       {#if !active || active.id!==draftProfile.id}
         <p id="brand-tool-draft-owner" class="local-context-status" role="status">Open drafts belong to “{draftProfile.name}”. {#if active}The selected profile is “{active.name}”.{:else}Its saved profile is unavailable; saving and export are disabled.{/if}</p>
@@ -1150,6 +1199,16 @@
         <DeferredSurface load={brandWorkbenches.portfolio.load} props={{active}} loadingLabel="Loading the official-domain settings comparison." unavailableLabel="The official-domain settings comparison could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='posture'&&active}
         <DeferredSurface load={brandWorkbenches.posture.load} props={{active,disabledReason:postureReason,auditing,results:auditResults,audit,retainObservation}} loadingLabel="Loading the current-settings review." unavailableLabel="The current-settings review could not be loaded." placeholder="workspace" />
+      {:else if brandWorkbench==='continuity'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.continuity.load} props={{}} loadingLabel="Loading client releases and recovery." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='association'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.association.load} props={{}} loadingLabel="Loading app and site declarations." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='preflight'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.preflight.load} props={{}} loadingLabel="Loading customer communication preflight." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='referrers'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.referrers.load} props={{}} loadingLabel="Loading review referring origins." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='migration'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.migration.load} props={{active,register:brandAssetRegister}} loadingLabel="Loading the DNS migration review." unavailableLabel="The DNS migration review could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='certificates'&&active}
         <DeferredSurface load={brandWorkbenches.certificates.load} props={{active,cases,unavailable:certificateReplayUnavailable}} loadingLabel="Loading certificate events." unavailableLabel="Certificate events could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='applications'&&brandsView==='tools'}
@@ -1175,9 +1234,7 @@
       <section class="profile-source-state"><h2>Select a Brand Profile</h2><p>Profile tools use the explicitly active profile.</p>{#if profiles.length}<button class="btn" type="button" onclick={chooseProfile}>Choose profile</button>{:else}<button class="btn" type="button" onclick={()=>clearForm()} disabled={profileWriteDisabled}>Create profile</button>{/if}</section>
     {/if}
     <div hidden={brandsView!=='overview'}>
-    <BrandReviewInbox inbox={brandReviewInbox} />
     {#if candidateReviewProfile}<DeferredSurface load={()=>import('#lib/components/BrandCandidateReviewWorkspace.svelte')} props={{active:candidateReviewProfile,onrefresh:refreshProfiles,disabled:profileWriteDisabled||active?.id!==candidateReviewProfile.id||activePreferenceSourceState!=='ready'}} loadingLabel="Loading retained candidate review…" unavailableLabel="Retained candidate review could not be loaded. No candidate state was changed." placeholder="workspace" />{/if}
-    <BrandAssetRegisterSummary projection={brandAssetRegister} />
     {#if brandsView === 'overview' && active}<BrandPostureCalendar profile={active} now={new Date($reviewClock).toISOString()} />{/if}
     {#if brandsView === 'overview' && profileSourceState === 'ready' && profiles.length}<BrandRenewalLedger {profiles} />{/if}
     {#if brandsView === 'overview' && active}<BrandReferenceReview profile={active} {cases} casesState={caseSourceState} />{/if}
@@ -1216,13 +1273,7 @@
     border-style: dotted;
     color: var(--muted);
   }
-  .brand-views button span {
-    padding: 1px 7px;
-    border-radius: 99px;
-    background: var(--border);
-    color: var(--text);
-    font-size: var(--text-2xs);
-  }
+  .brand-views button span { color:var(--muted); font-size:var(--text-xs); font-variant-numeric:tabular-nums; }
   .brand-profiles {
     margin: 12px 0;
     border-bottom: 1px solid var(--border);
@@ -1234,19 +1285,21 @@
     overflow-wrap: anywhere;
   }
   .brand-profiles > summary span {
-    margin-left: 6px;
+    display: inline-block;
+    font: 500 var(--text-xs)/1.5 var(--font-sans);
+    margin-left: 10px;
     color: var(--muted);
-  }
-  .brand-profiles > summary small {
-    margin-left: 16px;
-    color: var(--muted);
-    font-weight: 400;
   }
   .brand-profiles > div {
     padding-bottom: 14px;
   }
   #brands-view-panel {
+    container: brand-workspace / inline-size;
     min-width: 0;
+  }
+  .profile-overview:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--space-3); align-items:start; }
+  @container brand-workspace (width >= 64rem){
+    .profile-overview:not([hidden]) { grid-template-columns:minmax(0,1fr) minmax(21rem,34%); gap:var(--space-4); }
   }
   .workbench-launcher {
     display: flex;
@@ -1283,12 +1336,10 @@
     margin-top: 6px;
   }
   @media (max-width: 750px) {
-    .top-actions {
-      margin-top: 14px;
-    }
-    .brand-views button {
-      min-height: 44px;
-    }
+    .top-actions { gap: 5px 10px; }
+    .top-actions > :is(label,button){ font-size:var(--text-xs); padding-inline:8px; }
+    .brand-views { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px; }
+    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px 2px;flex-wrap:wrap;overflow-wrap:anywhere; }
     .workbench-launcher {
       align-items: stretch;
       flex-direction: column;

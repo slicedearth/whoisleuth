@@ -12,9 +12,12 @@ import { parseTestDurationData } from './test-duration-reporter.mts';
 export const VERIFICATION_TIMING_PROFILE_VERSION = 1;
 export const VERIFICATION_TIMING_PROFILE_PATH = 'fixtures/verification-timing-profile-v1.json';
 export const VERIFICATION_BROWSER_SHARD_COUNT = 8;
-export const MAX_TIMING_PROFILE_BYTES = 256 * 1024;
+const MAX_TIMING_LANE_BYTES = 256 * 1024;
+export const MAX_TIMING_PROFILE_BYTES = 2 * MAX_TIMING_LANE_BYTES;
 export const MAX_TIMING_REPORT_BYTES = 4 * 1024 * 1024;
+// Unit and browser (including setup) reports are admitted independently.
 export const MAX_TIMING_FILES = 1_000;
+const MAX_PROFILE_FILES = 2 * MAX_TIMING_FILES;
 export const MAX_TIMING_PROVENANCE = 16;
 export const MAX_TIMING_PATH_LENGTH = 240;
 export const MAX_TIMING_TEXT_LENGTH = 180;
@@ -132,8 +135,8 @@ function collectTestFiles(directory: string, suffix: RegExp, prefix: string): st
       const relative = `${current}/${entry.name}`;
       if (entry.isDirectory()) visit(relative);
       else if (entry.isFile() && suffix.test(entry.name)) {
+        if (results.length >= MAX_TIMING_FILES) throw new TypeError('Browser timing inventory exceeds the maintained file bound.');
         results.push(relative.startsWith(prefix) ? relative : `${prefix}/${entry.name}`);
-        if (results.length > MAX_TIMING_FILES) throw new TypeError('Timing inventory exceeds the maintained file bound.');
       }
     }
   };
@@ -142,10 +145,12 @@ function collectTestFiles(directory: string, suffix: RegExp, prefix: string): st
 }
 
 export function readVerificationTestInventory(): readonly string[] {
-  const unit = readdirSync(path.join(REPOSITORY_ROOT, 'test'), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /^[a-zA-Z0-9._-]+\.test\.mts$/u.test(entry.name))
-    .map((entry) => `test/${entry.name}`)
-    .sort();
+  const unit: string[] = [];
+  for (const entry of readdirSync(path.join(REPOSITORY_ROOT, 'test'), { withFileTypes: true })) {
+    if (!entry.isFile() || !/^[a-zA-Z0-9._-]+\.test\.mts$/u.test(entry.name)) continue;
+    if (unit.length >= MAX_TIMING_FILES) throw new TypeError('Unit timing inventory exceeds the maintained file bound.');
+    unit.push(`test/${entry.name}`);
+  }
   const browser = collectTestFiles('e2e', /\.(?:spec|setup)\.ts$/u, 'e2e');
   const inventory = [...unit, ...browser].sort();
   if (inventory.length < 1 || new Set(inventory).size !== inventory.length) {
@@ -155,8 +160,13 @@ export function readVerificationTestInventory(): readonly string[] {
 }
 
 export function verificationTestInventoryFingerprint(inventory: readonly string[] = readVerificationTestInventory()): string {
+  if (!inventory.length || inventory.length > MAX_PROFILE_FILES) throw new TypeError('Invalid timing inventory size.');
   const normalized = inventory.map((file) => normaliseTestPath(file)).sort();
-  if (normalized.length < 1 || normalized.length > MAX_TIMING_FILES || new Set(normalized).size !== normalized.length) {
+  const unitCount = normalized.filter((file) => testLane(file) === 'unit').length;
+  if (unitCount > MAX_TIMING_FILES || normalized.length - unitCount > MAX_TIMING_FILES) {
+    throw new TypeError('Timing inventory exceeds the per-lane file bound.');
+  }
+  if (new Set(normalized).size !== normalized.length) {
     throw new TypeError('Verification test inventory must be non-empty and unique before fingerprinting.');
   }
   return createHash('sha256').update(`${normalized.join('\n')}\n`, 'utf8').digest('hex');
@@ -195,8 +205,8 @@ function parseProfileValue(value: unknown, inventory: readonly string[]): Verifi
   });
   const provenanceIds = provenance.map((item) => item.id);
   if (new Set(provenanceIds).size !== provenanceIds.length) throw new TypeError('Timing provenance IDs must be unique.');
-  if (!Array.isArray(value.files) || value.files.length < 1 || value.files.length > MAX_TIMING_FILES) {
-    throw new TypeError(`Timing profile must retain 1 to ${MAX_TIMING_FILES} measured files.`);
+  if (!Array.isArray(value.files) || value.files.length < 1 || value.files.length > MAX_PROFILE_FILES) {
+    throw new TypeError(`Timing profile must retain 1 to ${MAX_PROFILE_FILES} measured files.`);
   }
   let aggregate = 0;
   const files = value.files.map((raw, index): VerificationTimingFile => {
@@ -216,10 +226,19 @@ function parseProfileValue(value: unknown, inventory: readonly string[]): Verifi
     if (aggregate > MAX_TIMING_AGGREGATE_MS) throw new TypeError('Timing profile aggregate exceeds the maintained bound.');
     return Object.freeze({ file, lane, weightMs, sampleCount, provenanceId: provenanceItem.id });
   });
+  // Bound the unit and browser inventories independently, even with compact
+  // input. Setup belongs to the browser lane for file and byte accounting.
+  for (const unit of [true, false]) {
+    const lane = files.filter(item => (item.lane === 'unit') === unit);
+    if (Buffer.byteLength(JSON.stringify(lane)) > MAX_TIMING_LANE_BYTES) {
+      throw new TypeError('Timing lane exceeds the maintained byte bound.');
+    }
+  }
   const identities = files.map((item) => item.file);
-  if (new Set(identities).size !== identities.length) throw new TypeError('Timing profile test identities must not repeat.');
+  const measured = new Set(identities);
+  if (measured.size !== identities.length) throw new TypeError('Timing profile test identities must not repeat.');
   const expected = new Set(inventory);
-  const missing = inventory.filter((file) => !identities.includes(file));
+  const missing = inventory.filter((file) => !measured.has(file));
   const unknown = identities.filter((file) => !expected.has(file));
   if (missing.length || unknown.length) {
     throw new TypeError(`Timing profile inventory mismatch: ${missing.length} missing and ${unknown.length} unknown test identities.`);
@@ -242,7 +261,7 @@ export function parseVerificationTimingProfile(
   }
   let parsed: unknown;
   try { parsed = JSON.parse(bytes.toString('utf8')) as unknown; } catch { throw new TypeError('Timing profile must be valid JSON.'); }
-  if (!isRecord(parsed) || !Array.isArray(parsed.files)) throw new TypeError('Timing profile is malformed.');
+  if (!isRecord(parsed) || !Array.isArray(parsed.files) || parsed.files.length > MAX_PROFILE_FILES) throw new TypeError('Timing profile is malformed.');
   // A retained profile describes measured history, not which tests may run.
   // Validate its own identities and digest; discovery owns today's inventory.
   const measuredInventory = parsed.files.map((item) => {
@@ -358,8 +377,9 @@ function parseUnitJunit(filename: string): Map<string, number> {
 
 export function parsePlaywrightTimingData(parsed: unknown): Map<string, number> {
   if (!isRecord(parsed) || !Array.isArray(parsed.suites) || !isRecord(parsed.stats)
+    || (parsed.errors !== undefined && (!Array.isArray(parsed.errors) || parsed.errors.length > 0))
     || Number(parsed.stats.unexpected) !== 0 || Number(parsed.stats.flaky) !== 0 || Number(parsed.stats.skipped) !== 0) {
-    throw new TypeError('Playwright timing candidate must be a complete passing, non-flaky, non-skipped run.');
+    throw new TypeError('Playwright timing candidate must be a complete passing, non-flaky, non-skipped run without run errors.');
   }
   const totals = new Map<string, number>();
   let measuredTests = 0;
@@ -373,7 +393,10 @@ export function parsePlaywrightTimingData(parsed: unknown): Map<string, number> 
         for (const test of spec.tests) {
           if (!isRecord(test) || !Array.isArray(test.results) || test.status !== 'expected') throw new TypeError('Playwright timing test is not an accepted pass.');
           const accepted = test.results.filter((result): result is UnknownRecord => isRecord(result) && result.status === 'passed');
-          if (accepted.length !== 1 || test.results.length !== 1) throw new TypeError('Playwright timing candidate must use no retries or extra attempts.');
+          const retry = accepted[0]?.retry;
+          if (accepted.length !== 1 || test.results.length !== 1 || (retry !== undefined && retry !== 0)) {
+            throw new TypeError('Playwright timing candidate must use no retries or extra attempts.');
+          }
           const duration = accepted[0]?.duration;
           if (!Number.isSafeInteger(duration) || Number(duration) < 0 || Number(duration) > MAX_TIMING_FILE_DURATION_MS) throw new TypeError('Playwright duration is out of bounds.');
           totals.set(file, (totals.get(file) ?? 0) + Math.max(1, Number(duration)));
@@ -408,8 +431,21 @@ function median(values: readonly number[]): number {
     : Math.round(((ordered[middle - 1] as number) + (ordered[middle] as number)) / 2);
 }
 
+/** Different spellings or links to the same report are still only one run. */
+export function assertDistinctUnitReports(filenames: readonly string[]): void {
+  const identities = new Set<string>();
+  for (const filename of filenames) {
+    if (!path.isAbsolute(filename)) throw new TypeError('Timing candidate reports must use explicit absolute paths.');
+    const info = statSync(filename, { bigint: true });
+    const identity = `${info.dev}:${info.ino}`;
+    if (!info.isFile() || identities.has(identity)) throw new TypeError('Unit timing requires distinct regular report files.');
+    identities.add(identity);
+  }
+}
+
 function parseUnitDurationReports(filenames: readonly string[]): Map<string, TimingMeasurement> {
   if (filenames.length !== 3) throw new TypeError('Unit timing updates require exactly three complete duration reports.');
+  assertDistinctUnitReports(filenames);
   const runs = filenames.map((filename) => parseTestDurationData(readBoundedReport(filename)));
   const first = runs[0];
   if (!first) throw new TypeError('Unit timing reports are unavailable.');

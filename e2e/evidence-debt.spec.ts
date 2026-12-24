@@ -281,6 +281,11 @@ test('announces loading without presenting a false zero', async ({ page }) => {
   await navigation;
   await expect(region).toHaveAttribute('aria-busy', 'false', { timeout: 5_000 });
   await expect(region.locator('.review-heading > strong')).toHaveText('4 evidence gaps to review');
+  for (const label of ['Campaigns', 'Relationships']) {
+    const deferred = tabs.getByRole('tab', { name: label, exact: true });
+    await expect(deferred).toBeVisible();
+    await expect(deferred.locator('.tab-count')).toHaveCount(0);
+  }
   expect(await heading.boundingBox()).toEqual(headingBefore);
   expect(await tabs.boundingBox()).toEqual(tabsBefore);
 });

@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { holdFixtureResponse } from './held-response';
 import { boundingBox, expectNoHorizontalOverflow, openLookupOptionalSources, useTheme } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -79,18 +80,8 @@ test('empty Lookup shows the compact query card without result sections or local
 });
 
 test('the protected Console opens through an intentional responsive loading state', async ({ page }) => {
-  let releaseSession: (() => void) | undefined;
-  const sessionGate = new Promise<void>((resolve) => {
-    releaseSession = resolve;
-  });
-  await page.route('**/api/session', async (route) => {
-    await sessionGate;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ authenticated: true }),
-    });
-  });
+  const session = await holdFixtureResponse(page, url => url.pathname === '/api/session', { json: { authenticated: true } });
+  const capabilities = await holdFixtureResponse(page, url => url.pathname === '/api/capabilities', { json: INTELLIGENCE_CAPABILITIES });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/dashboard');
@@ -102,7 +93,17 @@ test('the protected Console opens through an intentional responsive loading stat
   await expect(loadingStatus).toContainText('Open destination');
   await expectNoHorizontalOverflow(page);
 
-  releaseSession?.();
+  await session.received;
+  await session.release();
+  await capabilities.received;
+  try {
+    await expect(loadingStatus.getByRole('heading', { name: 'Preparing your workspace' })).toBeVisible();
+    await expect(loadingStatus.getByRole('listitem').filter({ hasText: 'Confirm session' })).toContainText('Confirmed');
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+  } finally {
+    await capabilities.release();
+  }
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 });
 
@@ -110,7 +111,7 @@ test('the console command palette filters destinations and remains keyboard oper
   const commandCount = consoleCommandNavigation.length;
   await page.goto('/dashboard');
   const trigger = page.getByRole('button', { name: 'Search console navigation' });
-  const shortcut = page.getByRole('banner').getByText('Ctrl/⌘ K', { exact: true });
+  const shortcut = page.getByRole('banner').getByText('Ctrl+K or ⌘+K', { exact: true });
   await expect(trigger).toBeVisible();
   await expect(shortcut).toBeVisible();
   const label = trigger.getByText('Search', { exact: true });
@@ -118,6 +119,8 @@ test('the console command palette filters destinations and remains keyboard oper
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
   const [labelBox, shortcutBox] = await Promise.all([boundingBox(label), boundingBox(shortcut)]);
   expect(shortcutBox.x).toBeGreaterThan(labelBox.x + labelBox.width);
+  const commandGlyph = await boundingBox(shortcut.locator('svg'));
+  expect(Math.abs(commandGlyph.y + commandGlyph.height / 2 - shortcutBox.y - shortcutBox.height / 2)).toBeLessThanOrEqual(0.6);
   await page.mouse.click(shortcutBox.x + shortcutBox.width / 2, shortcutBox.y + shortcutBox.height / 2);
   await expect(page.getByRole('dialog', { name: 'Go to' })).toBeVisible();
   await page.keyboard.press('Escape');
@@ -132,6 +135,8 @@ test('the console command palette filters destinations and remains keyboard oper
   const dialog = page.getByRole('dialog', { name: 'Go to' });
   const search = dialog.getByRole('combobox', { name: 'Search pages and tools' });
   await expect(dialog).toBeVisible();
+  const pages = dialog.getByRole('button', { name: 'Pages and tools', exact: true });
+  await expect(pages).toHaveText('Pages and tools', { useInnerText: true });
   await expect(search).toBeFocused();
   await expect(dialog.getByRole('listbox', { name: 'Console destinations' })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText(/Dashboard.*current page/u);
@@ -156,6 +161,10 @@ test('the console command palette filters destinations and remains keyboard oper
   // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
   const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await search.press(nextControl);
+  const local = dialog.getByRole('group', { name: 'On this page' });
+  const reading = local.getByRole('button', { name: 'Reading mode' });
+  await expect(reading).toBeFocused();
+  await reading.press(nextControl);
   const shortcuts = dialog.locator('.shortcut-help > summary');
   await expect(shortcuts).toBeFocused();
   await shortcuts.press('Enter');
@@ -184,21 +193,19 @@ test('the console command palette filters destinations and remains keyboard oper
   await expect(dialog.getByRole('option', { name: /^Review inbox/ })).toBeVisible();
   await expect(dialog.getByRole('option', { name: /^Campaigns/ })).toBeVisible();
   await expect(dialog.getByRole('option')).toHaveCount(2);
-  for (const group of ['Start', 'Investigate', 'Respond', 'Assure']) {
+  // A group name can also appear in a guide title. Keep every navigation
+  // destination in order and check incidental matches by their real group.
+  for (const group of ['Start', 'Investigate', 'Respond', 'Assure', 'Public']) {
     await search.fill(group);
-    const commands = consoleCommandNavigation.filter(command => command.group === group);
-    expect(commands.length).toBeGreaterThan(0);
+    const commands = consoleCommandNavigation.filter(command =>
+      [command.label, command.detail, command.group, ...command.keywords]
+        .some(value => value.toLowerCase().includes(group.toLowerCase())));
+    expect(commands.some(command => command.group === group)).toBe(true);
     await expect(dialog.getByRole('option')).toHaveCount(commands.length);
     await expect(dialog.locator('.command-copy strong')).toHaveText(commands.map(command => command.label));
     await expect(dialog.locator('[data-command-group]')).toHaveText(commands.map(command => command.group));
+    if (group === 'Investigate') await expect(dialog.getByRole('option', { name: /^Investigate a domain .*Documentation/u })).toBeVisible();
   }
-  await search.fill('Public');
-  const publicMatches = consoleCommandNavigation.filter((command) => (
-    `${command.label} ${command.detail} ${command.group} ${command.keywords.join(' ')}`.toLowerCase().includes('public')
-  ));
-  await expect(dialog.getByRole('option')).toHaveCount(publicMatches.length);
-  await expect(dialog.locator('.command-copy strong')).toHaveText(publicMatches.map((command) => command.label));
-  await expect(dialog.locator('[data-command-group]')).toHaveText(publicMatches.map((command) => command.group));
   await expect(dialog.getByRole('option', { name: /Overview/u })).toBeVisible();
   await search.fill('review inbox');
   await expect(dialog.getByRole('option', { name: /^Review inbox/ })).toBeVisible();
@@ -241,11 +248,15 @@ test('the console command palette filters destinations and remains keyboard oper
   const compactIcon = trigger.locator('.command-icon');
   await expect(compactIcon).toBeVisible();
   const compactIconSvg = compactIcon.locator('svg');
-  await expect(compactIconSvg).toHaveAttribute('data-icon', 'command');
+  await expect(compactIconSvg).toHaveAttribute('data-icon', 'search');
   await expect(compactIconSvg).toHaveAttribute('width', '18');
   await expect(compactIconSvg).toHaveAttribute('height', '18');
+  const [buttonBox, iconBox] = await Promise.all([boundingBox(trigger), boundingBox(compactIconSvg)]);
+  expect(Math.abs(iconBox.x + iconBox.width / 2 - buttonBox.x - buttonBox.width / 2)).toBeLessThanOrEqual(0.6);
+  expect(Math.abs(iconBox.y + iconBox.height / 2 - buttonBox.y - buttonBox.height / 2)).toBeLessThanOrEqual(0.6);
   await trigger.click();
   await expect(dialog).toBeVisible();
+  await expect(pages).toHaveText('Pages', { useInnerText: true });
   await expect.poll(async () => dialog.evaluate((element) => {
     const list = element.querySelector<HTMLElement>('#command-results');
     const bounds = element.getBoundingClientRect();
@@ -307,9 +318,14 @@ test('command palette hints are optional, context-aware and limited to the Conso
   await expect(choice).not.toBeChecked();
   await choice.focus(); await choice.press('Space');
   await expect(choice).toBeChecked();
+  const sheet = dialog.getByRole('link', {name:'Search and print shortcuts (new tab)'});
   await choice.press('Tab');
+  await expect(sheet).toBeFocused();
+  await sheet.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close command palette' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
+  await expect(sheet).toBeFocused();
+  await sheet.press('Shift+Tab');
   await expect(choice).toBeFocused();
   await help.click(); await query.focus();
   await expect(hints.locator('kbd')).toHaveText(['↑ / ↓', 'Enter']);

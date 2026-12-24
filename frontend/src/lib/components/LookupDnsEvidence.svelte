@@ -13,6 +13,7 @@
     truncated,
     delegation = null,
     rehearsalEvidence = {},
+    getExportTime,
     domain = '',
     observationHostname = '',
     allowRehearsal = false,
@@ -78,6 +79,7 @@
     rehearsalEvidence?: {
       evidenceComplete?: boolean;
       verification?: DnsChangeObservation | null;
+      registryNameservers?: readonly string[];
       currentGlue?: readonly unknown[];
       currentDs?: readonly unknown[];
       currentMx?: readonly unknown[];
@@ -89,6 +91,7 @@
     domain?: string;
     observationHostname?: string;
     allowRehearsal?: boolean;
+    getExportTime?: () => string;
     initiallyExpanded?: boolean;
     headingId?: string;
     title?: string;
@@ -152,7 +155,7 @@
           {/each}
         </div>
         {#if delegation.nameserverReview?.rows.length}
-          {@const review = delegation.nameserverReview}
+          {const review = $derived(delegation.nameserverReview)}
           <details class="authority-detail nameserver-review" open={review.attention > 0}>
             <summary>Nameserver maintenance review · {review.attention ? `${review.attention} of ${review.rows.length} need attention` : `${review.rows.length} answered`}</summary>
             <div>
@@ -177,7 +180,7 @@
             <summary>Direct nameserver observations</summary>
             <div>
               {#each delegation.authorities as authority}
-                {@const partialSamples = authority.state === 'success' && authority.attempts?.some(attempt => attempt.state !== 'success')}
+                {const partialSamples = $derived(authority.state === 'success' && authority.attempts?.some(attempt => attempt.state !== 'success'))}
                 <article>
                   <div><strong>{authority.nameserver}</strong><span class={`authority-state state-${partialSamples ? 'partial' : authority.state}`}>{partialSamples ? 'Partly checked' : authority.state}</span></div>
                   {#if authority.attempts?.length}
@@ -225,13 +228,15 @@
             </div>
           </details>
         {/if}
-        {#if allowRehearsal && domain}
+        {#if allowRehearsal && domain && getExportTime}
           <DnsChangeRehearsal
+            {getExportTime}
             {domain}
             currentNameservers={delegation.parentNameservers}
-            registryNameservers={delegation.registryNameservers}
+            registryNameservers={rehearsalEvidence.registryNameservers ?? []}
             currentGlue={rehearsalEvidence.currentGlue ?? []}
             currentDs={rehearsalEvidence.currentDs ?? []}
+            observation={rehearsalEvidence.verification ?? null}
             currentMx={rehearsalEvidence.currentMx ?? []}
             currentCaa={rehearsalEvidence.currentCaa ?? []}
             currentCriticalAddresses={rehearsalEvidence.currentCriticalAddresses ?? []}

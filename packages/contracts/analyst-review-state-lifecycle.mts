@@ -1,0 +1,42 @@
+import { buildExtractedLifecycleFamily } from './extracted-domain-lifecycle.mts';
+import { defineSchemaLifecycleFamily } from './schema-lifecycle.mts';
+import {
+  ANALYST_REVIEW_STATE_SCHEMA,
+  ANALYST_REVIEW_STATE_SCHEMA_VERSION,
+} from './analyst-review-state-contract.mts';
+import {
+  ANALYST_REVIEW_STATE_LIFECYCLE_OWNER,
+  ANALYST_REVIEW_STATE_COMPATIBILITY,
+} from './analyst-review-state.mts';
+
+export const ANALYST_REVIEW_STATE_LIFECYCLE_FAMILY = defineSchemaLifecycleFamily(buildExtractedLifecycleFamily({
+  id: 'analyst-review-state',
+  owner: ANALYST_REVIEW_STATE_LIFECYCLE_OWNER,
+  serializerModule: 'packages/monitoring/analyst-review-state.mts',
+  serializerExportName: 'serialiseAnalystReviewStateJson',
+  plane: 'browser',
+  projection: 'browser_import',
+  retention: 'browser_indexeddb',
+  notePolicy: 'allowed_bounded',
+  includedCategories: ['subject-identity', 'material-fingerprint', 'analyst-disposition', 'rationale', 'review-times', 'case-and-campaign-references'],
+  excludedCategories: ['raw-upstream-responses', 'expanded-contacts', 'complete-query-urls', 'credentials', 'cookies', 'certificate-transparency-history'],
+  formats: [{
+    descriptor: ANALYST_REVIEW_STATE_COMPATIBILITY,
+    schema: ANALYST_REVIEW_STATE_SCHEMA,
+    requiredKeys: ['schema', 'version', 'records'],
+    optionalKeys: [],
+    hook: {
+      module: 'packages/monitoring/analyst-review-state.mts',
+      exportName: 'normalizeAnalystReviewStateStore',
+      role: 'normaliser',
+      runtime: 'shared',
+    },
+    fixtures: [{
+      id: 'analyst-review-state-v1',
+      path: 'test/fixtures/extracted-domain-lifecycle/analyst-review-state-v1.json',
+      bytes: 663,
+      sha256: 'af0b191a79a50ef28f82975d181bdd3f7ba0bf7245cf4fc2b3adb84603d8dae6',
+      version: ANALYST_REVIEW_STATE_SCHEMA_VERSION,
+    }],
+  }],
+}));

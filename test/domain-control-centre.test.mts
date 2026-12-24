@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDomainControlCentre } from '../frontend/src/lib/analysis/domain-control-centre.ts';
+import { buildDomainControlCentre, buildNameserverDependencyPreview, nameserverDependencyOptions } from '../frontend/src/lib/analysis/domain-control-centre.ts';
 import type { BrandProfile, DesiredPostureBaseline } from '../frontend/src/lib/analysis/brand-profile-model.ts';
 import { postureObservation, postureSource } from './posture-observation-fixture.mts';
 
@@ -86,4 +86,74 @@ test('does not treat incomplete retained nameserver evidence as drift', () => {
     }),
   ]), NOW);
   assert.equal(report.rows[0]?.nameserverPreflight, 'incomplete');
+});
+
+const PORTFOLIO = ['alpha.example.invalid', 'beta.example.invalid', 'gamma.example.invalid', 'delta.example.invalid',
+  'epsilon.example.invalid', 'zeta.example.invalid', 'eta.example.invalid', 'theta.example.invalid'];
+
+function portfolio(baselines: DesiredPostureBaseline[]): BrandProfile {
+  return { ...profile(baselines), officialDomains: PORTFOLIO };
+}
+
+test('previews one nameserver across overlapping expected sets and admitted retained answers only', () => {
+  const shell = portfolio([]);
+  const ns = (records: string[], observedAt: string, options: { state?: 'complete' | 'partial'; domain?: string; captured?: string } = {}) =>
+    postureObservation(shell, options.domain ?? 'alpha.example.invalid', {
+      observedAt: options.captured ?? observedAt,
+      checks: [{ id: 'nameservers', status: 'pass' as const, records, sourceContext: postureSource('dns_ns', observedAt, options.state ?? 'complete') }],
+    });
+  const retained = (domain: string, observation: ReturnType<typeof ns>) => ({ previousObservation: observation, observationHistory: [observation] });
+  const shared = 'NS2.Shared.Example.Invalid.';
+  const tied = [ns(['ns2.shared.example.invalid'], '2026-08-05T08:00:00.000Z', { domain: 'zeta.example.invalid' }),
+    ns(['ns9.other.example.invalid'], '2026-08-05T08:00:00.000Z', { domain: 'zeta.example.invalid' })];
+  const report = portfolio([
+    // Overlapping but not identical expected sets.
+    baseline('alpha.example.invalid', { nameservers: ['ns1.alpha.example.invalid', 'ns2.shared.example.invalid'],
+      ...retained('alpha.example.invalid', ns(['ns2.shared.example.invalid', 'ns1.alpha.example.invalid'], '2026-08-05T09:00:00.000Z')) }),
+    baseline('beta.example.invalid', { nameservers: ['ns2.shared.example.invalid', 'ns3.beta.example.invalid'],
+      ...retained('beta.example.invalid', ns(['ns3.beta.example.invalid', 'ns4.beta.example.invalid'], '2026-08-05T09:00:00.000Z', { domain: 'beta.example.invalid' })) }),
+    // Partial and older retained answers stay unassessed.
+    baseline('gamma.example.invalid', { nameservers: ['ns2.shared.example.invalid'],
+      ...retained('gamma.example.invalid', ns(['ns2.shared.example.invalid'], '2026-08-05T09:00:00.000Z', { domain: 'gamma.example.invalid', state: 'partial' })) }),
+    baseline('delta.example.invalid', { nameservers: ['ns2.shared.example.invalid'],
+      ...retained('delta.example.invalid', ns(['ns2.shared.example.invalid'], '2026-06-01T09:00:00.000Z', { domain: 'delta.example.invalid' })) }),
+    // Another host's observation and a tied latest cohort are not used.
+    baseline('epsilon.example.invalid', { nameservers: [], recordModes: { nameservers: 'observe_only' },
+      ...retained('epsilon.example.invalid', ns(['ns2.shared.example.invalid'], '2026-08-05T09:00:00.000Z', { domain: 'alpha.example.invalid' })) }),
+    baseline('zeta.example.invalid', { nameservers: ['ns2.shared.example.invalid'], previousObservation: tied[1]!, observationHistory: tied }),
+    baseline('eta.example.invalid', { nameservers: [], recordModes: { nameservers: 'expect_none' } }),
+  ]);
+
+  const options = nameserverDependencyOptions(report, NOW);
+  assert.deepEqual(options.options, ['ns1.alpha.example.invalid', 'ns2.shared.example.invalid', 'ns3.beta.example.invalid', 'ns4.beta.example.invalid']);
+  assert.equal(options.omitted, 0);
+
+  const preview = buildNameserverDependencyPreview(report, shared, NOW);
+  assert.ok(preview);
+  assert.equal(preview.nameserver, 'ns2.shared.example.invalid');
+  const byDomain = new Map(preview.rows.map((row) => [row.domain, row]));
+  assert.deepEqual(preview.rows.map((row) => [row.domain, row.declaration, row.retained]), [
+    ['alpha.example.invalid', 'includes', 'includes'],
+    ['beta.example.invalid', 'includes', 'excludes'],
+    ['gamma.example.invalid', 'includes', 'unassessed'],
+    ['delta.example.invalid', 'includes', 'unassessed'],
+    ['epsilon.example.invalid', 'not_declared', 'unassessed'],
+    ['zeta.example.invalid', 'includes', 'unassessed'],
+    ['eta.example.invalid', 'excludes', 'unassessed'],
+    ['theta.example.invalid', 'not_declared', 'unassessed'],
+  ]);
+  assert.deepEqual(preview.counts, { declared: 5, retainedIncludes: 1, retainedExcludes: 1, unassessed: 6 });
+  assert.equal(byDomain.get('alpha.example.invalid')?.evidence.sourceObservedAt, '2026-08-05T09:00:00.000Z');
+  assert.deepEqual(byDomain.get('beta.example.invalid')?.evidence.records, ['ns3.beta.example.invalid', 'ns4.beta.example.invalid']);
+  assert.match(byDomain.get('gamma.example.invalid')?.evidence.limitation ?? '', /incomplete/u);
+  assert.equal(byDomain.get('gamma.example.invalid')?.evidence.records, null);
+  assert.deepEqual(byDomain.get('gamma.example.invalid')?.evidence.retainedValues, ['ns2.shared.example.invalid']);
+  assert.match(byDomain.get('delta.example.invalid')?.evidence.limitation ?? '', /more than 30 days old/u);
+  assert.match(byDomain.get('epsilon.example.invalid')?.evidence.limitation ?? '', /different target/u);
+  assert.match(byDomain.get('zeta.example.invalid')?.evidence.limitation ?? '', /share the latest capture time/u);
+  assert.match(byDomain.get('theta.example.invalid')?.evidence.limitation ?? '', /No retained posture observation/u);
+
+  const narrower = buildNameserverDependencyPreview(report, 'ns1.alpha.example.invalid', NOW);
+  assert.deepEqual(narrower?.rows.slice(0, 2).map((row) => [row.declaration, row.retained]), [['includes', 'includes'], ['excludes', 'excludes']]);
+  assert.equal(buildNameserverDependencyPreview(report, 'not a nameserver', NOW), null);
 });

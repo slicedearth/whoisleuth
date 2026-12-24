@@ -1,5 +1,5 @@
 import { buildRegistrarStanding } from '../lib/registrar-standing.mts';
-import { buildRegistrarStandingSnapshot } from '../tools/registrar-standing-catalogue.mts';
+import { buildRegistrarStandingSnapshot } from '../lib/registrar-standing-source.mts';
 
 // Fixed synthetic source observations keep historical presentation and export
 // scenarios independent of the periodically refreshed production catalogue.

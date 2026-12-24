@@ -4,9 +4,7 @@
 // pass for technology, browser-library, and structured-data projections. None
 // of these helpers creates a browser DOM or executes page JavaScript.
 
-import { isIP } from 'node:net';
-import { domainToASCII } from 'node:url';
-
+import { normalizeEvidenceDomain } from '../packages/evidence/domain-name.mts';
 import { analyzeCredentialSurfaceProfile } from './credential-surface-profile.mts';
 import { attributeCredentialForms } from './credential-form-attribution.mts';
 import { externalPasswordFormObservation } from '../packages/evidence/credential-form-attribution.mts';
@@ -80,7 +78,6 @@ const HAS_CONTROL_CHARACTER_RE = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignora
 const IDENTITY_TAGS = new Set(['html', 'link', 'meta', 'form']);
 const RELATIONSHIP_TAGS = new Set(['a', 'img', 'script', 'link', 'iframe', 'frame', 'source', 'video', 'audio', 'object', 'embed']);
 const LANGUAGE_TAG_RE = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i;
-const HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const RESOURCE_LINK_RELS = new Set(['stylesheet', 'icon', 'preload', 'prefetch', 'modulepreload', 'manifest']);
 const RISKY_DOWNLOAD_EXTENSIONS = new Set([
   '7z', 'apk', 'bat', 'cmd', 'dmg', 'docm', 'exe', 'img', 'iso', 'jar', 'js',
@@ -162,9 +159,7 @@ function addBounded(set: Set<string>, value: string, limit: number): boolean {
 
 function normalizeContactDomain(value: unknown): string | null {
   if (typeof value !== 'string' || !value || value.length > 253 || HAS_CONTROL_CHARACTER_RE.test(value)) return null;
-  const ascii = domainToASCII(value.trim().replace(/\.$/, '').toLowerCase());
-  if (!ascii || isIP(ascii) || !HOSTNAME_RE.test(ascii)) return null;
-  return ascii;
+  return normalizeEvidenceDomain(value.trim().toLowerCase()) || null;
 }
 
 function mailtoDomains(value: unknown): { domains: string[]; truncated: boolean } {

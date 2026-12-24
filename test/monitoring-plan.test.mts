@@ -3,10 +3,11 @@ import { test, type TestContext } from 'node:test';
 import { buildMonitoringPlan, reviewMonitoringCapacity } from '../packages/monitoring/monitoring-plan.mts';
 import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION } from '../packages/contracts/monitoring-plan.mts';
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
-import { buildWatchlistExport } from '../packages/workspace/watchlist-store.mts';
+import { buildWatchlistExport, normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CliUsageError } from '../cli/errors.mts';
+import { readdirSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -144,14 +145,40 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
   let collect = healthy;
   return { plan, state, root, calls, healthy, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
-    async run(extra: string[] = [], signal?: AbortSignal) {
+    async run(extra: string[] = [], signal?: AbortSignal, statePath = state) {
       stdout = ''; stderr = '';
-      const code = await runCli(['monitor-tick', plan, '--state', state, '--json', ...extra], { now: () => now,
+      const code = await runCli(['monitor-tick', plan, '--state', statePath, '--json', ...extra], { now: () => now,
         ...(signal ? { signal } : {}), stdout: { write: value => { stdout += value; } }, stderr: { write: value => { stderr += value; } },
         runUnifiedLookup: async (target, options) => { calls.push({ domain: target.value, fast: options?.fast }); return collect(); } });
       return { code, stdout, stderr };
     }, readState: async () => JSON.parse(await readFile(state, 'utf8')) };
 }
+
+test('plans and approved ticks reject lossy membership without disabling local recovery', async t => {
+  const first = entry(['alpha.example']), last = entry(['beta.example']);
+  const hundred = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`Watch ${i}`, first]));
+  assert.equal(buildMonitoringPlan(selection(hundred), AT).counts.watchlistMemberships, 100);
+  for (const watchlists of [
+    { ...hundred, Extra: last },
+    { Review: first, ' Review ': last },
+    { Review: first, review: last },
+    { Review: first, Invalid: { results: null } },
+    { Review: first, Other: { results: [{ domain: 'invalid' }] } },
+    { Review: first, Other: { results: [...last.results, ...last.results] } },
+    { Review: first, Other: { results: [], domainMetadata: [{ domain: 'invalid' }] } },
+  ]) {
+    const source = { schema: 'whoisleuth.watchlists', version: 6, watchlists };
+    assert.ok(Object.keys(normalizeWatchlistStore(source).watchlists).length);
+    const input = selection(source);
+    assert.throws(() => buildMonitoringPlan(input, AT), /watchlist/i);
+    const h = await localHarness(t, input);
+    const result = await h.run(['--approve-network']);
+    assert.notEqual(result.code, 0);
+    assert.match(result.stderr, /watchlist/i);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(await readdir(h.root), ['plan.json']);
+  }
+});
 
 test('the real command previews without requests and executes resumable priority-ordered compact evidence', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example', 'gamma.example']) }, { purpose: 'configuration',
@@ -237,6 +264,14 @@ test('state preview uses dispatch and quota rules without touching the saved fil
   assert.equal(execution.code, 0, execution.stderr);
   assert.equal((await h.readState()).scheduler.watchlists[0].nextRunAt, expired.groups[0].nextEligibleAt);
   assert.equal((await preview()).groups[0].status, 'backoff');
+  const legacy = await h.readState();
+  legacy.scheduler.watchlists[0].nextRunAt = null;
+  await writeFile(h.state, JSON.stringify(legacy));
+  const pending = await preview();
+  assert.equal(pending.next.action, 'nothing_due');
+  assert.equal(pending.groups[0].nextEligibleAt, expired.groups[0].nextEligibleAt);
+  h.advance(1);
+  assert.equal((await preview()).next.action, 'start');
   assert.equal(h.calls.length, 3);
 });
 
@@ -264,6 +299,27 @@ test('monitor-tick events stream attempt outcomes on stderr without domains or e
   assert.throws(() => parseCliArguments(['monitor-tick', h.plan, '--events']), CliUsageError);
 });
 
+test('monitor-tick reports admission errors as one private event sequence before any lookup', async t => {
+  for (const failure of ['checkpoint', 'plan', 'state']) {
+    const h = await localHarness(t, failure === 'plan' ? { invalid: 'private.example' } : selection({ One: entry(['private.example']) }));
+    const path = failure === 'checkpoint' ? join(h.root, 'private.workflow.lock') : h.state;
+    if (failure === 'state') await writeFile(path, '{"invalid":"private.example"}');
+    const plain = await h.run(['--approve-network'], undefined, path);
+    assert.notEqual(plain.code, 0);
+    assert.match(plain.stderr, /Usage error|Local monitoring failed/u);
+    const run = await h.run(['--approve-network', '--events'], undefined, path);
+    assert.equal(run.code, plain.code);
+    assert.equal(run.stdout, '');
+    assert.doesNotMatch(run.stderr, /private|\.json|workflow\.lock|whoisleuth-local-monitor/u);
+    const events = run.stderr.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(events.map(event => [event.sequence, event.event]), [[0, 'started'], [1, 'failed']]);
+    assert.ok(events.every(event => event.command === 'monitor-tick' && event.schema === 'whoisleuth.cli.progress'));
+    assert.equal(events[1].exitCode, run.code);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual((await readdir(h.root)).sort(), failure === 'state' ? ['plan.json', 'state.json'] : ['plan.json']);
+  }
+});
+
 test('monitor-tick cancellation ends the event stream even if an active lookup finishes later', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
   const controller = new AbortController();
@@ -288,6 +344,21 @@ test('monitor-tick cancellation ends the event stream even if an active lookup f
     release.resolve();
     await pending;
   }
+});
+
+test('a monitor completion event is a safe boundary for the next state reader', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }));
+  const releases: string[][] = [];
+  const code = await runCli(['monitor-tick', h.plan, '--state', h.state, '--approve-network', '--events'], {
+    now: () => AT,
+    stdout: { write() {} },
+    stderr: { write(line) {
+      if (JSON.parse(line).event === 'completed') releases.push(readdirSync(h.root).sort());
+    } },
+    runUnifiedLookup: h.healthy,
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(releases, [['plan.json', 'state.json']]);
 });
 
 test('daily attempts, cancellation and exact configuration binding survive real file resumes', async t => {

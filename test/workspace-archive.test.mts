@@ -385,6 +385,25 @@ function removeSections(archive: Awaited<ReturnType<typeof buildWorkspaceArchive
 }
 
 describe('portable workspace archive', () => {
+  test('preview and save keep local rules disabled and account for campaign members without a free slot', async () => {
+    const current = input();
+    current.detectionRules[0]!.enabled = false;
+    const localDomains = Array.from({ length: 50 }, (_, i) => `local-${i}.example`).sort();
+    current.campaigns[0]!.domains = localDomains;
+    const incoming = input();
+    incoming.campaigns[0]!.domains = [localDomains[0]!, 'first.example', 'second.example'];
+    const backup = await buildWorkspaceArchive(incoming, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(backup, current, { selectedSectionIds: ['campaigns', 'detectionRules'] });
+    const selected = preview.sections.filter(item => item.selected);
+    assert.equal(selected.find(row => row.id === 'campaigns')?.campaignDomainsOmitted, 2);
+    assert.equal(selected.find(row => row.id === 'detectionRules')?.rulesKept, 1);
+    const saved = mergeReadyWorkspaceArchiveData(current, selected, NOW);
+    assert.equal(saved.find(row => row.id === 'campaigns')?.campaignDomainsOmitted, 2);
+    assert.equal(saved.find(row => row.id === 'detectionRules')?.rulesKept, 1);
+    assert.deepEqual(saved.find(row => row.id === 'campaigns')?.document, current.campaigns);
+    assert.deepEqual(saved.find(row => row.id === 'detectionRules')?.document, current.detectionRules);
+  });
+
   test('blocks merging relationship groups that would displace current saved groups', async () => {
     const example = relationshipObservation();
     const groups = Array.from({ length: MAX_RELATIONSHIP_OBSERVATIONS }, (_, i) => ({
@@ -421,6 +440,27 @@ describe('portable workspace archive', () => {
     assert.equal(result.authoredHistoryOmitted, section.authoredHistoryOmitted);
     assert.equal(result.evidenceHistoryOmitted, section.evidenceHistoryOmitted);
     assert.deepEqual(result.document, localCases);
+  });
+
+  test('a newly conflicting website snapshot blocks a previously reviewed restore', async () => {
+    const source = { ...emptyInput(), websiteSnapshots: [websiteSnapshot()] };
+    const archive = await buildWorkspaceArchive(source, { generatedAt: NOW });
+    const review = await prepareWorkspaceArchive(archive);
+    const selection = { selectedSectionIds: ['websiteSnapshots'] };
+    const local = emptyInput();
+    const approved = requiredValue(review.preview(local, selection).sections.find(section => section.id === 'websiteSnapshots'));
+    assert.equal(approved.status, 'ready');
+    assert.equal(approved.selected, true);
+    assert.equal(approved.added, 1);
+
+    local.websiteSnapshots.push({ ...websiteSnapshot(), domain: 'another.example' });
+    const before = structuredClone(local);
+    const blocked = requiredValue(review.preview(local, selection).sections.find(section => section.id === approved.id));
+    assert.equal(blocked.status, 'blocked');
+    assert.equal(blocked.selected, false);
+    assert.equal(blocked.skipped, 1);
+    assert.throws(() => mergeReadyWorkspaceArchiveData(local, [approved], NOW), /different domain/u);
+    assert.deepEqual(local, before);
   });
 
   test('preview and application preserve full local saved-view and snapshot collections', async () => {
@@ -819,6 +859,49 @@ describe('portable workspace archive', () => {
       reExported.sections.brandProfiles.profiles,
       archive.sections.brandProfiles.profiles,
     );
+  });
+
+  test('archive preview blocks a Case whose retained pin would change identity', async () => {
+    const original = createCase({ domain: 'review.example', evidencePin: { label: 'Registrar', value: 'Local' } }, NOW);
+    const returned = { ...original, evidencePins: [{ ...requiredValue(original.evidencePins[0]), value: 'Other' }] };
+    const archive = await buildWorkspaceArchive({ cases: [returned] }, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(archive, { cases: [original] });
+    const section = requiredValue(preview.sections.find(section => section.id === 'cases'));
+    assert.equal(section.status, 'blocked');
+    assert.match(section.reason, /different retained pins/u);
+  });
+
+  test('watchlist-only restore checks Brand contexts and candidate matches against exact local identities', async () => {
+    const local = { brandProfiles: [{ ...profile(), name: 'Different local profile' }] };
+    const domain = 'review.example';
+    const brandProfileId = profile().id;
+    const selection = { selectedSectionIds: ['watchlists'] };
+    const context = { brandProfileId, priority: 'p1', reason: 'Review', changedAt: NOW };
+    const candidate = { domain, matches: [{ brandProfileId, ruleKey: 'rule-one', term: 'review', reason: 'Match' }], sources: [] };
+    for (const metadata of [{ domain, contexts: [context] }, { domain, contexts: [], candidate }]) {
+      const archive = await buildWorkspaceArchive({
+        brandProfiles: [profile()], watchlists: { Review: { results: [], domainMetadata: [metadata] } },
+      }, { generatedAt: NOW });
+      const prepared = await prepareWorkspaceArchive(archive);
+      const oneShot = await previewWorkspaceArchive(archive, local, selection);
+      const cached = prepared.preparePreview(local).summary(selection);
+      for (const preview of [oneShot, cached]) {
+        const section = requiredValue(preview.sections.find(section => section.id === 'watchlists'));
+        assert.equal(section.status, 'blocked');
+        assert.equal(section.selected, false);
+        assert.match(section.reason, /Brand Profile identifier collision/u);
+      }
+      const reviewed = prepared.preview({ brandProfiles: [profile()] }, selection);
+      const approved = requiredValue(reviewed.sections.find(section => section.id === 'watchlists'));
+      assert.equal(approved.status, 'ready');
+      assert.throws(() => mergeReadyWorkspaceArchiveData(local, [approved], NOW, archive.sections.brandProfiles),
+        /Brand Profile identifier collision/u);
+    }
+    const unrelated = await buildWorkspaceArchive({
+      brandProfiles: [profile()], watchlists: { Review: { results: [{ domain, availability: 'registered', scanDepth: 'fast' }] } },
+    }, { generatedAt: NOW });
+    const preview = await previewWorkspaceArchive(unrelated, local, selection);
+    assert.equal(preview.sections.find(section => section.id === 'watchlists')?.status, 'ready');
   });
 
   test('blocks profile, Case, and Settings sections atomically when one exact profile id names a different profile', async () => {

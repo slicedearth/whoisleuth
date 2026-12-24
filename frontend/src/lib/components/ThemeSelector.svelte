@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import IntelligenceIcon from './IntelligenceIcon.svelte';
   import {
     applyThemePreference,
     observeThemePreference,
@@ -8,7 +9,7 @@
     type ThemePreference,
   } from '#lib/theme.ts';
   import {
-    observeAppearancePreference, parseAppearancePreference, readAppearancePreference, setAppearancePreference,
+    observeAppearancePreference, parseAppearancePreference, readAppearancePreference, readingDensity, setAppearancePreference,
     type AppearancePreference,
   } from '#lib/appearance.ts';
 
@@ -144,15 +145,14 @@
       bind:this={trigger}
       onclick={() => { open = !open; }}
       onkeydown={handleTriggerKeydown}
-    ><span class="theme-trigger-label">{labelFor(preference)}</span>{@render themeSymbol(preference)}<span class="chevron" aria-hidden="true"></span></button>
+    ><span class="theme-trigger-label">{labelFor(preference)}</span>{@render themeSymbol(preference)}<IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></button>
     {#if open}
       <div class="appearance-panel" id={`${id}-appearance`} role="dialog" aria-label="Appearance" tabindex="-1"
         onkeydown={(event) => { if (event.key === 'Escape') { event.preventDefault(); open = false; trigger.focus(); } }}>
       <div class="theme-options" role="listbox" aria-label="Colour theme options">
         {#each options as option, index}
           <button
-            class="theme-option"
-            class:selected={preference === option.value}
+            class={['theme-option', { selected: preference === option.value }]}
             type="button"
             role="option"
             aria-label={`${option.label} theme`}
@@ -165,11 +165,12 @@
       </div>
       <label class="appearance-field" for={`${id}-density`}>Reading density
         <select id={`${id}-density`} value={appearance.density}
-          onchange={(event) => chooseAppearance({ ...appearance, density: event.currentTarget.value === 'compact' ? 'compact' : 'comfortable' })}>
+          onchange={(event) => chooseAppearance({ ...appearance, density: readingDensity(event.currentTarget.value) })}>
           <option value="comfortable">Comfortable</option>
           <option value="compact">Compact</option>
+          <option value="spacious">Spacious</option>
         </select>
-        <small>Compact uses denser rows and the full width of console workspaces.</small>
+        <small>Compact fits more rows across the full workspace. Spacious adds room between records.</small>
       </label>
       <label class="appearance-effects"><input type="checkbox" checked={appearance.effects === 'full'}
         onchange={(event) => chooseAppearance({ ...appearance, effects: event.currentTarget.checked ? 'full' : 'minimal' })} />Decorative effects</label>
@@ -182,15 +183,14 @@
 {#if storageWarning}<span class="sr-only" role="status">{storageWarning}</span>{/if}
 
 <style>
-  .theme-selector{--theme-trigger-width:116px;--theme-trigger-surface:transparent;--theme-options-surface:var(--panel);display:flex;flex:0 0 var(--theme-trigger-width);width:var(--theme-trigger-width);min-width:0;align-items:center;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);white-space:nowrap}
+  .theme-selector{--theme-trigger-width:108px;--theme-trigger-surface:transparent;--theme-options-surface:var(--panel);display:flex;flex:0 0 var(--theme-trigger-width);width:var(--theme-trigger-width);min-width:0;align-items:center;color:var(--muted);font:650 var(--text-2xs) var(--font-sans);white-space:nowrap}
   .theme-control{position:relative;width:100%;min-width:0}
-  .theme-selector .theme-trigger{display:inline-flex;width:100%;min-width:0;height:30px;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--theme-trigger-surface);color:var(--text);font-family:var(--font-sans);font-size:inherit;font-weight:650;line-height:1}
+  .theme-selector .theme-trigger{display:inline-flex;width:100%;min-width:0;height:30px;align-items:center;justify-content:space-between;gap:5px;padding:0 8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--theme-trigger-surface);color:var(--text);font-family:var(--font-sans);font-size:inherit;font-weight:650;line-height:1}
   .theme-trigger:hover,.theme-trigger:focus-visible{border-color:var(--accent);background:var(--theme-trigger-surface)}
   .theme-trigger-label{color:var(--muted)}
   .theme-symbol{width:18px;height:18px;flex:0 0 auto;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .theme-symbol .moon-star{fill:currentColor;stroke:none}
-  .chevron{width:6px;height:6px;flex:0 0 auto;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:translateY(-2px) rotate(45deg)}
-  .appearance-panel{display:grid;position:absolute;top:var(--theme-options-top,calc(100% + 6px));bottom:var(--theme-options-bottom,auto);right:var(--appearance-right,0);left:var(--appearance-left,auto);z-index:100;box-sizing:border-box;width:min(var(--appearance-width,248px),calc(100vw - 32px));min-width:0;gap:12px;padding:10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--theme-options-surface);box-shadow:0 12px 32px rgb(var(--shadow-rgb) / .24);white-space:normal}
+  .appearance-panel{display:grid;position:absolute;top:var(--theme-options-top,calc(100% + 6px));bottom:var(--theme-options-bottom,auto);right:var(--appearance-right,0);left:var(--appearance-left,auto);z-index:100;box-sizing:border-box;width:min(var(--appearance-width,248px),calc(100vw - 32px));min-width:0;gap:12px;padding:10px;border:1px solid var(--border-strong);border-radius:var(--radius-lg);background:var(--theme-options-surface);box-shadow:var(--floating-shadow);white-space:normal}
   .theme-options{display:grid;gap:2px;background:var(--theme-options-surface)}
   .appearance-field{display:grid;gap:6px;font:600 var(--text-xs) var(--font-sans);color:var(--text)}
   .appearance-field select{width:100%;min-height:44px}

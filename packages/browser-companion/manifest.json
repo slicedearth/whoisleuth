@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "WHOISleuth local intake companion",
+  "version": "0.1.0",
+  "description": "Prepare a selected link for WHOISleuth's private intake as local files. No network transfer.",
+  "minimum_chrome_version": "127",
+  "permissions": ["activeTab", "contextMenus", "storage"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "WHOISleuth intake companion", "default_popup": "popup.html" },
+  "content_security_policy": { "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" }
+}

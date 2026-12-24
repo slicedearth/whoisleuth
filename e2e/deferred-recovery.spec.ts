@@ -58,7 +58,8 @@ test('a failed opening action preserves an already loaded panel and does not rep
 });
 
 function isChunk(route: Route, pathname: string): boolean {
-  return new URL(route.request().url()).pathname === pathname;
+  const url = new URL(route.request().url());
+  return url.origin === ALLOWED_ORIGIN && url.pathname === pathname;
 }
 
 function failModule(route: Route): Promise<void> {
@@ -250,10 +251,16 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
     await expect(search).toBeVisible();
     await expect(search).toBeDisabled();
-    await expect(catalogue.getByRole('combobox', { name: 'Group', exact: true })).toBeDisabled();
-    await expect(catalogue.getByRole('combobox', { name: 'Mode', exact: true })).toBeDisabled();
-    await expect(catalogue.getByRole('checkbox', { name: 'Common commands only', exact: true })).toBeDisabled();
-    await expect(catalogue.locator('article[data-command="workflow-plan"]').getByRole('button')).toBeDisabled();
+    const filters = catalogue.getByRole('button', { name: 'Filters', exact: true });
+    await expect(filters).toBeDisabled();
+    await expect(filters).toHaveAttribute('aria-expanded', 'false');
+    const extraControls = catalogue.locator('#command-extra-filters').locator('select, input');
+    await expect(extraControls).toHaveCount(5);
+    for (const control of await extraControls.all()) {
+      await expect(control).toBeDisabled();
+      await expect(control).toBeHidden();
+    }
+    await expect(catalogue.locator('article[data-command="workflow-plan"]').getByRole('link')).toHaveAttribute('href', '#command-workflow-plan');
     await expect(catalogue).toHaveAttribute('data-client-ready', 'false');
     await waitForAnimationFrames(page);
     expect(await isNavigationReadinessMarked(page)).toBe(false);
@@ -271,6 +278,11 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     expect(await readNavigationReadinessMark(page)).toBeGreaterThan(0);
     await expect(catalogue).toHaveAttribute('data-client-ready', 'true');
     await expect(search).toBeEnabled();
+    await filters.click();
+    await expect(catalogue.getByRole('combobox', { name: 'Group', exact: true })).toBeEnabled();
+    await expect(catalogue.getByRole('combobox', { name: 'Mode', exact: true })).toBeEnabled();
+    await expect(catalogue.getByRole('checkbox', { name: 'Common commands only', exact: true })).toBeEnabled();
+    await filters.click();
 
     await search.fill('');
     await search.focus();
@@ -278,7 +290,7 @@ test('CLI navigation readiness waits for working client-side filtering', async (
     await expect(search).toBeFocused();
     await expect(status).toHaveText(`Showing 1 of ${CLI_COMMANDS.length} commands.`);
     const command = catalogue.locator('article[data-command="workflow-plan"]');
-    const open = command.locator(':scope > .command-row > button');
+    const open = command.locator(':scope > .command-row > a');
     await expect(open).toBeEnabled();
     await open.focus();
     await page.keyboard.press('Enter');
@@ -381,7 +393,7 @@ test('a pending protected module reaches a terminal reload state and ignores lat
       markRequested();
     }
     await held;
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRedirects: 0 });
     const body = await response.text();
     await route.fulfill({
       response,
@@ -422,7 +434,7 @@ for (const navigation of ['back', 'back-forward', 'back-forward-back', 'another 
       if (!isChunk(route, chunkPath)) { await route.fallback(); return; }
       heldRequests += 1;
       await held;
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRedirects: 0 });
       await route.fulfill({ response, body: `${await response.text()}\nglobalThis.__cliSelectionModuleEvaluated = true;` });
     });
     try {
@@ -485,7 +497,7 @@ test('a cached CLI module failure recovers only after the accessible reload acti
   const alert = page.getByRole('alert').filter({ hasText: 'Command details are unavailable.' });
   await expect(alert).toBeVisible();
   const command = page.locator('article[data-command="commands"]');
-  await expect(command.locator(':scope > .command-row > button')).toBeDisabled();
+  await expect(command.locator(':scope > .command-row > a')).toHaveAttribute('aria-disabled', 'true');
   await expect(page).toHaveURL('/cli/commands#command-commands');
 
   await alert.getByRole('button', { name: 'Reload page' }).click();
@@ -557,4 +569,35 @@ test('public examples and demo stages terminate failed module activation with re
   await expect(workspace.getByRole('heading', { name: 'Define the official identity', exact: true })).toBeVisible();
   await expect(workspace.getByRole('alert')).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
+});
+
+test('a delayed demo stage leaves the step picker in control after keyboard use', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const chunk = productionChunkPath('src/lib/components/demo-stages/brands.ts');
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => url.origin === ALLOWED_ORIGIN && url.pathname === chunk, async route => {
+    await gate;
+    await route.fallback();
+  });
+  const workspace = page.locator('#demo-workspace');
+  const steps = page.getByRole('button', { name: 'All steps', exact: true });
+  try {
+    await page.goto('/demo');
+    await page.getByRole('button', { name: 'Begin with Brands' }).click();
+    await expect(workspace).toHaveAttribute('aria-busy', 'true');
+    await steps.press('Enter');
+    await expect(steps).toHaveAttribute('aria-expanded', 'true');
+    await steps.press('Enter');
+    await expect(steps).toHaveAttribute('aria-expanded', 'false');
+    await expect(steps).toBeFocused();
+  } finally {
+    release();
+  }
+  await expect(workspace.getByRole('heading', { name: 'Define the official identity' })).toBeVisible();
+  await expect(workspace).toHaveAttribute('aria-busy', 'false');
+  await expect(steps).toBeFocused();
+  await expect(steps).toBeInViewport({ ratio: 1 });
+  await expect(workspace.getByRole('button', { name: 'Use profile' })).toBeInViewport({ ratio: 1 });
 });

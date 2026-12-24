@@ -93,7 +93,7 @@ const SCHEMA_SOURCE_IGNORED_DIRECTORY_NAMES = new Set([
   'test-results',
 ]);
 
-const SOURCE_EXTENSIONS = new Set(['.cjs', '.cts', '.js', '.json', '.jsx', '.mjs', '.mts', '.svelte', '.ts', '.tsx']);
+const SOURCE_EXTENSIONS = new Set(['.cjs', '.cts', '.js', '.json', '.jsx', '.mjs', '.mts', '.rs', '.svelte', '.ts', '.tsx']);
 // Prose is not executable schema source. New contributor documents and package
 // READMEs do not need a per-file exception; runtime templates still do.
 function isConventionalMarkdown(relative: string): boolean {
@@ -101,6 +101,11 @@ function isConventionalMarkdown(relative: string): boolean {
 }
 function isFrontendStylesheet(relative: string): boolean {
   return relative.startsWith('frontend/src/') && path.extname(relative).toLowerCase() === '.css';
+}
+// The unpacked browser companion loads its page markup and styles directly;
+// they carry no schema identity, unlike its scripts, which remain source.
+function isBrowserCompanionPage(relative: string): boolean {
+  return /^packages\/browser-companion\/[^/]+\.(?:css|html)$/u.test(relative);
 }
 function isBuildScript(relative: string): boolean {
   return relative.startsWith('tools/') && /\.(?:Dockerfile|sh)$/u.test(relative);
@@ -160,7 +165,6 @@ export type SchemaSourceDiscovery = Readonly<{
   aliases: readonly SourceSchemaAlias[];
   emitters: readonly SourceSchemaEmitter[];
   localDeclarations: readonly SourceLocalDeclaration[];
-  referencedSymbolsByFile: Readonly<Record<string, readonly string[]>>;
   digestSha256: string;
 }>;
 
@@ -251,7 +255,7 @@ async function collectFiles(
       }
       if (!metadata.isFile()) throw new TypeError(`Schema source path ${relative} must be an ordinary file or directory.`);
       if (!SOURCE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
-        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative)) continue;
+        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative) || isBrowserCompanionPage(relative)) continue;
         if (!SCHEMA_SOURCE_NON_SOURCE_FILE_SET.has(relative)) {
           throw new TypeError(`Schema source scope contains an unclassified source path: ${relative}`);
         }
@@ -327,7 +331,7 @@ async function validateSchemaSourceScope(repositoryRoot: string): Promise<string
       if (pathInside(relative, SCHEMA_SOURCE_EXEMPT_ROOTS)) continue;
       if (pathInside(relative, coveredRoots)) {
         if (SOURCE_EXTENSIONS.has(path.extname(relative).toLowerCase())) continue;
-        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative)) continue;
+        if (isConventionalMarkdown(relative) || isFrontendStylesheet(relative) || isBuildScript(relative) || isBrowserCompanionPage(relative)) continue;
         if (SCHEMA_SOURCE_NON_SOURCE_FILE_SET.has(relative)) {
           observedNonSourceFiles.add(relative);
           continue;
@@ -454,10 +458,11 @@ export async function discoverSchemaSources(
   const aliases: SourceSchemaAlias[] = [];
   const emitters: SourceSchemaEmitter[] = [];
   const localDeclarations: SourceLocalDeclaration[] = [];
-  const referencedSymbolsByFile: Record<string, readonly string[]> = {};
+  // Only the vocabulary needs a global budget. Keep actual bindings and
+  // emitters file-scoped even when two modules use the same local name.
+  const referencedSymbols = new Set<string>();
   const digest = createHash('sha256');
   let totalBytes = 0;
-  let referencedSymbolCount = 0;
   for (const file of files) {
     const raw = await readBoundedRegularFileWithin(repositoryRoot, file, {
       maximumBytes: MAX_SCHEMA_SOURCE_FILE_BYTES,
@@ -479,11 +484,13 @@ export async function discoverSchemaSources(
     appendBounded(aliases, result.aliases, MAX_SCHEMA_SOURCE_BINDINGS, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_BINDINGS} aliases.`);
     appendBounded(emitters, result.emitters, MAX_SCHEMA_SOURCE_BINDINGS, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_BINDINGS} emitters.`);
     appendBounded(localDeclarations, result.localDeclarations, MAX_SCHEMA_SOURCE_REFERENCES, `Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} local declarations.`);
-    referencedSymbolCount += result.referencedSymbols.length;
-    if (referencedSymbolCount > MAX_SCHEMA_SOURCE_REFERENCES) {
-      throw new TypeError(`Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} symbol references.`);
+    for (const name of result.referencedSymbols) {
+      if (referencedSymbols.has(name)) continue;
+      if (referencedSymbols.size >= MAX_SCHEMA_SOURCE_REFERENCES) {
+        throw new TypeError(`Schema source coverage exceeds ${MAX_SCHEMA_SOURCE_REFERENCES} distinct symbol names.`);
+      }
+      referencedSymbols.add(name);
     }
-    referencedSymbolsByFile[file] = result.referencedSymbols;
     digest.update(file, 'utf8').update('\0').update(createHash('sha256').update(raw).digest('hex'), 'utf8').update('\n');
   }
   const identifiers = [...new Set([
@@ -505,7 +512,6 @@ export async function discoverSchemaSources(
     aliases: Object.freeze(aliases),
     emitters: Object.freeze(emitters),
     localDeclarations: Object.freeze(localDeclarations),
-    referencedSymbolsByFile: Object.freeze(referencedSymbolsByFile),
     digestSha256: digest.digest('hex'),
   });
 }

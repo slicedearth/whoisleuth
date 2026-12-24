@@ -91,7 +91,7 @@
     <fieldset class="claim-pins" disabled={checking}>
       <legend>Retained observations (up to {MAX_CASE_CLAIM_GROUP})</legend>
       {#each pins as pin, index (pin.id)}
-        {@const selected = pinIds.includes(pin.id)}
+        {const selected = $derived(pinIds.includes(pin.id))}
         <label><input type="checkbox" checked={selected} disabled={!selected && atLimit} onchange={event => togglePin(pin.id, event.currentTarget.checked)}>
           <span>{index + 1}. {pin.label} for {pin.observationHostname ?? 'no recorded hostname'} · {formatEvidenceDate(pin.observedAt)}</span></label>
       {/each}
@@ -101,14 +101,14 @@
       <label for={`${id}-file`}>Original to check against</label>
       <select id={`${id}-file`} bind:value={attachmentId} onchange={reset} disabled={checking}>
         <option value="">Choose an original</option>
-        {#each attachments as attachment, position (attachment.id)}{@const absent = absentLabel(attachment)}<option value={attachment.id}>{position + 1}. {originalLabel(attachment)}{absent ? ` · ${absent}` : ''}</option>{/each}
+        {#each attachments as attachment, position (attachment.id)}{const absent = $derived(absentLabel(attachment))}<option value={attachment.id}>{position + 1}. {originalLabel(attachment)}{absent ? ` · ${absent}` : ''}</option>{/each}
       </select>
     </div>
     <button class="btn" type="button" disabled={!pinIds.length || !attachmentId || checking} onclick={() => void check()}>{checking ? 'Checking…' : pinIds.length > 1 ? `Check ${pinIds.length} claims` : 'Check claim'}</button>
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
   {#if results?.length === 1}
-    {@const result = results[0]!.result}
+    {const result = $derived(results[0]!.result)}
     <div class="claim-result" data-state={result.state}>
       <h5 bind:this={resultHeading} tabindex="-1">{CASE_CLAIM_REPRODUCTION_LABELS[result.state]}</h5>
       <p>Selected original: {checkedFile}</p>

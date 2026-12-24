@@ -40,7 +40,7 @@
           {#each calendar.domains as row (row.domain)}
             <tr>
               <th scope="row" data-label="Domain">{row.domain}
-                <a class="expiry-link" href={`/lookup?q=${encodeURIComponent(row.domain)}&depth=fast#query`} aria-label={`Prepare expiry Lookup for ${row.domain}`}>Prepare expiry Lookup</a>
+                <a class="expiry-link text-link" href={`/lookup?q=${encodeURIComponent(row.domain)}&depth=fast#query`} aria-label={`Prepare expiry Lookup for ${row.domain}`}>Prepare expiry Lookup</a>
               </th>
               <td data-label="Reviewed">{#if row.observedAt}<time datetime={row.observedAt}>{formatEvidenceDate(row.observedAt)}</time>{:else if row.observation === 'ambiguous'}Conflicting reviews{:else}Not reviewed{/if}</td>
               {#each ['registration_lock', 'dnssec', 'caa'] as const as control}

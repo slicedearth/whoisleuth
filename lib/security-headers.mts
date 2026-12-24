@@ -18,6 +18,10 @@ const HTTP_BASELINE_CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+// This single, self-contained worker receives local images, never script
+// sources. Its policy allows only Wasm compilation, no fetches or imports.
+export const REGION_SEARCH_WORKER_POLICY = "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'";
+
 export {
   HTTP_BASELINE_CONTENT_SECURITY_POLICY,
 };

@@ -142,6 +142,7 @@ export function createVerificationRules(
           'packages/cases/case-record-projection.mts',
           'packages/cases/case-storage-model.mts',
           'packages/contracts/case-portability.mts',
+          'packages/contracts/case-portability-lifecycle.mts',
           'cli/case-pack.mts',
         ].includes(value),
       focusedUnit: unit(
@@ -610,6 +611,35 @@ export function createVerificationRules(
       focusedUnit: unit('test/ci-workflow.test.mts', 'test/verification-architecture.test.mts'),
       focusedBrowser: browser(),
       specialised: specialised('architecture', 'workflow-closure'),
+      browserRequired: false,
+    }),
+    Object.freeze({
+      id: 'cli-builder-impact',
+      area: 'installed CLI assembly and verification',
+      priority: 0,
+      impactOnly: true,
+      matches: (value: string) =>
+        /^tools\/cli-[a-z-]+-package-check\.mts$/u.test(value) || [
+          'tools/cli-package.mts', 'tools/cli-package-contract.mts', 'tools/cli-footprint.mts',
+          'tools/cli-archive-difference.mts', 'tools/installed-dependency-evidence.mts', 'tools/optional-package.mts',
+        ].includes(value),
+      focusedUnit: unit('test/cli-package.test.mts', 'test/cli-footprint.test.mts'),
+      focusedBrowser: browser(),
+      specialised: specialised('cli-package'),
+      browserRequired: false,
+    }),
+    Object.freeze({
+      id: 'shared-package-builder-impact',
+      area: 'shared package staging and installed commands',
+      priority: 0,
+      impactOnly: true,
+      matches: (value: string) => [
+        'tools/package-source.mts', 'tools/package-resource-bounds.mts',
+        'tools/package-runtime-check.mts', 'tools/installed-cli-check.mts',
+      ].includes(value),
+      focusedUnit: unit('test/cli-package.test.mts', 'test/local-application-package.test.mts', 'test/capture-package.test.mts'),
+      focusedBrowser: browser(),
+      specialised: specialised('cli-package', 'local-package', 'capture-package'),
       browserRequired: false,
     }),
     Object.freeze({

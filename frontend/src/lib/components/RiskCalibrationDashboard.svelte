@@ -71,7 +71,7 @@
   {#if error}
     <div class="report-message error" role="alert"><strong>Summary not loaded</strong><span>{error}</span></div>
   {:else if dashboard}
-    {@const report = dashboard.report}
+    {const report = $derived(dashboard.report)}
     <div class="report-meta" aria-live="polite">
       <span class="report-file">{fileName} · generated {formatEvidenceDate(report.generatedAt)}</span>
       <button class="btn small" type="button" onclick={clearReport}>Clear summary</button>
@@ -96,13 +96,13 @@
     <details class="threshold-replay" open={report.summary.scoreBands.not_scored < report.summary.total}>
     <summary><h3>Threshold replay{#if report.summary.scoreBands.not_scored === report.summary.total} · no scored records{/if}</h3></summary>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- scrollable threshold table must be keyboard reachable -->
-    <div class="threshold-table-shell" role="region" tabindex="0" aria-label="Scrollable threshold metrics" use:horizontalKeyboardScroll>
+    <div class="threshold-table-shell" role="region" tabindex="0" aria-label="Scrollable threshold metrics" {@attach horizontalKeyboardScroll}>
       <table>
         <caption class="visually-hidden">Risk calibration metrics and Wilson 95 percent intervals by fixed threshold</caption>
         <thead><tr><th>Threshold</th><th>Counts</th><th>Precision</th><th>Recall</th><th>Specificity</th><th>F1</th><th>Balanced accuracy</th></tr></thead>
         <tbody>
           {#each report.thresholds as metric}
-            <tr class:current={metric.threshold === report.currentReviewThreshold}>
+            <tr class={{ current: metric.threshold === report.currentReviewThreshold }}>
               <th scope="row">{metric.threshold}+{metric.threshold === report.currentReviewThreshold ? ' · current review band' : ''}</th>
               <td>TP {metric.truePositive} · FP {metric.falsePositive} · TN {metric.trueNegative} · FN {metric.falseNegative}</td>
               <td>{calibrationRateLabel(metric.precision)}<small>{calibrationIntervalLabel(metric.confidence95.precision)}</small></td>
@@ -118,7 +118,7 @@
 
     <div class="threshold-cards" aria-label="Threshold metrics">
       {#each report.thresholds as metric}
-        <article class:current={metric.threshold === report.currentReviewThreshold}>
+        <article class={{ current: metric.threshold === report.currentReviewThreshold }}>
           <h4>{metric.threshold}+{metric.threshold === report.currentReviewThreshold ? ' · current review band' : ''}</h4>
           <p>TP {metric.truePositive} · FP {metric.falsePositive} · TN {metric.trueNegative} · FN {metric.falseNegative}</p>
           <dl>

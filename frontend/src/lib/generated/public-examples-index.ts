@@ -95,7 +95,7 @@ export const PUBLIC_EXAMPLES_INDEX = {
       "direction": "input",
       "title": "Saved Lookup · earlier observation",
       "format": "JSON",
-      "command": "whoisleuth view synthetic-lookup-earlier.json --browse",
+      "command": "whoisleuth view earlier.json --browse",
       "summary": "The first reserved-domain observation, suitable for offline inspection or comparison.",
       "synthetic": true,
       "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
@@ -106,7 +106,7 @@ export const PUBLIC_EXAMPLES_INDEX = {
       "direction": "input",
       "title": "Saved Lookup · later observation",
       "format": "JSON",
-      "command": "whoisleuth diff synthetic-lookup-earlier.json synthetic-lookup-later.json --json",
+      "command": "whoisleuth diff earlier.json later.json --json",
       "summary": "A later observation of the same example domain with a changed IPv4 address.",
       "synthetic": true,
       "notice": "Synthetic reserved-domain example. It is not a live finding and no request was made.",
@@ -117,4 +117,26 @@ export const PUBLIC_EXAMPLES_INDEX = {
     "Synthetic reserved-domain example. It is not a live finding and no request was made.",
     "Copying or downloading an example changes no workspace data and does not execute the displayed command."
   ]
+} as const;
+// Generated from canonical runtime-neutral metadata. Do not edit by hand.
+export const CLAIM_WALKTHROUGH = {
+  "domain": "example.test",
+  "observedAt": "2026-08-22T00:00:00.000Z",
+  "hosts": [
+    "backup.example.test",
+    "mail.example.test"
+  ],
+  "records": [
+    {
+      "priority": 10,
+      "exchange": "mail.example.test"
+    },
+    {
+      "priority": 20,
+      "exchange": "backup.example.test"
+    }
+  ],
+  "original": "lookup-evidence.json",
+  "file": "synthetic-claim-review.zip",
+  "command": "whoisleuth verify-artifact synthetic-claim-review.zip --package --pick-claim"
 } as const;

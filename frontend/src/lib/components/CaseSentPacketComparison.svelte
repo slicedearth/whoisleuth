@@ -131,7 +131,7 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if activeVerification?.state === 'mismatched'}<p role="alert">{activeVerification.reason} Nothing was compared.</p>{/if}
     {#if hasEscalationRoute(delivery)}
-      {@const matched = activeVerification?.state === 'matched' ? sent : null}
+      {const matched = $derived(activeVerification?.state === 'matched' ? sent : null)}
       {#key delivery.action}{#key matched}
         <CaseEscalationReview domain={record.domain} {delivery} sent={matched} />
       {/key}{/key}

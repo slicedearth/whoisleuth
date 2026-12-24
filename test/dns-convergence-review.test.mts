@@ -19,6 +19,21 @@ function snapshot(observer: string, address: string, observationState: 'observed
 }
 
 describe('DNS convergence review', () => {
+  test('preserves quoted TXT spaces for both expectations and observations and rejects incomplete SOA data', () => {
+    const review = (type: string, first: string, second: string) => reviewDnsConvergence({
+      schema: DNS_CONVERGENCE_INPUT_SCHEMA, version: 1, domain: 'example.test',
+      expected: [{ owner: '@', type, values: [first] }],
+      snapshots: [first, second].map((value, index) => ({
+        ...snapshot('Observer ' + index, value), records: [{ owner: '@', type, value }],
+      })),
+    }, NOW);
+    assert.notEqual(review('TXT', '"alpha  beta"', '"alpha beta"').state, 'converged');
+    assert.equal(review('TXT', '"alpha  beta"', '"alpha " " beta"').state, 'converged');
+    const names = 'ns.example.test hostmaster.example.test';
+    assert.throws(() => review('SOA', names, names), /SOA/);
+    assert.equal(review('SOA', names + ' 1 2 3 4 5', names + ' 1 2 3 4 5').state, 'converged');
+  });
+
   test('reports convergence against expected values and projects supplied TTL horizons', () => {
     const review = reviewDnsConvergence({
       schema: DNS_CONVERGENCE_INPUT_SCHEMA,
@@ -30,6 +45,73 @@ describe('DNS convergence review', () => {
     assert.equal(review.state, 'converged');
     assert.equal(review.rows[0]?.state, 'converged');
     assert.equal(review.rows[0]?.observations[0]?.cacheUntil, '2026-08-05T09:05:00.000Z');
+  });
+
+  test('conflicting latest observations cannot be chosen by order or replaced by an older vote', () => {
+    const a = snapshot('A', '192.0.2.1');
+    const b = snapshot('B', '192.0.2.1');
+    const earlier = { ...a, observedAt: '2026-08-05T07:00:00Z' };
+    const fixture = { schema: DNS_CONVERGENCE_INPUT_SCHEMA, version: 1, domain: 'example.test' };
+    for (const conflict of [
+      snapshot('A', '192.0.2.2'),
+      snapshot('A', '192.0.2.1', 'partial'),
+      { ...a, source: 'Other fixture source' },
+      { ...a, records: [{ ...a.records[0]!, ttl: 600 }] },
+    ]) {
+      const tie = { ...conflict, observedAt: '2026-08-05T10:00:00+01:00' };
+      for (const snapshots of [[a, tie, b], [tie, b, a], [b, a, tie], [b, tie, a], [a, b, tie], [tie, a, b]]) {
+        const review = reviewDnsConvergence({ ...fixture, snapshots: [earlier, ...snapshots] }, NOW);
+        assert.equal(review.state, 'review');
+        assert.equal(review.gate.pass, false);
+        assert.match(review.gate.reasons.join(' '), /A has conflicting observations/u);
+        assert.equal(review.rows[0]!.state, 'incomplete');
+        assert.deepEqual(review.rows[0]!.observations.map(item => item.observer), ['B']);
+        assert.equal(review.snapshots.length, 4);
+      }
+    }
+    const pastConflict = { ...earlier, records: snapshot('A', '192.0.2.2').records };
+    const control = reviewDnsConvergence({ ...fixture, snapshots: [a, b, pastConflict, earlier, structuredClone(a)] }, NOW);
+    assert.equal(control.gate.pass, true);
+    assert.equal(control.rows[0]!.observations.length, 2);
+    assert.equal(control.snapshots.length, 5);
+  });
+
+  test('identical query and record sets agree; missing latest coverage cannot mask a tie', () => {
+    const observed = (observer: string) => ({
+      ...snapshot(observer, '192.0.2.1'),
+      records: [...snapshot(observer, '192.0.2.1').records, ...snapshot(observer, '192.0.2.2').records],
+      queries: ['A', 'MX'].map(type => ({ owner: '@', type, state: 'observed' })),
+    });
+    const fixture = { schema: DNS_CONVERGENCE_INPUT_SCHEMA, version: 2, domain: 'example.test' };
+    const a = observed('A');
+    const duplicate = observed('A');
+    duplicate.queries.reverse();
+    duplicate.records.reverse();
+    const control = reviewDnsConvergence({ ...fixture, snapshots: [a, observed('B'), duplicate] }, NOW);
+    assert.equal(control.gate.pass, true);
+    assert.deepEqual(control.rows.map(row => row.observations.length), [2, 2]);
+    duplicate.queries.shift();
+    for (const snapshots of [[a, duplicate], [duplicate, a]]) {
+      const report = reviewDnsConvergence({ ...fixture, snapshots: [...snapshots, observed('B'), observed('C')] }, NOW);
+      assert.equal(report.gate.pass, false);
+      assert.deepEqual(report.rows.map(row => row.state), ['incomplete', 'incomplete']);
+    }
+  });
+
+  test('future evidence cannot supply convergence even with other agreeing or earlier observations', () => {
+    const a = snapshot('A', '192.0.2.1');
+    const future = { ...a, observedAt: '2026-08-05T10:00:00.001+01:00' };
+    const fixture = { schema: DNS_CONVERGENCE_INPUT_SCHEMA, version: 1, domain: 'example.test' };
+    for (const pair of [[a, future], [future, a]]) {
+      const snapshots = [...pair, snapshot('B', '192.0.2.1'), snapshot('C', '192.0.2.1')];
+      const result = reviewDnsConvergence({ ...fixture, snapshots }, NOW);
+      assert.equal(result.gate.pass, false);
+      assert.match(result.gate.reasons.join(' '), /A latest evidence is after the review time/u);
+      assert.equal(result.rows[0]!.state, 'incomplete');
+      assert.deepEqual(result.rows[0]!.observations.map(item => item.observer), ['B', 'C']);
+      assert.equal(result.snapshots.at(-1)!.observedAt, '2026-08-05T09:00:00.001Z');
+      assert.equal(reviewDnsConvergence({ ...fixture, snapshots }, future.observedAt).gate.pass, true);
+    }
   });
 
   test('keeps divergent, unexpected, and partial observations distinct', () => {

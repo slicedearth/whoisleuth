@@ -1,5 +1,7 @@
 import { openCaseSection, openConsoleView } from './console-navigation';
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
+import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
+import { updateCase } from '../packages/cases/case-record-operations.mts';
 import { expect } from './fixtures';
 import { migrateLegacyBrowserData } from './helpers';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
@@ -42,12 +44,12 @@ export interface SnapshotOverrides {
  * exact-reference browser action, resolve the admitted collection's IDs. */
 export function snapshot(overrides: SnapshotOverrides = {}) {
   const id = overrides.id ?? 'ev-abc';
+  const capturedAt = overrides.capturedAt ?? '2026-06-01T00:00:00.000Z';
   return {
     id,
     fingerprint: overrides.fingerprint ?? id,
-    firstCapturedAt:
-      overrides.firstCapturedAt ?? '2026-06-01T00:00:00.000Z',
-    capturedAt: overrides.capturedAt ?? '2026-06-01T00:00:00.000Z',
+    firstCapturedAt: overrides.firstCapturedAt ?? capturedAt,
+    capturedAt,
     source: overrides.source ?? 'lookup',
     inputHostname: overrides.inputHostname ?? null,
     scanDepth: overrides.scanDepth ?? 'deep',
@@ -179,4 +181,59 @@ export async function openCaseResponseWorkspace(
   if (await presentationControl.getAttribute('aria-pressed') !== 'true') await presentationControl.click();
   await expect(presentationControl).toHaveAttribute('aria-pressed', 'true');
   return workspace;
+}
+
+const JOURNEY_CASE_ID = 'capacity-case-317';
+const JOURNEY_DOMAIN = 'case-317.example';
+const JOURNEY_SOURCE = 'Fixture page capture';
+
+/** The full-capacity Case fixture, with one Case carrying a sourced evidence pin. */
+export function populatedJourneyStore() {
+  return caseStoreAtCapacity(cases => {
+    const index = cases.findIndex(item => item.id === JOURNEY_CASE_ID);
+    cases[index] = updateCase(cases, JOURNEY_CASE_ID, { evidencePin: {
+      field: 'web.title', category: 'web', label: 'Recorded page title', value: 'Synthetic sign-in page',
+      source: JOURNEY_SOURCE, observedAt: '2026-09-08T00:00:00.000Z', completeness: 'complete',
+    } }, '2026-09-09T00:00:00.000Z').record;
+  });
+}
+
+/**
+ * Find one Case among the populated workspace, open its supporting evidence and
+ * return to the list and back with the selection intact. Elapsed times are
+ * attached as local observations, not gates.
+ */
+export async function populatedCaseSourceJourney(page: Page, testInfo: TestInfo, runtime: string) {
+  const elapsed: Record<string, number> = {};
+  const mark = async (step: string) => { elapsed[step] = await page.evaluate(() => Math.round(performance.now())); };
+  const filters = page.locator('.case-filters');
+  const search = filters.getByLabel('Search', { exact: true });
+  const row = page.locator(`#case-head-${JOURNEY_CASE_ID}`);
+  await expect(page.locator('.case-head').first()).toBeVisible({ timeout: 30_000 });
+  await mark('listReady');
+  await search.fill(JOURNEY_DOMAIN);
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await mark('found');
+  await row.focus();
+  await row.press('Enter');
+  await expect(page.getByRole('heading', { name: JOURNEY_DOMAIN, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`[?&]case=${JOURNEY_CASE_ID}(?:&|$)`, 'u'));
+  await openCaseSection(page, 'Evidence');
+  const source = page.getByRole('region', { name: 'Case observations', exact: true }).locator('.evidence-fact').filter({ hasText: JOURNEY_SOURCE });
+  await expect(source).toHaveCount(1);
+  await expect(source).toContainText('Synthetic sign-in page');
+  await mark('sourceOpen');
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  await expect(row).toBeFocused();
+  await expect(search).toHaveValue(JOURNEY_DOMAIN);
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`[?&]case=${JOURNEY_CASE_ID}(?:&|$)`, 'u'));
+  await expect(page.getByRole('heading', { name: JOURNEY_DOMAIN, exact: true })).toBeVisible();
+  await expect(source).toBeVisible();
+  await mark('returned');
+  await testInfo.attach(`${runtime}-populated-case-journey`, { contentType: 'application/json', body: JSON.stringify({
+    runtime, cases: 500, elapsedMs: elapsed,
+    interpretation: 'Browser elapsed time at each assertion on this host; a local observation, not a performance threshold.',
+  }) });
 }

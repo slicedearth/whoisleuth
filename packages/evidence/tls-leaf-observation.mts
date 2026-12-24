@@ -1,5 +1,4 @@
-import { lookupObservationHostname } from './lookup-target.mts';
-import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { lookupTlsScope } from './lookup-tls-observation.mts';
 import { normalizeExplicitIsoTimestamp } from './observation.mts';
 
 type JsonRecord = Record<string, unknown>;
@@ -23,15 +22,14 @@ export function canonicalLeafCertificateSha256(value: unknown): string | null {
 export function lookupTlsLeafObservation(availabilityValue: unknown, domain: string) {
   const availability = record(availabilityValue);
   const tls = record(availability.tls);
-  const scoped = (availability.domain === undefined || availability.domain === domain)
-    ? lookupObservationHostname({ domain: availability.domain ?? domain, observationHostname: availability.observationHostname }) : null;
-  const sniHost = typeof tls.sniHost === 'string' && isValidAsciiHostname(tls.sniHost) && tls.sniHost === tls.sniHost.toLowerCase() ? tls.sniHost : null;
+  const { hostname: scoped, sni: sniHost } = lookupTlsScope(availability, domain);
   const present = tls.source === 'tls';
   const quality = present && tls.status === 'success' && tls.complete === true && tls.truncated === false;
   const fingerprint = canonicalLeafCertificateSha256(record(tls.certificate).fingerprintSha256);
   // A rejected envelope leaves no hostname at all; otherwise a different handshake host is reported as that host.
   const hostname = scoped === null ? null : sniHost ?? scoped;
-  const complete = quality && sniHost !== null && sniHost === scoped && fingerprint !== null;
+  const complete = quality && sniHost !== null && sniHost === scoped && fingerprint !== null
+    && (tls.fingerprintSha256 == null || canonicalLeafCertificateSha256(tls.fingerprintSha256) === fingerprint);
   return {
     source: present ? 'tls' as const : null,
     hostname,

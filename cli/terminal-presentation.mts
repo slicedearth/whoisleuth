@@ -49,7 +49,25 @@ const ANSI_BY_PALETTE: Readonly<Record<TerminalPalette, Readonly<Record<Terminal
 });
 
 const SECTION_LABELS = new Set([
+  'Assure',
+  'Boundary',
+  'Sends',
+  'Never sends',
+  'Retains',
+  'Interactive review',
+  'Failure policies',
+  'Certificate warning data',
+  'Command catalogue',
+  'Command options',
+  'Common options',
   'Collection',
+  'Example',
+  'Key facts',
+  'Live collection',
+  'Options',
+  'Respond',
+  'Usage',
+  'Utilities',
   'DNS',
   'Discover',
   'Integrity and calibration',
@@ -57,6 +75,7 @@ const SECTION_LABELS = new Set([
   'Network',
   'Mail',
   'Quick start',
+  'Quick start (no requests)',
   'Registration',
   'Result',
   'Review saved evidence',
@@ -126,9 +145,48 @@ function tone(
   return `${ANSI_BY_PALETTE[palette][selectedTone]}${value}${ANSI_RESET}`;
 }
 
+/** A caret rail marks the span between the shared prefix and suffix of two
+ * bounded display values. Only the comparison owner decides comparability.
+ * Keep the values intact; neither a marker nor ANSI becomes evidence. */
+export function fieldPair(left: string, right: string, columns: number | null, palette: TerminalPalette | false = false): [string[], string[]] {
+  if (!columns) return [[left], [right]];
+  const width = columns;
+  const segmenter = new Intl.Segmenter('und', { granularity: 'grapheme' });
+  function side(line: string) {
+    const prefix = line.match(/^ *[^:]+: */u)?.[0] ?? '';
+    const units = Array.from(segmenter.segment(line.slice(prefix.length)), part => part.segment);
+    return { prefix, units };
+  }
+  const a = side(left), b = side(right);
+  const limit = Math.min(a.units.length, b.units.length);
+  let start = 0, end = 0;
+  while (start < limit && a.units[start] === b.units[start]) start++;
+  while (start + end < limit && a.units.at(-1 - end) === b.units.at(-1 - end)) end++;
+  // A shortened preview cannot establish where the difference ends.
+  const shortened = left.endsWith('…') || right.endsWith('…');
+  function rows({ prefix, units }: ReturnType<typeof side>) {
+    const lines: string[] = [];
+    let row = prefix, rail = ' '.repeat(prefix.length);
+    function flush() {
+      lines.push(row);
+      if (rail.trim()) lines.push(tone(rail.trimEnd(), 'accent', palette));
+      row = rail = '';
+    }
+    for (const [i, unit] of units.entries()) {
+      const cells = Array.from(unit).reduce((count, character) => count + terminalCharacterWidth(character), 0);
+      if (rail.length + cells > width) flush();
+      row += unit;
+      rail += (!shortened && i >= start && i < units.length - end ? '^' : ' ').repeat(cells);
+    }
+    flush();
+    return lines;
+  }
+  return [rows(a), rows(b)];
+}
+
 function statusTone(value: string): TerminalTone | null {
   const normalized = value.trim().toLowerCase();
-  if (/^(?:success|complete|completed|available|active|observed|pass|passed|equivalent|yes)(?:\b|\s|·|\()/u.test(normalized)) {
+  if (/^(?:success|complete|completed|pass|passed)(?:\b|\s|·|\()/u.test(normalized)) {
     return 'success';
   }
   if (/^(?:error|failed|failure|danger|conflict|invalid)(?:\b|\s|·|\()/u.test(normalized)) {
@@ -162,7 +220,8 @@ function wrapLine(line: string, width: number): string[] {
   const prefix = keyValue ? `${keyValue[1]}${keyValue[2]}` : leading;
   let remaining = keyValue ? keyValue[3] || '' : line.slice(leading.length);
   const firstPrefix = prefix;
-  const continuationPrefix = ' '.repeat(Math.min(prefix.length, Math.floor(width / 2)));
+  const flagList = /^\s*(?:(?:With [^,]+, )?[Ii]ncompatible with|Available|Selected|Needed|Requires): --/u.test(line);
+  const continuationPrefix = flagList ? leading + '  ' : ' '.repeat(Math.min(prefix.length, Math.floor(width / 2)));
   const lines: string[] = [];
   let currentPrefix = firstPrefix;
   while (remaining) {
@@ -184,6 +243,59 @@ function wrapTerminalOutput(value: string, width: number | null): string {
   const trailingNewline = value.endsWith('\n');
   const lines = value.replace(/\n$/u, '').split('\n').flatMap((line) => wrapLine(line, width));
   return `${lines.join('\n')}${trailingNewline ? '\n' : ''}`;
+}
+
+// Usage is a synopsis, not a copyable command. Keep option arguments together,
+// and only split an oversized choice at an explicit alternative separator.
+function wrapSynopsis(line: string, width: number): string[] {
+  const rows: string[] = [];
+  let row = '    ';
+  for (const group of line.trim().split(/ (?=\[--)/u)) {
+    const parts = group.length + 4 <= width ? [group] : group.split(/(?<=\|)(?=--)/u);
+    for (const part of parts) {
+      if (row.trim() && row.length + part.length + 1 > width) {
+        rows.push(row);
+        row = '    ';
+      }
+      row += (row.trim() && !row.endsWith('|') ? ' ' : '') + part;
+    }
+  }
+  return [...rows, row];
+}
+
+const COMMAND_ROW = /^(\s*)([a-z][a-z-]*)(?: {2,}(.+?))? (\[(?:offline|network)[^\]]*\])$/u;
+
+function wrapGuidance(line: string, width: number): string[] {
+  if (line.length <= width) return [line];
+  const match = line.match(COMMAND_ROW);
+  if (match?.[3]) return [`${match[1]}${match[2]} ${match[4]}`, ...wrapLine('    ' + match[3], width)];
+  if (line.startsWith('    [--')) return wrapSynopsis(line, width);
+  if (line.startsWith('WHOISleuth CLI ')) return line.split(/ · (?=[^·]+ · offline$)/u);
+  // Keep the quick-start example runnable on a single line.
+  if (line === '  whoisleuth commands --find "compare saved lookups"') return ['  whoisleuth commands --find "compare"'];
+  if (line.startsWith('More: ')) return line.split(' · ').map((part, index) => index ? '  ' + part : part);
+  if (line.startsWith('Flags: ')) return ['Flags:', '  ' + line.slice(7)];
+  if (line.startsWith('Source and licence: https://')) {
+    const url = line.slice('Source and licence: '.length);
+    return ['Source and licence:', url.length > width ? url.slice('https://'.length) : url];
+  }
+  return wrapLine(line, width);
+}
+
+function colorizeGuidance(line: string, palette: TerminalPalette): string {
+  const match = line.match(COMMAND_ROW);
+  if (match) {
+    const name = match[2]!, effect = match[4]!;
+    return line.replace(name, tone(name, 'accent', palette))
+      .replace(effect, tone(effect, effect === '[offline]' ? 'info' : 'warning', palette));
+  }
+  if (/^  (?:Network|Offline unless)/u.test(line)) {
+    return line.replace(/^[^:]+:/u, label => tone(label, 'warning', palette));
+  }
+  if (/--[a-z]|<[^>]+>/u.test(line)) {
+    return line.replace(/--[a-z][a-z0-9-]*|<[^>]+>/gu, part => tone(part, part.startsWith('--') ? 'info' : 'dim', palette));
+  }
+  return colorizeLine(line, palette);
 }
 
 function colorizeLine(line: string, palette: TerminalPalette): string {
@@ -224,11 +336,19 @@ function neutralizeTerminalText(value: string): string {
 }
 
 function presentTerminalOutput(value: string, presentation: TerminalPresentation): string {
-  const wrapped = wrapTerminalOutput(value, presentation.width);
-  if (!presentation.color) return wrapped;
-  const trailingNewline = wrapped.endsWith('\n');
-  const lines = wrapped.replace(/\n$/u, '').split('\n').map((line) => colorizeLine(line, presentation.palette));
-  return `${lines.join('\n')}${trailingNewline ? '\n' : ''}`;
+  if (presentation.width === null && !presentation.color) return value;
+  const guidance = /^WHOISleuth CLI [^\n]*(?:\bhelp · offline|option guide · offline|\nCommand catalogue)\n/u.test(value);
+  const colorize = guidance ? colorizeGuidance : colorizeLine;
+  return value.split('\n').map((line, index) => {
+    const header = index === 0 && line.startsWith('WHOISleuth CLI ') && (guidance || line.endsWith(' · offline'));
+    const wrap = guidance || header ? wrapGuidance : wrapLine;
+    const rows = presentation.width === null ? [line] : wrap(line, presentation.width);
+    if (!presentation.color) return rows.join('\n');
+    if (header) return rows.map(row => row.split(' · ').map(part =>
+      tone(part, part.startsWith('WHOISleuth CLI ') ? 'dim' : part === 'offline' ? 'info' : 'accent', presentation.palette),
+    ).join(' · ')).join('\n');
+    return rows.map(row => colorize(row, presentation.palette)).join('\n');
+  }).join('\n');
 }
 
 export {

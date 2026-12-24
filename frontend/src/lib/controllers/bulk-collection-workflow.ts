@@ -3,12 +3,14 @@ import {
   type ActiveBrandProfileSourceState,
   type BrandProfile,
 } from '../brand-profiles.ts';
+import { prepareProfileSignals } from '../analysis/brand-profile-signals.ts';
 import type { Candidate } from '../candidate-handoff-core.ts';
 import { bulkProfileContextProvenance } from '../analysis/bulk-session-model.ts';
 import { bulkQueryLimit } from '../analysis/bulk-limits.ts';
 import { bulkConcurrency, type BulkPacing } from '../analysis/bulk-pacing.ts';
 import { failedBulkScanResult, normalizeBulkScanResult } from '../analysis/bulk-scan-normalizer.ts';
-import { fetchCompactBulkLookup } from '../analysis/bulk-lookup-controller.ts';
+import { BulkUsageLimitError, fetchCompactBulkLookup } from '../analysis/bulk-lookup-controller.ts';
+import { previewBulkTargets } from '../analysis/utils.ts';
 import type { ScanMode } from '../analysis/bulk-result-model.ts';
 import type { BulkScanController, BulkScanProfileSnapshot } from './bulk-scan-controller.ts';
 import type { BulkSessionWorkspace } from './bulk-session-workspace.ts';
@@ -45,7 +47,7 @@ export class BulkCollectionWorkflow {
   }
 
   async run(
-    domains: readonly string[],
+    entries: readonly string[],
     replace = true,
     preservePrior = false,
     requestedMode?: ScanMode,
@@ -64,14 +66,19 @@ export class BulkCollectionWorkflow {
       return null;
     }
     const limit = bulkQueryLimit(mode);
-    if (!domains.length) {
+    if (!entries.length) {
       this.effects.status('Enter at least one domain.');
       return null;
     }
-    if (domains.length > limit) {
+    if (entries.length > limit) {
       this.effects.status(
         `${mode === 'fast' ? 'Fast' : 'Deep'} scans are limited to ${limit} domains.`,
       );
+      return null;
+    }
+    const { targets: domains, rejected } = previewBulkTargets(entries);
+    if (rejected) {
+      this.effects.status('Check the Bulk targets. URLs require a registrable domain and HTTP(S) without credentials.');
       return null;
     }
     const sourceState = context.profileSourceState;
@@ -88,7 +95,9 @@ export class BulkCollectionWorkflow {
     this.effects.status(
       `Scanning ${domains.length} domain${domains.length === 1 ? '' : 's'}…${sourceState === 'unavailable' ? ' Brand Profile-derived trust, allowlist, match, and contextual Risk evidence will remain inconclusive.' : ''}`,
     );
+    const signals = prepareProfileSignals(profile);
     const normalisation = (domain: string, candidate: Candidate | undefined) => ({
+      signals,
       targetDomain: domain,
       mode: snapshot.mode,
       profile: snapshot.profile,
@@ -127,15 +136,15 @@ export class BulkCollectionWorkflow {
         ? `Attempted ${completed} of ${total} lookups · ${completed - execution.failed} returned results · ${execution.failed} failed.`
         : `Completed ${completed} of ${total} lookups.`;
       this.effects.status(
-        `${outcome}${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} stronger prior result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
+        `${outcome}${sourceState === 'unavailable' ? ' Brand Profile context was unavailable; profile-derived fields are retained as inconclusive and every row records that limitation.' : ''}${execution.preservedReasons.length ? ` Retained ${execution.preservedReasons.length} previous result${execution.preservedReasons.length === 1 ? '' : 's'}.` : ''}`,
       );
       return [...execution.preservedReasons];
-    } catch {
+    } catch (cause) {
       const { completed, total } = this.scan.state;
       if (this.effects.active() && revision === this.scan.state.revision) {
-        this.effects.status(
-          `The scan stopped unexpectedly after ${completed} of ${total} lookups. Completed results remain available; review them before starting another scan.`,
-        );
+        this.effects.status(cause instanceof BulkUsageLimitError
+          ? `Scan stopped after ${completed} of ${total} lookups. ${cause.message}${this.scan.results.length ? ' Retained results remain available.' : ''}`
+          : `The scan stopped unexpectedly after ${completed} of ${total} lookups. Completed results remain available; review them before starting another scan.`);
       }
       return null;
     }

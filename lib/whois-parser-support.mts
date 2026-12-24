@@ -160,7 +160,7 @@ const WHOIS_FIELD_PATTERNS = {
   ],
   registrarUrl: [/^[ \t*]*Registrar URL[ \t.]*:[ \t]*(.+)$/im],
   registrarWhoisServer: [/^[ \t*]*Registrar WHOIS Server[ \t.]*:[ \t]*(.+)$/im],
-  registrarIanaId: [/^[ \t*]*Registrar IANA ID[ \t.]*:[ \t]*(.+)$/im],
+  registrarIanaId: [/^[ \t*]*Registrar IANA ID[ \t.]*:[ \t]*(.+)$/gim],
   reseller: [/^[ \t*]*Reseller[ \t.]*:[ \t]*(.+)$/im],
   createdDate: [
     /^[ \t*]*Creation Date[ \t.]*:[ \t]*(.+)$/im,

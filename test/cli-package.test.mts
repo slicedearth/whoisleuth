@@ -20,6 +20,7 @@ import {
   checkCliArchiveHandoff,
   checkReviewedCliInstallation,
   formatCliPackageReport,
+  retainInfrastructureData,
   sourceBreakdown,
   parseArguments,
   selectPackageSources,
@@ -29,6 +30,7 @@ import { assertPackageSourceSnapshot, capturePackageSourceSnapshot, compilePacka
 import { MAX_PACKAGE_FILE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
 import { validateCandidateReport } from '../tools/published-cli-check.mts';
 import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
+import { assertInstalledPackageDependencies, optionalPackageLock } from '../tools/optional-package.mts';
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -329,13 +331,39 @@ describe('scoped CLI package contract', () => {
     assert.throws(() => selectPackageSources({ modules: [{ source: 'bin/whoisleuth.mts' }] }), /cli\/runner\.mts/u);
   });
 
+  test('preserves compact data exactly and refuses changes to compiled values', async () => {
+    const staging = await mkdtemp(path.join(tmpdir(), 'cli-snapshot-'));
+    try {
+      const key = 'packages/relationships/common-infrastructure-snapshot.json';
+      const file = path.join(staging, key);
+      await mkdir(path.dirname(file), { recursive: true });
+      const compact = '{"values":[1,2]}\n';
+      await writeFile(file, compact);
+      const snapshot = await capturePackageSourceSnapshot(staging, [key]);
+      await writeFile(file, '{ "values": [1, 2] }');
+      await retainInfrastructureData(staging, snapshot);
+      assert.equal(await readFile(file, 'utf8'), compact);
+      await writeFile(file, '{"values":[2,1]}');
+      await assert.rejects(retainInfrastructureData(staging, snapshot), /differs from the admitted snapshot/u);
+      assert.equal(await readFile(file, 'utf8'), '{"values":[2,1]}');
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+  });
+
   test('rejects linked package inputs and source changes after snapshot admission', async () => {
     const repository = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-package-source-'));
     const outside = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-package-outside-'));
     try {
       await mkdir(path.join(repository, 'lib'));
       await writeFile(path.join(repository, 'lib', 'needed.mts'), 'export const needed = 1;\n', 'utf8');
-      await writeFile(path.join(repository, 'lib', 'stable.mts'), "import { needed } from './needed.mts';\nexport const value = needed;\n", 'utf8');
+      await writeFile(path.join(repository, 'lib', 'stable.mts'), [
+        '#!/usr/bin/env node',
+        '// Implementation note',
+        "import { needed } from './needed.mts';",
+        'export const value = needed;',
+        "export const label = '/* literal */';",
+      ].join('\n'), 'utf8');
       await writeFile(path.join(repository, 'lib', 'unreferenced.mts'), 'export const unreviewed = 2;\n', 'utf8');
       const snapshot = await capturePackageSourceSnapshot(repository, [
         'lib/needed.mts',
@@ -356,8 +384,12 @@ describe('scoped CLI package contract', () => {
         stagingRoot,
         sourceRoot,
         ['lib/stable.mts'],
+        { removeComments: true },
       );
       const compiled = await readFile(path.join(stagingRoot, 'lib', 'stable.mjs'), 'utf8');
+      assert.match(compiled, /^#!\/usr\/bin\/env node\r?\n/u);
+      assert.ok(compiled.includes('/* literal */'));
+      assert.doesNotMatch(compiled, /Implementation note/u);
       assert.match(compiled, /\.\/needed\.mjs/u);
       assert.doesNotMatch(compiled, /value = 2/u);
       await assert.rejects(
@@ -397,6 +429,14 @@ describe('scoped CLI package contract', () => {
       ['bin/whoisleuth.mts', 'cli/runner.mts', 'lib/unreferenced.mts'],
       ['bin/whoisleuth.mts', 'cli/runner.mts', 'lib/needed.mts'],
     ), /not reachable from the materialised entrypoint closure/iu);
+  });
+
+  test('rejects the schema inventory even through a compiler-only edge', () => {
+    const runtime = ['cli/runner.mts', 'packages/contracts/domain-control-manifest.mts'];
+    assert.deepEqual(selectMaterializedPackageSources(runtime, runtime), runtime);
+    assert.throws(() => selectMaterializedPackageSources(runtime, [
+      ...runtime, 'packages/contracts/schema-lifecycle.mts',
+    ]), /repository schema inventory/u);
   });
 
   test('generates a private version-aligned manifest with exact locked runtime dependencies', () => {
@@ -545,5 +585,61 @@ describe('scoped CLI package contract', () => {
     assert.match(output, /Compiler source closure: 156 sources/u);
     assert.match(output, /Runtime dependencies: @peculiar\/x509@2\.0\.0, maxmind@5\.0\.7, parse5@8\.0\.1, reflect-metadata@0\.2\.2, tldts@7\.4\.10, undici@8\.9\.0/u);
     assert.match(output, /Installed checks: help, zero-argument-help, version, doctor, lookup-plan, direct-lookup-plan, completion, manual, registry-support, discover/u);
+  });
+});
+
+describe('installed CLI dependency parity', () => {
+  const locked = (name: string, version: string, extra: Record<string, unknown> = {}) => ({
+    version, resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, integrity: `sha512-${Buffer.from(`${name}@${version}`).toString('base64')}`, ...extra,
+  });
+  const cli = '@example/cli';
+  // `native-gated` is reached only through an optional edge, but its lock entry has no
+  // application-wide optional flag. `legacy` needs an older engine than the direct one.
+  const reviewed = optionalPackageLock({ name: cli, version: '1.0.0', license: 'AGPL-3.0-only', dependencies: { parent: '1.0.0', engine: '2.0.0' } }, { packages: {
+    '': { dependencies: { parent: '1.0.0', engine: '2.0.0' } },
+    'node_modules/parent': locked('parent', '1.0.0', { dependencies: { child: '^1.0.0', legacy: '^1.0.0' }, optionalDependencies: { 'native-gated': '1.0.0' }, peerDependencies: { engine: '^2.0.0' } }),
+    'node_modules/child': locked('child', '1.0.0'),
+    'node_modules/legacy': locked('legacy', '1.0.0', { dependencies: { engine: '^1.0.0' } }),
+    'node_modules/legacy/node_modules/engine': locked('engine', '1.0.0'),
+    'node_modules/engine': locked('engine', '2.0.0'),
+    'node_modules/native-gated': locked('native-gated', '1.0.0', { os: ['win32'] }),
+    'node_modules/unrelated': locked('unrelated', '9.0.0'),
+  } });
+  // A fresh consumer install: child is nested under its parent and the OS-gated package is absent.
+  const installation = (changes: Record<string, unknown> = {}) => ({ lockfileVersion: 3, packages: {
+    '': { dependencies: { [cli]: '^1.0.0' } },
+    [`node_modules/${cli}`]: { version: '1.0.0', resolved: 'file:../candidate.tgz', integrity: 'sha512-Y2xp' },
+    'node_modules/parent': locked('parent', '1.0.0'),
+    'node_modules/parent/node_modules/child': locked('child', '1.0.0'),
+    'node_modules/legacy': locked('legacy', '1.0.0'),
+    'node_modules/legacy/node_modules/engine': locked('engine', '1.0.0'),
+    'node_modules/engine': locked('engine', '2.0.0'),
+    ...changes,
+  } });
+  const check = (value: unknown) => assertInstalledPackageDependencies(value, reviewed, ['parent', 'engine'], cli,
+    { installedFrom: `node_modules/${cli}`, requireReviewedClosure: true });
+
+  test('admits valid nesting and an absent package reached only through an optional edge', () => {
+    assert.equal((reviewed.packages['node_modules/native-gated'] as Record<string, unknown>).optional, undefined);
+    assert.equal(check(installation()), 5);
+    assert.equal(check(installation({ 'node_modules/native-gated': locked('native-gated', '1.0.0') })), 6);
+    assert.equal(Object.hasOwn(reviewed.packages, 'node_modules/unrelated'), false);
+  });
+
+  test('rejects a changed transitive version or integrity even when direct declarations agree', () => {
+    const child = 'node_modules/parent/node_modules/child';
+    assert.throws(() => check(installation({ [child]: locked('child', '1.0.1') })), /child@1\.0\.1 differs from the reviewed lockfile/u);
+    assert.throws(() => check(installation({ [child]: { ...locked('child', '1.0.0'), integrity: 'sha512-b3RoZXI=' } })), /child@1\.0\.0 differs from the reviewed lockfile/u);
+  });
+
+  test('rejects unidentified, missing mandatory and wrongly resolved direct dependencies', () => {
+    assert.throws(() => check(installation({ 'node_modules/extra': locked('extra', '1.0.0') })), /extra@1\.0\.0 differs/u);
+    const { 'node_modules/parent/node_modules/child': _child, ...withoutChild } = installation().packages;
+    assert.throws(() => check({ lockfileVersion: 3, packages: withoutChild }), /Reviewed runtime dependency child is missing/u);
+    // engine@1.0.0 is a reviewed identity elsewhere in the closure, so the inventory admits it,
+    // but the CLI would resolve it ahead of the reviewed direct engine@2.0.0.
+    assert.throws(() => check(installation({ [`node_modules/${cli}/node_modules/engine`]: locked('engine', '1.0.0') })), /direct dependency engine does not resolve/u);
+    const { 'node_modules/parent': _parent, ...withoutParent } = installation().packages;
+    assert.throws(() => check({ lockfileVersion: 3, packages: withoutParent }), /direct dependency parent does not resolve/u);
   });
 });

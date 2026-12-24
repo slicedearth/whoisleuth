@@ -18,6 +18,11 @@ class CliUsageError extends Error {
   }
 }
 
+/** For operational diagnostics composed from trusted labels, never raw upstream text. */
+export class CliOperationError extends Error {}
+// A fixed diagnostic chosen at a command boundary, never reader or collector text.
+export class CliReviewError extends Error {}
+
 function errorMessage(error: unknown): unknown {
   if (error && typeof error === 'object' && 'message' in error) return error.message;
   return undefined;
@@ -25,11 +30,48 @@ function errorMessage(error: unknown): unknown {
 
 function boundedCliErrorMessage(error: unknown, fallback = 'Unexpected command failure'): string {
   return String(errorMessage(error) || error || fallback)
+    .slice(0, MAX_CLI_DIAGNOSTIC_BYTES)
     .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
     .replace(CLI_DEFAULT_IGNORABLE_GLOBAL_RE, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_CLI_ERROR_MESSAGE_LENGTH) || fallback;
+}
+
+function privateDiagnostic(value: string): string {
+  return value
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"']*/giu, '[URL omitted]')
+    .replace(/\b(authorization|cookie|password|passphrase|token|secret|api[-_ ]?key)\s*[:=]\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\r\n,;]*)/giu, '$1=[omitted]')
+    .replace(/\b(?:bearer|basic)\s+[^\s,;]+/giu, '[credential omitted]')
+    .replace(/(?:^|\s)(?:["']?(?:[a-z]:[\\/]|\\\\|\.{0,2}\/)[^\s].*)/iu, ' [path omitted]');
+}
+
+/** Preserve single-line stderr and exit codes for scripts. The problem label
+ * names the failed operation; only command-owned reasons and guidance may
+ * follow it. A collector's exception can contain URLs, bodies or credentials. */
+export function formatCliProblem(label: string, error: unknown, fallback: string, command?: string): string {
+  const usage = error instanceof CliUsageError;
+  let reason = usage || error instanceof CliOperationError || error instanceof CliReviewError ? privateDiagnostic(boundedCliErrorMessage(error, fallback)) : fallback;
+  let next = command ? `Run "whoisleuth ${command} --help".` : 'Run "whoisleuth --help".';
+  // Never forward arbitrary reader errors embedded by a command adapter.
+  const read = /^(Could not read [^:]+:)(?: (ENOENT|EACCES|EPERM|EISDIR)\b)?/iu.exec(reason);
+  if (read) {
+    reason = read[1] + ' ' + (read[2] ?? 'input unavailable') + '.';
+    next = 'Check the file, permissions and input format.';
+  } else if (error instanceof AggregateError && error.message.includes('terminal cleanup also failed')) {
+    reason = 'The operation stopped and terminal cleanup also failed.';
+    next = 'Check your terminal settings before continuing.';
+  } else if (error instanceof CliOperationError || label === 'Output failed') {
+    next = 'Check the destination before running the command again.';
+  } else if (usage && error.reason === 'input_unavailable') {
+    next = 'Check the selected file and permissions.';
+  } else if (/\b(?:Try|Run) "whoisleuth /u.test(reason)) {
+    const offset = reason.search(/\b(?:Try|Run) "whoisleuth /u);
+    next = reason.slice(offset);
+    reason = reason.slice(0, offset).trimEnd();
+  }
+  const suffix = ' Next: ' + next.slice(0, 150);
+  return `${label}: ${reason.slice(0, MAX_CLI_ERROR_MESSAGE_LENGTH - label.length - suffix.length)}${suffix}\n`;
 }
 
 // A transient stderr preview, never a checkpoint field. Bound before collecting
@@ -53,11 +95,7 @@ function createCliDiagnosticOutput(): Readonly<{ stream: WritableTerminal; value
     value() {
       const source = stripVTControlCharacters(chunks.join('')).replace(CLI_DEFAULT_IGNORABLE_GLOBAL_RE, '');
       if (!source.trim()) return '';
-      const redacted = source
-        .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"']*/giu, '[URL omitted]')
-        .replace(/\b(authorization|cookie|password|passphrase|token|secret|api[-_ ]?key)\s*[:=]\s*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\r\n,;]*)/giu, '$1=[omitted]')
-        .replace(/\b(?:bearer|basic)\s+[^\s,;]+/giu, '[credential omitted]');
-      return boundedCliErrorMessage(redacted);
+      return boundedCliErrorMessage(privateDiagnostic(source));
     },
   });
 }

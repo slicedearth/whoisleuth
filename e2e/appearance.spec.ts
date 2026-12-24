@@ -32,6 +32,84 @@ test('minimal decoration exposes measurable contrast on plain reference surfaces
   }
 });
 
+test('minimal effects preserve the disabled state of the Dashboard action', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('whoisleuth:appearance:v1', 'comfortable:minimal'));
+  await page.goto('/dashboard');
+  await expect(page.locator('html')).toHaveAttribute('data-effects', 'minimal');
+  const button = page.getByRole('button', { name: 'Open Lookup', exact: true });
+  const target = page.locator('#dashboard-target');
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    await expect(button).toBeDisabled();
+    const disabled = await button.evaluate(element => getComputedStyle(element).backgroundColor);
+    await target.fill('sample.example');
+    await expect(button).toBeEnabled();
+    await expect(button).not.toHaveCSS('background-color', disabled);
+    await target.clear();
+    await expect(button).toHaveCSS('background-color', disabled);
+  }
+});
+
+test('the Dashboard hands off the selected depth without collecting', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/lookup**', async route => { requests++; await route.abort(); });
+  await page.goto('/dashboard');
+  await page.getByRole('radio', { name: 'Deep', exact:true }).check();
+  await page.locator('#dashboard-target').fill('sample.example');
+  await page.locator('#dashboard-target').press('Enter');
+  await expect(page.locator('#query')).toHaveValue('sample.example');
+  await expect(page.getByRole('radio', { name:'Deep', exact:true })).toBeChecked();
+  await expect(page.getByRole('button', {name:'Run lookup'})).toBeEnabled();
+  await expect(page.locator('.collection-preflight')).toBeVisible();
+  expect(requests).toBe(0);
+});
+
+test('Dashboard keeps URL details out of Lookup navigation, history and reload requests', async ({ page }) => {
+  const marker = 'private-dashboard-fixture';
+  const unexpected: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/api/lookup' || request.url().includes(marker) || request.postData()?.includes(marker)) {
+      unexpected.push(url.pathname);
+    }
+  });
+  await page.goto('/dashboard');
+  const target = page.locator('#dashboard-target');
+  await target.fill(`https://${marker}@sample.example/`);
+  await target.press('Enter');
+  await expect(page.locator('#dashboard-target-error')).toContainText('without credentials');
+  const authority = [...Array(4).fill('a'.repeat(59)), 'example'].join('.');
+  const insert = async (value: string) => {
+    await target.fill('');
+    await page.keyboard.insertText(value);
+    await target.press('Enter');
+  };
+  await insert(`https://${'a'.repeat(260)}@sample.example/`);
+  await expect(page.locator('#dashboard-target-error')).toContainText('without credentials');
+  await insert(`https://sample.example/${'a'.repeat(4096)}`);
+  await expect(page.locator('#dashboard-target-error')).toContainText('at most 4096');
+  await expect(target).toHaveValue('');
+  await insert(`https://${authority}/${marker}`);
+  await expect(page).toHaveURL(`/lookup?q=${authority}&depth=fast`);
+  await page.goBack();
+  await expect(target).toBeVisible();
+  for (const depth of ['Fast', 'Deep']) {
+    await page.getByRole('radio', { name: depth, exact: true }).check();
+    await target.fill(`https://sample.example:8443/${marker}?${marker}#${marker}`);
+    await target.press('Enter');
+    const path = `/lookup?q=sample.example&depth=${depth.toLowerCase()}`;
+    await expect(page).toHaveURL(path);
+    await page.reload();
+    await expect(page.locator('#query')).toHaveValue('sample.example');
+    await page.goBack();
+    await expect(target).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(path);
+    await page.goBack();
+  }
+  expect(unexpected).toEqual([]);
+});
+
 test('reading preferences persist without touching saved work and synchronise between tabs', async ({ page }) => {
   await page.goto('/resources');
   const trigger = page.getByRole('button', { name: /^Colour theme,/u });
@@ -51,6 +129,9 @@ test('reading preferences persist without touching saved work and synchronise be
     await other.goto('/cli');
     await expect(other.locator('html')).toHaveAttribute('data-density', 'compact');
     await trigger.click();
+    await page.getByLabel('Reading density').selectOption('spacious');
+    await expect(other.locator('html')).toHaveAttribute('data-density', 'spacious');
+    expect(await page.evaluate(() => localStorage.getItem('whoisleuth:appearance:v1'))).toBe('spacious:minimal');
     await page.getByLabel('Reading density').selectOption('comfortable');
     await expect(other.locator('html')).toHaveAttribute('data-density', 'comfortable');
     expect(await page.evaluate(() => localStorage.getItem('whoisleuth:appearance:v1'))).toBe('comfortable:minimal');

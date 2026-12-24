@@ -6,8 +6,7 @@ import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { MAX_RESPONSE_VALUE_LENGTH } from '../contracts/case-portability.mts';
 
-/** At most this many retained observations are checked together against one original. */
-export const MAX_CASE_CLAIM_GROUP = 5;
+export { MAX_CASE_CLAIM_GROUP } from '../contracts/investigation-package-limits.mts';
 
 /** Typed claims whose retained form can be checked against one supplied evidence file. */
 export const CASE_CLAIM_REPRODUCTION_FIELDS = Object.freeze(['dns.mx', 'dns.a', 'dns.aaaa', 'tls.certificate_sha256'] as const);
@@ -126,6 +125,7 @@ export function reproduceCaseClaim(selected: ClaimPin | null | 'ambiguous', evid
     else {
       observed = { hostname: selected.hostname, observedAt: selected.observedAt, values: selected.values };
       if (selected.hostname !== claim.hostname) reason = 'different_host';
+      else if (!selected.observedAt) reason = 'incomplete_evidence';
       else if (selected.observedAt !== claim.observedAt) reason = 'different_time';
       else if (!selected.complete || !selected.values) reason = 'incomplete_evidence';
       else reason = selected.values.join(' ') === claim.values.join(' ') ? 'values_match' : 'values_differ';

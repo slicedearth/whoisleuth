@@ -5,29 +5,36 @@ export const APPEARANCE_CHANGE_EVENT = 'whoisleuth:appearance-change';
 // browser preferences or investigation data, and cannot change collection.
 export const CONSOLE_PRESENTATION_CONTEXT = Symbol('console-presentation');
 export type ConsolePresentation = 'desk' | 'bench' | 'journal';
-export interface ConsolePresentationContext { readonly current: ConsolePresentation }
+export interface ConsolePresentationContext {
+  readonly current: ConsolePresentation;
+  readonly reading: boolean;
+  toggleReading(origin: HTMLElement): void;
+}
 
 export interface AppearancePreference {
-  density: 'comfortable' | 'compact';
+  density: 'comfortable' | 'compact' | 'spacious';
   effects: 'full' | 'minimal';
   consoleStyle: 'desk' | 'terminal';
 }
 
-// Preserve the four existing density/effects values. Four explicit terminal
-// variants add only browser-wide decoration, not workspace or evidence state.
+export function readingDensity(value: unknown): AppearancePreference['density'] {
+  return value === 'compact' || value === 'spacious' ? value : 'comfortable';
+}
+
+// Keep the original density keys for previously saved preferences.
 export function parseAppearancePreference(value: unknown): AppearancePreference {
-  const terminal = value === 'comfortable:full:terminal' || value === 'comfortable:minimal:terminal'
-    || value === 'compact:full:terminal' || value === 'compact:minimal:terminal';
-  const base = terminal ? (value as string).slice(0, -':terminal'.length) : value;
+  const match = typeof value === 'string' && value.length <= 28
+    ? /^(comfortable|compact|spacious):(full|minimal)(:terminal)?$/u.exec(value) : null;
   return {
-    density: base === 'compact:full' || base === 'compact:minimal' ? 'compact' : 'comfortable',
-    effects: base === 'compact:minimal' || base === 'comfortable:minimal' ? 'minimal' : 'full',
-    consoleStyle: terminal ? 'terminal' : 'desk',
+    density: readingDensity(match?.[1]),
+    effects: match?.[2] === 'minimal' ? 'minimal' : 'full',
+    consoleStyle: match?.[3] ? 'terminal' : 'desk',
   };
 }
 
 export function serialiseAppearancePreference(value: AppearancePreference): string {
-  return `${value.density === 'compact' ? 'compact' : 'comfortable'}:${value.effects === 'minimal' ? 'minimal' : 'full'}${value.consoleStyle === 'terminal' ? ':terminal' : ''}`;
+  const density = readingDensity(value.density);
+  return `${density}:${value.effects === 'minimal' ? 'minimal' : 'full'}${value.consoleStyle === 'terminal' ? ':terminal' : ''}`;
 }
 
 function currentAppearance(): AppearancePreference {

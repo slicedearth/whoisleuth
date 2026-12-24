@@ -1,5 +1,5 @@
 import { type ParsedCommandArguments } from './command-argument-grammar.mts';
-import { type CliFailPolicy } from './fail-policy.mts';
+import type { CliFailPolicy } from './fail-policy-options.mts';
 import { commandDefaultNumber, commandDefaultText } from './command-reference.mts';
 import { COLLECTION_COMMAND_DEFINITIONS } from './collection-command-definitions.mts';
 import {

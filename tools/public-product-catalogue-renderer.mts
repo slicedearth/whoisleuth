@@ -3,7 +3,7 @@ import { buildCliCasePack } from '../cli/case-pack.mts';
 import { buildPublicClaimExample } from './public-claim-example.mts';
 import { applyCliCaseOperation } from '../cli/case-command.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
-import { CLI_COMMAND_REGISTRY, commandOptionHelp } from '../cli/command-reference.mts';
+import { CLI_COMMAND_REGISTRY, commandNetworkLabel, commandOptionHelp } from '../cli/command-reference.mts';
 import {
   buildInvestigationPlan,
   buildWorkflowRecipeCatalogue,
@@ -153,10 +153,10 @@ function publicCoverage() {
       limitations: capability.privacyLimitations,
     }))),
     intentionallyExcluded: Object.freeze([
-      'Internet-wide or live-uptime coverage claims',
-      'Arbitrary command, path, query-language, agent-protocol, submission, enforcement, or monitoring execution',
-      'Inference of safety, ownership, control, attribution, intent, maliciousness, legal status, or universal completeness',
-      'Automatic promotion of missing, stale, unsupported, unavailable, partial, blocked, or conflicting evidence into absence',
+      'The catalogue does not claim to cover the entire internet or measure service uptime.',
+      'A catalogue entry does not let you run arbitrary commands, paths, queries or protocols, submit reports, enforce decisions or start monitoring.',
+      'A check alone cannot establish who owns or controls a site, whether it is safe or lawful, what someone intended or whether you have all the evidence.',
+      'Missing, stale, unavailable, unsupported, partial, blocked or conflicting results do not establish absence.',
     ]),
   });
 }
@@ -167,29 +167,29 @@ function publicMethodology() {
     topics: METHODOLOGY_TOPICS,
     examples: [
       {
-        id: 'conflicting-page-accounts', title: 'Two page accounts disagree',
+        id: 'conflicting-page-accounts', title: 'Two reviews of a page disagree',
         claim: 'A password form appeared in the supplied capture.',
         conclusion: 'The capture supports that limited statement. It does not establish what every visitor saw, who controlled the page or whether credentials were submitted.',
         sources: [
           { id: 'capture', role: 'Supporting observation', ...observation },
-          { id: 'other-review', role: 'Contrary account', ...contraryObservation },
+          { id: 'other-review', role: 'Different finding', ...contraryObservation },
         ],
-        unknowns: ['The other review has no recorded path or viewport, so the accounts are not directly comparable.', 'The current page, operator and any credential submission remain unestablished.'],
-        rule: { href: '#method-families', label: 'Keep source accounts separate' },
+        unknowns: ['The other review did not record the page path or the size of the visible page area. The results are not directly comparable.', 'We do not know what the page shows now, who runs it or whether anyone entered a password.'],
+        rule: { href: '#method-families', label: 'Keep each source separate' },
         example: { href: '/examples#example-case-assess-input', label: 'Inspect the fictional assessment input' },
       },
       {
         id: 'unavailable-page-recheck', title: 'A later recheck did not complete',
         claim: 'The password form has been removed.',
-        conclusion: 'Not established. An unavailable recheck supplies no later page content. The earlier observation is context, not evidence for or against the current state.',
+        conclusion: 'Not established. The recheck returned no later page content. The earlier capture is not evidence for or against the current state.',
         sources: [
-          { id: 'earlier-capture', role: 'Earlier context, not current contrary evidence', ...observation },
+          { id: 'earlier-capture', role: 'Earlier capture only', ...observation },
           { id: 'recheck', role: 'Unavailable later observation', label: 'Incomplete page recheck', value: recheck.comparisonSummary,
             source: recheck.source, observedAt: recheck.observedAt, completeness: recheck.completeness,
             sourceState: recheck.state, observationHostname: null, limitations: recheck.limitations },
         ],
-        unknowns: ['No complete later observation supports removal or continued presence.', 'A comparable review of the same page would be needed; this example starts no collection.'],
-        rule: { href: '#method-evidence-state', label: 'Keep unavailable evidence distinct from absence' },
+        unknowns: ['We cannot tell whether the form is still there. A fresh check of the same page under similar conditions could help.'],
+        rule: { href: '#method-evidence-state', label: 'When a check cannot answer the question' },
         example: { href: '/examples#example-case-recheck-input', label: 'Inspect the fictional recheck input' },
       },
     ],
@@ -337,7 +337,7 @@ function publicExamples() {
         SYNTHETIC_NOTICE, '',
         `${CLAIM_EXAMPLE_FILE} · ${CLAIM_EXAMPLE.bytes.byteLength} bytes · SHA-256 ${CLAIM_EXAMPLE.digestSha256}`,
         'Contains one Case review file for example.test with one retained MX observation, and the Lookup evidence export that Case references.', '',
-        'Browser: Dashboard → Package and review evidence files → choose this ZIP → Open temporary Case review → Check one claim against this copy. Choose the MX observation and lookup-evidence.json.',
+        'Browser: Dashboard → Package and review evidence files → Review evidence package → Open temporary Case review. Select MX hosts and lookup-evidence.json, then Check claim.',
         `CLI: ${CLAIM_EXAMPLE_COMMAND}, then choose 1 and 1 at the prompts.`, '',
         'Expected outcome: Reproduced from this copy. The report does not repeat the hostnames, values or identifiers.',
       ].join('\n'),
@@ -404,6 +404,7 @@ function renderPublicCliGrammarModule(): string {
 function renderPublicCliIndexModule(): string {
   const catalogue = publicCliCatalogue();
   return moduleSource('PUBLIC_CLI_INDEX', Object.freeze({
+    version: ROOT_VERSION,
     commandCount: catalogue.commandCount,
     groups: catalogue.groups,
     commands: Object.freeze(catalogue.commands.map((command) => Object.freeze({
@@ -412,6 +413,9 @@ function renderPublicCliIndexModule(): string {
       group: command.group,
       common: command.common,
       networkEffect: command.networkEffect,
+      networkDefault: command.networkEffect === 'conditional_network'
+        ? commandNetworkLabel(command.id).replace(/^./u, first => first.toUpperCase())
+        : null,
       options: command.options.map(option => option.option).join(' '),
     }))),
     examples: CLI_PUBLIC_GUIDANCE.commonWorkflows.map(({ command, input, output }) => ({ command: command.split(' ')[1], input, output })),
@@ -503,7 +507,11 @@ function renderPublicExamplesIndexModule(): string {
       large: example.large,
     }))),
     limitations: examples.limitations,
-  }));
+  })) + moduleSource('CLAIM_WALKTHROUGH', {
+    ...CLAIM_EXAMPLE.walkthrough,
+    file: CLAIM_EXAMPLE_FILE,
+    command: CLAIM_EXAMPLE_COMMAND,
+  });
 }
 
 export {

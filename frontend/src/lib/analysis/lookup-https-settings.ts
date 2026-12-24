@@ -7,6 +7,7 @@
 
 import { isValidAsciiHostname } from '../../../../packages/contracts/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
+import { dnsAnswerLimited, dnsQueryAnswered, readDnsQueryOutcome } from '../../../../packages/evidence/dns-query-outcome.mts';
 import {
   LOOKUP_TLS_OFFERED_ALPN,
   LOOKUP_TLS_PORT,
@@ -106,9 +107,9 @@ export function buildHttpsSettingsView(input: Readonly<{
   const owners = new Set((rawRecords ?? []).map(item => hostname(item.owner)).filter(Boolean));
   const unavailableAdvisory = (rawRecords ?? []).some(item => item.mode === 'alias' && item.serviceUnavailable === true);
   const aliases = (rawRecords ?? []).filter(item => item.mode === 'alias' && item.serviceUnavailable !== true && hostname(item.target));
-  const answerIncomplete = httpsQuery.truncated === true || (typeof httpsQuery.discarded === 'number' && httpsQuery.discarded > 0);
+  const answerIncomplete = dnsAnswerLimited(httpsQuery) || readDnsQueryOutcome(httpsQuery) === 'invalid_response';
   // Only an explicitly complete empty answer can say that the resolver returned no record at that time.
-  const completeEmpty = rawRecords !== null && rawRecords.length === 0 && ['success', 'not_found'].includes(String(httpsQuery.status))
+  const completeEmpty = rawRecords !== null && rawRecords.length === 0 && dnsQueryAnswered(httpsQuery, rawRecords)
     && httpsQuery.truncated === false && httpsQuery.discarded === 0;
   const state = services.length ? 'service' as const
     : aliases.length ? 'alias_only' as const

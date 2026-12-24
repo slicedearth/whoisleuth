@@ -19,22 +19,20 @@ function atAge(ageMs: number): string {
 }
 
 describe('local SSLBL snapshot health command', () => {
-  test('reports current, stale, and expired states with distinct exit codes', () => {
-    for (const [age, state, exitCode] of [
-      [SSLBL_SNAPSHOT_MAX_AGE_MS - 1, 'current', 0],
-      [SSLBL_SNAPSHOT_MAX_AGE_MS + 1, 'stale', 1],
-      [SSLBL_SNAPSHOT_EXPIRED_AGE_MS + 1, 'expired', 2],
-    ] as const) {
+  test('verifies only the frozen publication even after the old expiry deadline', () => {
+    for (const age of [SSLBL_SNAPSHOT_MAX_AGE_MS + 1, SSLBL_SNAPSHOT_EXPIRED_AGE_MS + 1, 365 * 86_400_000]) {
       let stdout = '';
-      let stderr = '';
       assert.equal(sslblStatusMain(['--json'], {
         now: atAge(age),
         stdout: { write(value) { stdout += value; } },
-        stderr: { write(value) { stderr += value; } },
-      }), exitCode);
-      assert.equal(JSON.parse(stdout).state, state);
-      assert.equal(stderr, '');
+      }), 0);
+      const health = JSON.parse(stdout);
+      assert.equal(health.state, 'historical');
+      assert.equal(health.sourceUpdatedAt, SSLBL_CERTIFICATE_SNAPSHOT.sourceUpdatedAt);
+      assert.equal(health.entryCount, 11_413);
     }
+    const snapshot = { ...SSLBL_CERTIFICATE_SNAPSHOT, sourceDigestSha256: '0'.repeat(64) };
+    assert.equal(sslblStatusMain([], { snapshot, stderr: { write() {} } }), 2);
   });
 
   test('formats bounded metadata and rejects unknown options', () => {

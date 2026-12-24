@@ -72,6 +72,7 @@ import {
   uniqueIds,
 } from './case-response-values.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { canonicalArtifactJsonV2 } from '../evidence/artifact-integrity.mts';
 import { readCaseRecheckContext } from './case-recheck-model.mts';
 import { readCaseAssertionPublisherValidity } from './case-assertion-publisher-validity.mts';
 import { readCaseResponseObject } from './case-response-object.mts';
@@ -131,7 +132,9 @@ const SIGHTING_CATEGORIES = new Set<string>(CASE_SIGHTING_CATEGORIES);
 
 const SHA256_RE = /^[a-f0-9]{64}$/u;
 
-type CaseEvidencePinNormalizationOptions = CaseResponseTimestampOptions & Readonly<{
+type ImmutableRecordOptions = CaseResponseTimestampOptions & Readonly<{ rejectIdentityConflicts?: boolean }>;
+
+type CaseEvidencePinNormalizationOptions = ImmutableRecordOptions & Readonly<{
   allowCertificateObservation?: boolean;
 }>;
 
@@ -295,6 +298,17 @@ function normalizePin(
   return normalized;
 }
 
+// Compare before sorting and clipping: a dependent record cannot identify
+// which of two different records with the same ID it was intended to cite.
+function retainImmutableRecord<T extends { id: string }>(byId: Map<string, T>, item: T | null, options: ImmutableRecordOptions): void {
+  if (!item) return;
+  const previous = byId.get(item.id);
+  if (previous && options.rejectIdentityConflicts && canonicalArtifactJsonV2(previous) !== canonicalArtifactJsonV2(item)) {
+    throw new TypeError('Conflicting records reuse a Case pin, decision or sighting identifier. No data was changed.');
+  }
+  if (!previous) byId.set(item.id, item);
+}
+
 export function normalizeCaseEvidencePins(
   raw: unknown,
   fallback: string,
@@ -303,8 +317,7 @@ export function normalizeCaseEvidencePins(
   if (!Array.isArray(raw)) return [];
   const byId = new Map<string, CaseEvidencePin>();
   for (const item of raw.slice(0, MAX_CASE_EVIDENCE_PINS * 2)) {
-    const normalized = normalizePin(item, fallback, options);
-    if (normalized && !byId.has(normalized.id)) byId.set(normalized.id, normalized);
+    retainImmutableRecord(byId, normalizePin(item, fallback, options), options);
   }
   return [...byId.values()]
     .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
@@ -373,13 +386,12 @@ export function normalizeCaseDecisions(
   raw: unknown,
   fallback: string,
   validPinIds?: ReadonlySet<string>,
-  options: CaseResponseTimestampOptions = {},
+  options: ImmutableRecordOptions = {},
 ): CaseDecisionRecord[] {
   if (!Array.isArray(raw)) return [];
   const byId = new Map<string, CaseDecisionRecord>();
   for (const item of raw.slice(0, MAX_CASE_DECISIONS * 2)) {
-    const normalized = normalizeDecision(item, fallback, validPinIds, options);
-    if (normalized && !byId.has(normalized.id)) byId.set(normalized.id, normalized);
+    retainImmutableRecord(byId, normalizeDecision(item, fallback, validPinIds, options), options);
   }
   return [...byId.values()]
     .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
@@ -674,13 +686,12 @@ export function normalizeCaseSightings(
   raw: unknown,
   fallback: string,
   validPinIds?: ReadonlySet<string>,
-  options: CaseResponseTimestampOptions = {},
+  options: ImmutableRecordOptions = {},
 ): CaseSightingRecord[] {
   if (!Array.isArray(raw)) return [];
   const byId = new Map<string, CaseSightingRecord>();
   for (const item of raw.slice(0, MAX_CASE_SIGHTINGS * 2)) {
-    const normalized = normalizeCaseSighting(item, fallback, validPinIds, options);
-    if (normalized && !byId.has(normalized.id)) byId.set(normalized.id, normalized);
+    retainImmutableRecord(byId, normalizeCaseSighting(item, fallback, validPinIds, options), options);
   }
   return [...byId.values()]
     .sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt) || compareCodeUnits(left.id, right.id))

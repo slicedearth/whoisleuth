@@ -574,7 +574,7 @@ for (const width of [320, 390, 1024, 1280, 2560]) for (const theme of ['light', 
   });
 }
 
-test('the temporary Case review finds, isolates and opens original references without changing the Case or workspace', async ({ page }, testInfo) => {
+test('the temporary Case review finds, isolates and opens original references without changing the Case or workspace', async ({ page, browserName }, testInfo) => {
   test.slow();
   let lookupRequests = 0;
   await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
@@ -601,7 +601,9 @@ test('the temporary Case review finds, isolates and opens original references wi
   await expect(temporary.getByRole('heading', { name: 'Temporary Case review', exact: true })).toBeFocused();
 
   // The inventory is two Tab stops from the dialog heading, and the jump lands on its heading.
-  await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await page.keyboard.press(nextControl);
+  await page.keyboard.press(nextControl);
   const jump = temporary.getByRole('button', { name: 'Go to original files · 4 references, 1 without matching bytes', exact: true });
   await expect(jump).toBeFocused();
   await page.keyboard.press('Enter');
@@ -614,7 +616,7 @@ test('the temporary Case review finds, isolates and opens original references wi
   await expect(rows.locator('h4')).toHaveText(['capture-alpha.json', 'capture-alpha.json', 'notes-gamma.json', 'missing-delta.json']);
 
   // Isolate the reference this copy does not carry.
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(nextControl);
   const show = inventory.getByLabel('Show', { exact: true });
   await expect(show).toBeFocused();
   await show.selectOption('absent');

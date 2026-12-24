@@ -10,8 +10,8 @@ import type { ClassifiedQuery } from '../lib/classify.mts';
 import { buildDomainControlManifest, DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA } from '../lib/domain-control-manifest.mts';
 import {
   DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA,
-  DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE,
 } from '../packages/contracts/domain-control-flight-recorder.mts';
+import { DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-flight-recorder-lifecycle.mts';
 import { MAX_DOMAIN_CONTROL_MONITOR_INPUT_BYTES } from '../packages/contracts/domain-control-monitor.mts';
 
 const NOW = '2026-08-05T04:00:00.000Z';
@@ -26,7 +26,7 @@ function manifest(domains = ['alpha.test', 'beta.test', 'gamma.test']) {
 function result(domain: string) {
   return {
     diagnostics: { rdap: { status: 'success', observedAt: NOW }, whois: { status: 'unsupported' } },
-    rdap: { parsed: { registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], nameservers: [`ns1.${domain}`] } },
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar' }, statuses: ['clientTransferProhibited'], nameservers: [`ns1.${domain}`] } },
     whois: { parsed: {} }, availability: { dns: { status: 'success', records: { ns: [`ns1.${domain}`], mx: [], caa: [] }, delegation: { status: 'success', records: { ds: [] } } }, tls: { status: 'unsupported' }, http: { status: 'unavailable' }, pageIdentity: { status: 'unavailable' } },
   };
 }
@@ -115,6 +115,29 @@ describe('CLI one-shot domain control monitor', () => {
     assert.deepEqual(second.observations.map(item => item.domain), ['alpha.test', 'beta.test']);
     assert.equal(second.flightRecorder.observationCount, 4);
     assert.equal(second.flightRecorder.summary.unexpectedChanges, 0);
+  });
+
+  test('a limited registration answer between checkpoints is neither a change nor a manifest result', async () => {
+    const run = async (previous: unknown, now: string, registrar: string, lock: string, answer: object, diagnostic: object) => {
+      const source = result('alpha.test');
+      Object.assign(source.diagnostics.rdap, { observedAt: now }, diagnostic);
+      Object.assign(source.rdap, answer);
+      Object.assign(source.rdap.parsed, { registrar: { name: registrar }, statuses: [lock] });
+      return runDomainControlMonitor(JSON.stringify(manifest(['alpha.test'])), previous ? JSON.stringify(previous) : null, {
+        executeLookup: async () => source, now: () => now, limit: 1, concurrency: 1,
+      });
+    };
+    const outcome = async (answer: object, diagnostic: object) => {
+      const first = await run(null, NOW, 'First Registrar', 'clientTransferProhibited', {}, {});
+      const second = await run(first, '2026-08-06T04:00:00.000Z', 'Next Registrar', 'ok', answer, diagnostic);
+      return [second.flightRecorder.events.filter(event => event.kind === 'observed_change').map(event => event.field).sort(),
+        second.review.domains[0]?.comparisons.find(field => field.field === 'registrarLock')?.state];
+    };
+    assert.deepEqual(await outcome({}, {}), [['registrar', 'registrar_lock'], 'drift']);
+    for (const limit of [{ complete: false }, { truncated: true }, { status: 'partial' }]) {
+      // WHOIS was not collected, so nothing replaces the limited answer.
+      assert.deepEqual([await outcome(limit, {}), await outcome({}, limit)], [[[], 'unsupported'], [[], 'unsupported']], JSON.stringify(limit));
+    }
   });
 
   test('routes collection through the injected lookup boundary', async () => {

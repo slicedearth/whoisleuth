@@ -12,6 +12,7 @@ const PROJECTS = [
   'frontend/tsconfig.json',
   'e2e/tsconfig.json',
   'test/tsconfig.json',
+  'packages/browser-companion/tsconfig.json',
 ] as const;
 
 function typecheck(args: readonly string[]): number {

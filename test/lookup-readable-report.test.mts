@@ -218,7 +218,7 @@ describe('browser-local readable Lookup report', () => {
     );
     const whois = object(projected.whois);
     const whoisParsed = object(whois.parsed);
-    assert.deepEqual(whoisParsed.registrar, { name: 'Example Registrar' });
+    assert.equal(whoisParsed.registrar, 'Example Registrar');
     const dns = object(availability.dns);
     const records = object(dns.records);
     assert.ok(Array.isArray(records.soa));
@@ -226,6 +226,55 @@ describe('browser-local readable Lookup report', () => {
     assert.equal(soa.nsname, 'ns1.example.test');
     assert.equal(soa.serial, 2026072601);
     assert.deepEqual(source, before);
+  });
+
+  test('dates the readable WHOIS publication at the registry without copying the referral chain', () => {
+    const discoveryAt = '2026-07-26T01:02:01.000Z';
+    const registryAt = '2026-07-26T01:02:03.000Z';
+    const authoritativeHop = 'whois.registry.example';
+    const source = lookupResponse({
+      rdap: {
+        fetchedAt: '2026-07-26T01:02:04.000Z',
+        parsed: { domain: 'example.test', lifecycle: { createdDate: '2020-01-01' } },
+      },
+      whois: {
+        parsed: {
+          domainName: 'example.test', authoritativeHop, chainStatus: 'complete',
+          createdDateIso: '2026-07-26T01:02:02.000Z',
+        },
+        chain: [
+          { server: 'whois.iana.org', queriedAt: discoveryAt },
+          { server: authoritativeHop, queriedAt: registryAt, response: 'private registry response' },
+          { server: 'whois.registrar.example', queriedAt: '2026-07-26T01:02:05.000Z' },
+        ],
+      },
+      diagnostics: {
+        rdap: { status: 'success' }, availability: { status: 'complete' },
+        whois: { status: 'complete', queriedAt: discoveryAt, authoritativeHop },
+      },
+    });
+    const report = buildLookupReadableReport(source, {
+      generatedAt: '2026-07-26T02:00:00.000Z',
+      decisionFacts: reportFacts,
+    }).replaceAll('\\', '');
+    assert.ok(report.includes('**Queried:** ' + registryAt));
+    assert.ok(report.includes('**Created:** Conflict'));
+    const projected = object(projectLookupForReadableReport(source).whois);
+    assert.equal(projected.queriedAt, registryAt);
+    assert.equal(projected.chain, undefined);
+    assert.doesNotMatch(JSON.stringify(projected), /private registry response/);
+  });
+
+  test('does not turn a malformed WHOIS clock into a missing one or repeat its text', () => {
+    const source = lookupResponse();
+    const badTime = 'private malformed clock';
+    const projected = projectLookupForReadableReport({
+      ...source, whois: { ...source.whois, queriedAt: badTime },
+    });
+    assert.equal(object(projected.whois).queriedAt, '');
+    assert.doesNotMatch(JSON.stringify(projected), /private malformed clock/);
+    const missing = projectLookupForReadableReport({ ...source, whois: { parsed: {} } });
+    assert.equal(object(missing.whois).queriedAt, null);
   });
 
   test('renders bounded source health, Risk explanation, truncation, and limitations without private fields', () => {
@@ -485,6 +534,11 @@ describe('browser-local readable Lookup report', () => {
     assert.match(report, /WHOIS:\*\* unsupported/u);
     assert.match(report, /Generator:\*\* WHOISleuth 1\\\.35\\\.0/u);
     assert.match(report, /One PTR answer was omitted/u);
+    const slow = buildLookupReadableReport(source, { generatedAt: '2026-07-29T01:02:03.000Z' }).replaceAll('\\', '');
+    assert.match(slow, /Reverse DNS: observation time withheld.*later than the export/u);
+    assert.ok(!slow.includes('2026-07-29T01:02:04.000Z'));
+    assert.ok(slow.includes('edge.example.test'));
+    assert.ok(slow.includes('RDAP fetched:** 2026-07-29T01:02:03.000Z'));
     assert.match(report, /Generated with WHOISleuth 1\.35\.0/u);
     assert.equal(JSON.stringify(projected).includes('private@example.test'), false);
     assert.equal(JSON.stringify(projected).includes('"raw"'), false);
@@ -535,6 +589,21 @@ describe('browser-local readable Lookup report', () => {
     assert.match(report, /WHOIS:\*\* unavailable/u);
     assert.match(report, /Generator:\*\* WHOISleuth 1\\\.35\\\.0/u);
     assert.doesNotMatch(report, /Reverse DNS context|private@example\.test|Canonical Decision Facts/u);
+  });
+
+  test('network reports distinguish missing RDAP times from late and rejected ones', () => {
+    const generatedAt = '2026-07-29T01:02:03.000Z';
+    for (const [type, query] of [['ipv4', '192.0.2.8'], ['ipv6', '2001:db8::8'], ['asn', 'AS64496']] as const) {
+      const report = (fetchedAt?: string) => buildLookupReadableReport(lookupResponse({
+        type, query, inputHostname: '', registrableDomain: '', isSubdomain: false,
+        generatedAt: '2026-07-29T01:02:04.000Z',
+        rdap: { parsed: {}, ...(fetchedAt ? { fetchedAt } : {}) },
+        diagnostics: { rdap: { status: 'success' }, whois: { status: 'unsupported' } },
+      }), { generatedAt }).replaceAll('\\', '');
+      assert.match(report('2026-07-29T01:02:04.000Z'), /RDAP: observation time withheld.*later than the export/u);
+      assert.match(report('2026-07-29T01:02:04.001Z'), /RDAP: observation time withheld.*could not be verified/u);
+      assert.doesNotMatch(report(), /RDAP: observation time withheld/u);
+    }
   });
 
   test('can omit the readable generator footer from network identifier reports', () => {

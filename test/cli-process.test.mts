@@ -84,6 +84,7 @@ describe('source CLI process boundary', () => {
     const guard = `import { registerHooks } from 'node:module';
 registerHooks({
   resolve(specifier, context, next) {
+    if (['--version', '-V'].includes(process.argv[2]) && specifier.endsWith('/command-reference.mts')) throw new Error('Version requested the command catalogue.');
     if (/\\/(?:runner|config-profile|input|output-file|interactive-launcher|.*-command-runner)\\.m[jt]s$/.test(specifier)) {
       throw new Error('Static information attempted to load an execution module: ' + specifier);
     }
@@ -127,6 +128,13 @@ registerHooks({
   });
 
   test('usage failures preserve the source executable stream and exit contract', () => {
+    for (const args of [['https://example.test/?secret=retained'], ['lookup', '--typo=retained']]) {
+      const rejected = runBinary(args);
+      assert.equal(rejected.status, 2);
+      assert.equal(rejected.stdout, '');
+      assert.match(rejected.stderr, /whoisleuth (?:commands --common|lookup --help)/u);
+      assert.doesNotMatch(rejected.stderr, /retained|secret|example\.test/u);
+    }
     const invalid = runBinary(['not-a-command']);
     assert.equal(invalid.status, 2);
     assert.equal(invalid.stdout, '');
@@ -156,6 +164,7 @@ registerHooks({
     const guard = `import { registerHooks } from 'node:module';
 registerHooks({ load(url, context, next) {
   if (/\\/lib\\/(?:lookup|rdap|whois|whois-transport|safe-fetch)\\.m[jt]s$/.test(url)
+    || /\\/packages\\/(?:analysis\\/risk-scoring|investigation\\/(?:intake-context|investigation-manifest)|monitoring\\/domain-feed|cases\\/case-claim-reproduction)\\.m[jt]s$/.test(url)
     || /\\/cli\\/(?:lookup-collection-runner|lookup-browser|registry-cohort|risk-calibration|lookalike-calibration)\\.m[jt]s$/.test(url)) {
     throw new Error('Offline startup loaded unrelated code: ' + url);
   }

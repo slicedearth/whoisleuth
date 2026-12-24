@@ -6,7 +6,8 @@ import {
   projectLookupNextActions,
   rankLookupNextActions,
 } from '../frontend/src/lib/analysis/lookup-decision-support.ts';
-import type { EvidenceCoverageLedger } from '../frontend/src/lib/analysis/evidence-coverage-ledger.ts';
+import { buildLookupEvidenceCoverageLedger, type EvidenceCoverageLedger } from '../frontend/src/lib/analysis/evidence-coverage-ledger.ts';
+import { buildLookupDecisionFacts } from '../frontend/src/lib/analysis/lookup-decision-facts.ts';
 import type { LookupSourceRefreshPlan } from '../frontend/src/lib/analysis/lookup-source-refresh.ts';
 
 const coverage: EvidenceCoverageLedger = {
@@ -154,7 +155,8 @@ test('decision support keeps conflicts separate from incomplete source compariso
   assert.equal(support.counts.conflicts, 1);
   assert.equal(support.counts.uncertainties, 1);
   assert.equal(support.entries[0]?.title, 'Registrar differs between registration sources');
-  assert.match(support.entries[1]?.detail ?? '', /no disagreement or equivalence conclusion/u);
+  assert.equal(support.entries[1]?.state, 'uncertain');
+  assert.equal(support.entries[1]?.detail, 'At least one source returned incomplete data. The values can’t be compared.');
   assert.ok(support.actions.some((action) => action.id === 'review-priority-conflict'));
   assert.ok(support.actions.some((action) => action.id === 'review-refresh-options'));
   assert.ok(support.actions.length <= 6);
@@ -210,6 +212,20 @@ test('comparison summaries bound both publications without changing the source v
   assert.equal(unicode.entries[0]!.detail, `${'a'.repeat(150)}… compared with Other registrar.`);
 });
 
+test('an off-domain final response is a review action, not a contradiction between sources', () => {
+  const review = (finalUrl: string) => buildLookupDecisionSupport({
+    task: 'general', coverage, refreshPlan: { ...refreshPlan, items: [] },
+    requestedHost: 'shop.example.test', registrableDomain: 'example.test', finalUrl, availableEvidence: ['http'],
+  });
+  const changed = review('https://store.example/checkout?private=value');
+  assert.equal(changed.counts.conflicts, 0);
+  assert.equal(changed.actions[0]?.href, '#evidence-http');
+  assert.equal(changed.actions[0]?.reason, 'The request for shop.example.test ended at store.example.');
+  for (const finalUrl of ['https://www.example.test/', 'https://name:secret@store.example/', 'bad url']) {
+    assert.ok(!review(finalUrl).actions.some(action => action.id === 'review-website-destination'));
+  }
+});
+
 test('composed hostname summaries satisfy the same detail boundary', () => {
   const hostname = (label: string) => `${label}.${'x'.repeat(63)}.${'y'.repeat(63)}.${'z'.repeat(63)}.test`;
   const support = buildLookupDecisionSupport({
@@ -219,9 +235,9 @@ test('composed hostname summaries satisfy the same detail boundary', () => {
     canonicalUrl: `https://${hostname('canonical')}/`,
     openGraphUrl: `https://${hostname('metadata')}/`,
   });
-  assert.equal(support.entries.length, 3);
+  assert.equal(support.entries.length, 2);
   assert.deepEqual(support.entries.map((entry) => entry.id).sort(), [
-    'http-cross-site-final-origin', 'page-canonical-origin', 'page-open-graph-origin',
+    'page-canonical-origin', 'page-open-graph-origin',
   ]);
   for (const entry of support.entries) {
     assert.equal(entry.state, 'conflict');
@@ -292,7 +308,6 @@ test('identity inconsistencies are bounded review leads with direct evidence lin
     [
       'tls-hostname-authorization',
       'page-canonical-origin',
-      'http-cross-site-final-origin',
       'page-open-graph-origin',
     ],
   );
@@ -442,6 +457,45 @@ test('importance outranks task affinity and unavailable web destinations are not
   const withPageEvidence = buildLookupDecisionSupport({ ...base, availableEvidence: ['page'] });
   assert.equal(withPageEvidence.entries[0]?.importance, 'high');
   assert.equal(withPageEvidence.actions[0]?.href, '#registry');
+});
+
+test('archive misses remain limited without prompting a refresh or displacing a real review', () => {
+  const plan = { ...refreshPlan, items: [] };
+  for (const [status, verdict, review, otherFailure] of [
+    ['stale', 'inconclusive', false, false], ['stale', 'inconclusive', false, true],
+    ['stale', 'listed', true, false], ['unavailable', 'inconclusive', true, false],
+  ] as const) {
+    const complete = { status: 'success', complete: true };
+    const ledger = buildLookupEvidenceCoverageLedger({
+      targetType: 'domain',
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'success' } },
+      dnsEvidence: complete, httpEvidence: complete, tlsEvidence: complete, pageIdentity: complete,
+      technologyProfile: complete, pageRoleProfile: complete, clientBehaviorProfile: complete, securityPosture: complete,
+      sslbl: { sslblVersion: 1, status, verdict, complete: false },
+      threatIntelligenceProviders: otherFailure ? [{ provider: { id: 'sample', label: 'Sample provider' }, state: 'unavailable' }] : [],
+    });
+    const archive = ledger.entries.find(entry => entry.id === 'sslbl-certificate')!;
+    assert.equal(archive.state, status === 'unavailable' ? 'unavailable' : 'partial');
+    assert.equal(archive.manualReviewSuggested, review);
+    const quality = buildLookupEvidenceQualityMatrix({
+      coverage: ledger, refreshPlan: plan,
+      timing: { version: 1, totalMs: 850, sources: [
+        { source: 'domain_evidence', outcome: 'fulfilled', durationMs: 700, completedAfterMs: 850 },
+      ] },
+    });
+    const source = quality.entries.find(entry => entry.id === archive.id)!;
+    assert.equal(source.endpointClass, 'Historical certificate archive');
+    assert.equal(source.refreshAvailable, false);
+    assert.equal(source.durationMs, null);
+    assert.match(source.description, /A miss is inconclusive/u);
+    const decisionSupport = buildLookupDecisionSupport({ task: 'general', coverage: ledger, refreshPlan: plan });
+    const action = decisionSupport.actions.find(item => item.id === 'inspect-limited-source');
+    assert.equal(action?.label, otherFailure ? 'Inspect Sample provider' : review ? `Inspect ${archive.label}` : undefined);
+    const facts = buildLookupDecisionFacts({ decisionSupport, coverage: ledger, quality });
+    const fact = facts.find(item => item.id === 'lookup-evidence:sslbl-certificate')!;
+    assert.ok(fact.references.includes('#evidence-sslbl'));
+    if (!review) assert.match(fact.conclusion, /inconclusive/u);
+  }
 });
 
 test('quality matrix joins coverage, timing, freshness, refresh, and downstream use', () => {

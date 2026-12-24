@@ -113,7 +113,7 @@
       </section>
       <section>
         <h5>Action relationships</h5>
-        <dl>{#each actionRows as row}<div><dt>{row.label}</dt><dd class:review={row.review}>{row.value}</dd></div>{/each}</dl>
+        <dl>{#each actionRows as row}<div><dt>{row.label}</dt><dd class={{ review: row.review }}>{row.value}</dd></div>{/each}</dl>
       </section>
     </div>
 

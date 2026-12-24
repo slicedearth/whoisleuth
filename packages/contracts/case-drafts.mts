@@ -39,7 +39,7 @@ export const CASE_DRAFT_LIFECYCLE_FAMILY = /* @__PURE__ */ defineSchemaLifecycle
   includedCategories: ['case-reference', 'unfinished-form-values', 'local-revision', 'draft-time'],
   excludedCategories: ['collected-source-payloads', 'password-controls', 'session-credentials', 'public-export'],
   formats: [{
-    descriptor: CASE_DRAFT_COMPATIBILITY, lifecycleSchema: CASE_DRAFT_SCHEMA,
+    descriptor: CASE_DRAFT_COMPATIBILITY, schema: CASE_DRAFT_SCHEMA,
     requiredKeys: ['schema', 'version', 'records'], optionalKeys: [],
     hook: { module: 'packages/cases/case-drafts.mts', exportName: 'normalizeCaseDraftStore', role: 'normaliser', runtime: 'shared' },
     fixtures: [{ id: 'case-drafts-v1', path: 'test/fixtures/extracted-domain-lifecycle/case-drafts-v1.json', version: 1,

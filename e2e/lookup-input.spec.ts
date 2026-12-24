@@ -24,7 +24,28 @@ test('a single domain can be entered normally', async ({ page }) => {
   await expect(page.getByRole('radio', { name: /Deep/u })).not.toBeChecked();
   await expect(page.locator('.input-help')).toContainText(/Lists accept commas, semicolons, tabs or new lines/u);
   await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run lookup' })).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+  const submit = page.getByRole('button', { name: 'Run lookup', exact: true });
+  await expect(submit).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+  await expect(submit).toHaveAccessibleDescription('Depth: Fast');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeHidden();
+  await page.getByRole('radio', { name: /Deep/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep');
+  await query.fill('https://portal.example.test/checkout');
+  await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
+  const options = page.locator('.optional-sources > summary');
+  await options.click();
+  await expect(options).toContainText('1 selected for Deep');
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
+  await openLookupOptionalSources(page);
+  await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL · 1 optional source');
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole('radio', { name: /Fast/u }).check();
+  await expect(submit).toHaveAccessibleDescription('Depth: Fast');
+  await query.fill('one.example\ntwo.example');
+  await expect(page.getByRole('button', { name: 'Open 2 in Bulk' })).toHaveAccessibleDescription('');
 });
 
 test('ordinary URL lookup sends only its full hostname and rejects credentials before collection', async ({ page }) => {
@@ -67,20 +88,20 @@ test('task guidance recommends evidence depth without submitting a lookup', asyn
   const guidance = page.locator('.task-guidance');
   const question = guidance.getByLabel('Analyst question');
   await expect(question).toHaveValue('general');
-  await expect(guidance).toContainText('Fast recommended');
+  await expect(guidance).toContainText('Why Fast is recommended');
   await guidance.locator('summary').click();
   await expect(guidance.getByRole('button', { name: 'Use Fast', exact: true })).toBeDisabled();
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
 
   await question.selectOption('brand');
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(guidance).toContainText('Deep is broader, not complete or authoritative for every question');
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
   await guidance.getByRole('button', { name: 'Use Deep', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();
 
   await question.selectOption('owned');
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(guidance).toContainText('registration, DNS, TLS, mail, and web observations');
   await expect(guidance).toContainText('does not by itself establish compromise, remediation, or control');
   await expect(guidance.getByRole('button', { name: 'Use Deep', exact: true })).toBeDisabled();
@@ -133,12 +154,148 @@ test('unanswered Lookup questions link to existing evidence without initiating c
   await expectNoHorizontalOverflow(page);
 });
 
+test('Check first names one existing unresolved item, links to its exact source and returns focus', async ({ page }) => {
+  let fixture: Record<string, unknown> = {};
+  const requests: string[] = [];
+  await page.route('**/api/lookup?*', async route => {
+    requests.push(route.request().url());
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) });
+  });
+  const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
+  const checkFirst = overview.getByRole('region', { name: 'Check first', exact: true });
+  const back = page.getByRole('button', { name: 'Back to question', exact: true });
+  const run = async (query: string) => {
+    await page.locator('#query').fill(query);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await expect(overview).toBeVisible();
+  };
+  const followAndReturn = async (link: ReturnType<typeof checkFirst.getByRole>, target: string) => {
+    await link.focus();
+    await link.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`${target}$`, 'u'));
+    await expect(back).toBeFocused();
+    await back.press('Enter');
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport();
+    await expect(back).toHaveCount(0);
+  };
+
+  // Did not complete: the availability decision is the first open question's outstanding source.
+  fixture = {
+    query: 'incomplete.invalid', type: 'domain', registrableDomain: 'incomplete.invalid', observedAt: '2026-10-03T10:00:00.000Z',
+    availability: { applicable: true, state: 'inconclusive', domain: 'incomplete.invalid' },
+    rdap: { error: 'Fixture source unavailable' }, whois: { parsed: {}, chain: [] },
+    diagnostics: { version: 8, rdap: { status: 'error' }, whois: { status: 'error' }, availability: { status: 'error' } },
+  };
+  await run('incomplete.invalid');
+  await expect(checkFirst).toHaveAttribute('data-check-first-kind', 'requirement');
+  await expect(checkFirst).toContainText('What does the registration authority establish?');
+  const incomplete = checkFirst.getByRole('link', { name: 'Authority-aware availability decision Did not complete', exact: true });
+  await expect(incomplete).toHaveAttribute('href', '#registry');
+  await expect(checkFirst).toContainText('Missing evidence doesn’t mean the answer is no.');
+  await followAndReturn(incomplete, '#registry');
+
+  // Not recorded: no web observation is present in the response, so its state is genuinely unknown.
+  const registered = (query: string) => ({
+    query, type: 'domain', registrableDomain: query, observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain: query, registrar: { name: 'Fixture registrar' } } },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: { version: 8, rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  });
+  fixture = { ...registered('unrecorded.invalid'),
+    availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'unrecorded.invalid' } };
+  await run('unrecorded.invalid');
+  await expect(checkFirst).toContainText('What was the website doing at the observed time?');
+  const unrecorded = checkFirst.getByRole('link', { name: 'HTTP observation Not recorded', exact: true });
+  await expect(unrecorded).toHaveAttribute('href', '#evidence-http');
+  await expect(overview.locator('.open-questions')).toContainText('What was the website doing at the observed time?');
+
+  // Not collected: an admitted skipped probe keeps the source's own reason and is not called failed or unrecorded.
+  const reason = 'Website probe not run under the fixture deployment policy.';
+  fixture = { ...registered('uncollected.invalid'),
+    availability: { applicable: true, state: 'registered', confidence: 'high', domain: 'uncollected.invalid',
+      http: { status: 'skipped', source: 'http', scanMode: 'fast', complete: false, limitations: [reason] } } };
+  // Replacing an anchored result must settle even when the compact subject
+  // row would otherwise dock and undock around the Overview scroll margin.
+  await expect(page.locator('#result')).not.toHaveClass(/lookup-scroll-aligning/u);
+  await expect.poll(() => page.evaluate(async () => {
+    const start = window.scrollY;
+    for (let frame = 0; frame < 5; frame++) {
+      await new Promise(requestAnimationFrame);
+      if (Math.abs(window.scrollY - start) > 1) return false;
+    }
+    return true;
+  })).toBe(true);
+  await run('uncollected.invalid');
+  const uncollected = checkFirst.getByRole('link', { name: 'HTTP observation Not collected', exact: true });
+  await expect(uncollected).toHaveAttribute('href', '#evidence-http');
+  await expect(checkFirst.locator('.check-first-detail')).toHaveText(reason);
+  await expect(overview.locator('.open-questions')).toContainText(/HTTP observation\s*— source evidence · Not collected/u);
+  await expect(overview.locator('.open-questions')).toContainText(/TLS observation\s*— source evidence · Not recorded/u);
+  await followAndReturn(uncollected, '#evidence-http');
+  await overview.locator('.open-questions > summary').click();
+  const tls = overview.getByRole('link', { name: 'TLS observation', exact: true });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await tls.press('Enter');
+    const target = page.locator('#evidence-tls');
+    await expect(target).toContainText('TLS observation · Not recorded');
+    await expect(target).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => target.evaluate(element => element.getBoundingClientRect().top
+      >= document.querySelector('.result-root .local-nav-shell')!.getBoundingClientRect().bottom)).toBe(true);
+    await back.press('Enter');
+    await expect(tls).toBeFocused();
+    await expect(target).toHaveCount(0);
+  }
+
+  // Conflicting: the existing highest-priority disagreement takes precedence and links to its comparison.
+  fixture = {
+    query: 'conflict.invalid', type: 'domain', registrableDomain: 'conflict.invalid', observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain: 'CONFLICT.INVALID', nameservers: ['ns1.registry.example.test', 'ns2.registry.example.test'] } },
+    whois: { parsed: { domainName: 'CONFLICT.INVALID', nameservers: ['ns1.whois.example.test', 'ns2.whois.example.test'], contactsByRole: {} }, chain: [] },
+    availability: { state: 'registered', domain: 'conflict.invalid' },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' }, availability: { status: 'complete' } },
+  };
+  await run('conflict.invalid');
+  await expect(checkFirst).toHaveAttribute('data-check-first-kind', 'conflict');
+  await expect(checkFirst).toContainText('Name servers');
+  const conflict = checkFirst.getByRole('link', { name: 'Compare the sources Conflicting results', exact: true });
+  await expect(conflict).toHaveAttribute('href', '#registry');
+  await expect(checkFirst).toContainText('The order shown doesn’t decide which source is right.');
+  for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 760 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+    await followAndReturn(conflict, '#registry');
+    await expect(page.locator('details.comparison')).toHaveAttribute('open', '');
+  }
+
+  // No open question: nothing is invented.
+  fixture = {
+    query: '192.0.2.10', type: 'ipv4', observedAt: '2026-10-03T10:00:00.000Z',
+    availability: { applicable: false, type: 'ipv4' },
+    rdap: { upstreamStatus: 200, parsed: {
+      handle: 'NET-FIXTURE', name: 'Fixture Network', startAddress: '192.0.2.0', endAddress: '192.0.2.255',
+      cidrs: ['192.0.2.0/24'], country: 'AU', networkType: 'DIRECT ALLOCATION', statuses: ['active'],
+      lifecycle: { createdDate: '2001-02-03T04:05:06Z', updatedDate: '2025-06-07T08:09:10Z' },
+      events: [{ action: 'registration', date: '2001-02-03T04:05:06Z' }], entitiesByRole: {},
+    } },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'partial' }, availability: { status: 'not_applicable' } },
+  };
+  await run('192.0.2.10');
+  await expect(overview.locator('.metric-trigger').first()).toBeVisible();
+  await expect(checkFirst).toHaveCount(0);
+  await expect(overview.locator('.open-questions')).toHaveCount(0);
+  expect(requests).toHaveLength(5);
+});
+
 test('acquisition deep-link guidance preserves the route and permits deliberate override', async ({ page }) => {
   await page.goto('/lookup?task=acquisition&depth=fast#query');
   const guidance = page.locator('.task-guidance');
   await expect(guidance.getByLabel('Analyst question')).toHaveValue('acquisition');
   await guidance.locator('summary').click();
-  await expect(guidance).toContainText('Deep recommended');
+  await expect(guidance).toContainText('Why Deep is recommended');
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
   await guidance.getByRole('button', { name: 'Use Deep', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();
@@ -1032,6 +1189,31 @@ test('newlines, commas, and semicolons all parse as multiple domains and hand of
       'bad-domain-five.invalid',
     ].join('\n')
   );
+});
+
+test('multi-target handoff strips URL details and Bulk blocks ambiguous or unsupported inputs', async ({ page }) => {
+  const lookups: string[] = [];
+  await page.route('**/api/lookup**', async route => {
+    lookups.push(route.request().url());
+    await route.abort();
+  });
+  await page.locator('#query').fill('alpha.example\nhttps://beta.example/path;third.example?ref=x,fourth.example#detail');
+  await page.getByRole('button', { name: 'Open 2 in Bulk' }).click();
+  const draft = page.locator('#domains');
+  await expect(draft).toHaveValue('alpha.example\nbeta.example');
+  await expect(page.getByRole('button', { name: 'Scan 2 domains' })).toBeEnabled();
+  await expect(page).toHaveURL(/\/bulk\?source=manual&handoff=[0-9a-f]{32}$/u);
+
+  await draft.fill('alpha.example\nhttps://192.0.2.8/private?ref=x,third.example');
+  const error = page.locator('.input-limit[role="alert"]');
+  await expect(error).toContainText('1 invalid entry');
+  await expect(page.getByRole('button', { name: /^Scan /u })).toBeDisabled();
+  await draft.fill('label,domain\nhttps://alpha.example/?ref=x,third.example');
+  await expect(error).toContainText('Check the list format');
+  await expect(page.getByRole('button', { name: /^Scan /u })).toBeDisabled();
+  await draft.fill('alpha.example\nhttps://beta.example/path;third.example');
+  await expect(page.getByRole('button', { name: 'Scan 2 domains' })).toBeEnabled();
+  expect(lookups).toEqual([]);
 });
 
 test('Enter inserts a newline in the query field instead of submitting', async ({ page }) => {

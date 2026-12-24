@@ -313,7 +313,7 @@
           {#if action.providerOutcome}<p>Latest typed provider outcome: {action.providerOutcome.replaceAll('_', ' ')}{action.outcome ? ` · ${action.outcome}` : ''}</p>{:else if action.outcome}<p>Recorded legacy outcome detail: {action.outcome}</p>{/if}
           <ol class="transition-timeline" aria-label={`Transitions for ${action.recipient}`}>
             {#each action.history as event}
-              {@const delivery = event.applied && event.packetReceipt?.caseId === record.id}
+              {const delivery = $derived(event.applied && event.packetReceipt?.caseId === record.id)}
               <li data-applied={event.applied}
                 id={delivery ? caseRecordedDeliveryAnchor(record.id, action.id, event.id) : undefined}
                 tabindex="-1">

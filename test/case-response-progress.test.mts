@@ -4,6 +4,7 @@ import { createCase, updateCase, type CaseRecord } from '../packages/cases/case-
 import { caseActionCompletesResponseDecision } from '../packages/cases/case-response-actions.mts';
 import type { CaseActionState } from '../packages/cases/case-response-records.mts';
 import { buildCaseResponsePreflight } from '../packages/cases/case-response-packet.mts';
+import { initialHandoffStage } from '../frontend/src/lib/analysis/case-handoff-stage.ts';
 import { buildCaseResponseProgress } from '../frontend/src/lib/analysis/case-response-progress.ts';
 import type { CaseResponseStage } from '../frontend/src/lib/analysis/case-response-stage.ts';
 
@@ -94,4 +95,26 @@ test('independent effects and deliberate closure remain separate from response a
   assert.equal(progress(closed).stages[4]?.status, 'complete');
   assert.match(progress(closed).stages[4]!.nextRequirement, /follow-up remains due/);
   assert.strictEqual(progress(closed).stages[3], handoff);
+});
+
+test('retained evidence and a route never select packet inputs before the editor opens', () => {
+  const empty = createCase({ domain: 'progress.example' }, NOW);
+  const withPin = updateCase([empty], empty.id, {
+    evidencePin: { label: 'Service', value: 'Observed response', observedAt: NOW },
+  }, NOW).record;
+  const started = updateCase([withPin], withPin.id, {
+    decision: { summary: 'Review', rationale: 'Review this source.', evidencePinIds: [withPin.evidencePins[0]!.id] },
+    action: { recipient: 'Internal queue', type: 'internal_review' },
+  }, NOW).record;
+  for (const record of [empty, started]) {
+    const initial = initialHandoffStage(record, NOW);
+    const closedEditor = buildCaseResponsePreflight(record, {
+      profile: 'internal_soc', selectedEvidencePinIds: [], actionId: null, artefactReferences: [],
+      category: '', abusiveUrls: '', affectedParty: '', observedHarm: '', observedAt: null,
+    }, NOW);
+    assert.equal(initial.status, 'not_started');
+    assert.equal(initial.nextRequirement, closedEditor.checks.find(check => check.state === 'block')?.detail);
+    const { pass, caution, block } = closedEditor.counts;
+    assert.deepEqual(initial.summary.match(/\d+/gu)?.map(Number), [pass, caution, block]);
+  }
 });

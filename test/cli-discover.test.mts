@@ -509,7 +509,8 @@ describe('discover runner', () => {
       loadTyposquatGenerator: async () => { throw new Error(`load failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Candidate generation failed: load failed /);
+    assert.match(stderr.value(), /^Candidate generation failed: .*Diagnostic details withheld\. Next: Run "whoisleuth discover --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: load failed |x{10}/u);
     assert.ok(stderr.value().length < 340);
   });
 

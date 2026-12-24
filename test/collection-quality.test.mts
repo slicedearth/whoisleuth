@@ -157,14 +157,14 @@ describe('Watchlist qualified baselines', () => {
       domain: 'example.test', field: 'hasExternalPasswordForm', before: false, after: true,
       kind: 'risk_signal_added', tone: 'danger',
     }]);
-    const failed = appendWatchlistScan(changed.entry, [raw({ hasExternalPasswordForm: false, webCollectionQuality: FAILED })], { mode: 'deep' });
+    const failed = appendWatchlistScan(changed.entry, [raw({ hasExternalPasswordForm: false, webCollectionQuality: FAILED })], { checkedAt: '2026-09-03T00:00:00.000Z', mode: 'deep' });
     assert.equal(failed.changes.some(change => change.field === 'hasExternalPasswordForm'), false);
     const reloaded = normalizeWatchlistEntry(JSON.parse(JSON.stringify(failed.entry)));
     assert.equal(reloaded.baseline[0]!.hasExternalPasswordForm, true);
-    const recovered = appendWatchlistScan(reloaded, [raw({ hasExternalPasswordForm: false })], { mode: 'deep' });
+    const recovered = appendWatchlistScan(reloaded, [raw({ hasExternalPasswordForm: false })], { checkedAt: '2026-09-04T00:00:00.000Z', mode: 'deep' });
     assert.ok(recovered.changes.some(change => change.field === 'hasExternalPasswordForm' && change.before === true && change.after === false));
-    const unknown = appendWatchlistScan(null, [raw({ hasExternalPasswordForm: null })], { mode: 'deep' }).entry;
-    assert.equal(appendWatchlistScan(unknown, [raw({ hasExternalPasswordForm: true })], { mode: 'deep' }).changes.some(change => change.field === 'hasExternalPasswordForm'), false);
+    const unknown = appendWatchlistScan(null, [raw({ hasExternalPasswordForm: null })], { checkedAt: NOW, mode: 'deep' }).entry;
+    assert.equal(appendWatchlistScan(unknown, [raw({ hasExternalPasswordForm: true })], { checkedAt: LATER, mode: 'deep' }).changes.some(change => change.field === 'hasExternalPasswordForm'), false);
   });
 
   test('retains the latest failed attempt without replacing the last usable baseline, including after reload', () => {
@@ -185,8 +185,8 @@ describe('Watchlist qualified baselines', () => {
   });
 
   test('separate partial observations cannot promote an incomplete score to a complete baseline', () => {
-    const first = appendWatchlistScan(null, [raw({ webCollectionQuality: { ...COMPLETE, favicon: 'unknown', combined: 'partial' } })]).entry;
-    const next = appendWatchlistScan(first, [raw({ webCollectionQuality: { ...COMPLETE, page: 'unavailable', combined: 'partial' }, riskScore: 10 })]).entry;
+    const first = appendWatchlistScan(null, [raw({ webCollectionQuality: { ...COMPLETE, favicon: 'unknown', combined: 'partial' } })], { checkedAt: NOW }).entry;
+    const next = appendWatchlistScan(first, [raw({ webCollectionQuality: { ...COMPLETE, page: 'unavailable', combined: 'partial' }, riskScore: 10 })], { checkedAt: LATER }).entry;
     const reloaded = normalizeWatchlistEntry(JSON.parse(JSON.stringify(next)));
     assert.equal(reloaded.baseline[0]!.riskScore, 80);
     assert.deepEqual(reloaded.baseline[0]!.webCollectionQuality, { ...COMPLETE, combined: 'partial' });

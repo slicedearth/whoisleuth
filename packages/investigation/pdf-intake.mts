@@ -29,7 +29,16 @@ function imagePixels(raw: unknown) {
   return { width, height, pixels };
 }
 
-export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, worker?: PDFWorker, observeText?: (value: string, page: number) => void) {
+export type PdfLayoutObserver = { partial(): void; observe(options: {
+  page: number; width: number; height: number; transform: readonly number[];
+  annotations: readonly unknown[] | null; ops: typeof OPS;
+}): {
+  operation: (code: number, args: unknown, index: number) => void;
+  image: (id: string | number, width: number, height: number) => import('./qr-intake.mts').SymbolObserver;
+  finish: () => void;
+} };
+
+export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, worker?: PDFWorker, observeText?: (value: string, page: number) => void, observeLayout?: PdfLayoutObserver) {
   const review = await createDocumentIntake(bytes, 'pdf', reviewedAt);
   // PDF.js takes ownership of its input. The selected original stays unchanged.
   const task = getDocument({ data: bytes.slice(), ...(worker ? { worker } : {}),
@@ -42,7 +51,7 @@ export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, work
     const document = await task.promise;
     const total = document.numPages, admitted = Math.min(total, MAX_DOCUMENT_PAGES);
     review.pages(total, 0);
-    if (total > admitted) review.partial('Further PDF pages exceed the page review bound.');
+    if (total > admitted) { observeLayout?.partial(); review.partial('Further PDF pages exceed the page review bound.'); }
     if (document.isPureXfa) { review.unavailable('unsupported', 'XFA documents are not rendered or executed.'); return review.finish(); }
     let textCharacters = 0;
     for (let pageNumber = 1; pageNumber <= admitted; pageNumber++) {
@@ -71,8 +80,10 @@ export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, work
           review.pages(total, pageNumber);
           continue;
         }
+        let links: unknown[] | null = null;
         try {
           const annotations = await page.getAnnotations(), destinations: string[] = [];
+          links = annotations;
           for (const annotation of annotations) {
             if (typeof annotation.url !== 'string') continue;
             if (annotation.url.length > MAX_INTAKE_URL_LENGTH || destinations.length >= MAX_INTAKE_LINKS) { review.partial(`Some links on page ${pageNumber} exceed the link review bound.`); continue; }
@@ -82,21 +93,34 @@ export async function reviewPdfInput(bytes: Uint8Array, reviewedAt: string, work
         } catch { review.partial(`Links on page ${pageNumber} could not be fully decoded.`); }
         try {
           const operations = await page.getOperatorList(), seen = new Set<string>();
-          if (operations.fnArray.length > MAX_DOCUMENT_PAGE_OPERATIONS) review.partial(`Image operations on page ${pageNumber} exceed the review bound.`);
+          const viewport = page.getViewport({scale:1});
+          const map = observeLayout?.observe({ page:pageNumber, width:viewport.width, height:viewport.height,
+            transform:viewport.transform, annotations:links, ops:OPS });
+          if (operations.fnArray.length > MAX_DOCUMENT_PAGE_OPERATIONS) {
+            observeLayout?.partial();
+            review.partial(`Image operations on page ${pageNumber} exceed the review bound.`);
+          }
           else for (let index = 0; index < operations.fnArray.length; index++) {
             const operation = operations.fnArray[index], args = operations.argsArray[index];
-            let raw: unknown;
+            if (operation === undefined) throw new TypeError('Missing PDF operator.');
+            map?.operation(operation, args, index);
+            let raw: unknown, identity: number | string = index;
             if (operation === OPS.paintImageXObject || operation === OPS.paintImageXObjectRepeat) {
               const id: unknown = args?.[0];
               if (typeof id !== 'string' || seen.has(id)) continue;
               seen.add(id);
+              identity = id;
               raw = await new Promise(resolve => (id.startsWith('g_') ? page.commonObjs : page.objs).get(id, resolve));
             } else if (operation === OPS.paintInlineImageXObject) raw = args?.[0];
             else continue;
-            try { await review.image(imagePixels(raw), pageNumber); }
-            catch { review.partial(`An image on page ${pageNumber} has unsupported or unavailable pixels.`); }
+            try {
+              const image = imagePixels(raw);
+              await review.image(image, pageNumber, undefined, map?.image(identity, image.width, image.height));
+            }
+            catch { observeLayout?.partial(); review.partial(`An image on page ${pageNumber} has unsupported or unavailable pixels.`); }
           }
-        } catch { review.partial(`Image operations on page ${pageNumber} could not be fully decoded.`); }
+          map?.finish();
+        } catch { observeLayout?.partial(); review.partial(`Image operations on page ${pageNumber} could not be fully decoded.`); }
         review.pages(total, pageNumber);
       } finally { page.cleanup(); }
     }

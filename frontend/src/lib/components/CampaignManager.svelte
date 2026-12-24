@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { parseBoundedJson } from '#lib/bounded-json.ts';
   import { createDraftRevision, restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
   import { failedLocalMutationOutcome, LocalRecordConflictError } from '#lib/local-mutation-outcome.ts';
@@ -243,7 +244,20 @@
     if(mutating||refreshRequired)return;
     const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;
     mutating=true;
-    try{if(file.size>MAX_CAMPAIGN_IMPORT_BYTES)throw new Error('Campaign imports are limited to 2 MB.');const result=await importCampaigns(parseBoundedJson(await file.text(),{label:'Campaign import',maximumBytes:MAX_CAMPAIGN_IMPORT_BYTES}));page=1;memberPage=1;await reconcile(result.campaigns,`Imported ${result.added} new and ${result.updated} merged campaign${result.added+result.updated===1?'':'s'}${result.skipped?`; skipped ${result.skipped} invalid or over-limit record${result.skipped===1?'':'s'}`:''}.`);}
+    try {
+      if (file.size > MAX_CAMPAIGN_IMPORT_BYTES) throw new Error('Campaign imports are limited to 2 MB.');
+      const result = await importCampaigns(parseBoundedJson(await file.text(), {
+        label: 'Campaign import', maximumBytes: MAX_CAMPAIGN_IMPORT_BYTES,
+      }));
+      page = 1;
+      memberPage = 1;
+      const skipped = result.skipped
+        ? `; skipped ${result.skipped} invalid or over-limit record${result.skipped === 1 ? '' : 's'}` : '';
+      const omitted = result.campaignDomainsOmitted
+        ? `; campaign domains omitted at capacity: ${result.campaignDomainsOmitted}` : '';
+      await reconcile(result.campaigns,
+        `Imported ${result.added} new and ${result.updated} merged campaign${result.added + result.updated === 1 ? '' : 's'}${skipped}${omitted}.`);
+    }
     catch(cause){mutationFailure(cause,'Campaign import failed.');}finally{input.value='';mutating=false;}
   }
 
@@ -283,7 +297,7 @@
   <p class="privacy-note">Campaign exports include their labels and descriptions. Review the file before sharing it.</p>
   <section class="campaign-list">
     {#each pagedCampaigns as campaign (campaign.id)}
-      <article class="campaign card" class:open={expandedId===campaign.id}>
+      <article class={['campaign card', { open: expandedId===campaign.id }]}>
         <button id={`campaign-head-${campaign.id}`} class="campaign-head" type="button" aria-expanded={expandedId===campaign.id} aria-controls={`campaign-${campaign.id}`} onclick={()=>open(campaign)}>
           <span><strong>{campaign.name}</strong>{#if campaign.description}<small>{campaign.description}</small>{/if}</span>
           <span>{campaign.domains.length} domain{campaign.domains.length===1?'':'s'}</span>
@@ -296,7 +310,7 @@
               <header><div><p class="eyebrow">Members</p><h3>{campaign.domains.length} case domain{campaign.domains.length===1?'':'s'}</h3></div></header>
               {#if campaign.domains.length}
                 {#if !casesReady}<p class="source-state" role="alert">Case evidence could not be read. Retained campaign membership remains available, but linkage and missing-case states are unavailable.</p>{/if}
-                <ul>{#each pagedMembers as domain}{@const linked=casesReady?casesForDomain(records,domain):[]}<li><div><strong>{domain}</strong>{#if casesReady&&!linked.length}<small>Case unavailable in this workspace</small>{:else if !casesReady}<small>Case evidence unavailable</small>{/if}</div><div>{#each linked as record (record.id)}<button class="btn small" type="button" onclick={()=>onselect?.(record)}>{linked.length===1&&!record.title?'Open case':`${record.title||'Open Case'} · …${caseNumber(record.id).slice(-8)}`}</button>{/each}<button class="btn small danger" type="button" onclick={()=>removeDomain(campaign,domain)} disabled={mutating || refreshRequired}>Remove</button></div></li>{/each}</ul>
+                <ul>{#each pagedMembers as domain}{const linked = $derived(casesReady?casesForDomain(records,domain):[])}<li><div><strong>{domain}</strong>{#if casesReady&&!linked.length}<small>Case unavailable in this workspace</small>{:else if !casesReady}<small>Case evidence unavailable</small>{/if}</div><div>{#each linked as record (record.id)}<button class="btn small" type="button" onclick={()=>onselect?.(record)}>{linked.length===1&&!record.title?'Open case':`${record.title||'Open Case'} · …${caseNumber(record.id).slice(-8)}`}</button>{/each}<button class="btn small danger" type="button" onclick={()=>removeDomain(campaign,domain)} disabled={mutating || refreshRequired}>Remove</button></div></li>{/each}</ul>
                 <Pagination currentPage={currentMemberPage} pageCount={memberPageCount} setPage={setMemberPage} ariaLabel={`Case pages for ${campaign.name}`} />
               {:else}<p>No domains have been added to this campaign.</p>{/if}
             </section>
@@ -343,7 +357,7 @@
   </section>
   <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Campaign pages" />
 {:else if !orphanedDraft}
-  <section class="empty-state card"><h2>No campaigns yet</h2><p>Group retained domains into a saved investigation without copying Case evidence or notes.</p></section>
+  <section class="empty-state card"><InvestigationSketch scene="records" /><h2>No campaigns yet</h2><p>Group retained domains into a saved investigation without copying Case evidence or notes.</p></section>
 {/if}
 
 <style>

@@ -457,6 +457,69 @@ describe('discovery observation snapshots', () => {
     }
   });
 
+  test('a limited query behind a successful summary is retained as partial DNS, not reported as a removal', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-limited-'));
+    const selected = candidates().slice(0, 1), configuration = { deep: true, resolverServers: [] };
+    const item = (hasSpf: boolean, spf?: Record<string, unknown>) => {
+      const row = success(0, 'one.example');
+      assert.ok(row.ok);
+      const { availability } = row.result as ReturnType<typeof compactResult>;
+      Object.assign(availability, { hasSpf });
+      Object.assign(availability.dns, spf ? { diagnostics: { spf } } : {});
+      return row;
+    };
+    const update = async (name: string, row: BulkLookupResult, at: string) => {
+      const snapshot = path.join(directory, name);
+      const report = await updateDiscoveryObservationSnapshot(snapshot, selected, [row], configuration, at);
+      return { report, observation: JSON.parse(await readFile(snapshot, 'utf8')).observations[0] };
+    };
+    const limited = item(false, { status: 'success', detail: 'timeout' });
+    try {
+      await update('baseline.json', item(true), '2026-08-01T00:00:00.000Z');
+      const held = await update('baseline.json', limited, '2026-08-02T00:00:00.000Z');
+      assert.deepEqual(held.report.changed, []);
+      assert.deepEqual(held.report.unavailableComponents, [{ domain: 'one.example', components: ['dns'] }]);
+      assert.deepEqual([held.observation.latestDnsState, held.observation.dns.hasSpf], ['partial', true]);
+      assert.equal(held.observation.dnsObservedAt, '2026-08-01T00:00:00.000Z');
+      const first = await update('first.json', limited, '2026-08-02T00:00:00.000Z');
+      assert.deepEqual([first.observation.dns.status, first.observation.dns.hasSpf, first.observation.dns.hasDmarc], ['partial', null, false]);
+      // A settled negative answer still reports the removal.
+      const removed = await update('baseline.json', item(false, { status: 'not_found', detail: 'no_data' }), '2026-08-03T00:00:00.000Z');
+      assert.deepEqual(removed.report.changed, [{ domain: 'one.example', changes: [{ field: 'dns.hasSpf', before: true, after: false }] }]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('a null MX needs its own settled query in the review reason and in the snapshot', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-null-mx-'));
+    const selected = candidates().slice(0, 1), at = '2026-08-01T00:00:00.000Z';
+    const records = { status: 'success', detail: 'records' }, timeout = { status: 'success', detail: 'timeout' };
+    try {
+      for (const status of ['success', 'partial']) for (const [mx, supported] of [[records, true], [undefined, true], [timeout, false], [{ ...records, discarded: 1 }, false]] as const) {
+        const label = `${status} ${JSON.stringify(mx)}`;
+        const row = success(0, 'one.example');
+        assert.ok(row.ok);
+        const { availability } = row.result as ReturnType<typeof compactResult>;
+        Object.assign(availability, { hasMx: false, hasNullMx: true });
+        Object.assign(availability.dns.records, { mx: [{ priority: 0, exchange: '.' }] });
+        Object.assign(availability.dns, { status, ...(mx ? { diagnostics: { mx } } : {}) });
+        const [item] = buildDiscoveryScanDocument(selected, [row], metadata({ generatedCandidateCount: 1, selectedCandidateCount: 1 }), new Set()).results;
+        assert.ok(item);
+        assert.equal(item.review.reasons.some(reason => /does not accept mail/u.test(reason)), supported, label);
+        // The exported summary still mirrors the recorded flags beside the query itself.
+        assert.equal(item.dnsSummary.hasNullMx, true, label);
+        const snapshot = path.join(directory, 'observed.json');
+        await updateDiscoveryObservationSnapshot(snapshot, selected, [row], { deep: true, resolverServers: [] }, at);
+        const { dns } = JSON.parse(await readFile(snapshot, 'utf8')).observations[0];
+        assert.deepEqual([dns.status, dns.hasNullMx, dns.hasSpf, dns.hasDmarc], [supported ? status : 'partial', supported ? true : null, false, false], label);
+        await rm(snapshot);
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('rejects a reader-only version 1 snapshot without replacing its contents', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-observed-v1-'));
     const snapshot = path.join(directory, 'observed.json');

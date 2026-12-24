@@ -294,7 +294,7 @@
   }
 </script>
 
-<details class="external-import card" aria-busy={parsing} bind:open ontoggle={(event) => { if (!event.currentTarget.open) clearPreview(); }}>
+<details class="external-import" aria-busy={parsing} bind:open ontoggle={(event) => { if (!event.currentTarget.open) clearPreview(); }}>
   <summary>Import external observations and claims</summary>
   <div class="import-body">
     <p>Review local evidence before adding it to Cases. Imports do not collect data, change analyst dispositions or submit reports.</p>
@@ -322,8 +322,9 @@
 </details>
 
 <style>
-  .external-import{margin-top:10px;padding:0}
-  summary{padding:12px 14px;cursor:pointer;font:700 var(--text-xs) var(--font-heading)}
+  .external-import{border-top:1px solid var(--border)}
+  .external-import>summary{cursor:pointer;min-height:48px;padding:12px 0;align-content:center;font:650 var(--text-sm)/1.5 var(--font-sans)}
+  .external-import>summary:hover{color:var(--interface-accent)}
   summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
   details[open]>summary{border-bottom:1px solid var(--border)}
   .import-body{display:grid;gap:10px;padding:13px}

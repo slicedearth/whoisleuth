@@ -5,10 +5,16 @@ export function parseLocalApplicationArguments(args: readonly string[]) {
   if (args.length > 12 || args.some(value => value.length > LOCAL_WORKSPACE_MAX_DIRECTORY_CHARACTERS || /[\u0000-\u001f\u007f]/u.test(value))) throw new TypeError('Local application arguments exceed their bounds.');
   if (!args.length || args.length === 1 && ['--help', '-h'].includes(args[0]!)) return { operation: 'help' as const };
   if (args.length === 1 && args[0] === '--version') return { operation: 'version' as const };
-  const parsed = parseArgs({ args: [...args], strict: true, allowPositionals: false, tokens: true, options: {
-    workspace: { type: 'string' }, port: { type: 'string' }, init: { type: 'boolean' }, offline: { type: 'boolean' },
-    'check-workspace': { type: 'boolean' },
-  } });
+  let parsed;
+  try {
+    parsed = parseArgs({ args: [...args], strict: true, allowPositionals: false, tokens: true, options: {
+      workspace: { type: 'string' }, port: { type: 'string' }, init: { type: 'boolean' }, offline: { type: 'boolean' },
+      'check-workspace': { type: 'boolean' },
+    } });
+  } catch {
+    // Native argument diagnostics can include the selected directory.
+    throw new TypeError('Invalid local application arguments. Use --help for supported options.');
+  }
   const names = parsed.tokens.filter(token => token.kind === 'option').map(token => token.name);
   if (new Set(names).size !== names.length) throw new TypeError('Specify each local application option once.');
   const workspace = parsed.values.workspace;

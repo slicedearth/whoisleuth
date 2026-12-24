@@ -2,6 +2,7 @@
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import { onDestroy } from 'svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
+  import SigningKeyRetirement from './SigningKeyRetirement.svelte';
   import MailReportDetails from './MailReportDetails.svelte';
   import MailReportPeriodComparison from './MailReportPeriodComparison.svelte';
   import { runMailReportWorker } from '#lib/mail-report-worker.ts';
@@ -180,6 +181,9 @@
       <p class="scope-warning"><strong>Profile scope unresolved:</strong> {review.profileScope.unresolvedScopeDomains.join(', ')}</p>
     {/if}
 
+    {#if reports.some(item => item.kind === 'dmarc')}
+      {#key reports}<SigningKeyRetirement {reports} disabled={busy || !available} />{/key}
+    {/if}
     {#if reports.length >= 2}<MailReportPeriodComparison {reports} />{/if}
     <div class="reports">
       {#each reports as report, index (report.source.digestSha256)}

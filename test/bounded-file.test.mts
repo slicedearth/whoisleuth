@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { inputPipe } from './helpers/input-pipe.mts';
 import { execFile } from 'node:child_process';
 import { open, mkdtemp, mkdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -173,13 +174,11 @@ test('rejects deterministic descriptor changes between the two metadata checks',
 });
 
 test('rejects a named pipe promptly instead of waiting for a writer', {
-  skip: process.platform === 'win32',
   timeout: 30_000,
-}, async () => {
+}, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-bounded-file-'));
   try {
-    const fifo = path.join(directory, 'input.pipe');
-    await execFileAsync('mkfifo', [fifo]);
+    const fifo = await inputPipe(t, directory);
     const moduleUrl = new URL('../lib/bounded-file.mts', import.meta.url).href;
     const { stdout } = await execFileAsync(process.execPath, [
       '-e',

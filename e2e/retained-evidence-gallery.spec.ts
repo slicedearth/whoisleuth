@@ -13,6 +13,11 @@ import { regionSearchPng } from '../fixtures/region-search-example.mts';
 
 test('screenshot search opens only deliberated retained PNGs and shows both matched regions', async ({ page }) => {
   await openCasesView(page);
+  const path = productionChunkPath('src/lib/workers/region-search.worker.ts');
+  const policies: (string | undefined)[] = [];
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === path) policies.push(response.headers()['content-security-policy']);
+  });
   await createCase(page, 'earlier.example');
   const files = await openRetainedFiles(page);
   await files.getByLabel('Choose original files', { exact: true }).setInputFiles([
@@ -50,12 +55,19 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   await candidate.check();
   await search.getByRole('checkbox', { name: /^unrelated\.png/u }).check();
   expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(0);
+  expect(policies).toHaveLength(0);
   await search.getByRole('button', { name: 'Search selected images', exact: true }).click();
   await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
+  expect(policies).toHaveLength(1);
+  expect(policies[0]).toContain("script-src 'wasm-unsafe-eval'");
+  expect(policies[0]).toContain("connect-src 'none'");
   await expect(search.getByText('Visual lead', { exact: true })).toBeVisible();
   await expect(search.getByText(/Retained file · 100 × 100 px/u)).toBeVisible();
-  const crop = search.getByRole('img', { name: 'Similar area of the retained image' }).locator('canvas');
-  expect(await crop.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3])).toBe(255);
+  for (const name of ['Selected area of the query screenshot', 'Similar area of the retained image']) {
+    const crop = search.getByRole('img', { name, exact: true }).locator('canvas');
+    await expect(crop).toBeVisible();
+    expect(await crop.evaluate((canvas: HTMLCanvasElement) => canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3])).toBe(255);
+  }
   for (const [width, theme] of [[360, 'dark'], [1280, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
@@ -64,6 +76,23 @@ test('screenshot search opens only deliberated retained PNGs and shows both matc
   expect(await page.evaluate(() => Reflect.get(window, 'galleryOriginalReads'))).toBe(2);
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(stored);
   expect(await storedFiles(page)).toEqual(bytes);
+  expect(requests).toEqual([]);
+  await search.getByText('Compare without a logo', { exact: false }).press('Enter');
+  await search.getByRole('button', { name: 'Add mask' }).click();
+  const mask = search.getByRole('group', { name: 'Mask 1', exact: true });
+  for (const [field, value] of [['Left (px)', '9'], ['Top (px)', '13'], ['Width (px)', '20'], ['Height (px)', '20']] as const)
+    await mask.getByRole('spinbutton', { name: field, exact: true }).fill(value);
+  await search.getByRole('button', { name: 'Search selected images', exact: true }).press('Enter');
+  await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toBeFocused();
+  const lead = search.getByRole('listitem').filter({ hasText: 'related.png' }).filter({ hasText: 'Full crop: Visual lead' });
+  await expect(lead.locator('strong').filter({ hasText: 'Visual lead' })).toBeVisible();
+  await expect(lead.getByText(/Separate Case evidence/u)).toBeVisible();
+  await search.getByText('Review the first five suggestions per search').press('Enter');
+  await search.getByRole('combobox', { name: /\brelated\.png/u }).selectOption('false');
+  for (const method of ['Full crop', 'Masked']) {
+    await expect(search.getByRole('status').getByText(new RegExp('^' + method + ' .*1 false lead', 'u'))).toBeVisible();
+  }
+  await expectNoHorizontalOverflow(page);
   expect(requests).toEqual([]);
   await candidate.uncheck();
   await expect(search.getByRole('heading', { name: 'Screenshot search results' })).toHaveCount(0);
@@ -83,7 +112,7 @@ async function retainPair(page: Page) {
     byteLength: 20, digestSha256: `sha256:${'f'.repeat(64)}`,
   })] };
   await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [missing] }) }, { clearStorage: true, destination: '/cases' });
-  await openCasesView(page);
+  await expect(page.getByRole('heading', { name: 'Cases', exact: true })).toBeVisible();
   for (const side of ['reference', 'candidate']) {
     await createCase(page, `${side}.example`);
     const files = await openRetainedFiles(page);
@@ -126,7 +155,7 @@ async function retainPair(page: Page) {
   return { before, bytes, gallery, select, missing };
 }
 
-test('cross-Case gallery preserves exact originals, independent sources and temporary comparison scope', async ({ page }, testInfo) => {
+test('cross-Case gallery preserves exact originals, independent sources and temporary comparison scope', async ({ page, browserName }, testInfo) => {
   let copied = '', denyCopy = false;
   await page.exposeFunction('copyGalleryFixture', (value: string) => { if (denyCopy) throw new Error('Private clipboard failure'); copied = value; });
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
@@ -253,6 +282,8 @@ test('cross-Case gallery preserves exact originals, independent sources and temp
   await expect(gallery.getByRole('alert')).toContainText('original bytes are missing');
   await expect(gallery.getByRole('link', { name: 'Candidate Case files', exact: true })).toHaveAttribute('href', `/cases?case=${encodeURIComponent(missing.id)}&section=evidence`);
   await expect(gallery.getByRole('link', { name: 'Reference Case files', exact: true })).toHaveAttribute('href', /^\/cases\?case=.+&section=evidence$/u);
+  // On macOS, WebKit uses Option+Tab to include links and buttons.
+  const allControls = browserName === 'webkit' && process.platform === 'darwin';
   for (const theme of ['light', 'dark'] as const) for (const width of [320, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 }); await useTheme(page, theme);
     const shelf = gallery.getByRole('region', { name: 'Selected comparison files', exact: true });
@@ -265,7 +296,10 @@ test('cross-Case gallery preserves exact originals, independent sources and temp
       shelf.getByRole('link', { name: 'Reference Case files', exact: true }),
       shelf.getByRole('link', { name: 'Candidate Case files', exact: true }),
     ]) {
-      await control.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab');
+      await control.focus();
+      await page.keyboard.press(allControls ? 'Alt+Tab' : 'Tab');
+      await expect(control).not.toBeFocused();
+      await page.keyboard.press(allControls ? 'Alt+Shift+Tab' : 'Shift+Tab');
       await expectFocusedResultsVisible(page, control, control);
     }
     await expectNoHorizontalOverflow(page);

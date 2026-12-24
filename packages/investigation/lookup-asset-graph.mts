@@ -19,9 +19,12 @@ import {
   LOOKUP_ASSET_GRAPH_VERSION,
   MAX_LOOKUP_ASSET_LIMITATIONS,
 } from '../contracts/investigation-portability.mts';
+import { dnsQueryLimited } from '../evidence/dns-query-outcome.mts';
+import { lookupTlsScope, tlsPublicKeyDigest } from '../evidence/lookup-tls-observation.mts';
 import { MAX_PROFILE_VALUES } from '../contracts/workspace-portability.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { registrationPublicationMatchesDomain } from '../evidence/registration-nameservers.mts';
+import { hasMultipleRegistrars, publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../evidence/registration-nameservers.mts';
+import { sourceEligibility } from '../evidence/evidence-eligibility.mts';
 import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
 import { createGraphInputReader, graphInputIsIncomplete, type LookupAssetInputCoverage } from './lookup-asset-graph-inputs.mts';
 
@@ -257,11 +260,22 @@ function sourceCompleteness(value: unknown): 'complete' | 'partial' | 'unknown' 
   return 'unknown';
 }
 
+/** A registrar link is not complete when its source failed or an omission can affect the registrar. */
+function registrarCompleteness(evidence: Record<string, unknown>, diagnostic: Record<string, unknown>, publication: Record<string, unknown>) {
+  const completeness = sourceCompleteness(evidence);
+  const source = registrationSource({ ...diagnostic, status: diagnostic.status ?? evidence.status }, evidence);
+  const { reason } = sourceEligibility(source);
+  const limited = source.complete === false || reason === 'source_failed' || reason === 'source_incomplete'
+    || publishedValueLimited(publication, 'registrar');
+  return completeness === 'complete' && limited ? 'partial' : completeness;
+}
+
 export function buildLookupAssetGraph(input: Readonly<{
   target?: unknown;
   registrationDomain?: unknown;
   observedAt?: unknown;
   rdapEvidence?: unknown;
+  rdapDiagnostic?: unknown;
   rdapParsed?: unknown;
   dnsEvidence?: unknown;
   dnsRecords?: unknown;
@@ -408,29 +422,31 @@ export function buildLookupAssetGraph(input: Readonly<{
     kind: string,
     label: string,
     lenses: readonly LookupAssetGraphLens[],
-    href: `#${string}` = '#evidence-dns',
+    family?: string,
   ) => ({
     kind,
     label,
     sourceLabel: 'DNS',
     observedAt: isoDate(dnsEvidence.observedAt),
-    completeness: dnsCompleteness,
+    completeness: family && dnsQueryLimited(dnsEvidence, family, dnsRecords) ? 'partial' as const : dnsCompleteness,
     limitations: dnsLimits,
     lenses,
-    href,
+    href: '#evidence-dns' as const,
   });
 
-  for (const address of [...textList(dnsRecords.a, 'dns.a'), ...textList(dnsRecords.aaaa, 'dns.aaaa')]) {
-    connect('address', address, dnsEdge('resolves-to', 'resolves to', ['all']));
+  for (const family of ['a', 'aaaa'] as const) {
+    for (const address of textList(dnsRecords[family], 'dns.' + family)) {
+      connect('address', address, dnsEdge('resolves-to', 'resolves to', ['all'], family));
+    }
   }
   for (const alias of textList(dnsRecords.cname, 'dns.cname')) {
-    connect('hostname', alias, dnsEdge('aliases-to', 'aliases to', ['all']));
+    connect('hostname', alias, dnsEdge('aliases-to', 'aliases to', ['all'], 'cname'));
   }
   for (const nameserver of textList(dnsRecords.ns, 'dns.ns')) {
-    connect('hostname', nameserver, dnsEdge('uses-nameserver', 'uses nameserver', ['all', 'delegation']));
+    connect('hostname', nameserver, dnsEdge('uses-nameserver', 'uses nameserver', ['all', 'delegation'], 'ns'));
   }
   for (const host of reader.values('dns.mx', dnsRecords.mx, MAX_VALUES, mxHostname, (item) => item)) {
-    if (host) connect('hostname', host, dnsEdge('routes-mail-to', 'routes mail to', ['all']));
+    if (host) connect('hostname', host, dnsEdge('routes-mail-to', 'routes mail to', ['all'], 'mx'));
   }
   for (const binding of records(dnsRecords.https, 'dns.https', MAX_VALUES)) {
     const serviceTarget = hostname(binding.target);
@@ -438,7 +454,7 @@ export function buildLookupAssetGraph(input: Readonly<{
       connect(
         'hostname',
         serviceTarget,
-        dnsEdge('service-binding', 'publishes HTTPS service target', ['all']),
+        dnsEdge('service-binding', 'publishes HTTPS service target', ['all'], 'https'),
         `Priority ${text(binding.priority, 12) || 'unknown'}`,
       );
     }
@@ -454,7 +470,7 @@ export function buildLookupAssetGraph(input: Readonly<{
       ?? (typeof rdapParsed.registrar === 'string' ? rdapParsed.registrar : ''),
     180,
   );
-  if (registrar && registrationPublicationMatchesDomain(rdapParsed.domain, registrationDomain)) {
+  if (registrar && !hasMultipleRegistrars(rdapParsed) && registrationPublicationMatchesDomain(rdapParsed.domain, registrationDomain)) {
     connect(
       'registrar',
       registrar,
@@ -463,7 +479,7 @@ export function buildLookupAssetGraph(input: Readonly<{
         label: 'registered via',
         sourceLabel: 'Registry RDAP',
         observedAt: isoDate(rdapEvidence.fetchedAt ?? rdapEvidence.observedAt),
-        completeness: sourceCompleteness(rdapEvidence),
+        completeness: registrarCompleteness(rdapEvidence, record(input.rdapDiagnostic), rdapParsed),
         limitations: limitations(rdapEvidence.limitations, 'rdap'),
         lenses: ['all'],
         href: '#evidence-registry',
@@ -791,7 +807,8 @@ export function buildLookupAssetGraph(input: Readonly<{
   }
 
   const tlsEvidence = record(input.tlsEvidence);
-  const certificate = record(input.tlsCertificate);
+  const tlsScoped = tlsEvidence.sniHost === undefined || lookupTlsScope({ domain: target, tls: tlsEvidence }, target).matches;
+  const certificate = tlsScoped ? record(input.tlsCertificate) : {};
   const fingerprint = text(certificate.fingerprintSha256, 80);
   const validFrom = isoDate(certificate.validFrom);
   const validTo = isoDate(certificate.validTo);
@@ -897,7 +914,7 @@ export function buildLookupAssetGraph(input: Readonly<{
       }
     }
     const publicKey = record(input.tlsPublicKey);
-    const keyFingerprint = text(publicKey.fingerprintSha256, 80);
+    const keyFingerprint = tlsPublicKeyDigest({ ...tlsEvidence, certificate: { publicKey } });
     if (keyFingerprint) {
       const keyId = addNode('key', `SPKI ${keyFingerprint.slice(0, 12)}`, `${text(publicKey.type, 40)} ${text(publicKey.bits, 20)} bits`);
       if (keyId) {

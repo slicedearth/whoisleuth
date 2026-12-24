@@ -358,6 +358,38 @@ describe('comparison input boundary', () => {
 });
 
 describe('comparison output', () => {
+  test('publication comparisons cannot use a date from after the source or after the saved lookup', async () => {
+    const shared = await comparisonModule();
+    for (const issue of ['early-fetch', 'late-fetch', 'partial', 'omitted']) {
+      const source = withRegistrarPublication(lookupDocument());
+      if (issue === 'partial') Object.assign(source.rdap.parsed, { complete: false });
+      else if (issue === 'omitted') Object.assign(source.rdap.parsed, { createdDateTruncated: true });
+      else Object.assign(source.rdap, { fetchedAt: issue === 'early-fetch' ? '2024-12-31T23:59:59Z' : '2026-07-15T00:00:00Z' });
+      const report = compareLookupDocument(parseCliLookupDocument(JSON.stringify(source)),
+        shared.compareRegistrySources, shared.compareRdapPublications);
+      const status = (rows: unknown) => arrayValue(rows).map(recordValue).find(item => item.label === 'Created')?.status;
+      assert.equal(status(report.fields), 'rdap_incomplete', issue);
+      assert.equal(status(recordValue(report.registrarPublicationComparison).fields), 'registry_incomplete', issue);
+    }
+  });
+
+  test('preserves field-specific loss for all three projected sources', async () => {
+    const source = withRegistrarPublication(lookupDocument());
+    Object.assign(source.rdap.parsed, { nameserversTruncated: true });
+    Object.assign(source.whois.parsed, { fieldsTruncated: ['createdDate'] });
+    Object.assign(recordValue(source.rdap.registrarRdap.parsed), { statusesTruncated: true });
+    const shared = await comparisonModule();
+    const result = compareLookupDocument(parseCliLookupDocument(JSON.stringify(source)),
+      shared.compareRegistrySources, shared.compareRdapPublications);
+    const fields = arrayValue(result.fields).map(recordValue);
+    const publication = arrayValue(recordValue(result.registrarPublicationComparison).fields).map(recordValue);
+    assert.equal(fields.find(item => item.label === 'Name servers')?.status, 'rdap_incomplete');
+    assert.equal(fields.find(item => item.label === 'Created')?.status, 'whois_incomplete');
+    assert.equal(publication.find(item => item.label === 'Name servers')?.status, 'registry_incomplete');
+    assert.equal(publication.find(item => item.label === 'Statuses')?.status, 'registrar_incomplete');
+    assert.equal(publication.find(item => item.label === 'Created')?.status, 'equivalent');
+  });
+
   test('uses the same comparison function through the frontend compatibility module', async () => {
     const shared = await comparisonModule();
     const frontend = await import('../frontend/src/lib/analysis/registry-comparison.ts');
@@ -576,7 +608,8 @@ describe('comparison CLI runner', () => {
       loadRegistryComparison: async () => { throw new Error(`module failed\n${'x'.repeat(500)}`); },
     });
     assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
-    assert.match(stderr.value(), /^Registry comparison failed: module failed /);
+    assert.match(stderr.value(), /^Registry comparison failed: .*Diagnostic details withheld\. Next: Run "whoisleuth compare --help"\./u);
+    assert.doesNotMatch(stderr.value(), /: module failed |x{10}/u);
     assert.ok(stderr.value().length < 360);
   });
 });

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import LookupEntry from '#lib/components/LookupEntry.svelte';
+  import { prepareLookupCollectionTarget } from '../../../../../packages/evidence/lookup-target.mts';
+  import { MAX_OUTBOUND_HTTP_URL_CHARACTERS } from '../../../../../packages/contracts/http-url.mts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { getContext, onMount, tick } from 'svelte';
   import { isLocalApplication } from '#lib/local-application-context.ts';
@@ -8,6 +11,8 @@
   import { page } from '$app/state';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import CoverageTrack from '#lib/components/CoverageTrack.svelte';
+  import DomainReading from '#lib/components/DomainReading.svelte';
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
@@ -18,6 +23,7 @@
   import {
     DASHBOARD_REQUIRED_COLLECTION_IDS,
     buildDashboardAttentionSummary,
+    dashboardRecentCases,
     dashboardCollectionRecordCount,
     dashboardWorkspaceState,
     type DashboardAttentionSummary as DashboardAttentionSummaryModel,
@@ -30,13 +36,33 @@
   const openSavedWorkSearch = getContext<(origin: HTMLElement) => Promise<void>>(CONSOLE_SAVED_WORK_SEARCH);
   let workspaceManagerRequested = $state(false);
   let lookupTarget = $state('');
+  let targetError = $state('');
+  let lookupDepth = $state<'fast' | 'deep'>('fast');
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
   let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
   const BULK_SESSION_STATE_LABELS = { complete: 'Complete', partial: 'Partial', cancelled: 'Cancelled' } as const;
 
+  function editTarget(input: HTMLInputElement) {
+    // Native maxlength can cut a pasted authority before its suffix or credentials.
+    if (input.value.length > MAX_OUTBOUND_HTTP_URL_CHARACTERS) {
+      input.value = lookupTarget = '';
+      targetError = `Enter one target of at most ${MAX_OUTBOUND_HTTP_URL_CHARACTERS} characters. Nothing was opened.`;
+      return;
+    }
+    targetError = '';
+    lookupTarget = input.value;
+  }
+
   function openLookup(event: SubmitEvent) {
     event.preventDefault();
-    if (lookupTarget.trim()) void goto(`/lookup?${new URLSearchParams({ q: lookupTarget.trim() })}`);
+    if (!lookupTarget && targetError) return;
+    try {
+      const q = prepareLookupCollectionTarget(lookupTarget);
+      targetError = '';
+      void goto(`/lookup?${new URLSearchParams({ q, depth: lookupDepth })}`);
+    } catch {
+      targetError = 'Enter a domain, IP address or ASN. Links must use HTTP or HTTPS without credentials.';
+    }
   }
 
 
@@ -50,7 +76,8 @@
   let firstUseTool = $state<'guide' | 'import' | ''>('');
   let savedFileOpenRequest = $state.raw<SavedFileOpenRequest>();
   $effect(() => {
-    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure') openSavedWorkTools();
+    if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure'
+      || page.url.searchParams.get('review') === 'package') openSavedWorkTools();
   });
   let workspaceState = $state<DashboardWorkspaceState>('loading');
   let attentionSummary = $state<DashboardAttentionSummaryModel | null>(null);
@@ -146,7 +173,7 @@
     if (!current()) return;
     workspaceState = nextWorkspaceState;
     counts = nextCounts;
-    recentCases = [...caseRecords].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 5);
+    recentCases = dashboardRecentCases(caseRecords, nextAttention);
     recentBulkSessions = [...((documents.get('bulk_sessions') ?? []) as BrowserLocalCollectionDocumentMap['bulk_sessions'])]
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 3);
     attentionSummary = nextAttention;
@@ -245,17 +272,30 @@
   <meta name="description" content="Start or continue a WHOISleuth domain investigation from the protected console's Dashboard.">
 </svelte:head>
 
-<PageHeading eyebrow="Console" title="Dashboard" description="Continue your work or investigate a new target." />
-<div class="saved-actions" role="group" aria-label="Continue saved work">
-  {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
-  <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
-    onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
-    onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
-</div>
+<PageHeading eyebrow="Console" title="Dashboard">
+  <div class="saved-actions" role="group" aria-label="Continue saved work">
+    {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
+    <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
+      onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces}
+      onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
+  </div>
+</PageHeading>
+<div class={['dashboard-start', { prioritised: workAhead && attentionSummary }]}>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
+<div class="investigation-column">
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
   <label for="dashboard-target">Investigate a target</label>
-  <div class="dashboard-target"><input id="dashboard-target" bind:value={lookupTarget} maxlength="253" placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button></div>
+  <LookupEntry bind:depth={lookupDepth}>
+    {#snippet field()}
+      <input id="dashboard-target" value={lookupTarget} placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"
+        oninput={(event) => editTarget(event.currentTarget)} aria-invalid={targetError ? 'true' : undefined} aria-describedby={targetError ? 'dashboard-target-error' : undefined}>
+    {/snippet}
+    {#snippet action()}
+      <button class="primary" type="submit" disabled={!lookupTarget.trim()}>Open Lookup</button>
+    {/snippet}
+  </LookupEntry>
+  {#if targetError}<p id="dashboard-target-error" role="alert">{targetError}</p>{/if}
+  <p class="lookup-intent">{lookupDepth === 'fast' ? 'Registration first.' : 'Detailed evidence.'} Review the plan in Lookup before sending any requests.</p>
   <div class="dashboard-actions">
     <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
   </div>
@@ -284,8 +324,8 @@
   </div>
 </section>
 {:else}
-{@const attentionBeside = (attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable)}
-<div class="dashboard-work-grid" class:single={!attentionBeside} aria-busy={summaryPending}>
+{const attentionBeside = $derived((attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable))}
+<div class={['dashboard-work-grid', { single: !attentionBeside }]} aria-busy={summaryPending}>
 {#if attentionBeside}<div>
 {#if attentionSummary}
   <DashboardAttentionSummary summary={attentionSummary} />
@@ -294,30 +334,33 @@
 {/if}
 </div>{/if}
 <section class="recent-cases" aria-labelledby="recent-cases-title">
-  <header><h2 id="recent-cases-title" tabindex="-1">Recent Cases</h2><a href="/cases">All Cases</a></header>
+  <header><h2 id="recent-cases-title" tabindex="-1">{!recentCases.length && counts.cases ? 'Saved work' : 'Recent Cases'}</h2><a href="/cases">All Cases</a></header>
   {#if recentCases.length}
-    <ol>{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong>{record.domain}</strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
+    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong><DomainReading name={record.domain} /></strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
   {:else if counts.cases === null}<p>Cases could not be read.</p>
+  {:else if counts.cases > 0}<p>All saved Cases are listed under <a class="text-link" href="#dashboard-attention-title">Attention needed</a>.</p>
   {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
   {#if recentBulkSessions.length}
     <section class="recent-bulk" aria-labelledby="recent-bulk-title">
       <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
-      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
+      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><CoverageTrack complete={session.results.length} total={session.domains.length} /><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
     </section>
   {/if}
   <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>
 </section>
 </div>
 
+{/if}
+</div>
+</div>
+
 {#if workspaceState === 'returning'}<section class="secondary-launcher card" aria-labelledby="secondary-launcher-title">
   <div>
-    <p class="eyebrow">Open when needed</p>
     <h2 id="secondary-launcher-title">Saved-work and guided tools</h2>
     <p>Search local work, hand off a browser target, manage templates, follow a guide, or import and export the local workspace.</p>
   </div>
   <button class="btn" type="button" aria-expanded={secondaryOpen && !firstUseTool} aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={()=>openSavedWorkTools()}>Open saved-work tools</button>
 </section>
-{/if}
 {/if}
 
 <details id="workspaces" class="workspace-directory card" ontoggle={event => { if (event.currentTarget.open) workspaceManagerRequested=true; }}>
@@ -331,6 +374,14 @@
     <DeferredSurface
       load={() => import('#lib/components/DashboardSecondaryWorkspaces.svelte')}
       props={{mode:firstUseTool || 'all',onsummarychange:refreshLocalSummary,savedFileOpenRequest}}
+      onready={() => {
+        if (page.url.searchParams.get('review') === 'package'
+          && (document.activeElement === document.body || document.activeElement?.id === 'main-content')) {
+          const target = document.getElementById('investigation-package-title');
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: 'center' });
+        }
+      }}
       loadingLabel="Loading saved-work tools."
       unavailableLabel="Saved-work tools could not be loaded."
       placeholder="workspace"
@@ -339,20 +390,43 @@
 {/if}
 
 <style>
-  .dashboard-lookup{padding:16px 0 22px;border-bottom:1px solid var(--border)}.dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}.dashboard-target{display:flex;gap:8px}.dashboard-target input{min-width:0;flex:1}
-  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}.saved-actions,.dashboard-actions{margin-top:12px;font-size:var(--text-sm)}
-  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:24px}.link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
-  .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:5px;padding:14px 0;overflow-wrap:anywhere}.recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
+  .investigation-column{min-width:0}
+  @media(min-width:1151px){
+    .dashboard-start.prioritised{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(355px,1fr);gap:var(--section-gap);align-items:start}
+    .prioritised .dashboard-lookup{padding-block:12px;border-bottom:1px solid var(--border)}
+    .prioritised .recent-cases{margin-top:16px}
+  }
+  .dashboard-lookup{padding-block:clamp(16px,2vh,24px) 6px;border-top:1px solid var(--border)}
+  .dashboard-start:not(.prioritised) .dashboard-lookup>label{font-size:var(--text-lg)}
+  .lookup-intent{font-size:var(--text-xs);color:var(--muted);margin:8px 0 0}
+  .dashboard-lookup>label{display:block;margin-bottom:8px;font-weight:650}
+  .saved-actions,.dashboard-actions nav{display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;font-size:var(--text-xs)}
+  .dashboard-actions{margin-top:5px}
+  .saved-actions button,.dashboard-actions :is(a,button){display:inline-flex;align-items:center;min-height:36px}
+  .link-action{padding:0;border:0;background:none;color:var(--interface-accent);font:inherit;text-decoration:underline;text-underline-offset:.18em}
+  @media(max-width:720px),(pointer:coarse){.saved-actions button,.dashboard-actions :is(a,button){min-height:44px}}
+  .dashboard-work-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.48fr);gap:24px;align-items:start}.dashboard-work-grid>div{min-width:0}.dashboard-work-grid.single{grid-template-columns:minmax(0,1fr)}.recent-cases{min-width:0;margin-top:28px}.recent-cases header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-cases h2{margin:0;font-size:var(--text-lg)}.recent-cases a{font-size:var(--text-sm)}.recent-cases ol{padding:0;list-style:none}.recent-cases li{border-bottom:1px solid var(--border)}.recent-cases li a{display:grid;gap:3px;padding:10px 0;overflow-wrap:anywhere}
+  .resume-list a strong{font-family:var(--mono);font-size:var(--text-xs);font-weight:600;color:var(--text)}
+  .resume-list a:hover strong,.resume-list a:focus-visible strong{color:var(--interface-accent)}
+  .dashboard-work-grid.single .resume-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:0 24px}
+  .recent-cases :is(header,nav) a,.recent-cases .resume-list a strong{color:var(--interface-accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em;text-decoration-color:color-mix(in srgb,currentColor 52%,transparent)}
+  .recent-cases :is(header,nav) a:hover,.recent-cases .resume-list a:hover strong{text-decoration-color:currentColor}
+  .recent-cases time{font-variant-numeric:tabular-nums}
+  .recent-cases li span,.recent-cases>p{color:var(--muted);font-size:var(--text-xs);line-height:1.5}.recent-cases nav{display:grid;gap:8px;margin-top:22px}.recent-bulk{margin-top:22px}.recent-bulk header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.recent-bulk h3{margin:0;font-size:var(--text-md)}.recent-cases nav a{display:flex;justify-content:space-between;gap:10px}
   @media(max-width:1150px){.dashboard-work-grid{grid-template-columns:1fr}.recent-cases{margin-top:0}}
-  @media(max-width:460px){.dashboard-target{flex-direction:column}}
-  .workspace-directory{margin:20px 0;padding:16px;scroll-margin-top:80px}.workspace-directory summary{font:700 var(--text-sm) var(--font-heading)}.workspace-directory-body{padding-top:18px}
+  @media(max-width:720px){
+    :global(.heading):has(>.saved-actions){margin-bottom:8px;row-gap:4px}
+    .dashboard-lookup{padding-top:12px}
+  }
+  @media(max-width:460px){.saved-actions,.dashboard-actions nav{column-gap:12px}}
+  .workspace-directory{margin:20px 0;scroll-margin-top:80px}.workspace-directory-body{padding:0 var(--card-pad) var(--card-pad)}
   .workspace-mutation-status{margin:16px 0 0;padding:10px 12px;border-left:2px solid var(--accent2);background:color-mix(in srgb,var(--accent2) 7%,transparent);color:var(--text);font-size:var(--text-sm);line-height:1.5}
   .summary-error{margin:14px 0 0;color:var(--amber);font-size:var(--text-sm)}
   .summary-error:empty{display:none}
   .secondary-launcher{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:20px;margin-top:28px;padding:18px 20px}.secondary-launcher>div{min-width:0}.secondary-launcher h2{margin:3px 0 0;font:700 var(--text-lg) var(--font-heading)}.secondary-launcher>div>p:not(.eyebrow){max-width:74ch;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}.secondary-launcher button{flex:0 0 auto}
-  .dashboard-section{margin-top:34px}
+  .dashboard-section{margin-top:20px}
   .dashboard-state{margin-top:28px;padding:20px}.dashboard-state h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.dashboard-state>p:not(.eyebrow){max-width:760px;margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
-  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:700 var(--text-sm) var(--mono)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
+  .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:650 var(--text-sm) var(--font-sans)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
   .section-intro{max-width:760px;margin-bottom:14px}
   .section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}
   .section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}

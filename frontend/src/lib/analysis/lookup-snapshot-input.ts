@@ -1,5 +1,6 @@
 import { boundedTechnologyText, rec, type JsonRecord } from './lookup-display-model.ts';
 import type { PageBaseline } from './page-baseline.ts';
+import { WEBSITE_SNAPSHOT_COLLECTION_LIMITS as LIMITS, websiteProjectionQuality } from './website-snapshot-model.ts';
 import type {
   WebsiteProfileSnapshot,
   WebsiteSnapshotPosture,
@@ -87,7 +88,17 @@ export function buildLookupWebsiteSnapshot(input: LookupSnapshotInput): WebsiteP
     technologyProfile,
   } = input;
   const pageIdentity = rec(input.pageIdentity);
-  const externalActionOrigins = rec(pageIdentity.forms).externalActionOrigins;
+  const forms = rec(pageIdentity.forms);
+  const externalActionOrigins = forms.externalActionOrigins;
+  const projection = websiteProjectionQuality({
+    technologies: input.technologyFindings, posture: input.securityPostureFindings, dependencies: input.dependencies,
+    resourceHosts: baseline?.resourceHosts.values, trackingIdentifiers: baseline?.trackingIdentifiers.values,
+    formActionOrigins: externalActionOrigins,
+  });
+  const truncated = Boolean(technologyProfile.truncated || securityPosture.truncated || baseline?.truncated
+    || forms.truncated || projection.truncated
+    || Array.isArray(technologyProfile.findings) && technologyProfile.findings.length > input.technologyFindings.length
+    || Array.isArray(securityPosture.findings) && securityPosture.findings.length > input.securityPostureFindings.length);
   return {
     id: input.id,
     domain: input.domain,
@@ -95,14 +106,11 @@ export function buildLookupWebsiteSnapshot(input: LookupSnapshotInput): WebsiteP
     observedAt: input.observedAt,
     savedAt: input.savedAt,
     complete: lookupEvidenceDepth === 'deep'
+      && !truncated
       && technologyProfile.complete === true
       && securityPosture.complete === true
       && Boolean(baseline?.complete),
-    truncated: Boolean(
-      technologyProfile.truncated
-      || securityPosture.truncated
-      || baseline?.truncated,
-    ),
+    truncated,
     profileProvenance: {
       pageFingerprint: {
         version: baseline?.fingerprintVersion ?? null,
@@ -121,14 +129,14 @@ export function buildLookupWebsiteSnapshot(input: LookupSnapshotInput): WebsiteP
         state: Number.isSafeInteger(securityPosture.postureVersion) ? 'known' : 'legacy_unknown',
       },
     },
-    technologies: input.technologyFindings.map(({ id, name, category, confidence, roles }) => ({
+    technologies: input.technologyFindings.slice(0, LIMITS.technologies).map(({ id, name, category, confidence, roles }) => ({
       id,
       name,
       category,
       confidence,
       roles,
     })),
-    posture: input.securityPostureFindings.map(({ id, state }) => ({ id, state })),
+    posture: input.securityPostureFindings.slice(0, LIMITS.posture).map(({ id, state }) => ({ id, state })),
     identity: {
       normalizedHtml: baseline?.normalizedHtml.value ?? null,
       visibleText: baseline?.visibleText?.value ?? null,
@@ -139,16 +147,16 @@ export function buildLookupWebsiteSnapshot(input: LookupSnapshotInput): WebsiteP
       faviconHash: baseline?.faviconHash ?? null,
     },
     identityValues: {
-      resourceHosts: baseline?.resourceHosts.values ?? [],
-      trackingIdentifiers: baseline?.trackingIdentifiers.values ?? [],
+      resourceHosts: baseline?.resourceHosts.values.slice(0, LIMITS.resourceHosts) ?? [],
+      trackingIdentifiers: baseline?.trackingIdentifiers.values.slice(0, LIMITS.trackingIdentifiers) ?? [],
       formActionOrigins: Array.isArray(externalActionOrigins)
         ? externalActionOrigins
+            .slice(0, LIMITS.formActionOrigins)
             .filter((value): value is string => typeof value === 'string')
-            .slice(0, 20)
         : [],
     },
     certificate: certificateObservation(input),
-    dependencies: (input.dependencies ?? []).slice(0, 20).map((item) => ({
+    dependencies: (input.dependencies ?? []).slice(0, LIMITS.dependencies).map((item) => ({
       recordType: item.recordType,
       target: item.target,
       state: item.state,
@@ -156,7 +164,10 @@ export function buildLookupWebsiteSnapshot(input: LookupSnapshotInput): WebsiteP
       serviceFamily: item.serviceFamily ?? null,
     })),
     sources: SNAPSHOT_SOURCES.flatMap((source) => {
-      const state = boundedTechnologyText(rec(diagnostics[source]).status, 40);
+      const observation = rec(diagnostics[source]);
+      const status = boundedTechnologyText(observation.status, 40);
+      const state = (observation.complete === false || observation.truncated === true)
+        && (!status || status === 'success' || status === 'complete') ? 'partial' : status;
       return state ? [{ source, state }] : [];
     }),
   };

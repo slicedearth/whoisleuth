@@ -6,6 +6,7 @@ import {
   BULK_PROFILE_CONTEXT_IMPORTED_LIMITATION,
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
   MAX_BULK_SESSIONS,
+  MAX_BULK_SESSION_SOURCES,
   buildBulkSessionExport,
   compareBulkSessions,
   enforceBulkSessionStoreBudget,
@@ -39,6 +40,99 @@ const ACTIVE_PROFILE_CONTEXT = Object.freeze({
   activeProfileId: 'profile-one',
   profileUpdatedAt: FIRST,
   limitation: '',
+});
+
+test('every Bulk source reconciles duplicate states and observation times without choosing input order', () => {
+  const coverage = (sourceCoverage: unknown[]) => normalizeBulkSessionResult(result('review.example', { sourceCoverage }))?.sourceCoverage;
+  for (const source of ['dns', 'http', 'tls', 'availability', 'rdap', 'whois', 'technology', 'other']) {
+    const full = { source, state: 'complete', observedAt: FIRST };
+    assert.deepEqual(coverage([full, { ...full }]), [full]);
+    const unavailable = [{ source, state: 'unavailable', observedAt: null }];
+    for (const conflict of [{ ...full, state: 'error' }, { ...full, observedAt: LATER }, { ...full, observedAt: null }]) {
+      for (const inputs of [[full, conflict], [conflict, full], [full, conflict, full]]) {
+        assert.deepEqual(coverage(inputs), unavailable);
+      }
+    }
+    assert.deepEqual(coverage([...Array(MAX_BULK_SESSION_SOURCES * 4).fill(full), { ...full, state: 'error' }]), unavailable);
+  }
+});
+
+test('availability changes require conclusive values and the exact source clock', () => {
+  const saved = (id: string, availability: string, observedAt: string | null) => session(id, {
+    results: [result('priority.invalid', { availability, observedAt: id === 'first' ? FIRST : LATER,
+      sourceCoverage: [{ source: 'availability', state: 'complete', observedAt }] })],
+  });
+  const changes = (before: string | null, after: string | null, value = 'available') =>
+    compareBulkSessions(saved('first', 'registered', before), saved('last', value, after))!.rows.flatMap(row => row.changes);
+  assert.deepEqual(changes(FIRST, LATER), ['Registration: registered → available']);
+  assert.deepEqual(changes(null, null), ['Saved availability values: registered vs available (observation order unknown).']);
+  for (const value of ['unknown', 'error', 'other']) assert.deepEqual(changes(FIRST, LATER, value), []);
+  for (const [left, right] of [[LATER, FIRST], [FIRST, FIRST], [FIRST, null], [null, LATER]] as const) {
+    assert.deepEqual(changes(left, right), []);
+  }
+});
+
+test('saved-session text keeps conflicting source states apart from observed field changes', () => {
+  const sources = ['availability', 'http', 'tls', 'technology'].map(source => ({ source, state: 'complete' }));
+  const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+  const baseline = session('first', { results: [result('priority.invalid', { sourceCoverage: sources, webCollectionQuality: quality })] });
+  const next = (sourceCoverage: unknown[], truncated = false) => session('last', {
+    results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality, availability: 'available', activityStatus: 'parked', activity: 'Parked',
+      comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['other'], truncated },
+        tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'c'.repeat(64) } } })],
+  });
+  const changes = (coverage: unknown[], truncated = false) => compareBulkSessions(baseline, next(coverage, truncated))!.rows[0]!.changes;
+  assert.equal(changes(sources).length, 5);
+  assert.equal(changes(sources, true).length, 4);
+  const conflicts = [...sources, ...sources.map(row => ({ ...row, state: 'error' }))];
+  for (const input of [conflicts, [...conflicts].reverse()]) {
+    const rows = changes(input);
+    assert.equal(rows.length, 4);
+    assert.ok(rows.every(text => text.includes('source: complete → unavailable')));
+  }
+});
+
+test('clipped coverage preserves partial embedded evidence across a store round trip in either order', () => {
+  const quality = { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' };
+  const previous = session('previous', { results: [result('priority.invalid', { webCollectionQuality: quality })] });
+  for (const size of [MAX_BULK_SESSION_SOURCES, MAX_BULK_SESSION_SOURCES * 4]) {
+    const coverage = Array.from({ length: size }, (_, i) => ({ source: `source-${i}`, state: 'complete' }));
+    coverage.push({ source: 'tls', state: 'error' }, { source: 'technology', state: 'error' });
+    for (const sourceCoverage of [coverage, [...coverage].reverse()]) {
+      const next = session('next', { results: [result('priority.invalid', { sourceCoverage, webCollectionQuality: quality,
+        comparisonEvidence: { version: 1, technology: { state: 'success', ids: ['other'], truncated: false },
+          tls: { state: 'success', issuerLabel: 'Other CA', spkiSha256: 'c'.repeat(64) } } })] });
+      const store = normalizeBulkSessionStore([next]);
+      const reloaded = normalizeBulkSessionStore(JSON.parse(serializeBulkSessionStore(store)));
+      assert.deepEqual(reloaded, store);
+      const row = reloaded.sessions[0]!.results[0]!;
+      assert.equal(row.comparisonEvidence?.tls.state, 'partial');
+      assert.equal(row.comparisonEvidence?.tls.issuerLabel, 'Other CA');
+      assert.equal(row.comparisonEvidence?.technology.state, 'partial');
+      assert.deepEqual(row.comparisonEvidence?.technology.ids, ['other']);
+      for (const value of [next, reloaded.sessions[0]!]) {
+        const changes = compareBulkSessions(previous, value)!.rows.flatMap(item => item.changes);
+        assert.ok(changes.length);
+        assert.ok(!changes.some(change => /^(TLS |Technology IDs:)/u.test(change)));
+      }
+    }
+  }
+});
+
+test('session summaries compare eligible website statuses, not mail text, failed rows or missing TLS data', () => {
+  const saved = (id: string, overrides: Record<string, unknown>) => session(id, { results: [result('priority.invalid', {
+    sourceCoverage: [{ source: 'http', state: 'complete' }],
+    webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
+    ...overrides,
+  })] });
+  const earlier = saved('earlier', { activity: 'Active site · MX' });
+  const changes = (overrides: Record<string, unknown>) => compareBulkSessions(earlier, saved('later', overrides))!.rows.flatMap(row => row.changes);
+  assert.deepEqual(changes({ activity: 'Active site · MX+SPF' }), []);
+  assert.deepEqual(changes({ activity: 'Active site · MX', activityStatus: 'parked' }), ['Website: active → parked']);
+  assert.deepEqual(changes({ activityStatus: 'parked', webCollectionQuality: undefined }), []);
+  assert.deepEqual(changes({ status: 'error', registrar: '—', activityStatus: 'parked', risk: 40 }), ['Lookup status: complete → error']);
+  assert.deepEqual(changes({ comparisonEvidence: { ...result().comparisonEvidence,
+    tls: { state: 'success', issuerLabel: null, spkiSha256: null } } }), []);
 });
 
 test('admitted Bulk storage formatting preserves exact compact bytes while unknown-input serialization retains admission', () => {
@@ -165,6 +259,43 @@ describe('saved Bulk sessions', () => {
     const relabelled = JSON.parse(serializeBulkSessionStore(current));
     relabelled.version = 6;
     assert.throws(() => normalizeBulkSessionStore(relabelled), /schema 7/u);
+  });
+
+  test('keeps the source of registration values only in its declared epoch and leaves older rows unknown', () => {
+    const provenance = { registrationSource: 'whois', registrationFieldSources: { createdDate: 'rdap', nameservers: 'not_recorded' } };
+    const store = (version: number, overrides: Record<string, unknown>) => ({ schema: BULK_SESSION_SCHEMA, version,
+      sessions: [session('registration-source', { results: [result('priority.invalid', overrides)] })] });
+    const read = (raw: unknown) => {
+      const row = normalizeBulkSessionStore(raw).sessions[0]!.results[0]!;
+      return { registrationSource: row.registrationSource, registrationFieldSources: row.registrationFieldSources };
+    };
+    const current = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, provenance));
+    assert.deepEqual(read(current), provenance);
+    assert.deepEqual(normalizeBulkSessionStore(JSON.parse(serializeBulkSessionStore(current))), current);
+    const imported = mergeBulkSessions([], JSON.parse(JSON.stringify(buildBulkSessionExport(current.sessions, LATER))));
+    assert.deepEqual(imported.sessions[0]?.results[0]?.registrationFieldSources, provenance.registrationFieldSources);
+
+    const unknown = { registrationSource: undefined, registrationFieldSources: undefined };
+    const historical = store(7, {});
+    assert.deepEqual(read(historical), unknown);
+    assert.deepEqual(read(store(BULK_SESSION_SCHEMA_VERSION, { registrationSource: 'provider', registrationFieldSources: { registrarName: 'x'.repeat(5000), private: 'rdap' } })), unknown);
+    for (const field of ['registrationSource', 'registrationFieldSources'] as const) {
+      assert.throws(() => normalizeBulkSessionStore(store(7, { [field]: provenance[field] })), /schema 8/u);
+      assert.throws(() => mergeBulkSessions([], { ...store(7, { [field]: provenance[field] }), generatedAt: LATER }), /schema 8/u);
+    }
+  });
+  test('keeps a receipt time marked as one through a reload and export, only in its declared epoch', () => {
+    const store = (version: number, overrides: Record<string, unknown>) => ({ schema: BULK_SESSION_SCHEMA, version,
+      sessions: [session('receipt-time', { results: [result('priority.invalid', overrides)] })] });
+    const basis = (raw: unknown) => normalizeBulkSessionStore(raw).sessions[0]!.results[0]!.observedAtBasis;
+    const receipt = { observedAt: LATER, observedAtBasis: 'receipt' };
+    const current = normalizeBulkSessionStore(store(BULK_SESSION_SCHEMA_VERSION, receipt));
+    assert.equal(basis(JSON.parse(serializeBulkSessionStore(current))), 'receipt');
+    assert.equal(mergeBulkSessions([], JSON.parse(JSON.stringify(buildBulkSessionExport(current.sessions, LATER)))).sessions[0]?.results[0]?.observedAtBasis, 'receipt');
+    for (const other of [{ observedAt: LATER }, { ...receipt, observedAt: null }, { ...receipt, observedAtBasis: 'server' }]) {
+      assert.equal(basis(store(BULK_SESSION_SCHEMA_VERSION, other)), undefined);
+    }
+    assert.throws(() => normalizeBulkSessionStore(store(7, receipt)), /schema 8/u);
   });
 
   test('round trips independent source clocks without substituting row or session dates', () => {
@@ -598,6 +729,33 @@ describe('saved Bulk sessions', () => {
     assert.equal(bulkSessionSavePreviewIsCurrent(local.slice(1), preview), false);
     assert.equal(prepareBulkSessionSave([], session('new')).removed.length, 0);
   });
+
+  test('compares qualified saved Deep observations and rejects a newer baseline', () => {
+    const saved = (id: string, updatedAt: string, observedAt: string | null, values: Record<string, unknown>) =>
+      session(id, { updatedAt, completedAt: updatedAt, results: [result('priority.invalid', {
+        registrationSource: 'rdap',
+        webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
+        sourceCoverage: ['rdap', 'http', 'dns'].map(source => ({ source, state: 'complete', observedAt })),
+        ...values,
+      })] });
+    const next = { nameservers: ['ns2.priority.invalid'], expiryDate: '2027-01-01T00:00:00.000Z',
+      hasMx: false, hasSpf: false, hasPasswordField: false };
+    const first = saved('first', FIRST, FIRST, {});
+    const last = saved('last', LATER, LATER, next);
+    const comparison = compareBulkSessions(first, last)!;
+    assert.equal(comparison.changed, 1);
+    assert.equal(comparison.unchanged, 0);
+    assert.deepEqual(comparison.rows[0]!.changes.map(change => change.split(':')[0]),
+      ['Nameservers', 'Expiry date', 'MX observed', 'SPF observed', 'Password field flag']);
+    assert.equal(compareBulkSessions(last, first), null);
+    const limited = compareBulkSessions(first, saved('last', LATER, FIRST, next))!;
+    assert.equal(limited.changed, 0);
+    assert.match(limited.limitations.join(' '), /differed but could not be compared/u);
+    const undated = compareBulkSessions(saved('first', FIRST, null, {}), saved('last', LATER, null, next))!;
+    assert.equal(undated.rows[0]!.changes.length, 5);
+    assert.ok(undated.rows[0]!.changes.every(change => change.includes('observation order unknown')));
+  });
+
 
   test('compares compact observations without treating missing rows as domain removal', () => {
     const comparison = compareBulkSessions(

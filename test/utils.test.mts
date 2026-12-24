@@ -62,6 +62,54 @@ describe('looksLikeLookupToken', () => {
 });
 
 describe('parseDomainInput', () => {
+  test('a URL owns all unquoted punctuation, including delimiter-like header text', () => {
+    for (const url of [
+      'https://alpha.example/path?refs=base,private.example',
+      'alpha.example/path;private.example',
+      'https://alpha.example/path#value,domain,private.example',
+      'https://alpha.example/path;private.example?x=a,b,c',
+      'alpha.example?x=a,b,private.example',
+      'https://synthetic,other@alpha.example/path',
+    ]) {
+      assert.deepEqual(utils.parseDomainInput(url).entries, [url]);
+      assert.deepEqual(utils.parseDomainInput('domain\n' + url).entries, [url]);
+      assert.deepEqual(utils.parseDomainInput('one.example;' + url).entries, ['one.example', url]);
+      assert.deepEqual(utils.parseDomainInput(url + '\ntwo.example').entries, [url, 'two.example']);
+    }
+  });
+
+  test('quoted URL lists and explicitly named columns retain only intended cells', () => {
+    const url = 'https://alpha.example/path;private.example?refs=base,another.example';
+    for (const separator of [',', ';', '\t']) {
+      const list = ['"' + url + '"', '"two.example"'].join(separator);
+      assert.deepEqual(utils.parseDomainInput(list).entries, [url, 'two.example']);
+      const table = [['label', 'domain', 'notes'], ['One', '"' + url + '"', 'ignore.example'],
+        ['Two', 'two.example', '"three.example,also ignored"']].map(row => row.join(separator)).join('\n');
+      assert.deepEqual(utils.parseDomainInput(table).entries, [url, 'two.example']);
+    }
+    assert.deepEqual(utils.parseDomainInput('"' + url + '"').entries, [url]);
+    assert.deepEqual(utils.parseDomainInput('label,domain\n"' + url + '",two.example').entries, ['two.example']);
+  });
+
+  test('ambiguous rows stop the whole list, including valid neighbours, without retaining a draft URL', () => {
+    for (const row of [
+      'https://alpha.example/?refs=base,private.example',
+      'alpha.example/path,private.example',
+      'https://alpha.example/?refs=base,private.example,two.example',
+      'First,https://alpha.example/?refs=base,private.example',
+      'https://alpha.example/path',
+      'First,"https://alpha.example/path,private.example',
+    ]) {
+      const input = 'label,domain\nBefore,one.example\n' + row + '\nAfter,three.example';
+      const parsed = utils.parseDomainInput(input);
+      assert.deepEqual(parsed.entries, []);
+      assert.equal(parsed.tooLarge, false);
+      assert.match(parsed.error!, /list format/u);
+      assert.equal(utils.retainedListInput(input, 'bulk'), '');
+      assert.equal(utils.retainedListInput(input, 'lookup'), '');
+    }
+  });
+
   test('accepts newline, comma, semicolon, and tab-separated query lists', () => {
     assert.deepEqual(utils.parseDomainInput('one.example\ntwo.example').entries, ['one.example', 'two.example']);
     assert.deepEqual(utils.parseDomainInput('one.example, two.example').entries, ['one.example', 'two.example']);

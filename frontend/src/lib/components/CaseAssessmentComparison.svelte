@@ -48,7 +48,7 @@
       {/each}
     </div>
     {#if comparison}
-      {@const checkIndex = comparison.rows.findIndex(row => row.id === comparison.nextCheck.pinId)}
+      {const checkIndex = $derived(comparison.rows.findIndex(row => row.id === comparison.nextCheck.pinId))}
       <p class="next-check"><strong>Next useful check</strong>{checkIndex >= 0 ? ` · Observation ${checkIndex + 1}` : ''}: {nextCheckLabels[comparison.nextCheck.kind]}</p>
       {#if comparison.rows.length}
         <p class="notice">Relationships are recorded by the analyst. Unlinked evidence is not a contradiction, and multiple pins do not establish independent sources.</p>

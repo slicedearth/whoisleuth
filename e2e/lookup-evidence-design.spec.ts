@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openLookupOverviewReviews, openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow } from './helpers';
+import { openLookupOverviewReviews, openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -357,7 +357,8 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('192.0.2.10');
   await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('DNS · partial');
   await expect(keyFacts.locator('[data-fact-id="tls.issuer"] dd')).toContainText('Not collected');
-  await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · \d{2} \w+ 2026, /u);
+  await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · Checked 13 (?:Jul|July) 2026(?:,| at) 00:00:00 UTC$/u);
+  await expect(keyFacts.locator('[data-fact-id="registration.created"] small time')).toHaveAttribute('datetime', '2026-08-21T11:00:00.000Z');
   await expect(keyFacts.getByRole('link', { name: 'Registration sources' })).toHaveAttribute('href', '#registry');
   const authoritySummary = page.getByText('Registration authority and observed object', { exact: true });
   await authoritySummary.click();
@@ -514,9 +515,12 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   expect(topologyPalette.successEdge).not.toBe(topologyPalette.partialFill);
   expect(await desktopSourceIcons.evaluateAll((icons) => icons.every((icon) => {
     const iconRect = icon.getBoundingClientRect();
-    const discRect = icon.closest('.source-node')?.querySelector('.glyph-disc')?.getBoundingClientRect();
+    const node = icon.closest('.source-node');
+    const discRect = node?.querySelector('.glyph-disc')?.getBoundingClientRect();
+    const card = node?.querySelector('.node-surface')?.getBoundingClientRect();
     return Boolean(
-      discRect
+      discRect && card
+      && Math.abs(discRect.top + discRect.height / 2 - card.top - card.height / 2) <= 1
       && iconRect.width > 0
       && iconRect.width <= 32
       && iconRect.height > 0
@@ -800,7 +804,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
 
   await taskQuestion.selectOption('general');
   expect(lookupRequests).toHaveLength(1);
-  await expect(atAGlance.getByRole('heading', { name: 'Evidence overview' })).toBeVisible();
+  await expect(atAGlance.getByRole('heading', { name: 'Checks and disagreements' })).toBeVisible();
   await expect(detailedAssessment.locator('.at-a-glance, .decision-support')).toHaveCount(0);
   const presentationStateBefore = await page.evaluate(() => ({
     hash: window.location.hash,
@@ -1033,6 +1037,8 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     await expect(providerMark).toBeVisible();
+    await expect(providerMark.locator('path')).toHaveCount(1);
+    await expect(providerMark.locator('circle, text')).toHaveCount(0);
     await expectCentredStatusMarks(sourceQualityTable);
     await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) {
@@ -1289,6 +1295,12 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(sourceRail.locator('.source-copy small').first()).toBeVisible();
   const mobileSourceIcons = sourceRail.locator('.source-glyph .source-icon');
   await expect(mobileSourceIcons.first()).toBeVisible();
+  expect(await sourceRail.locator('li').evaluateAll(items => items.length > 0 && items.every(item => {
+    const rect = item.getBoundingClientRect();
+    const badge = item.querySelector('.source-glyph')!.getBoundingClientRect();
+    const connector = parseFloat(getComputedStyle(item, '::before').top);
+    return Math.abs(rect.top + connector - badge.top - badge.height / 2) <= 1;
+  }))).toBe(true);
   expect(await mobileSourceIcons.evaluateAll((icons) => icons.every((icon) => {
     const iconRect = icon.getBoundingClientRect();
     const holderRect = icon.closest('.source-glyph')?.getBoundingClientRect();
@@ -1346,7 +1358,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(localNav).toHaveCount(1);
   await expect(localNav).toBeHidden();
   const sectionPicker = page.getByLabel('Jump to section');
-  await expect(sectionPicker).toBeVisible();
+  await expectOptionTextFits(sectionPicker, 'all');
   await sectionPicker.selectOption('#advanced-evidence');
   await expect(page).toHaveURL(/#advanced-evidence$/);
   await expect.poll(async () => page.locator('#advanced-evidence').evaluate((section) => {

@@ -12,6 +12,11 @@ const NOW = '2026-08-05T01:02:03.000Z';
 
 describe('zone intent review', () => {
   test('does not call an empty observed comparison complete', () => {
+    assert.throws(() => reviewZoneIntent({
+      schema: ZONE_INTENT_INPUT_SCHEMA, version: 1, origin: 'example.test',
+      desired: { format: 'records', records: [{ owner: '@', type: 'A', value: '192.0.2.1' }] },
+      observed: { state: 'observed', source: 'Fixture', observedAt: NOW, records: [] },
+    }, '2026-08-05T01:02:02Z'), /after the review/);
     const result = reviewZoneIntent({
       schema: ZONE_INTENT_INPUT_SCHEMA,
       version: 1,
@@ -80,6 +85,15 @@ _443._tcp 300 IN TLSA 3 1 1 AABB
     for (const material of ['A\u212a==', 'A\u017f==']) {
       assert.throws(() => normaliseRdata('CDNSKEY', `257 3 13 ${material}`, null), /CDNSKEY data is invalid/u);
     }
+  });
+
+  test('rejects URL components without dropping the origin or changing absolute DNS targets', () => {
+    for (const target of ['edge.example.test/path', 'edge.example.test?query', 'edge.example.test#x', 'edge.example.test..']) {
+      assert.throws(() => normaliseRdata('CNAME', target, 'example.test'), /valid domain name/u);
+    }
+    assert.throws(() => normaliseRdata('NS', 'edge.example/path', 'example.test', 'master-file'), /valid domain name/u);
+    assert.equal(normaliseRdata('NS', '@', 'example.test', 'master-file').value, 'example.test');
+    assert.equal(normaliseRdata('MX', '10 bücher.test.', 'example.test', 'master-file').value, '10 xn--bcher-kva.test');
   });
 
   test('applies master-file relative names only to BIND input', () => {

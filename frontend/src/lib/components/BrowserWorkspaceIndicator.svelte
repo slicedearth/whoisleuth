@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { BROWSER_WORKSPACE_DIRECTORY_EVENT, currentBrowserWorkspaceId, DEFAULT_BROWSER_WORKSPACE, DEFAULT_BROWSER_WORKSPACE_NAME } from '#lib/browser-workspace-context.ts';
   import BrowserWorkspaceLock from './BrowserWorkspaceLock.svelte';
+  import { unlockedBrowserWorkspaceId } from '#lib/browser-workspace-unlock.ts';
   import { isLocalApplication } from '#lib/local-application-context.ts';
   let { destination = false, compact = false, layout }: {
     destination?: boolean;
@@ -9,14 +10,15 @@
     layout?: Snippet<[identity: Snippet, markerControls: Snippet]>;
   } = $props();
   let name = $state('Loading…');
-  let encrypted = $state(false);
-  let selectedId = $state<string | null>(null);
+  // Unlock mounts the console; changing workspaces replaces the document.
+  // A directory read can fail without ending this unlocked session.
+  const unlockedId = unlockedBrowserWorkspaceId();
   let localApplication = $state(false);
   let marker = $state('none');
   let identity: string | null = null;
-  function resolveIdentity(key: string | null, label: string, id: string | null = null, protectedWorkspace = false) {
+  function resolveIdentity(key: string | null, label: string) {
     if (key !== identity || key === null) marker = 'none';
-    identity = key; name = label; selectedId = id; encrypted = protectedWorkspace;
+    identity = key; name = label;
   }
   onMount(() => {
     localApplication = isLocalApplication();
@@ -35,7 +37,7 @@
         if (id === DEFAULT_BROWSER_WORKSPACE) { resolveIdentity(id, DEFAULT_BROWSER_WORKSPACE_NAME); return; }
         const { browserWorkspaceDirectory } = await import('#lib/browser-workspace-directory.ts');
         const workspace = await browserWorkspaceDirectory.ready(id);
-        if (active && request === generation) resolveIdentity(workspace.id, workspace.name, workspace.id, Boolean(workspace.encryption));
+        if (active && request === generation) resolveIdentity(workspace.id, workspace.name);
       } catch { if (active && request === generation) resolveIdentity(null, 'Unavailable'); }
     };
     void refresh();
@@ -50,14 +52,24 @@
 </script>
 
 {#snippet identityView()}
-<div class="workspace-scope" class:compact role={compact ? 'note' : undefined} aria-label={compact ? 'Active workspace' : undefined}>
-  {destination ? 'Backup and import workspace:' : 'Workspace ·'}
-  {#if !destination && marker !== 'none'}<span class="workspace-marker" class:blue={marker === 'blue'} class:violet={marker === 'violet'} class:amber={marker === 'amber'} aria-hidden="true"></span>{/if}
-  <strong>{name}</strong>
-  {#if !destination}
-    {#if encrypted && selectedId}<BrowserWorkspaceLock id={selectedId} />{/if}
-    <a href="/dashboard#workspaces">{localApplication ? 'Workspace details' : 'Manage workspaces'}</a>
-  {/if}
+<div class={['workspace-scope', { compact }]} role={compact ? 'note' : undefined} aria-label={compact ? 'Active workspace' : undefined}>
+    {#if destination}
+      Backup and import workspace: <strong>{name}</strong>
+    {:else}
+      {#if marker !== 'none'}<span class={['workspace-marker', {
+        blue: marker === 'blue',
+        violet: marker === 'violet',
+        amber: marker === 'amber',
+      }]} aria-hidden="true"></span>{/if}
+      {#if compact}
+        <a class="workspace-link" href="/dashboard#workspaces"><span class="workspace-label">Workspace<span aria-hidden="true" class="separator">·</span></span><strong>{name}</strong><span class="sr-only"> · {localApplication ? 'Workspace details' : 'Manage workspaces'}</span></a>
+      {:else}
+        <span>Workspace ·</span>
+        <strong>{name}</strong>
+        <a href="/dashboard#workspaces">{localApplication ? 'Workspace details' : 'Manage workspaces'}</a>
+      {/if}
+      {#if unlockedId}<BrowserWorkspaceLock id={unlockedId} />{/if}
+    {/if}
 </div>
 {/snippet}
 
@@ -75,8 +87,19 @@
 
 <style>
   .workspace-scope{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px;margin:0 0 12px;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere;min-width:0}.workspace-scope strong{color:var(--text);min-width:0}.workspace-scope a{margin-left:auto;color:var(--accent);text-underline-offset:3px}
-  .workspace-scope.compact{margin:0;flex:1 1 22rem}
-  .workspace-scope.compact strong{font-weight:600}
+  .workspace-scope.compact{margin:0;flex:0 1 auto;gap:0 5px;align-items:center;min-width:0}
+  .workspace-link{display:inline-flex;align-items:center;gap:5px;min-width:0;min-height:36px;color:var(--interface-accent);text-decoration:none}
+  .separator{margin-inline-start:5px}
+  .workspace-label{color:var(--muted);white-space:nowrap}
+  .workspace-scope .workspace-link{margin-left:0}
+  .workspace-scope .workspace-link strong{color:inherit}
+  @media(max-width:720px),(pointer:coarse){.workspace-link{min-height:44px}}
+  .workspace-scope.compact strong{font-weight:600;text-decoration:underline;text-underline-offset:.2em}
+  @media(max-width:720px){
+    .workspace-link{flex-direction:column;align-items:flex-start;justify-content:center;gap:0;line-height:1.4}
+    .workspace-label{font-size:var(--text-2xs)}
+    .separator{display:none}
+  }
   .workspace-marker { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; align-self: center; }
   .workspace-marker.blue { background: #3687c4; } .workspace-marker.violet { background: #926dc9; } .workspace-marker.amber { background: #bc852d; }
   .marker-preview { min-width: 0; }

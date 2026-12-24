@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import LookupEvidenceCheckpoint from './LookupEvidenceCheckpoint.svelte';
-  import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
+  import { registrationScopeNotices, type CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { LocalMutationOutcome } from '#lib/local-mutation-outcome.ts';
 
@@ -54,6 +54,8 @@
       </div>
     {/if}
   </details>
+{:else}
+  {#each registrationScopeNotices(facts) as notice (notice)}<p>{notice}</p>{/each}
 {/if}
 
 <style>

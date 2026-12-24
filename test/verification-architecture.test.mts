@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
@@ -264,19 +264,34 @@ describe('verification architecture contracts', () => {
           provenanceId: 'unit-local-provenance-replacement-test',
         },
       );
-      const partial = path.join(directory, 'partial.txt');
+      const alias = path.join(directory, 'report-alias.txt');
+      linkSync(reports[0]!, alias);
+      const repeated = [reports[0]!, reports[0]!, reports[0]!].map(file => `--report=${file}`);
+      assert.throws(() => buildVerificationTimingUpdateCandidate([
+        '--update-candidate', '--lane=unit', ...repeated,
+        '--provenance-id=unit-duplicate-test',
+        '--environment=local-test-environment',
+        '--sample-basis=repeated-report',
+      ]), /distinct regular report files/u);
+      const health = spawnSync(process.execPath, [
+        'tools/test-duration-health.mts', `--report=${reports[0]}`, `--report=${reports[1]}`, `--report=${alias}`,
+      ], {
+        cwd: REPOSITORY_ROOT, env: environmentWithoutV8Coverage(), encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024,
+      });
+      assert.ifError(health.error);
+      assert.equal(health.status, 2);
+      assert.match(health.stderr, /distinct regular report files/u);
       const partialFiles = unitFiles.slice(0, -1);
-      writeFileSync(partial, createTestDurationReport(
+      const partial = createTestDurationReport(
         partialFiles.map((file) => ({ name: 'catalogue', file: file.file, durationMs: 1, failed: false })),
         20,
         { passed: partialFiles.length, failed: 0, cancelled: 0, skipped: 0, todo: 0, durationMs: partialFiles.length },
-      ));
+      );
+      for (const report of reports) writeFileSync(report, partial);
       assert.throws(() => buildVerificationTimingUpdateCandidate([
         '--update-candidate',
         '--lane=unit',
-        `--report=${partial}`,
-        `--report=${partial}`,
-        `--report=${partial}`,
+        ...reports.map(report => `--report=${report}`),
         '--provenance-id=unit-incomplete-regression-test',
         '--environment=local-test-environment',
         '--sample-basis=incomplete-regression',
@@ -476,6 +491,15 @@ describe('verification architecture contracts', () => {
       () => assertDeclaredVerificationTest('e2e/accessibility.setup.ts', 'browser'),
       /invalid test-file identity/u,
     );
+  });
+
+  test('selects tests by their recorded spelling even on a case-insensitive filesystem', () => {
+    const plan = buildVerificationOwnershipPlan(['PRIVACY.md']);
+    const inventory = new Set(readVerificationTestInventory());
+    assert.ok(plan.focusedUnitChecks.includes('test/privacy-contract.test.mts'));
+    assert.deepEqual(plan.focusedUnitChecks.filter(file => !inventory.has(file)), []);
+    assert.throws(() => assertDeclaredVerificationTest('test/PRIVACY-contract.test.mts', 'unit'), /does not exist/u);
+    assert.throws(() => assertDeclaredVerificationTest('e2e/CASES.spec.ts', 'browser'), /does not exist/u);
   });
 
   test('source inventory follows Git across root files, assets, additions, deletions and ignored output', () => {
@@ -850,6 +874,21 @@ describe('verification architecture contracts', () => {
     assert.equal(assignment.ownershipArea, 'CLI command and installed-package surface');
     assert.deepEqual(assignment.focusedBrowserChecks, []);
     assert.ok(assignment.mandatorySpecialisedChecks.includes('cli-package'));
+  });
+
+  test('checks the installed packages affected by changes to their builders', () => {
+    const commands = (file: string, iteration = false) => buildFocusedVerificationExecution(
+      buildVerificationOwnershipPlan([file]), iteration ? { iteration: true } : {},
+    ).commands.map(command => command.id).filter(id => id.endsWith(':package:check')).sort();
+    for (const file of [
+      'tools/cli-package.mts', 'tools/cli-footprint.mts', 'tools/cli-package-contract.mts',
+      'tools/installed-dependency-evidence.mts', 'tools/cli-incident-package-check.mts',
+    ]) assert.deepEqual(commands(file), ['cli:package:check'], file);
+    for (const file of ['tools/package-source.mts', 'tools/package-resource-bounds.mts', 'tools/installed-cli-check.mts']) {
+      assert.deepEqual(commands(file), ['capture:package:check', 'cli:package:check', 'local:package:check'], file);
+    }
+    assert.deepEqual(commands('tools/cli-footprint.mts', true), []);
+    assert.deepEqual(commands('tools/verification-timing-profile.mts'), []);
   });
 
   test('selects one owner while aggregating every matching verification impact', () => {

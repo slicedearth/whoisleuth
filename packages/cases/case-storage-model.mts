@@ -147,6 +147,7 @@ export function prepareCaseImport(current: CaseRecord[], value: unknown) {
   return { ...save, changes, added: changes.filter(change => change.kind === 'add').length,
     updated: changes.filter(change => change.kind === 'update').length,
     skipped: merged.skipped, brandProfileReferencesOmitted: merged.brandProfileReferencesOmitted,
+    actionsOmitted: merged.actionsOmitted, branchesOmitted: merged.branchesOmitted,
     authoredHistoryOmitted: merged.authoredHistoryOmitted, evidenceHistoryOmitted: merged.evidenceHistoryOmitted };
 }
 

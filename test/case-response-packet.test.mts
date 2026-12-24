@@ -12,6 +12,7 @@ import {
   CASE_RESPONSE_PACKET_VERSION,
   MAX_ABUSIVE_URLS,
   MAX_EXACT_URL_LENGTH,
+  MAX_RESPONSE_CONTRADICTIONS,
   MAX_RESPONSE_ACTION_HISTORY,
   RESPONSE_AUTHORISATION_CONFIRMATION_IDS,
   RESPONSE_PACKET_PROFILES,
@@ -55,6 +56,12 @@ test('packet sharing review finds only included contradictions and marked claims
 test('selected original checks return metadata only and reject duplicate keys or excess bytes', async () => {
   const result = await readPacketFileSharingMetadata(new Blob(['{"markings":["TLP:RED"],"email":"not returned","text":"TLP:GREEN"}']));
   assert.deepEqual(result, { markings: ['TLP:RED'], riskyKeyCount: 1 });
+  const event = { Event: { Tag: [{ name: 'tlp:red' }], Attribute: [{ Tag: [{ name: 'tlp:amber' }] }] } };
+  const raw = (value: unknown) => readPacketFileSharingMetadata(new Blob([JSON.stringify(value)]));
+  assert.deepEqual((await raw(event)).markings, ['TLP:AMBER', 'TLP:RED']);
+  const nested = { Event: { Tag: [{ name: 'tlp:green' }], Object: [{ Attribute: [{ Tag: event.Event.Tag }] }] } };
+  assert.deepEqual((await raw(nested)).markings, ['TLP:GREEN', 'TLP:RED']);
+  assert.deepEqual((await raw({ Tag: event.Event.Tag, labels: ['tlp:red'], text: 'tlp:amber' })).markings, []);
   await assert.rejects(readPacketFileSharingMetadata(new Blob(['{"tlp":"red","tlp":"clear"}'])));
   await assert.rejects(readPacketFileSharingMetadata(new Blob([new Uint8Array(MAX_PACKET_SHARING_FILE_BYTES + 1)])), RangeError);
 });
@@ -444,6 +451,32 @@ describe('case response packet', () => {
     assert.match(result.markdown, /Unrelated Case actions excluded from packet: 1/iu);
   });
 
+  test('a contradiction beyond the packet window remains open in preflight, review and export', async () => {
+    const base = reviewedCase();
+    const claims = Array.from({ length: MAX_RESPONSE_CONTRADICTIONS + 1 }, (_, index) => ({
+      id: `claim-${index}`, kind: 'contradiction' as const, statement: `Retained claim ${index}`,
+      state: index === 0 ? 'open' as const : 'resolved' as const,
+      rationale: null, evidencePinIds: [], evidenceRelations: [], createdAt: NOW, updatedAt: NOW,
+    }));
+    for (const assertions of [claims, [...claims].reverse(), claims.map(claim => ({ ...claim, state: 'open' as const }))]) {
+      const record = { ...base, assertions };
+      const input = packetInput(record);
+      const preflight = buildCaseResponsePreflight(record, input, NOW);
+      assert.equal(preflight.checks.find(check => check.id === 'contradictory_evidence')?.state, 'caution');
+      const review = buildCaseResponseReviewInputs(record, input, NOW);
+      const packet = await buildCaseResponsePacket(record, input, NOW);
+      assert.equal(review.contradictions.length, MAX_RESPONSE_CONTRADICTIONS);
+      assert.ok(review.contradictions.some(claim => claim.state === 'open'));
+      assert.deepEqual(packet.json.contradictions, review.contradictions);
+      for (const readiness of [buildCaseResponseReadiness(record, input, NOW), review.readiness, packet.json.readiness]) {
+        const row = readiness.rows.find(row => row.id === 'contradictions');
+        assert.equal(row?.state, 'partial');
+        assert.match(row?.detail ?? '', /1 omitted/u);
+      }
+      assert.ok(await verifyCaseResponsePacketIntegrity(packet.json));
+    }
+  });
+
   test('requires all incident facts and at least one exact safe URL', async () => {
     const base = {
       category: 'Phishing',
@@ -461,7 +494,17 @@ describe('case response packet', () => {
   test('bounds URLs and excludes contact candidates not owned by the selected Case action', async () => {
     const caseRecord = reviewedCase();
     const urls = Array.from({ length: MAX_ABUSIVE_URLS + 5 }, (_, index) => `https://report.example/path-${index}`);
-    urls.push(urls[0] ?? '');
+    for (const abusiveUrls of [urls, urls.join('\n'), Array(MAX_ABUSIVE_URLS * 2 + 1).fill(urls[0])]) {
+      const input = { ...packetInput(caseRecord), abusiveUrls };
+      const preflight = buildCaseResponsePreflight(caseRecord, input, NOW);
+      assert.equal(preflight.canExport, false);
+      assert.match(preflight.checks.find(check => check.id === 'required_incident_fields')?.detail ?? '', /at most 20 distinct/u);
+      assert.equal(buildCaseResponseReadiness(caseRecord, input, NOW).rows.find(row => row.id === 'exact_url')?.state, 'partial');
+      assert.throws(() => buildCaseResponseReviewInputs(caseRecord, input, NOW), /at most 20 distinct/u);
+      await assert.rejects(buildCaseResponsePacket(caseRecord, input, NOW), /at most 20 distinct/u);
+    }
+    urls.splice(MAX_ABUSIVE_URLS);
+    urls.push(urls[0]!);
     const result = await buildCaseResponsePacket(caseRecord, {
       category: 'Phishing',
       affectedParty: 'Example service',

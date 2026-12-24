@@ -1,3 +1,4 @@
+import { reviewedDeletion } from './local-mutation-outcome.ts';
 import { downloadLocalFile } from './download-local-file.ts';
 import {
   buildShortlistExport,
@@ -75,8 +76,12 @@ export async function restoreShortlistSelection(undo: Awaited<ReturnType<typeof 
   });
 }
 
-export async function clearShortlist(): Promise<void> {
-  await updateBrowserLocalData('shortlist', () => ({ document: [], result: undefined }));
+export async function clearShortlist(expected: readonly ShortlistRecord[]): Promise<void> {
+  const verify = reviewedDeletion(expected, 'shortlist');
+  await updateBrowserLocalData('shortlist', (current) => {
+    verify(current);
+    return { document: [], result: undefined };
+  });
 }
 
 export async function importShortlist(value: unknown) {

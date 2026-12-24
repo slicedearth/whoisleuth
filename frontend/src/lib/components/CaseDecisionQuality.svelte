@@ -33,7 +33,7 @@
   {#if report.findings.length}
     <ul>
       {#each visibleFindings as finding (finding.id)}
-        <li class:high={finding.severity === 'high'}>
+        <li class={{ high: finding.severity === 'high' }}>
           <div><strong>{finding.title}</strong><span>{finding.severity} priority</span></div>
           <p>{finding.detail}</p>
           {#if finding.domains.length > 1}<small>{finding.domains.join(' · ')}</small>{/if}

@@ -96,6 +96,21 @@ test('reader distinguishes absent, supported, invalid, and future envelopes', ()
   assert.equal(supported.observation.complete, true);
 });
 
+test('calendar validation keeps real UTC dates and rejects rollovers before applying offsets', () => {
+  const { normalizeExplicitIsoTimestamp: read } = observationContract;
+  for (const date of ['0001-01-01', '0096-02-29', '2000-02-29', '2024-02-29', '2026-04-30', '9999-12-31']) {
+    const iso = date + 'T23:59:59.123Z';
+    assert.equal(read(iso), iso);
+  }
+  for (const date of ['0000-01-01', '0100-02-29', '1900-02-29', '2000-02-30', '2026-04-31', '2026-12-32']) {
+    assert.equal(read(date + 'T00:00:00.000Z'), null);
+    assert.equal(read(date + 'T07:00:00+01:00'), null);
+  }
+  assert.equal(read('2000-03-01T00:00:00.000+01:00'), '2000-02-29T23:00:00.000Z');
+  assert.equal(read('0001-01-01T00:00:00+01:00'), null);
+  assert.equal(read('9999-12-31T23:59:59-02:00'), null);
+});
+
 test('creator never emits an observation timestamp its reader rejects', () => {
   for (const observedAt of [
     '0001-01-01T00:00:00Z',

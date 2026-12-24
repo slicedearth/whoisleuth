@@ -1,5 +1,5 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { openCaseMetadata, openCaseSection } from './console-navigation';
 import { caseRecord, snapshot } from './case-test-fixtures';
 import { productionChunkPath } from './production-build';
@@ -278,7 +278,7 @@ for (const [section, preserveLaterFocus] of [
     const chunk = productionChunkPath('src/lib/components/CaseDetail.svelte');
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
-    await page.route(`**${chunk}`, async route => { await held; await route.continue(); });
+    await page.route(`${ALLOWED_ORIGIN}${chunk}`, async route => { await held; await route.fallback(); });
     try {
       const destination = section === 'response'
         ? '/cases?case=delayed-case&response=1#case-response-preflight-delayed-case'
@@ -295,9 +295,35 @@ for (const [section, preserveLaterFocus] of [
         ? page.locator('#case-response-preflight-delayed-case > summary')
         : page.locator('#case-head-delayed-case');
       await expect(preserveLaterFocus ? laterControl : target).toBeFocused();
-    } finally { release(); await page.unroute(`**${chunk}`); }
+    } finally { release(); await page.unroute(`${ALLOWED_ORIGIN}${chunk}`); }
   });
 }
+
+test('a saved Case leads on mobile and the management shortcuts preserve the list and its drafts', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [
+      caseRecord({ id: 'workspace-existing', domain: 'saved.example' }),
+    ] }),
+  }, { destination: '/cases' });
+  const search = page.getByRole('textbox', { name: 'Search', exact: true });
+  await expect(page.locator('#case-head-workspace-existing')).toBeInViewport();
+  await search.fill('saved');
+  await page.getByRole('button', { name: 'New Case', exact: true }).press('Enter');
+  const domain = page.getByRole('textbox', { name: 'Open a Case for a domain' });
+  await expect(domain).toBeFocused();
+  await expect(domain).toBeInViewport({ ratio: 1 });
+  await domain.fill('draft.example');
+  await page.getByRole('button', { name: 'Import or export', exact: true }).press('Enter');
+  await expect(page.locator('#case-files')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Export Cases JSON' })).toBeFocused();
+  await page.getByRole('button', { name: 'Back to Case search' }).press('Enter');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('saved');
+  await expect(domain).toHaveValue('draft.example');
+  await expect(page).toHaveURL('/cases');
+});
 
 test('Case detail replaces the list and returns to its retained filters and focus', async ({ page }, testInfo) => {
   const copied: string[] = [];

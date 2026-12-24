@@ -1,6 +1,7 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
-  "commandCount": 63,
+  "version": "2.14.0",
+  "commandCount": 64,
   "groups": [
     "investigate",
     "respond",
@@ -14,6 +15,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette"
     },
     {
@@ -22,6 +24,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": true,
       "networkEffect": "conditional_network",
+      "networkDefault": "Offline unless --network",
       "options": "--help --output --force --config --profile --palette --network --json --summary-json --quiet --no-color"
     },
     {
@@ -30,7 +33,8 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --common --group --mode --json --quiet --no-color"
+      "networkDefault": null,
+      "options": "--help --output --force --config --profile --palette --common --find --explain --group --mode --json --quiet --no-color"
     },
     {
       "id": "manual",
@@ -38,6 +42,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --recover-output"
     },
     {
@@ -46,6 +51,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --quiet"
     },
     {
@@ -54,6 +60,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --workflow --configuration-digest --package --bagit --passphrase-file --folder --json --quiet --no-color"
     },
     {
@@ -62,6 +69,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --input-format --json --quiet --no-color"
     },
     {
@@ -70,6 +78,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -78,7 +87,8 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
-      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --save-lookup --recover-output --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
+      "networkDefault": "Network unless --plan",
+      "options": "--help --output --force --config --profile --palette --json --junit --markdown --html --no-attribution --fast --deep --exact-url --observer --vantage --plan --summary --verbose --browse --plain --linear --save-lookup --recover-output --strict-exit --fail-on --brand-profile --brand-id --source-edition --source-digest --source-cache --events --quiet --no-color"
     },
     {
       "id": "bulk",
@@ -86,6 +96,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
+      "networkDefault": "Network unless --plan",
       "options": "--help --output --force --config --profile --palette --json --jsonl --stream --junit --csv --csv-with-metadata --domains --queries --registered-only --inconclusive-only --errors-only --fast --deep --concurrency --checkpoint --resume --recover-output --events --plan --fail-on --brand-profile --brand-id --quiet --no-color"
     },
     {
@@ -94,6 +105,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --previous --new-only --json --quiet --no-color"
     },
     {
@@ -102,6 +114,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -110,6 +123,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --tlds --preset --families --keyboard --dictionary --snapshot --popularity-list --json --jsonl --domains --quiet --no-color"
     },
     {
@@ -118,6 +132,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
+      "networkDefault": "Network unless --plan",
       "options": "--help --output --force --config --profile --palette --tlds --preset --families --keyboard --dictionary --fast --deep --scan-limit --chunk-size --concurrency --resolver --allowlist --checkpoint --resume --observation-snapshot --recover-output --registered-only --inconclusive-only --acquisition-only --suppressed-only --events --plan --fail-on --brand-profile --brand-id --json --jsonl --csv --csv-with-metadata --domains --quiet --no-color"
     },
     {
@@ -126,6 +141,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --selectors --retired-selectors --mail-profile --include-inherited-dns --json --sarif --owned-domain --quiet --no-color"
     },
     {
@@ -134,6 +150,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --resolvers --json --quiet --no-color"
     },
     {
@@ -142,6 +159,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --permitted-use --quiet --no-color"
     },
     {
@@ -150,6 +168,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -158,6 +177,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -166,6 +186,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -174,6 +195,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --resolver --trust-anchor --owned-or-authorized --json --quiet --no-color"
     },
     {
@@ -182,6 +204,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --resolver --trust-anchor --owned-or-authorized --active-probe --json --quiet --no-color"
     },
     {
@@ -190,6 +213,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -198,6 +222,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -206,6 +231,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -214,6 +240,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -222,6 +249,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --palette --profile --suffix --scenario"
     },
     {
@@ -230,6 +258,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --summary-json --quiet --no-color"
     },
     {
@@ -238,6 +267,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -246,6 +276,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --passphrase-file --manifest --manifest-entry --package --bagit --folder --claim-pin --claim-file --pick-claim --json --strict-exit --quiet --no-color"
     },
     {
@@ -254,6 +285,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --passphrase-file --json --quiet --no-color"
     },
     {
@@ -262,6 +294,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --passphrase-file --search --require-match --reveal --expect-content-digest --json --quiet --no-color"
     },
     {
@@ -270,6 +303,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --private-key-file"
     },
     {
@@ -278,6 +312,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --public-key-file --trust-store-file --json --quiet --no-color"
     },
     {
@@ -286,6 +321,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -294,6 +330,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -302,6 +339,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -310,6 +348,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -318,6 +357,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --trusted-auth-header --json --quiet --no-color"
     },
     {
@@ -326,6 +366,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --signature-index --json --strict-exit --quiet --no-color"
     },
     {
@@ -334,6 +375,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --reported-action --trusted-auth-header --intake-context --locate-selected --page-origin --strict-exit --quiet --no-color"
     },
     {
@@ -342,6 +384,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --assist-proof --mmdb --against-lookup --check-intended --require-intended --anchor-at --anchor-signature --anchor-ca --anchor-ca-sha256 --json --strict-exit --quiet --no-color"
     },
     {
@@ -350,6 +393,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -358,6 +402,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --case-id --domain --title --new-incident --text --note-file --input --expect-file-digest --receipt-digest --manifest-entry --passphrase-file --comparison-receipt-digest --comparison-manifest-entry --comparison-passphrase-file --show-values --browse --json --no-color"
     },
     {
@@ -366,6 +411,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --inventory --previous --json --quiet --no-color"
     },
     {
@@ -374,6 +420,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --audience --reviewed --json --quiet --no-color"
     },
     {
@@ -382,6 +429,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -390,6 +438,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --previous --limit --concurrency --fail-on --json --junit --quiet --no-color"
     },
     {
@@ -398,6 +447,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
+      "networkDefault": "Offline unless --approve-network",
       "options": "--help --output --force --config --profile --palette --state --preview-state --approve-network --json --events --quiet --no-color"
     },
     {
@@ -406,6 +456,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -414,6 +465,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -422,6 +474,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --marking --recipient-scope --purpose --human-reviewed --personal-data-reviewed --redactions-confirmed --json --quiet --no-color"
     },
     {
@@ -430,6 +483,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --list --explain --json --quiet --no-color"
     },
     {
@@ -438,6 +492,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -446,6 +501,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --select --json --quiet --no-color"
     },
     {
@@ -454,6 +510,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
+      "networkDefault": "Offline unless --approve-network",
       "options": "--help --output --force --config --profile --palette --select --use-artifact --confirm-review --approve-network --resume --interactive --preview --json --quiet --no-color"
     },
     {
@@ -462,15 +519,26 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --left-session --right-session --browse --json --quiet --no-color"
+      "networkDefault": null,
+      "options": "--help --output --force --config --profile --palette --left-session --right-session --browse --plain --linear --json --quiet --no-color"
     },
     {
       "id": "view",
-      "summary": "Read a saved Lookup or evidence export offline, or browse a saved Lookup",
+      "summary": "Read or browse a saved Lookup or evidence export offline",
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
-      "options": "--help --output --force --config --profile --palette --browse --source-cache --source-edition --source-digest --previous --json --quiet --no-color"
+      "networkDefault": null,
+      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --browse --plain --linear --source-digest --previous --json --quiet --no-color"
+    },
+    {
+      "id": "certificate-editions",
+      "summary": "Compare two SSLBL editions across saved Deep Lookups",
+      "group": "investigate",
+      "common": false,
+      "networkEffect": "offline",
+      "networkDefault": null,
+      "options": "--help --output --force --config --profile --palette --source-cache --source-edition --source-digest --previous --include-identifiers --json --quiet --no-color"
     },
     {
       "id": "mcp",
@@ -478,6 +546,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --preview-summary --preview --stdio --allow-model-disclosure"
     },
     {
@@ -486,6 +555,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -494,6 +564,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
     },
     {
@@ -502,6 +573,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --ct-results --archive-history --json --quiet --no-color"
     },
     {
@@ -510,6 +582,7 @@ export const PUBLIC_CLI_INDEX = {
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
+      "networkDefault": null,
       "options": "--help --output --force --config --profile --palette --markdown --html --compact --no-attribution"
     }
   ],

@@ -23,7 +23,6 @@ import {
   DOMAIN_CONTROL_FLIGHT_RECORDER_OBSERVATION_KEYS,
   DOMAIN_CONTROL_FLIGHT_RECORDER_ROOT_KEYS,
   DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA,
-  DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE,
   DOMAIN_CONTROL_FLIGHT_RECORDER_SUMMARY_KEYS,
   DOMAIN_CONTROL_FLIGHT_RECORDER_VERSION,
   DOMAIN_CONTROL_FLIGHT_RECORDER_WINDOW_KEYS,
@@ -48,14 +47,15 @@ import {
   PUBLIC_MAX_FLIGHT_RECORDER_VALUES,
   PUBLIC_MAX_FLIGHT_RECORDER_VALUE_LENGTH,
 } from '../packages/contracts/domain-control-flight-recorder.mts';
+import { DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-flight-recorder-lifecycle.mts';
 import {
-  DOMAIN_CONTROL_SCHEMA_LIFECYCLE,
   MAX_DOMAIN_CONTROL_MANIFEST_BYTES,
   MAX_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MAX_DOMAIN_CONTROL_MONITOR_DOMAINS,
   MIN_DOMAIN_CONTROL_MONITOR_CONCURRENCY,
   MIN_DOMAIN_CONTROL_MONITOR_DOMAINS,
 } from '../packages/contracts/domain-control-manifest.mts';
+import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-control-manifest-lifecycle.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { defineSchemaLifecycleFamily } from '../packages/contracts/schema-lifecycle.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
@@ -92,7 +92,7 @@ describe('domain-control flight-recorder lifecycle', () => {
       SCHEMA_LIFECYCLE_REGISTRY.find((family) => family.id === DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE.id),
       DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE,
     );
-    assert.equal(DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-flight-recorder.mts');
+    assert.equal(DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE.owner, 'packages/contracts/domain-control-flight-recorder-lifecycle.mts');
     assert.deepEqual(
       DOMAIN_CONTROL_FLIGHT_RECORDER_SCHEMA_LIFECYCLE.contracts.map((contract) => [
         contract.schema,
@@ -238,7 +238,7 @@ describe('domain-control flight-recorder lifecycle', () => {
       DOMAIN_CONTROL_FLIGHT_RECORDER_COMPATIBILITY,
     ]) {
       assert.deepEqual(inventory.entries.find((entry) => entry.id === descriptor.id), descriptor);
-      assert.equal(descriptor.owner, 'packages/contracts/domain-control-flight-recorder.mts');
+      assert.equal(descriptor.owner, 'packages/contracts/domain-control-flight-recorder-lifecycle.mts');
     }
     assert.equal(inventory.entries.filter((entry) => (
       entry.schema === DOMAIN_CONTROL_FLIGHT_RECORDER_INPUT_SCHEMA

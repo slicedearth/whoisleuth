@@ -21,9 +21,465 @@ import {
   applyReviewedHostedWatchlistRestore,
 } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { mergeHostedWatchlist, resolveWatchlistMutationTarget } from '../frontend/src/lib/watchlists.ts';
-import { watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/workspace/watchlist-history.mts';
+import { registrationFieldSource } from '../packages/evidence/registration-nameservers.mts';
+import { appendWatchlistScan, watchlistActiveDomains, MAX_WATCHLIST_DOMAINS } from '../packages/workspace/watchlist-history.mts';
+import { createScheduledWatchlist, emptyScheduledMonitorState, normalizeScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
+import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 
 const NOW = '2026-07-14T08:00:00.000Z';
+
+test('an older or undated Bulk row cannot roll back a dated baseline, even alongside newer rows', () => {
+  const original = normalizeWatchlistStore({ Review: entry() }).watchlists;
+  const newer = '2026-07-15T00:00:00.000Z';
+  const next = { domain: 'example.invalid', availability: 'available', scanDepth: 'fast' as const, observedAt: newer };
+  for (const operation of ['merge', 'replace'] as const) {
+    for (const observedAt of ['2026-07-13T10:00:00.000Z', null, 'invalid']) {
+      const plan = planWatchlistUpdate(original, 'Review', [{ ...next, observedAt }, { ...next, domain: 'other.example' }], 'fast', operation);
+      assert.throws(() => applyReviewedWatchlistUpdate(original, plan), /newer check|observation time is unavailable/);
+      assert.equal(original.Review?.baseline[0]?.availability, 'registered');
+    }
+    const plan = planWatchlistUpdate(original, 'Review', [next], 'fast', operation);
+    const stored = applyReviewedWatchlistUpdate(original, plan).watchlists.Review!;
+    assert.equal(stored.history.at(-1)?.checkedAt, newer);
+    assert.equal(stored.baseline[0]?.availability, 'available');
+    assert.equal(stored.results[0]?.observedAt, newer);
+    assert.equal(Object.hasOwn(stored.baseline[0]!, 'observedAt'), false);
+  }
+});
+
+test('equal-time observations cannot invent a change, duplicate a check or block a different member', () => {
+  const original = normalizeWatchlistStore({ Review: entry() }).watchlists;
+  const saved = original.Review!;
+  const observed = { ...saved.results[0]!, observedAt: NOW };
+  const apply = (row: typeof observed) => applyReviewedWatchlistUpdate(original,
+    planWatchlistUpdate(original, 'Review', [row], 'fast', 'merge')).watchlists.Review!;
+  assert.deepEqual(apply(observed).history, saved.history);
+  assert.throws(() => apply({ ...observed, registrarName: 'Different' }), /same check time/u);
+  const pair = apply({ ...observed, domain: 'other.example' });
+  assert.equal(pair.results.length, 2);
+  const update = (prior: typeof pair, domain: string) => {
+    const rows = [{ ...observed, domain, availability: 'available', observedAt: '2026-07-15T00:00:00Z' }];
+    const watchlists = { Review: prior };
+    return applyReviewedWatchlistUpdate(watchlists, planWatchlistUpdate(watchlists, 'Review', rows, 'fast', 'merge')).watchlists.Review!;
+  };
+  const first = update(pair, observed.domain);
+  const second = update(first, 'other.example');
+  assert.ok(second.results.every(row => row.availability === 'available'));
+});
+
+const MEMBER_A = { domain: 'a.example', availability: 'registered', scanDepth: 'fast' as const, registrarName: 'First', registrationSource: 'rdap' as const };
+const MEMBER_B = { ...MEMBER_A, domain: 'b.example' };
+const T1 = '2026-07-15T00:00:00.000Z', T2 = '2026-07-16T00:00:00.000Z', T3 = '2026-07-17T00:00:00.000Z';
+type Store = ReturnType<typeof normalizeWatchlistStore>['watchlists'];
+type Row = Parameters<typeof planWatchlistUpdate>[2][number];
+const saveRows = (current: Store, rows: Row[], operation: 'merge' | 'replace' = 'merge') =>
+  applyReviewedWatchlistUpdate(current, planWatchlistUpdate(current, 'Review', rows, 'fast', operation));
+const reload = (current: Store): Store => normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(current))).watchlists;
+const transfer = (current: Store): Store => mergeWatchlistStores({}, JSON.parse(JSON.stringify(buildWatchlistExport(current, T3)))).watchlists;
+const memberTimes = (current: Store) => current.Review!.results.map(row => [row.domain, row.observedAt ?? null]);
+
+test('a member is ordered by its own check, so another member checked at the same time cannot block it', () => {
+  const initial = saveRows({}, [{ ...MEMBER_A, observedAt: NOW }, { ...MEMBER_B, observedAt: NOW }]).watchlists;
+  for (const persist of [reload, transfer]) for (const [first, second] of [[MEMBER_B, MEMBER_A], [MEMBER_A, MEMBER_B]] as const) {
+    const unchanged = saveRows(initial, [{ ...first, observedAt: T1 }]);
+    assert.deepEqual(unchanged.changes, []);
+    const saved = persist(unchanged.watchlists);
+    assert.deepEqual(new Map(memberTimes(saved) as [string, string][]), new Map([[first.domain, T1], [second.domain, NOW]]));
+
+    const updated = saveRows(saved, [{ ...second, registrarName: 'Second', observedAt: T1 }]);
+    assert.deepEqual(updated.changes.map(change => [change.domain, change.field, change.after]), [[second.domain, 'registrarName', 'Second']]);
+    assert.deepEqual(new Set(memberTimes(updated.watchlists).map(([, time]) => time)), new Set([T1]));
+
+    // The member that was checked at that time is still tied, whichever way the selection is saved.
+    for (const operation of ['merge', 'replace'] as const) {
+      assert.throws(() => saveRows(saved, [{ ...first, registrarName: 'Second', observedAt: T1 }], operation), /same check time/u);
+      assert.throws(() => saveRows(saved, [{ ...first, observedAt: NOW }], operation), /newer check/u);
+    }
+    assert.deepEqual(saveRows(saved, [{ ...first, observedAt: T1 }]).watchlists, saved);
+  }
+  const only = (row: Row) => serializeWatchlistStore(saveRows(initial, [{ ...row, observedAt: T1 }]).watchlists);
+  assert.notEqual(only(MEMBER_A), only(MEMBER_B));
+});
+
+test('mixed member times are kept apart, and repeating them adds nothing after a later check', () => {
+  const rows = [{ ...MEMBER_A, observedAt: NOW }, { ...MEMBER_B, observedAt: T1 }];
+  for (const operation of ['merge', 'replace'] as const) {
+    const saved = reload(saveRows({}, rows, operation).watchlists);
+    assert.deepEqual(memberTimes(saved), [['a.example', NOW], ['b.example', T1]]);
+    assert.equal(saved.Review!.updatedAt, T1);
+    assert.deepEqual(saveRows(saved, rows, operation).watchlists, saved);
+
+    const later = transfer(saveRows(saved, [{ ...MEMBER_B, availability: 'available', observedAt: T2 }]).watchlists);
+    assert.deepEqual(memberTimes(later), [['a.example', NOW], ['b.example', T2]]);
+    assert.deepEqual(saveRows(later, [rows[0]!]).watchlists, later);
+    // One stale, tied or undated row stops the whole selection.
+    for (const row of [rows[1]!, { ...MEMBER_B, observedAt: T2 }, { ...MEMBER_B, observedAt: null }]) {
+      assert.throws(() => saveRows(later, [{ ...MEMBER_A, observedAt: T3 }, row], operation), /newer check|same check time|observation time is unavailable/u);
+    }
+    // History is one sequence, so a new result from before its latest check has no place in it.
+    assert.throws(() => saveRows(later, [{ ...MEMBER_A, registrarName: 'Second', observedAt: T1 }], operation), /newer check/u);
+  }
+});
+test('a run or save time neither blocks a member observed after its own check nor dates one without a time', () => {
+  const batch = [{ ...MEMBER_A, observedAt: T1 }, { ...MEMBER_B, observedAt: T2 }];
+  const hosted = (current: Store): Store => {
+    const created = createScheduledWatchlist({ id: 'watchlist-00000001', name: 'Review', intervalHours: 24, now: T3, entry: current.Review! });
+    const state = normalizeScheduledMonitorState(JSON.parse(JSON.stringify({ ...emptyScheduledMonitorState(), watchlists: [created] })));
+    return applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', state.watchlists[0]!.entry));
+  };
+  for (const persist of [reload, transfer, hosted]) for (const stored of [
+    saveRows({}, batch).watchlists, { Review: appendWatchlistScan(null, batch, { checkedAt: T3, mode: 'fast' }).entry },
+  ]) {
+    const saved = persist(stored);
+    assert.deepEqual(memberTimes(saved), [['a.example', T1], ['b.example', T2]]);
+    const second = [{ ...MEMBER_A, registrarName: 'Second', observedAt: T2 }, { ...MEMBER_B, registrarName: 'Second', observedAt: T2 }];
+    const updated = saveRows(saved, [second[0]!]);
+    assert.deepEqual(updated.changes.map(change => [change.domain, change.field]), [['a.example', 'registrarName']]);
+    assert.deepEqual(persist(updated.watchlists).Review!.results.map(row => [row.registrarName, row.observedAt, row.registrationSource]),
+      [['Second', T2, 'rdap'], ['First', T2, 'rdap']]);
+
+    for (const operation of ['merge', 'replace'] as const) for (const rows of [[second[1]!], second]) {
+      assert.throws(() => saveRows(saved, rows, operation), /same check time/u);
+    }
+    // An unattended run records the member it can order and keeps the other one, with its baseline.
+    const run = appendWatchlistScan(saved.Review!, second, { checkedAt: T3, mode: 'fast', unorderedMembers: 'retain' });
+    assert.deepEqual(run.changes.map(change => change.domain), ['a.example']);
+    for (const rows of [run.entry.results, run.entry.baseline]) assert.deepEqual(rows.map(row => row.registrarName), ['Second', 'First']);
+  }
+
+  for (const options of [{ checkedAt: T3 }, {}]) {
+    const entry = appendWatchlistScan(null, [MEMBER_A, batch[1]!], options).entry;
+    assert.deepEqual(memberTimes(reload({ Review: entry })), [['a.example', null], ['b.example', T2]]);
+    assert.ok(entry.history[0]!.checkedAt! >= T3);
+  }
+  const dated = saveRows({}, batch).watchlists;
+  const undated = planWatchlistUpdate(dated, 'Review', [{ ...MEMBER_A, registrarName: 'Second' }], 'fast', 'merge');
+  assert.throws(() => applyReviewedWatchlistUpdate(dated, undated, T3), /observation time is unavailable/u);
+});
+
+test('members saved before check times were kept stay undated until they are checked again', () => {
+  const { registrationSource: _source, ...oldA } = MEMBER_A;
+  const oldB = { ...oldA, domain: 'b.example' };
+  const event = { checkedAt: NOW, mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] };
+  const document = (version: number, results: object[]) => ({ schema: WATCHLIST_SCHEMA, version,
+    watchlists: { Review: { updatedAt: NOW, results, baseline: results, history: [event], domainMetadata: [] } } });
+  const old = normalizeWatchlistStore(document(6, [oldA, oldB])).watchlists;
+  assert.deepEqual(memberTimes(old), [['a.example', null], ['b.example', null]]);
+  assert.ok(old.Review!.results.every(row => !Object.hasOwn(row, 'observedAt') && !Object.hasOwn(row, 'registrationSource')));
+  assert.deepEqual(transfer(old), old);
+
+  // The list records a check at NOW without naming its members, so a different result at NOW cannot be ordered.
+  assert.throws(() => saveRows(old, [{ ...MEMBER_A, registrarName: 'Second', observedAt: NOW }]), /same check time/u);
+  const repeated = saveRows(old, [{ ...MEMBER_A, observedAt: NOW }]);
+  assert.deepEqual([repeated.changes, repeated.watchlists.Review!.history], [[], old.Review!.history]);
+  const next = saveRows(old, [{ ...MEMBER_A, registrarName: 'Second', observedAt: T1 }]);
+  assert.deepEqual(next.changes.map(change => change.field), ['registrarName']);
+  assert.deepEqual(memberTimes(reload(next.watchlists)), [['a.example', T1], ['b.example', null]]);
+
+  for (const field of [{ observedAt: NOW }, { registrationSource: 'rdap' }, { registrationFieldSources: {} }, { registrationAlternates: {} }]) {
+    assert.throws(() => normalizeWatchlistStore(document(6, [{ ...oldA, ...field }])), /schema 7/u);
+    assert.throws(() => mergeWatchlistStores({}, document(5, [{ ...oldA, ...field }])), /schema 7/u);
+  }
+  assert.doesNotThrow(() => normalizeWatchlistStore(document(7, [MEMBER_A])));
+});
+
+test('an imported list cannot replace a later check of a shared member', () => {
+  const local = saveRows({}, [{ ...MEMBER_A, registrarName: 'Local', observedAt: T1 }, { ...MEMBER_B, observedAt: NOW }]).watchlists;
+  const incoming = (a: string | null) => {
+    const store = saveRows({}, [{ ...MEMBER_A, observedAt: NOW }, { ...MEMBER_B, availability: 'available', observedAt: T2 }]).watchlists;
+    const { observedAt: _time, ...row } = store.Review!.results[0]!;
+    store.Review!.results[0] = a ? { ...row, observedAt: a } : row;
+    return buildWatchlistExport(store, T3);
+  };
+  for (const time of [NOW, T1, null]) {
+    const merged = mergeWatchlistStores(local, incoming(time));
+    assert.deepEqual([merged.updated, merged.skipped, merged.watchlists], [0, 1, local]);
+  }
+  const merged = mergeWatchlistStores(local, incoming(T2));
+  assert.equal(merged.updated, 1);
+  assert.deepEqual(memberTimes(merged.watchlists), [['a.example', T2], ['b.example', T2]]);
+});
+test('a later import or backup keeps a dated member check that only a reviewed restore may replace', async () => {
+  const local = saveRows({}, [{ ...MEMBER_A, registrarName: 'Local', observedAt: T2 }]).watchlists;
+  const b = { ...MEMBER_B, observedAt: T3 };
+  const importFile = async (store: Store, into = local) => mergeWatchlistStores(into, JSON.parse(JSON.stringify(buildWatchlistExport(store, T3)))).watchlists;
+  const importBackup = async (store: Store, into = local) => {
+    const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: store }, { generatedAt: T3 })));
+    const sections = (await previewWorkspaceArchive(archive, { watchlists: into })).sections.filter(section => section.id === 'watchlists');
+    return requiredValue(mergeReadyWorkspaceArchiveData({ watchlists: into }, sections, T3)[0]).document as Store;
+  };
+  const undated = saveRows({}, [{ ...MEMBER_A, registrarName: 'Undated', observedAt: T3 }, b]).watchlists;
+  delete undated.Review!.results[0]!.observedAt;
+  for (const snapshot of [
+    saveRows({}, [{ ...MEMBER_A, registrarName: 'Earlier', observedAt: T1 }, b]).watchlists,
+    saveRows({}, [{ ...MEMBER_A, registrarName: 'Conflicting', observedAt: T2 }, b]).watchlists,
+    undated,
+    saveRows({}, [b]).watchlists,
+  ]) {
+    assert.ok(snapshot.Review!.updatedAt! > local.Review!.updatedAt!);
+    for (const merge of [importFile, importBackup]) {
+      const kept = (await merge(snapshot)).Review!;
+      const { domainMetadata: _kept, ...evidence } = kept, { domainMetadata: _local, ...stored } = local.Review!;
+      assert.deepEqual(evidence, stored);
+      // The member still has its baseline, so its next change is reported.
+      const next = saveRows({ Review: kept }, [{ ...MEMBER_A, registrarName: 'Next', observedAt: T3 }]);
+      assert.deepEqual(next.changes.map(change => [change.domain, change.before, change.after]), [['a.example', 'Local', 'Next']]);
+    }
+    const restored = applyReviewedHostedWatchlistRestore(local, planHostedWatchlistRestore(local, 'Review', snapshot.Review!));
+    assert.deepEqual(restored.Review!.results, snapshot.Review!.results);
+  }
+  for (const a of [{ ...MEMBER_A, registrarName: 'Local', observedAt: T2 }, { ...MEMBER_A, registrarName: 'Later', observedAt: T3 }]) {
+    const snapshot = saveRows({}, [a, b]).watchlists;
+    for (const merge of [importFile, importBackup]) assert.deepEqual((await merge(snapshot)).Review!.results, snapshot.Review!.results);
+  }
+  // A list saved before member times were kept still follows the time of the list.
+  const legacy = structuredClone(local);
+  for (const row of legacy.Review!.results) delete row.observedAt;
+  for (const merge of [importFile, importBackup]) {
+    const stale = saveRows({}, [{ ...MEMBER_A, registrarName: 'Earlier', observedAt: T1 }, b]).watchlists;
+    const kept = (await merge(stale, legacy)).Review!;
+    assert.deepEqual([kept.results, kept.baseline], [legacy.Review!.results, legacy.Review!.baseline]);
+    const later = saveRows({}, [{ ...MEMBER_A, registrarName: 'Later', observedAt: T3 }, b]).watchlists;
+    assert.deepEqual((await merge(later, legacy)).Review!.results, later.Review!.results);
+  }
+  const replaced = mergeWatchlistStores(legacy, buildWatchlistExport(saveRows({}, [b]).watchlists, T3));
+  assert.deepEqual(memberTimes(replaced.watchlists), [['b.example', T3]]);
+
+  // The same check without its recorded source is not a complete copy: the next source would then look like a change.
+  const { registrationSource: _source, ...unnamed } = MEMBER_A;
+  const named = { ...unnamed, registrationSource: 'whois' as const };
+  const limited = { sourceCoverage: [{ source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }] };
+  for (const build of [
+    (row: typeof unnamed) => saveRows({}, [{ ...row, observedAt: T2 }]).watchlists,
+    // A limited check keeps no registration values, so only the baseline still names their source.
+    (row: typeof unnamed) => saveRows(saveRows({}, [{ ...row, observedAt: T1 }]).watchlists, [{ ...row, ...limited, observedAt: T2 }]).watchlists,
+  ]) {
+    const known = build(named), withoutSource = saveRows(build(unnamed), [b]).watchlists, withSource = saveRows(build(named), [b]).watchlists;
+    for (const merge of [importFile, importBackup]) {
+      for (const [incoming, expected] of [[withoutSource, known], [withSource, withSource]] as const) {
+        const merged = await merge(incoming, known);
+        assert.deepEqual([merged.Review!.results, merged.Review!.baseline], [expected.Review!.results, expected.Review!.baseline]);
+        const next = (registrationSource: 'rdap' | 'whois') =>
+          saveRows(merged, [{ ...MEMBER_A, registrarName: 'Next', registrationSource, observedAt: T3 }]).changes.map(change => change.after);
+        assert.deepEqual([next('rdap'), next('whois')], [[], ['Next']]);
+      }
+      // A copy that names the source can still replace one that does not.
+      assert.deepEqual((await merge(withSource, build(unnamed))).Review!.baseline, withSource.Review!.baseline);
+    }
+    const restored = applyReviewedHostedWatchlistRestore(known, planHostedWatchlistRestore(known, 'Review', withoutSource.Review!));
+    assert.deepEqual(restored.Review!.baseline, withoutSource.Review!.baseline);
+  }
+
+  // A newer list can carry a much older WHOIS value in its primary or alternate
+  // baseline. Neither the member's missing answer nor another member dates it.
+  const before = new Date(Date.parse(NOW) - 60_000).toISOString();
+  const after = new Date(Date.parse(T3) + 60_000).toISOString();
+  const whois = (registrarName: string, observedAt: string) => ({
+    ...MEMBER_A, registrarName, registrationSource: 'whois' as const, observedAt,
+  });
+  for (const seed of [{}, saveRows({}, [{ ...MEMBER_A, observedAt: before }]).watchlists]) {
+    const localAnswer = saveRows(seed, [whois('Local registrar', T1)]).watchlists;
+    const localGap = saveRows(localAnswer, [{ ...MEMBER_A, registrarName: null, observedAt: T2 }]).watchlists;
+    const oldAnswer = saveRows(seed, [whois('Older registrar', NOW)]).watchlists;
+    for (const merge of [importFile, importBackup]) {
+      for (const observedAt of [T2, T3]) {
+        const incoming = saveRows(oldAnswer, [{ ...MEMBER_A, registrarName: null, observedAt }, b]).watchlists;
+        const kept = reload(await merge(incoming, localGap));
+        assert.deepEqual(saveRows(kept, [whois('Local registrar', after)]).changes, []);
+        assert.deepEqual(saveRows(kept, [whois('Next registrar', after)]).changes.map(change => [change.before, change.after]),
+          [['Local registrar', 'Next registrar']]);
+      }
+      const current = saveRows(oldAnswer, [whois('Current registrar', T3), b]).watchlists;
+      const updated = reload(await merge(current, localGap));
+      assert.deepEqual(saveRows(updated, [whois('Next registrar', after)]).changes.map(change => change.before), ['Current registrar']);
+    }
+  }
+});
+
+test('a newer check without a source neither replaces nor hides a registration value whose source is known', async () => {
+  const at = (step: number) => new Date(Date.parse(T1) + step * 60 * 60 * 1000).toISOString();
+  type Step = readonly [registrar: string, source?: 'rdap' | 'whois' | undefined, rest?: Partial<Row>];
+  const backup = async (current: Store): Promise<Store> => {
+    const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: current }, { generatedAt: at(24) })));
+    const sections = (await previewWorkspaceArchive(archive, {})).sections.filter(section => section.id === 'watchlists');
+    return requiredValue(mergeReadyWorkspaceArchiveData({}, sections, at(24))[0]).document as Store;
+  };
+  const row = ([registrarName, registrationSource, rest]: Step, step: number): Row => {
+    const { registrationSource: _source, ...unsourced } = MEMBER_A;
+    return { ...unsourced, registrarName, ...(registrationSource ? { registrationSource } : {}), ...rest, observedAt: at(step) };
+  };
+  const play = async (steps: readonly Step[], persist: (current: Store) => Store | Promise<Store>) => {
+    let current: Store = {};
+    const reported: string[][] = [];
+    for (const [step, value] of steps.entries()) {
+      const saved = saveRows(current, [row(value, step)]);
+      reported.push(saved.changes.map(change => `${change.field}: ${change.before} to ${change.after}`));
+      current = await persist(saved.watchlists);
+      const latest = current.Review!.results[0]!;
+      assert.deepEqual([latest.registrarName, registrationFieldSource(latest, 'registrarName')], [value[0], value[1] ?? null], 'the latest row keeps its own value and source');
+      assert.equal(current.Review!.history.at(-1)!.changeCount, saved.changes.length, 'the stored event reports the same changes');
+    }
+    return { reported, baseline: current.Review!.baseline[0]!, current };
+  };
+  const registrar = (before: string, after: string) => [`registrarName: ${before} to ${after}`];
+
+  for (const persist of [(current: Store) => current, reload, transfer, backup]) for (const [first, second] of [['rdap', 'whois'], ['whois', 'rdap']] as const) {
+    // Two sources that name the registrar differently, with an unsourced check between them.
+    const mixed = await play([['A', first], ['B', second], ['A'], ['B', second], ['A', first]], persist);
+    assert.deepEqual(mixed.reported, [[], [], [], [], []]);
+    assert.deepEqual([mixed.baseline.registrarName, mixed.baseline.registrationSource], ['A', first]);
+    // Whatever value it has, a check without a source reports no change once the recorded value has one.
+    for (const steps of [
+      [['A', first], ['B', second], ['B'], ['A', first]],
+      [['A', first], ['B'], ['A', first]],
+      [['A', first], ['B'], ['C'], ['A', first]],
+      [['A', first], ['B', second], ['C'], ['B', second]],
+      [['A', first], ['B', second], ['C'], ['D'], ['B', second], ['A', first]],
+    ] satisfies Step[][]) {
+      const { reported, baseline } = await play(steps, persist);
+      assert.deepEqual(reported, steps.map(() => []), JSON.stringify(steps));
+      assert.deepEqual([baseline.registrarName, baseline.registrationSource], ['A', first]);
+    }
+
+    // Real changes stay visible, from the recorded source and from the second one.
+    const moved = await play([['A', first], ['B', second], ['A'], ['C', first]], persist);
+    assert.deepEqual(moved.reported.at(-1), registrar('A', 'C'));
+    assert.deepEqual([moved.baseline.registrarName, moved.baseline.registrationSource], ['C', first]);
+    assert.deepEqual((await play([['A', first], ['B', second], ['D', second]], persist)).reported.at(-1), registrar('B', 'D'));
+    // The second publisher can omit a field without either publisher losing its own comparable value.
+    const switched = (await play([['A', first], ['B', second]], persist)).current;
+    assert.equal(switched.Review!.baseline[0]!.registrationAlternates, undefined);
+    const gap = await persist(saveRows(switched, [row(['', second], 2)]).watchlists);
+    assert.equal(gap.Review!.results[0]!.registrarName, null);
+    assert.equal(gap.Review!.results[0]!.registrationAlternates, undefined);
+    assert.deepEqual(gap.Review!.baseline[0]!.registrationAlternates, { registrarName: { source: second, value: 'B' } });
+    let alternating = gap;
+    for (const [step, [supplier, before, after]] of ([[second, 'B', 'C'], [first, 'A', 'D'], [second, 'C', 'E']] as const).entries()) {
+      const saved = saveRows(alternating, [row([after, supplier], step + 3)]);
+      assert.deepEqual(saved.changes.map(change => [change.before, change.after]), [[before, after]]);
+      alternating = await persist(saved.watchlists);
+    }
+    assert.deepEqual((await play([['A', first], ['B', second], ['Unsourced'], ['C', second]], persist)).reported.at(-1), registrar('B', 'C'));
+    // A value first seen without a source is reported when the recorded source states it.
+    assert.deepEqual((await play([['A', first], ['C'], ['C'], ['C', first], ['C', first]], persist)).reported, [[], [], [], registrar('A', 'C'), []]);
+    // A list that never named a source is still compared, until its recorded value has one.
+    assert.deepEqual((await play([['A'], ['B'], ['C', first], ['D', first], ['E']], persist)).reported,
+      [[], registrar('A', 'B'), registrar('B', 'C'), registrar('C', 'D'), []]);
+
+    // Each field keeps its own source, and evidence that is not a registration value follows the newer check.
+    const nameserver = (name: string) => ({ scanDepth: 'deep', nameservers: [name], registrationFieldSources: { nameservers: second } }) as const;
+    const fields = await play([
+      ['A', first, { ...nameserver('ns1.example'), expiryDate: '2027-01-01', hasMx: false }],
+      ['B', undefined, { scanDepth: 'deep', nameservers: ['ns2.example'], expiryDate: '2028-01-01', hasMx: true }],
+      ['A', first, { ...nameserver('ns1.example'), expiryDate: '2027-01-01', hasMx: true }],
+      // One check can change the nameservers from their own source while its registrar has none.
+      ['B', undefined, { ...nameserver('ns3.example'), hasMx: false }],
+      ['A', first, { ...nameserver('ns3.example'), expiryDate: '2028-01-01', hasMx: false }],
+    ], persist);
+    const names = fields.reported.map(changes => changes.map(change => change.split(':')[0]));
+    assert.deepEqual(names.map(changes => changes.sort()), [[], ['hasMx'], [], ['hasMx', 'nameservers'], ['expiryDate']]);
+    assert.deepEqual([registrationFieldSource(fields.baseline, 'registrarName'), registrationFieldSource(fields.baseline, 'nameservers'), fields.baseline.nameservers, fields.baseline.hasMx],
+      [first, second, ['ns3.example'], false]);
+
+    // Another member is recorded as usual beside a protected one.
+    const other = saveRows((await play([['A', first], ['B', second]], persist)).current, [row(['A'], 5), { ...MEMBER_B, registrarName: 'First', observedAt: at(5) }]);
+    const next = saveRows(await persist(other.watchlists), [row(['B', second], 6), { ...MEMBER_B, registrarName: 'Second', observedAt: at(6) }]);
+    assert.deepEqual(next.changes.map(change => [change.domain, change.before, change.after]), [['b.example', 'First', 'Second']]);
+  }
+});
+
+test('importing a newer unsourced copy keeps the last value whose source is known, and only a reviewed restore drops it', async () => {
+  const { registrationSource: _source, ...unsourced } = MEMBER_A;
+  const local = saveRows(saveRows({}, [{ ...MEMBER_A, registrarName: 'A', observedAt: NOW }]).watchlists,
+    [{ ...MEMBER_A, registrarName: 'B', registrationSource: 'whois', observedAt: T1 }]).watchlists;
+  const importFile = async (store: Store) => mergeWatchlistStores(local, JSON.parse(JSON.stringify(buildWatchlistExport(store, T3)))).watchlists;
+  const importBackup = async (store: Store) => {
+    const archive = JSON.parse(JSON.stringify(await buildWorkspaceArchive({ watchlists: store }, { generatedAt: T3 })));
+    const sections = (await previewWorkspaceArchive(archive, { watchlists: local })).sections.filter(section => section.id === 'watchlists');
+    return requiredValue(mergeReadyWorkspaceArchiveData({ watchlists: local }, sections, T3)[0]).document as Store;
+  };
+  const next = (current: Store, registrarName: string, registrationSource: 'rdap' | 'whois') =>
+    saveRows(current, [{ ...MEMBER_A, registrarName, registrationSource, observedAt: T3 }]).changes.map(change => [change.before, change.after]);
+  const incoming = saveRows({}, [{ ...unsourced, registrarName: 'A', hasMx: true, observedAt: T2 }, { ...MEMBER_B, observedAt: T2 }]).watchlists;
+  for (const merge of [importFile, importBackup]) {
+    const merged = await merge(incoming);
+    // The newer check is accepted as it is, including the other member and the fields without a registration source.
+    assert.deepEqual(merged.Review!.results, incoming.Review!.results);
+    assert.deepEqual(merged.Review!.baseline.map(row => [row.domain, row.registrarName, row.registrationSource, row.hasMx]),
+      [['a.example', 'A', 'rdap', true], ['b.example', 'First', 'rdap', null]]);
+    assert.deepEqual([next(merged, 'B', 'whois'), next(merged, 'A', 'rdap'), next(merged, 'C', 'rdap')], [[], [], [['A', 'C']]]);
+    assert.deepEqual(next(merged, 'C', 'whois'), [['B', 'C']]);
+    // Importing the same copy again changes nothing, and a newer copy that names a source replaces the value.
+    assert.deepEqual((await merge(saveRows({}, [{ ...MEMBER_A, registrarName: 'C', registrationSource: 'whois', observedAt: T2 }]).watchlists)).Review!.baseline
+      .map(row => [row.registrarName, row.registrationSource]), [['C', 'whois']]);
+  }
+  const restored = applyReviewedHostedWatchlistRestore(local, planHostedWatchlistRestore(local, 'Review', incoming.Review!));
+  assert.deepEqual(restored.Review!.baseline, incoming.Review!.baseline);
+});
+
+test('Watchlist 7 bounds other publishers to comparable registration values on baselines only', () => {
+  const row = { ...MEMBER_A, createdDate: '2020-01-01', expiryDate: '2030-01-01', privacyProtected: false, nameservers: ['ns1.example'] };
+  const other = { ...row, registrarName: 'Second', registrationSource: 'whois' as const, createdDate: '2021-01-01',
+    expiryDate: '2031-01-01', privacyProtected: true, nameservers: ['ns2.example'] };
+  const first = saveRows({}, [{ ...row, observedAt: NOW }]).watchlists;
+  const switched = saveRows(first, [{ ...other, observedAt: T1 }]).watchlists;
+  const gap = saveRows(switched, [{ ...other, observedAt: T2,
+    sourceCoverage: [{ source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }] }], 'replace').watchlists;
+  const file = JSON.parse(JSON.stringify(buildWatchlistExport(gap, T3)));
+  assert.equal(file.version, 7);
+  const alternates = file.watchlists.Review.baseline[0].registrationAlternates;
+  const fields = ['createdDate', 'expiryDate', 'nameservers', 'privacyProtected', 'registrarName'];
+  assert.deepEqual(Object.keys(alternates).sort(), fields);
+  assert.ok(Object.values(alternates).every(item => (item as { source: string }).source === 'whois'));
+  const next = saveRows(transfer(gap), [{ ...row, registrationSource: 'whois', observedAt: T3 }]);
+  assert.deepEqual(next.changes.map(change => change.field).sort(), fields);
+  alternates.pageTitle = { source: 'whois', value: 'Excluded' };
+  alternates.registrarName = { source: 'rdap', value: 'Same publisher' };
+  alternates.createdDate.source = 'unknown';
+  alternates.nameservers.value = ['invalid/path'];
+  alternates.expiryDate.private = 'Excluded';
+  file.watchlists.Review.results[0].registrationAlternates = alternates;
+  const clean = normalizeWatchlistStore(file).watchlists.Review!;
+  assert.equal(clean.results[0]!.registrationAlternates, undefined);
+  assert.deepEqual(clean.baseline[0]!.registrationAlternates, {
+    expiryDate: { source: 'whois', value: '2031-01-01' }, privacyProtected: { source: 'whois', value: true },
+  });
+});
+
+test('adding a member that was checked earlier does not move the list back in time', () => {
+  const { watchlists } = saveRows(saveRows({}, [{ ...MEMBER_B, observedAt: T2 }]).watchlists, [{ ...MEMBER_A, observedAt: T1 }]);
+  assert.equal(watchlists.Review!.updatedAt, T2);
+  assert.deepEqual(memberTimes(watchlists).sort(), [['a.example', T1], ['b.example', T2]]);
+});
+
+test('retained check times and registration sources are bounded to known values', () => {
+  const row = { ...MEMBER_A, nameservers: ['ns.example'], registrationSource: 'rdap',
+    registrationFieldSources: { nameservers: 'whois', createdDate: 'whois', registrarName: 'x'.repeat(5000), private: 'dns' }, observedAt: 'x'.repeat(5000) };
+  const [stored] = normalizeWatchlistStore({ Review: entry({ results: [row, { ...MEMBER_B, registrationSource: 'x'.repeat(5000) }] }) }).watchlists.Review!.results;
+  assert.deepEqual(stored!.registrationFieldSources, { registrarName: 'not_recorded' });
+  assert.equal(stored!.registrationSource, 'whois');
+  assert.equal(Object.hasOwn(stored!, 'observedAt'), false);
+  assert.doesNotMatch(JSON.stringify(normalizeWatchlistStore({ Review: entry({ results: [row] }) })), /private|x{20}/u);
+});
+
+test('watchlist imports and reviewed mutations never choose between case variants', async () => {
+  const local = normalizeWatchlistStore({ Review: entry() }).watchlists;
+  const incoming = buildWatchlistExport({ review: entry() }, NOW);
+  assert.throws(() => mergeWatchlistStores(local, incoming), /including letter case/i);
+  const plan = planWatchlistUpdate(local, ' review ', [MEMBER_A], 'fast', 'merge');
+  assert.equal(plan.name, 'Review');
+  for (const names of [['Review', 'review'], ['review', 'Review']]) {
+    const lists = normalizeWatchlistStore(Object.fromEntries(names.map(name => [name, entry()]))).watchlists;
+    assert.equal(Object.keys(lists).length, 2);
+    assert.throws(() => mergeWatchlistStores({}, buildWatchlistExport(lists, NOW)), /including letter case/i);
+    assert.throws(() => planWatchlistUpdate(lists, 'Review', [MEMBER_A], 'fast', 'replace'), /more than one watchlist/i);
+    assert.throws(() => applyReviewedWatchlistUpdate(lists, plan), /more than one watchlist/i);
+    assert.throws(() => planHostedWatchlistRestore(lists, 'Review', local.Review!), /more than one watchlist/i);
+  }
+  const archive = await buildWorkspaceArchive({ watchlists: incoming.watchlists }, { generatedAt: NOW });
+  const preview = await previewWorkspaceArchive(archive, { watchlists: local });
+  assert.equal(preview.sections.find(section => section.id === 'watchlists')?.status, 'blocked');
+});
 
 test('Monitor membership review distinguishes scoped evidence from complete replacement', () => {
   const a = { domain: 'first.example', availability: 'registered', scanDepth: 'fast' as const };

@@ -146,6 +146,30 @@ it checks a reachable local Docker socket or the exact binaries in
 `WHOISLEUTH_VERIFICATION_REDIS_BIN_DIR` without starting a server or pulling an
 image. The Redis suite still starts and cleans up its own private fixture.
 
+On a fresh checkout, run `npm run sync --workspace=frontend` after
+installing dependencies to generate the frontend compiler configuration.
+Run `node test/performance-samples.mts` on an idle machine to time a
+populated inbox, queue grouping, a workspace merge preview and QR review
+offline. Each sample checks its result against a warm-up outside the timed
+interval. Compare the output digests before comparing median and p95 times
+with the same runtime, hardware and workload. Peak resident memory covers
+the whole process, not an individual operation. These are diagnostics, not
+portable timing thresholds.
+
+Then run `node tools/region-trial/measure.mts` with the three browser
+engines installed. It compares the image-region worker's two paths,
+checking the worker policy and matching results, including preview
+pixels, before reporting timings.
+Synthetic images test parity, not the accuracy of a visual lead.
+
+Only the disposable region-search worker compiles the bundled module. Its
+numeric kernel reconstructs inflated RGB8 and RGBA8 rows and scores sampled pixels;
+file admission and result decisions stay in the shared readers. To reproduce
+the checked-in bytes, run `node tools/region-trial/compile.mts` with Rust
+1.100.1 and the `wasm32-unknown-unknown` target. Use `--write` only after
+reviewing the source, then check the source inventory and rerun parity tests.
+Normal builds need neither a compiler nor a module download.
+
 Run `npm run test:properties` for bounded generated protocol, saved-data and
 workspace tests. Use `npm run test:properties:stress` for the expanded sample;
 the hosted test-health run uses its run number as the seed. For a failed
@@ -166,9 +190,11 @@ pre-merge browser coverage is unchanged.
 Passing screenshots are an optional review gallery: set
 `WHOISLEUTH_E2E_VISUAL_EVIDENCE=1` when collecting images for inspection. Ordinary
 runs retain all viewport, accessibility and behaviour assertions; failures still
-retain automatic screenshots and traces. `WHOISLEUTH_E2E_LOCAL_JOBS=2` permits
-two functional shards on a host with sufficient capacity. The default is one,
-performance measurements remain isolated, and queued shards stop on failure.
+retain automatic screenshots and traces. Local functional shards run one at
+a time by default. On a larger host, set `WHOISLEUTH_E2E_LOCAL_JOBS=4` to run
+four concurrently, or use up to the full eight. Each shard needs its own
+server, browser and memory. Performance measurements stay isolated, and a
+failure stops new shards from starting.
 Loading reports record transfer, timing and long tasks without historical
 bundle-size ceilings. Prepared interactions still require zero new assets;
 readiness, layout stability, module isolation and request boundaries remain
@@ -354,6 +380,10 @@ package checks on the pinned runtime. It consumes the verified frontend build.
 To reproduce the group locally, run `npm run build` followed by
 `npm run verification:ci -- --group=native` on Windows. Running it elsewhere
 exercises the host platform, not Windows file locks or process handling.
+The native tests use the system Windows PowerShell to check NTFS permissions,
+the .NET Framework C# compiler for disposable executable fixtures and Git's
+`sh` for the shell wrapper test. Completion scripts are executed separately
+in the integration suite with Bash, Zsh, Fish and PowerShell 7.
 For linked-file tests, first confirm the non-elevated runtime can create a
 file symlink in its per-user temporary directory. A refused probe is a missing
 test prerequisite, not evidence that the reader rejects links. On Windows,

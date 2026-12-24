@@ -586,6 +586,32 @@ describe('Bulk evidence review workflow', () => {
     assert.match(plan.limitations.join(' '), /deliberately skipped/i);
   });
 
+  test('a completed negative replaces a registered row without treating source failures as a new verdict', () => {
+    const previous = result('change.example');
+    const available = result('change.example', {
+      availability: 'available', sourceCoverage: [{ source: 'rdap', state: 'not_found' }],
+    });
+    assert.equal(preservePriorBulkResult(previous, available).preserve, false);
+    assert.equal(preservePriorBulkResult(available, previous).preserve, false);
+    const inconclusive = result('change.example', {
+      availability: 'unknown', sourceCoverage: [{ source: 'rdap', state: 'partial' }],
+    });
+    assert.equal(preservePriorBulkResult(available, inconclusive).preserve, true);
+    assert.equal(preservePriorBulkResult(previous, inconclusive).preserve, true);
+  });
+
+  test('losing a website signal is not a registration change, but a newly registered listing still replaces an available row', () => {
+    const listing = result('sale.example', { availability: 'for_sale', confidence: 'medium',
+      sourceCoverage: [{ source: 'http', state: 'complete' }] });
+    const fast = result('sale.example', { scanDepth: 'fast' });
+    assert.equal(preservePriorBulkResult(listing, fast).preserve, true);
+    const partial = result('sale.example', { sourceCoverage: [{ source: 'http', state: 'partial' }] });
+    assert.equal(preservePriorBulkResult(listing, partial).preserve, true);
+    const released = result('sale.example', { availability: 'available',
+      sourceCoverage: [{ source: 'rdap', state: 'not_found' }] });
+    assert.equal(preservePriorBulkResult(released, listing).preserve, false);
+  });
+
   test('retains stronger settled evidence when a retry fails or loses source coverage', () => {
     const previous = result('retain.example');
     assert.equal(

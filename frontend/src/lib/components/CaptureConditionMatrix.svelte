@@ -75,7 +75,7 @@
     </div>
     <ul aria-label="Capture observations">
       {#each candidates.slice((page - 1) * pageSize, page * pageSize) as item (item.key)}
-        {@const activePage = String(item.index) === (item.side === 'first' ? firstPage : secondPage)}
+        {const activePage = $derived(String(item.index) === (item.side === 'first' ? firstPage : secondPage))}
         <li>
           <label>
             <input type="checkbox" checked={selection.includes(item.key)} disabled={selection.length >= MAX_CAPTURE_COMPARISON_CONTEXTS && !selection.includes(item.key)}
@@ -97,7 +97,7 @@
         {#if annotationsOpen}
           <ul aria-label="Analyst session declarations">
             {#each selected as item (item.key)}
-              {@const declaration = currentAnnotations[item.key]}
+              {const declaration = $derived(currentAnnotations[item.key])}
               <li>
                 <label class="session-choice">Session declaration — {item.label}
                   <select value={declaration?.value ?? ''} aria-describedby={`${instance}-session-help`} onchange={event => declareSession(item, event.currentTarget.value)}>
@@ -117,7 +117,7 @@
     {#if comparison}
       <p>Observation times: {comparison.time.state === 'unknown' ? 'not fully retained' : comparison.time.state === 'same_instant' ? 'the same instant' : 'different instants'}.</p>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every selected observation -->
-      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" use:horizontalKeyboardScroll>
+      <div class="matrix-scroll" role="region" aria-label="Selected capture condition comparison" tabindex="0" {@attach horizontalKeyboardScroll}>
         <table>
           <caption>Declared conditions for {selected.length} selected observations</caption>
           <thead><tr><th scope="col">Condition</th>{#each selected as item (item.key)}<th scope="col">{item.label}<span>{item.context.domain}</span><span>{item.context.observedAt ?? 'Observation time not retained'}</span></th>{/each}</tr></thead>

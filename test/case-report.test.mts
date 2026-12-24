@@ -17,7 +17,7 @@ function snapshot(overrides: Record<string, unknown> = {}) {
   return {
     id: 'ev-abc',
     fingerprint: 'abc123',
-    firstCapturedAt: ISO,
+    firstCapturedAt: overrides.capturedAt ?? ISO,
     capturedAt: ISO,
     source: 'lookup',
     scanDepth: 'deep',
@@ -229,12 +229,12 @@ describe('buildCaseReport JSON', () => {
 
   test('reports valid registration changes without cross-hostname page or score deltas', () => {
     const rec = caseRecord({ evidenceHistory: [
-      snapshot({ id: 'first', fingerprint: 'first', inputHostname: 'login.example.test', riskScore: 80, hasPasswordField: true, registrar: 'Old registrar' }),
-      snapshot({ id: 'second', fingerprint: 'second', inputHostname: 'www.example.test', riskScore: 10, hasPasswordField: false, registrar: 'New registrar', capturedAt: LATER }),
+      snapshot({ id: 'first', fingerprint: 'first', inputHostname: 'login.example.test', riskScore: 80, hasPasswordField: true, availability: 'available' }),
+      snapshot({ id: 'second', fingerprint: 'second', inputHostname: 'www.example.test', riskScore: 10, hasPasswordField: false, availability: 'registered', capturedAt: LATER }),
     ] });
     const { json } = caseReport.buildCaseReport(rec, { generatedAt: LATEST });
     const entry = requiredValue(json.evidenceTimeline.find((item) => !item.isBaseline));
-    assert.deepEqual(entry.changes?.map((change) => change.field), ['registrar']);
+    assert.deepEqual(entry.changes?.map((change) => change.field), ['availability']);
     assert.ok(entry.incomparableReasons.includes('observation-context'));
   });
 
@@ -342,13 +342,13 @@ describe('buildCaseReport JSON', () => {
   });
 
   test('reports a risk-model mismatch without exporting a false score change', () => {
-    const legacy = snapshot({ id: 'legacy', fingerprint: 'legacy', capturedAt: ISO, riskModelVersion: null, riskScore: 95 });
-    const current = snapshot({ id: 'current', fingerprint: 'current', capturedAt: LATER, riskModelVersion: 1, riskScore: 42, registrar: 'Changed Registrar' });
+    const legacy = snapshot({ id: 'legacy', fingerprint: 'legacy', capturedAt: ISO, availability: 'available', riskModelVersion: null, riskScore: 95 });
+    const current = snapshot({ id: 'current', fingerprint: 'current', capturedAt: LATER, riskModelVersion: 1, riskScore: 42 });
     const { json, markdown } = caseReport.buildCaseReport(caseRecord({ evidenceHistory: [legacy, current] }), { generatedAt: LATER });
     const entry = requiredValue(json.evidenceTimeline[1]);
     assert.deepEqual(entry.incomparableReasons, ['risk-model']);
     assert.equal(requiredValue(entry.changes).some((change) => change.field === 'riskScore'), false);
-    assert.equal(requiredValue(entry.changes).some((change) => change.field === 'registrar'), true);
+    assert.equal(requiredValue(entry.changes).some((change) => change.field === 'availability'), true);
     assert.match(markdown, /different or unversioned models/);
     assert.match(markdown, /Risk model: v1/);
   });

@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkDomainAvailability } from '../lib/availability.mts';
+import { checkDomainAvailability, fetchHomepage } from '../lib/availability.mts';
+import { fetchFaviconHash } from '../lib/favicon.mts';
+import { EXACT_ONLY_SVG } from './favicon-image-fixtures.mts';
 import type { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { classifyQuery } from '../lib/classify.mts';
+import { createLookupCollectionReceiptTracker } from '../lib/lookup-collection-receipt.mts';
+import { buildLookupEvidence } from '../lib/evidence-export.mts';
+import { buildLookupEvidenceReport } from '../lib/evidence-report.mts';
+import { normalizeLookupSourceSettlement } from '../lib/lookup-source-progress.mts';
 import { recordValue, stringValue } from './value-assertions.mts';
 
 async function availability(domain: string, options: unknown): Promise<Record<string, unknown>> {
@@ -56,6 +63,8 @@ test('disabled DNS and website probes produce skipped unknown evidence without n
   assert.equal(result.websiteProbeStatus, 'skipped');
   assert.equal(recordValue(result.http).status, 'skipped');
   assert.equal(result.deepScanComplete, false);
+  assert.equal(normalizeLookupSourceSettlement('domain_evidence', 'fulfilled', result).state, 'partial');
+  assert.doesNotMatch(stringValue(result.detail), /no for-sale/u);
   assert.match(stringValue(result.websiteProbeDetail), /disabled by deployment policy/i);
   assert.equal(recordValue(result.dns).status, 'skipped');
   assert.equal(recordValue(result.dns).complete, false);
@@ -64,6 +73,110 @@ test('disabled DNS and website probes produce skipped unknown evidence without n
   assert.equal(result.hasMx, null);
   assert.equal(result.hasSpf, null);
   assert.equal(result.hasDmarc, null);
+});
+
+test('Deep receipts qualify child failures, truncation and page coverage independently of policy', async () => {
+  const domain = 'example.test';
+  const rdap = { upstreamStatus: 200, parsed: { domain, nameservers: [], statuses: [], events: [] } };
+  const ok = { status: 'success', complete: true, truncated: false };
+  const failed = { status: 'error', complete: false, truncated: false };
+  for (const scenario of ['failed', 'partial', 'truncated', 'unknown icon', 'complete'] as const) {
+    const pageFailed = scenario === 'failed';
+    const truncated = scenario === 'truncated';
+    const result = await availability(domain, {
+      featurePolicy: networkFeaturePolicy({}),
+      rdapRecord: rdap,
+      collectDnsIntelligence: async () => ({ ...(pageFailed || scenario === 'partial' ? failed : ok), records: { ns: [] } }),
+      collectTlsIntelligence: async () => pageFailed ? failed : ok,
+      fetchHomepage: async () => ({
+        text: pageFailed ? null : '<title>Example</title>', status: pageFailed ? 'inconclusive' : 'fetched',
+        detail: 'Fixture website observation.',
+        http: pageFailed ? failed : { ...ok, response: { bodyTruncated: truncated, contentType: 'text/html' } },
+      }),
+      fetchFaviconHash: async () => pageFailed || scenario === 'unknown icon' ? null : { hash: 'a'.repeat(64), phash: null },
+    });
+    assert.equal(result.deepScanComplete, true, 'An enabled Deep attempt is not a Fast lookup.');
+    assert.equal(stringValue(result.detail).includes('no for-sale'), !pageFailed && !truncated);
+    const tracker = createLookupCollectionReceiptTracker(classifyQuery(domain), {});
+    tracker.started('domain_evidence');
+    tracker.settled('domain_evidence', 'fulfilled', result);
+    const receipt = JSON.parse(JSON.stringify(tracker.finish())) as ReturnType<typeof tracker.finish>;
+    const row = receipt.sources.find(source => source.source === 'domain_evidence')!;
+    assert.equal(row.attempt, 'started');
+    assert.equal(row.settlement, scenario === 'complete' ? 'success' : 'partial', scenario);
+    assert.equal(row.complete, scenario === 'complete');
+    assert.equal(row.truncated, truncated);
+    const exported = buildLookupEvidence({
+      query: domain, type: 'domain', registrableDomain: domain, inputHostname: domain,
+      rdap, diagnostics: { rdap: { status: 'success' }, whois: { status: 'unsupported' } },
+      availability: JSON.parse(JSON.stringify({ ...result, applicable: true, domain })), collectionReceipt: receipt,
+    }, { generatedAt: '2026-07-02T00:00:00.000Z' });
+    assert.equal(Object.hasOwn(exported, 'collectionReceipt'), false);
+    const assessment = buildLookupEvidenceReport(exported).assessment;
+    assert.equal(assessment.find(field => field.label === 'Core Deep sources enabled')?.value, 'Yes');
+    assert.equal(assessment.find(field => field.label === 'Page and favicon collection')?.value,
+      pageFailed || truncated || scenario === 'unknown icon' ? 'Partial' : 'Complete');
+  }
+  const legacy = buildLookupEvidenceReport({ analysis: { availability: {
+    detail: 'Domain is registered and shows no for-sale signals.', deepScanComplete: true,
+  } } });
+  assert.doesNotMatch(JSON.stringify(legacy), /no for-sale|Deep scan complete/u);
+});
+
+test('only eligible HTML supplies document evidence or declared icons to a Deep receipt', async () => {
+  const domain = 'example.test';
+  const icon = 'https://icon.example.test/declared.svg';
+  const markup = "<title>Example</title><link rel=icon href='" + icon + "'><meta name=generator content=Hugo>"
+    + '<form action=https://forms.example.test><input type=password></form>';
+  const ok = { status: 'success', complete: true, truncated: false };
+  for (const [contentType, eligible] of [
+    ['application/json; charset=utf-8', false], ['text/plain', false], ['text/html-example', false],
+    ['text/html; charset=utf-8', true], ['Application/XHTML+XML', true],
+  ] as const) {
+    const icons: string[] = [];
+    const result = await availability(domain, {
+      featurePolicy: networkFeaturePolicy({}),
+      rdapRecord: { upstreamStatus: 200, parsed: { domain, nameservers: [], statuses: [], events: [] } },
+      collectDnsIntelligence: async () => ({ ...ok, records: { ns: [] } }),
+      collectTlsIntelligence: async () => ok,
+      fetchHomepage: () => fetchHomepage(domain, {
+        fetcher: async () => new Response(eligible ? markup : JSON.stringify({ example: markup }), {
+          headers: { 'content-type': contentType, server: 'Caddy', 'strict-transport-security': 'max-age=86400' },
+        }),
+      }),
+      fetchFaviconHash: (_host: string, options: Parameters<typeof fetchFaviconHash>[1]) => fetchFaviconHash(domain, {
+        ...options, fetcher: async url => { icons.push(url); return new Response(new Uint8Array(EXACT_ONLY_SVG)); },
+      }),
+    });
+    assert.deepEqual(icons, [eligible ? icon : 'https://example.test/favicon.ico'], contentType);
+    const response = recordValue(recordValue(result.http).response);
+    assert.equal(response.status, 200);
+    assert.equal(response.contentType, contentType);
+    assert.equal(response.bodyInspected, true);
+    assert.equal(recordValue(response.securityHeaders).strictTransportSecurity, 'observed');
+    assert.equal(result.activityStatus, 'active');
+    assert.equal(result.hasPasswordField, eligible);
+    assert.equal(result.pageTitle, eligible ? 'Example' : null);
+    assert.equal(result.pageIdentity !== null, eligible);
+    assert.equal(stringValue(result.detail).includes('no for-sale'), eligible);
+    assert.deepEqual(result.webCollectionQuality, { version: 1, page: eligible ? 'complete' : 'unavailable',
+      favicon: 'complete', combined: eligible ? 'complete' : 'partial' });
+    if (!eligible) {
+      for (const key of ['hasExternalPasswordForm', 'hasExternalFormAction', 'credentialSurfaceProfile',
+        'structuredDataIdentity', 'clientBehaviorProfile', 'pageRoleProfile']) assert.equal(result[key], null, key);
+      assert.deepEqual(result.externalAssetHosts, []);
+      const technology = recordValue(result.technologyProfile);
+      assert.equal(technology.status, 'partial');
+      assert.match(JSON.stringify(technology.findings), /caddy/u);
+      assert.doesNotMatch(JSON.stringify(result), /hugo|forms\.example|declared\.svg/iu);
+    }
+    const tracker = createLookupCollectionReceiptTracker(classifyQuery(domain), {});
+    tracker.started('domain_evidence');
+    tracker.settled('domain_evidence', 'fulfilled', result);
+    const row = tracker.finish().sources.find(source => source.source === 'domain_evidence')!;
+    assert.equal(row.complete, eligible);
+    assert.equal(row.settlement, eligible ? 'success' : 'partial');
+  }
 });
 
 test('a disabled registry source prevents otherwise successful deep evidence being marked complete', async () => {

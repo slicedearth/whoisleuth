@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { describe, test } from 'node:test';
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 
 import {
   createLookupProgressFinal,
@@ -25,8 +25,8 @@ function fingerprint(value: Uint8Array): string {
 }
 
 describe('evidence-quality contract properties', () => {
-  test('normalizes every bounded unique SSLBL fingerprint set deterministically', () => {
-    fc.assert(fc.property(
+  test('normalizes every bounded unique SSLBL fingerprint set deterministically', async () => {
+    await fc.assert(fc.property(
       fc.array(fc.uint8Array({ minLength: 20, maxLength: 20 }), {
         minLength: 1,
         maxLength: 40,
@@ -49,8 +49,8 @@ describe('evidence-quality contract properties', () => {
     ), fastCheckParameters(80));
   });
 
-  test('reconstructs a complete progress contract across arbitrary UTF-8 chunk boundaries', () => {
-    fc.assert(fc.property(
+  test('reconstructs a complete progress contract across arbitrary UTF-8 chunk boundaries', async () => {
+    await fc.assert(fc.property(
       fc.string({ unit: 'binary', maxLength: 500 }),
       fc.array(fc.integer({ min: 1, max: 41 }), { minLength: 1, maxLength: 60 }),
       (label, chunkSizes) => {
@@ -86,8 +86,8 @@ describe('evidence-quality contract properties', () => {
     ), { ...fastCheckParameters(100), examples: [['é中🙂\u0301', [1]]] });
   });
 
-  test('rejects arbitrary undocumented first-use session fields', () => {
-    fc.assert(fc.property(
+  test('rejects arbitrary undocumented first-use session fields', async () => {
+    await fc.assert(fc.property(
       fc.constantFrom('participantId', 'target', 'query', 'notes', 'recording'),
       fc.string({ maxLength: 100 }),
       (field, value) => {

@@ -85,11 +85,11 @@
       {#each rows as row (row.key)}
         <li>
           {#if row.destination}
-            <a class="favourite-link" href={row.destination.href} class:active={isNavigationItemActive(row.destination, page.url)} aria-current={isNavigationItemActive(row.destination, page.url) ? 'page' : undefined}
+            <a class={['favourite-link', { active: isNavigationItemActive(row.destination, page.url) }]} href={row.destination.href} aria-current={isNavigationItemActive(row.destination, page.url) ? 'page' : undefined}
               target={row.destination.opensInNewTab ? '_blank' : undefined} rel={row.destination.opensInNewTab ? 'noopener noreferrer' : undefined} onclick={onnavigate}
               aria-label={row.destination.opensInNewTab ? `${row.destination.label}. Opens in a new tab.` : undefined}>{row.destination.label}</a>
           {:else if row.reference.kind === 'case'}
-            {@const caseReference = row.reference}
+            {const caseReference = $derived(row.reference)}
             {#if phase === 'ready' && row.record}
               <a class="favourite-link" href={caseWorkspaceHref(caseReference.caseId, caseReference.section)} aria-current={page.url.pathname === '/cases' && page.url.searchParams.get('case') === caseReference.caseId && caseWorkspaceSection(page.url) === caseReference.section ? 'page' : undefined} onclick={onnavigate}>{row.record.title || row.record.domain} · {CASE_WORKSPACE_SECTIONS.find(item => item.id === caseReference.section)?.label}<small>{caseNumber(caseReference.caseId)}</small></a>
             {:else}<span>Case <code>{caseReference.caseId}</code> · {phase === 'ready' ? row.ambiguous ? 'ambiguous reference' : 'no longer retained' : 'availability not confirmed'}</span>{/if}

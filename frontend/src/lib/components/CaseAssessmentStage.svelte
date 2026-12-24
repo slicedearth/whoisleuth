@@ -225,6 +225,6 @@
   .decision-review-prompts p { margin: 12px 0 0; }
   .assessment-review > :global(.pin-references) { border: 0; border-inline-start: 1px solid var(--border); padding: 0 0 0 20px; }
   .assessment-review > :global(.pin-references legend) { padding: 0 0 12px; font-weight: 650; }
-  @media(min-width: 1200px) { .assessment-review { grid-template-columns: minmax(0, 1.2fr) minmax(19rem, 1fr); } }
-  @media(max-width: 1199px) { .assessment-review > :global(.pin-references) { border-inline-start: 0; border-top: 1px solid var(--border); padding: 16px 0 0; } }
+  @container (width >= 48rem) { .assessment-review { grid-template-columns: minmax(0, 1.2fr) minmax(19rem, 1fr); } }
+  @container (width < 48rem) { .assessment-review > :global(.pin-references) { border-inline-start: 0; border-top: 1px solid var(--border); padding: 16px 0 0; } }
 </style>

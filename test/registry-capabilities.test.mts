@@ -204,6 +204,25 @@ describe('registry capability metadata', () => {
     }
   });
 
+  test('keeps per-suffix documentation and fixture lists independent of callers', () => {
+    const baseline = listRegistryCapabilities();
+    const editable = listRegistryCapabilities();
+    assert.ok(editable.length > 0);
+    for (const profile of editable) {
+      profile.fixtureScenarios.length = 0;
+      profile.documentationUrls.length = 0;
+    }
+    assert.deepEqual(listRegistryCapabilities(), baseline);
+    for (const profile of baseline) {
+      for (const suffix of profile.suffixes) {
+        const row = required(registryCapabilityFor(suffix));
+        assert.deepEqual(row.fixtureScenarios, profile.fixtureScenarios);
+        assert.deepEqual(row.documentationUrls, profile.documentationUrls.filter(url =>
+          profile.suffixes.length === 1 || !url.includes('/domains/root/db/') || url.endsWith(`/${suffix}.html`)));
+      }
+    }
+  });
+
   test('returns a conservative discovery-only profile for an unknown suffix', () => {
     const capability = required(registryCapabilityFor('example.unknown'));
     assert.equal(capability.id, 'iana-generic');

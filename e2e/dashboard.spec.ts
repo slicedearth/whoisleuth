@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -85,7 +85,7 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await history.getByText('Filter history', { exact: true }).click();
   await history.getByLabel('Record role').selectOption('case_evidence');
   await history.getByRole('button', { name: 'Apply history filters' }).click();
-  await expect(history).toContainText('No admitted records match this view');
+  await expect(history).toContainText('No saved observations match this view');
   await corpus.getByLabel('Search this Case export').fill(retained.domain);
   await expect(results).toHaveCount(0);
   await expect(corpus).toContainText('No indexed saved work matched that search');
@@ -243,20 +243,6 @@ test('Dashboard verifies a response packet before matching exact saved receipts'
   await expect(page.getByRole('status').filter({ hasText: 'That recorded delivery is no longer available' })).toBeVisible();
   expect(await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).toEqual(before);
 });
-
-async function expectSelectedOptionFits(select: import('@playwright/test').Locator) {
-  const fit = await select.evaluate((element: HTMLSelectElement) => {
-    const style = getComputedStyle(element);
-    const context = document.createElement('canvas').getContext('2d');
-    if (!context) return { availableWidth: 0, textWidth: Number.POSITIVE_INFINITY };
-    context.font = style.font;
-    return {
-      availableWidth: element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
-      textWidth: context.measureText(element.selectedOptions[0]?.textContent?.trim() ?? '').width,
-    };
-  });
-  expect(fit.availableWidth).toBeGreaterThanOrEqual(fit.textWidth);
-}
 
 function watchlistEntry(domain: string) {
   return {
@@ -551,9 +537,10 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
   test(`the Dashboard withholds attention counts when ${unavailableSource} cannot be read`, async ({ page }) => {
     await page.goto('/dashboard');
     await seedDashboardAttentionSources(page);
-    const attentionMetric = page.locator('.attention-grid article').filter({ hasText: 'Attention needed' });
+    const attentionMetric = page.getByRole('region', { name: 'Attention needed', exact: true })
+      .getByText('3 retained review items awaiting attention.', { exact: true });
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toBeVisible();
-    await expect(attentionMetric.locator('strong')).not.toHaveText('0');
+    await expect(attentionMetric).toBeVisible();
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('Review custom-rule match for attention-source.invalid');
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('attention-source.invalid · adjacent website profiles');
 
@@ -563,6 +550,7 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
     await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
 
     await expect(page.getByRole('heading', { name: 'Attention summary unavailable' })).toBeVisible();
+    await expect(attentionMetric).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toHaveCount(0);
     await expect(page.getByText(/No current Review Item requires attention/u)).toHaveCount(0);
     await expect(page.getByText('The review summary is unavailable. Open the available saved work below.')).toBeVisible();
@@ -605,7 +593,7 @@ test('the Console navigation exposes semantic groups without changing link order
     '@journey-first-domain-assessment',
     '@journey-acquisition-uncertainty-review',
   ],
-}, async ({ page }) => {
+}, async ({ page, browserName }) => {
   await page.goto('/dashboard');
   const consoleNavigation = page.getByRole('navigation', { name: 'Console' });
   const start = consoleNavigation.getByRole('group', { name: 'Start' });
@@ -621,7 +609,8 @@ test('the Console navigation exposes semantic groups without changing link order
   ]);
 
   await investigate.getByRole('link', { name: /^Lookup/ }).focus();
-  await page.keyboard.press('Tab');
+  // On macOS, WebKit includes links in native keyboard navigation with Option–Tab.
+  await page.keyboard.press(browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   await expect(investigate.getByRole('link', { name: /^Discover/ })).toBeFocused();
 
   await page.setViewportSize({ width: 320, height: 700 });
@@ -639,16 +628,19 @@ test('the Console navigation exposes semantic groups without changing link order
 });
 
 test('the privacy-safe browser handoff previews exact third-party disclosure before opening', async ({ page }) => {
-  await page.goto('/dashboard');
   await migrateLegacyBrowserData(page, {
-    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('handoff-case', 'handoff.invalid', 'new'), caseRecord('handoff-case-two', 'handoff.invalid', 'new')] },
-  });
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [
+      caseRecord('handoff-case', 'handoff.invalid', 'new'),
+      caseRecord('handoff-case-two', 'handoff.invalid', 'new'),
+      caseRecord('closed-case', 'closed.invalid', 'resolved'),
+    ] },
+  }, { destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
   await page.getByLabel('Destination').selectOption('external_https');
   await page.getByLabel('Disclose', { exact: true }).selectOption('sanitized_url');
-  await expectSelectedOptionFits(page.getByLabel('Destination'));
-  await expectSelectedOptionFits(page.getByLabel('Disclose', { exact: true }));
+  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await page.getByLabel('Exact endpoint').fill('https://analyst-service.invalid/review');
   await page.getByRole('button', { name: 'Prepare exact preview' }).click();
 
@@ -677,14 +669,17 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   await caseSelector.selectOption({ label: secondLabel });
   await page.getByRole('button', { name: 'Record handoff locally' }).click();
   await expect(page.locator('.browser-handoff [role="status"]')).toContainText('Recorded the reviewed handoff');
+  await expect(caseSelector.getByRole('option', { name: firstLabel, exact: true })).toHaveCount(1);
+  await expect(caseSelector.getByRole('option', { name: /closed\.invalid/ })).toHaveCount(0);
   const stored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2, minimumRevision: 2 });
   const records = stored.records.map(record => record.value);
   expect(records.find(record => record.id === 'handoff-case')?.manualTrail).toEqual([]);
+  expect(records.find(record => record.id === 'closed-case')?.status).toBe('resolved');
   expect(records.find(record => record.id === 'handoff-case-two')?.manualTrail).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'handoff' })]));
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectSelectedOptionFits(page.getByLabel('Destination'));
-  await expectSelectedOptionFits(page.getByLabel('Disclose', { exact: true }));
+  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await expectNoHorizontalOverflow(page);
 });
 
@@ -729,7 +724,10 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
 
   await expect(page.locator('.attention-grid article', { hasText: 'Open Cases' }).locator('strong')).toHaveText('1');
   const recent = page.getByRole('region', { name: 'Recent Cases' });
-  await expect(recent.getByRole('listitem')).toHaveCount(2);
+  await expect(recent.getByRole('listitem')).toHaveCount(1);
+  await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
+  await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for open\.invalid/u }))
+    .toHaveAttribute('href', '/cases?case=case-open');
   await expect(recent.getByRole('link', { name: /^Watchlists/ })).toContainText('2');
   await expect(recent.getByRole('link', { name: /^Brand profiles/ })).toContainText('2');
   await expect(page.getByRole('heading', { name: 'Attention needed' })).toBeVisible();
@@ -916,6 +914,31 @@ test('workspace selection reuses verified content while preview and merge see pe
   }
 });
 
+test('workspace backup reports excluded campaign domains separately and preserves disabled local rules', async ({ page }) => {
+  const domains = Array.from({ length: 50 }, (_, i) => `local-${i}.example`).sort();
+  const campaign = { id: 'at-capacity', name: 'Saved campaign', domains, createdAt: NOW, updatedAt: NOW };
+  const rule = { id: 'custom-rule', name: 'Saved rule', enabled: false, match: 'all', riskDelta: 1, tag: '',
+    conditions: [{ field: 'status', operator: 'equals', value: 'new' }] };
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [campaign] }),
+    'whoisleuth-detection-rules-v1': currentBrowserLocalDocument('detection_rules', { rules: [rule] }),
+  }, { destination: '/dashboard' });
+  const backup = await buildWorkspaceArchive({
+    campaigns: [{ ...campaign, domains: [domains[0], 'extra.example'] }],
+    detectionRules: [{ ...rule, enabled: true }],
+  }, { generatedAt: NOW });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await reviewWorkspaceBackup(page, { name: 'campaign.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  const preview = workspaceArchivePreview(page);
+  await expect(preview.getByText(/Campaign domains that won’t fit: 1/)).toBeVisible();
+  await expect(preview.getByText(/Conflicting local rules kept: 1/)).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await preview.getByRole('button', { name: 'Add selected data' }).click();
+  await expect(workspaceArchiveStatus(page)).toContainText('campaign domains omitted: 1, conflicting local rules kept: 1');
+  expect((await readBrowserLocalCollection(page, 'campaigns')).records).toMatchObject([{ value: { domains } }]);
+  expect((await readBrowserLocalCollection(page, 'detection_rules')).records).toMatchObject([{ value: { enabled: false } }]);
+});
+
 test('workspace backup shows exact Case changes and requires refresh after a peer edit', async ({ page }, testInfo) => {
   const local = { ...createCase({ domain: 'merge-review.example', note: 'Keep the saved review note' }, NOW), id: 'merge-review-case' };
   const changedAt = '2026-07-15T08:00:00.000Z';
@@ -1043,6 +1066,7 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
   try {
     await peer.clock.setFixedTime(NOW);
     await peer.goto('/brands');
+    await openBrandProfileList(peer);
     await peer.getByRole('button', { name: `Edit ${name}`, exact: true }).click();
     await peer.getByLabel('Official domains', { exact: true }).fill('peer.example');
     await peer.getByRole('button', { name: 'Save profile', exact: true }).click();
@@ -1289,6 +1313,38 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
   expect(storedProfiles.records[0]?.value.name).toBe('Local distinct profile');
   expect(storedCases.records[0]?.value.brandProfileIds).toEqual(['archive-profile']);
   expect(activeProfile).toBeNull();
+});
+
+test('a profile conflict blocks dependent Watchlists but not an unrelated restore', async ({ page }) => {
+  const id = 'review-profile';
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile(id, 'Existing profile')]),
+  }, { clearStorage: true, destination: '/dashboard' });
+  const initial = (await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 })).records;
+  const domain = 'watch.example';
+  for (const linked of [true, false]) {
+    const contexts = linked ? [{ brandProfileId: id, priority: 'p1', reason: 'Review', changedAt: NOW }] : [];
+    const archive = await buildWorkspaceArchive({
+      brandProfiles: [profile(id, 'Different profile')],
+      watchlists: { Review: linked ? { results: [], domainMetadata: [{ domain, contexts }] } : watchlistEntry(domain) },
+    }, { generatedAt: NOW });
+    await reviewWorkspaceBackup(page, { name: 'watch-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
+    const watchlists = workspaceArchiveSections(page).getByRole('checkbox', { name: /^Watchlists/iu });
+    if (linked) {
+      await expect(watchlists).toBeDisabled();
+      await expect(watchlists).not.toBeChecked();
+      await page.reload();
+      continue;
+    }
+    await expect(watchlists).toBeChecked();
+    for (const checkbox of await workspaceArchivePreview(page).getByRole('checkbox').all()) {
+      if (await checkbox.isChecked()) await checkbox.uncheck();
+    }
+    await watchlists.check();
+    await workspaceArchivePreview(page).getByRole('button', { name: 'Add selected data' }).click();
+    await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+    expect((await readBrowserLocalCollection(page, 'brand_profiles')).records).toEqual(initial);
+  }
 });
 
 test('workspace archive import reports future sections and rolls back an interrupted merge', async ({ page }) => {

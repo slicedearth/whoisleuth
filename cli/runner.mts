@@ -1,23 +1,23 @@
-import { createRequire } from 'node:module';
-
 import { abortable } from '../lib/abort.mts';
 import { isCliCommandForOwner, parseCliArguments } from './arguments.mts';
 import type { CliArguments } from './arguments.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import {
   HELP,
+  VERSION,
   commandDefinition,
   commandHelp,
+  isCliCommand,
 } from './command-reference.mts';
-import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { boundedCliErrorMessage, CliUsageError, formatCliProblem } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { readCliHeaderInput, readCliTextInput } from './input.mts';
 import { INLINE_CLI_COMMANDS, runInlineCommand } from './inline-command-runner.mts';
 import type { InteractiveLauncherInput, InteractiveLauncherOutput } from './interactive-launcher.mts';
 import { invocationFileChecks, type SelectedCliFile } from './invocation-files.mts';
-import { cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
+import { checkNewReportSupport, cleanupPendingOutputFiles, createBufferedOutput, preflightPrivateOutput, writePrivateFile, MAX_CLI_OUTPUT_BYTES } from './output-file.mts';
 import { createTerminalProgress, type TerminalProgress } from './progress.mts';
-import { boundedInteractiveAnswer, canReadInteractiveLine, readBoundedInteractiveLine } from './terminal-input.mts';
+import { boundedInteractiveAnswer, canReadInteractiveLine, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 import { createCliProgressEvents, type CliProgressEvents } from './progress-events.mts';
 import type { CliWorkflowContext, CliDependencies, WritableLike } from './runner-types.mts';
 import {
@@ -28,8 +28,6 @@ import {
   type TerminalPalette,
 } from './terminal-presentation.mts';
 
-const require = createRequire(import.meta.url);
-const { version: VERSION } = require('../package.json') as { version: string };
 const MAX_STDIN_BYTES = 4096;
 
 async function readStdinBounded(
@@ -78,14 +76,23 @@ async function runParsedCli(args: CliArguments, dependencies: CliDependencies = 
   let failureLabel = 'Lookup';
   try {
     const palette = args.palette || 'auto';
-    const terminal = (value: string, color = true) => formatForTerminal(value, stdout, color, environment, palette);
+    const reading = 'reading' in args && args.reading;
+    const terminal = (value: string, color = true) => {
+      if (!reading) return formatForTerminal(value, stdout, color, environment, palette);
+      const text = neutralizeTerminalText(value);
+      if (reading === 'plain') return text;
+      // Speak aligned labels and values in sequence, without a fixed column
+      // width. Leave existing punctuation and evidence values intact.
+      return text.split('\n').map(line => line.trim().replace(/^(.{1,60}?) {2,}(?=\S)/u,
+        (_, label: string) => label.endsWith(':') ? label + ' ' : label + ': ')).join('\n');
+    };
     const beginProgress = (message: string): TerminalProgress => {
       const terminalOutput = 'output' in args
         && args.output === 'terminal'
         && 'quiet' in args
         && 'color' in args;
       const eventOutput = 'events' in args && args.events;
-      const enabled = terminalOutput && !args.quiet && !eventOutput;
+      const enabled = terminalOutput && !args.quiet && !eventOutput && !reading;
       progress = createTerminalProgress(stderr, {
         enabled,
         color: terminalOutput ? args.color : false,
@@ -247,11 +254,12 @@ async function runParsedCli(args: CliArguments, dependencies: CliDependencies = 
         reason: error.reason,
         exitCode: EXIT_CODES.USAGE,
       });
-      if (!eventProgress.current?.enabled) write(stderr, `Usage error: ${boundedCliErrorMessage(error, 'Invalid command')}\n`);
+      if (!eventProgress.current?.enabled) write(stderr, formatCliProblem('Usage error', error, 'Invalid command.', args.action));
       return EXIT_CODES.USAGE;
     }
     eventProgress.current?.emit({ event: 'failed', state: 'operational', exitCode: EXIT_CODES.LOOKUP_FAILED });
-    if (!eventProgress.current?.enabled) write(stderr, `${failureLabel} failed: ${boundedCliErrorMessage(error, 'Unexpected command failure')}\n`);
+    if (!eventProgress.current?.enabled) write(stderr, formatCliProblem(`${failureLabel} failed`, error,
+      'The operation did not complete. Diagnostic details withheld.', args.action));
     return EXIT_CODES.LOOKUP_FAILED;
   }
 }
@@ -282,10 +290,10 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
           return EXIT_CODES.CANCELLED;
         }
         if (error instanceof CliUsageError) {
-          write(stderr, `Usage error: ${boundedCliErrorMessage(error, 'Invalid interactive selection')}\n`);
+          write(stderr, formatCliProblem('Usage error', error, 'Invalid interactive selection.'));
           return EXIT_CODES.USAGE;
         }
-        write(stderr, `CLI startup failed: ${boundedCliErrorMessage(error, 'Interactive launch failed')}\n`);
+        write(stderr, formatCliProblem('CLI startup failed', error, 'Interactive launch failed.'));
         return EXIT_CODES.INTERNAL_ERROR;
       }
     }
@@ -296,10 +304,11 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     args = parseCliArguments(argv, files);
   } catch (error) {
     if (error instanceof CliUsageError) {
-      write(stderr, `Usage error: ${boundedCliErrorMessage(error, 'Invalid command')}\n`);
+      const command = Array.isArray(argv) && isCliCommand(argv[0]) ? argv[0] : undefined;
+      write(stderr, formatCliProblem('Usage error', error, 'Invalid command.', command));
       return EXIT_CODES.USAGE;
     }
-    write(stderr, `CLI startup failed: ${boundedCliErrorMessage(error, 'Unexpected command failure')}\n`);
+    write(stderr, formatCliProblem('CLI startup failed', error, 'Unexpected command failure.'));
     return EXIT_CODES.INTERNAL_ERROR;
   }
   let checkpoint: Readonly<{ publish(content: string): Promise<void>; release(): Promise<number> }> | null = null;
@@ -326,6 +335,11 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
     const selectedReport = args.destination ?? (args.action === 'lookup' ? args.saveLookup : undefined);
     if (selectedReport && args.action !== 'case' && args.action !== 'workflow-run' && args.action !== 'indicator-set') {
       const admission = await preflightPrivateOutput(selectedReport, args.force === true);
+      if (!admission.force && isCliCommand(args.action) && commandDefinition(args.action).execution.networkEffect !== 'offline'
+        && !('plan' in args && args.plan)) {
+        dependencies.signal?.throwIfAborted();
+        await (dependencies.checkNewReportSupport ?? checkNewReportSupport)(selectedReport);
+      }
       const save = dependencies.writePrivateFile ?? writePrivateFile;
       const { signal } = dependencies;
       const ask = async (prompt: string) => boundedInteractiveAnswer(
@@ -349,7 +363,7 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
               const action = (await ask(prompt)).toLowerCase();
               if (canRetry && (action === 'r' || action === 'retry')) return 'retry';
               if (action === 's' || action === 'save' || action === 'save as') {
-                const saveAs = await ask('New file path (without quotes, Enter to cancel): ');
+                const saveAs = interactivePath(await ask('New file path (Enter to cancel): '));
                 if (saveAs) return { saveAs };
                 break;
               }
@@ -420,10 +434,10 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
       return EXIT_CODES.CANCELLED;
     }
     if (error instanceof CliUsageError) {
-      write(stderr, `Usage error: ${boundedCliErrorMessage(error, 'Output file could not be written')}\n`);
+      write(stderr, formatCliProblem('Usage error', error, 'Output file could not be written.', args.action));
       return EXIT_CODES.USAGE;
     }
-    write(stderr, `Output failed: ${boundedCliErrorMessage(error, 'Output file could not be written')}\n`);
+    write(stderr, formatCliProblem('Output failed', error, 'Output file could not be written.', args.action));
     return EXIT_CODES.LOOKUP_FAILED;
   } finally {
     if (checkpoint && await checkpoint.release() > 0) {

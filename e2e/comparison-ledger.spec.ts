@@ -360,6 +360,14 @@ test('reviews retained case, website and watchlist changes without turning incom
   await expect(caseRow.locator('.side-metadata').nth(1).getByText('incomplete', { exact: true })).toBeVisible();
   await expect(caseRow.getByRole('region', { name: 'Earlier source metadata' })).toBeVisible();
   await expect(caseRow.getByRole('region', { name: 'Later source metadata' })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(caseRow).toBeHidden();
+  const printed = review.locator('.ledger-cards');
+  await expect(printed.getByText('registered', { exact: true })).toBeVisible();
+  await expect(printed.getByText('unknown', { exact: true })).toBeVisible();
+  await expect(printed.getByRole('checkbox')).toHaveCount(0);
+  await page.emulateMedia({ media: 'screen' });
+  await expect(caseRow).toBeVisible();
   await expect(review.getByRole('link', { name: 'Open owning record' })).toHaveAttribute(
     'href',
     '/cases?case=ledger-case&section=evidence',
@@ -520,7 +528,7 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
     const desktopLedger = review.locator('.ledger-table');
     await expect(desktopLedger).toHaveCount(1);
     await expect(desktopLedger).toBeHidden();
-    await expect(card.locator('.state-label')).toHaveText('Different');
+    await expect(card.locator('.state-label')).toHaveText('Not compared');
     await expectNoHorizontalOverflow(page);
   }
 
@@ -558,16 +566,13 @@ test('uses exact stacked cards without page overflow at narrow supported widths'
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`exact-comparison-${theme}-${width}.png`) }); }
     }
   }
-  await desktop.getByRole('button', { name: /^Inspect exact values/u }).press('Enter');
+  await desktop.getByRole('button', { name: /^Inspect exact values/u, expanded: true }).press('Enter');
   await expect(expanded).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   expect(requests).toEqual([]);
 });
 
-test('shows exact saved website observations and distinct clocks without recollecting or rewriting them', async ({ page }, testInfo) => {
-  const domain = 'comparison-profile.example';
-  const earlier = { ...websiteSnapshot('retained-earlier', domain, EARLIER), savedAt: MIDDLE };
-  const later = websiteSnapshot('retained-later', domain, LATER, { complete: false, technologies: [] });
+async function openWebsiteHistory(page: Page, domain: string, snapshots: WebsiteProfileSnapshot[]) {
   const fixture = sectionedLookupFixture(domain);
   const profile = { version: 1, status: 'success', observedAt: LATER, scanMode: 'deep', source: 'derived',
     durationMs: null, complete: true, truncated: false, limitations: [], diagnostics: {}, findings: [] };
@@ -583,7 +588,7 @@ test('shows exact saved website observations and distinct clocks without recolle
     }) });
   });
   await migrateLegacyBrowserData(page, {
-    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', { snapshots: [earlier, later] }),
+    'whoisleuth-website-snapshots-v1': currentBrowserLocalDocument('website_snapshots', { snapshots }),
   }, { clearStorage: true, destination: '/lookup' });
   const retainedBefore = await readBrowserLocalCollection(page, 'website_snapshots');
   await page.getByRole('radio', { name: /Deep/u }).check();
@@ -591,6 +596,60 @@ test('shows exact saved website observations and distinct clocks without recolle
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
   const manager = page.getByRole('region', { name: 'Website profile snapshots' });
+  await expect(manager.getByLabel('Earlier snapshot')).toBeEnabled();
+  return { manager, retainedBefore, lookupRequests: () => lookupRequests };
+}
+
+test('keeps conflicting website times out of directional comparisons and reports skipped imports', async ({ page }) => {
+  const domain = 'comparison-profile.example';
+  const earlier = { ...websiteSnapshot('earlier', domain, EARLIER), savedAt: '2026-06-03T00:00:00.000Z' };
+  const later = websiteSnapshot('later', domain, LATER);
+  const tie = websiteSnapshot('tied-a', domain, MIDDLE);
+  const conflict = websiteSnapshot('tied-b', domain, MIDDLE, { technologies: [] });
+  const history = Array.from({ length: 8 }, (_, i) => websiteSnapshot(`previous-${i}`, domain,
+    new Date(Date.parse(EARLIER) - (i + 1) * 60_000).toISOString()));
+  const { manager, retainedBefore, lookupRequests } = await openWebsiteHistory(page, domain, [earlier, tie, conflict, later, ...history]);
+  const before = manager.getByLabel('Earlier snapshot');
+  const after = manager.getByLabel('Later snapshot');
+  const comparison = manager.getByRole('heading', { name: 'Selected website observations' });
+  await expect(after).toHaveValue(later.id);
+  await expect(before).toHaveValue('');
+  await expect(manager.getByText(/Conflicting snapshots share/u)).toBeVisible();
+  await before.selectOption(earlier.id);
+  await expect(comparison).toBeVisible();
+  await before.selectOption(tie.id);
+  await expect(comparison).toHaveCount(0);
+  await before.selectOption(later.id);
+  await expect(manager.getByText(/strictly after the earlier one/u)).toBeVisible();
+  await expect(comparison).toHaveCount(0);
+  await after.selectOption(earlier.id);
+  await expect(manager.getByText(/strictly after the earlier one/u)).toBeVisible();
+  await expect(comparison).toHaveCount(0);
+  await manager.getByText('Manage 12 saved snapshots').click();
+  await expect(manager.getByRole('button', { name: /^Delete snapshot observed/u })).toHaveCount(12);
+  for (const id of ['tied-a', 'tied-b']) {
+    await expect(manager.getByRole('button', { name: new RegExp(`^Delete snapshot observed .*2026.*UTC.*${id}$`, 'u') })).toBeVisible();
+  }
+  const upload = async (item: WebsiteProfileSnapshot) => manager.locator('input[type=file]').setInputFiles({
+    name: 'snapshots.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(currentBrowserLocalDocument('website_snapshots', { snapshots: [item] }))),
+  });
+  await upload({ ...later, domain: 'unrelated.example' });
+  await expect(manager.getByRole('status')).toContainText('different domain or observation scope');
+  expect(await readBrowserLocalCollection(page, 'website_snapshots')).toEqual(retainedBefore);
+  await upload(websiteSnapshot('overflow', domain, LATER));
+  await expect(manager.getByRole('status')).toContainText(/Skipped 1\..*per-domain or total storage capacity/u);
+  expect((await readBrowserLocalCollection(page, 'website_snapshots')).records).toEqual(retainedBefore.records);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  expect(lookupRequests()).toBe(1);
+});
+
+test('shows exact saved website observations and distinct clocks without recollecting or rewriting them', async ({ page }, testInfo) => {
+  const domain = 'comparison-profile.example';
+  const earlier = { ...websiteSnapshot('retained-earlier', domain, EARLIER), savedAt: MIDDLE };
+  const later = websiteSnapshot('retained-later', domain, LATER, { complete: false, technologies: [] });
+  const { manager, retainedBefore, lookupRequests } = await openWebsiteHistory(page, domain, [earlier, later]);
   await manager.getByLabel('Earlier snapshot').selectOption(earlier.id);
   await manager.getByLabel('Later snapshot').selectOption(later.id);
   const first = manager.getByRole('region', { name: 'Earlier website observation' });
@@ -601,12 +660,20 @@ test('shows exact saved website observations and distinct clocks without recolle
   expect(await first.locator('dd').nth(1).textContent()).not.toBe(await first.locator('dd').nth(2).textContent());
   await expect(first.getByText('Complete', { exact: true })).toBeVisible();
   await expect(second.getByText('Partial', { exact: true })).toBeVisible();
-  await expect(manager.getByText(/Apparent absences remain incomparable/u)).toBeVisible();
+  await expect(manager.getByText(/A missing value does not prove/u)).toBeVisible();
+  await expect(manager.getByText('Complete → Partial', { exact: true })).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await first.scrollIntoViewIfNeeded();
+      const save = manager.getByRole('button', { name: 'Save current snapshot' });
+      await expect(save).toBeVisible();
+      expect(await save.evaluate(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        return range.getClientRects().length;
+      })).toBe(1);
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) await manager.screenshot({ path: testInfo.outputPath(`website-comparison-${theme}-${width}.png`) });
     }
@@ -614,7 +681,7 @@ test('shows exact saved website observations and distinct clocks without recolle
   const retainedAfter = await readBrowserLocalCollection(page, 'website_snapshots');
   expect(retainedAfter.records).toEqual(retainedBefore.records);
   expect(retainedAfter.manifest.revision).toBe(retainedBefore.manifest.revision);
-  expect(lookupRequests).toBe(1);
+  expect(lookupRequests()).toBe(1);
 });
 
 test('selects two or three exact Case checkpoints without saving a timeline or substituting endpoints', async ({ page }, testInfo) => {

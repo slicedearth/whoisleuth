@@ -147,31 +147,50 @@ export function analystReviewQueue(
 }
 
 export function analystReviewWaitingReasons(item: AnalystReviewInboxItem, now: unknown) {
-  if (analystReviewQueue(item, now) === 'reviewed') return [];
+  const future = futureFollowUp(item, timestamp(now));
+  return primaryReviewQueue(item, future) === 'reviewed' ? [] : waitingReasons(item, future);
+}
+
+function futureFollowUp(item: AnalystReviewInboxItem, now: string | null): boolean {
+  const due = timestamp(item.dueAt);
+  return now !== null && due !== null && due > now;
+}
+
+function waitingReasons(item: AnalystReviewInboxItem, future: boolean) {
   const reasons: Array<Readonly<{ kind: 'evidence' | 'provider' | 'analyst' | 'time'; reason: string }>> = [...item.waitingOn ?? []];
   if (item.lifecycle.invalidated || item.lifecycle.recurred || item.lifecycle.expired || item.lifecycle.reviewDue) {
     reasons.push({ kind: 'analyst', reason: item.lifecycle.reason });
   } else if (item.lifecycle.state === 'expected' || item.lifecycle.state === 'suppressed') {
     reasons.push({ kind: item.lifecycle.decision?.reviewDueAt || item.lifecycle.decision?.expiresAt ? 'time' : 'analyst', reason: item.lifecycle.reason });
   }
-  const nowAt = timestamp(now), dueAt = timestamp(item.dueAt);
-  if (nowAt && dueAt && Date.parse(dueAt) > Date.parse(nowAt)) {
+  if (future) {
     reasons.push({ kind: 'time', reason: 'The recorded follow-up time has not arrived.' });
   }
   return reasons;
 }
 
 /** Dependencies overlap action queues: waiting for evidence must not hide work. */
-export function analystReviewMatchesQueue(item: AnalystReviewInboxItem, queue: AnalystReviewQueue, now: unknown): boolean {
-  return queue === 'all' || analystReviewQueue(item, now) === queue
-    || (queue === 'waiting' && analystReviewWaitingReasons(item, now).length > 0);
+export function analystReviewQueues(items: readonly AnalystReviewInboxItem[], now: unknown) {
+  const clock = timestamp(now);
+  const groups: Record<Exclude<AnalystReviewQueue, 'all'>, AnalystReviewInboxItem[]> = {
+    needs_action: [], changed: [], waiting: [], reviewed: [],
+  };
+  for (const item of items) {
+    const future = futureFollowUp(item, clock);
+    const primary = primaryReviewQueue(item, future);
+    groups[primary].push(item);
+    if (primary !== 'waiting' && primary !== 'reviewed' && waitingReasons(item, future).length) {
+      groups.waiting.push(item);
+    }
+  }
+  return { ...groups, all: items };
 }
 
 export function analystReviewQueueMembership(
   item: AnalystReviewInboxItem,
   now: unknown,
 ): Readonly<{ queue: Exclude<AnalystReviewQueue, 'all'>; reason: string }> {
-  const future = Date.parse(timestamp(item.dueAt) ?? '') > Date.parse(timestamp(now) ?? '');
+  const future = futureFollowUp(item, timestamp(now));
   const queue = primaryReviewQueue(item, future);
   if (queue === 'reviewed') return { queue, reason: 'The retained resolved decision still applies. This item is outside the action queues.' };
   if (queue === 'waiting' && !deferredLifecycle(item)) return { queue, reason: 'The retained follow-up time has not arrived.' };

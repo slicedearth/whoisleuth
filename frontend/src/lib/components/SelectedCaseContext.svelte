@@ -64,7 +64,7 @@
 </script>
 
 {#if !insideCaseEditor}
-<section class="selected-case" class:compact aria-label="Selected Case" aria-busy={!contextState || contextState.phase === 'loading'}>
+<section class={['selected-case', { compact }]} aria-label="Selected Case" aria-busy={!contextState || contextState.phase === 'loading'}>
   {#if record && context}
     <div class="context-heading">
       <span><span class="context-label">Selected Case</span><a href={href}>{record.domain}</a></span>

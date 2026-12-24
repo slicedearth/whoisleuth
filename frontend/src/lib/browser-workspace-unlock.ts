@@ -14,6 +14,7 @@ export function lockBrowserWorkspace(): void {
 }
 
 export function hasUnlockedBrowserWorkspace(): boolean { return unlocked !== null; }
+export function unlockedBrowserWorkspaceId(): string | null { return unlocked?.id ?? null; }
 
 export function unlockedBrowserWorkspaceCodec(id: string, metadata: BrowserWorkspaceEncryption): BrowserLocalDataCodec {
   if (!unlocked || unlocked.id !== id || unlocked.identity !== workspaceEncryptionIdentity(metadata)) {

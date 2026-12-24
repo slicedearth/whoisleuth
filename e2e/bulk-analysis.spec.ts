@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
 import { invalidDomains } from './bulk-analysis-fixtures';
 
@@ -172,6 +172,46 @@ test('refreshing selected Cases appends dated Bulk evidence to the existing inci
   expect(refreshed?.evidenceHistory[0]).toMatchObject({ source: 'bulk', availability: 'registered', capturedAt: observedAt });
   expect(saved.records.find(item => item.value.id === undated.id)?.value.evidenceHistory).toEqual([]);
 });
+test('a long list keeps column labels visible without taking over the phone editor', async ({ page }) => {
+  await page.setViewportSize({ width:375, height:844 });
+  const input = page.locator('#domains');
+  const domains = Array.from({ length:10 }, (_, i) => 'entry-' + i + '.example');
+  await input.fill(domains.join('\n'));
+  const scan = page.getByRole('button', { name:'Scan 10 domains' });
+  await expect(scan).toBeEnabled();
+  await expect(scan).not.toHaveCSS('position', 'sticky');
+  await input.blur();
+  await expect(scan).toHaveCSS('position', 'sticky');
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width:1536, height:740 });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json:{
+      availability:{ applicable:true, domain, state:'registered', confidence:'high', registrarName:'Fixture registrar' },
+      diagnostics:{ version:7, rdap:{ status:'complete' }, whois:{ status:'skipped' }, availability:{ status:'complete' } },
+    } });
+  });
+  await scan.click();
+  await expect(page.locator('.status')).toHaveText('Completed 10 of 10 lookups.', { timeout:20_000 });
+  await selectBulkResultView(page, 'List');
+  const frame = page.locator('.results-table');
+  await expect(frame.locator('td[data-label="Domain"]')).toHaveCount(10);
+  await expect(frame.locator('.source-label').first()).toHaveText('Sources complete');
+  await expect(frame).toHaveAttribute('tabindex','0');
+  await frame.focus();
+  const heading = frame.getByRole('columnheader').first();
+  await expect(heading).toBeVisible();
+  const offset = async () => (await boundingBox(heading)).y - (await boundingBox(frame)).y;
+  const top = await offset();
+  await frame.press('PageDown');
+  await expect.poll(() => frame.evaluate(box => box.scrollTop)).toBeGreaterThan(80);
+  expect(Math.abs(await offset() - top)).toBeLessThan(2);
+  await expect(frame.locator('td[data-label="Domain"]').first()).toHaveCSS('position', 'sticky');
+  await page.setViewportSize({ width:375, height:740 });
+  await expect(frame).not.toHaveAttribute('tabindex', '0');
+  await expectNoHorizontalOverflow(page);
+});
+
 test('the scan action is available only when the queue contains a target', async ({ page }) => {
   const scanButton = page.getByRole('button', { name: /^Scan(?: \d+)? domains?$/u });
   await expect(scanButton).toBeDisabled();
@@ -691,7 +731,37 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   await expect(websiteCell).toBeHidden();
   await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
   await expect(websiteCell).toBeVisible();
-  await expect(websiteCell).toHaveText('Website not collected · MX+SPF');
+  await expect(websiteCell).toHaveText('Not collected · MX+SPF');
+  const riskToggle = firstRow.getByLabel(`Risk factors for ${domains[0]}`, { exact: true });
+  await riskToggle.click();
+  const explanation = page.getByRole('region', { name: `Risk explanation for ${domains[0]}`, exact: true });
+  await expect(explanation).toBeVisible();
+  for (const width of [320, 768, 1024, 1250, 1280, 1440, 393]) {
+    await page.setViewportSize({ width, height: 852 });
+    const facts = await explanation.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const row = element.closest('tr')!.previousElementSibling!;
+      const website = row.querySelector('td[data-label="Website"]')!;
+      const cell = website.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(website);
+      return {
+        width: rect.width,
+        share: rect.width / row.getBoundingClientRect().width,
+        separate: cell.bottom <= rect.top && cell.width > 0,
+        textFits: [...range.getClientRects()].every(line => line.left >= cell.left - 1 && line.right <= cell.right + 1),
+        caseRight: row.querySelector('td[data-label="Case"]')!.getBoundingClientRect().right,
+        action: row.querySelector('[data-open-lookup]')!.getBoundingClientRect().right,
+      };
+    });
+    expect(facts.width).toBeGreaterThan(Math.min(width - 128, 270));
+    expect(facts.share).toBeGreaterThan(0.85);
+    expect(facts.separate && facts.textFits).toBe(true);
+    expect(facts.action).toBeLessThan(width);
+    if (width >= 1280) expect(facts.caseRight).toBeLessThanOrEqual(width);
+    await expectNoHorizontalOverflow(page);
+  }
+  await riskToggle.click();
 
   await selectBulkResultView(page, 'Review');
   await expect(page.getByRole('region', { name: 'Review one result' })).toBeVisible();
@@ -746,7 +816,7 @@ test('keeps an expected missing registry protocol out of limited Bulk outcomes',
   await sourceCoverage.selectOption('complete');
   await selectBulkResultView(page, 'Review');
   await expect(page.getByRole('region', { name: 'Review one result' })).toContainText(
-    'whois: unsupported (no IANA-published service)',
+    'WHOIS: unsupported (no IANA-published service)',
   );
   await page.getByRole('button', { name: 'Next unresolved' }).click();
   const officialLookup = page.getByRole('region', { name: 'Review one result' }).getByRole('link', { name: /Open official registry lookup/ });
@@ -869,7 +939,7 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   }
   await cockpit.getByRole('button', { name: 'Disable shortcuts' }).click();
   await expect(markReviewed).not.toHaveAttribute('aria-keyshortcuts');
-  await expect(cockpit.getByText('Evidence freshness')).toBeVisible();
+  await expect(cockpit.getByText('Local check age')).toBeVisible();
   await cockpit.getByRole('button', { name: 'Create case' }).click();
   await expect(cockpit.getByLabel('Case disposition')).toBeEnabled();
   await cockpit.getByLabel('Case disposition').selectOption('suspicious');
@@ -901,8 +971,12 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
   const issuerRow = comparison.getByRole('row', { name: /Certificate TLS issuer label/u });
   await expect(issuerRow).toContainText('CN=Fixture Authority One');
   await expect(issuerRow).toContainText('CN=Fixture Authority Two');
+  await expect(issuerRow.locator('.exact-value mark').first()).toBeVisible();
+  await expect(comparison.locator('tr:not([data-state="different"]) .exact-value mark')).toHaveCount(0);
   await expect(comparison.getByRole('row', { name: /Certificate TLS public-key fingerprint/u })).toBeVisible();
   await expect(comparison.getByText('Evidence freshness')).toBeVisible();
+  // Neither response gave an overall time, so the times they were received must not date the comparison.
+  await expect(comparison.locator('time')).toHaveCount(0);
   await expect(comparison.getByRole('link', { name: 'View result row' })).toHaveCount(56);
 
   const downloadPromise = page.waitForEvent('download');
@@ -916,6 +990,8 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
       version: 3,
       leftDomain: expect.any(String),
       rightDomain: expect.any(String),
+      observedAt: null,
+      freshness: { state: 'unknown' },
     },
   });
   expect(exported.integrity.digestSha256).toMatch(/^sha256:[a-f0-9]{64}$/u);
@@ -992,6 +1068,7 @@ test('persists named review views and per-domain review state without restarting
     });
   });
   await runBulkScan(page, ['limited-review.example', 'complete-review.example']);
+  await expect(page.getByLabel('Review state for limited-review.example')).toHaveValue('unreviewed');
   await openBulkWorkspaceTools(page, 'review');
 
   await page.getByLabel('Review state for limited-review.example').selectOption('reviewing');
@@ -1186,10 +1263,10 @@ test('keeps partial Bulk Risk evidence inconclusive and outside the comparable s
     'partial-risk.example',
     'partial-web.example',
   ]);
-  await partial.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
-  await expect(partial.locator('td[data-label="Risk"]')).toContainText(/source evidence is partial or unavailable/u);
-  await web.locator('td[data-label="Risk"] summary[aria-label*="Risk factors"]').click();
-  await expect(web.locator('td[data-label="Risk"]')).toContainText('Incomplete or unknown web collection; score is not comparable.');
+  await partial.getByRole('button', { name: /Risk factors/u }).click();
+  await expect(page.getByRole('region', { name: 'Risk explanation for partial-risk.example' })).toContainText(/source evidence is partial or unavailable/u);
+  await web.getByRole('button', { name: /Risk factors/u }).click();
+  await expect(page.getByRole('region', { name: 'Risk explanation for partial-web.example' })).toContainText('Incomplete or unknown web collection; score is not comparable.');
 });
 
 test('keeps the current queue, results, filters, sort, and page during console navigation only', async ({ page }) => {
@@ -1249,6 +1326,8 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(page.getByRole('button', { name: 'Create case for none.example', exact: true })).toBeVisible();
   await expect(row('one-case.example').getByRole('combobox', { name: 'Disposition for one-case.example' })).toBeVisible();
   await expect(row('one-case.example').getByLabel('Incident Case')).toHaveCount(0);
+  await expect(row('one-case.example').getByRole('link', { name: 'Open case for one-case.example' }))
+    .toHaveAttribute('href', `/cases?case=${encodeURIComponent(single.id)}`);
   // Two independent incidents need an explicit choice before a disposition is shown.
   const picker = row('two-cases.example').getByLabel('Incident Case');
   await expect(picker).toBeVisible();
@@ -1266,10 +1345,20 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(row('skipped-only.example')).toHaveCount(1);
   await expect(row('one-case.example')).toHaveCount(0);
   await coverage.selectOption('');
-  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
+  for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1250, 'light'], [1280, 'light'], [1280, 'dark'], [1440, 'dark'], [1600, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);
     await expectNoHorizontalOverflow(page);
+    const single = row('one-case.example');
+    if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
+    const disposition = single.getByRole('combobox', { name: 'Disposition for one-case.example' });
+    await expectOptionTextFits(disposition, 'all');
+    const clipped = await disposition.evaluate(select => {
+      const table = select.closest('.results-table')!.getBoundingClientRect();
+      const control = select.getBoundingClientRect();
+      return Math.max(table.left - control.left, control.right - table.right);
+    });
+    expect(clipped, `Disposition control clipped at ${width}px`).toBeLessThanOrEqual(1);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
   }
 });

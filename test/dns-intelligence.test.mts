@@ -203,6 +203,10 @@ test('MX, policy, and CAA normalization retains only bounded material records', 
   assert.deepEqual(normalizeTxtPolicies([
     ['verification=secret'], ['v=spf1 ', 'include:mail.example -all'], ['V=SPF1 -ALL'], ['v=spf1\n-all'],
   ], 'v=spf1').records, ['V=SPF1 -ALL', 'v=spf1 include:mail.example -all']);
+  assert.deepEqual(normalizeCaa([{ critical: 0, issuemail: 'ca.example' },
+    { critical: 0, issue: 'ca.example', iodef: 'other' }]), {
+    records: [{ critical: 0, tag: 'issuemail', value: 'ca.example' }], discarded: 1, truncated: false,
+  });
   assert.deepEqual(normalizeCaa([
     { critical: 0, tag: 'issue', value: 'ca.example' },
     { critical: 0, tag: 'ISSUE', value: 'ca.example' },

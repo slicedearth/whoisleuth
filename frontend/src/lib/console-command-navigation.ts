@@ -20,9 +20,9 @@ export const consoleCommandNavigation: readonly ConsoleCommandNavigationItem[] =
   )),
   ...monitorViewNavigation.flatMap(({ group, views }) => views
     .filter(({ view }) => view !== 'inbox' && view !== 'watchlists')
-    .map(({ view, label, detail }) => ({
+    .map(({ view, icon, label, detail }) => ({
       href: `/monitor?view=${view}`, label, detail, group,
-      icon: 'watchlist' as const, keywords: ['monitor', 'saved work', view],
+      icon, keywords: ['monitor', 'saved work', view],
     }))),
   ...referenceResources.map((item) => ({ ...item, group: 'Reference' })),
   ...publicCommands,

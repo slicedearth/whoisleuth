@@ -14,7 +14,7 @@ import {
 import { execFile as execFileCallback } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
-import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,12 +26,13 @@ import {
   WHOISLEUTH_SOURCE_REPOSITORY_GIT_URL,
 } from '../packages/analysis/project-metadata.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
+import { MAX_SNAPSHOT_ENTRIES } from '../packages/contracts/common-infrastructure.mts';
 import {
   readBoundedRegularFile,
   readBoundedRegularFileWithin,
 } from '../lib/bounded-file.mts';
 import { inspectReleaseVersionIdentity, normalizeSemanticVersion } from './release-version-check.mts';
-import { buildThirdPartyNotices } from './third-party-notices.mts';
+import { buildThirdPartyNotices, MAX_NOTICE_LOCKFILE_BYTES } from './third-party-notices.mts';
 import { checkInstalledSigningTrust } from './cli-signing-package-check.mts';
 import { checkInstalledCaseFiles } from './cli-case-package-check.mts';
 import { checkInstalledDecisionChecks } from './cli-decision-check-package-check.mts';
@@ -42,7 +43,11 @@ import { checkInstalledCliEvidence, checkInstalledReadOnlyMcp } from './cli-evid
 import { checkInstalledCliWorkflows } from './cli-workflow-package-check.mts';
 import { checkInstalledCliIncidents } from './cli-incident-package-check.mts';
 import { installedDependencyEvidence } from './installed-dependency-evidence.mts';
+import { assertInstalledPackageDependencies, optionalPackageLock } from './optional-package.mts';
 import { cliArchiveDifference } from './cli-archive-difference.mts';
+import {
+  compareCliFootprints, measureDependencies, readCliFootprint, MAX_FOOTPRINT_BYTES, type CliFootprint,
+} from './cli-footprint.mts';
 import { readReviewedCandidate, validateCandidateReport } from './published-cli-check.mts';
 import {
   CLI_PACKAGE_REPORT_SCHEMA,
@@ -111,9 +116,12 @@ type CliPackageOptions = Readonly<{
   artifactDirectory?: string;
   expectedTag?: string;
   observeInventory?: (inventory: CliPackageInventory) => void;
+  observeFootprint?: (footprint: CliFootprint) => void;
 }>;
 
 type ParsedArguments = Readonly<{
+  footprint?: true;
+  compareFootprint?: string;
   compareReport?: string;
   json: boolean;
   publicationEnabled: boolean;
@@ -205,17 +213,16 @@ export const CLI_RUNTIME_DEPENDENCIES = Object.freeze([
   '@modelcontextprotocol/server',
   '@nuintun/qrcode',
   '@peculiar/asn1-schema',
+  '@peculiar/asn1-x509',
   '@peculiar/asn1-x509-logotype',
-  '@peculiar/x509',
   'asn1js',
   'fast-png',
   'fflate',
-  'maxmind',
+  'mmdb-lib',
   'parse5',
   'pdfjs-dist',
   'pkijs',
   'postal-mime',
-  'reflect-metadata',
   'saxes',
   'tldts',
   'undici',
@@ -224,6 +231,7 @@ export const CLI_RUNTIME_DEPENDENCIES = Object.freeze([
 const CLI_PACKAGE_COMPILER_CONTEXT_FILES = Object.freeze([
   'frontend/package.json',
 ]);
+const INFRASTRUCTURE_DATA = 'packages/relationships/common-infrastructure-snapshot.json';
 
 function dependencies(value: unknown): readonly DependencyEntry[] {
   if (value === undefined) return [];
@@ -353,7 +361,7 @@ export function buildCliPackageManifest(
       'lib/**/*.mjs',
       'frontend/src/lib/**/*.js',
       'packages/**/*.mjs',
-      'packages/relationships/common-infrastructure-snapshot.json',
+      INFRASTRUCTURE_DATA,
       ...CLI_PACKAGE_SUPPORT_FILES.map(([, destination]) => destination),
       'third-party-notices.txt',
     ],
@@ -366,7 +374,7 @@ export function buildCliPackageManifest(
   };
 }
 
-function parseBoundedJsonBytes(bytes: Buffer, label: string): unknown {
+function parseBoundedJsonBytes(bytes: Buffer, label: string, limits: Parameters<typeof scanBoundedJson>[1] = {}): unknown {
   let text: string;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -374,7 +382,7 @@ function parseBoundedJsonBytes(bytes: Buffer, label: string): unknown {
     throw new TypeError(`${label} is not valid UTF-8 JSON.`);
   }
   try {
-    scanBoundedJson(text);
+    scanBoundedJson(text, limits);
     return JSON.parse(text);
   } catch {
     throw new TypeError(`${label} is not valid bounded JSON.`);
@@ -388,6 +396,23 @@ async function readBoundedJson(filename: string, maxBytes = MAX_PACKAGE_GRAPH_BY
     label: path.basename(filename),
   });
   return parseBoundedJsonBytes(bytes, path.basename(filename));
+}
+
+/** The compiler reformats JSON. Ship the admitted bytes only if the values still agree. */
+export async function retainInfrastructureData(staging: string, snapshot: PackageSourceSnapshot): Promise<void> {
+  const original = snapshotBytes(snapshot, INFRASTRUCTURE_DATA);
+  const emitted = await readBoundedRegularFileWithin(staging, INFRASTRUCTURE_DATA, {
+    maximumBytes: MAX_PACKAGE_FILE_BYTES, label: 'Compiled infrastructure data',
+  });
+  if (original.equals(emitted)) return;
+  const limits = { maximumContainerItems: MAX_SNAPSHOT_ENTRIES };
+  if (!isDeepStrictEqual(parseBoundedJsonBytes(original, 'Infrastructure data', limits),
+    parseBoundedJsonBytes(emitted, 'Compiled infrastructure data', limits))) {
+    throw new TypeError('Compiled infrastructure data differs from the admitted snapshot.');
+  }
+  const temporary = INFRASTRUCTURE_DATA + '.compact';
+  await copyPackageFile(staging, temporary, original);
+  await rename(path.join(staging, temporary), path.join(staging, INFRASTRUCTURE_DATA));
 }
 
 async function dependencyGraph(repositoryRoot: string, entrySources: readonly string[]): Promise<unknown> {
@@ -475,6 +500,11 @@ export function selectMaterializedPackageSources(
   materializedSources: readonly string[],
 ): readonly string[] {
   const selected = new Set(materializedSources);
+  // A type-only edge also makes the compiler copy the entire imported module.
+  // Fail on a misplaced dependency; never silently filter a required file.
+  if (selected.has('packages/contracts/schema-lifecycle.mts')) {
+    throw new TypeError('CLI sources must use runtime contracts, not the repository schema inventory.');
+  }
   for (const source of runtimeSources) {
     if (!selected.has(source)) {
       throw new TypeError(`CLI dependency graph source ${source} is not reachable from the materialised entrypoint closure.`);
@@ -488,10 +518,13 @@ function parsePackResult(value: unknown): JsonRecord {
   return record(value[0], 'npm pack result');
 }
 
-type CliInstalledInput = Readonly<{ repositoryRoot: string; manifest: JsonRecord; publicationEnabled: boolean }>;
+// `reviewedLock` is the bounded runtime projection of the one reviewed repository
+// lock; the independent installation must resolve exactly those identities.
+type CliInstalledInput = Readonly<{ repositoryRoot: string; manifest: JsonRecord; publicationEnabled: boolean; reviewedLock: JsonRecord }>;
 
-async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
+async function verifyInstalledCli(tarball: string, input: CliInstalledInput, measure = false) {
   const { repositoryRoot, manifest, publicationEnabled } = input;
+  const reviewedLock = record(input.reviewedLock, 'Reviewed CLI runtime lock');
   return withPackageInstallation(async ({ temporary: temporaryRoot, installed: installRoot, environment: commonEnvironment }) => {
     await writeFile(path.join(installRoot, 'package.json'), '{"private":true}\n', 'utf8');
     await execFile(...npmInvocation(['install', '--package-lock=true', '--ignore-scripts', '--no-audit', '--no-fund', tarball]), {
@@ -503,6 +536,14 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
       env: commonEnvironment,
     });
     const packageName = boundedString(manifest.name, 'Generated package name', 128);
+    // Compare npm's actual fresh resolution with the reviewed lock: every installed
+    // runtime identity, each direct dependency where the CLI resolves it, and every
+    // mandatory reviewed identity. Nothing seeds or alters the resolver.
+    assertInstalledPackageDependencies(
+      await readBoundedJson(path.join(installRoot, 'package-lock.json'), MAX_NOTICE_LOCKFILE_BYTES),
+      reviewedLock, CLI_RUNTIME_DEPENDENCIES, packageName,
+      { installedFrom: `node_modules/${packageName}`, requireReviewedClosure: true },
+    );
     const packageVersion = boundedString(manifest.version, 'Generated package version', 128);
     const executable = path.join(installRoot, 'node_modules', ...packageName.split('/'), 'bin', 'whoisleuth.mjs');
     const installedManifest = record(await readBoundedJson(path.join(path.dirname(executable), '..', 'package.json')), 'Installed package manifest');
@@ -604,7 +645,8 @@ async function verifyInstalledCli(tarball: string, input: CliInstalledInput) {
 
     const digest = createHash('sha256').update(await readFile(tarball)).digest('hex');
     const dependencies = await installedDependencyEvidence(installRoot, packageName, digest);
-    return { installedChecks, runtimeDependencies, dependencies };
+    const sizes = measure ? measureDependencies(installRoot, dependencies) : undefined;
+    return { installedChecks, runtimeDependencies, dependencies, sizes };
   });
 }
 
@@ -662,10 +704,11 @@ export async function checkReviewedCliInstallation(
   const { candidate, archiveBytes } = await readReviewedCandidate(normalizeSemanticVersion(version),
     path.join(directory, 'cli-package-report.json'), path.join(directory, `whoisleuth-cli-${version}.tgz`));
   if (candidate.archiveSha256 !== expectedDigest) throw new TypeError('Archive differs from the release job digest.');
+  const lockfile = await readBoundedJson(path.join(repositoryRoot, 'package-lock.json'));
   const manifest = buildCliPackageManifest(
     await readBoundedJson(path.join(repositoryRoot, 'package.json')),
     await readBoundedJson(path.join(repositoryRoot, 'packages/cli/package.template.json')),
-    await readBoundedJson(path.join(repositoryRoot, 'package-lock.json')),
+    lockfile,
     { publicationEnabled: true },
   );
   if (manifest.version !== version || !isDeepStrictEqual(manifest.dependencies, candidate.runtimeDependencies)) {
@@ -675,7 +718,7 @@ export async function checkReviewedCliInstallation(
   try {
     const snapshot = path.join(temporary, candidate.archiveFilename);
     await writeFile(snapshot, archiveBytes, { flag: 'wx', mode: 0o600 });
-    const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true });
+    const result = await install(snapshot, { repositoryRoot, manifest, publicationEnabled: true, reviewedLock: optionalPackageLock(manifest, lockfile) });
     const passed = new Set(result.installedChecks);
     if (!candidate.installedChecks.every(check => passed.has(check))) {
       throw new Error('Not all reviewed installed commands completed on the second platform.');
@@ -780,8 +823,11 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       stagingRoot,
       sourceRoot,
       CLI_PACKAGE_ENTRY_MODULES,
-      { compilerRoot: sourceRoot, dependencyRoot: sourceRoot },
+      // Only first-party modules are compiled. Licences, attribution and
+      // third-party notices are separate, required package entries.
+      { compilerRoot: sourceRoot, dependencyRoot: sourceRoot, removeComments: true },
     );
+    await retainInfrastructureData(stagingRoot, sourceSnapshot);
     await chmod(path.join(stagingRoot, 'bin', 'whoisleuth.mjs'), 0o755);
     await Promise.all([
       assertPackageSourceSnapshot(repositoryRoot, sourceSnapshot),
@@ -863,9 +909,10 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     if (publicationEnabled && options.expectedTag !== `v${packageVersion}`) throw new TypeError(`Release-candidate tag must equal v${packageVersion}.`);
     const checkArchive = (archive: string) => verifyPackageRuntimes(
       fileURLToPath(import.meta.url), archive, MAX_CLI_PACKAGE_PACKED_BYTES,
-      { repositoryRoot, manifest, publicationEnabled }, verifyInstalledCli,
+      { repositoryRoot, manifest, publicationEnabled, reviewedLock: optionalPackageLock(manifest, lockfile) },
+      (file, input) => verifyInstalledCli(file, input, !!options.observeFootprint),
     );
-    const { installedChecks, runtimeDependencies, dependencies } = await checkArchive(tarball);
+    const { installedChecks, runtimeDependencies, dependencies, sizes } = await checkArchive(tarball);
 
     let archiveFilename: string | null = null;
     let archiveSha256: string | null = null;
@@ -902,6 +949,19 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       sourceBreakdown: sourceBreakdown(sourceSnapshot, supportSnapshot, manifestSnapshot),
     });
     options.observeInventory?.(inventory);
+    if (options.observeFootprint) {
+      const { os, cpu, libc } = dependencies.installationPlatform;
+      const files = (packResult.files as JsonRecord[]).map((file, index) => [entries[index], file.size]);
+      const footprint = readCliFootprint({
+        format: 1, version: packageVersion, platform: [os, cpu, libc].filter(Boolean).join('-'),
+        sourceBytes: inventory.sourceAdmissionBytes, packedBytes,
+        files: Object.fromEntries(files), dependencies: sizes,
+      });
+      if (Object.values(footprint.files).reduce((a, b) => a + b, 0) !== unpackedBytes) {
+        throw new TypeError('Package footprint does not match the unpacked byte count.');
+      }
+      options.observeFootprint(footprint);
+    }
     const report = Object.freeze({
       schema: CLI_PACKAGE_REPORT_SCHEMA,
       version: CLI_PACKAGE_REPORT_VERSION,
@@ -971,10 +1031,13 @@ export function formatCliPackageReport(
 }
 
 export function parseArguments(args: readonly string[]): ParsedArguments {
+  const usage = 'Usage: node tools/cli-package.mts [--json] | --compare-report <file> | --footprint | --compare-footprint <file> | --release-candidate <directory> --tag <vX.Y.Z> [--json]';
   if (args.length === 0) return { json: false, publicationEnabled: false };
   if (args.length === 1 && args[0] === '--json') return { json: true, publicationEnabled: false };
-  if (args.length === 2 && args[0] === '--compare-report' && args[1] && args[1].length <= 1_024 && !args[1].startsWith('-')) {
-    return { json: false, publicationEnabled: false, compareReport: args[1] };
+  if (args.length === 1 && args[0] === '--footprint') return { json: false, publicationEnabled: false, footprint: true };
+  if (args.length === 2 && args[1] && args[1].length <= 1_024 && !args[1].startsWith('-')) {
+    if (args[0] === '--compare-report') return { json: false, publicationEnabled: false, compareReport: args[1] };
+    if (args[0] === '--compare-footprint') return { json: false, publicationEnabled: false, compareFootprint: args[1] };
   }
 
   let json = false;
@@ -996,10 +1059,10 @@ export function parseArguments(args: readonly string[]): ParsedArguments {
       index += 1;
       continue;
     }
-    throw new TypeError('Usage: node tools/cli-package.mts [--json] | --release-candidate <directory> --tag <vX.Y.Z> [--json]');
+    throw new TypeError(usage);
   }
   if (!artifactDirectory || artifactDirectory.length > 1_024 || !expectedTag || expectedTag.length > 129) {
-    throw new TypeError('Usage: node tools/cli-package.mts [--json] | --release-candidate <directory> --tag <vX.Y.Z> [--json]');
+    throw new TypeError(usage);
   }
   return { json, publicationEnabled: true, artifactDirectory, expectedTag };
 }
@@ -1024,14 +1087,26 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
       ? record(await readBoundedJson(parsed.compareReport, 64 * 1024), 'Earlier candidate report')
       : undefined;
     const baseline = prior ? validateCandidateReport(prior, prior.packageVersion) : undefined;
+    const previous = parsed.compareFootprint
+      ? readCliFootprint(await readBoundedJson(parsed.compareFootprint, MAX_FOOTPRINT_BYTES))
+      : undefined;
+    let footprint: CliFootprint | undefined;
     let inventory: CliPackageInventory | undefined;
     const report = await checkCliPackage(repositoryRoot, {
       publicationEnabled: parsed.publicationEnabled,
       ...(parsed.artifactDirectory ? { artifactDirectory: parsed.artifactDirectory } : {}),
       ...(parsed.expectedTag ? { expectedTag: parsed.expectedTag } : {}),
       observeInventory: (measured) => { inventory = measured; },
+      ...(parsed.footprint || previous ? { observeFootprint: (value: CliFootprint) => { footprint = value; } } : {}),
     });
-    stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory, baseline)}\n`);
+    if (parsed.footprint || previous) {
+      if (!footprint) throw new TypeError('Missing package footprint.');
+      const text = previous ? compareCliFootprints(previous, footprint) : JSON.stringify(footprint);
+      if (Buffer.byteLength(text) + 1 > MAX_FOOTPRINT_BYTES) throw new TypeError('Package footprint is too large.');
+      stdout.write(text + '\n');
+    } else {
+      stdout.write(`${parsed.json ? JSON.stringify(report, null, 2) : formatCliPackageReport(report, inventory, baseline)}\n`);
+    }
     return 0;
   } catch (error) {
     stderr.write(`${error instanceof Error ? error.message : 'CLI package check failed.'}\n`);

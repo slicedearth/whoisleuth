@@ -302,7 +302,20 @@ export function normalizeRelationshipObservation(raw: unknown, sourceStoreVersio
   if (value.sourceVersion !== undefined && !positiveInteger(value.sourceVersion)) throw new TypeError('This retained relationship uses an unsupported source-evidence version; no evidence was interpreted.');
   if (sourceVersion > RELATIONSHIP_EVIDENCE_VERSION) throw new TypeError('This retained relationship uses a newer source-evidence version; no evidence was interpreted.');
   if (sourceStoreVersion === 1 && sourceVersion > 2) throw new TypeError('Relationship schema 1 cannot contain newer source evidence; no evidence was interpreted.');
-  const qualified = qualifyRelationshipSources(sourceVersion >= RELATIONSHIP_SOURCE_PROVENANCE_VERSION ? value.sourceEvidence : [], domains, { truncated: value.truncated === true, type });
+  const evidence = value.sourceEvidence;
+  const legacy = sourceVersion < RELATIONSHIP_SOURCE_PROVENANCE_VERSION;
+  const qualified = qualifyRelationshipSources(legacy ? [] : evidence, domains, {
+    truncated: value.truncated === true || (Array.isArray(value.domains) && value.domains.length > MAX_RELATIONSHIP_OBSERVATION_DOMAINS),
+    type,
+  });
+  // Older scan-only callers also wrote a current-format record with exactly
+  // one unknown placeholder per member. A named or missing contributor is not that record.
+  const scanOnly = legacy || (value.complete === false && !qualified.truncated && Array.isArray(evidence)
+    && evidence.length === domains.length && domains.every((domain, index) => {
+      const entry = record(evidence[index]);
+      return entry?.domain === domain && entry.source === 'unknown' && entry.status === 'unknown'
+        && entry.observedAt === null && entry.complete === false && entry.truncated === null;
+    }));
   const nonPublicAddress = isNonPublicAddressRelationship(type, normalizedValue);
   return {
     id,
@@ -316,14 +329,11 @@ export function normalizeRelationshipObservation(raw: unknown, sourceStoreVersio
     classification: 'derived',
     source: 'bulk_relationship_analysis',
     sourceVersion,
-    // Legacy scan timestamps remain available, but cannot qualify missing
-    // contributing-source timestamps or turn the old complete flag into proof.
-    observedAt: qualified.observedAt ?? (observedAt || null),
+    observedAt: qualified.observedAt ?? (scanOnly ? observedAt || null : null),
     sourceEvidence: qualified.sourceEvidence,
     retainedAt,
     complete: value.complete === true && qualified.complete,
-    truncated: qualified.truncated
-      || (Array.isArray(value.domains) && value.domains.length > MAX_RELATIONSHIP_OBSERVATION_DOMAINS),
+    truncated: qualified.truncated,
     limitations: observationLimitations([...(nonPublicAddress ? [NON_PUBLIC_RELATIONSHIP_LIMITATION] : []), ...(Array.isArray(value.limitations) ? value.limitations : [])]),
   };
 }
@@ -376,7 +386,10 @@ export function createRelationshipObservation(
   if (!sourceVersion || sourceVersion > RELATIONSHIP_EVIDENCE_VERSION) throw new TypeError('This relationship needs a supported source-evidence version.');
   const nonPublicAddress = isNonPublicAddressRelationship(type, normalizedValue);
   if (nonPublicAddress && sourceVersion >= RELATIONSHIP_PUBLIC_ADDRESS_VERSION) throw new TypeError('Non-public DNS answers cannot be retained as new public-infrastructure relationships.');
-  const qualified = qualifyRelationshipSources(sourceVersion >= RELATIONSHIP_SOURCE_PROVENANCE_VERSION ? raw.sourceEvidence : [], domains, { truncated: options.truncated === true, type });
+  const qualified = qualifyRelationshipSources(sourceVersion >= RELATIONSHIP_SOURCE_PROVENANCE_VERSION ? raw.sourceEvidence : [], domains, {
+    truncated: options.truncated === true || (Array.isArray(raw.domains) && raw.domains.length > MAX_RELATIONSHIP_OBSERVATION_DOMAINS),
+    type,
+  });
   // Older callers can supply their original scan timestamp. It does not
   // qualify the missing source metadata, and an explicit current projection
   // never substitutes that timestamp for unknown contributing-source times.
@@ -401,8 +414,7 @@ export function createRelationshipObservation(
     sourceEvidence: qualified.sourceEvidence,
     retainedAt,
     complete: options.complete !== false && qualified.complete,
-    truncated: qualified.truncated
-      || (Array.isArray(raw.domains) && raw.domains.length > MAX_RELATIONSHIP_OBSERVATION_DOMAINS),
+    truncated: qualified.truncated,
     limitations: observationLimitations([...(nonPublicAddress ? [NON_PUBLIC_RELATIONSHIP_LIMITATION] : []), ...(Array.isArray(options.limitations) ? options.limitations : [])]),
   };
 }

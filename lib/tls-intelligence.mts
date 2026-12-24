@@ -10,8 +10,8 @@
 import * as crypto from 'node:crypto';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
-import { domainToASCII } from 'node:url';
 
+import { normalizeEvidenceHostname } from '../packages/evidence/domain-name.mts';
 import { createObservation } from '../packages/evidence/observation.mts';
 import {
   MAX_LOOKUP_TLS_ALT_NAMES,
@@ -174,11 +174,8 @@ function boundedString(value: unknown, maxLength: number, state: Tracker): strin
 
 function normalizeTlsHostname(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 1024 || /[\u0000-\u0020\u007f]/.test(value)) return null;
-  const ascii = domainToASCII(value.trim().replace(/\.+$/, '')).toLowerCase();
-  if (!ascii || ascii.length > 253 || net.isIP(ascii)) return null;
-  const labels = ascii.split('.');
-  if (labels.some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return null;
-  return ascii;
+  const ascii = normalizeEvidenceHostname(value.trim().replace(/\.+$/, ''), false);
+  return ascii && !net.isIP(ascii) ? ascii : null;
 }
 
 function normalizeIp(value: unknown): string | null {

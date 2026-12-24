@@ -5,7 +5,7 @@ import {
   requireIsoTimestamp,
   requireRecord,
 } from './bounded-contract-normalizers.mts';
-import { normaliseRdata } from './zone-intent-review.mts';
+import { boundedRecordText, normaliseRdata } from './zone-intent-review.mts';
 import { dnsQueryState, normaliseDnsQueryCoverage } from './dns-query-coverage.mts';
 
 export const DNS_CONVERGENCE_INPUT_SCHEMA = 'whoisleuth.dns-convergence.input';
@@ -54,10 +54,11 @@ function ttl(value: unknown, label: string): number | null {
 function normaliseValue(recordType: RecordType, value: string) {
   if (recordType !== 'SOA') return normaliseRdata(recordType, value, null);
   const fields = value.trim().split(/\s+/u);
-  if (fields.length >= 2) {
-    fields[0] = fields[0]?.toLowerCase().replace(/\.$/u, '') ?? '';
-    fields[1] = fields[1]?.toLowerCase().replace(/\.$/u, '') ?? '';
+  if (fields.length !== 7 || fields.slice(2).some(field => !/^\d+$/u.test(field) || Number(field) > 0xffff_ffff)) {
+    throw new TypeError('SOA data requires two names and five unsigned 32-bit quantities.');
   }
+  fields[0] = requireDomainName(fields[0], 'SOA primary');
+  fields[1] = requireDomainName(fields[1], 'SOA mailbox');
   return { value: fields.join(' '), valueTreatment: 'normalised' as const };
 }
 
@@ -65,7 +66,7 @@ function record(value: unknown, apex: string, label: string) {
   const input = requireRecord(value, label);
   exactKeys(input, RECORD_KEYS, label);
   const recordType = type(input.type, `${label}.type`);
-  const normalised = normaliseValue(recordType, requireBoundedString(input.value, `${label}.value`, 16_384));
+  const normalised = normaliseValue(recordType, boundedRecordText(input.value, `${label}.value`, 16_384));
   return Object.freeze({
     owner: owner(input.owner, apex, `${label}.owner`),
     type: recordType,
@@ -90,7 +91,7 @@ function expectedRows(value: unknown, apex: string) {
     if (!Array.isArray(input.values) || input.values.length > 100) throw new TypeError(`expected[${index}].values must contain no more than 100 entries.`);
     const values = [...new Set(input.values.map((entry, valueIndex) => normaliseValue(
       recordType,
-      requireBoundedString(entry, `expected[${index}].values[${valueIndex}]`, 16_384),
+      boundedRecordText(entry, `expected[${index}].values[${valueIndex}]`, 16_384),
     ).value))].sort();
     return Object.freeze({ owner: recordOwner, type: recordType, values: Object.freeze(values) });
   }));
@@ -102,6 +103,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
     throw new TypeError(`DNS convergence input must use ${DNS_CONVERGENCE_INPUT_SCHEMA} version 1 or ${DNS_CONVERGENCE_INPUT_VERSION}.`);
   }
   exactKeys(input, ROOT_KEYS, 'DNS convergence input');
+  const generatedAt = requireIsoTimestamp(generatedAtValue, 'generatedAt');
   const apex = requireDomainName(input.domain, 'domain');
   const expected = expectedRows(input.expected, apex);
   if (!Array.isArray(input.snapshots) || input.snapshots.length < 2 || input.snapshots.length > MAX_DNS_CONVERGENCE_SNAPSHOTS) {
@@ -135,7 +137,24 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
   }).sort((left, right) => left.observedAt.localeCompare(right.observedAt) || left.observer.localeCompare(right.observer));
   const observers = [...new Set(snapshots.map((item) => item.observer))];
   if (observers.length < 2) throw new TypeError('DNS convergence review requires at least two distinct observer labels.');
-  const latestByObserver = observers.map((observer) => snapshots.filter((item) => item.observer === observer).at(-1)!);
+  // Keep the full history, but never choose a winner within a conflicting
+  // latest cohort or replace an ineligible cohort with an older observation.
+  const withheld: string[] = [];
+  const signature = (item: typeof snapshots[number]) => JSON.stringify([
+    item.source, item.state,
+    item.records.map(record => JSON.stringify(record)).sort(),
+    item.queries.map(query => JSON.stringify(query)).sort(),
+  ]);
+  const latestByObserver = observers.flatMap((observer) => {
+    const history = snapshots.filter(item => item.observer === observer);
+    const latest = history.at(-1)!;
+    const cohort = history.filter(item => item.observedAt === latest.observedAt);
+    if (latest.observedAt > generatedAt) withheld.push(`${observer} latest evidence is after the review time.`);
+    else if (cohort.length > 1 && new Set(cohort.map(signature)).size > 1) {
+      withheld.push(`${observer} has conflicting observations at its latest time.`);
+    } else return [latest];
+    return [];
+  });
   const keys = [...new Set([
     ...expected.map((item) => `${item.owner}\u0000${item.type}`),
     ...snapshots.flatMap((item) => item.queries.map((entry) => `${entry.owner}\u0000${entry.type}`)),
@@ -160,7 +179,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
       });
     });
     const complete = observations.filter((item) => item.state === 'observed');
-    const incomplete = observations.some((item) => item.state !== 'observed');
+    const incomplete = withheld.length > 0 || observations.some((item) => item.state !== 'observed');
     const signatures = new Set(complete.map((item) => JSON.stringify(item.values)));
     const aligned = complete.length >= 2 && signatures.size === 1;
     const matchesExpected = expectedRow
@@ -180,6 +199,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
     });
   });
   const reasons = Object.freeze([
+    ...withheld,
     ...(rows.length === 0 ? ['No comparable owner and record-type scope was supplied or observed.'] : []),
     ...rows.filter((row) => row.state !== 'converged').map((row) => `${row.owner} ${row.type} is ${row.state}.`),
     ...latestByObserver.filter((item) => item.state !== 'observed').map((item) => `${item.observer} latest evidence is ${item.state}.`),
@@ -187,7 +207,7 @@ export function reviewDnsConvergence(inputRaw: unknown, generatedAtValue = new D
   return Object.freeze({
     schema: DNS_CONVERGENCE_REVIEW_SCHEMA,
     version: DNS_CONVERGENCE_REVIEW_VERSION,
-    generatedAt: requireIsoTimestamp(generatedAtValue, 'generatedAt'),
+    generatedAt,
     domain: apex,
     state: reasons.length ? 'review' as const : 'converged' as const,
     observers: Object.freeze(observers),

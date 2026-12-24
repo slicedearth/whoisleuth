@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { verifyOfflineArtifact } from '../cli/artifact-verify.mts';
+import { buildCliLookupEvidenceView, formatCliLookupEvidenceView } from '../cli/lookup-evidence-replay.mts';
+import { buildCliLookupEvidenceDiff, formatCliLookupEvidenceDiff } from '../cli/lookup-evidence-diff.mts';
 import { buildLookupReplayCheckpointFacts } from '../frontend/src/lib/analysis/case-evidence-checkpoint.ts';
 import { LOOKUP_EVIDENCE_RENEWAL_MAX_BYTES, LOOKUP_EVIDENCE_RENEWAL_MAX_FILES } from '../frontend/src/lib/lookup-evidence-renewal-selection.ts';
 import { runLookupEvidenceReplayWorker } from '../frontend/src/lib/lookup-evidence-replay-worker.ts';
@@ -27,6 +29,8 @@ import {
   projectLookupEvidenceWhoisSourcePublication,
 } from '../frontend/src/lib/analysis/evidence-export.ts';
 import { compareRegistrySources } from '../lib/registry-comparison.mts';
+import { inspectSslblCertificate } from '../lib/sslbl-intelligence.mts';
+import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 import { buildLookupEvidenceReplayDiff } from '../lib/lookup-evidence-replay-diff.mts';
 import { caseEvidenceTimeline, currentCaseEvidence, normalizeEvidenceHistory } from '../packages/cases/case-evidence-model.mts';
 import { buildRegistryInsights } from '../lib/registry-insights.mts';
@@ -50,8 +54,8 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
     },
     query: { submitted: 'example.test', registrableDomain: 'example.test', type: 'domain' },
     diagnostics: {
-      rdap: { status: 'success', fetchedAt: '2026-07-31T00:00:00.000Z' },
-      whois: { status: 'partial', queriedAt: '2026-07-31T00:00:00.000Z' },
+      rdap: { status: 'success', fetchedAt: '2026-07-31T00:00:00.000Z', timeStatus: 'accepted' },
+      whois: { status: 'partial', queriedAt: '2026-07-31T00:00:00.000Z', timeStatus: 'accepted' },
     },
     sources: {
       rdap: {
@@ -109,7 +113,7 @@ function evidence(overrides: Record<string, unknown> = {}): Record<string, unkno
       registryComparison: {
         fields: [{ label: 'Statuses', status: 'conflict' }],
       },
-      registryInsights: { version: 2 },
+      registryInsights: { version: 3 },
       registrarPublicationComparison: null,
     },
     ...overrides,
@@ -304,13 +308,77 @@ test('replay validates and summarizes a current first-party export without raw r
   assert.ok(replay.facts.some((fact) => fact.id === 'registration.registrar'
     && fact.sourceId === 'rdap'
     && fact.sourceState === 'success'));
-  assert.ok(replay.contradictions.some((value) => value.includes('Statuses')));
+  assert.ok(!replay.contradictions.some((value) => value.includes('Statuses')), 'an unsupported supplied conflict is not evidence');
   assert.ok(replay.unknowns.some((value) => value.includes('WHOIS')));
   assert.ok(replay.recommendedSteps.some((value) => value.includes('historical evidence')));
   assert.ok(replay.graph.edges.some((edge) => edge.kind === 'presents-certificate'));
   assert.ok(replay.graph.edges.some((edge) => edge.kind === 'reviewed-hostname-match'));
   assert.ok(!replay.graph.edges.some((edge) => edge.kind === 'reviewed-runtime-trust'));
   assert.equal(JSON.stringify(replay).includes('<script>'), true);
+});
+
+test('activity needs eligible HTTP and page evidence on both sides even when the strings agree', async () => {
+  const capture = async (activityStatus:string, http='success', page='success', complete=true) => {
+    const document = evidence();
+    Object.assign((document.analysis as { availability: object }).availability, {
+      activityStatus, http:{status:http,complete}, pageIdentity:{status:page,complete:page==='success'},
+    });
+    return parseLookupEvidenceReplay(JSON.stringify(document));
+  };
+  const good = await capture('active');
+  const activity = (a:typeof good,b:typeof good) =>
+    buildLookupEvidenceReplayDiff(a,b).rows.find(row => row.id === 'fact:website.activity')?.kind;
+  assert.equal(activity(good,good),'unchanged');
+  assert.equal(activity(good,await capture('parked')),'observed_change');
+  for (const bad of [await capture('unreachable','error','unavailable',false),await capture('active','error'),
+    await capture('parked','success','partial'),await capture('active','success','success',false)]) {
+    assert.equal(activity(good,bad),'collection_quality_difference');
+    assert.equal(activity(bad,good),'collection_quality_difference');
+  }
+});
+
+test('browser and CLI compare full bounded facts without revealing undisplayed text', async () => {
+  const capture = (suffix:string, extra:boolean, truncated=false) => {
+    const document = evidence();
+    const findings = Array.from({length:12},(_,i)=>({name:`Technology ${i}`}));
+    if (extra) findings.push({name:'Unshown technology'});
+    Object.assign((document.analysis as {availability:object}).availability, {
+      http:{status:'success',complete:true,finalUrl:`https://example.test/${'a'.repeat(301)}${suffix}`},
+      pageIdentity:{status:'success',complete:true,title:'b'.repeat(301)+suffix},
+      technologyProfile:{status:'success',complete:true,findings,truncated},
+    });
+    return JSON.stringify(document);
+  };
+  const before = capture('hidden-first',false), after = capture('hidden-second',true);
+  const read = await runLookupEvidenceReplayOperation({
+    kind: 'read', file: new Blob([before]), expectedSha256: createHash('sha256').update(before).digest('hex'),
+  });
+  assert.equal(read.kind,'read');
+  const compared = await runLookupEvidenceReplayOperation({kind:'compare',left:structuredClone(read.result),file:new Blob([after])});
+  assert.equal(compared.kind,'compare');
+  const diff = await buildCliLookupEvidenceDiff(before,after);
+  assert.deepEqual(compared.result.rows,diff.comparison.rows);
+  const view = await buildCliLookupEvidenceView(after);
+  const output = JSON.stringify([compared.result,view,diff,formatCliLookupEvidenceDiff(diff),formatCliLookupEvidenceView(view)]);
+  assert.doesNotMatch(output,/hidden-first|hidden-second|Unshown technology|comparisonKeys/u);
+  const identical = await buildCliLookupEvidenceDiff(after,after);
+  const limited = buildLookupEvidenceReplayDiff(view.replay,view.replay);
+  for (const id of ['fact:website.final-url','fact:page.title','fact:technology.detected']) {
+    const row = diff.comparison.rows.find(item=>item.id === id);
+    assert.ok(row);
+    assert.equal(row.kind,'observed_change',id);
+    assert.equal(row.left,row.right);
+    assert.match(row.explanation,/beyond the displayed preview/u);
+    assert.equal(identical.comparison.rows.find(item=>item.id === id)?.kind,'unchanged',id);
+    assert.equal(limited.rows.find(item=>item.id === id)?.kind,'collection_quality_difference',id);
+  }
+  const clipped = await buildCliLookupEvidenceDiff(before,capture('hidden-first',true,true));
+  assert.equal(clipped.comparison.rows.find(item=>item.id === 'fact:technology.detected')?.kind,'collection_quality_difference');
+  const longUrl = 'https://example.test/' + 'x'.repeat(279);
+  assert.equal(longUrl.length,300);
+  const url = (value:string) => before.replace(/https:\/\/example\.test\/a+hidden-first/u,value);
+  const boundary = await buildCliLookupEvidenceDiff(url(longUrl),url(longUrl.slice(0,-1)));
+  assert.equal(boundary.comparison.rows.find(item=>item.id === 'fact:website.final-url')?.kind,'observed_change');
 });
 
 test('replay preserves the submitted hostname and uses explicit observation scope as its graph root', async () => {
@@ -423,6 +491,128 @@ test('a publication for another domain stays visible without creating target rel
   assert.equal(buildLookupReplayCheckpointFacts(foreign).some(fact => fact.category === 'registration'), false);
 });
 
+test('WHOIS for the Lookup domain supplies registration facts when RDAP names another domain', async () => {
+  const rdapAt = '2026-08-01T00:00:00.000Z', whoisAt = '2026-08-01T00:05:00.000Z', exportedAt = '2026-08-01T01:00:00.000Z';
+  const publication = (name: string) => ({ registrar: `${name} registrar`, nameservers: [`ns.${name}.example`],
+    createdDate: name === 'other' ? '2001-01-01T00:00:00.000Z' : '2020-01-01T00:00:00.000Z',
+    expiryDate: name === 'other' ? '2031-01-01T00:00:00.000Z' : '2030-01-01T00:00:00.000Z' });
+  async function capture(rdapName: string | undefined, whois: object, status = 'complete', fetchedAt = rdapAt) {
+    const other = publication('other');
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      rdap: { fetchedAt, parsed: { ...(rdapName ? { domain: rdapName } : {}), registrar: { name: other.registrar }, nameservers: other.nameservers,
+        events: [{ action: 'registration', date: other.createdDate }, { action: 'expiration', date: other.expiryDate }] } },
+      whois: { parsed: whois, chain: [] },
+      diagnostics: { rdap: { status: 'success' }, whois: { status, queriedAt: whoisAt } },
+      availability: { applicable: true, domain: 'example.test', state: 'registered', confidence: 'high', source: 'rdap' },
+    }, { generatedAt: exportedAt });
+    return parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+  }
+  const own = { domainName: 'EXAMPLE.TEST.', ...publication('own') };
+  const registration = (replay: Awaited<ReturnType<typeof capture>>) => replay.facts.filter(fact => fact.id.startsWith('registration.'));
+  for (const rdapName of ['other.test', undefined]) {
+    const replay = await capture(rdapName, own);
+    assert.deepEqual(registration(replay).map(fact => fact.id),
+      ['domain', 'registrar', 'created', 'expires', 'nameservers'].map(field => `registration.${field}`));
+    for (const fact of registration(replay)) {
+      assert.deepEqual([fact.source, fact.sourceState, fact.sourceComplete], ['WHOIS', 'complete', replay.sources.find(source => source.id === 'whois')?.complete], fact.id);
+    }
+    assert.deepEqual(replay.publishedNameservers, ['ns.own.example']);
+    assert.deepEqual([replay.caseEvidence?.capturedAt, replay.caseEvidence?.registrar, replay.caseEvidence?.createdDate, replay.caseEvidence?.expiryDate, replay.caseEvidence?.nameservers],
+      [whoisAt, 'own registrar', own.createdDate, own.expiryDate, ['ns.own.example']]);
+    // The availability decision came from the publication that was passed over.
+    assert.equal(replay.caseEvidence?.availability, null);
+    const pins = buildLookupReplayCheckpointFacts(replay).filter(fact => fact.category === 'registration');
+    assert.ok(pins.length > 1 && pins.every(fact => fact.source === 'WHOIS' && fact.observedAt === whoisAt && fact.observationHostname === 'example.test'));
+    const passedOver = replay.sources.find(source => source.id === 'rdap');
+    assert.deepEqual([passedOver?.state, passedOver?.observedAt, passedOver?.complete], ['success', rdapAt, false]);
+    assert.match(passedOver?.limitations.join(' ') ?? '', /does not identify/u);
+  }
+  // A readable different name is source context only. Anything else is described without repeating it.
+  const passedOverNote = async (name: string, fetchedAt?: string) => {
+    const replay = await capture(name, own, 'complete', fetchedAt);
+    const pins = buildLookupReplayCheckpointFacts(replay).filter(fact => fact.category === 'registration');
+    assert.ok(pins.length > 1 && pins.every(fact => fact.limitations.some(note => /Registry RDAP publication does not identify/u.test(note))));
+    assert.equal(JSON.stringify([replay.target, replay.facts, replay.caseEvidence, pins]).includes(name), false, name);
+    return replay.sources.find(source => source.id === 'rdap')!.limitations.join(' ');
+  };
+  assert.match(await passedOverNote('OTHER.test.'), /does not identify the Lookup registration domain\. It names other\.test\./u);
+  assert.doesNotMatch(await passedOverNote('unreadable name/<b>'), /It names|unreadable/u);
+  assert.match(await passedOverNote('other.test', '2026-08-02T00:00:00.000Z'), /(?:later than|after) the export[\s\S]*It names other\.test\./u);
+  // Partial WHOIS stays partial. A field only the other publication holds stays visible under its own source, never as evidence.
+  const partial = await capture('other.test', { domainName: 'example.test', registrar: 'own registrar' }, 'partial');
+  assert.deepEqual(registration(partial).filter(fact => /registrar|nameservers/u.test(fact.id)).map(fact => [fact.value, fact.source, fact.sourceState]),
+    [['own registrar', 'WHOIS', 'partial'], ['ns.other.example', 'Registry RDAP', 'success']]);
+  // Without a matching publication, neither source can answer. A matching RDAP publication keeps its precedence.
+  const unmatched = await capture('other.test', { ...own, domainName: 'third.test' });
+  assert.equal(registration(unmatched).find(fact => fact.id === 'registration.registrar')?.source, 'Registry RDAP');
+  for (const [replay, expected] of [[partial, [['registration.registrar', 'WHOIS', 'partial']]], [unmatched, []]] as const) {
+    assert.equal(replay.caseEvidence, undefined);
+    assert.equal(replay.publishedNameservers, undefined);
+    assert.deepEqual(buildLookupReplayCheckpointFacts(replay).filter(fact => fact.category === 'registration')
+      .map(fact => [fact.field, fact.source, fact.completeness]), expected);
+  }
+  assert.deepEqual(registration(await capture('example.test', own)).map(fact => [fact.id, fact.source]),
+    ['domain', 'registrar', 'created', 'expires', 'nameservers'].map(id => ['registration.' + id, 'Registry RDAP']));
+});
+
+test('a replayed registrar link is complete only when nothing limits the registrar', async () => {
+  // Version 26 exports can state that RDAP was complete. Later ones leave it unknown.
+  const link = async (answer: object, publication: object = {}, diagnostic: object = {}) => {
+    const document = JSON.parse(await loadLookupEvidenceV26Fixture());
+    Object.assign(document.sources.rdap, answer);
+    Object.assign(document.sources.rdap.parsed, { registrar: { name: 'Example Registrar' }, ...publication });
+    Object.assign(document.diagnostics.rdap, diagnostic);
+    const { graph } = await parseLookupEvidenceReplay(JSON.stringify(document));
+    return graph.edges.find(edge => edge.kind === 'registered-via')?.completeness;
+  };
+  const complete = { complete: true };
+  assert.equal(await link(complete), 'complete');
+  assert.equal(await link(complete, { entitiesTruncated: true, truncatedEntityRoles: ['technical'], nameserversTruncated: true }), 'complete');
+  for (const [publication, diagnostic] of [[{ serverTruncated: true }, {}], [{ truncatedEntityRoles: ['registrar'] }, {}], [{}, { complete: false }], [{}, { truncated: true }]]) {
+    assert.equal(await link(complete, publication, diagnostic), 'partial', JSON.stringify([publication, diagnostic]));
+  }
+  assert.equal(await link({}), 'unknown');
+});
+
+test('an omission that affects the registrar keeps it as incomplete context without limiting other facts', async () => {
+  async function capture(at: string, registrar: string, gap: object = {}, id: 'rdap' | 'whois' = 'rdap') {
+    const shared = { nameservers: ['ns.own.example'], ...gap, ...(id === 'rdap'
+      ? { events: [{ action: 'registration', date: '2020-01-01T00:00:00.000Z' }] } : { createdDate: '2020-01-01T00:00:00.000Z' }) };
+    const document = buildLookupEvidence({
+      type: 'domain', query: 'example.test', registrableDomain: 'example.test',
+      ...(id === 'rdap' ? { rdap: { fetchedAt: at, parsed: { domain: 'example.test', registrar: { name: registrar }, ...shared } } }
+        : { whois: { parsed: { domainName: 'example.test', registrar, ...shared }, chain: [] } }),
+      diagnostics: { rdap: { status: id === 'rdap' ? 'success' : 'error' }, whois: id === 'whois' ? { status: 'complete', queriedAt: at } : { status: 'skipped' } },
+    }, { generatedAt: at });
+    return parseLookupEvidenceReplay(JSON.stringify(document), { includeCasePageContext: true });
+  }
+  const FIRST = '2026-08-01T00:00:00.000Z', NEXT = '2026-08-02T00:00:00.000Z';
+  const kind = (before: Awaited<ReturnType<typeof capture>>, after: Awaited<ReturnType<typeof capture>>) =>
+    buildLookupEvidenceReplayDiff(before, after).rows.find(row => row.id === 'fact:registration.registrar')?.kind;
+  const registrarPin = (replay: Awaited<ReturnType<typeof capture>>) => buildLookupReplayCheckpointFacts(replay).find(fact => fact.field === 'registration.registrar');
+  for (const [id, gap] of [['rdap', { serverTruncated: true }], ['rdap', { entitiesTruncated: true, truncatedEntityRoles: ['registrar'] }],
+    ['whois', { fieldsTruncated: ['registrar'] }]] as const) {
+    const label = `${id} ${JSON.stringify(gap)}`;
+    const first = await capture(FIRST, 'First Registrar', {}, id), limited = await capture(NEXT, 'Next Registrar', gap, id);
+    const fact = limited.facts.find(item => item.id === 'registration.registrar');
+    assert.deepEqual([fact?.value, fact?.sourceComplete], ['Next Registrar', false], label);
+    assert.deepEqual([registrarPin(limited)?.value, registrarPin(limited)?.completeness], ['Next Registrar', 'partial'], label);
+    assert.equal(limited.caseEvidence?.registrar ?? null, null, label);
+    for (const pair of [[first, limited], [limited, first]] as const) assert.equal(kind(...pair), 'collection_quality_difference', label);
+    if (!('serverTruncated' in gap)) {
+      assert.deepEqual([limited.caseEvidence?.createdDate, limited.caseEvidence?.nameservers], ['2020-01-01T00:00:00.000Z', ['ns.own.example']], label);
+    }
+    const complete = await capture(NEXT, 'Next Registrar', {}, id);
+    assert.deepEqual([kind(first, complete), registrarPin(complete)?.completeness, complete.caseEvidence?.registrar], ['observed_change', 'complete', 'Next Registrar'], label);
+  }
+  for (const gap of [{ entitiesTruncated: true, truncatedEntityRoles: ['technical'] }, { eventsTruncated: true }]) {
+    const unrelated = await capture(NEXT, 'Next Registrar', gap);
+    assert.deepEqual([kind(await capture(FIRST, 'First Registrar'), unrelated), registrarPin(unrelated)?.completeness, unrelated.caseEvidence?.registrar],
+      ['observed_change', 'complete', 'Next Registrar'], JSON.stringify(gap));
+  }
+});
+
 test('replay retains incomplete, fallback and oversized nameserver sets only where their qualification is explicit', async () => {
   const observedAt = '2026-08-01T00:00:00.000Z';
   const nameservers = Array.from({ length: 13 }, (_, i) => `ns${i}.example`);
@@ -529,6 +719,25 @@ test('replay keeps the frozen strict schema-26 compatibility fixture readable wi
   assert.equal(replay.httpDeliveryMetadata, null);
 });
 
+test('an extraneous schema-26 WHOIS domain key neither replaces the qualified name nor reads as a change', async () => {
+  const capture = async (rdapName: string | undefined, whois: object) => {
+    const document = JSON.parse(await loadLookupEvidenceV26Fixture());
+    if (rdapName) document.sources.rdap.parsed.domain = rdapName; else document.sources.rdap.parsed = { handle: 'FIXTURE-1' };
+    document.sources.whois.parsed = whois;
+    return parseLookupEvidenceReplay(JSON.stringify(document));
+  };
+  const domain = (replay: Awaited<ReturnType<typeof capture>>) => {
+    const fact = replay.facts.find(item => item.id === 'registration.domain');
+    return [fact?.value, fact?.source, fact?.sourceComplete];
+  };
+  const left = await capture('other.test', { domainName: 'example.test', domain: 'wrong.test' });
+  const right = await capture('other.test', { domainName: 'example.test', domain: 'changed.test' });
+  for (const replay of [left, right]) assert.deepEqual(domain(replay).slice(0, 2), ['example.test', 'WHOIS']);
+  assert.equal(buildLookupEvidenceReplayDiff(left, right).rows.find(row => row.id === 'fact:registration.domain')?.kind, 'unchanged');
+  // The earlier key alone stays visible, but never qualifies the publication.
+  assert.deepEqual(domain(await capture(undefined, { domain: 'example.test' })), ['example.test', 'WHOIS', false]);
+});
+
 test('replay sanitises terminal controls from exact public evidence without rewriting the input', async () => {
   const document = JSON.parse(await loadLookupEvidenceV26Fixture()) as Record<string, unknown>;
   const analysis = document.analysis as Record<string, Record<string, unknown>>;
@@ -538,6 +747,30 @@ test('replay sanitises terminal controls from exact public evidence without rewr
   assert.equal(replay.facts.find((fact) => fact.id === 'page.title')?.value, 'Account centre');
   assert.doesNotMatch(JSON.stringify(replay), /[\u0080-\u009f]|\p{Default_Ignorable_Code_Point}/u);
   assert.match(input, /[\u0080-\u009f]|\p{Default_Ignorable_Code_Point}/u);
+});
+
+test('historical certificate matches and earlier listings survive both evidence readers', async () => {
+  const fingerprintSha1 = SSLBL_CERTIFICATE_SNAPSHOT.fingerprintChunks[0]!.slice(0, 40);
+  for (const [generatedAt, historical] of [
+    ['2026-12-02T12:00:00.000Z', false], ['2028-12-02T12:00:00.000Z', true],
+  ] as const) {
+    const sslbl = inspectSslblCertificate({ certificate: { fingerprintSha1 } }, { now: generatedAt });
+    const document = buildLookupEvidence({
+      query: 'example.test', type: 'domain', inputHostname: 'example.test', registrableDomain: 'example.test', sslbl,
+    }, { generatedAt });
+    const entry = document.sources.sslbl!;
+    assert.equal(entry.status, historical ? 'stale' : 'success');
+    assert.equal(entry.verdict, 'listed');
+    assert.equal(entry.complete, !historical);
+    assert.equal(entry.fingerprintSha1, fingerprintSha1);
+    assert.equal(entry.snapshot!.sourceUpdatedAt, SSLBL_CERTIFICATE_SNAPSHOT.sourceUpdatedAt);
+    assert.equal(entry.snapshot!.digestSha256, SSLBL_CERTIFICATE_SNAPSHOT.entriesDigestSha256);
+    assert.equal(entry.snapshot!.ageSeconds, historical ? null : sslbl.snapshot.ageSeconds);
+    assert.equal(entry.referenceUrl === null, historical);
+    const serialised = JSON.stringify(document);
+    assert.equal((await parseLookupEvidenceReplay(serialised)).target, 'example.test');
+    assert.equal((await verifyOfflineArtifact(serialised)).state, 'structure_valid');
+  }
 });
 
 test('replay rejects current documents that carry excluded or arbitrary publication fields', async () => {

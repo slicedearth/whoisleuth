@@ -1,8 +1,7 @@
 import type { Express, Response } from 'express';
-import { Readable } from 'node:stream';
 import { HOSTED_INFRASTRUCTURE_EDITION_PATH } from '../../packages/contracts/retained-source-edition.mts';
 import { isTrustedOrigin, sessionFingerprintFromCookieHeader } from '../auth.mts';
-import { json, readRequestTextCapped } from '../http.mts';
+import { json } from '../http.mts';
 import { checkScheduledMonitorManagementRateLimit, createRateLimitChecker } from '../rate-limit.mts';
 import { readInfrastructureEdition } from '../retained-infrastructure-response.mts';
 import {
@@ -10,7 +9,7 @@ import {
   monitorManagementBodyFailure, SCHEDULED_MONITOR_NO_STORE,
 } from '../scheduled-monitor-management-http.mts';
 import { createPortableOperationStore, portableOperationDirectory } from './portable-operation-state.mts';
-import { apiRateLimit, requestOriginContext, requireAuth, requireNetworkRequestAdmission } from './standalone-request-boundary.mts';
+import { apiRateLimit, readStandaloneBody, requestOriginContext, requireAuth, requireNetworkRequestAdmission } from './standalone-request-boundary.mts';
 
 function sendOperationResponse(res: Response, reply: ReturnType<typeof json>) {
   if (!res.destroyed && !res.headersSent) res.set(reply.headers).status(reply.statusCode).send(reply.body);
@@ -47,12 +46,8 @@ export function registerPortableOperationRoutes(target: Express, env: Record<str
           || req.headers['content-type']?.split(';')[0] !== 'application/json') {
           return sendOperationResponse(res, json(415, { error: 'Use uncompressed JSON.' }));
         }
-        const read = await readRequestTextCapped({ body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
-          headers: new Headers(req.headers['content-length'] ? { 'content-length': req.headers['content-length'] } : {}),
-          signal: controller.signal }, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES);
+        const read = await readStandaloneBody(req, res, controller.signal, MAX_SCHEDULED_MONITOR_MANAGEMENT_BODY_BYTES);
         if (read.status !== 'ok') {
-          res.setHeader('Connection', 'close');
-          res.once('finish', () => req.destroy());
           return sendOperationResponse(res, monitorManagementBodyFailure(read.status));
         }
         body = read.body;

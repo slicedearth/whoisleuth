@@ -110,12 +110,21 @@ function normalizeObservedEffectReview(
   };
 }
 
+/** Retain protected records first, then the newest others, in the original chronological order. */
+function retainHistory<T extends { id: string }>(all: T[], limit: number, protectedIds: ReadonlySet<string>): T[] {
+  if (all.length <= limit) return all;
+  const keep = new Set(all.filter(item => protectedIds.has(item.id)).map(item => item.id));
+  for (let index = all.length - 1; index >= 0 && keep.size < limit; index--) keep.add(all[index]!.id);
+  return all.filter(item => keep.has(item.id)).slice(-limit);
+}
+
 export function normalizeCaseObservedEffectHistory(
   raw: unknown,
   fallback: string,
   validPinIds?: ReadonlySet<string>,
   validSightingIds?: ReadonlySet<string>,
   options: CaseResponseTimestampOptions = {},
+  linked?: { closures: unknown; actions: readonly CaseActionRecord[] },
 ): CaseObservedEffectHistory {
   const root = record(raw);
   const source = Array.isArray(raw) ? raw : Array.isArray(root.reviews) ? root.reviews : [];
@@ -146,13 +155,23 @@ export function normalizeCaseObservedEffectHistory(
     ? true
     : root.preV13HistoryUnavailable === true;
   const retainedLimitations = limitations(root.limitations).filter((item) =>
-    !/^\d+ earlier observed-effect reviews? omitted by bounded retention\.$/u.test(item));
+    !/^\d+ (?:earlier )?observed-effect reviews? omitted by bounded retention\.$/u.test(item));
+  let reviews = all;
+  if (all.length > MAX_CASE_OBSERVED_EFFECT_REVIEWS) {
+    // Resolve valid links against the bounded input before discarding any excess observations.
+    const closures = linked && normalizeCaseClosureHistory(
+      linked.closures, fallback, new Set(byId.keys()), new Set(linked.actions.map(item => item.id)), options,
+      buildCaseClosureLinkContext({ reviews: all }, linked.actions),
+    );
+    reviews = retainHistory(all, MAX_CASE_OBSERVED_EFFECT_REVIEWS,
+      new Set(closures?.records.flatMap(item => item.observedEffectReviewId ? [item.observedEffectReviewId] : [])));
+  }
   return {
-    reviews: all.slice(-MAX_CASE_OBSERVED_EFFECT_REVIEWS),
+    reviews,
     omitted,
     preV13HistoryUnavailable,
     limitations: lifecycleLimitations([
-      ...(omitted ? [`${omitted} earlier observed-effect review${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
+      ...(omitted ? [`${omitted} observed-effect review${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
       ...(invalid ? [`${invalid} malformed or unlinked observed-effect review${invalid === 1 ? '' : 's'} omitted during normalisation.`] : []),
       ...(duplicateConflict ? [`${duplicateConflict} conflicting observed-effect review identit${duplicateConflict === 1 ? 'y was' : 'ies were'} reconciled deterministically.`] : []),
       ...(preV13HistoryUnavailable ? ['Migrated from a pre-v13 Case; earlier independent observed-effect review history is unavailable.'] : []),
@@ -168,10 +187,24 @@ export function appendCaseObservedEffectReview(
   now: string,
   validPinIds?: ReadonlySet<string>,
   validSightingIds?: ReadonlySet<string>,
+  pins: readonly CaseEvidencePin[] = [],
 ): CaseObservedEffectHistory {
+  if (current.reviews.length >= MAX_CASE_OBSERVED_EFFECT_REVIEWS) {
+    throw new Error(`This Case already has ${MAX_CASE_OBSERVED_EFFECT_REVIEWS} independent reviews. No review was added.`);
+  }
   const item = record(raw);
   const created = normalizeObservedEffectReview({ ...item, id: freshId('effect-review'), createdAt: now }, now, validPinIds, validSightingIds);
   if (!created) throw new Error('An independent observed-effect review requires a valid state, time, source class, and source.');
+  // Keep older unbound reviews readable, but do not create new object claims from a host question.
+  if (created.responseObject && created.recheck) {
+    if (!sameCaseResponseObject(created.recheck.responseObject, created.responseObject)) {
+      throw new TypeError('Choose a recheck question for this exact object, not a general hostname question.');
+    }
+    if (created.recheck.conditionsMatch === 'comparable' && created.completeness === 'complete'
+      && created.state !== 'unavailable' && created.state !== 'not_checked' && !comparableEffectPin(created, pins)) {
+      throw new TypeError('An exact-object comparison needs complete baseline and later evidence for that object at the recorded times.');
+    }
+  }
   return normalizeCaseObservedEffectHistory({
     reviews: [...current.reviews, created],
     omitted: current.omitted,
@@ -249,7 +282,7 @@ function normalizeClosure(
 }
 
 export function buildCaseClosureLinkContext(
-  observedEffects: CaseObservedEffectHistory,
+  observedEffects: Pick<CaseObservedEffectHistory, 'reviews'>,
   actions: readonly CaseActionRecord[],
 ): CaseClosureLinkContext {
   return {
@@ -304,13 +337,14 @@ export function normalizeCaseClosureHistory(
     ? true
     : root.preV13HistoryUnavailable === true;
   const retainedLimitations = limitations(root.limitations).filter((item) =>
-    !/^\d+ earlier closure records? omitted by bounded retention\.$/u.test(item));
+    !/^\d+ (?:earlier )?closure records? omitted by bounded retention\.$/u.test(item));
+  const wholeCase = all.filter(closure => !closure.responseObject).at(-1);
   return {
-    records: all.slice(-MAX_CASE_CLOSURES),
+    records: retainHistory(all, MAX_CASE_CLOSURES, new Set(wholeCase ? [wholeCase.id] : [])),
     omitted,
     preV13HistoryUnavailable,
     limitations: lifecycleLimitations([
-      ...(omitted ? [`${omitted} earlier closure record${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
+      ...(omitted ? [`${omitted} closure record${omitted === 1 ? '' : 's'} omitted by bounded retention.`] : []),
       ...(invalid ? [`${invalid} malformed, unsupported, or unlinked closure record${invalid === 1 ? '' : 's'} omitted during normalisation.`] : []),
       ...(duplicateConflict ? [`${duplicateConflict} conflicting closure record identit${duplicateConflict === 1 ? 'y was' : 'ies were'} reconciled deterministically.`] : []),
       ...(preV13HistoryUnavailable ? ['Migrated from a pre-v13 Case; earlier deliberate closure history is unavailable.'] : []),
@@ -400,7 +434,7 @@ function sameRecheckQuestion(left: CaseObservedEffectReview, right: CaseObserved
     && sameCaseResponseObject(two.responseObject, right.responseObject));
 }
 
-function comparableEffectPin(review: CaseObservedEffectReview, pins: readonly CaseEvidencePin[], baselinePinId?: string): CaseEvidencePin | undefined {
+export function comparableEffectPin(review: CaseObservedEffectReview, pins: readonly CaseEvidencePin[], baselinePinId?: string): CaseEvidencePin | undefined {
   const context = review.recheck;
   const pin = pins.find(item => item.id === review.evidencePinId);
   const time = normalizeExplicitIsoTimestamp(review.observedAt);
@@ -430,6 +464,29 @@ export function caseRecheckEvidenceWindow(record: EffectEvidence, later: CaseObs
     return at && start < at && at < end;
   }).sort((left, right) => Date.parse(left.observedAt) - Date.parse(right.observedAt) || compareCodeUnits(left.id, right.id));
   return { start, end, before, after, between, historyOmitted: observedEffects.omitted > 0 };
+}
+
+/** One object and one elapsed horizon. Use only reviews known by the cut-off. */
+export function observedObjectAtHorizon(record: EffectEvidence, object: CaseResponseObject,
+  start: number, due: number, end: number) {
+  if (end < due) return 'pending';
+  const history = record.observedEffects;
+  const relevant = history.reviews.filter(item => sameCaseResponseObject(item.responseObject, object)
+    && Date.parse(item.createdAt) <= end && Date.parse(item.observedAt) <= end && Date.parse(item.observedAt) > start);
+  if (history.omitted) return 'unobservable';
+  if (!relevant.length) return 'missing';
+  const { latest } = latestObservationCohort(relevant, row => row.observedAt);
+  if (!latest.length || Date.parse(latest[0]!.observedAt) < due) return 'early';
+  const last = latest[0]!;
+  if (latest.length !== 1 || !comparableEffectPin(last, record.evidencePins) ||
+      relevant.some(item => (item.state === 'not_reproduced' || item.state === 'still_observed') && !sameRecheckQuestion(item,last))) {
+    return 'unobservable';
+  }
+  if (last.state === 'not_reproduced') return caseRecheckEvidenceWindow(record,last) ? 'notReproduced' : 'unobservable';
+  if (last.state !== 'still_observed') return 'unobservable';
+  const prior = relevant.filter(item => item.state === 'not_reproduced' && Date.parse(item.observedAt) < Date.parse(last.observedAt));
+  return prior.some(item => !relevant.some(other => item.id !== other.id && item.observedAt === other.observedAt)
+    && caseRecheckEvidenceWindow(record,last,item)) ? 'returned' : 'observed';
 }
 
 /** Review cues only: neither a provider outcome nor a generic hostname check can reopen an object. */
@@ -478,6 +535,9 @@ export function appendCaseClosure(
   actions: readonly CaseActionRecord[],
   evidencePins: readonly CaseEvidencePin[] = [],
 ): CaseClosureHistory {
+  if (current.records.length >= MAX_CASE_CLOSURES) {
+    throw new Error(`This Case already has ${MAX_CASE_CLOSURES} closure records. No closure was added.`);
+  }
   const item = record(raw);
   const reason = typeof item.reason === 'string' && CLOSURE_REASONS.has(item.reason)
     ? item.reason as CaseClosureReason

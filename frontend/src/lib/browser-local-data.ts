@@ -331,7 +331,7 @@ export class BrowserLocalDataProvider {
         // Once a commit starts, its acknowledgement/recovery owns the outcome.
         // Cancellation must not turn a successful write into a retryable failure.
         this.#requireConfirmedCommitState();
-        await this.#commit([prepared], new Map([[definition.id, snapshot.manifest]]), [binaries]);
+        await this.#commit([prepared], new Map([[definition.id, snapshot.manifest]]), [binaries], undefined, [snapshot]);
         this.#notifyCommitted([definition.id]);
         return updated.result;
       } catch (cause) {
@@ -417,7 +417,7 @@ export class BrowserLocalDataProvider {
       if (!changed.length) return updated.result;
       try {
         this.#requireConfirmedCommitState();
-        await this.#commit(changed, expectedManifests, binaries);
+        await this.#commit(changed, expectedManifests, binaries, undefined, snapshots);
         this.#notifyCommitted(changed.map((item) => item.definition.id));
         return updated.result;
       } catch (cause) {
@@ -659,7 +659,7 @@ export class BrowserLocalDataProvider {
     if (documents.length !== captured.length) {
       throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
     }
-    return documents.map((document, index) => Object.freeze({ document, manifest: captured[index]!.manifest }));
+    return documents.map((document, index) => Object.freeze({ document, manifest: captured[index]!.manifest, capture: captured[index]! }));
   }
 
   async #commit(
@@ -667,6 +667,7 @@ export class BrowserLocalDataProvider {
     expected: ReadonlyMap<string, ExpectedManifest>,
     binaries: readonly PreparedBinaryChanges[] = [],
     createEmpty: ReadonlySet<string> = new Set(),
+    verified: readonly CollectionSnapshot<unknown>[] = [],
   ): Promise<void> {
     this.#requireConfirmedCommitState();
     const now = this.#now();
@@ -688,7 +689,9 @@ export class BrowserLocalDataProvider {
       records: item.records,
     }));
     try {
-      await this.#storageAdapter.commit({ expected, collections, binaries, createEmpty });
+      const change = { expected, collections, binaries, createEmpty };
+      if (this.#indexedDb) await this.#indexedDb.commit(change, verified.map(item => item.capture));
+      else await this.#storageAdapter.commit(change);
     } catch (cause) {
       if (cause instanceof UnacknowledgedIndexedDbCommit) {
         this.#commitState = 'recovering';

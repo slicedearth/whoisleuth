@@ -140,7 +140,7 @@ test('the default system preference follows the operating-system colour scheme',
   await expect(page.locator('.hero-preview .lookup-panel')).not.toHaveCSS('background-color', lightPanel);
 });
 
-test('the scanline texture keeps one viewport-sized cadence on short and very tall routes', async ({ page }) => {
+test('short and long pages keep a solid reading surface without a texture overlay', async ({ page }) => {
   const surfaces = [
     {
       viewport: { width: 3440, height: 1440 },
@@ -162,33 +162,17 @@ test('the scanline texture keeps one viewport-sized cadence on short and very ta
 
     for (const route of surface.routes) {
       await page.goto(route);
-      const texture = await page.evaluate(() => {
-        const body = getComputedStyle(document.body);
-        const scanlines = getComputedStyle(document.body, '::before');
-        return {
-          bodyBackgroundImage: body.backgroundImage,
-          documentHeight: document.documentElement.scrollHeight,
-          viewportHeight: document.documentElement.clientHeight,
-          viewportWidth: document.documentElement.clientWidth,
-          scanlineBackgroundImage: scanlines.backgroundImage,
-          scanlineBackgroundRepeat: scanlines.backgroundRepeat,
-          scanlineBackgroundSize: scanlines.backgroundSize,
-          scanlineHeight: parseFloat(scanlines.height),
-          scanlinePointerEvents: scanlines.pointerEvents,
-          scanlinePosition: scanlines.position,
-          scanlineWidth: parseFloat(scanlines.width),
-        };
-      });
-
-      sawVeryTallDocument ||= texture.documentHeight > 8_192;
-      expect(texture.bodyBackgroundImage).not.toContain('repeating-linear-gradient');
-      expect(texture.scanlineBackgroundImage).toContain('linear-gradient');
-      expect(texture.scanlineBackgroundRepeat).toBe('repeat-y');
-      expect(texture.scanlineBackgroundSize).toBe('100% 3px');
-      expect(texture.scanlinePointerEvents).toBe('none');
-      expect(texture.scanlinePosition).toBe('fixed');
-      expect(texture.scanlineHeight).toBe(texture.viewportHeight);
-      expect(texture.scanlineWidth).toBe(texture.viewportWidth);
+      await expect(page.locator('main').first()).toBeVisible();
+      const surfaceStyle = await page.evaluate(() => ({
+        height: document.documentElement.scrollHeight,
+        background: getComputedStyle(document.body).backgroundColor,
+        image: getComputedStyle(document.body).backgroundImage,
+        overlay: getComputedStyle(document.body, '::before').backgroundImage,
+      }));
+      sawVeryTallDocument ||= surfaceStyle.height > 8_192;
+      expect(surfaceStyle.background).not.toBe('rgba(0, 0, 0, 0)');
+      expect(surfaceStyle.image).toBe('none');
+      expect(surfaceStyle.overlay).toBe('none');
     }
   }
 
@@ -504,6 +488,14 @@ test('terminal headers are optional, reversible and independent of other appeara
       }
     };
     await tabToTerminal();
+    const density = page.getByLabel('Reading density');
+    const rowSpacing = () => page.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--review-row-padding'));
+    const compact = await rowSpacing();
+    await density.selectOption('spacious');
+    await expect(page.locator('html')).toHaveAttribute('data-density', 'spacious');
+    expect(await rowSpacing()).not.toEqual(compact);
+    await density.selectOption('compact');
+    await terminal.focus();
     await expect(terminal).not.toBeChecked();
     await page.keyboard.press('Shift+Tab');
     await expect(effects).toBeFocused();
@@ -587,7 +579,7 @@ test('a theme still applies to the current tab when persistent storage is unavai
 
   await chooseTheme(page, 'Light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByRole('status')).toContainText('Theme applies to this tab only');
+  await expect(page.getByRole('banner').getByRole('status')).toContainText('Theme applies to this tab only');
 });
 
 test('the authenticated console reuses the same persisted selector', async ({ page }) => {
@@ -672,9 +664,10 @@ test('theme controls fit beside authenticated public navigation across common ph
     expect(Math.min(brandBottom, navigationBottom) - Math.max(brandBox!.y, navigationBox!.y)).toBeGreaterThan(0);
     expect(navigationBox!.x - brandRight).toBeGreaterThanOrEqual(2);
     expect(navigationRight).toBeLessThanOrEqual(width);
-    expect(menuTriggerBox!.x).toBeGreaterThanOrEqual(navigationBox!.x);
-    expect(consoleBox!.x).toBeGreaterThan(menuTriggerBox!.x + menuTriggerBox!.width);
+    expect(consoleBox!.x).toBeGreaterThanOrEqual(navigationBox!.x);
     expect(themeBox!.x).toBeGreaterThan(consoleBox!.x + consoleBox!.width);
+    expect(menuTriggerBox!.x).toBeGreaterThan(themeBox!.x + themeBox!.width);
+    expect(menuTriggerBox!.x + menuTriggerBox!.width).toBeLessThanOrEqual(navigationRight + 1);
     expect(themeTriggerBox!.x).toBeGreaterThanOrEqual(themeBox!.x);
     expect(themeTriggerBox!.width).toBeGreaterThanOrEqual(44);
     expect(themeTriggerBox!.height).toBeGreaterThanOrEqual(44);
@@ -682,6 +675,11 @@ test('theme controls fit beside authenticated public navigation across common ph
       (element) => parseFloat(getComputedStyle(element).width),
     );
     expect(themeSymbolSize).toBeLessThanOrEqual(16);
+    const chevron = themeTrigger.locator('.menu-chevron');
+    await expect(chevron).toHaveCount(1);
+    await expect(chevron).toBeHidden();
+    const symbolBox = await themeTrigger.locator('.theme-symbol').boundingBox();
+    expect(Math.abs(symbolBox!.x + symbolBox!.width / 2 - themeTriggerBox!.x - themeTriggerBox!.width / 2)).toBeLessThanOrEqual(1);
 
     await menuTrigger.click();
     const publicNavigation = menu.getByRole('navigation', { name: 'Public navigation' });

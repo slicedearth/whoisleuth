@@ -37,18 +37,21 @@
 
   <div class="evidence-body">
     <div class="posture-summary stat-grid" role="group" aria-label="Passive security posture summary">
-      <article aria-label="Needs review" class:review={reviewSummary.needsReview > 0}><small>Needs review</small><strong>{reviewSummary.needsReview}</strong></article>
+      <article aria-label="Needs review" class={{ review: reviewSummary.needsReview > 0 }}><small>Needs review</small><strong>{reviewSummary.needsReview}</strong></article>
       <article aria-label="Other findings"><small>Other findings</small><strong>{reviewSummary.otherFindings}</strong></article>
       <article aria-label="Could not assess"><small>Could not assess</small><strong>{reviewSummary.unavailable}</strong></article>
     </div>
 
     <div class="posture-grid">
       {#each findings as finding}
-        {@const review = securityPostureReview(finding)}
-        <article class:review={review.kind === 'needsReview'} class:configured={review.kind === 'otherFindings' && finding.tone === 'configured'}>
+        {const review = $derived(securityPostureReview(finding))}
+        <article class={{
+          review: review.kind === 'needsReview',
+          configured: review.kind === 'otherFindings' && finding.tone === 'configured',
+        }}>
           <div class="finding-head">
             <div><p>{finding.category}</p><h5>{finding.label}</h5></div>
-            {#if review.label}<span class="state" class:state-review={review.kind === 'needsReview'}>{review.label}</span>{/if}
+            {#if review.label}<span class={['state', { 'state-review': review.kind === 'needsReview' }]}>{review.label}</span>{/if}
           </div>
           <p class="detail">{finding.detail}</p>
           {#if finding.evidence.length}<p class="evidence">Evidence: {finding.evidence.join(', ')}</p>{/if}

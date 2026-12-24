@@ -36,7 +36,7 @@
   }
 </script>
 
-<dialog data-print-surface class:print-approved={printing} bind:this={dialog} aria-labelledby={id} onclose={onclose}>
+<dialog data-print-surface class={{ 'print-approved': printing }} bind:this={dialog} aria-labelledby={id} onclose={onclose}>
   <header class="print-controls"><h2 {id} bind:this={heading} tabindex="-1">Case report preview</h2><button class="btn" type="button" onclick={() => dialog.close()}>Close report preview</button></header>
   {#if !current}<p class="print-controls" role="alert">The Case or report options changed. Close this preview and prepare the current report before downloading or printing.</p>{/if}
   <div class="actions print-controls"><button class="btn" type="button" disabled={!current} onclick={() => ondownload('json')}>Download previewed JSON ({preview.files.json.bytes.toLocaleString()} bytes)</button><button class="btn" type="button" disabled={!current} onclick={() => ondownload('md')}>Download previewed Markdown ({preview.files.md.bytes.toLocaleString()} bytes)</button><button bind:this={printButton} class="btn" type="button" disabled={!current || busy || printing} onclick={() => void printReport()}>Print or save PDF</button></div>
@@ -59,7 +59,7 @@
         {#if block.kind === 'heading'}<svelte:element this={`h${block.level}`}>{block.text}</svelte:element>
         {:else if block.kind === 'table'}<table><thead><tr>{#each block.headers as cell}<th scope="col">{cell}</th>{/each}</tr></thead><tbody>{#each block.rows as row}<tr>{#each row as cell}<td>{cell}</td>{/each}</tr>{/each}</tbody></table>
         {:else if block.kind === 'quote'}<blockquote>{block.text}</blockquote>
-        {:else}<p class:report-item={block.kind === 'item'} class:indented={block.depth > 0}>{block.kind === 'item' ? '• ' : ''}{block.text}</p>{/if}
+        {:else}<p class={{ 'report-item': block.kind === 'item', indented: block.depth > 0 }}>{block.kind === 'item' ? '• ' : ''}{block.text}</p>{/if}
       {/each}
     </article>
   </div>

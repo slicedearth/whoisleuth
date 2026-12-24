@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBrandProfileList, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, migrateLegacyBrowserData, openBrandProfileList, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { createWorkspace, openArchive, switchWorkspace } from './browser-workspace-fixtures';
 import { caseNumber } from '../packages/cases/case-workflow-metadata.mts';
@@ -13,6 +13,34 @@ const viewports = [
   { width: 1920, height: 1080 }, { width: 2560, height: 1440 },
   { width: 3840, height: 2160 },
 ] as const;
+
+test('desktop rail keeps labelled destinations across workspaces and restores full mobile navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1520, height: 880 });
+  await page.goto('/dashboard');
+  const sidebar = page.locator('#console-navigation');
+  const rail = sidebar.getByRole('button', { name: 'Collapse navigation' });
+  const initial = await sidebar.evaluate(node => node.clientWidth);
+  await rail.press('Enter');
+  await expect(sidebar.getByRole('button', { name: 'Expand navigation' })).toBeFocused();
+  expect(await sidebar.evaluate(node => node.clientWidth)).toBeLessThan(initial / 2);
+  for (const [name, family] of [['Lookup', 'investigation'], ['Discover', 'triage'], ['Brands', 'management']] as const) {
+    const link = sidebar.getByRole('link', { name, exact: true });
+    await link.press('Enter');
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#main-content')).toHaveAttribute('data-workspace', family);
+    await expectNoHorizontalOverflow(page);
+  }
+  await sidebar.getByRole('button', { name: /^Colour theme/ }).click();
+  const appearance = sidebar.getByRole('dialog', { name: 'Appearance' });
+  await expect(appearance).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(appearance).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await expect(sidebar.getByRole('link', { name: 'Cases', exact: true }).locator('strong')).toBeVisible();
+  await expect(sidebar.locator('.rail-toggle')).toBeHidden();
+  await expectNoHorizontalOverflow(page);
+});
 
 test('public and console footers keep one layout and complete accessible links', async ({ page, browserName }, testInfo) => {
   for (const theme of ['light', 'dark'] as const) {
@@ -132,12 +160,28 @@ test('optional Case covers and workspace markers stay temporary and retain exact
 });
 
 test('Monitor tabs keep names and counts together as they wrap without changing the selected view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/monitor');
+  const inbox = page.getByRole('tab', { name: /^Inbox/u });
+  await expect(inbox.locator('.tab-count')).toHaveText('0');
+  const nameBox = await inbox.locator('.tab-label').boundingBox();
+  const countBox = await inbox.locator('.tab-count').boundingBox();
+  expect(Math.abs(nameBox!.y + nameBox!.height / 2 - countBox!.y - countBox!.height / 2)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 320, height: 700 });
   for (const direction of ['ltr', 'rtl']) {
     await page.goto('/monitor?view=timeline');
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     await expect(tabs.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab')).toHaveCount(4);
+    // Counts appear as the corresponding collections are read. Visit each
+    // deferred view before measuring a completely populated tab strip.
+    for (const view of ['certificates', 'rules', 'timeline']) {
+      const button = tabs.locator(`#tab-${view}`);
+      await button.click();
+      await expect(page).toHaveURL(url => url.searchParams.get('view') === view);
+      await expect(button.locator('.tab-count')).toHaveText(/^\d+$/u);
+    }
+    await expect(tabs.locator('.tab-count')).toHaveCount(4);
     await tabs.evaluate((element, dir) => { element.setAttribute('dir', dir); }, direction);
     const before = page.url();
     await tabs.getByRole('tab').last().locator('.tab-label').evaluate(element => { element.textContent = 'A substantially longer translated navigation label'; });
@@ -148,7 +192,10 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
         && buttons.every(button => {
           const box = button.getBoundingClientRect();
           const parts = [...button.querySelectorAll('.tab-label, .tab-count')];
-          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && parts.length === 2
+          if (parts.length !== 2) return false;
+          const label = parts[0]!.getBoundingClientRect(), count = parts[1]!.getBoundingClientRect();
+          const gap = Math.max(count.left - label.right, label.left - count.right);
+          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && gap >= 3 && gap <= 10
             && parts.every(part => part.getBoundingClientRect().left >= box.left && part.getBoundingClientRect().right <= box.right
               && part.scrollWidth <= part.clientWidth + 1);
         });
@@ -170,6 +217,26 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
     expect(await tabs.getByRole('tab').evaluateAll(buttons => new Set(buttons.map(button => button.getBoundingClientRect().top)).size)).toBe(1);
     await page.setViewportSize({ width: 320, height: 700 });
   }
+});
+
+test('narrow rule choices keep the full meaning next to the field', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/monitor?view=rules');
+  const field = page.getByRole('combobox', { name: 'Field', exact: true });
+  for (const width of [640, 1024, 1440, 320]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expectOptionTextFits(field, 'all');
+    await expectNoHorizontalOverflow(page);
+  }
+  await field.selectOption('hasExternalPasswordForm');
+  await expect(field).toHaveAccessibleDescription('Password form declares external destination');
+  const description = page.getByText('Password form declares external destination', { exact: true });
+  await expect(description).toBeVisible();
+  expect((await description.boundingBox())!.y).toBeGreaterThanOrEqual(await field.evaluate(node => node.getBoundingClientRect().bottom));
+  await field.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('combobox', { name: 'Comparison', exact: true })).toBeFocused();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('an empty Tools destination creates a profile and returns focus to its saved record', async ({ page }) => {
@@ -236,10 +303,17 @@ for (const theme of ['light', 'dark'] as const) {
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`brands-tools-${theme}-${viewport.width}.png`), fullPage: false }); }
     }
     await openBrandProfileList(page);
-    await expect(page.getByRole('radio', { name: `Set ${profile!.name} active`, exact: true })).toBeChecked();
+    const onlyProfile = page.locator('.brand-profiles .profile.active');
+    await expect(onlyProfile.getByRole('heading', { name: profile!.name, exact: true })).toBeVisible();
+    await expect(onlyProfile.getByRole('radio', { name: `Set ${profile!.name} active` })).toBeChecked();
     await page.goto('/monitor?view=watchlists');
     const tabs = page.getByRole('tablist', { name: 'Monitor views', exact: true });
     const watchlists = tabs.getByRole('tab', { name: /^Watchlists/u });
+    const empty = page.locator('.empty-state').filter({ has: page.getByRole('heading', { name: 'No watchlists saved' }) });
+    await expect(empty).toBeVisible();
+    const actions = page.locator('.wl-toolbar');
+    await expect(actions).toBeVisible();
+    expect((await empty.boundingBox())!.y).toBeGreaterThan(await actions.evaluate(node => node.getBoundingClientRect().bottom));
     await watchlists.focus();
     await watchlists.press('End');
     const selected = tabs.getByRole('tab', { name: /^Custom rules/u });
@@ -293,10 +367,13 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
       await expectNoHorizontalOverflow(page);
       if (viewport.width <= 700) {
         const risk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
-        const qualification = risk.locator('.bulk-risk > small');
+        await expect(risk.locator('.bulk-risk > small.sr-only')).toContainText('comparable cohort');
+        const qualification = page.locator('.model-context');
+        await expect(qualification).toBeVisible();
+        await expect(page.locator('.bulk-risk > small:not(.sr-only)')).toHaveCount(0);
         await expect(qualification).toContainText('comparable cohort');
         const geometry = await qualification.evaluate(element => {
-          const cell = element.closest('td')!.getBoundingClientRect();
+          const cell = element.getBoundingClientRect();
           const range = document.createRange(); range.selectNodeContents(element);
           return { left: cell.left, right: cell.right,
             text: [...range.getClientRects()].map(rect => ({ left: rect.left, right: rect.right, width: rect.width })) };

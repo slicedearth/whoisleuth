@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { planHostedWatchlistReplacement } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
 import {
   fetchScheduledMonitoring,
   mutateScheduledMonitoring,
@@ -231,6 +232,54 @@ test('outbound hosted projection strips local review metadata and future unknown
     return new Response(JSON.stringify(responseFixture({ action: 'created', id: 'watchlist-00000001' })), { headers: { 'Content-Type': 'application/json' } });
   });
   for (const field of ['domainMetadata', 'hasExternalPasswordForm', 'futureLocalField', 'Sensitive local rationale']) assert.equal(body.includes(field), false);
+});
+
+test('hosted creation and replacement admit every observed member or send nothing', async () => {
+  const hosted = publicWatchlist({ entry: entry('item-100.example') });
+  const sent: string[][] = [];
+  const fetcher: typeof fetch = async (_input, options) => {
+    const payload = JSON.parse(String(options?.body));
+    sent.push(payload.entry.results.map((row: { domain: string }) => row.domain));
+    return new Response(JSON.stringify(responseFixture()), { headers: { 'content-type': 'application/json' } });
+  };
+  for (const count of [99, 100, 101, 0]) {
+    const domains = Array.from({ length: count }, (_, i) => `item-${i}.example`);
+    const local = { ...entry(), results: domains.flatMap(domain => entry(domain).results),
+      domainMetadata: [{ domain: 'candidate.example', candidate: null, contexts: [] }] };
+    const review = () => planHostedWatchlistReplacement({ hosted, localEntry: local, now: NOW });
+    const create = () => mutateScheduledMonitoring({ action: 'create', name: hosted.name, entry: local, intervalHours: 24 }, fetcher);
+    const update = () => mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local }, fetcher);
+    const before = sent.length;
+    if (count === 0 || count > 100) {
+      const error = count ? /limited to 100 domains/ : /candidate-only/;
+      assert.throws(review, error);
+      await assert.rejects(create(), error);
+      await assert.rejects(update(), error);
+      assert.equal(sent.length, before);
+    } else {
+      assert.deepEqual(review().entry.results.map(row => row.domain), domains);
+      await create();
+      await update();
+      assert.deepEqual(sent.slice(before), [domains, domains]);
+    }
+  }
+});
+
+test('scheduled creation and replacement reject conflicting aliases and mixed valid/invalid rows before sending', async () => {
+  const hosted = publicWatchlist();
+  let requests = 0;
+  const fetcher: typeof fetch = async () => { requests++; throw new Error('Unexpected request'); };
+  const valid = required(entry('alpha.example').results[0]);
+  for (const domain of ['HTTPS://ALPHA.EXAMPLE/path', 'invalid']) {
+    const other = { ...valid, domain, availability: 'available' };
+    for (const results of [[valid, other], [other, valid]]) {
+      const local = { ...entry(), results };
+      assert.throws(() => planHostedWatchlistReplacement({ hosted, localEntry: local, now: NOW }), /valid, distinct/);
+      await assert.rejects(mutateScheduledMonitoring({ action: 'create', name: hosted.name, entry: local, intervalHours: 24 }, fetcher), /valid, distinct/);
+      await assert.rejects(mutateScheduledMonitoring({ action: 'update', id: hosted.id, entry: local }, fetcher), /valid, distinct/);
+    }
+  }
+  assert.equal(requests, 0);
 });
 
 test('bounds server error text and rejects malformed successful responses', async () => {

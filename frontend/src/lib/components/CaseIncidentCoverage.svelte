@@ -27,7 +27,7 @@
   <summary>Exact incident-object coverage · {rows.length} retained objects</summary>
   {#if rows.length}
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
-    <div class="table-wrap" role="region" aria-label="Incident link coverage table" tabindex="0" use:horizontalKeyboardScroll>
+    <div class="table-wrap" role="region" aria-label="Incident link coverage table" tabindex="0" {@attach horizontalKeyboardScroll}>
       <table>
         <caption
           >Explicit object identities and retained incident links, including analyst-resolved links</caption

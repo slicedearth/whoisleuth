@@ -53,6 +53,20 @@ function input() {
 }
 
 describe('domain change review', () => {
+  test('preserves TXT spaces and requires independent authority observations for automation', () => {
+    const value = input();
+    value.authoritySnapshots.forEach((snapshot, i) => {
+      snapshot.records = [
+        { owner: '@', type: 'TXT', value: i ? '"alpha beta"' : '"alpha  beta"', ttl: 300 },
+        { owner: '@', type: 'CSYNC', value: '1 3 A', ttl: 300 },
+      ];
+    });
+    const matrix = reviewDomainChange(value, NOW).authoritativeRecordMatrix;
+    assert.equal(matrix.find(row => row.type === 'TXT')?.state, 'different');
+    value.authoritySnapshots.pop();
+    assert.equal(reviewDomainChange(value, NOW).dnssecAutomation.state, 'partial');
+  });
+
   test('distinguishes a queried empty set from missing and partial query scope', () => {
     const value = {
       schema: DOMAIN_CHANGE_INPUT_SCHEMA, version: 2, domain: 'example.test',
@@ -122,6 +136,53 @@ describe('domain change review', () => {
     assert.equal(empty.sourceObservations.authorities[0]?.observedAt, '2026-08-01T01:00:00.000Z');
     assert.equal(empty.sourceObservations.authorities[0]?.state, 'unavailable');
     assert.equal(empty.certificate.observedAt, null);
+  });
+
+  test('future authority and resolver observations retain provenance but cannot establish agreement', () => {
+    const samples = (role: string) => ['A', 'B', 'C'].map(label => ({
+      label: `${role} ${label}`, source: 'fixture', state: 'observed', observedAt: NOW,
+      records: [{ owner: '@', type: 'CDS', value: '12345 13 2 aabb' }],
+      queries: ['CDS', 'MX'].map(type => ({ owner: '@', type, state: 'observed' })),
+    }));
+    for (const key of ['authoritySnapshots', 'resolverSnapshots'] as const) {
+      const value = { schema: DOMAIN_CHANGE_INPUT_SCHEMA, version: 2, domain: 'example.test',
+        authoritySnapshots: samples('Authority'), resolverSnapshots: samples('Resolver') };
+      const future = '2026-08-05T06:00:00.001+01:00';
+      value[key][1]!.observedAt = future;
+      const original = structuredClone(value);
+      const result = reviewDomainChange(value, NOW);
+      assert.deepEqual(value, original);
+      assert.equal(result.state, 'review');
+      assert.equal(result.gate.pass, false);
+      assert.match(result.gate.reasons.join(' '), /B evidence is after the review time/u);
+      const authority = key === 'authoritySnapshots';
+      const rows = authority ? result.authoritativeRecordMatrix : result.resolverDivergenceMatrix;
+      assert.deepEqual(rows.map(row => row.state), ['insufficient', 'insufficient']);
+      assert.deepEqual(rows.map(row => row.observations[1]!.state), ['partial', 'partial']);
+      assert.equal(result.dnssecAutomation.state, authority ? 'partial' : 'review_ready');
+      const sources = authority ? result.sourceObservations.authorities : result.sourceObservations.resolvers;
+      assert.equal(sources[1]!.observedAt, '2026-08-05T05:00:00.001Z');
+      assert.equal(sources[1]!.state, 'partial');
+      assert.equal(reviewDomainChange(value, future).gate.pass, true);
+      value[key][1]!.queries[0]!.state = 'unavailable';
+      assert.throws(() => reviewDomainChange(value, NOW), /contradicts/u);
+    }
+  });
+
+  test('future certificate or HSTS evidence cannot satisfy the readiness gate', () => {
+    for (const role of ['certificate', 'hsts'] as const) {
+      const value = input();
+      for (const item of value.authoritySnapshots) item.records = item.records.slice(0, 1);
+      value.resolverSnapshots = [];
+      value.acmeDependencies = [];
+      value.certificate.ocspStapled = true;
+      value.certificate.embeddedSctCount = 1;
+      assert.equal(reviewDomainChange(value, NOW).gate.pass, true);
+      value[role].observedAt = '2026-08-05T05:00:00.001Z';
+      const result = reviewDomainChange(value, NOW);
+      assert.equal(result.gate.pass, false);
+      assert.match(result.gate.reasons.join(' '), /after the review time/u);
+    }
   });
 
   test('fails closed without two complete, comparable authority observations', () => {

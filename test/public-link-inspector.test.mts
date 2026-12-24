@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspectPublicLinks, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES } from '../frontend/src/lib/analysis/public-link-inspector.ts';
+import { inspectPublicLinks, MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES, publicLinkParts } from '../frontend/src/lib/analysis/public-link-inspector.ts';
 import { MAX_INTAKE_LINKS } from '../packages/contracts/message-intake.mts';
 
 test('public link review distinguishes supplied spelling, normalised host and displayed destination without collection', () => {
@@ -28,6 +28,20 @@ test('public link review preserves exact supported path punctuation and separate
     ['link-1', 'parent.example', null], ['link-2', 'child.example', 'link-1'],
   ]);
   assert.equal(nested.intake.targets[1]?.exactUrl, 'https://child.example/private?token=child-marker');
+});
+
+test('address parts retain only protocol and encoded path from the matching admitted target', () => {
+  const result = inspectPublicLinks('link', 'hxxps://signin.example/a%2Fb//next/?next=http%3A%2F%2Fchild.example%2F%3Ftoken%3Dprivate-marker#private');
+  assert.equal(result.state, 'reviewed');
+  const [direct, nested] = result.intake.links;
+  const [first, second] = result.intake.targets;
+  assert.ok(direct && nested && first && second);
+  assert.deepEqual(publicLinkParts(direct, first), { protocol: 'https:', path: '/a%2Fb//next/', pathLabel: '2 non-empty segments' });
+  assert.deepEqual(publicLinkParts(nested, second), { protocol: 'http:', path: '/', pathLabel: '/ (root)' });
+  assert.equal(publicLinkParts(nested, first), null);
+  for (const exactUrl of ['http://signin.example/', 'https://elsewhere.example/', 'https://user@signin.example/', 'https://signin.example:8443/']) {
+    assert.equal(publicLinkParts(direct, { ...first, exactUrl }), null);
+  }
 });
 
 test('public link review rejects unsupported destinations through fixed non-sensitive explanations', () => {

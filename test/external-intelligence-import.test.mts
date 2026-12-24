@@ -391,6 +391,26 @@ test('STIX publisher attribution requires an explicit producer and keeps observa
   assert.equal(preview([first, { ...indicator, created_by_ref: first.id }]).items[0]?.publisher, 'First producer');
 });
 
+test('MISP handling tags survive label limits, duplicate attributes and older labelled claims', () => {
+  const input = mispEvent();
+  const attribute = input.Event.Attribute[0]!;
+  input.Event.Tag = [...Array.from({ length: 24 }, (_, i) => ({ name: 'label-' + i })), { name: 'tlp:amber' }];
+  const Attribute = [...input.Event.Attribute, { ...attribute, Tag: [{ name: 'tlp:red' }] }];
+  const preview = parseExternalIntelligenceDocument({ Event: { ...input.Event, Attribute } }, DIGEST, { now: NOW });
+  const markings = preview.items.find(item => item.externalId === attribute.uuid)?.markings;
+  assert.ok(markings);
+  assert.ok(markings.includes('TLP:AMBER') && markings.includes('TLP:RED'));
+  assert.ok(markings.includes('distribution=0') && markings.includes('attribute-distribution=5'));
+  const target = createCase({ domain: 'case.example' }, NOW);
+  const { record } = mergeExternalIntelligenceIntoCase([target], target.id, preview, NOW);
+  const options = { applicationVersion: '2.14.0', includeNotes: false, includeAttribution: true };
+  assert.equal(prepareCaseReportPreview(record, options, NOW).strictestMarking, 'TLP:RED');
+  const legacy = { ...record, assertions: record.assertions.map(item => ({
+    ...item, provenance: { ...item.provenance!, labels: ['tlp:amber+strict', 'red'], markings: ['distribution=0'] },
+  })) };
+  assert.equal(prepareCaseReportPreview(legacy, options, NOW).strictestMarking, 'TLP:AMBER+STRICT');
+});
+
 function mispEvent() {
   return {
     Event: {

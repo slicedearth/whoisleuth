@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import * as comparison from '../frontend/src/lib/analysis/registry-comparison.ts';
+import { parseRdap } from '../lib/rdap.mts';
 
 function field<T extends { label: string }>(result: { fields: T[] }, label: string): T {
   const match = result.fields.find((item) => item.label === label);
@@ -9,6 +10,54 @@ function field<T extends { label: string }>(result: { fields: T[] }, label: stri
 }
 
 describe('compareRegistrySources', () => {
+  test('maps EPP ok to active but preserves historical exports and independent locks', () => {
+    const rdap = { statuses: ['active'] };
+    const whois = { statuses: ['ok'] };
+    const result = (options = {}) => field(comparison.compareRegistrySources(rdap, whois, options), 'Statuses').status;
+    assert.equal(result({ legacyComparison: true }), 'conflict');
+    assert.equal(result(), 'equivalent');
+    whois.statuses.push('clientTransferProhibited');
+    assert.equal(result(), 'conflict');
+  });
+
+  test('qualifies dropped nameservers, unknown DNSSEC and lost status entries on either side', () => {
+    const observed = { nameservers: ['ns1.example.test'], statuses: ['active'], dnssec: 'Signed' };
+    const partial = parseRdap('domain', {
+      ldhName: 'example.test', nameservers: [{ ldhName: 'ns1.example.test' }, {}], status: ['active', null],
+    });
+    assert.ok(partial);
+    const whois = { ...observed, dnssec: 'Unknown', fieldsTruncated: ['nameservers', 'statuses'] };
+    for (const [left, right, status] of [[partial, observed, 'rdap_incomplete'], [observed, whois, 'whois_incomplete']] as const) {
+      const result = comparison.compareRegistrySources(left, right);
+      for (const label of ['Name servers', 'DNSSEC', 'Statuses']) assert.equal(field(result, label).status, status);
+      assert.equal(field(result, 'Name servers').rdapDisplay, 'ns1.example.test');
+      assert.equal(result.counts.conflict, 0);
+    }
+    for (const [left, right, status] of [[partial, observed, 'registry_incomplete'], [observed, partial, 'registrar_incomplete']] as const) {
+      const result = comparison.compareRdapPublications(left, right);
+      for (const label of ['Name servers', 'DNSSEC', 'Statuses']) assert.equal(field(result, label).status, status);
+    }
+  });
+
+  test('withholds source failures and incomplete sets while retaining independent scalar disagreements', () => {
+    const observed = { nameservers: ['ns1.example.test'], registrar: 'First', dnssec: 'Signed' };
+    const other = { nameservers: ['ns2.example.test'], registrar: 'Second', dnssec: 'Unsigned' };
+    for (const status of ['rate_limited', 'unavailable', 'stale', 'not_applicable']) {
+      for (const source of [{}, other]) {
+        const right = comparison.compareRegistrySources(observed, source, { whoisStatus: status });
+        assert.equal(field(right, 'Registrar').status, 'whois_unavailable');
+        assert.notEqual(field(right, 'Registrar').whoisDisplay, 'Not published');
+        const left = comparison.compareRegistrySources(source, observed, { rdapStatus: status });
+        assert.equal(field(left, 'Registrar').status, 'rdap_unavailable');
+      }
+    }
+    assert.equal(comparison.compareRegistrySources(observed, other).counts.conflict, 3);
+    const partial = comparison.compareRegistrySources(observed, { ...other, fieldsTruncated: ['dnssec'] }, { whoisStatus: 'partial' });
+    assert.equal(field(partial, 'Name servers').status, 'whois_incomplete');
+    assert.equal(field(partial, 'DNSSEC').status, 'whois_incomplete');
+    assert.equal(field(partial, 'Registrar').status, 'conflict');
+  });
+
   test('treats harmless registrar punctuation and casing differences as equivalent', () => {
     const result = comparison.compareRegistrySources(
       { registrar: { name: 'Example Registrar, LLC' } },
@@ -26,6 +75,42 @@ describe('compareRegistrySources', () => {
     assert.equal(field(result, 'Registrar IANA ID').status, 'equivalent');
   });
 
+  test('requires a complete recognised DNSSEC publication, not keywords in uncertain prose', () => {
+    const rdap = { dnssec: 'Signed' };
+    for (const dnssec of ['not secure', 'not yet signed', 'signed status unknown', 'unsigned or signed', 'signature pending']) {
+      const result = comparison.compareRegistrySources(rdap, { dnssec });
+      assert.equal(field(result, 'DNSSEC').status, 'whois_incomplete', dnssec);
+      assert.equal(field(result, 'DNSSEC').whoisDisplay, dnssec);
+      assert.equal(field(comparison.compareRdapPublications(rdap, { dnssec }), 'DNSSEC').status, 'registrar_incomplete');
+    }
+    for (const dnssec of ['Signed', 'signedDelegation', 'signed delegation', ' Secure ', 'yes', 'active']) {
+      assert.equal(field(comparison.compareRegistrySources(rdap, { dnssec }), 'DNSSEC').status, 'equivalent', dnssec);
+    }
+    for (const dnssec of ['Unsigned', 'not signed', 'insecure', 'no', 'inactive']) {
+      assert.equal(field(comparison.compareRegistrySources(rdap, { dnssec }), 'DNSSEC').status, 'conflict', dnssec);
+    }
+  });
+
+  test('checks the calendar and companion before comparing dates in either publication', () => {
+    const lifecycle = { createdDate: '2024-02-29' };
+    for (const createdDate of ['2025-02-31', '2025-02-29T00:00:00Z', '2024-02-29 unknown', '31.02.2024']) {
+      const result = comparison.compareRegistrySources({ lifecycle }, { createdDate, createdDateIso: null });
+      assert.equal(field(result, 'Created').status, 'whois_incomplete', createdDate);
+      assert.equal(field(result, 'Created').whoisDisplay, createdDate);
+      const invalid = { events: [{ action: 'registration', date: createdDate }] };
+      assert.equal(field(comparison.compareRegistrySources(invalid, { createdDate }), 'Created').status, 'rdap_incomplete');
+      const publication = comparison.compareRdapPublications({ lifecycle }, { lifecycle: { createdDate } });
+      assert.equal(field(publication, 'Created').status, 'registrar_incomplete');
+    }
+    for (const createdDate of ['29.02.2024', '29-Feb-2024', '20240229', '2024/02/29', '2024-03-01T00:30:00+02:00']) {
+      assert.equal(field(comparison.compareRegistrySources({ lifecycle }, { createdDate }), 'Created').status, 'equivalent', createdDate);
+    }
+    for (const createdDate of ['2025-02-31', '2024-02-28']) {
+      const result = comparison.compareRegistrySources({ lifecycle }, { createdDate, createdDateIso: '2024-02-29T00:00:00.000Z' });
+      assert.equal(field(result, 'Created').status, 'whois_incomplete');
+    }
+  });
+
   test('compares lifecycle dates without false conflicts from timestamp precision', () => {
     const result = comparison.compareRegistrySources(
       { events: [{ action: 'registration', date: '2025-04-03T00:00:00.000Z' }] },
@@ -38,11 +123,43 @@ describe('compareRegistrySources', () => {
     const result = comparison.compareRegistrySources(
       {
         lifecycle: { expiryDate: '2028-01-01T00:00:00Z' },
-        events: [{ action: 'expiration', date: '2027-01-01T00:00:00Z' }],
+        events: ['2027-01-01T00:00:00Z', '2028-01-01T00:00:00Z'].map(date => ({ action: 'expiration', date })),
       },
       { expiryDate: '2028-01-01' }
     );
     assert.equal(field(result, 'Expires').status, 'equivalent');
+    const inconsistent = comparison.compareRegistrySources({
+      lifecycle: { expiryDate: '2028-01-01' }, events: [{ action: 'expiration', date: '2027-01-01' }],
+    }, { expiryDate: '2028-01-01' });
+    assert.equal(field(inconsistent, 'Expires').status, 'rdap_incomplete');
+  });
+
+  test('qualifies each publication against its own clock, without suppressing future expiry', () => {
+    const creation = ['2018-06-01', '2020-06-01'].map(date => ({ action: 'registration', date }));
+    const lifecycle = { createdDate: '2018-06-01', updatedDate: '2026-08-05', expiryDate: '2032-06-01' };
+    const before = '2026-08-01T00:00:00Z', after = '2026-08-08T00:00:00Z';
+    const source = { lifecycle };
+    for (const events of [creation, [...creation].reverse()]) {
+      const result = comparison.compareRegistrySources({ events }, lifecycle);
+      assert.equal(field(result, 'Created').status, 'equivalent');
+      assert.equal(field(comparison.compareRdapPublications(source, { events }), 'Created').status, 'equivalent');
+    }
+    for (const [left, right, side, role] of [[before, after, 'rdap', 'registry'], [after, before, 'whois', 'registrar']] as const) {
+      const result = comparison.compareRegistrySources(source, lifecycle, {
+        rdapFetchedAt: left, whoisQueriedAt: right, generatedAt: after,
+      });
+      assert.equal(field(result, 'Last updated').status, side + '_incomplete');
+      assert.equal(field(result, 'Expires').status, 'equivalent');
+      const publications = comparison.compareRdapPublications(source, source, {
+        registryFetchedAt: left, registrarFetchedAt: right, generatedAt: after,
+      });
+      assert.equal(field(publications, 'Last updated').status, role + '_incomplete');
+      assert.equal(field(publications, 'Expires').status, 'equivalent');
+    }
+    for (const rdapFetchedAt of [after, 'invalid']) {
+      const result = comparison.compareRegistrySources(source, lifecycle, { rdapFetchedAt, generatedAt: before });
+      assert.equal(field(result, 'Created').status, 'rdap_incomplete');
+    }
   });
 
   test('uses ISO companions for comparison while preserving raw source display values', () => {

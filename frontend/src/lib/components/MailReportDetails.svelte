@@ -45,7 +45,7 @@
   <summary>
     <strong>{report.kind === 'dmarc' ? 'DMARC' : 'TLS-RPT'}</strong> {report.kind === 'dmarc' ? report.domain || 'Domain unavailable' : report.organization || 'Reporter unavailable'}
     <span>{report.kind === 'dmarc' ? `${number(report.totalMessages)} messages in retained rows` : `${number(report.failedSessions)} reported failures`}</span>
-    {#if copyNote}<span class:copy-warning={copy?.state !== 'equivalent'}>{copyNote}</span>{/if}
+    {#if copyNote}<span class={{ 'copy-warning': copy?.state !== 'equivalent' }}>{copyNote}</span>{/if}
   </summary>
   {#if open}
     <div class="body">

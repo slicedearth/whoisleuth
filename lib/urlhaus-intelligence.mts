@@ -328,6 +328,13 @@ function createUrlhausIntelligenceAdapter(dependencies: AdapterDependencies = {}
 
       const queryStatus = parsed.query_status.trim().toLowerCase();
       if (queryStatus === 'no_results') {
+        if (parsed.host != null && exactDomain(parsed.host) !== targetDomain
+          || parsed.url_count != null && normalizedUrlCount(parsed.url_count) !== 0
+          || parsed.urls != null && (!Array.isArray(parsed.urls) || parsed.urls.length !== 0)) {
+          return result(targetDomain, {
+            state: 'error', detail: 'The host response contradicted its no-results status.', upstreamStatus,
+          }, observedAt);
+        }
         return result(targetDomain, {
           state: 'not_found',
           detail: 'The provider returned no malware-distribution record for this registrable domain.',

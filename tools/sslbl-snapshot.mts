@@ -3,14 +3,14 @@
 // Builds the bounded, checked-in SSLBL certificate-fingerprint snapshot used
 // by deep Lookup. The generator reads one operator-downloaded CSV file and
 // never performs a network request. Listing reasons are deliberately omitted
-// from the runtime snapshot; a matched fingerprint links back to SSLBL for
-// current provider context.
+// from the runtime snapshot. The final publication is now an offline archive.
 
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { readBoundedRegularTextFile } from '../lib/bounded-file.mts';
+import { admitSslblSnapshot, isSslblArchive } from '../lib/sslbl-intelligence.mts';
 import {
   SSLBL_SNAPSHOT_SCHEMA,
   SSLBL_SNAPSHOT_VERSION,
@@ -30,6 +30,12 @@ export {
 export type { SslblSnapshotUpdateAssessment } from '../lib/sslbl-source.mts';
 
 type WritableLike = { write(value: string): unknown };
+export function verifySslblArchive(value: unknown) {
+  const snapshot = admitSslblSnapshot(value);
+  if (!isSslblArchive(snapshot)) throw new TypeError('The certificate archive does not match the reviewed publication.');
+  return snapshot;
+}
+
 type SnapshotArguments = Readonly<{
   input: string;
   output: string;
@@ -125,8 +131,11 @@ export async function main(
     const assessment = assessSslblSnapshotUpdate(snapshot, options.generatedAt, {
       allowLargeShrink: options.allowLargeShrink,
     });
-    const moduleText = buildSslblSnapshotModule(snapshot, options.generatedAt);
     if (!options.checkOnly) {
+      if (path.resolve(options.output) === fileURLToPath(new URL('../lib/sslbl-certificates.generated.mts', import.meta.url))) {
+        verifySslblArchive(buildSslblSnapshotData(snapshot, options.generatedAt));
+      }
+      const moduleText = buildSslblSnapshotModule(snapshot, options.generatedAt);
       await writeFile(options.output, moduleText, { encoding: 'utf8', mode: 0o644 });
     }
     output.write(

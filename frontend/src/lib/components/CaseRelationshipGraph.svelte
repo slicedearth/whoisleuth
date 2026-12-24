@@ -104,7 +104,7 @@
 
 <section class="relationship-graph card" aria-labelledby="case-relationship-graph-title">
   <header class="section-head">
-    <div><p class="eyebrow">Visual investigation map</p><h2 id="case-relationship-graph-title">Relationship graph</h2><p>Explore exact pivots from retained local observations. The table below remains the complete accessible view.</p></div>
+    <div><p class="eyebrow">Visual investigation map</p><h2 id="case-relationship-graph-title">Relationship graph</h2><p>See which saved observations connect these Cases. The table below lists every relationship.</p></div>
     {#if graph.truncated}<span class="partial">Partial overview</span>{/if}
   </header>
 
@@ -112,7 +112,7 @@
     <div class="export-controls" role="group" aria-label="Relationship graph export controls">
       <label class="field">Graph export format<select bind:value={exportFormat}><option value="json">WHOISleuth JSON</option><option value="graphml">GraphML</option><option value="gexf">GEXF</option></select></label>
       <button type="button" class="btn" disabled={!graph.matchingRelationships} onclick={downloadGraph}>Export filtered graph</button>
-      <small>The local download includes the bounded filtered graph and provenance. Transient focus, pin, hide, comparison-group, selected-relationship, and private table-view state are excluded.</small>
+      <small>The download includes the filtered graph and its sources. Focusing, pinning, hiding or grouping nodes only changes this view.</small>
       {#if exportMessage}<span role="status" aria-live="polite">{exportMessage}</span>{/if}
     </div>
   {/if}
@@ -128,7 +128,7 @@
   {/if}
 
   {#if graph.nodes.length}
-    <p id="relationship-graph-help" class="help">Select a case or relationship node with a pointer, Enter, or Space to inspect its evidence and pivots.</p>
+    <p id="relationship-graph-help" class="help">Select a Case or a relationship to inspect the evidence. Use Enter or Space with the keyboard.</p>
     <div class="graph-scroll">
       <svg class="data-chart" style={`--relationship-label-size:${RELATIONSHIP_GRAPH_LABEL_LAYOUT.fontSize}px`} width={graph.width} height={graph.height} viewBox={`0 0 ${graph.width} ${graph.height}`} role="group" aria-labelledby="case-relationship-graph-title relationship-graph-help">
         <defs>
@@ -139,19 +139,25 @@
         <rect width={graph.width} height={graph.height} fill="url(#relationship-grid)" aria-hidden="true" />
         <g class="edges" aria-hidden="true">
           {#each graph.edges as edge (edge.id)}
-            {@const active = Boolean(selectedNode&&(edge.caseId===selectedNode.id||edge.relationshipId===selectedNode.id))}
+            {const active = $derived(Boolean(selectedNode&&(edge.caseId===selectedNode.id||edge.relationshipId===selectedNode.id)))}
             <!-- Membership edges have no direction: a selection draws them in once, with no ongoing flow. -->
-            <path d={edgePath(edge)} pathLength="1" class:active class:chart-draw={active} />
+            <path d={edgePath(edge)} pathLength="1" class={{ active, 'chart-draw': active }} />
           {/each}
         </g>
         <g class="nodes">
           {#each graph.caseNodes as node (node.id)}
-            <g class="node case-node" class:selected={selectedCaseNodeId===node.id} class:pinned={graph.view.pinnedIds.includes(node.id)} role="button" tabindex="0" aria-pressed={selectedCaseNodeId===node.id} aria-label={`Case ${node.label}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectCase(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'case')}>
+            <g class={['node case-node', {
+              selected: selectedCaseNodeId===node.id,
+              pinned: graph.view.pinnedIds.includes(node.id),
+            }]} role="button" tabindex="0" aria-pressed={selectedCaseNodeId===node.id} aria-label={`Case ${node.label}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectCase(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'case')}>
               <title>Case: {node.label}</title>{#if selectedCaseNodeId===node.id}<rect class="selection-halo chart-fade" x={node.x-5} y={node.y-5} width={node.width+10} height={node.height+10} rx="12"/>{/if}<rect x={node.x} y={node.y} width={node.width} height={node.height} rx="8"/><circle cx={node.x+17} cy={node.y+16} r="9" class="node-icon-disc"/><IntelligenceIcon name="case" size={12} x={node.x+11} y={node.y+10} className="graph-node-icon"/><text x={node.x+RELATIONSHIP_GRAPH_LABEL_LAYOUT.inset} y={node.y+21}>{node.displayLabel}</text>
             </g>
           {/each}
           {#each graph.relationshipNodes as node (node.id)}
-            <g class="node relationship-node" class:selected={selectedRelationshipId===node.id} class:pinned={graph.view.pinnedIds.includes(node.id)} role="button" tabindex="0" aria-pressed={selectedRelationshipId===node.id} aria-label={`${node.label}: ${node.value}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectRelationship(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'relationship')}>
+            <g class={['node relationship-node', {
+              selected: selectedRelationshipId===node.id,
+              pinned: graph.view.pinnedIds.includes(node.id),
+            }]} role="button" tabindex="0" aria-pressed={selectedRelationshipId===node.id} aria-label={`${node.label}: ${node.value}${graph.view.pinnedIds.includes(node.id)?', pinned':''}`} onclick={()=>selectRelationship(node.id)} onkeydown={(event)=>keyboardSelect(event,node.id,'relationship')}>
               <title>{node.label}: {node.value}</title>{#if selectedRelationshipId===node.id}<rect class="selection-halo chart-fade" x={node.x-5} y={node.y-5} width={node.width+10} height={node.height+10} rx="12"/>{/if}<rect x={node.x} y={node.y} width={node.width} height={node.height} rx="8"/><circle cx={node.x+18} cy={node.y+16} r="10" class="node-icon-disc"/><IntelligenceIcon name={relationshipIcon(node)} size={14} x={node.x+11} y={node.y+9} className="graph-node-icon"/><text x={node.x+RELATIONSHIP_GRAPH_LABEL_LAYOUT.inset} y={node.y+21}>{node.displayLabel}</text>
             </g>
           {/each}

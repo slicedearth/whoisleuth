@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 
 import {
   CASE_BROWSER_SUPPORTED_VERSIONS,
-  CASE_PORTABILITY_LIFECYCLE_FAMILY,
   CASE_REPORT_OUTPUT_VERSIONS,
   CASE_RESPONSE_PACKET_OUTPUT_VERSIONS,
   CASE_RESPONSE_REVIEW_INPUTS_VERSION,
@@ -22,6 +21,7 @@ import {
   LATEST_PUBLIC_CASE_RESPONSE_REVIEW_INPUTS_VERSION,
   LATEST_PUBLIC_WORKSPACE_ARCHIVE_VERSION,
 } from '../packages/contracts/case-portability.mts';
+import { CASE_PORTABILITY_LIFECYCLE_FAMILY } from '../packages/contracts/case-portability-lifecycle.mts';
 
 const DISPLAY_NAMES = Object.freeze({
   'browser.cases': 'Browser-local Cases',
@@ -65,7 +65,7 @@ export function buildCaseContractDocumentation(): string {
   return `# Case portability contracts
 
 This reference is generated from the canonical Case portability family in
-${code('packages/contracts/case-portability.mts')}. Run
+${code('packages/contracts/case-portability-lifecycle.mts')}. Run
 ${code('node tools/case-contract-doc.mts --write')} to reproduce it. Runtime validators
 remain statically imported; lifecycle module and export names are descriptive
 metadata and are never executed dynamically.

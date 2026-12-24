@@ -4,6 +4,7 @@ export {
   buildRiskScoreSensitivity,
   computeRiskScore,
   explainRiskScore,
+  explainRiskWithSensitivity,
   formatScoreBreakdown,
   normalizeRiskModelVersion,
   riskTone,

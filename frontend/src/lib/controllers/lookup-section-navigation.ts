@@ -93,7 +93,7 @@ export class LookupSectionNavigation {
   }
 
   /** Preserve normal modified-click/browser navigation for every other link. */
-  links(node: HTMLElement, onfollow?: (link: HTMLAnchorElement) => void): Readonly<{ destroy: () => void }> {
+  links(node: HTMLElement, onfollow?: (link: HTMLAnchorElement) => void) {
     const click = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -113,7 +113,7 @@ export class LookupSectionNavigation {
       void this.navigate(href);
     };
     node.addEventListener('click', click);
-    return { destroy: () => node.removeEventListener('click', click) };
+    return () => node.removeEventListener('click', click);
   }
 }
 

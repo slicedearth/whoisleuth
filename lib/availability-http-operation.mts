@@ -1,4 +1,5 @@
 import { classifyQuery } from './classify.mts';
+import { parseCollectionFlag } from './http.mts';
 import type { checkDomainAvailability } from './availability.mts';
 import type { NetworkFeaturePolicy } from './feature-policy.mts';
 
@@ -8,15 +9,31 @@ function immediate(status: 200 | 400, body: { error: string } | { applicable: fa
 
 /** Keep registration authority at the apex. Only Deep can collect service
  * observations for the submitted hostname; Fast keeps its original budget. */
-export function prepareAvailabilityHttpOperation(params: Readonly<Record<string, unknown>>) {
-  const q = typeof params.q === 'string' ? params.q.trim() : '';
+export function prepareAvailabilityHttpOperation(
+  params: Readonly<Record<string, unknown>>,
+  rawQuery?: string,
+  multiple?: Readonly<Record<string, readonly string[] | undefined>> | null,
+) {
+  const raw = rawQuery === undefined ? null : new URLSearchParams(rawQuery);
+  const single = (key: string) => {
+    const listed = multiple?.[key];
+    const values = raw?.getAll(key) ?? listed;
+    const value = values ? values[0] : params[key];
+    if (values && values.length > 1 || listed && (listed.length !== 1 || typeof listed[0] !== 'string' || listed[0] !== value)
+      || params[key] !== undefined && params[key] !== value) return null;
+    return value;
+  };
+  const query = single('q'), fast = parseCollectionFlag(single('fast'));
+  if (query === null || fast === null) {
+    return immediate(400, { error: 'Supply one query and at most one fast value (1, true, 0 or false).' });
+  }
+  const q = typeof query === 'string' ? query.trim() : '';
   if (!q) return immediate(400, { error: 'Missing query parameter "q"' });
   let classified;
   try { classified = classifyQuery(q); }
   catch { return immediate(400, { error: 'Invalid query' }); }
   if (classified.type !== 'domain') return immediate(200, { applicable: false, type: classified.type });
 
-  const fast = params.fast === '1' || params.fast === 'true';
   return {
     collect: true as const, fast,
     async run(check: typeof checkDomainAvailability, options: { featurePolicy?: NetworkFeaturePolicy; signal?: AbortSignal }) {
@@ -30,6 +47,7 @@ export function prepareAvailabilityHttpOperation(params: Readonly<Record<string,
         registrableDomain: classified.registrableDomain,
         isSubdomain: classified.isSubdomain,
         ...result,
+        generatedAt: new Date().toISOString(),
       };
     },
   };

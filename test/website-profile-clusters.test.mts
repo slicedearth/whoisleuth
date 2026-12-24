@@ -79,6 +79,19 @@ describe('website-profile clusters', () => {
     assert.equal(filterWebsiteProfileClusters(summary, 'identity').length, 1);
   });
 
+  test('does not select an arbitrary technology name from a contradictory snapshot', () => {
+    const first = snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z');
+    const second = snapshot('two.example', 'two', '2026-02-02T00:00:00.000Z');
+    const item = first.technologies[0]!;
+    const conflict = { ...item, name: 'Other platform' };
+    for (const technologies of [[item, conflict], [conflict, item]]) {
+      const summary = buildWebsiteProfileClusters([{ ...first, technologies }, second]);
+      assert.deepEqual(summary.clusters.map(cluster => cluster.kind), ['identity']);
+    }
+    const control = buildWebsiteProfileClusters([{ ...first, technologies: [item, item] }, second]);
+    assert.ok(control.clusters.some(cluster => cluster.kind === 'technology'));
+  });
+
   test('keeps incomplete source quality explicit in a cluster', () => {
     const first = { ...snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z'), complete: false };
     const summary = buildWebsiteProfileClusters([
@@ -142,6 +155,30 @@ describe('website-profile clusters', () => {
     assert.equal(buildWebsiteProfileClusters([unrelated, right]).clusters.find((item) => item.kind === 'similarity')?.score, 50);
     assert.equal(buildWebsiteProfileClusters([{ ...left, complete: false, truncated: true }, right])
       .clusters.some((item) => item.kind === 'similarity'), false);
+  });
+
+  test('a conflicting latest time cannot select a weighted relationship by save order or fall back to older evidence', () => {
+    const shared = snapshot('one.example', 'one', '2026-02-01T00:00:00.000Z');
+    const latest = { ...shared, identity: { ...shared.identity, faviconHash: 'd'.repeat(64) } };
+    const other = { ...latest, domain: 'two.example', id: 'two' };
+    const old = { ...latest, observedAt: '2026-01-01T00:00:00.000Z', id: 'old' };
+    const control = buildWebsiteProfileClusters([latest, other]);
+    assert.equal(control.clusters.find(item => item.kind === 'similarity')?.score, 50);
+    for (const savedAt of [latest.savedAt, '2026-03-01T00:00:00.000Z']) {
+      const tie = { ...shared, id: 'tie', savedAt };
+      const entries = [old, latest, tie, other];
+      const summary = buildWebsiteProfileClusters(entries);
+      assert.deepEqual(summary, buildWebsiteProfileClusters([...entries].reverse()));
+      assert.equal(summary.domainsReviewed, 2);
+      assert.equal(summary.clusters.some(item => item.kind === 'similarity'), false);
+      const exact = summary.clusters.find(item => item.kind === 'technology');
+      assert.equal(exact?.observations.find(row => row.domain === latest.domain)?.snapshotId, latest.id);
+      assert.match(summary.limitations.join(' '), /conflicting observations at the latest time/u);
+    }
+    const same = { ...latest, id: 'another-save', savedAt: '2026-03-01T00:00:00.000Z' };
+    const repeated = buildWebsiteProfileClusters([latest, same, other]);
+    assert.equal(repeated.clusters.find(item => item.kind === 'similarity')?.score, 50);
+    assert.deepEqual(repeated, buildWebsiteProfileClusters([same, other, latest]));
   });
 
   test('detector compatibility gates only technology weight and admits equal historical versions', () => {
@@ -261,6 +298,10 @@ describe('website-profile clusters', () => {
     const pairs = summary.clusters.filter((item) => item.kind === 'similarity');
     const exact = summary.clusters.filter((item) => item.kind !== 'similarity');
     assert.equal(pairs.length, 60 * 59 / 2);
+    const domainPairs = pairs.map(pair => pair.domains.join(','));
+    assert.deepEqual(domainPairs, [...domainPairs].sort());
+    const reversed = buildWebsiteProfileClusters([...snapshots].reverse());
+    assert.deepEqual(reversed.clusters.filter(item => item.kind === 'similarity').map(pair => pair.domains.join(',')), domainPairs);
     assert.equal(exact.length, 3);
     assert.ok(exact.every((item) => item.domains.length === 60 && item.observations.length === 60 && !item.truncated));
     assert.ok(pairs.some((item) => item.domains.join(',') === 'target-58.example,target-59.example'));

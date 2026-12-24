@@ -26,6 +26,14 @@ export async function checkInstalledSigningTrust(root: string, temporaryRoot: st
     || ordinary.signature?.state !== 'valid' || ordinary.signature?.keyIdSha256 !== fingerprint || ordinary.signature?.publicKeyMatched !== true) {
     throw new TypeError('Installed signature verification changed its established contract.');
   }
+  const otherFile = join(temporaryRoot, 'other.pem');
+  const otherKey = generateKeyPairSync('ed25519').publicKey;
+  await writeFile(otherFile, otherKey.export({ format: 'pem', type: 'spki' }), { flag: 'wx', mode: 0o600 });
+  const mismatch = await run(
+    ['verify-signature', signedFile, '--public-key-file', otherFile, '--json'],
+    'offline signer key mismatch', 3, /does not match the trusted public key/u,
+  );
+  if (mismatch) throw new TypeError('Installed signature verification produced a report for the wrong trusted key.');
   for (const state of ['trusted', 'retired', 'revoked', 'unknown']) {
     const trustFile = join(temporaryRoot, `signer-${state}.json`);
     await writeFile(trustFile, JSON.stringify({

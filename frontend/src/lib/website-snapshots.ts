@@ -23,6 +23,10 @@ export async function loadWebsiteSnapshots(): Promise<WebsiteProfileSnapshot[]> 
 export async function retainWebsiteSnapshot(raw: unknown): Promise<WebsiteProfileSnapshot[]> {
   return updateBrowserLocalData('website_snapshots', (current) => {
     const snapshots = bounded(retainSnapshot(current, raw));
+    const retained = new Set(snapshots.map(snapshot => snapshot.id));
+    if (current.some(snapshot => !retained.has(snapshot.id))) {
+      throw new Error('Website snapshot storage is full. Delete a saved snapshot for this domain or free space in the workspace before saving another.');
+    }
     return { document: snapshots, result: snapshots };
   });
 }

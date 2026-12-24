@@ -4,6 +4,7 @@
 // values, certificate errors, URLs, and DNS record contents are not copied.
 
 import { createObservation } from '../packages/evidence/observation.mts';
+import { dnsQueryAnswered, dnsQueryLimited, dnsQueryState } from '../packages/evidence/dns-query-outcome.mts';
 import { RESPONSE_POLICY_VERSION } from './response-policy.mts';
 import {
   MAX_SECURITY_POSTURE_FINDINGS,
@@ -445,19 +446,17 @@ function dnsFindings(dnsValue: unknown, dnssecValue: unknown): PostureFinding[] 
   const dns = record(dnsValue);
   const records = record(dns.records);
   const diagnostics = record(dns.diagnostics);
-  const caaDiagnostic = record(diagnostics.caa);
   const caaPolicy = record(dns.caaPolicy);
   const hasEffectivePolicy = caaPolicy.policyVersion === 1;
+  const caaRecords = hasEffectivePolicy ? caaPolicy.records : records.caa;
+  const caaCount = Math.min(Array.isArray(caaRecords) ? caaRecords.length : 0, 16);
+  // Records from a limited direct answer were still observed, but a limited answer cannot show that there are none.
   const caaAvailable = hasEffectivePolicy
     ? caaPolicy.complete === true
       && caaPolicy.truncated !== true
       && typeof caaPolicy.status === 'string'
       && ['success', 'not_found'].includes(caaPolicy.status)
-    : statusAvailable(dns, 'dns')
-      && typeof caaDiagnostic.status === 'string'
-      && ['success', 'not_found'].includes(caaDiagnostic.status);
-  const caaRecords = hasEffectivePolicy ? caaPolicy.records : records.caa;
-  const caaCount = Math.min(Array.isArray(caaRecords) ? caaRecords.length : 0, 16);
+    : statusAvailable(dns, 'dns') && (dnsQueryAnswered(diagnostics.caa, caaRecords ?? null) || caaCount > 0 && dnsQueryState(diagnostics.caa) === 'success');
   const caaSource = hasEffectivePolicy ? 'DNS effective CAA policy' : 'DNS CAA query';
   const findings: PostureFinding[] = [];
   const dnssec = dnssecState(dnssecValue);
@@ -507,10 +506,11 @@ function analyzeWebsiteSecurityPosture(input: WebsiteSecurityPostureInput = {}) 
   ].slice(0, MAX_SECURITY_POSTURE_FINDINGS);
   const sourceValues = [input.http, input.pageIdentity, input.tls, input.dns];
   if (input.responsePolicy !== undefined) sourceValues.push(input.responsePolicy);
+  const directCaaLimited = record(record(input.dns).caaPolicy).policyVersion !== 1 && dnsQueryLimited(input.dns, 'caa');
   const partial = sourceValues.some((value) => {
     const item = record(value);
     return item.status !== 'success' || item.complete !== true;
-  }) || findings.some((item) => item.state === 'unavailable');
+  }) || directCaaLimited || findings.some((item) => item.state === 'unavailable');
   const counts = {
     observed: findings.filter((item) => item.state === 'observed').length,
     potentialExposure: findings.filter((item) => item.state === 'potential_exposure').length,

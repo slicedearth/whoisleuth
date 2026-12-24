@@ -6,6 +6,7 @@ import { boundedCliInputError, CliUsageError } from './errors.mts';
 import { prepareLocalDocumentWrite } from './local-document-checkpoint.mts';
 import { isValidAsciiDomainName } from '../packages/contracts/domain-name.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
+import { compactDnsLimited, dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 
 export const CLI_DISCOVERY_OBSERVATION_SCHEMA = 'whoisleuth.cli.discovery-observation-snapshot';
@@ -209,6 +210,15 @@ function componentRecency(previousAt: string | null | undefined, previousMateria
   return previousMaterial === currentMaterial ? 'equal' : 'conflicting';
 }
 
+/** The snapshot keeps no per-query results, so a limited query makes the retained DNS partial, as in hosted Monitor. */
+function observedDns(item: BulkLookupResult): Observation['dns'] {
+  const summary = bulkDnsSummary(item);
+  const dns = item.ok ? record(record(item.result).availability).dns : null;
+  const { hasNullMx, hasSpf, hasDmarc } = dnsMailFlags(dns, summary);
+  const status = summary.status === 'success' && compactDnsLimited(dns) ? 'partial' : summary.status;
+  return Object.assign({}, summary, { status, hasNullMx, hasSpf, hasDmarc });
+}
+
 function currentAttempt(
   domain: string,
   item: BulkLookupResult,
@@ -229,7 +239,7 @@ function currentAttempt(
   const currentConfidence = registrationObserved && typeof availability.confidence === 'string'
     ? availability.confidence.replace(/[\u0000-\u001f\u007f]+/gu, ' ').trim().slice(0, 40) || 'unknown'
     : 'unknown';
-  const currentDns = bulkDnsSummary(item);
+  const currentDns = observedDns(item);
   const dnsComplete = deep && currentDns.status === 'success';
   const dnsRetainable = deep && currentDns.status === 'partial';
   const previousDnsRetainable = previous && ['partial', 'success'].includes(previous.dns.status);

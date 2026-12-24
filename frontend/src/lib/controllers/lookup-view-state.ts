@@ -8,6 +8,7 @@ import type { LookupWorkflowState } from '../console-workflow-state.ts';
 export function createLookupResultState() {
   return {
     response: null as LookupHttpResponse | null,
+    receivedAtMs: null as number | null,
     target: '',
     incidentUrl: '',
     depth: null as 'fast' | 'deep' | null,
@@ -29,6 +30,7 @@ export function restoreLookupResultState(saved: LookupWorkflowState) {
   return {
     ...state,
     response: saved.result,
+    receivedAtMs: saved.receivedAtMs ?? null,
     target: saved.completedTarget,
     incidentUrl: typeof saved.completedIncidentUrl === 'string' && parseIncidentUrlContext(saved.completedIncidentUrl)
       ? saved.completedIncidentUrl : '',
@@ -39,6 +41,7 @@ export function restoreLookupResultState(saved: LookupWorkflowState) {
 export function createLookupWatchlistState(draft?: Readonly<{ name: string; target: string }>) {
   return {
     names: [] as string[],
+    membershipPaused: false,
     sourceState: 'loading' as 'loading' | 'ready' | 'unavailable',
     name: draft?.name ?? '',
     target: draft?.target ?? '',

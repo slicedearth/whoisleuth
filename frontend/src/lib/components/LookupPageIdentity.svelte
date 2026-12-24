@@ -49,7 +49,7 @@
   </summary>
   <div class="evidence-body">
     <div class="page-grid stat-grid">
-      {#each facts as row}<article><small>{row.label}</small><strong class:danger-text={row.danger}>{row.value}</strong></article>{/each}
+      {#each facts as row}<article><small>{row.label}</small><strong class={{ 'danger-text': row.danger }}>{row.value}</strong></article>{/each}
     </div>
     {#if externalFormOrigins.length}
       <details class="page-detail disclosure"><summary>External form destinations · {externalFormOrigins.length}</summary><ul>{#each externalFormOrigins as origin}<li>{origin}</li>{/each}</ul></details>

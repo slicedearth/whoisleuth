@@ -1,4 +1,4 @@
-import { defaultReportMessage, type Plugin } from 'fast-check';
+import { defaultReporter, type Plugin } from 'fast-check';
 import { isFastCheckPath, MAX_FAST_CHECK_SEED, MIN_FAST_CHECK_SEED } from '../../tools/property-test-replay.mts';
 
 const MAX_RUN_MULTIPLIER = 20;
@@ -15,21 +15,29 @@ export type FastCheckParameters = Readonly<{
   seed?: number;
   path?: string;
   endOnFailure?: true;
+  noDefaultPlugins: true;
   plugins: Plugin<unknown>[];
 }>;
 
-const reportCounterexample: Plugin<unknown> = () => ({
-  onAllRunsComplete(details) {
-    if (details.counterexamplePath === null) return;
-    const error = new Error(defaultReportMessage(details), { cause: details.errorInstance });
-    // Node's test reporter can read the structured replay data without parsing
-    // arbitrary error text or copying the generated values into a job summary.
-    Object.defineProperty(error, 'propertyReplay', {
-      value: { seed: details.seed, path: details.counterexamplePath },
-    });
-    throw error;
-  },
-});
+const reportCounterexample: Plugin<unknown> = (index, store) => {
+  const report = defaultReporter()(index, store).onAllRunsComplete;
+  if (!report) throw new Error('Property failure reporting is unavailable.');
+  return {
+    async onAllRunsComplete(details) {
+      try {
+        await report(details);
+      } catch (error) {
+        // Preserve the full local failure, but only pass replay coordinates to the CI summary.
+        if (error instanceof Error && details.counterexamplePath !== null) {
+          Object.defineProperty(error, 'propertyReplay', {
+            value: { seed: details.seed, path: details.counterexamplePath },
+          });
+        }
+        throw error;
+      }
+    },
+  };
+};
 
 function optionalInteger(
   value: string | undefined,
@@ -82,6 +90,7 @@ export function fastCheckParameters(
     numRuns,
     ...(seed === undefined ? {} : { seed }),
     ...(path === undefined ? {} : { path, endOnFailure: true }),
+    noDefaultPlugins: true,
     plugins: [reportCounterexample],
   };
 }

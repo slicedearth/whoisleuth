@@ -173,12 +173,16 @@ describe('default SMTP socket and TLS coordination', () => {
 
   for (const [label, options, state, commands] of [
     ['non-220 greeting', { greeting: '554 Refused\r\n' }, 'rejected', []],
+    ['temporarily refused EHLO', { ehlo: '421 Unavailable\r\n' }, 'unavailable', [EHLO_COMMAND]],
+    ['unsupported EHLO', { ehlo: '502 Unsupported\r\n' }, 'unavailable', [EHLO_COMMAND]],
     ['absent STARTTLS', { ehlo: '250 Fixture\r\n' }, 'not_advertised', [EHLO_COMMAND]],
     ['failed TLS', { handshake: 'failure' as const }, 'failed', [EHLO_COMMAND, STARTTLS_COMMAND]],
   ] as const) {
     test(label, async () => {
       const fixture = fixtureProbe(options);
-      assert.equal((await fixture.run()).starttlsState, state);
+      const result = await fixture.run();
+      assert.equal(result.starttlsState, state);
+      assert.equal(result.starttlsAdvertised, state === 'not_advertised' ? false : state === 'failed' ? true : null);
       assert.deepEqual(fixture.socket.commands, commands);
       assert.equal(fixture.socket.destroyed, true);
     });

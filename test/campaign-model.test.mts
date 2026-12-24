@@ -176,6 +176,23 @@ test('merges matching ids additively while newer metadata wins', () => {
   assert.equal(requiredValue(result.campaigns[0]).createdAt, '2026-06-01T00:00:00.000Z');
 });
 
+test('counts distinct campaign members left out, separately from skipped records', () => {
+  const domains = Array.from({ length: MAX_CAMPAIGN_DOMAINS }, (_, i) => `d-${i}.invalid`);
+  const incoming = campaign({ domains: ['D-0.invalid', 'first.invalid', 'extra.invalid', 'EXTRA.invalid'] });
+  const file = { schema: 'whoisleuth.campaigns', version: 1, campaigns: [incoming, incoming] };
+  for (const slots of [0, 1, 2]) {
+    const members = domains.slice(0, domains.length - slots);
+    const result = mergeCampaigns([campaign({ domains: members })], file);
+    assert.equal(result.campaignDomainsOmitted, 2 - slots);
+    assert.equal(result.skipped, 0);
+    const kept = requiredValue(result.campaigns[0]).domains;
+    assert.equal(kept.length, MAX_CAMPAIGN_DOMAINS);
+    assert.ok(members.every(domain => kept.includes(domain)));
+  }
+  const oversized = campaign({ domains: [...domains, 'first.invalid'] });
+  assert.equal(mergeCampaigns([], { ...file, campaigns: [oversized] }).campaignDomainsOmitted, 1);
+});
+
 test('an older import cannot overwrite local metadata', () => {
   const local = campaign({ name: 'Local', description: 'Keep me', updatedAt: '2026-07-04T00:00:00.000Z' });
   const imported = campaign({ name: 'Old import', description: 'Old', domains: ['extra.invalid'], updatedAt: '2026-07-03T00:00:00.000Z' });

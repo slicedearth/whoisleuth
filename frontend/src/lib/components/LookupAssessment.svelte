@@ -88,11 +88,11 @@
 </script>
 
 {#snippet FactorChart(score: ScoreExplanation)}
-  {@const chart = projectScoreFactors(score.factors)}
+  {const chart = $derived(projectScoreFactors(score.factors))}
   {#if chart.factors.length}
     <div class="factor-chart" aria-hidden="true">
       {#each chart.factors as factor}
-        <div class:negative={factor.delta < 0} class:zero={factor.delta === 0} class="factor-row">
+        <div class={['factor-row', { negative: factor.delta < 0, zero: factor.delta === 0 }]}>
           <span class="factor-label">{factor.label}</span>
           <span class="factor-track">
             <i class="zero-line"></i>
@@ -150,7 +150,7 @@
 
   <div class="assessment-bands">
     {#if risk}
-      {@const band = riskBand(risk.score)}
+      {const band = $derived(riskBand(risk.score))}
       <section class="triage-band risk-band band-{band.id}" data-risk-band={band.id} aria-labelledby="risk-band-title">
         <header>
           <div>
@@ -176,7 +176,7 @@
           <summary><span class="disclosure-heading"><span>Explain Risk triage</span><small>Exact model result, factors and sensitivity</small></span></summary>
           <div class="score-detail-body">
             <dl class="exact-score">
-              <div><dt>Exact model result</dt><dd>{risk.score}/100</dd></div>
+              <div><dt>Exact model result</dt><dd><strong>{risk.score}</strong><span class="score-scale">/100</span></dd></div>
               <div><dt>Model</dt><dd>{isSynthetic(risk) ? 'Synthetic fixture' : `Risk v${risk.modelVersion}`}</dd></div>
               {#if !isSynthetic(risk)}
                 <div><dt>Coverage state</dt><dd>{evidenceStateLabel(risk.evidenceQuality.state)}</dd></div>
@@ -212,7 +212,7 @@
     {/if}
 
     {#if task === 'acquisition' && opportunity}
-      {@const band = opportunityBand(opportunity.score)}
+      {const band = $derived(opportunityBand(opportunity.score))}
       <section class="triage-band opportunity-band band-{band.id}" data-opportunity-band={band.id} aria-labelledby="opportunity-band-title">
         <header>
           <div>
@@ -233,7 +233,7 @@
           <summary><span class="disclosure-heading"><span>Explain Opportunity context</span><small>Exact model result, dimensions and factors</small></span></summary>
           <div class="score-detail-body">
             <dl class="exact-score">
-              <div><dt>Exact model result</dt><dd>{opportunity.score}/100</dd></div>
+              <div><dt>Exact model result</dt><dd><strong>{opportunity.score}</strong><span class="score-scale">/100</span></dd></div>
               <div><dt>Model</dt><dd>Opportunity v{opportunity.modelVersion}</dd></div>
               <div><dt>Coverage state</dt><dd>{evidenceStateLabel(opportunity.evidenceQuality.state)}</dd></div>
               <div><dt>Observation time</dt><dd>{opportunity.evidenceQuality.freshness === 'observed' ? 'Recorded' : 'Unavailable'}</dd></div>
@@ -250,6 +250,7 @@
 </section>
 
 <style>
+  .score-scale { color:var(--muted); font-size:max(.8em,var(--text-2xs)); font-weight:500; }
   .availability{min-width:0;padding:var(--card-pad)}
   .availability h4{margin:0;font-size:1.05rem;overflow-wrap:anywhere}
   .availability .section-head p:not(.eyebrow){margin:5px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}

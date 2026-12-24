@@ -623,13 +623,15 @@ describe('fixture-injected Express network routes', () => {
     assert.equal(serviceCalls.length, before);
   });
 
-  test('both availability transports preserve registration identity and only collect exact-host service evidence in Deep', async () => {
+  test('both availability transports preserve registration identity and only collect exact-host service evidence in Deep', async t => {
+    const generatedAt = new Date().toISOString();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(generatedAt) });
     const q = 'portal.example.test';
     for (const fast of [undefined, '1', 'true'] as const) {
       const result = await compareHosts('availability', { q, ...(fast ? { fast } : {}) });
       assert.equal(result.status, 200);
       assert.deepEqual(result.body, {
-        applicable: true, domain: 'example.test', inputHostname: q, registrableDomain: 'example.test', isSubdomain: true, fixtureAvailability: true,
+        applicable: true, domain: 'example.test', inputHostname: q, registrableDomain: 'example.test', isSubdomain: true, fixtureAvailability: true, generatedAt,
       });
       assert.equal(result.calls.length, 2);
       for (const [owner, domain, raw] of result.calls) {
@@ -651,7 +653,9 @@ describe('fixture-injected Express network routes', () => {
     }
   });
 
-  test('both registration transports preserve submitted and collected identities without mixing RDAP and WHOIS', async () => {
+  test('both registration transports preserve submitted and collected identities without mixing RDAP and WHOIS', async t => {
+    const generatedAt = new Date().toISOString();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(generatedAt) });
     const cases = [
       {
         q: '  Portal.Example.TEST  ', collected: 'example.test',
@@ -666,8 +670,8 @@ describe('fixture-injected Express network routes', () => {
         const domain = identity.registrableDomain;
         assert.equal(result.status, 200);
         assert.deepEqual(result.calls, [[route, collected], [route, collected]]);
-        assert.deepEqual(result.body, route === 'rdap' ? { ...identity, fixtureRdap: true } : {
-          ...identity, chain: [], parsed: { fixtureParsed: true, ...(domain ? { domain } : {}) },
+        assert.deepEqual(result.body, route === 'rdap' ? { ...identity, generatedAt, fixtureRdap: true } : {
+          ...identity, generatedAt, chain: [], parsed: { fixtureParsed: true, ...(domain ? { domain } : {}) },
         });
       }
       const rejected: Record<string, string>[] = [{}, { q: 'not a domain' }];
@@ -725,6 +729,16 @@ describe('fixture-injected Express network routes', () => {
     assert.equal(invalid.status, 400);
     assert.deepEqual(JSON.parse(invalid.body), { error: 'Invalid request encoding.' });
     assert.equal(serviceCalls.length, 0);
+  });
+
+  test('ambiguous availability selections never broaden Fast collection', async () => {
+    const before = serviceCalls.length;
+    for (const suffix of ['&q=example.test', '&fast=1&fast=1', '&fast=0&%66ast=true', '&fast=', '&fast=yes']) {
+      const response = await request(`/api/availability?q=example.test${suffix}`);
+      assert.equal(response.status, 400);
+      assert.doesNotMatch(await response.text(), /example\.test/u);
+    }
+    assert.equal(serviceCalls.length, before);
   });
 
   test('preserves missing-query and non-domain responses without calling services', async () => {

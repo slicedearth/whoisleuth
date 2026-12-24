@@ -2,7 +2,9 @@ import {
   MAX_WEBSITE_SNAPSHOTS,
   WEBSITE_SNAPSHOT_COLLECTION_LIMITS,
   websiteSnapshotFieldComplete,
+  websiteSnapshotItems,
   websiteSnapshotProfileComparability,
+  websiteSnapshotTimeline,
   type WebsiteIdentityDigests,
   type WebsiteProfileSnapshot,
 } from './website-snapshot-model.ts';
@@ -71,16 +73,14 @@ type ClusterInput = {
   snapshots: WebsiteProfileSnapshot[];
 };
 
-function latestPerDomain(snapshots: readonly WebsiteProfileSnapshot[]): WebsiteProfileSnapshot[] {
-  const latest = new Map<string, WebsiteProfileSnapshot>();
+function domainHistories(snapshots: readonly WebsiteProfileSnapshot[]) {
+  const byDomain = new Map<string, WebsiteProfileSnapshot[]>();
   for (const snapshot of snapshots) {
-    const current = latest.get(snapshot.domain);
-    if (!current || snapshot.observedAt > current.observedAt
-      || (snapshot.observedAt === current.observedAt && snapshot.savedAt > current.savedAt)) {
-      latest.set(snapshot.domain, snapshot);
-    }
+    const history = byDomain.get(snapshot.domain) ?? [];
+    history.push(snapshot);
+    byDomain.set(snapshot.domain, history);
   }
-  return [...latest.values()].sort((left, right) => left.domain.localeCompare(right.domain));
+  return byDomain;
 }
 
 function stableId(value: string): string {
@@ -106,37 +106,36 @@ function add(
 }
 
 function observationRange(snapshots: readonly WebsiteProfileSnapshot[]) {
-  const sorted = [...snapshots].sort((left, right) => (
-    left.observedAt.localeCompare(right.observedAt)
-    || left.savedAt.localeCompare(right.savedAt)
-  ));
+  const times = snapshots.map(item => item.observedAt).sort();
   return {
-    firstObservedAt: sorted[0]?.observedAt ?? new Date(0).toISOString(),
-    lastObservedAt: sorted.at(-1)?.observedAt ?? new Date(0).toISOString(),
+    firstObservedAt: times[0] ?? new Date(0).toISOString(),
+    lastObservedAt: times.at(-1) ?? new Date(0).toISOString(),
   };
 }
 
 function exactCluster(input: ClusterInput): WebsiteProfileCluster | null {
-  const byDomain = new Map<string, WebsiteProfileSnapshot[]>();
-  for (const snapshot of input.snapshots) {
-    const current = byDomain.get(snapshot.domain) ?? [];
-    current.push(snapshot);
-    byDomain.set(snapshot.domain, current);
-  }
+  const byDomain = domainHistories(input.snapshots);
   if (byDomain.size < 2) return null;
+  const field = input.kind === 'technology' ? 'technology'
+    : input.kind === 'tracker' ? 'identityValues.trackingIdentifiers'
+    : input.kind === 'resource_host' ? 'identityValues.resourceHosts'
+    : input.kind === 'form_action' ? 'identityValues.formActionOrigins'
+    : `identity.${input.key.split(':')[1]}`;
   const domains = [...byDomain.keys()].sort();
   const observations = domains.map((domain) => {
-    const history = byDomain.get(domain) ?? [];
+    const history = byDomain.get(domain)!;
     const range = observationRange(history);
-    const latest = latestPerDomain(history)[0] ?? history[0];
+    // Every member positively contains this exact field. Use a stable
+    // pointer for display only, never to resolve a weighted checkpoint.
+    const pointer = history.reduce((best, item) => item.observedAt > best.observedAt
+      || item.observedAt === best.observedAt && item.id < best.id ? item : best);
     return {
       domain,
-      snapshotId: latest?.id ?? '',
-      observedAt: latest?.observedAt ?? range.lastObservedAt,
+      snapshotId: pointer.id,
+      observedAt: pointer.observedAt,
       firstObservedAt: range.firstObservedAt,
       lastObservedAt: range.lastObservedAt,
-      complete: history.every((snapshot) => websiteSnapshotFieldComplete(snapshot,
-        input.kind === 'technology' ? 'technology' : 'identity')),
+      complete: history.every((snapshot) => websiteSnapshotFieldComplete(snapshot, field)),
       truncated: history.some((snapshot) => snapshot.truncated),
     };
   });
@@ -275,7 +274,7 @@ function similarityCluster(
   }
   const contributions = candidates.filter((item) => {
     const field = item.field === 'technologies' ? 'technology' : item.field;
-    return websiteSnapshotFieldComplete(left, field) && websiteSnapshotFieldComplete(right, field)
+    return websiteSnapshotFieldComplete(left, field, 'overlap') && websiteSnapshotFieldComplete(right, field, 'overlap')
       && (field !== 'technology' || websiteSnapshotProfileComparability(left, right, 'technology') === 'comparable')
       && (!field.startsWith('identity') || field === 'identity.faviconHash'
         || websiteSnapshotProfileComparability(left, right, 'pageFingerprint') === 'comparable');
@@ -299,7 +298,7 @@ function similarityCluster(
       observedAt: snapshot.observedAt,
       firstObservedAt: snapshot.observedAt,
       lastObservedAt: snapshot.observedAt,
-      complete: snapshot.complete,
+      complete: websiteSnapshotFieldComplete(snapshot, 'identity') && websiteSnapshotFieldComplete(snapshot, 'technology'),
       truncated: snapshot.truncated,
     };
   });
@@ -344,10 +343,16 @@ export function buildWebsiteProfileClusters(
       && trackingIdentifiers === snapshot.identityValues.trackingIdentifiers && formActionOrigins === snapshot.identityValues.formActionOrigins) return snapshot;
     return { ...snapshot, technologies: [...technologies], identityValues: { resourceHosts, trackingIdentifiers, formActionOrigins }, complete: false, truncated: true };
   });
-  const latest = latestPerDomain(retainedSnapshots);
+  const histories = domainHistories(retainedSnapshots);
+  const latest = [...histories.values()].flatMap(history => {
+    const checkpoint = websiteSnapshotTimeline(history).at(-1)?.checkpoint;
+    return checkpoint ? [checkpoint] : [];
+  }).sort((left, right) => left.domain.localeCompare(right.domain));
+  const ambiguous = histories.size - latest.length;
   const values = new Map<string, ClusterInput>();
   for (const snapshot of retainedSnapshots) {
-    for (const technology of snapshot.technologies) {
+    for (const technology of websiteSnapshotItems(snapshot.technologies).values()) {
+      if (!technology) continue;
       add(values, {
         kind: 'technology',
         key: `technology:${technology.id}`,
@@ -405,20 +410,27 @@ export function buildWebsiteProfileClusters(
       if (candidate) similarityClusters.push(candidate);
     }
   }
+  // Similarity rows already carry a canonical pair. Page through tied
+  // scores by that pair rather than the opaque relationship identifier.
   const allClusters = [...exactClusters, ...similarityClusters]
     .sort((left, right) => (
       (right.score ?? -1) - (left.score ?? -1)
       || right.domains.length - left.domains.length
       || left.kind.localeCompare(right.kind)
       || left.label.localeCompare(right.label)
+      || (left.kind === 'similarity' && right.kind === 'similarity'
+        ? left.domains[0]!.localeCompare(right.domains[0]!) || left.domains[1]!.localeCompare(right.domains[1]!)
+        : 0)
+      || left.id.localeCompare(right.id)
     ));
   return {
     version: WEBSITE_PROFILE_CLUSTER_VERSION,
     snapshotsReviewed: retainedSnapshots.length,
-    domainsReviewed: latest.length,
+    domainsReviewed: histories.size,
     clusters: allClusters,
     truncated: fieldOmissions.size > 0 || snapshots.length > retainedSnapshots.length || retainedSnapshots.some((snapshot) => snapshot.truncated),
     limitations: [
+      ...(ambiguous ? [`Weighted relationships withheld for ${ambiguous} domain${ambiguous === 1 ? '' : 's'} with conflicting observations at the latest time. Exact matches remain available.`] : []),
       ...(snapshots.length > retainedSnapshots.length
         ? [`Snapshot admission: reviewed ${retainedSnapshots.length} of ${snapshots.length} supplied snapshots; ${snapshots.length - retainedSnapshots.length} were not inspected.`] : []),
       ...[...fieldOmissions].map(([label, count]) => `Snapshot field admission: ${count} additional ${label} were not inspected. Affected snapshots are partial and add no similarity weight.`),

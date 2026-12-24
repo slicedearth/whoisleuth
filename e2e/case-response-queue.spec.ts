@@ -32,7 +32,13 @@ test('the response queue links receipts and questions without inferring removal 
   await expect(providerItem.locator('.waiting-on')).toContainText('no final provider outcome is recorded');
   await expect(providerItem.locator('.item-facts')).not.toContainText('Due');
   const queues = inbox.getByRole('group', { name: 'Review queue', exact: true });
-  await queues.getByRole('button', { name: /^Needs action/u }).click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const mobileQueue = queues.getByRole('combobox', { name: 'Choose review queue' });
+  await expect(mobileQueue).toHaveValue('waiting');
+  await mobileQueue.selectOption('needs_action');
+  await expect(page).toHaveURL(/queue=needs_action/u);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expect(queues.getByRole('button', { name: /^Needs action/u })).toHaveAttribute('aria-pressed', 'true');
   await openInboxReview(inboxReviewControls(page, 'registrar report for waiting.example'));
   await expect(providerItem.locator('.waiting-on')).toContainText('Provider response');
   await queues.getByRole('button', { name: /^Waiting on/u }).click();

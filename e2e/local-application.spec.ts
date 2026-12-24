@@ -5,19 +5,52 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { test, expect, openLocalApplication } from './local-application-fixtures';
-import { createCase, openCasesView, openCaseResponseWorkspace } from './case-test-fixtures';
+import { createCase, openCasesView, openCaseResponseWorkspace, populatedCaseSourceJourney, populatedJourneyStore } from './case-test-fixtures';
 import { selectOriginal, openRetainedFiles, FILE_BYTES, FILE_NAME } from './case-attachment-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive, reviewWorkspaceBackup, workspaceArchiveRegion } from './workspace-backup';
 import { expectNoHorizontalOverflow, useTheme } from './helpers';
-import { consoleWorkspaceIdentity } from './console-navigation';
+import { consoleWorkspaceIdentity, openCaseSection } from './console-navigation';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
 import { serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { normalizeCaseStore } from '../packages/cases/case-migration-model.mts';
-import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
+import { CASE_SCHEMA_VERSION, MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
 import { LOCAL_APPLICATION_RECOVERY_TAG } from '../tools/local-application-process.mts';
 import type { CaseRecord } from '../packages/cases/case-model.mts';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
+import { RETAINED_RECHECK_DOMAIN, retainedRecheckCase, retainedRecheckJourney } from './case-recheck-retained-fixtures';
+
+/** Write a valid on-disk Case collection, independently of the application's own writer. */
+function writeFilesystemCases(directory: string, cases: readonly CaseRecord[], files: readonly { key: string; content: Buffer }[] = []) {
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'));
+  try {
+    const manifest = JSON.parse(String(database.prepare('SELECT manifest FROM collections WHERE id=?').get('cases')!.manifest));
+    const rows = cases.map((item, ordinal) => {
+      const payload = JSON.stringify({ id: item.id, value: item });
+      return [item.id, ordinal, 'json-v1', payload, Buffer.byteLength(payload)];
+    });
+    manifest.revision++; manifest.recordCount = cases.length; manifest.serializedBytes = Buffer.byteLength(serializeCaseStore([...cases]));
+    manifest.digest = createHash('sha256').update(JSON.stringify(rows)).digest('base64url'); manifest.source = 'application';
+    database.exec('BEGIN IMMEDIATE');
+    database.prepare('DELETE FROM records WHERE collection=?').run('cases');
+    database.prepare('UPDATE collections SET manifest=? WHERE id=?').run(JSON.stringify(manifest), 'cases');
+    const insert = database.prepare('INSERT INTO records(collection,key,ordinal,payload,bytes) VALUES(?,?,?,?,?)');
+    for (const row of rows) insert.run('cases', String(row[0]), Number(row[1]), String(row[3]), Number(row[4]));
+    for (const file of files) database.prepare('INSERT INTO files(key,content) VALUES(?,?)').run(file.key, file.content);
+    database.exec('COMMIT');
+  } finally { database.close(); }
+}
+
+/** Read the on-disk Case collection independently of the application's own reader. */
+function readFilesystemCases(directory: string): CaseRecord[] {
+  // The standalone process can still be committing a recovery draft during this
+  // independent assertion. Wait only for a short lock, not for a different result.
+  const database = new DatabaseSync(path.join(directory, 'workspace.sqlite'), { readOnly: true, timeout: 1_000 });
+  try {
+    return database.prepare('SELECT payload FROM records WHERE collection=? ORDER BY ordinal').all('cases')
+      .map((row) => (JSON.parse(String(row.payload)) as { value: CaseRecord }).value);
+  } finally { database.close(); }
+}
 
 async function pinForm(page: import('@playwright/test').Page) {
   const workspace = await openCaseResponseWorkspace(page);
@@ -33,13 +66,13 @@ test(`${entry} clears its token and history before one delayed local session exc
   let received!: () => void, release!: () => void;
   const requested = new Promise<void>(resolve => { received = resolve; });
   const permitted = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/api/local-session', async route => {
+  await page.route(`${localApplication.instance.origin}/api/local-session`, async route => {
     exchanges++;
     const location = new URL(page.url());
     scrubbedBeforeExchange = location.pathname === '/login' && location.hash === '';
     received();
     await permitted;
-    await route.continue();
+    await route.fallback();
   });
   try {
     if (entry === 'fresh launch') await page.goto(localApplication.instance.launchUrl);
@@ -68,8 +101,8 @@ test('an unconfirmed filesystem recovery write keeps the form and blocks repeat 
   let form = await pinForm(page);
   let commits = 0;
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/local-workspace/commit') commits++; });
-  await page.route('**/api/local-workspace/commit', async route => {
-    const response = await route.fetch();
+  await page.route(`${localApplication.instance.origin}/api/local-workspace/commit`, async route => {
+    const response = await route.fetch({ maxRedirects: 0 });
     expect(response.ok()).toBe(true);
     // The real transaction commits, but neither response can prove its digest.
     // A successful HTTP status alone is deliberately insufficient.
@@ -108,8 +141,8 @@ test('a filesystem Case tag batch commits once and blocks replay after an unknow
   await panel.getByLabel('Batch tags', { exact: true }).fill('Review later');
   const prepare = panel.getByRole('button', { name: 'Preview exact tag changes', exact: true }); await prepare.click();
   let commits = 0;
-  await page.route('**/api/local-workspace/commit', async route => {
-    commits++; const response = await route.fetch(); expect(response.ok()).toBe(true);
+  await page.route(`${localApplication.instance.origin}/api/local-workspace/commit`, async route => {
+    commits++; const response = await route.fetch({ maxRedirects: 0 }); expect(response.ok()).toBe(true);
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   }, { times: 1 });
   await page.route('**/api/local-workspace/receipt/*', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
@@ -416,23 +449,7 @@ test('a maximum Case collection and retained file reach the filesystem Console w
   expect(Buffer.byteLength(serializeCaseStore(cases))).toBe(MAX_CASE_STORE_BYTES);
   // Independently populate a valid on-disk fixture. Driver tests separately
   // exercise maximum writes; this test measures actual browser admission.
-  const database = new DatabaseSync(path.join(localApplication.instance.directory, 'workspace.sqlite'));
-  try {
-    const manifest = JSON.parse(String(database.prepare('SELECT manifest FROM collections WHERE id=?').get('cases')!.manifest));
-    const rows = cases.map((item, ordinal) => {
-      const payload = JSON.stringify({ id: item.id, value: item });
-      return [item.id, ordinal, 'json-v1', payload, Buffer.byteLength(payload)];
-    });
-    manifest.revision++; manifest.recordCount = cases.length; manifest.serializedBytes = MAX_CASE_STORE_BYTES;
-    manifest.digest = createHash('sha256').update(JSON.stringify(rows)).digest('base64url'); manifest.source = 'application';
-    database.exec('BEGIN IMMEDIATE');
-    database.prepare('DELETE FROM records WHERE collection=?').run('cases');
-    database.prepare('UPDATE collections SET manifest=? WHERE id=?').run(JSON.stringify(manifest), 'cases');
-    const insert = database.prepare('INSERT INTO records(collection,key,ordinal,payload,bytes) VALUES(?,?,?,?,?)');
-    for (const row of rows) insert.run('cases', String(row[0]), Number(row[1]), String(row[3]), Number(row[4]));
-    database.prepare('INSERT INTO files(key,content) VALUES(?,?)').run(`sha256:${digest}`, bytes);
-    database.exec('COMMIT');
-  } finally { database.close(); }
+  writeFilesystemCases(localApplication.instance.directory, cases, [{ key: `sha256:${digest}`, content: bytes }]);
   await page.goto(`/cases?case=${record.id}`);
   await expect(page.getByRole('heading', { name: record.domain, exact: true })).toBeVisible({ timeout: 30_000 });
   const browserElapsedAtVerifiedRender = await page.evaluate(() => performance.now());
@@ -447,5 +464,38 @@ test('a maximum Case collection and retained file reach the filesystem Console w
     cases: cases.length, caseBytes: MAX_CASE_STORE_BYTES, retainedFileBytes: downloaded.byteLength,
     browserElapsedAtVerifiedRender, interpretation: 'Browser elapsed time at the host assertion, not a universal performance threshold or peak-memory measurement.',
   }) });
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('the same populated journey works against the standalone filesystem workspace', async ({ page, localApplication }, testInfo) => {
+  test.slow();
+  await openLocalApplication(page, localApplication);
+  await page.goto('/cli');
+  writeFilesystemCases(localApplication.instance.directory, populatedJourneyStore().cases);
+  await page.goto('/cases');
+  await populatedCaseSourceJourney(page, testInfo, 'standalone-filesystem');
+  expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
+});
+
+test('a saved question is answered from a retained Lookup original in the standalone filesystem workspace', async ({ page, localApplication }, testInfo) => {
+  test.slow();
+  await openLocalApplication(page, localApplication);
+  await page.goto('/cli');
+  // Store the record in its current normalised form, as the application's own writer would.
+  writeFilesystemCases(localApplication.instance.directory, normalizeCaseStore({ version: CASE_SCHEMA_VERSION, cases: [await retainedRecheckCase()] }).cases);
+  await page.goto('/cases');
+  await page.locator('.case-head', { hasText: RETAINED_RECHECK_DOMAIN }).click();
+  await openCaseSection(page, 'Evidence');
+  const current = () => readFilesystemCases(localApplication.instance.directory)[0]!;
+  // Replace only the stored baseline observation's source; the question, its revision and the originals are unchanged.
+  const changeBaseline = async (change: 'alter' | 'restore') => {
+    const record = current();
+    writeFilesystemCases(localApplication.instance.directory, [{ ...record, evidencePins: record.evidencePins.map((pin) =>
+      pin.id === 'baseline-pin' ? { ...pin, source: change === 'alter' ? 'Registry WHOIS' : 'Registry RDAP' } : pin) }]);
+  };
+  await retainedRecheckJourney(page, testInfo, 'standalone-filesystem',
+    async () => current().observedEffects.reviews.length, async () => current().evidencePins.length, changeBaseline);
+  const saved = current().observedEffects.reviews[0]!;
+  expect([saved.source, saved.observedAt, saved.completeness, saved.evidencePinId]).toEqual(['Registry RDAP', '2026-08-10T00:00:00.000Z', 'complete', null]);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });

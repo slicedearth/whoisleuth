@@ -74,13 +74,13 @@
     {/if}
     <button class="btn" type="submit">Add incident stage</button>
   </fieldset></form>
-  {#if stages.length}<h4 tabindex="-1" bind:this={orderHeading}>Selected stage order</h4><ol aria-label="Incident stage draft" start={(page - 1) * 10 + 1}>{#each stages.slice((page - 1) * 10, page * 10) as stage, index (stage.id)}{@const position = (page - 1) * 10 + index}<li><strong>{stage.kind.replaceAll('_', ' ')} · {stage.basis.replaceAll('_', ' ')}</strong><p>{stage.description}</p><p class="meta">{stage.source}</p><EvidenceTimestamp value={stage.occurredAt} label="draft event time" unavailable="Time unknown" /><div class="actions">
+  {#if stages.length}<h4 tabindex="-1" bind:this={orderHeading}>Selected stage order</h4><ol aria-label="Incident stage draft" start={(page - 1) * 10 + 1}>{#each stages.slice((page - 1) * 10, page * 10) as stage, index (stage.id)}{const position = $derived((page - 1) * 10 + index)}<li><strong>{stage.kind.replaceAll('_', ' ')} · {stage.basis.replaceAll('_', ' ')}</strong><p>{stage.description}</p><p class="meta">{stage.source}</p><EvidenceTimestamp value={stage.occurredAt} label="draft event time" unavailable="Time unknown" /><div class="actions">
     <button class="btn small" type="button" disabled={position === 0} onclick={() => void changeOrder(position, -1)}>Move stage {position + 1} earlier</button><button class="btn small" type="button" disabled={position === stages.length - 1} onclick={() => void changeOrder(position, 1)}>Move stage {position + 1} later</button>
     <button class="btn small" type="button" onclick={async () => { stages = stages.filter(row => row.id !== stage.id); report = null; page = Math.max(1, Math.min(page, Math.ceil(stages.length / 10))); await tick(); (orderHeading ?? reviewButton)?.focus(); }}>Remove stage {position + 1}</button>
   </div></li>{/each}</ol><Pagination currentPage={page} pageCount={Math.ceil(stages.length / 10)} setPage={next => page = next} ariaLabel="Incident stages" />{/if}
   <button class="btn" type="button" disabled={loading || mutationBusy} bind:this={reviewButton} onclick={review}>Review incident sequence</button>
   {#if error}<p role="alert">{error}</p>{/if}{#if report}
-    {#if stages.length}<CaseExposureReview {record} {stages} />{/if}
+    {#if stages.length}<CaseExposureReview {record} {stages} reviewedAt={report?.reviewedAt} />{/if}
     <CaseContextReport {report} {record} {mutationBusy} {persistOperation} {presentation} reusableInput={input} />
   {/if}
 </div></section>

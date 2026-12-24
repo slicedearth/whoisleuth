@@ -48,14 +48,19 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   commands: commandSeed({
     reference: {
       description: 'List the installed command contracts in terminal or versioned JSON form.',
-      example: 'whoisleuth commands --json',
+      example: 'whoisleuth commands --find "compare saved lookups"',
       boundary: 'Catalogue generation is offline. It reports declared command modes and limits without executing collection or inspecting local evidence.',
     },
     collection: { scope: 'Reads the embedded command catalogue and performs no collection.' },
     summary: 'List installed command contracts',
-    options: ['--common', '--group', '--mode', '--json', '--quiet', '--no-color'],
+    options: ['--common', '--find', '--explain', '--group', '--mode', '--json', '--quiet', '--no-color'],
+    optionOverrides: {
+      '--explain': text('Explain an exact flag offline, including syntax, dependencies, conflicts and examples. Try --explain --browse.', true),
+    },
     positionals: NO_POSITIONALS,
-    constraints: Object.freeze([]),
+    constraints: Object.freeze([
+      constraint({ kind: 'excludes_all', option: '--explain', excludedOptions: ['--json', '--quiet'] }),
+    ]),
     handlerOwner: 'support',
     networkEffect: 'offline',
     common: true,
@@ -88,8 +93,8 @@ export const SUPPORT_COMMAND_DEFINITIONS = Object.freeze({
   sources: commandSeed({
     reference: {
       description: 'Synchronise a selected public source to one local file.',
-      example: 'whoisleuth sources sync sslbl certificate-cache.json',
-      boundary: 'Fetches only fixed publishers, not investigation targets. SSLBL and KEV update a selected local cache and enforce a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.',
+      example: 'whoisleuth sources sync kev kev-cache.json',
+      boundary: 'Fetches only fixed publishers, not investigation targets. SSLBL is historical only; sync exits 4 without reading or writing a file or contacting the publisher. KEV updates a selected local cache and enforces a five-minute interval per cache, including failed attempts. Registrar and infrastructure write review candidates, not active data. A failed check keeps the last verified edition and exits 4.',
     },
     collection: { scope: 'One source per run; up to five bounded fixed publisher requests, with no retries or target input.' },
     summary: 'Synchronise a public source edition',

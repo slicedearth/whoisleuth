@@ -9,6 +9,7 @@ import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts'
 import { EXTERNAL_FINDINGS_VERSION } from '../packages/interchange/external-findings-import.mts';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
 import { caseStoreAtCapacity } from '../test/workspace-backup-capacity-fixture.mts';
+import { responseCase } from '../test/case-outcome-capacity-fixture.mts';
 import { buildCaseExport, serializeCaseStore } from '../packages/cases/case-storage-model.mts';
 import { MAX_CASE_IMPORT_BYTES, MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
 import { correctionFixture, CORRECTION_FIXTURE_TIME } from '../test/case-delivery-correction-fixture.mts';
@@ -46,6 +47,30 @@ test('selected reconnaissance JSONL is reviewed locally before exact-host Case i
   const retained = JSON.stringify(saved.records);
   expect(retained).toContain('portal.example.test');
   expect(retained).not.toMatch(/token=|private-body/);
+});
+
+test('a full Case previews excluded actions and branches and saves the original history intact', async ({ page }) => {
+  const local = responseCase(50, 8, 1);
+  const incoming = { ...responseCase(1, 1, 80), id: local.id, title: 'Newer case title' };
+  await openCasesView(page);
+  const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  const merge = preview.getByRole('button', { name: 'Merge reviewed Cases' });
+  for (const record of [local, incoming]) {
+    await input.setInputFiles({ name: 'history.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(buildCaseExport([record], '2026-09-13T00:00:00.000Z'))) });
+    await expect(preview).toBeVisible();
+    if (record === incoming) {
+      await expect(preview).toContainText('response actions: 1');
+      await expect(preview).toContainText('investigation branches: 1');
+      await page.setViewportSize({ width: 320, height: 720 });
+      await expectNoHorizontalOverflow(page);
+    }
+    await merge.click();
+    await expect(preview).toBeHidden();
+  }
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
+  expect(saved.records[0]?.value).toMatchObject({ title: incoming.title, actions: local.actions, branches: local.branches });
 });
 
 test('a complete maximum-size Case file imports without losing records or notes', async ({ page }, testInfo) => {

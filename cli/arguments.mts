@@ -53,6 +53,25 @@ function parseCliArguments(rawArgv: unknown, selectedFiles?: SelectedCliFile[]):
   return parseCliArgumentsCore(rawArgv.map(boundedArgument), selectedFiles);
 }
 
+// Only suggest a unique, known command one edit away. Never print the input:
+// an unrecognised argument can also be a private path or a pasted address.
+function commandHint(value: string): string {
+  if (!/^[a-z][a-z0-9-]{2,47}$/iu.test(value)) return '';
+  const word = value.toLowerCase();
+  const matches = CLI_COMMANDS.filter(command => {
+    if (Math.abs(command.length - word.length) > 1) return false;
+    let i = 0;
+    while (i < word.length && command[i] === word[i]) i++;
+    if (word.length !== command.length) {
+      const [short, long] = word.length < command.length ? [word, command] : [command, word];
+      return short.slice(i) === long.slice(i + 1);
+    }
+    return word.slice(i + 1) === command.slice(i + 1)
+      || (word[i] === command[i + 1] && word[i + 1] === command[i] && word.slice(i + 2) === command.slice(i + 2));
+  });
+  return matches.length === 1 ? ` Did you mean "whoisleuth ${matches[0]} --help"?` : '';
+}
+
 function parseCliArgumentsCore(argv: string[], selectedFiles?: SelectedCliFile[]): CliArguments {
   if (!argv.length) return { action: 'help' };
   const firstArgument = argv[0] ?? '';
@@ -76,8 +95,7 @@ function parseCliArgumentsCore(argv: string[], selectedFiles?: SelectedCliFile[]
     command = 'lookup';
     directLookup = true;
   } else {
-    const displayedCommand = firstArgument.length > 80 ? `${firstArgument.slice(0, 79)}…` : firstArgument;
-    throw new CliUsageError(`Unknown command "${displayedCommand}". Run "whoisleuth commands" to list supported commands.`);
+    throw new CliUsageError(`Unknown command.${commandHint(firstArgument)} Run "whoisleuth commands --common" or preview a lookup with "whoisleuth lookup <target> --plan".`);
   }
   const parsedGrammar = parseCommandArguments(command, directLookup ? argv : argv.slice(1));
   const parsed = CLI_PARSERS[command](parsedGrammar);

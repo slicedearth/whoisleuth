@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { describeBulkSourceCoverage } from '#lib/analysis/bulk-source-coverage.ts';
   import { officialRegistryLookupFor } from '#lib/analysis/registry-support.ts';
@@ -120,14 +121,14 @@
       <h2 id="review-cockpit-title">Review one result</h2>
       <p>Review one filtered domain at a time while the full list remains available in this scan. Nothing advances or changes state automatically.</p>
     </div>
-    <button class="btn" class:active={enabled} type="button" aria-pressed={enabled} onclick={() => enabled = !enabled}>{enabled ? 'Disable shortcuts' : 'Enable shortcuts'}</button>
+    <button class={['btn', { active: enabled }]} type="button" aria-pressed={enabled} onclick={() => enabled = !enabled}>{enabled ? 'Disable shortcuts' : 'Enable shortcuts'}</button>
   </header>
 
   <AnalystWorkbench label="Bulk result review" selected={inspectionOpen && current ? String(current.resultIndex) : null} detailTitle="Retained result" onclose={() => inspectionOpen = false}>
     {#snippet queue()}
       <ol class="result-queue">
         {#each queueRows as row (row.resultIndex)}
-          <li class:inspected={inspectionOpen && current?.resultIndex === row.resultIndex}>
+          <li class={{ inspected: inspectionOpen && current?.resultIndex === row.resultIndex }}>
             <strong>{row.domain}</strong><span>{tokenLabel(row.availability)} · {reviewAvailable ? tokenLabel(row.reviewState) : 'Review state unavailable'}</span>
             <button class="btn" type="button" aria-label={`Inspect retained ${row.domain}`} aria-pressed={inspectionOpen && current?.resultIndex === row.resultIndex} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => { focusedDomain = row.domain; inspectionOpen = true; })} onkeydown={event => openRetainedPeek(event, () => { focusedDomain = row.domain; inspectionOpen = true; })}>Inspect</button>
           </li>
@@ -167,7 +168,7 @@
         <button class="btn" type="button" disabled={!reviewAvailable} aria-keyshortcuts={enabled && reviewAvailable ? 'Alt+R' : undefined} onclick={() => setReviewState(current.resultIndex, 'reviewed')}>Mark reviewed</button>
         <button class="btn" type="button" disabled={!reviewAvailable} aria-keyshortcuts={enabled && reviewAvailable ? 'Alt+D' : undefined} onclick={() => setReviewState(current.resultIndex, 'deferred')}>Defer</button>
         <button class="btn" type="button" disabled={!shortlistAvailable} aria-keyshortcuts={enabled && shortlistAvailable ? 'Alt+S' : undefined} aria-pressed={shortlistAvailable?current.shortlisted:undefined} onclick={() => toggleSaved(current.resultIndex)}>{shortlistAvailable?(current.shortlisted?'Remove shortlist':'Shortlist'):'Shortlist unavailable'}</button>
-        {#if !caseAvailable}<span class="unavailable-action">Case unavailable</span>{:else if current.caseRecord}<a class="btn" href={`/monitor?case=${encodeURIComponent(current.caseRecord.id)}`}>Open case</a>{:else if currentCases.length}<span>Choose an incident below.</span>{:else}<button class="btn" type="button" onclick={() => trackCase(current.resultIndex)}>Create case</button>{/if}
+        {#if !caseAvailable}<span class="unavailable-action">Case unavailable</span>{:else if current.caseRecord}<a class="btn" href={caseWorkspaceHref(current.caseRecord.id)}>Open case</a>{:else if currentCases.length}<span>Choose an incident below.</span>{:else}<button class="btn" type="button" onclick={() => trackCase(current.resultIndex)}>Create case</button>{/if}
         <button class="btn accent" type="button" aria-keyshortcuts={enabled ? 'Alt+I' : undefined} onclick={() => inspectDomain(current.resultIndex)}>Inspect in Lookup</button>
       </div>
       {#if caseAvailable}<CasePriorSightings records={caseRecords} hostname={current.domain} />{/if}
@@ -212,7 +213,7 @@
   </AnalystWorkbench>
 
   <div class="freshness" data-state={retryPlan.freshness.stale ? 'stale' : undefined}>
-    <span>Evidence freshness</span>
+    <span>Local check age</span>
     <strong>{retryPlan.freshness.current} current · {retryPlan.freshness.stale} stale · {retryPlan.freshness.unknown} unknown</strong>
   </div>
 

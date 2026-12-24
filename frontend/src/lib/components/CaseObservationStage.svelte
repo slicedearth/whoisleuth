@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import {
     CASE_PIN_COMPLETENESS,
@@ -22,12 +23,13 @@
   import { selectedCaseResponseObject } from '../../../../packages/cases/case-response-object.mts';
   import { CASE_SIGHTING_CHANNELS, CASE_SIGHTING_DEVICES } from '../../../../packages/cases/case-sighting-context.mts';
 
-  let { record, mode, mutationBusy, persist, sourcePinTarget = null }: {
+  let { record, mode, mutationBusy, persist, sourcePinTarget = null, initialPinSource = 'lookup evidence' }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
     sourcePinTarget?: Readonly<{ anchorId: string; pinId: string }> | null;
+    initialPinSource?: string;
   } = $props();
 
   let expanded = $state(false);
@@ -38,7 +40,7 @@
   const pinDraft = createCaseDraft(() => record.id, 'evidence-pin', {
     pinLabel: '',
     pinValue: '',
-    pinSource: 'lookup evidence',
+    pinSource: untrack(() => initialPinSource),
     pinObservedAt: '',
     pinCompleteness: 'complete' as typeof CASE_PIN_COMPLETENESS[number],
     pinLimitations: '', responseObject: ''
@@ -133,7 +135,7 @@
         <fieldset class="observation-fields source-fields">
           <legend>Source and time</legend>
           <label class="field">Source
-            <input bind:value={pinDraft.value.pinSource} maxlength="80" required placeholder="Lookup evidence">
+            <input bind:value={pinDraft.value.pinSource} maxlength="80" required placeholder="Source of this fact">
           </label>
           <div class="field">
             <label for={`pin-observed-at-${record.id}`}>Observed at</label>
@@ -162,7 +164,7 @@
     {#if record.evidencePins.length}
       <ol class="records">
         {#each [...record.evidencePins].reverse() as pin}
-          {@const anchorId = sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined}
+          {const anchorId = $derived(sourcePinTarget?.pinId === pin.id ? sourcePinTarget.anchorId : undefined)}
           <li id={anchorId} tabindex="-1">
             <CaseEvidenceFact {pin} copyable />
           </li>

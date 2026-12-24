@@ -286,7 +286,7 @@ function buildCliLookupDocument(
     delete candidate.registrableDomain;
     delete candidate.isSubdomain;
   }
-  return normalizeCliLookupDocument(candidate, { label: 'Lookup document output' });
+  return normalizeSavedLookupDocument(candidate, 'Lookup document output', CLI_SAVED_LOOKUP_ADMISSION, 'collected');
 }
 
 async function readSavedLookupInputBounded(

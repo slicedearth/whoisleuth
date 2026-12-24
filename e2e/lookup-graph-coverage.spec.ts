@@ -5,6 +5,47 @@ import { lookupGraphCapacityFixture } from '../test/lookup-graph-capacity-fixtur
 import { sectionedLookupFixture } from './lookup-design-fixtures';
 import AxeBuilder from '@axe-core/playwright';
 
+test('an exact source stays highlighted between the graph, source observations and evidence section', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let requests = 0;
+  await page.route('**/api/lookup?*', async route => {
+    requests++;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sectionedLookupFixture('example.test')) });
+  });
+  await page.goto('/lookup');
+  await page.locator('#query').fill('example.test');
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await expandLookupFamilies(page);
+  const tabs = page.getByRole('tablist', { name: 'Relationship and history view' });
+  await tabs.getByRole('tab', { name: /^Relationships/u }).click();
+  const graph = page.getByRole('region', { name: 'Evidence graph', exact: true });
+  const ledger = graph.locator('.source-ledger');
+  await ledger.locator('summary').press('Enter');
+  const dns = ledger.locator('li').filter({ has: page.getByText('DNS', { exact: true }) });
+  await dns.getByRole('button').press('Enter');
+  await expect(dns.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(graph.locator('.links path.highlighted').first()).toBeVisible();
+  await graph.locator('summary').filter({ hasText: /exact relationships/u }).click();
+  await expect(graph.locator('.edge-list li.highlighted').first()).toContainText('DNS');
+  await tabs.getByRole('tab', { name: /^Timeline/u }).click();
+  const times = page.getByRole('region', { name: 'Source observations', exact: true });
+  const active = times.locator('button[aria-pressed=true]');
+  await expect(active).toContainText('DNS');
+  await expect(active).toContainText('No single observation time');
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expectNoHorizontalOverflow(page);
+  await tabs.getByRole('tab', { name: /^Evidence/u }).click();
+  const workspace = page.locator('.visual-workspace');
+  await expect(workspace.locator('.source-rail li.highlighted[data-source-id=dns]')).toBeVisible();
+  await tabs.getByRole('tab', { name: /^Relationships/u }).click();
+  await expect(graph.locator('.map-mobile li.highlighted').first()).toContainText('DNS');
+  await expectNoHorizontalOverflow(page);
+  await workspace.getByRole('button', { name: 'Clear highlight' }).press('Enter');
+  await expect(workspace.getByRole('combobox', { name: 'Highlight source', exact: true })).toBeFocused();
+  await expect(graph.locator('.map-mobile li.highlighted')).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
 test('selected warning data qualifies existing relationship identifiers locally without changing evidence', async ({ page }, testInfo) => {
   await page.clock.setFixedTime(new Date('2026-11-01T00:00:00.000Z'));
   let requests = 0;
@@ -66,6 +107,26 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 1024, height: 768
       expect((await new AxeBuilder({ page }).include('.asset-graph').withRules(['heading-order', 'label-content-name-mismatch']).analyze()).violations).toEqual([]);
       const legend = graph.getByRole('list', { name: 'Evidence groups' }).getByRole('button');
       if (await legend.count()) await expect(legend.first()).toHaveAccessibleName(/^.+, \d+ nodes$/u);
+      const trace = graph.getByRole('combobox', { name: 'Trace connections' });
+      await expect(trace).toBeVisible();
+      await trace.selectOption({ label: 'example.test · Target' });
+      await expect(graph.getByRole('status').filter({ hasText: 'connected to example.test' })).toBeVisible();
+      const map = graph.locator('.relationship-map');
+      const links = map.locator('.links path:not(.link-flow)');
+      const traced = await links.evaluateAll(paths => paths.filter(p => !p.classList.contains('muted')).length);
+      expect(traced).toBeGreaterThan(0);
+      expect(traced).toBeLessThan(await links.count());
+      const peers = map.locator('.node:not(.kind-target)');
+      expect(await peers.count()).toBeGreaterThan(0);
+      await expect(peers.locator('svg')).toHaveCount(await peers.count());
+      if (viewport.width === 320) {
+        const traceRows = map.locator('.map-mobile li');
+        await expect(traceRows.first()).toBeVisible();
+        for (const row of await traceRows.all()) await expect(row.locator('span').first()).toHaveText('example.test');
+      }
+      await map.getByRole('button', { name: 'Reset visual filters' }).click();
+      await expect(trace).toHaveValue('');
+      await expect(map.locator('.links path.muted')).toHaveCount(0);
       const summary = graph.locator('summary').filter({ hasText: /^Review \d+ exact relationships$/ });
       const count = Number((await summary.innerText()).match(/\d+/)?.[0]);
       expect(count).toBeGreaterThan(400);

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkScriptApprovals } from '../frontend/src/lib/analysis/checkout-approvals.ts';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -23,6 +24,26 @@ test('capture observations minimise URLs and hash inline scripts without retaini
   assert.equal(result.clipboardWriteAttempts, 1);
   assert.deepEqual(result.actionHints, ['clipboard_instruction', 'shell_instruction', 'verification_prompt']);
   assert.doesNotMatch(JSON.stringify(result), /private|sentinel|secret|script text|Verify you/u);
+});
+
+test('inline hashes require the entire UTF-8 value to fit the remaining byte allowance', () => {
+  const project = (...values: string[]) => buildPageBehaviour({
+    partial: false, clipboardWriteAttempts: 0,
+    elements: values.map((inlineText, index) => ({
+      kind: 'script', inline: true, inlineText, position: index + 1, integrity: false,
+      url: null, base: null, method: null, passwordFields: 0,
+    })),
+  }, [], '', false, emptyCaptureCoverage());
+  const exact = 'é'.repeat(131_072);
+  const complete = project(exact);
+  assert.equal(complete.state, 'observed');
+  assert.equal(complete.elements[0]!.scriptSha256, createHash('sha256').update(exact).digest('hex'));
+  for (const values of [['界'.repeat(100_000)], [exact, 'x'], ['界'.repeat(87_380), '😀', 'é']]) {
+    const summary = project(...values);
+    assert.equal(summary.state, 'partial');
+    assert.equal(summary.elements.at(-1)?.scriptSha256, null);
+    assert.ok(summary.elements.slice(0, -1).every(row => row.scriptSha256));
+  }
 });
 
 test('page observation reader rejects extra raw fields, full URLs, invalid kinds, duplicate positions and bounds', () => {
@@ -70,4 +91,24 @@ test('navigation order and blocked clipboard attempts are distinct from resource
   assert.equal(comparePageBehaviour(first, second).navigationChanged, true);
   assert.equal(comparePageBehaviour(first, { ...first, clipboardWriteAttempts: 1 }).clipboardWriteDelta, 1);
   assert.equal(comparePageBehaviour(first, { ...first, clipboardWriteAttempts: 1 }).state, 'changed');
+});
+
+test('approval attaches to exact bytes, state, time and page, not just the script host', () => {
+  const approved = {release:'R1',state:'basket',origin:script().origin,sha256:'a'.repeat(64),
+    from:'2026-01-01T00:00:00Z',until:'2026-02-01T00:00:00Z'};
+  const file = {checkoutOrigin:'https://shop.example',approvals:[approved,{...approved,origin:null}]};
+  const element = {kind:'script' as const,method:null,passwordFields:0,integrity:'absent' as const};
+  const capture = {completeness:'partial', observedAt:approved.from, finalOrigin:file.checkoutOrigin,
+    pageBehaviour:{...empty(),requests:[script(),script(2,'b'.repeat(64))],elements:[
+      {...element,position:1,origin:script().origin,inline:false,scriptSha256:null},
+      {...element,position:2,origin:null,inline:true,scriptSha256:approved.sha256},
+    ]}};
+  const review = checkScriptApprovals(file,capture,'R1','basket');
+  assert.equal(review.matched,2);
+  assert.equal(review.partial,true);
+  assert.match(review.rows[1]!.outcome,/Different bytes/);
+  assert.match(review.rows[2]!.outcome,/Several/);
+  assert.equal(checkScriptApprovals(file,capture,'R1','payment').matched,0);
+  assert.equal(checkScriptApprovals(file,{...capture,observedAt:approved.until},'R1','basket').matched,0);
+  assert.throws(() => checkScriptApprovals(file,{...capture,finalOrigin:null},'R1','basket'));
 });

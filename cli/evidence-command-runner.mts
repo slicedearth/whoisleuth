@@ -14,7 +14,8 @@ import {
 } from './evidence-signing.mts';
 import type { CliArguments } from './arguments.mts';
 import { commandHasOwner, type CliCommandFor } from './command-reference.mts';
-import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { boundedCliErrorMessage, CliReviewError, CliUsageError } from './errors.mts';
+import { reportOfflineReviewFailure } from './offline-review-errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { formatJsonDocument } from './formatters/json.mts';
 import { readCliTextInput } from './input.mts';
@@ -130,6 +131,11 @@ async function runInspectArchiveCommand(
     reveal: args.reveal,
     requireMatch: args.requireMatch,
     expectedContentDigest: args.expectedContentDigest,
+  }).catch((error: unknown) => {
+    if (error instanceof Error && !(error instanceof TypeError)) {
+      throw new CliReviewError('Could not inspect the workspace archive. Check its format, version and any required passphrase.');
+    }
+    return reportOfflineReviewFailure(error);
   });
   if (!args.quiet) {
     dependencies.stdout.write(
@@ -184,7 +190,7 @@ async function runVerifySignatureCommand(
       dependencies,
     )
     : null;
-  const report = await verifyEvidencePackageSignature(input, publicKey);
+  const report = await verifyEvidencePackageSignature(input, publicKey).catch(reportOfflineReviewFailure);
   let trustReport: SignerTrustReport | null = null;
   if (args.trustStoreSource) {
     const trustRaw = await readArtifact(args.trustStoreSource, 'Signer trust store', dependencies, MAX_SIGNER_TRUST_STORE_BYTES);

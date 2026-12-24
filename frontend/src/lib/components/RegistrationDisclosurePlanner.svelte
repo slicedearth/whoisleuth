@@ -1,5 +1,6 @@
 <script lang="ts">
   import { downloadLocalFile } from '#lib/download-local-file.ts';
+  import { hasMultipleRegistrars } from '../../../../packages/evidence/registration-nameservers.mts';
   import {
     DISCLOSURE_FIELD_IDS,
     DISCLOSURE_PURPOSES,
@@ -36,6 +37,7 @@
   let {
     domain,
     observedAt,
+    getExportTime,
     registryRdapEndpoint,
     rdapParsed,
     registrar,
@@ -43,6 +45,7 @@
   }: {
     domain: string;
     observedAt: string | null;
+    getExportTime: () => string;
     registryRdapEndpoint: string;
     rdapParsed: JsonRecord;
     registrar: { endpoint: string; parsed: JsonRecord };
@@ -62,28 +65,11 @@
   let message = $state('');
 
   const redactions = $derived(Array.isArray(rdapParsed.redactions) ? rdapParsed.redactions : []);
-  const registrarName = $derived(entityName(registrar.parsed.registrar) || entityName(rdapParsed.registrar));
-  const preview = $derived(buildRegistrationDisclosurePlan({
-    domain,
-    observedAt,
-    registryRdapEndpoint,
-    registrarName,
-    registrarRdapEndpoint: registrar.endpoint,
-    redactions,
-    redactionsTruncated: rdapParsed.redactionsTruncated,
-  }, {
-    purpose,
-    justification,
-    requestedFields,
-    publicDataReviewed,
-    dataMinimised,
-    rightsImpactConsidered,
-    currentProcessReviewed,
-    gtldScopeReviewed,
-    registrarParticipationReviewed,
-    requesterMaterialsReady,
-    caseReference,
-  }, observedAt || new Date().toISOString()));
+  const registrarName = $derived.by(() => {
+    const publication = [registrar.parsed, rdapParsed].find(source => !hasMultipleRegistrars(source) && entityName(source.registrar));
+    return entityName(publication?.registrar);
+  });
+  const preview = $derived(buildPlan(observedAt ?? getExportTime()));
 
   function toggleField(field: DisclosureFieldId, checked: boolean): void {
     requestedFields = checked
@@ -91,9 +77,8 @@
       : requestedFields.filter((item) => item !== field);
   }
 
-  function downloadPlan(): void {
-    if (preview.readiness === 'needs_input') return;
-    const plan = buildRegistrationDisclosurePlan({
+  function buildPlan(generatedAt: string) {
+    return buildRegistrationDisclosurePlan({
       domain,
       observedAt,
       registryRdapEndpoint,
@@ -113,7 +98,12 @@
       registrarParticipationReviewed,
       requesterMaterialsReady,
       caseReference,
-    });
+    }, generatedAt);
+  }
+
+  function downloadPlan(): void {
+    if (preview.readiness === 'needs_input') return;
+    const plan = buildPlan(getExportTime());
     downloadLocalFile(new Blob([`${JSON.stringify(plan, null, 2)}\n`], { type: 'application/json;charset=utf-8' }), registrationDisclosureFilename(plan));
     message = 'Downloaded a local review packet. Nothing was submitted.';
   }

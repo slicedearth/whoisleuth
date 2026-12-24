@@ -1,4 +1,7 @@
 <script lang="ts">
+  import type { PageMap } from '#lib/analysis/pdf-placements.ts';
+  import AccessAfterReset from './AccessAfterReset.svelte';
+  import PdfPlacementReview from './PdfPlacementReview.svelte';
   import ForwardedMessageReview from './ForwardedMessageReview.svelte';
   import { onDestroy, tick } from 'svelte';
   import type { Snippet } from 'svelte';
@@ -37,6 +40,7 @@
   let file = $state.raw<File | null>(null), reviewedFile = $state.raw<File | null>(null);
   let result = $state.raw<MessageIntakeResult | null>(null);
   // A HAR's declared redirect destinations: shown here only, never in the result passed to a Case or the download.
+  let pageMap = $state.raw<PageMap | null>(null);
   let harRedirects = $state.raw<HarRedirectProjection | null>(null);
   let busy = $state(false), saving = $state(false), error = $state(''), message = $state(''), retainOriginal = $state(false), page = $state(1);
   let heading = $state<HTMLElement>();
@@ -54,7 +58,7 @@
   const links = $derived(result?.report.links.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) ?? []);
   const linksById = $derived(new Map(result?.report.links.map(link => [link.id, link])));
   function clearExcerpts() { excerptRevision++; excerpts = null; locating = false; excerptError = ''; }
-  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; harRedirects = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
+  function clearReview() { controller?.abort(); controller = null; busy = false; result = null; harRedirects = null; pageMap = null; reviewedFile = null; error = ''; message = ''; retainOriginal = false; page = 1; contextPending = false; identityLink = null; clearExcerpts(); }
   function closeIdentityReview(linkId: string) {
     identityLink = null;
     document.getElementById(`${identityReviewGroup}-${linkId}`)?.focus();
@@ -87,8 +91,8 @@
     try {
       const reviewed = await runMessageIntakeWorker({ kind, file: selected, reviewedAt: new Date().toISOString() }, current.signal);
       if (current.signal.aborted) return;
-      const { harRedirects: redirects, ...reviewedResult } = reviewed;
-      result = reviewedResult; harRedirects = redirects ?? null; reviewedFile = selected;
+      const { harRedirects: redirects, pageMap: layout, ...reviewedResult } = reviewed;
+      pageMap = layout ?? null; result = reviewedResult; harRedirects = redirects ?? null; reviewedFile = selected;
       message = 'Local review ready. Nothing was opened or saved.';
       await tick(); if (!current.signal.aborted) heading?.focus();
     } catch (cause) { if (!current.signal.aborted) error = cause instanceof Error ? cause.message : 'The selected input could not be reviewed.'; }
@@ -113,6 +117,12 @@
         accept={MESSAGE_INTAKE_INPUTS[kind].accept} onselect={clearReview} />
       <button type="button" class="btn" onclick={() => void review()}>Review locally</button>
     </fieldset>
+    {#if kind === 'identity' && intakeOpen && !disabled}
+      <details>
+        <summary>What access remains after a password reset?</summary>
+        <AccessAfterReset />
+      </details>
+    {/if}
     {#if kind === 'email'}
       <details bind:open={forwardedOpen}>
         <summary>Compare forwarded email files</summary>
@@ -122,10 +132,10 @@
     {#if busy}<div class="actions"><span role="status">Reviewing selected input…</span><button type="button" class="btn" onclick={() => { clearReview(); message = 'Review cancelled. Nothing was saved.'; }}>Cancel review</button></div>{/if}
     {#if error}<p role="alert">{error}</p>{/if}
     {#if result}
-      {@const report = result.report}
-      {@const phoneCount = result.phoneReview?.candidates.length ?? 0}
-      {@const selectedCount = report.schemaVersion === 2 ? (report.selectedEvidence?.phones.reduce((total, group) => total + group.occurrences.length, 0) ?? 0) : 0}
-      {@const phoneOnly = !report.links.length && phoneCount > 0}
+      {const report = $derived(result.report)}
+      {const phoneCount = $derived(result.phoneReview?.candidates.length ?? 0)}
+      {const selectedCount = $derived(report.schemaVersion === 2 ? (report.selectedEvidence?.phones.reduce((total, group) => total + group.occurrences.length, 0) ?? 0) : 0)}
+      {const phoneOnly = $derived(!report.links.length && phoneCount > 0)}
       {@render reviewContent?.(result)}
       <svelte:element this={headingLevel === 2 ? 'h2' : 'h3'} class="heading" bind:this={heading} tabindex="-1">{report.identityEventReview ? 'Identity event review' : phoneOnly ? 'Review contact evidence' : 'Extracted destinations'}</svelte:element>
       {#if phoneOnly}
@@ -141,9 +151,9 @@
       {/if}
       <ol class="links" start={(page - 1) * PAGE_SIZE + 1}>
         {#each links as link (link.id)}
-          {@const parent = link.parentId ? linksById.get(link.parentId) : undefined}
-          {@const linkClientId = link.authorisation?.kind === 'authorisation_parameters'
-            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null}
+          {const parent = $derived(link.parentId ? linksById.get(link.parentId) : undefined)}
+          {const linkClientId = $derived(link.authorisation?.kind === 'authorisation_parameters'
+            ? normalizeIdentityApplicationId(link.authorisation.clientId, 'entra') : null)}
           <li>
             {#if parent}
               <dl class="link-path" aria-label="Supplied link and encoded destination">
@@ -160,7 +170,7 @@
               <div class="auth"><svelte:element this={subheadingTag} class="subheading">{link.authorisation.kind === 'device_code_reference' ? 'Device-code page reference' : 'Authorisation request parameters'}</svelte:element>
                 <AuthorisationLinkFacts review={link.authorisation} />
                 {#if link.authorisation.kind === 'authorisation_parameters'}
-                  {@const target = result.targets.find(target => target.id === link.id)}
+                  {const target = $derived(result.targets.find(target => target.id === link.id))}
                   {#if target?.exactUrl}<details class="sign-in-compare"><summary>Compare with the expected sign-in application</summary>
                     <SignInReferenceComparison origin={link.origin} exactUrl={target.exactUrl} clientId={link.authorisation.clientId}
                       redirectOrigin={link.authorisation.redirectOrigin} duplicateParameters={link.authorisation.duplicateParameters}
@@ -206,6 +216,7 @@
           {/if}
         </div>
       {/if}
+      {#if pageMap}{#key pageMap}<PdfPlacementReview map={pageMap} />{/key}{/if}
       {#key report.source.digestSha256}<SelectedInputEvidence {report} {harRedirects} headingTag={subheadingTag} />{/key}
       {#key report.source.digestSha256}<BrandCustomerActionReview disabled={disabled || saving} />{/key}
       {#if report.identityEventReview}{#key report.source.digestSha256}<IdentityEventEvidence review={report.identityEventReview} headingTag={subheadingTag} disabled={disabled || saving} onchange={identityEventReview => { if (result && !saving && !disabled) result = { ...result, report: { ...result.report, identityEventReview } }; }} />{/key}{/if}

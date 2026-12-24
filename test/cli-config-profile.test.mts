@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import {
@@ -30,10 +31,10 @@ describe('CLI configuration profiles', () => {
   test('loads only an explicitly selected file or profile and lets command flags override defaults', async () => {
     let readPath = '';
     const resolved = await resolveCliProfileArguments(['bulk', '--profile', 'careful', '--deep', '--concurrency', '1'], {
-      environment: { XDG_CONFIG_HOME: '/tmp/config-root' },
+      environment: { XDG_CONFIG_HOME: path.resolve('config-root') },
       readConfig: async (path) => { readPath = path; return configuration(); },
     });
-    assert.equal(readPath, '/tmp/config-root/whoisleuth/config.json');
+    assert.equal(readPath, path.resolve('config-root', 'whoisleuth', 'config.json'));
     assert.deepEqual(resolved, ['bulk', '--no-color', '--deep', '--concurrency', '1']);
 
     let read = false;
@@ -68,6 +69,9 @@ describe('CLI configuration profiles', () => {
   });
 
   test('accepts only low-risk bounded defaults', () => {
+    assert.throws(() => parseProfileDocument(configuration(['--plain'])), /cannot set --plain/iu);
+    assert.throws(() => parseProfileDocument(configuration(['--confidential-name'])), error =>
+      error instanceof Error && error.message.includes('cannot set this argument') && !error.message.includes('confidential-name'));
     assert.throws(() => parseProfileDocument(configuration(['--deep'])), /cannot set --deep/iu);
     assert.throws(() => parseProfileDocument(configuration(['--output', 'evidence.json'])), /cannot set --output/iu);
     assert.throws(() => parseProfileDocument(configuration(['--concurrency', '99'])), /from 1 to 8/iu);

@@ -164,7 +164,7 @@ test('Case snapshots preserve scope without changing historical fingerprints or 
   assert.ok(current);
   assert.equal(current.factorOrder, 'code-unit-v1');
   assert.equal(current.observationHostname, HOST);
-  assert.deepEqual(compareCaseEvidence(prior, current).map((change) => change.field), ['registrar']);
+  assert.deepEqual(compareCaseEvidence(prior, current), []);
   assert.ok(caseEvidenceIncomparableReasons(prior, current).includes('observation-context'));
   const historical = normalizeSnapshot({ ...prior, observationHostname: HOST }, { caseDomain: ROOT, sourceVersion: 15 });
   assert.ok(historical);

@@ -1,10 +1,13 @@
 <script lang="ts">
+  import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { goto } from '$app/navigation';
   import { getContext, onDestroy, onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import LocalSectionNav from '#lib/components/LocalSectionNav.svelte';
+  import { buildLookupAtAGlanceModel } from '#lib/analysis/lookup-at-a-glance-model.ts';
   import LookupAtAGlance from '#lib/components/LookupAtAGlance.svelte';
   import LookupKeyFacts from '#lib/components/LookupKeyFacts.svelte';
+  import LookupFactShelf from '#lib/components/LookupFactShelf.svelte';
   import DisclosureToggleIcon from '#lib/components/DisclosureToggleIcon.svelte';
   import { availabilityStatusDisplay } from '#lib/analysis/availability-status-display.ts';
   import { buildLookupKeyFacts, lookupRegistrationCreatedObservations } from '../../../../../lib/lookup-key-facts.mts';
@@ -12,7 +15,7 @@
   import LookupResultSkeleton from '#lib/components/LookupResultSkeleton.svelte';
   import LookupAssessment from '#lib/components/LookupAssessment.svelte';
   import LookupFamilySummary from '#lib/components/LookupFamilySummary.svelte';
-  import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
+  import { registrationScopeNotices, type CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
   import LookupForm from '#lib/components/LookupForm.svelte';
   import LookupMaterialIntake from '#lib/components/LookupMaterialIntake.svelte';
   import PaymentChangeReview from '#lib/components/PaymentChangeReview.svelte';
@@ -25,6 +28,7 @@
   import { lookupWebSurfaces } from '#lib/components/lookup-web-surfaces.ts';
   import { lookupSectionSurfaces } from '#lib/components/lookup-section-surfaces.ts';
   import LookupSavedContextPreview from '#lib/components/LookupSavedContextPreview.svelte';
+  import { observedDestinationHostname } from '../../../../../packages/evidence/registration-object-scope.mts';
   import LookupResultHeader from '#lib/components/LookupResultHeader.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import { hasLookupUrlScheme, lookupObservationHostname } from '../../../../../packages/evidence/lookup-target.mts';
@@ -50,8 +54,12 @@
   } from '#lib/analysis/lookup-exports.ts';
   import { createLookupViewModel } from '#lib/analysis/lookup-response.ts';
   import { formatDate, records, show } from '#lib/analysis/lookup-display-model.ts';
-  import { buildLookupRouteAnalysis } from '#lib/analysis/lookup-route-analysis.ts';
-  import type { LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
+  import { clockIssueSummary } from '#lib/analysis/lookup-source-clock.ts';
+  import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
+  import { latestLookupTimestamp, lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
+  import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
+  import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import type {
     LookupFreshnessPolicyInput,
     LookupFreshnessThresholds,
@@ -112,7 +120,7 @@
     context: () => ({
       target: caseObservationTarget,
       revision: lookupRequestController.revision,
-      evidence: caseEvidence,
+      evidence: lookupAnalysis.watchlistEvidence,
       depth: lookupEvidenceDepth,
       observedAt: lookupObservedAt,
     }),
@@ -225,6 +233,7 @@
       : null,
   );
   const diagnostics = $derived(lookupView.diagnostics);
+  const clockNotes = $derived(clockIssueSummary(diagnostics.clockIssues));
   const threatIntelligenceProviders = $derived(lookupView.threatIntelligenceProviders);
   const threatIntelligenceWithheld = $derived(lookupView.threatIntelligenceWithheld);
   const withheldProviderCount = $derived(threatIntelligenceWithheld.some(item => item.count === null)
@@ -236,20 +245,20 @@
   const pageIdentity = $derived(lookupView.pageIdentity);
   const technologyProfile = $derived(lookupView.technologyProfile);
   const securityPosture = $derived(lookupView.securityPosture);
+  const observation = $derived(projectLookupSources({
+    result: session.observation.response, lookupView, completedLookupDepth: session.observation.depth,
+  }));
+  const profileReview = $derived(projectLookupProfile(observation, { profile, profileSourceState }));
   const lookupAnalysis = $derived(
-    buildLookupRouteAnalysis({
-      now: new Date().toISOString(),
-      result: session.observation.response,
-      lookupView,
-      profile,
-      profileSourceState,
+    projectLookupDecision(profileReview, {
+      now: new Date($reviewClock).toISOString(),
+      receivedAtMs: session.observation.receivedAtMs,
       task: session.task,
       hasReviewedCaseRecipient: Boolean(
         caseRecord?.actions.some(
           (action) => Boolean(action.recipient) && Boolean(action.contactSource),
         ),
       ),
-      completedLookupDepth: session.observation.depth,
       ...(freshnessPolicyInput ? { freshnessPolicy: freshnessPolicyInput } : {}),
     }),
   );
@@ -295,25 +304,61 @@
       falsePositiveTargets: session.observation.serviceFalsePositives,
       // The retained homepage title; the page-identity profile carries no title field.
       pageTitle: availability.pageTitle,
-      observedAt: lookupObservedAt,
+      observedAt: lookupAnalysis.serviceObservedAt,
+      now: lookupAnalysis.reviewTime,
     }),
   );
   const evidenceObservedAtById = $derived(lookupAnalysis.evidenceObservedAtById);
   const lookupDecisionFacts = $derived(lookupAnalysis.lookupDecisionFacts);
+  const glance = $derived(buildLookupAtAGlanceModel(lookupDecisionFacts));
+  const coverage = $derived({
+    complete: glance.groups.find(group => group.id === 'complete')?.count ?? 0,
+    limited: glance.groups.find(group => group.id === 'limited')?.count ?? 0,
+  });
   const lookupClaimReadiness = $derived(lookupAnalysis.lookupClaimReadiness);
   const lookupReviewActionModel = $derived(lookupAnalysis.lookupReviewActionModel);
   const lookupSummary = $derived(lookupAnalysis.lookupSummary);
   const lookupInvestigationBrief = $derived(lookupAnalysis.lookupInvestigationBrief);
+  function lookupClockNow() {
+    const { response, receivedAtMs } = session.observation;
+    return lookupReviewTime(response?.generatedAt, receivedAtMs, new Date().toISOString());
+  }
   const lookupEvidenceProjection = $derived(
     prepareLookupEvidenceExport(session.observation.response, {
+      generatedAt: lookupClockNow(),
       idnAnalysis,
       applicationVersion: __WHOISLEUTH_VERSION__,
     }),
   );
   const lookupEvidenceDocument = $derived(lookupEvidenceProjection.document);
+  function lookupExportTime() {
+    // A clock adjustment between preparation and download must not put
+    // a hand-off before the documents it contains.
+    const now = lookupClockNow();
+    return latestLookupTimestamp(now, lookupInvestigationBrief.generatedAt, lookupEvidenceDocument?.generatedAt) ?? now;
+  }
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
+  let factShelf = $state<ReturnType<typeof LookupFactShelf>>();
+  let factFields = $state<ReturnType<typeof LookupKeyFacts>>();
+  let shelf = $state.raw<{ facts: typeof keyFacts; ids: string[] } | null>(null);
+  const selectedFacts = $derived(shelf?.facts === keyFacts ? shelf.ids : []);
+  $effect(() => {
+    if (shelf && shelf.facts !== keyFacts) shelf = null;
+  });
+  function toggleShelfFact(id: string) {
+    const ids = selectedFacts.includes(id) ? selectedFacts.filter(key => key !== id) : [...selectedFacts, id];
+    shelf = ids.length ? { facts: keyFacts, ids } : null;
+  }
+  function clearShelf(id?: string) {
+    const origin = id ?? selectedFacts[0];
+    shelf = null;
+    if (origin) {
+      pageLifecycle.anchor?.stop();
+      void factFields?.focusFact(origin);
+    }
+  }
   // Key facts are a display summary; registration history and the archive
   // comparison use only a creation date from a successful, complete source.
   const registrationObservations = $derived(session.observation.response
@@ -358,6 +403,7 @@
   async function recheckLookupCase() {
     const target = caseObservationTarget;
     if (!target || session.loading) return;
+    session.collectSelectedUrl = false;
     session.request.query = target;
     session.request.lookupMode = lookupEvidenceDepth;
     await lookupCaseWorkspace.recheck(() => runLookup({ refreshCaseEvidence: true }));
@@ -436,11 +482,19 @@
     response: typeof session.observation.response;
     task: typeof session.task;
   }> | null>(null);
+  let resultNavHeight = $state(0);
   let questionReturnButton = $state<HTMLButtonElement>();
   const currentQuestionOrigin = $derived(questionOrigin?.response === session.observation.response
     && questionOrigin?.task === session.task ? questionOrigin : null);
   $effect(() => {
     if (questionOrigin && !currentQuestionOrigin) questionOrigin = null;
+  });
+  const missingObservation = $derived.by(() => {
+    const href = currentQuestionOrigin?.link.hash;
+    if (!(href === '#evidence-tls' && !webSurfaces.tls.visible)
+      && !(href === '#evidence-http' && !webSurfaces.http.visible)) return null;
+    return lookupQuestionsNeedingEvidence(lookupClaimReadiness)
+      .flatMap(question => question.requirements).find(requirement => requirement.href === href);
   });
   function rememberQuestionSource(link: HTMLAnchorElement) {
     if (!link.hasAttribute('data-lookup-question-source')) return;
@@ -497,13 +551,15 @@
   onMount(() => pageLifecycle.mount(new URL(page.url.href), window));
 
   function websiteSnapshotInput() {
+    const observedAt = lookupAnalysis.websiteObservedAt;
+    if (!observedAt) throw new Error('A website observation time is required to save a snapshot.');
     const now = new Date().toISOString();
     return buildLookupWebsiteSnapshot({
       id: crypto.randomUUID
         ? crypto.randomUUID()
         : `website-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       domain: observationHostname ?? caseDomain,
-      observedAt: lookupObservedAt || now,
+      observedAt,
       ...(availability.webObservationMode === 'selected_url'
         ? { webObservationMode: 'selected_url' as const }
         : {}),
@@ -516,7 +572,11 @@
       pageIdentity,
       technologyFindings: pageDisplay.technologyFindings,
       securityPostureFindings: pageDisplay.securityPostureFindings,
-      diagnostics,
+      diagnostics: {
+        ...diagnostics,
+        dns: { status: dnsEvidence.status ?? null, complete: serviceDependencyReview?.complete === true, truncated: dnsEvidence.truncated ?? null },
+        http: { status: httpEvidence.status ?? null, complete: httpEvidence.complete === true, truncated: httpEvidence.truncated ?? null },
+      },
       dependencies: serviceDependencyReview?.dependencies ?? [],
     });
   }
@@ -529,6 +589,7 @@
       session.observation.response,
       lookupEvidenceProjection,
       {
+        generatedAt: lookupExportTime(),
         risk,
         decisionFacts: lookupDecisionFacts,
         applicationVersion: __WHOISLEUTH_VERSION__,
@@ -544,6 +605,7 @@
     if (!session.observation.response)
       throw new Error('Run a Lookup before exporting a claim passport.');
     return exportLookupClaimPassport({
+      generatedAt: lookupExportTime(),
       readiness: lookupClaimReadiness,
       claimId,
       targetType: session.observation.response.type,
@@ -637,6 +699,7 @@
   entryCount={lookupEntries.length}
   duplicateCount={parsedInput.duplicates}
   inputTooLarge={parsedInput.tooLarge}
+  inputError={parsedInput.error ?? ''}
   {lookupDisabled}
   {lookupLimitations}
   targetType={lookupTargetType(lookupEntries)}
@@ -699,18 +762,16 @@
 {/if}
 
 {#if session.observation.response}
-  <section class="result-root" id="result" aria-labelledby="lookup-result-title" use:evidenceLinkNavigation>
+  {const subject = $derived(show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query))}
+  <section class="result-root" id="result" aria-labelledby="lookup-result-title" {@attach evidenceLinkNavigation}>
     <LookupResultHeader
-      title={show(
-        session.observation.response.inputHostname ||
-          session.observation.response.registrableDomain ||
-          session.observation.response.query,
-      )}
+      title={subject}
       state={show(availability.state)}
       isSubdomain={Boolean(session.observation.response.isSubdomain)}
       registrableDomain={show(session.observation.response.registrableDomain)}
       inputHostname={show(session.observation.response.inputHostname)}
       {observationHostname}
+      finalHost={observedDestinationHostname(httpEvidence.finalUrl)}
       selectedUrl={availability.webObservationMode === 'selected_url'}
       observedAt={lookupObservedAt}
       depth={lookupEvidenceDepth}
@@ -730,12 +791,19 @@
       onBriefExport={downloadInvestigationBrief}
     />
     {#if session.observation.exportStatus || lookupEvidenceProjection.error}<p
-        class:portable-evidence-status={Boolean(lookupEvidenceProjection.error)}
-        class="local-context-status"
+        class={['local-context-status', { 'portable-evidence-status': Boolean(lookupEvidenceProjection.error) }]}
         role="status"
         aria-atomic="true">{session.observation.exportStatus || lookupEvidenceProjection.error}</p
       >{/if}
 
+    {#if clockNotes.length}
+      <details class="local-context-status">
+        <summary>Observation time limits ({clockNotes.length})</summary>
+        <ul>
+          {#each clockNotes as note (note)}<li>{note}</li>{/each}
+        </ul>
+      </details>
+    {/if}
     <LookupPresentationControls
       allSectionsExpanded={sectionNavigation.allVisible()}
       anySectionsExpanded={sectionNavigation.anyVisible()}
@@ -743,13 +811,26 @@
       collapseAll={() => sectionNavigation.setAll(false)}
     />
 
+    <div class="reading-grid">
     <LocalSectionNav
       label="Result sections"
+      {subject}
+      {coverage}
+      bind:height={resultNavHeight}
       links={resultSectionLinks()}
       trackCurrent
       onnavigate={(href) => void sectionNavigation.navigate(href)}
       action={currentQuestionOrigin ? questionReturn : undefined}
+      shelf={comparisonShelf}
     />
+
+    {#snippet comparisonShelf()}
+      {#if selectedFacts.length}
+        <LookupFactShelf bind:this={factShelf} items={keyFacts.filter(fact => selectedFacts.includes(fact.id))}
+          clear={clearShelf} remove={toggleShelfFact}
+          jump={id => { pageLifecycle.anchor?.stop(); void factFields?.focusFact(id, true); }} />
+      {/if}
+    {/snippet}
 
     {#snippet questionReturn()}
       <button type="button" class="btn small question-return" aria-label="Back to question"
@@ -768,13 +849,15 @@
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
         <LookupAtAGlance
           reviewActions={lookupReviewActionModel}
-          {lookupDecisionFacts}
+          {glance}
           signals={lookupSummary.signals}
           readiness={lookupClaimReadiness}
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
 
-        <LookupKeyFacts facts={keyFacts} />
+        <LookupKeyFacts bind:this={factFields} facts={keyFacts} selected={selectedFacts} toggle={toggleShelfFact}
+          returnToShelf={id => void factShelf?.reviewAt(id)} />
+        <FieldGuide terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
 
         {#if availability.applicable !== false}
           <LookupAssessment
@@ -823,6 +906,7 @@
                 placeholder="panel"
                 props={{
                   applicationVersion: __WHOISLEUTH_VERSION__,
+                  getExportTime: lookupExportTime,
                   lookupEvidence: lookupEvidenceDocument,
                   brief: lookupInvestigationBrief,
                   graph: lookupAssetGraph,
@@ -831,7 +915,7 @@
               />
             {/if}
 
-            {#if session.observation.response?.type === 'domain' && session.task === 'acquisition'}
+            {#if session.observation.response?.type === 'domain' && session.task === 'acquisition' && acquisitionDueDiligence}
               <DeferredSurface
                 load={() => import('#lib/components/LookupAcquisitionDueDiligence.svelte')}
                 loadingLabel="Loading acquisition due-diligence review…"
@@ -839,6 +923,7 @@
                 placeholder="workspace"
                 props={{
                   review: acquisitionDueDiligence,
+                  getExportTime: lookupExportTime,
                   target: caseDomain,
                   observedAt: lookupObservedAt,
                 }}
@@ -853,8 +938,10 @@
       {#if hasWebEvidence}
         <LookupWebEvidenceSection
           result={session.observation.response}
+          getExportTime={lookupExportTime}
           view={lookupView}
           surfaces={webSurfaces}
+          {missingSource}
           analysis={lookupAnalysis}
           {serviceDependencyReview}
           {profile}
@@ -876,8 +963,8 @@
     {/snippet}
 
     {#snippet sourceCheckpoint(category: CheckpointFact['category'], label: string)}
-      {@const facts = checkpointFacts.filter((fact) => fact.category === category)}
-      {#if session.observation.response?.type === 'domain' && facts.some(fact => fact.value !== null)}
+      {const facts = $derived(checkpointFacts.filter((fact) => fact.category === category))}
+      {#if session.observation.response?.type === 'domain' && (facts.some(fact => fact.value !== null) || registrationScopeNotices(facts).length)}
         {#key session.observation.response}
           <DeferredSurface
             load={() => import('#lib/components/LookupSourceCheckpoint.svelte')}
@@ -896,6 +983,7 @@
       <LookupRegistrySection
         view={lookupView}
         analysis={lookupAnalysis}
+        getExportTime={lookupExportTime}
         surfaces={sectionSurfaces.registry}
         controls={sectionNavigation.controls('registry')}
         target={session.observation.target}
@@ -1069,10 +1157,20 @@
       </LookupEvidenceSection>
     {/snippet}
 
-    <div class="evidence-sections">
+    {#snippet missingSource()}
+      {#if missingObservation}
+        <section class="missing-source card" id={missingObservation.href.slice(1)} aria-labelledby="missing-observation-title">
+          <h4 id="missing-observation-title">{missingObservation.label} · {requirementStateLabel(missingObservation)}</h4>
+          <p>This Lookup has no detailed {missingObservation.href === '#evidence-tls' ? 'TLS' : 'HTTP'} observation to inspect. {#if lookupEvidenceDepth === 'deep'}The service state at that time remains unknown.{:else}For a new observation, choose Deep and check the intended host.{/if}</p>
+        </section>
+      {/if}
+    {/snippet}
+
+    <div class="evidence-sections" style:--index-height={resultNavHeight ? resultNavHeight + 'px' : undefined}>
       {#each resultSectionLinks() as section (section.href)}
         {#if section.href === '#overview'}
           {@render overviewSection()}
+          {#if !hasWebEvidence}{@render missingSource()}{/if}
         {:else if section.href === '#registry'}
           {@render registrySection()}
         {:else if section.href === '#web-evidence'}
@@ -1088,25 +1186,76 @@
         {/if}
       {/each}
     </div>
+    </div>
   </section>
 {/if}
 
 <style>
   .bulk-return { margin: 0 0 .75rem; font-size: var(--text-sm); }
+  .bulk-return ~ :global(.search #query) { scroll-margin-top:calc(var(--console-toolbar-height) + 10rem); }
   .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
+    container: lookup / inline-size;
     min-width: 0;
     overflow-x: clip;
     overflow-clip-margin: 3px;
     scroll-margin-top: var(--local-nav-anchor-offset, 72px);
   }
-  .evidence-sections {
-    display: flow-root;
+  .missing-source {
+    scroll-margin-top:calc(var(--console-toolbar-height) + var(--result-nav-height,60px) + 16px);
+    margin-block:var(--space-3);
+    padding:var(--card-pad);
   }
-  .result-root > :global(.local-nav-shell) {
+  .missing-source h4 { margin:0; font-size:var(--text-md); }
+  .missing-source p { margin:var(--space-2) 0 0; max-width:65ch; font-size:var(--text-sm); }
+  .reading-grid { --subject-row:max(36px, calc(1.35 * var(--text-xs) + 11px)); }
+  /* Reserve the docked subject row when resolving anchors, even before it
+     appears. Otherwise a jump to Overview can repeatedly dock and undock. */
+  @container lookup (width < 73rem) {
+    @media (min-height:441px) {
+      .reading-grid:has(:global(.reading-subject:not(.condensed):not(:focus))) .evidence-sections {
+        --result-nav-height:calc(var(--index-height,60px) + var(--subject-row));
+      }
+    }
+  }
+  .evidence-sections {
+    --result-nav-height: var(--index-height,60px);
+    display: flow-root;
+    min-width: 0;
+  }
+  @container lookup (min-width:73rem) {
+    .reading-grid { display:grid; grid-template-columns: minmax(12rem, 15%) minmax(0, 1fr); gap:var(--space-4); align-items:start; }
+    .reading-grid .evidence-sections { --result-nav-height:0px; }
+    .reading-grid :global(.local-nav-shell) { display:grid; max-height:calc(100dvh - var(--console-toolbar-height) - 24px); overflow:auto; background:var(--panel); }
+    .reading-grid :global(.local-nav-shell .local-nav) { flex-direction:column; min-width:0; overflow:visible; }
+    .reading-grid :global(.reading-subject) { flex-wrap:wrap; gap:2px 8px; padding:10px 12px; }
+    .reading-grid :global(.reading-subject bdi) { white-space:normal; overflow-wrap:anywhere; }
+    .reading-grid :global(.local-nav a) { white-space:normal; overflow-wrap:anywhere; min-height:40px; display:flex; align-items:center; }
+    .reading-grid :global(.local-nav a.active) { box-shadow:inset 3px 0 currentColor; color:var(--interface-accent); background:var(--selection-surface); }
+    .reading-grid :global(.local-nav-action) { min-width:0; border-top:1px solid var(--border); }
+    .question-return { width:100%; overflow-wrap:anywhere; }
+  }
+  .reading-grid > :global(.local-nav-shell) {
     margin-top: 8px;
   }
+  /* On a short visual viewport keep just the comparison controls docked.
+     Section links and question return stay in normal reading order. */
+  @container lookup (width < 73rem) {
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)) { display:contents; }
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)::before),
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short)::after),
+    .reading-grid > :global(.local-nav-shell:has(> .shelf.short) .reading-subject) { display:none; }
+    .reading-grid :global(.shelf.short) {
+      position:sticky;
+      z-index:15;
+      top:var(--console-toolbar-height);
+      border-bottom:1px solid var(--border);
+    }
+  }
   .question-return { display: grid; gap: 2px; max-inline-size: min(43vw, 17rem); min-height: 38px; text-align: start; white-space: normal; }
+  @media(max-width:520px) {
+    .question-return { max-inline-size:100%; width:100%; }
+  }
   .question-return small { color: var(--muted); font: 500 var(--text-2xs)/1.35 var(--font-sans); overflow-wrap: anywhere; }
   .detailed-assessment {
     margin-top: 12px;

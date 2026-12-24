@@ -23,6 +23,7 @@ import {
   parseCliLookupDocument,
 } from './compare.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
+import { reportOfflineReviewFailure } from './offline-review-errors.mts';
 import { LOCAL_MMDB_REVIEW_SCHEMA, LOCAL_MMDB_REVIEW_VERSION } from './local-mmdb-review.mts';
 import EXIT_CODES from './exit-codes.mts';
 import {
@@ -124,8 +125,8 @@ async function runVerifyArtifactCommand(
     try { files = await (args.bagit ? readBagItFolder : readInvestigationFolder)(args.folder, dependencies.signal); }
     catch (cause) {
       dependencies.signal?.throwIfAborted();
-      const reason = cause instanceof TypeError ? boundedCliErrorMessage(cause) : 'The selected folder is unavailable or could not be read.';
-      throw new CliUsageError(`Could not read evidence folder: ${reason}`);
+      if (!(cause instanceof TypeError)) throw new CliUsageError('The selected folder is unavailable or could not be read.', 'input_unavailable');
+      throw new CliUsageError('The selected folder is unavailable or does not meet the evidence folder requirements.');
     }
     const report = args.bagit ? await verifyOfflineBagIt(files) : await verifyOfflineInvestigationFolder(files, args.claim);
     dependencies.signal?.throwIfAborted();
@@ -176,7 +177,7 @@ async function runVerifyArtifactCommand(
     manifest = Object.freeze({ raw, entryId: args.manifestEntryId });
   }
 
-  const report = await verifyOfflineArtifact(input, { passphrase, manifest });
+  const report = await verifyOfflineArtifact(input, { passphrase, manifest }).catch(reportOfflineReviewFailure);
   writeReviewReport(context, args, report, formatOfflineArtifactVerification);
   return args.strictExit && !isCompleteOfflineArtifactVerification(report)
     ? EXIT_CODES.PARTIAL_FAILURE
@@ -200,7 +201,7 @@ async function runInterchangeReportCommand(
   const report = await buildInterchangeFidelityReport(input, {
     generatedAt: context.now(),
     passphrase,
-  });
+  }).catch(reportOfflineReviewFailure);
   writeReviewReport(context, args, report, formatInterchangeFidelityReport);
   return EXIT_CODES.SUCCESS;
 }
@@ -218,7 +219,12 @@ async function runSourceReportCommand(
     'source reliability input',
     'source-report requires one JSON file or lookup documents on stdin.',
   );
-  const report = buildSourceReliabilityReport(input, context.now());
+  let report;
+  try {
+    report = buildSourceReliabilityReport(input, context.now());
+  } catch (error) {
+    reportOfflineReviewFailure(error);
+  }
   writeReviewReport(context, args, report, formatSourceReliabilityReport);
   return EXIT_CODES.SUCCESS;
 }
@@ -407,7 +413,9 @@ async function runOfflineEvidenceReviewCommand(
       : document.kind === 'infrastructure_comparison' && result.state !== 'compared';
     const cryptographicIncomplete = (document.kind === 'bimi_certificate' || document.kind === 'ct_inclusion' || document.kind === 'timestamp_token') && result.state !== 'checks_passed';
     const selectedContextIncomplete = document.kind === 'selected_service_context' && result.state === 'partial';
-    if (gate?.pass === false || zoneMismatch || contextPartial || mmdbIncomplete || infrastructureIncomplete || cryptographicIncomplete || selectedContextIncomplete) return EXIT_CODES.PARTIAL_FAILURE;
+    // Only a rehearsal that distinguishes every selected input passes; collateral, misses and untested inputs do not.
+    const rehearsalUnresolved = document.kind === 'containment_rehearsal' && result.result !== 'distinguishes_selected_inputs';
+    if (gate?.pass === false || zoneMismatch || contextPartial || mmdbIncomplete || infrastructureIncomplete || cryptographicIncomplete || selectedContextIncomplete || rehearsalUnresolved) return EXIT_CODES.PARTIAL_FAILURE;
   }
   return EXIT_CODES.SUCCESS;
 }

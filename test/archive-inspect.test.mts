@@ -38,7 +38,7 @@ async function archive(domain = DOMAIN) {
       status: 'new',
       disposition: 'unreviewed',
       tags: [],
-      notes: ['This private note must never be searched or printed.'],
+      notes: [{ id: 'note-one', body: 'This private note mentions notes-only.invalid.', createdAt: NOW }],
       source: 'lookup',
       evidenceHistory: [],
       createdAt: NOW,
@@ -169,8 +169,12 @@ describe('offline workspace archive inspection', () => {
     const revealed = await inspectWorkspaceArchive(raw, { search: DOMAIN, reveal: true });
     assert.equal(revealed.search.revealValues, true);
     assert.ok(revealed.search.results.some((result) => result.value === DOMAIN));
-    const privateNoteSearch = await inspectWorkspaceArchive(raw, { search: 'private note' });
+    assert.ok(raw.includes('notes-only.invalid'));
+    const privateNoteSearch = await inspectWorkspaceArchive(raw, { search: 'notes-only.invalid', reveal: true });
+    assert.equal(privateNoteSearch.search.requested, true);
     assert.equal(privateNoteSearch.search.matchCount, 0);
+    assert.equal(privateNoteSearch.search.truncated, false);
+    assert.doesNotMatch(JSON.stringify(privateNoteSearch), /notes-only\.invalid/u);
   });
 
   test('requires explicit authenticated decryption for encrypted archives', async () => {
@@ -239,6 +243,36 @@ describe('offline workspace archive inspection', () => {
       readPassphraseFile: async () => 'two\nlines\n',
     }), EXIT_CODES.USAGE);
     assert.match(passphraseError, /exactly one non-empty UTF-8 line/u);
+  });
+
+  test('keeps archive comparisons and bounded search failures separate from structural errors', async () => {
+    const input = JSON.stringify(await archive());
+    const oversized = JSON.stringify(await archiveWithUnknownPayload('wide', Array.from({ length: 5_001 }, () => ({}))));
+    const digest = 'sha256:' + 'a'.repeat(64);
+    const cases = [
+      [input, ['--expect-content-digest', digest], /digest did not match/iu],
+      [input, ['--search', 'absent.invalid', '--require-match'], /no exact canonical match/iu],
+      [oversized, ['--search', 'absent.invalid', '--require-match'], /configured bound.*could be established/iu],
+      [input, ['--search', '...'], /enter a hostname or IP address/iu],
+      [input, ['--search', 'absent.invalid/private'], /enter a hostname or IP address/iu],
+      [input, ['--search', 'private note', '--reveal'], /enter a hostname or IP address/iu],
+      [input, ['--search', 'absent.invalid/private', '--require-match'], /enter a hostname or IP address/iu],
+    ] as const;
+    for (const [raw, args, reason] of cases) {
+      for (const output of [[], ['--json']]) {
+        let stdout = '', stderr = '';
+        const code = await runCli(['inspect-archive', 'sensitive.json', ...args, ...output], {
+          stdout: { write(value) { stdout += value; } },
+          stderr: { write(value) { stderr += value; } },
+          readArtifactInput: async () => raw,
+        });
+        assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+        assert.equal(stdout, '');
+        assert.match(stderr, reason);
+        assert.doesNotMatch(stderr, /structure or limits|export it again|absent\.invalid|private|sensitive\.json/iu);
+        assert.ok(!stderr.includes(digest) && !stderr.includes(DOMAIN));
+      }
+    }
   });
 
   test('canonicalizes IDN searches and can require an exact match for automation', async () => {
@@ -355,6 +389,6 @@ describe('offline workspace archive inspection', () => {
     const report = await inspectWorkspaceArchive(raw, { search: 'standalone.invalid', reveal: true, requireMatch: true });
     assert.equal(report.search.matchCount, 1);
     assert.equal(report.search.results[0]?.value, 'standalone.invalid');
-    await assert.rejects(inspectWorkspaceArchive(raw, { search: 'standalone.invalid/path?ref=fixture', requireMatch: true }), /no exact canonical match/iu);
+    await assert.rejects(inspectWorkspaceArchive(raw, { search: 'standalone.invalid/path?ref=fixture', requireMatch: true }), /enter a hostname or IP address/iu);
   });
 });

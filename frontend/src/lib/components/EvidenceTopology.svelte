@@ -14,6 +14,7 @@
     nodes,
     embedded = false,
     compact = false,
+    highlightedSection = '',
     headingLevel = 4,
     onnavigate,
   }: {
@@ -24,6 +25,7 @@
     nodes: EvidenceTopologyInput[];
     embedded?: boolean;
     compact?: boolean;
+    highlightedSection?: string;
     headingLevel?: 2 | 3 | 4;
     onnavigate?: ((href: string) => void) | undefined;
   } = $props();
@@ -130,9 +132,10 @@
 {/snippet}
 
 <section
-  class:embedded
-  class:compact
-  class="evidence-topology card"
+  class={['evidence-topology card', {
+    embedded,
+    compact,
+  }]}
   aria-labelledby={`${id}-title`}
 >
   {#if !embedded}
@@ -170,10 +173,6 @@
         <pattern id={`${id}-grid`} width="22" height="22" patternUnits="userSpaceOnUse">
           <path d="M 22 0 L 0 0 0 22" class="grid-line" />
         </pattern>
-        <filter id={`${id}-glow`} x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur stdDeviation="3" result="blur" />
-          <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-        </filter>
       </defs>
       <rect width={graph.width} height={graph.height} class="graph-background" />
       <rect width={graph.width} height={graph.height} fill={`url(#${id}-grid)`} />
@@ -182,20 +181,23 @@
         {#each graph.edges as edge (edge.id)}
           <path
             d={edge.path}
-            class:active={activeNodeId === edge.nodeId}
-            class:dimmed={Boolean(activeNodeId) && activeNodeId !== edge.nodeId}
-            class:derived={edge.provenance === 'derived'}
-            class:success={edge.status === 'success'}
-            class:partial={edge.status === 'partial' || edge.status === 'warning' || edge.status === 'inconclusive' || edge.status === 'rate_limited'}
-            class:failed={edge.status === 'error' || edge.status === 'unavailable'}
-            class:limited={edge.status === 'unsupported' || edge.status === 'skipped' || edge.status === 'disabled' || edge.status === 'not_found'}
+            class={{
+              active: activeNodeId === edge.nodeId,
+              highlighted: highlightedSection === edge.nodeId,
+              dimmed: Boolean(activeNodeId) && activeNodeId !== edge.nodeId && highlightedSection !== edge.nodeId,
+              derived: edge.provenance === 'derived',
+              success: edge.status === 'success',
+              partial: edge.status === 'partial' || edge.status === 'warning' || edge.status === 'inconclusive' || edge.status === 'rate_limited',
+              failed: edge.status === 'error' || edge.status === 'unavailable',
+              limited: edge.status === 'unsupported' || edge.status === 'skipped' || edge.status === 'disabled' || edge.status === 'not_found',
+            }}
           />
         {/each}
       </g>
 
       <g class="target-node">
         <title>{graph.target.label}: {graph.target.detail || graph.target.status}</title>
-        <rect x={graph.target.x} y={graph.target.y} width={graph.target.width} height={graph.target.height} rx="12" filter={`url(#${id}-glow)`} class="node-surface" />
+        <rect x={graph.target.x} y={graph.target.y} width={graph.target.width} height={graph.target.height} rx="12" class="node-surface" />
         <text x={graph.target.x + 16} y={graph.target.y + 27} class="node-kicker">LOOKUP TARGET</text>
         <foreignObject
           x={graph.target.x + 16}
@@ -221,7 +223,7 @@
         {#each graph.nodes as node (node.id)}
           <g
             role="presentation"
-            class:linked={Boolean(node.href)}
+            class={{ linked: Boolean(node.href) }}
             onmouseenter={() => setHoveredNode(node.id)}
             onmouseleave={() => clearHoveredNode(node.id)}
             onpointerdown={(event) => startNodePointer(event, node.id, node.href)}
@@ -230,9 +232,11 @@
             onpointercancel={cancelNodePointer}
           >
             <g
-              class={`source-node family-${node.family} state-${node.status}`}
-              class:active={activeNodeId === node.id}
-              class:dimmed={Boolean(activeNodeId) && activeNodeId !== node.id}
+              class={[`source-node family-${node.family} state-${node.status}`, {
+                active: activeNodeId === node.id,
+                highlighted: highlightedSection === node.id,
+                dimmed: Boolean(activeNodeId) && activeNodeId !== node.id && highlightedSection !== node.id,
+              }]}
               data-source-id={node.id}
               style={`--source-color:${sourceColour(node.family)}`}
             >
@@ -249,8 +253,8 @@
                   class="node-surface"
                 />
               {/if}
-              <circle cx={node.x + 22} cy={node.y + 23} r="12" class="glyph-disc" />
-              <g transform={`translate(${node.x + 12} ${node.y + 13})`} class="node-source-icon">
+              <circle cx={node.x + 22} cy={node.y + node.height / 2} r="12" class="glyph-disc" />
+              <g transform={`translate(${node.x + 12} ${node.y + node.height / 2 - 10})`} class="node-source-icon">
                 {@render sourceIcon(node.id, node.family)}
               </g>
               <foreignObject
@@ -258,8 +262,7 @@
                 y={node.y + (wrapsSourceLabel(node.label) ? 6 : 10)}
                 width={node.width - 70}
                 height={wrapsSourceLabel(node.label) ? 36 : 18}
-                class:wrapped={wrapsSourceLabel(node.label)}
-                class="node-copy source-title-copy"
+                class={['node-copy source-title-copy', { wrapped: wrapsSourceLabel(node.label) }]}
               >
                 <div xmlns="http://www.w3.org/1999/xhtml" class="node-title">{node.label}</div>
               </foreignObject>
@@ -289,8 +292,10 @@
   <ol class="source-rail" aria-label="Evidence item status">
     {#each graph.nodes as node (node.id)}
       <li
-        class={`family-${node.family} state-${node.status}`}
-        class:active={activeNodeId === node.id}
+        class={[`family-${node.family} state-${node.status}`, {
+          active: activeNodeId === node.id,
+          highlighted: highlightedSection === node.id,
+        }]}
         data-source-id={node.id}
         style={`--source-color:${sourceColour(node.family)}`}
         onmouseenter={() => setHoveredNode(node.id)}
@@ -360,8 +365,9 @@
   .topology-frame>svg{min-width:680px}
   .graph-background{fill:var(--panel-raised)}
   .grid-line{fill:none;stroke:color-mix(in srgb,var(--border) 55%,transparent);stroke-width:1}
-  .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:2;transition:opacity .16s,stroke-width .16s,filter .16s}
-  .topology-edges path.active{stroke-width:3;filter:drop-shadow(0 0 4px rgb(var(--accent-rgb) / .55))}
+  .topology-edges path{fill:none;stroke:color-mix(in srgb,var(--accent) 58%,var(--border));stroke-width:var(--chart-line);stroke-linecap:round;stroke-linejoin:round;transition:opacity .16s,stroke-width .16s,filter .16s}
+  .topology-edges path.active{stroke-width:3}
+  .topology-edges path.highlighted{stroke-width:3}
   .topology-edges path.dimmed{opacity:.18}
   .topology-edges path.derived{stroke-dasharray:6 5}
   .topology-edges path.success{stroke:color-mix(in srgb,var(--success) 72%,var(--border))}
@@ -369,7 +375,7 @@
   .topology-edges path.failed{stroke:color-mix(in srgb,var(--danger) 56%,var(--border));stroke-dasharray:3 5}
   .topology-edges path.limited{stroke:color-mix(in srgb,var(--muted) 55%,var(--border));stroke-dasharray:2 6}
   .target-node rect{fill:color-mix(in srgb,var(--accent) 11%,var(--panel));stroke:var(--accent);stroke-width:2}
-  .node-kicker,.node-title,.node-detail{font-family:var(--mono)}
+  .node-kicker,.node-title,.node-detail{font-family:var(--font-sans)}
   .node-kicker{fill:var(--accent);font-size:12px;font-weight:750;letter-spacing:.04em}
   .node-copy{overflow:hidden}
   .node-copy div{display:block;min-width:0;overflow:hidden;color:var(--text);font-family:var(--font-sans);font-size:14px;font-weight:650;line-height:18px;text-overflow:ellipsis;white-space:nowrap}
@@ -383,7 +389,8 @@
   .node-source-icon{color:var(--source-color)}
   :global(.source-icon){display:block;width:20px;min-width:0;max-width:20px;height:20px;max-height:20px;overflow:visible;color:var(--source-color)}
   .source-node.active .node-surface{stroke:var(--accent);stroke-width:2.5}
-  .source-node.active{filter:drop-shadow(0 0 7px rgb(var(--accent-rgb) / .4));transform:translateY(-1px)}
+  .source-node.highlighted .node-surface{stroke:var(--interface-accent);stroke-width:3}
+  .source-node.active .node-surface{fill:color-mix(in srgb,var(--interface-accent) 6%,var(--panel))}
   .source-node.dimmed{opacity:.32}
   .source-node .status-dot{fill:var(--muted)}
   .source-node.state-success .status-dot{fill:var(--success)}
@@ -392,11 +399,11 @@
   .source-node.state-unavailable .status-dot,.source-node.state-unsupported .status-dot,.source-node.state-not_found .status-dot,.source-node.state-skipped .status-dot,.source-node.state-disabled .status-dot{fill:var(--muted)}
   .mobile-target{display:none}
   .source-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr));gap:7px;margin:10px 0 0;padding:0;list-style:none}
-  .source-rail li{min-width:0}
-  .source-rail li{--source-color:var(--muted)}
+  .source-rail li{display:grid;min-width:0;--source-color:var(--muted)}
+  .source-rail li.highlighted a{box-shadow:inset 4px 0 var(--interface-accent);background:var(--selection-surface)}
   .source-rail a,.source-rail li>div{display:grid;grid-template-columns:26px minmax(0,1fr);gap:7px;align-items:center;min-height:44px;padding:6px 7px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);text-decoration:none;transition:border-color .16s,background .16s,box-shadow .16s}
   .source-rail a:hover,.source-rail a:focus-visible,.source-rail li.active a,.source-rail li.active>div{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06);box-shadow:inset 2px 0 var(--accent)}
-  .source-glyph{display:grid;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}
+  .source-glyph{display:grid;grid-row:1 / span 2;width:24px;height:24px;place-items:center;border:1px solid color-mix(in srgb,var(--source-color) 68%,var(--border));border-radius:50%;background:color-mix(in srgb,var(--source-color) 8%,transparent);color:var(--source-color)}
   .source-glyph :global(.source-icon){width:16px;height:16px}
   .source-copy{min-width:0}
   .source-copy strong{display:block;overflow-wrap:anywhere}
@@ -418,7 +425,7 @@
   .compact .source-copy small,.compact .source-glyph,.compact .source-family{display:none}
   .compact .source-copy strong{font-size:var(--text-xs)}
   .compact .source-state{margin-left:auto;padding:2px 4px;font-size:var(--text-2xs)}
-  @keyframes source-reveal{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes source-reveal{from{opacity:0}to{opacity:1}}
   @media(prefers-reduced-motion:reduce){.source-node{animation:none;transition:none}.topology-edges path,.source-rail a,.source-rail li>div{transition:none}}
   @media(max-width:700px){
     .topology-heading{align-items:stretch;flex-direction:column}.topology-summary{grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 7px;min-width:0;text-align:left}
@@ -426,21 +433,33 @@
     .key-intro{flex-basis:100%}.key-state{flex-basis:100%;margin-left:0}
     .topology-frame{display:none}
     .mobile-target{display:grid;position:relative;gap:2px;margin-top:14px;padding:10px 12px 11px;border:1px solid var(--accent);border-radius:var(--radius-md);background:color-mix(in srgb,var(--accent) 9%,var(--panel));box-shadow:0 0 18px rgb(var(--accent-rgb) / .08)}
-    .mobile-target::after{content:"";position:absolute;bottom:-19px;left:11px;height:18px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .mobile-target span{color:var(--accent);font:750 var(--text-2xs) var(--mono);letter-spacing:.06em;text-transform:uppercase}
     .mobile-target strong,.mobile-target small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .mobile-target strong{font:750 var(--text-sm) var(--mono)}
     .mobile-target small{color:var(--muted);font:var(--text-2xs) var(--mono)}
     .source-rail,.compact .source-rail{position:relative;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:18px;padding:0 0 0 22px;border-top:0}
-    .source-rail::before{content:"";position:absolute;top:-18px;bottom:28px;left:11px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .source-rail li{position:relative}
-    .source-rail li::before{content:"";position:absolute;z-index:0;top:29px;left:-11px;width:11px;border-top:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
+    .source-rail li::after{content:"";position:absolute;top:-8px;bottom:0;left:-11px;border-left:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
+    .source-rail li:first-child::after{top:-18px}
+    .source-rail li:last-child::after{bottom:50%}
+    .source-rail li::before{content:"";position:absolute;z-index:0;top:50%;left:-11px;width:11px;border-top:1.5px solid color-mix(in srgb,var(--accent) 58%,var(--border))}
     .source-rail a,.source-rail li>div,.compact .source-rail a,.compact .source-rail li>div{display:grid;position:relative;z-index:1;grid-template-columns:30px minmax(0,1fr);gap:8px;min-height:58px;padding:8px 9px}
-    .source-glyph,.compact .source-glyph{display:grid;width:28px;height:28px;grid-row:1 / span 2}
+    .source-glyph,.compact .source-glyph{display:grid;width:28px;height:28px}
+    .key-item:is(.family-network,.family-derived) i{clip-path:none;border-radius:4px 1px}
+    .family-registry .source-glyph{border-radius:4px}
+    .family-analyst .source-glyph{border-radius:9px}
+    :is(.family-network,.family-derived) .source-glyph{border-radius:7px 2px}
+    .family-derived .source-glyph{border-style:dashed}
+    .source-rail .family-derived::before{border-top-style:dashed}
     .source-glyph :global(.source-icon){width:18px;height:18px}
     .source-copy strong,.compact .source-copy strong{font-size:var(--text-xs)}
     .source-copy small,.compact .source-copy small{display:block;margin-top:2px;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
     .source-family,.compact .source-family{display:inline;margin-right:6px;font-size:var(--text-2xs)}
-    .source-state,.compact .source-state{grid-column:2;margin:0;padding:0;font-size:var(--text-2xs)}
+    .source-state,.compact .source-state{display:flex;align-items:center;gap:5px;grid-column:2;margin:0;padding:0;font-size:var(--text-2xs)}
+    .source-state::before{content:"";flex:none;border:3.5px solid currentColor;border-radius:50%}
+  }
+  @media(forced-colors:active){
+    .source-spectrum{display:none}
+    .key-state i{border:3.5px solid CanvasText}
   }
 </style>

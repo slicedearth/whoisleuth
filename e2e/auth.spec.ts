@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import { TEST_SITE_PASSWORD } from './constants.ts';
 import { protectedDestinations } from '../frontend/src/lib/workspaces';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
@@ -24,7 +24,7 @@ test.describe('session reconciliation', () => {
         if (new URL(page.url()).pathname === destination) sessionChecksBeforeLeaving++;
         return route.fallback();
       });
-      await page.route('**/api/logout', async route => {
+      await page.route(`${ALLOWED_ORIGIN}/api/logout`, async route => {
         logoutRequests++;
         const response = await route.fetch({ maxRedirects: 0 });
         expect(response.ok()).toBe(true);
@@ -52,7 +52,7 @@ test.describe('session reconciliation', () => {
     const query = page.locator('#query');
     await query.fill('review.example.test');
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.route('**/api/logout', async route => {
+    await page.route(`${ALLOWED_ORIGIN}/api/logout`, async route => {
       logoutRequests++;
       await route.fulfill({ status: 200, json: {} });
     });
@@ -185,14 +185,17 @@ test('signs in through the login form and back out again', async ({ page }) => {
   const loginForm = page.locator('form.login');
   await expect(loginForm).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Continue to WHOISleuth' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible();
-  await expect(page.getByText('Protected console', { exact: true })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Console sign-in' })).toBeVisible();
+  await expect(loginForm.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
   await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Source and licence' })).toHaveCount(1);
   await expect(page.getByRole('link', { name: 'Public overview' })).toHaveCount(0);
   const passwordField = page.getByLabel('Password');
   const signInButton = page.getByRole('button', { name: 'Sign in' });
-  await expect(signInButton).toBeDisabled();
+  await expect(signInButton).toBeEnabled();
+  await signInButton.click();
+  await expect(passwordField).toBeFocused();
+  await expect(passwordField).toHaveAccessibleDescription('Enter your password to continue.');
 
   await passwordField.fill(TEST_SITE_PASSWORD);
   await expect(signInButton).toBeEnabled();
@@ -351,6 +354,13 @@ test.describe('rejected sign-in', () => {
     await page.goto('/login');
     const passwordField = page.getByLabel('Password');
     await expect(passwordField).toBeEnabled();
+    let submitted = false;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/login') submitted = true; });
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Enter your password to continue.');
+    await expect(passwordField).toBeFocused();
+    await expect(passwordField).toHaveAttribute('aria-describedby', 'password-error');
+    expect(submitted).toBe(false);
     await passwordField.fill('not-the-test-password');
     await passwordField.press('Enter');
     const error = page.getByRole('alert').filter({ hasText: 'Incorrect password' });

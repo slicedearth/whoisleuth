@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { caseRecord } from './case-test-fixtures';
-import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failBrowserLocalCollectionReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
+import { currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failNextBrowserLocalManifestWrite, failBrowserLocalCollectionReads, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { createWorkspace, namedDatabase, openArchive, switchWorkspace } from './browser-workspace-fixtures';
 import { downloadWorkspaceArchive, downloadEncryptedWorkspaceArchive } from './workspace-backup';
 import { WORKSPACE_ARCHIVE_VERSION } from '../packages/contracts/case-portability.mts';
@@ -28,6 +28,34 @@ function collectionCounter(page: Page) {
   page.on('request', request => { const path = new URL(request.url()).pathname; if (path.startsWith('/api/') && !['/api/session', '/api/capabilities'].includes(path)) count += 1; });
   return () => count;
 }
+
+test('filters follow the Case back to the list and the wide switcher keeps the current Case visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  const toggle = page.getByRole('button', { name: /Filters and sort/u });
+  const status = page.locator('.case-filters').getByRole('combobox', { name: 'Status', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await status.selectOption('monitoring');
+  await toggle.click();
+  await expect(toggle).toHaveText('Filters and sort · 1 active');
+  await toggle.click();
+  await page.locator('#case-head-first-view-case').click();
+  await page.getByRole('link', { name: 'All Cases', exact: true }).click();
+  await expect(status).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New Case', exact: true })).toBeInViewport();
+  await expect(status).toHaveValue('monitoring');
+  await status.selectOption('');
+  await expect(page.locator('.case-head')).toHaveCount(2);
+  await page.locator('#case-head-first-view-case').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const rail = page.getByRole('navigation', { name: 'Switch Case' });
+  await expect(rail.locator('a[aria-current="page"]')).toContainText('first-view.example');
+  await rail.getByRole('link', { name: /second-view.example/u }).press('Enter');
+  await expect(rail.locator('a[aria-current="page"]')).toContainText('second-view.example');
+  await expect(page.locator('.case-return')).toContainText('second-view.example');
+  await expectNoHorizontalOverflow(page);
+});
 
 test('saved Case views preserve failed drafts, reject concurrent replacement and filter without collection', async ({ page, context }, testInfo) => {
   const requests = collectionCounter(page);
@@ -86,11 +114,16 @@ test('saved Case views preserve failed drafts, reject concurrent replacement and
     await expect(panel.getByLabel('View name', { exact: true })).toHaveValue('Reviewed in another tab');
   } finally { await peer.close(); }
 
-  for (const width of [320, 390, 1024, 1280, 2560]) for (const theme of ['light', 'dark'] as const) {
+  for (const width of [320, 390, 440, 768, 1024, 1280, 2560]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
     await useTheme(page, theme);
+    const toggle = filters.getByRole('button', { name: /Filters and sort/u });
+    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
     await panel.locator(':scope > summary').focus();
     await expectNoHorizontalOverflow(page);
+    for (const name of ['Status', 'Disposition', 'Sort']) {
+      await expectOptionTextFits(filters.getByRole('combobox', { name, exact: true }), 'all');
+    }
     const geometry = await panel.evaluate(element => {
       const outer = element.getBoundingClientRect();
       return [...element.querySelectorAll('input,select,button')].map(control => ({ left: control.getBoundingClientRect().left - outer.left, right: control.getBoundingClientRect().right - outer.left, height: control.getBoundingClientRect().height, width: outer.width }));

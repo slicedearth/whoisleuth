@@ -2,11 +2,13 @@
 import { parseBoundedJsonObject } from '../packages/analysis/bounded-json.mts';
 import {
   isAutomaticSourceId, REVIEW_SOURCE_IDS, MAX_RETAINED_SOURCE_EDITION_BYTES, MIN_SOURCE_CHECK_INTERVAL_MS,
-  type AutomaticSourceId, type HostedSourceId, type ReviewSourceId,
+  type AutomaticSourceId, type EditionReview, type HostedSourceId, type ReviewSourceId,
 } from '../packages/contracts/retained-source-edition.mts';
 import { digestSourceEdition, SOURCE_EDITION_DIGEST } from '../packages/evidence/retained-source-edition.mts';
 import { admitRetainedSourceData, type EditionFile } from './retained-source-data.mts';
 import type { VersionedTextStore } from './versioned-text-store.mts';
+
+export type { EditionReview } from '../packages/contracts/retained-source-edition.mts';
 
 export const RETAINED_SOURCE_STORE = 'retained-source-editions-v1';
 export const MAX_EDITION_STATE_BYTES = 8 * 1024 * 1024;
@@ -19,12 +21,6 @@ type Control = Readonly<
   | { version: 1; action: 'bundled'; from: string }
 >;
 type State = Readonly<{ version: 1; current: EditionFile | null; previous: EditionFile | null }>;
-export type EditionReview = Readonly<{
-  reason: 'publisher_removals' | 'publisher_revision' | 'publisher_data_rejected'
-    | 'stored_edition_unverified' | 'candidate_not_current' | 'unsupported_source_action';
-  added?: number;
-  removed?: number;
-}>;
 export type EditionCycle = Readonly<{
   source: HostedSourceId;
   status: 'disabled' | 'not_due' | 'unchanged' | 'updated' | 'staged' | 'rolled_back' | 'bundled' | 'conflict' | 'review_required' | 'unavailable';
@@ -84,8 +80,8 @@ export function parseEditionState(text: string | null): State {
 
 type RefreshResult = EditionFile | 'unchanged' | 'review_required' | 'unavailable' | EditionReview;
 
-// Reserve a slot before fetching. Concurrent invocations and manual reruns
-// cannot exceed the certificate publisher's five-minute minimum interval.
+// Reserve a slot before fetching so concurrent invocations and manual reruns
+// respect the same minimum interval.
 async function claimAutomaticAttempt(store: VersionedTextStore, source: HostedSourceId, now: Date, signal: AbortSignal) {
   const key = `attempt/${source}`;
   const attempt = await store.read(key, { signal });
@@ -108,6 +104,7 @@ export async function runSourceEditionCycle(options: Readonly<{
   observeCandidate?: (source: ReviewSourceId, current: EditionFile | null, staged: EditionFile | null) => Promise<RefreshResult>;
 }>): Promise<EditionCycle> {
   const { source, store, now, signal } = options;
+  if (source === 'sslbl') return { source, status: 'disabled' };
   const controlKey = `control/${source}`;
   const stateKey = `state/${source}`;
   try {

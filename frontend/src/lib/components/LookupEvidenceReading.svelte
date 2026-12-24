@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { replayPresentation } from '../../../../lib/lookup-replay-presentation.mts';
   import type { LookupEvidenceReplay } from '#lib/analysis/lookup-evidence-replay.ts';
   import { evidenceStatusChipClass } from '#lib/analysis/evidence-status-tone.ts';
   import { availabilityStatusDisplay } from '#lib/analysis/availability-status-display.ts';
@@ -7,6 +8,7 @@
   let { replay, headingId = 'replay-title', digestDescription = 'verified against supplied checksum' }: {
     replay: LookupEvidenceReplay; headingId?: string; digestDescription?: string;
   } = $props();
+  const reading = $derived(replayPresentation(replay));
   const id = $derived(headingId.replace(/-title$/u, ''));
   const replayAvailability = $derived(availabilityStatusDisplay(replay.availability));
 </script>
@@ -27,20 +29,23 @@
         </div>
 
         <div class="source-grid" role="group" aria-label="Replayed source health">
-          {#each replay.sources as source (source.id)}
+          {#each reading.sources as source (source.id)}
             <article>
               <strong>{source.label}</strong>
               <span class="chip {evidenceStatusChipClass(source.state, source.complete === null ? {} : { complete: source.complete })}">{source.state}</span>
               <small>{source.observedAt ? `Observed ${source.observedAt}` : 'Observation time not reported'}</small>
+              {#each source.limitations as note}<small>{note}</small>{/each}
             </article>
           {/each}
         </div>
 
-        {#if replay.facts.length}
+        {#if reading.facts.length}
           <h3>Normalised facts</h3>
           <dl>
-            {#each replay.facts as fact}
-              <div><dt>{fact.label}</dt><dd>{fact.value}<small>{fact.source} · {fact.sourceState}{fact.sourceComplete === false ? ' · incomplete' : ''}</small></dd></div>
+            {#each reading.facts as fact}
+              <div><dt>{fact.label}</dt><dd>{fact.value}<small>{fact.source} · {fact.sourceState}{fact.sourceComplete === false ? ' · incomplete' : ''}</small>
+                <small>{fact.observedAt ? `Observed ${fact.observedAt}` : 'Observation time not reported'}{fact.limitationCount ? ' · See source limitations above' : ''}</small>
+              </dd></div>
             {/each}
           </dl>
         {/if}
@@ -88,6 +93,7 @@
 </div>
 
 <style>
+  @media print { .source-grid article, dl>div { break-inside:avoid } }
   header>.chip{justify-self:start}
   .lookup-evidence-reading{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}header{display:flex;align-items:start;justify-content:space-between;gap:12px}h2{margin:2px 0 0;font-size:var(--text-lg)}header p:not(.eyebrow){margin:5px 0 0;color:var(--muted);font-size:var(--text-xs)}h3{margin:2px 0;font-size:var(--text-sm)}
   .digest{display:grid;gap:4px;min-width:0;padding:9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.digest small{color:var(--muted)}.digest code{font-size:var(--text-2xs);overflow-wrap:anywhere}

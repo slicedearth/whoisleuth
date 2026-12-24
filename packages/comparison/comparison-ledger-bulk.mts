@@ -1,12 +1,18 @@
 import {
   MAX_BULK_SESSIONS,
+  areBulkActivitiesComparable,
   areBulkRiskScoresComparable,
+  bulkAvailabilityComparison,
   compareBulkSessions,
   normalizeBulkSession,
   type BulkSession,
+  bulkRetainedFieldDifferences,
   type BulkSessionResult,
   type BulkSessionSourceState,
 } from '../workspace/bulk-session-model.mts';
+import { bulkTechnologyAllowsComparison, webCollectionAllowsComparison } from '../evidence/collection-quality.mts';
+import { compactRegistrationState, registrationFieldSource } from '../evidence/registration-nameservers.mts';
+import { suppliedObservationTime } from '../evidence/observation.mts';
 import {
   MAX_COMPARISON_LEDGER_BULK_PAIRS,
   boundedComparisonLedgerId,
@@ -37,33 +43,41 @@ function bulkFamilyState(result: BulkSessionResult, family: string): string {
   return result.status;
 }
 
-function bulkSide(session: BulkSession, result: BulkSessionResult | null, family: string, value: unknown, sourceState?: string): RawComparisonLedgerSide {
+function bulkSide(session: BulkSession, result: BulkSessionResult | null, family: string, value: unknown, sourceState?: string, source?: string): RawComparisonLedgerSide {
+  const model = family === 'model';
   return {
-    source: `Saved Bulk session · ${session.name}`,
+    source: `Saved Bulk ${model ? 'row' : 'session'} · ${session.name}`,
     sourceState: sourceState ?? (result ? bulkFamilyState(result, family) : session.state),
     value,
-    observedAt: session.state === 'complete' ? session.completedAt : null,
+    observedAt: model ? result && suppliedObservationTime(result) : result?.sourceCoverage.find(item => item.source === source)?.observedAt ?? null,
     retainedAt: session.updatedAt,
   };
+}
+
+/** The state of the source that supplied the registrar. An older row does not name that source. */
+function bulkRegistrarState(row: BulkSessionResult): string {
+  const supplier = registrationFieldSource(row, 'registrarName');
+  return supplier ? compactRegistrationState(row.sourceCoverage, supplier) : 'not_reported';
 }
 
 type BulkField = Readonly<{
   field: string;
   family: string;
+  source?: string;
   kind: 'source' | 'model' | 'registrar';
   read: (result: BulkSessionResult) => unknown;
-  sourceState: (result: BulkSessionResult) => string;
+  sourceState?: (result: BulkSessionResult) => string;
 }>;
 
 const BULK_FIELDS: readonly BulkField[] = Object.freeze([
-  { field: 'Availability', family: 'registration', kind: 'source', read: (item) => item.availability, sourceState: (item) => namedBulkSourceState(item, 'availability') },
-  { field: 'Registrar', family: 'registration', kind: 'registrar', read: (item) => item.registrar, sourceState: () => 'not_reported' },
-  { field: 'Website activity', family: 'website', kind: 'source', read: (item) => item.activityStatus, sourceState: (item) => namedBulkSourceState(item, 'http') },
+  { field: 'Availability', family: 'registration', kind: 'source', source: 'availability', read: (item) => item.availability },
+  { field: 'Registrar', family: 'registration', kind: 'registrar', read: (item) => item.registrar, sourceState: bulkRegistrarState },
+  { field: 'Website activity', family: 'website', kind: 'source', source: 'http', read: (item) => item.activityStatus },
   { field: 'Risk score', family: 'model', kind: 'model', read: (item) => item.risk, sourceState: () => 'derived' },
   { field: 'Opportunity score', family: 'model', kind: 'model', read: (item) => item.opportunity, sourceState: () => 'derived' },
-  { field: 'Technology IDs', family: 'technology', kind: 'source', read: (item) => item.comparisonEvidence?.technology.ids ?? null, sourceState: (item) => item.comparisonEvidence?.technology.state ?? 'not_reported' },
-  { field: 'TLS issuer', family: 'certificate', kind: 'source', read: (item) => item.comparisonEvidence?.tls.issuerLabel ?? null, sourceState: (item) => item.comparisonEvidence?.tls.state ?? 'not_reported' },
-  { field: 'TLS public key', family: 'certificate', kind: 'source', read: (item) => item.comparisonEvidence?.tls.spkiSha256 ?? null, sourceState: (item) => item.comparisonEvidence?.tls.state ?? 'not_reported' },
+  { field: 'Technology IDs', family: 'technology', kind: 'source', source: 'technology', read: (item) => item.comparisonEvidence?.technology.ids ?? null, sourceState: (item) => item.comparisonEvidence?.technology.state ?? 'not_reported' },
+  { field: 'TLS issuer', family: 'certificate', kind: 'source', source: 'tls', read: (item) => item.comparisonEvidence?.tls.issuerLabel ?? null, sourceState: (item) => item.comparisonEvidence?.tls.state ?? 'not_reported' },
+  { field: 'TLS public key', family: 'certificate', kind: 'source', source: 'tls', read: (item) => item.comparisonEvidence?.tls.spkiSha256 ?? null, sourceState: (item) => item.comparisonEvidence?.tls.state ?? 'not_reported' },
 ]);
 
 type BulkFieldDecision = Readonly<{
@@ -80,14 +94,33 @@ function settledBulkCoverageState(value: BulkSessionSourceState | undefined): bo
   return value === 'complete' || value === 'skipped' || value === 'unsupported';
 }
 
+function bulkFieldState(field: BulkField, row: BulkSessionResult): string {
+  const coverage = field.source ? namedBulkSourceState(row, field.source) : 'not_reported';
+  const embedded = field.sourceState?.(row);
+  // Keep a partial embedded observation distinct from the coverage ledger.
+  if (embedded === 'partial') return embedded;
+  return coverage === 'complete' || coverage === 'not_reported' ? embedded ?? coverage : coverage;
+}
+
 function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: BulkSessionResult, before: unknown, after: unknown): BulkFieldDecision {
-  const earlierState = field.sourceState(earlier);
-  const laterState = field.sourceState(later);
+  const earlierState = bulkFieldState(field, earlier);
+  const laterState = bulkFieldState(field, later);
   if (earlier.scanDepth !== later.scanDepth) return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Unlike Fast and Deep result rows are not compared as an observed field change.' };
-  if (field.kind === 'registrar') return { state: 'not_compared', completeness: 'not_reported', earlierState, laterState, limitation: 'The exact retained registrar texts are shown, but saved Bulk rows do not retain field-level registrar provenance; these values are not compared as a publication or target change.' };
+  if (field.kind === 'registrar') {
+    const sourced = [earlier, later].every(row => registrationFieldSource(row, 'registrarName') !== null);
+    return { state: 'not_compared', completeness: 'not_reported', earlierState, laterState, limitation: sourced
+      ? 'The exact retained registrar texts are shown, each with the state of the source that supplied it; these values are not compared as a publication or target change.'
+      : 'The exact retained registrar texts are shown, but these saved Bulk rows do not both retain field-level registrar provenance; these values are not compared as a publication or target change.' };
+  }
+  if (earlier.status !== 'complete' || later.status !== 'complete') {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A failed lookup cannot establish a field change.' };
+  }
   if (field.kind === 'model') {
     if (field.field === 'Risk score' && !areBulkRiskScoresComparable(earlier, later)) {
       return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Risk scores require the same ready Brand Profile provenance, scan depth, and versioned Risk model before comparison.' };
+    }
+    if (field.field === 'Opportunity score' && [earlier, later].some(row => !webCollectionAllowsComparison('opportunityScore', row.webCollectionQuality, row.scanDepth))) {
+      return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Deep Opportunity scores require complete page and favicon collection on both sides.' };
     }
     const comparable = comparisonLedgerValuePresent(before) && comparisonLedgerValuePresent(after);
     return { state: comparable ? 'different' : 'not_compared', completeness: comparable ? 'complete' : 'partial', earlierState, laterState, limitation: comparable ? null : 'A score absent from either retained row is not represented as an observed score change.' };
@@ -96,6 +129,27 @@ function bulkFieldDecision(field: BulkField, earlier: BulkSessionResult, later: 
   if (!completeBulkSourceState(earlierState) || !completeBulkSourceState(laterState)) {
     const state = laterState === 'unsupported' ? 'unsupported' : ['error', 'not_found', 'unavailable'].includes(laterState) ? 'unavailable' : 'not_compared';
     return { state, completeness: state === 'not_compared' ? 'partial' : 'unavailable', earlierState, laterState, limitation: 'Both retained family source states must be complete before values are compared.' };
+  }
+  if (field.source === 'availability') {
+    const order = bulkAvailabilityComparison(earlier, later);
+    if (order === 'inconclusive' || order === 'unordered') {
+      return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: order === 'inconclusive'
+        ? 'Both saved availability values must be conclusive before comparison.'
+        : 'The availability source times do not establish the selected observation order.' };
+    }
+    if (order === 'retained_only') {
+      return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState,
+        limitation: 'Only saved availability values are compared. Observation order is unknown.' };
+    }
+  }
+  if (field.family === 'technology' && [earlier, later].some(row => !bulkTechnologyAllowsComparison(row.comparisonEvidence?.technology, row.webCollectionQuality))) {
+    return { state: 'incomplete', completeness: 'partial', earlierState, laterState, limitation: 'Incomplete or truncated technology collection; retained identifiers are not comparable.' };
+  }
+  if (field.family === 'website' && !areBulkActivitiesComparable(earlier, later)) {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'Website activity requires complete page collection and a conclusive status on both sides.' };
+  }
+  if (field.family === 'certificate' && (!comparisonLedgerValuePresent(before) || !comparisonLedgerValuePresent(after))) {
+    return { state: 'not_compared', completeness: 'partial', earlierState, laterState, limitation: 'A missing TLS field does not establish an addition or removal.' };
   }
   return { state: comparisonLedgerValueState(before, after, true), completeness: 'complete', earlierState, laterState, limitation: null };
 }
@@ -108,6 +162,7 @@ function bulkPairCompleteness(earlier: BulkSession, later: BulkSession): Compari
   for (const [domain, left] of before) {
     const right = after.get(domain);
     if (!right || left.scanDepth !== right.scanDepth) return 'partial';
+    if (bulkRetainedFieldDifferences(left, right).some(field => !field.comparable)) return 'partial';
     if (!areBulkRiskScoresComparable(left, right)) return 'partial';
     if (left.riskModelVersion === null || right.riskModelVersion === null || left.riskModelVersion !== right.riskModelVersion
       || left.opportunityModelVersion === null || right.opportunityModelVersion === null || left.opportunityModelVersion !== right.opportunityModelVersion) return 'partial';
@@ -187,13 +242,29 @@ function buildBulkRows(ownerId: string, earlier: BulkSession, later: BulkSession
     const opportunityModelChanged = leftOpportunityVersion !== null
       && rightOpportunityVersion !== null
       && leftOpportunityVersion !== rightOpportunityVersion;
+    for (const { before, after, comparable, undated } of bulkRetainedFieldDifferences(left, right)) {
+      output.add({
+        comparisonId: ownerId, ownerId, entityId: domain, mode: 'temporal',
+        field: before.field, family: before.family,
+        state: comparable ? 'different' : 'not_compared',
+        earlier: bulkSide(earlier, left, before.family, before.value, before.state, before.source),
+        later: bulkSide(later, right, after.family, after.value, after.state, after.source),
+        completeness: comparable ? 'complete' : 'partial',
+        limitations: [
+          'These compact saved observations do not establish removal or the current state of the domain.',
+          ...(!comparable ? ['Comparison requires two complete Deep observations from the same recorded source with usable values and compatible source times.']
+            : undated ? ['Only saved values are compared. Observation order is unknown.'] : []),
+        ],
+      });
+    }
     for (const field of BULK_FIELDS) {
       const beforeValue = field.read(left);
       const afterValue = field.read(right);
       if ((field.field === 'Risk score' && !riskModelsComparable)
         || (field.field === 'Opportunity score' && !opportunityModelsComparable)) continue;
       const decision = bulkFieldDecision(field, left, right, beforeValue, afterValue);
-      if (exactEqual(beforeValue, afterValue) && decision.state !== 'collection_changed') continue;
+      const truncated = field.family === 'technology' && Boolean(left.comparisonEvidence?.technology.truncated || right.comparisonEvidence?.technology.truncated);
+      if (!truncated && exactEqual(beforeValue, afterValue) && decision.state !== 'collection_changed') continue;
       output.add({
         comparisonId: ownerId,
         ownerId,
@@ -202,8 +273,9 @@ function buildBulkRows(ownerId: string, earlier: BulkSession, later: BulkSession
         state: decision.state,
         field: field.field,
         family: field.family,
-        earlier: bulkSide(earlier, left, field.family, beforeValue, decision.earlierState),
-        later: bulkSide(later, right, field.family, afterValue, decision.laterState),
+        earlier: bulkSide(earlier, left, field.family, beforeValue, decision.earlierState, field.source),
+        later: bulkSide(later, right, field.family, afterValue, decision.laterState, field.source),
+        truncated,
         completeness: decision.completeness,
         limitations: [
           'Saved Bulk rows are compact derived observations, not raw source publications or current provider state.',
@@ -283,8 +355,8 @@ function buildBulkRows(ownerId: string, earlier: BulkSession, later: BulkSession
         state: 'collection_changed',
         field: `${source} source state`,
         family: 'collection',
-        earlier: bulkSide(earlier, left, 'collection', beforeState),
-        later: bulkSide(later, right, 'collection', afterState),
+        earlier: bulkSide(earlier, left, 'collection', beforeState, 'retained', source),
+        later: bulkSide(later, right, 'collection', afterState, 'retained', source),
         completeness: 'partial',
         limitations: ['A source-state difference can reflect collection conditions rather than a target change.'],
       });
@@ -382,11 +454,12 @@ export function buildBulkComparisonCandidates(sessionsRaw: unknown, pairsRaw: un
       entityId: `${earlierId}:${laterId}`,
       label: `${earlier.name} → ${later.name} · explicit saved-session pair`,
       mode: 'temporal',
-      earlier: { source: `Saved Bulk session · ${earlier.name}`, sourceState: earlier.state, observedAt: earlier.completedAt, retainedAt: earlier.updatedAt },
-      later: { source: `Saved Bulk session · ${later.name}`, sourceState: later.state, observedAt: later.completedAt, retainedAt: later.updatedAt },
+      earlier: { source: `Saved Bulk session · ${earlier.name}`, sourceState: earlier.state, observedAt: null, retainedAt: earlier.updatedAt },
+      later: { source: `Saved Bulk session · ${later.name}`, sourceState: later.state, observedAt: null, retainedAt: later.updatedAt },
       completeness: pairCompleteness,
-      truncated: false,
+      truncated: [earlier, later].some(session => session.results.some(row => row.comparisonEvidence?.technology.truncated)),
       limitations: [
+        `Session completion (earlier → later): ${earlier.completedAt ?? 'not retained'} → ${later.completedAt ?? 'not retained'}. Field observations use their own source times; derived models use the row's observation time, which is unknown when only the receipt of the response was recorded.`,
         ...comparison.limitations,
         ...(pairCompleteness === 'complete' ? [] : ['At least one compact field or retained source state is not completely comparable across both selected sessions.']),
       ],

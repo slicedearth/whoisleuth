@@ -1561,6 +1561,67 @@ describe('offline artifact verifier', () => {
     assert.doesNotMatch(message, new RegExp(unknownKey, 'u'));
   });
 
+  test('offline readers identify invalid input without echoing private values or filenames', async () => {
+    const oversized = 'x'.repeat(MAX_OFFLINE_ARTIFACT_BYTES + 1);
+    for (const command of ['source-report', 'inspect-archive', 'interchange-report', 'verify-signature']) {
+      for (const [input, problem] of [
+        ['{"private":', /invalid JSON/u],
+        ['{"private":1,"private":2}', /duplicate JSON key/u],
+        ['["private"]', /structure or limits/u],
+        [oversized, /structure or limits/u],
+        // The interchange report deliberately summarises unknown schemas.
+        ...(command === 'interchange-report' ? [] : [
+          ['{"schema":"private","version":999}', /structure or limits|format, version/u] as const,
+        ]),
+      ] as const) {
+        for (const flags of [[], ['--json']]) {
+          let stdout = '', stderr = '';
+          const code = await runCli([command, 'private.json', ...flags], {
+            readArtifactInput: async () => input,
+            readSourceReliabilityInput: async () => input,
+            stdout: { write(value) { stdout += value; } },
+            stderr: { write(value) { stderr += value; } },
+          });
+          assert.equal(code, EXIT_CODES.LOOKUP_FAILED, command);
+          assert.equal(stdout, '');
+          assert.match(stderr, problem, command);
+          assert.doesNotMatch(stderr, /private|TypeError|[\r\x1b]/iu);
+        }
+      }
+    }
+  });
+
+  test('reports a safe verification category in terminal and JSON modes without publishing input', async () => {
+    const manifest = buildDomainControlManifest({
+      schema: DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA,
+      version: 1,
+      expiresAt: '2026-09-15T00:00:00.000Z',
+      entries: [{ domain: 'private.example', nameservers: ['ns1.private.example'] }],
+    }, '2026-07-15T00:00:00.000Z');
+    const changed = { ...manifest, integrity: { ...manifest.integrity, digestSha256: `sha256:${'0'.repeat(64)}` } };
+    for (const [input, problem] of [
+      ['{"private":', /invalid JSON/u],
+      ['{"private":1,"private":2}', /duplicate JSON key/u],
+      ['{"schema":"private","version":999}', /unsupported schema or version/u],
+      [JSON.stringify({ ...manifest, private: true }), /structure or limits/u],
+      [JSON.stringify(changed), /integrity check failed/u],
+    ] as const) {
+      for (const flags of [[], ['--json', '--strict-exit']]) {
+        let stdout = '', stderr = '';
+        const code = await runCli(['verify-artifact', 'private.json', ...flags], {
+          readArtifactInput: async () => input,
+          stdout: { write(value) { stdout += value; } },
+          stderr: { write(value) { stderr += value; } },
+        });
+        assert.equal(code, EXIT_CODES.LOOKUP_FAILED);
+        assert.equal(stdout, '');
+        assert.match(stderr, problem);
+        assert.match(stderr, /^Artefact verification failed: [^\n]{1,270}\n$/u);
+        assert.doesNotMatch(stderr, /private|sha256|TypeError|[\r\x1b]/iu);
+      }
+    }
+  });
+
   test('runs through the CLI without exposing the passphrase or artifact contents', async () => {
     const archive = await buildWorkspaceArchive({}, {
       generatedAt: '2026-07-15T00:00:00.000Z',
