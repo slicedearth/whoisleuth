@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
+import { lstat, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer, request as httpRequest } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -303,4 +303,21 @@ test('worker startup failures preserve future database bytes and do not strand t
   assert.deepEqual(await readFile(filename), before);
   const next = await startLocalApplication({ ...options, workspace: `${options.workspace}-fresh`, create: true, offline: true });
   await next.close();
+}));
+
+test('a port in use is named and a missing build is reported before a workspace is created', async () => fixture(async options => {
+  const occupied = createServer(); await new Promise<void>(resolve => { occupied.listen(0, '127.0.0.1', resolve); });
+  const address = occupied.address(); assert.ok(address && typeof address === 'object');
+  try {
+    await assert.rejects(startLocalApplication({ ...options, create: true, offline: true, port: address.port }),
+      { code: 'LOCAL_DATA_PORT_UNAVAILABLE', message: new RegExp(`Port ${address.port} is already in use\\..*omit --init`, 'u') });
+    await assert.rejects(startLocalApplication({ ...options, offline: true, port: address.port }),
+      (cause: Error) => /already in use/u.test(cause.message) && !/--init/u.test(cause.message));
+  } finally { await new Promise(resolve => { occupied.close(resolve); }); }
+  const instance = await startLocalApplication({ ...options, offline: true }); await instance.close();
+
+  const workspace = `${options.workspace}-unbuilt`;
+  await assert.rejects(startLocalApplication({ ...options, workspace, buildDirectory: `${options.buildDirectory}-absent`, create: true, offline: true }),
+    { code: 'LOCAL_DATA_BUILD_MISSING', message: /The workspace was not opened/u });
+  await assert.rejects(lstat(workspace), { code: 'ENOENT' });
 }));

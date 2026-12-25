@@ -12,26 +12,28 @@ This package is currently distributed as a locally assembled archive, not a
 published npm release. Obtain its `local-application-package-report.json` from
 the reviewed candidate and check `packageName`, `packageVersion`,
 `applicationVersion` and `archiveSha256`. The package version is separate from
-the application version inside it. The report names the archive in `archiveFile`;
-renaming it does not change its byte identity.
+the application version inside it.
 
-Before installation, compare the archive's complete SHA-256 with
-`archiveSha256` in that report. For example, with the selected archive named
-`reviewed-local-archive.tgz`:
+A candidate folder holds the archive, a `.sha256` checksum file, the report and
+a copy of these instructions. Keep the archive's original name, open a terminal
+in that folder and check it before installation:
 
 ```sh
 # macOS
-shasum -a 256 ./reviewed-local-archive.tgz
+shasum -a 256 -c *.sha256
 # Linux
-sha256sum ./reviewed-local-archive.tgz
+sha256sum -c *.sha256
 ```
 
-In PowerShell, use `Get-FileHash -Algorithm SHA256 .\reviewed-local-archive.tgz`.
-Do not install if the values differ. A matching digest establishes byte
-correspondence with the report, not publisher identity or evidence accuracy;
-obtain both from the review you intended to trust.
+Continue only if the command reports `OK`. In PowerShell, run
+`Get-FileHash -Algorithm SHA256` on the archive and compare the result with
+`archiveSha256` in the report. Do not install if the values differ. A matching
+digest shows that the archive is the one the report describes. It does not
+establish publisher identity or evidence accuracy, so obtain the whole folder
+from the review you intended to trust.
 
-Install that reviewed archive with scripts disabled:
+Install the verified archive in a folder of its own, with scripts disabled.
+Replace the example name with the archive's name:
 
 ```sh
 npm install --offline --ignore-scripts --omit=optional ./reviewed-local-archive.tgz
@@ -55,6 +57,22 @@ computer. Use only targets you are authorised to assess. `--port 0` selects an
 available port; select a fixed free port to retain the browser origin used for
 appearance preferences and temporary page state.
 
+## If it does not start
+
+Each message says what to do next, and none includes your folder path. A failed
+start never replaces or repairs an existing workspace.
+
+| Message | What to do |
+| --- | --- |
+| No workspace was found | Check the path. Add `--init` only to create a new workspace. |
+| The folder that would hold the workspace does not exist | Create that folder first, or correct the path. |
+| The selected folder already holds a workspace | Omit `--init` to open it. |
+| Private permissions are required | Limit the folder and its files to your own account. |
+| The port is already in use | Choose another `--port`, or `--port 0` for any free port. |
+| Another program is using this workspace | Stop every instance, then try again. |
+| The database is damaged, or a collection could not be verified | Keep the folder as it is. Open a recovery copy, or restore a workspace backup into a new folder. |
+| Saved by a newer application | Use that version, or a recovery copy from before the upgrade. |
+
 ## Storage and recovery
 
 With all instances stopped, run
@@ -64,6 +82,15 @@ filesystem access and supported journal mode without starting the Console,
 opening SQLite or printing saved records or paths. A transaction journal blocks
 the check; stop every instance and review recovery if it remains. A passing
 check does not verify database contents or replace a backup rehearsal.
+
+Use `--check-contents` instead of `--check-workspace` to verify the contents as
+well. It opens the stopped workspace read-only, runs the database integrity
+check, then verifies each saved collection and each original file a Case refers
+to. It prints counts, saved formats and missing originals, but no records, names
+or paths. It needs no session or port, and it never repairs, migrates or
+rewrites anything. A Case can refer to an original that was not restored, so a
+missing original is counted rather than reported as damage. A passing check
+shows that the saved records are intact, not that their evidence is accurate.
 
 The selected folder contains `workspace.sqlite` and may briefly contain its
 transaction journal. Saved collections and evidence files share atomic writes;
@@ -99,16 +126,25 @@ portable backup instead.
 2. Verify the new candidate archive against its own report. Install it in a
    separate application directory; do not overwrite the only working
    installation or replace its dependency files piecemeal.
-3. Make a **separate rehearsal copy** from the untouched recovery copy. Start
+3. Make a **separate rehearsal copy** from the untouched recovery copy. Run the
+   new installation's `--check-contents` on it, then start
    the new installation against that rehearsal folder, with
    `--workspace ./upgrade-rehearsal --offline` and **without** `--init`.
-   `npx --no-install whoisleuth-local --version` reports the package version; the console footer
-   reports the application version. Compare both with the candidate report,
-   then check saved records, recovery drafts and original-file integrity.
+   The first line printed at startup gives the application and package
+   versions. Compare both with the candidate report, then check saved records,
+   recovery drafts and original-file integrity.
    Browser-only preferences do not move with SQLite.
 4. Stop the rehearsal instance before reopening the original workspace from
    the new installation, again without `--init`. Retain the earlier application
    and untouched recovery copy until verification is complete.
+
+Saving with a newer application can move a collection to a newer format. The
+earlier application then shows that the whole workspace is unavailable, and
+changes nothing. An older installation may say only that the workspace request
+failed validation. To go back, open a fresh copy of the untouched recovery copy
+with the earlier installation. Work saved only in the newer application is not
+in that copy, so export it from the newer application first if you need to keep
+it.
 
 Select the same workspace folder when launching from another installation
 directory. Relative paths resolve from the directory where you run the command;

@@ -66,6 +66,7 @@ test('an everyday question leads with a task or answer before single commands', 
     ['renewal', '/resources#question-how-do-i-keep-track-of-a-renewal'], ['still live', '/resources#question-how-do-i-check-whether-a-site-is-still-live'],
     ['history limit', '/resources#question-how-much-monitoring-history-is-kept'], ['missed checks', '/resources#question-when-do-monitoring-checks-run'],
     ['mark as reviewed', '/resources#question-what-does-mark-as-reviewed-cover'],
+    ['install local application', '/cli#local-application'], ['upgrade', '/cli#local-application'],
   ] as const) assert.equal(search(query)[0]?.href, href, query);
 });
 

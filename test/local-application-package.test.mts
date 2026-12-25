@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import { parseLocalApplicationArguments } from '../packages/local-application/arguments.mts';
 import { installedLocalRecoveryEntry, LOCAL_APPLICATION_INSTALLED_EXECUTABLE, LOCAL_APPLICATION_RECOVERY_ENTRY_ENV,
   LOCAL_APPLICATION_SOURCE_EXECUTABLE as entry } from '../tools/local-application-process.mts';
-import { localApplicationPackageInputs, localApplicationPackageManifest } from '../tools/local-application-package.mts';
+import { localApplicationPackageInputs, localApplicationPackageManifest, localArchiveChecksum } from '../tools/local-application-package.mts';
 import { optionalPackageLock, assertInstalledPackageDependencies, captureOptionalPackageFiles, assertInstalledOptionalPackage, validateOptionalPackageFiles, bundledPackageDependencyNames } from '../tools/optional-package.mts';
 import { CI_CLI_RUNTIME_SCRIPTS } from '../tools/ci-verification.mts';
 import { buildVerificationOwnershipPlan } from '../tools/verification-ownership.mts';
@@ -51,14 +51,32 @@ describe('local application package', () => {
     }
   });
 
+  test('the checksum file accepts its own archive and rejects a changed one', async (t) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'local-archive-checksum-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const name = 'whoisleuth-local-1.0.0.tgz', archive = Buffer.from('archive fixture'), line = localArchiveChecksum(name, archive);
+    assert.match(line, /^[a-f0-9]{64} {2}whoisleuth-local-1\.0\.0\.tgz\n$/u);
+    if (process.platform === 'win32') return;
+    await writeFile(path.join(directory, name), archive); await writeFile(path.join(directory, `${name}.sha256`), line);
+    const [tool, args] = process.platform === 'darwin' ? ['shasum', ['-a', '256']] as const : ['sha256sum', []] as const;
+    const check = () => spawnSync(tool, [...args, '-c', `${name}.sha256`], { cwd: directory, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(check().status, 0);
+    await writeFile(path.join(directory, name), 'changed archive');
+    assert.notEqual(check().status, 0);
+  });
+
   test('requires an explicit workspace and rejects ambiguous or oversized arguments', () => {
     assert.deepEqual(parseLocalApplicationArguments([]), { operation: 'help' });
     assert.deepEqual(parseLocalApplicationArguments(['-h']), { operation: 'help' });
     assert.deepEqual(parseLocalApplicationArguments(['--version']), { operation: 'version' });
     assert.deepEqual(parseLocalApplicationArguments(['--workspace', './review folder', '--init', '--offline', '--port', '65535']),
       { operation: 'start', workspace: './review folder', create: true, offline: true, port: 65535 });
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-contents']), { operation: 'check', workspace: './existing', contents: true });
+    for (const extra of [['--check-workspace'], ['--init'], ['--offline'], ['--port', '0']]) {
+      assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-contents', ...extra]), /only with --workspace/u);
+    }
     assert.equal(parseLocalApplicationArguments(['--workspace', './existing']).port, 0);
-    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing' });
+    assert.deepEqual(parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace']), { operation: 'check', workspace: './existing', contents: false });
     assert.throws(() => parseLocalApplicationArguments(['--check-workspace']));
     for (const flags of [['--init'], ['--offline'], ['--port=0']]) {
       assert.throws(() => parseLocalApplicationArguments(['--workspace', './existing', '--check-workspace', ...flags]));

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { unzipSync, zipSync } from 'fflate';
-import { checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
+import { checkLocalApplicationContents, checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
 import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
@@ -97,12 +97,18 @@ test('filesystem workspace initialisation, complete collection capture and resta
 }));
 
 test('a missing workspace is not silently created and initialisation never replaces an existing file', async () => withWorkspace(async directory => {
-  await assert.rejects(LocalApplicationStore.open(directory), { code: 'ENOENT' });
+  await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_NOT_FOUND', message: /add --init/u });
+  if (process.platform !== 'win32') {
+    await chmod(directory, 0o755);
+    await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_NOT_FOUND' }, 'an ordinary folder without a workspace is not a permission problem');
+    await chmod(directory, 0o700);
+  }
+  await assert.rejects(LocalApplicationStore.open(path.join(directory, 'absent', 'workspace'), { create: true }), { code: 'LOCAL_DATA_NOT_FOUND', message: /create that folder first/u });
   await assert.rejects(checkLocalApplicationWorkspace(directory), { code: 'LOCAL_DATA_NOT_FOUND' });
   assert.deepEqual(await readdir(directory), []);
   const store = await LocalApplicationStore.open(directory, { create: true }); store.close();
   const before = await readFile(path.join(directory, LOCAL_WORKSPACE_FILE));
-  await assert.rejects(LocalApplicationStore.open(directory, { create: true }), { code: 'EEXIST' });
+  await assert.rejects(LocalApplicationStore.open(directory, { create: true }), { code: 'LOCAL_DATA_EXISTS', message: /Omit --init/u });
   assert.deepEqual(await readFile(path.join(directory, LOCAL_WORKSPACE_FILE)), before);
 }));
 
@@ -352,4 +358,69 @@ test('an open database cannot be silently replaced before a later write', async 
     await rm(filename); await writeFile(filename, retained, { mode: 0o600 });
     await assert.rejects(provider.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null })), { code: 'LOCAL_DATA_COMMIT_UNKNOWN' });
   } finally { await provider.close(); }
+}));
+
+test('a contents check verifies saved collections and originals without changing the workspace', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  const bytes = new TextEncoder().encode('original fixture'), reference = { digestSha256: `sha256:${sha(bytes)}`, byteLength: bytes.byteLength };
+  const item = currentCaseFixture({ attachments: [{ ...reference, id: 'attachment', fileName: 'evidence.txt', mediaType: 'application/octet-stream',
+    source: null, observedAt: null, retainedAt: CURRENT_CASE_TIME }] });
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [item], result: null }), { files: [{ reference, file: new Blob([bytes]) }] });
+  } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), before = await readFile(file);
+  const cases = (await checkLocalApplicationContents(directory)).find(({ label }) => label === 'Cases');
+  assert.deepEqual(cases && { ...cases, files: { ...cases.files } }, { label: 'Cases', records: 1,
+    savedVersion: CASES_COLLECTION.schemaVersion, currentVersion: CASES_COLLECTION.schemaVersion, files: { checked: 1, missing: 0 } });
+  assert.deepEqual(await readFile(file), before);
+  assert.deepEqual(await readdir(directory), [LOCAL_WORKSPACE_FILE]);
+
+  const alter = async (sql: string) => {
+    const database = new DatabaseSync(file);
+    try { database.exec(sql); } finally { database.close(); }
+  };
+  // An original can be absent after a portable restore. Report it; the Case still opens.
+  await alter('DELETE FROM files');
+  assert.deepEqual((await checkLocalApplicationContents(directory)).find(({ label }) => label === 'Cases')?.files, { checked: 0, missing: 1 });
+  await writeFile(file, before);
+  await alter("UPDATE files SET content=zeroblob(length(content))");
+  await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_INTEGRITY', message: /^Cases: this collection could not be verified/u });
+  await writeFile(file, before);
+  await alter("UPDATE records SET payload=replace(payload,'evidence.txt','altered.txt') WHERE collection='cases'");
+  await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_INTEGRITY', message: /^Cases: this collection could not be verified/u });
+}));
+
+test('a damaged database fails the contents check, and opening it says what to do, without rewriting it', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
+  } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), sound = await readFile(file);
+  // The header page stays intact, so only a check of the contents can notice this.
+  const damaged = Buffer.from(sound); damaged.fill(0xff, 4_096);
+  await writeFile(file, damaged);
+  await checkLocalApplicationWorkspace(directory);
+  await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_DAMAGED', message: /recovery copy/u });
+  assert.deepEqual(await readFile(file), damaged);
+  // A damaged first page stops the application from opening it at all.
+  const unreadable = Buffer.from(sound); unreadable.fill(0xff, 100, 4_096);
+  await writeFile(file, unreadable);
+  await assert.rejects(LocalApplicationStore.open(directory), { code: 'LOCAL_DATA_DAMAGED', message: /Keep this folder as it is/u });
+  assert.deepEqual(await readFile(file), unreadable);
+}));
+
+test('a collection saved by a newer application is named and left unchanged', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  try { await provider.initialize(FILESYSTEM_COLLECTIONS); } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), database = new DatabaseSync(file);
+  try { database.prepare("UPDATE collections SET manifest=json_set(manifest,'$.schemaVersion',?) WHERE id='watchlists'").run(99); }
+  finally { database.close(); }
+  const before = await readFile(file);
+  await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_FUTURE_SCHEMA', message: /^Watchlists: this collection was saved by a newer application/u });
+  const reopened = await LocalApplicationStore.open(directory);
+  try { await assert.rejects(reopened.capture(['watchlists']), { code: 'LOCAL_DATA_FUTURE_SCHEMA', message: /newer application/u }); }
+  finally { reopened.close(); }
+  assert.deepEqual(await readFile(file), before);
 }));

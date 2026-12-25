@@ -92,9 +92,14 @@ passwords, session secrets, provider credentials or production configuration.
 
 ### Filesystem-local application
 
-For the Console with a filesystem workspace, see the separate
-[local application](../packages/local-application/README.md). Build the frontend,
-then run `npm run local:app -- --workspace ../review-workspace --init --offline`.
+The [local application](../packages/local-application/README.md) runs the Console
+on your computer and saves work in a folder you choose. It is separate from the
+Express host above, the command-line tool and the rendered-capture companion;
+[compare the ways to run WHOISleuth](https://www.whoisleuth.com/cli#choose-mode).
+It is installed from a locally assembled archive, not from a package registry.
+
+To run it from this checkout, build the frontend, then run
+`npm run local:app -- --workspace ../review-workspace --init --offline`.
 The example keeps the workspace one level above the checkout. Use a private
 folder outside the checkout for your own records. This mode uses a private
 launch link rather than the hosting password and does not use IndexedDB for
@@ -102,7 +107,15 @@ saved collections. `npm run local:package:check` verifies an installed package
 against the current production build. For an existing workspace, run
 `npm run local:app -- --workspace ../review-workspace --check-workspace` with
 all instances stopped to check its header, access and journal state without
-starting the app.
+starting the app. Use `--check-contents` instead to verify its database, saved
+collections and original files as well. Neither changes the workspace.
+
+To assemble an installable archive with its checksum, report and instructions,
+choose a new folder outside the checkout:
+
+```bash
+npm run local:package:check -- --candidate ../local-application-candidate
+```
 
 ## Frontend development
 

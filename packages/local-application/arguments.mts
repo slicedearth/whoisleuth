@@ -9,7 +9,7 @@ export function parseLocalApplicationArguments(args: readonly string[]) {
   try {
     parsed = parseArgs({ args: [...args], strict: true, allowPositionals: false, tokens: true, options: {
       workspace: { type: 'string' }, port: { type: 'string' }, init: { type: 'boolean' }, offline: { type: 'boolean' },
-      'check-workspace': { type: 'boolean' },
+      'check-workspace': { type: 'boolean' }, 'check-contents': { type: 'boolean' },
     } });
   } catch {
     // Native argument diagnostics can include the selected directory.
@@ -19,11 +19,12 @@ export function parseLocalApplicationArguments(args: readonly string[]) {
   if (new Set(names).size !== names.length) throw new TypeError('Specify each local application option once.');
   const workspace = parsed.values.workspace;
   if (!workspace?.trim()) throw new TypeError('Choose --workspace <directory> explicitly. Add --init only to create a new workspace.');
-  if (parsed.values['check-workspace']) {
-    if (parsed.values.init || parsed.values.offline || parsed.values.port !== undefined) {
-      throw new TypeError('Use --check-workspace only with --workspace; it does not create or start a workspace.');
+  const contents = parsed.values['check-contents'] === true;
+  if (contents || parsed.values['check-workspace']) {
+    if (contents && parsed.values['check-workspace'] || parsed.values.init || parsed.values.offline || parsed.values.port !== undefined) {
+      throw new TypeError('Use --check-workspace or --check-contents only with --workspace. Neither creates nor starts a workspace.');
     }
-    return { operation: 'check' as const, workspace };
+    return { operation: 'check' as const, workspace, contents };
   }
   const rawPort = parsed.values.port ?? '0';
   if (!/^(?:0|[1-9][0-9]{0,4})$/u.test(rawPort) || Number(rawPort) > 65_535) throw new TypeError('The local port must be between 0 and 65535.');

@@ -101,7 +101,8 @@ The separate [local application](packages/local-application/README.md) can be
 assembled locally as an installable archive; it is not a published npm package.
 It runs the console on loopback, keeping records, drafts and original files in
 a selected plaintext folder instead of IndexedDB. Encrypted portable backups
-remain separate.
+remain separate. [Compare the ways to run WHOISleuth](https://www.whoisleuth.com/cli#choose-mode)
+before choosing one.
 
 ## Privacy and safety
 

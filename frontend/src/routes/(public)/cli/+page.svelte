@@ -293,6 +293,7 @@
   </details>
   <details class="compact-disclosure"><summary>Upgrade without replacing saved work</summary>
     <ol>{#each PUBLIC_CLI_GUIDANCE.localArchive.upgrade as item}<li>{item}</li>{/each}</ol>
+    <CopyableCommand command={PUBLIC_CLI_GUIDANCE.localArchive.checkContents} label="check a stopped filesystem workspace command" />
     <CopyableCommand command={PUBLIC_CLI_GUIDANCE.localArchive.reopen} label="reopen an existing offline filesystem workspace command" />
   </details>
   <p>Open the private launch link printed in the terminal. Omit <code>--init</code> when reopening the folder. The workspace is plaintext at rest; use operating-system protection and encrypted portable backups. Browser preferences remain browser-local.</p>

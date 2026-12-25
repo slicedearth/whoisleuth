@@ -80,6 +80,13 @@ export type LocalApplicationInstance = Readonly<{
   close(): Promise<void>;
 }>;
 
+function listenFailure(cause: Error, port: number, created: boolean): Error {
+  const code = 'code' in cause ? cause.code : null;
+  if (code !== 'EADDRINUSE' && code !== 'EACCES') return cause;
+  return new LocalWorkspaceError('LOCAL_DATA_PORT_UNAVAILABLE', `${code === 'EADDRINUSE' ? `Port ${port} is already in use.` : `Port ${port} needs extra permission.`} `
+    + `Choose another --port, or use --port 0 for any free port.${created ? ' The new workspace was created, so omit --init next time.' : ''}`);
+}
+
 export async function startLocalApplication(options: Readonly<{
   workspace: string; buildDirectory: string; application: Express;
   create?: boolean; port?: number; offline?: boolean;
@@ -102,7 +109,9 @@ export async function startLocalApplication(options: Readonly<{
     const html = new Map<string, string>();
     for (const route of PRERENDERED_ROUTES) {
       const name = route === '/' ? 'index.html' : `${route.slice(1)}.html`;
-      const source = decodeBoundedUtf8(await readBoundedRegularFileWithin(options.buildDirectory, name, { maximumBytes: 2 * 1024 * 1024, label: 'Application page' }));
+      const source = decodeBoundedUtf8(await readBoundedRegularFileWithin(options.buildDirectory, name, { maximumBytes: 2 * 1024 * 1024, label: 'Application page' }).catch(() => {
+        throw new LocalWorkspaceError('LOCAL_DATA_BUILD_MISSING', 'The console files are missing or unreadable. In a source checkout, run npm run build first. Otherwise, install the verified archive again. The workspace was not opened.');
+      }));
       if (!source.includes('</head>') || source.includes(MARKER)) throw new TypeError('Application page is not an unmodified production build.');
       html.set(route, source.replace('</head>', `${MARKER}</head>`));
     }
@@ -252,7 +261,11 @@ export async function startLocalApplication(options: Readonly<{
     server = createServer({ maxHeaderSize: 16_384, requestTimeout: REQUEST_DEADLINE_MS, headersTimeout: 10_000, keepAliveTimeout: 5_000 }, app);
     server.maxHeadersCount = 64; server.maxConnections = 64; server.maxRequestsPerSocket = 256;
     const boundServer = server;
-    await new Promise<void>((resolve, reject) => { boundServer.once('error', reject); boundServer.listen(port, '127.0.0.1', () => { boundServer.off('error', reject); resolve(); }); });
+    await new Promise<void>((resolve, reject) => {
+      const failed = (cause: Error) => reject(listenFailure(cause, port, options.create === true));
+      boundServer.once('error', failed);
+      boundServer.listen(port, '127.0.0.1', () => { boundServer.off('error', failed); resolve(); });
+    });
     const address = boundServer.address();
     if (!address || typeof address === 'string') throw new Error('The local loopback address is unavailable.');
     host = `127.0.0.1:${address.port}`; origin = `http://${host}`; cookieName = `wrt_local_${address.port}`;

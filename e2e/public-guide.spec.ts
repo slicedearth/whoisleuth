@@ -278,7 +278,7 @@ test('installation modes stay accessible without collecting evidence or opening 
     await summary.focus(); await page.keyboard.press('Enter');
   }
   await expect(local).toContainText('archiveSha256');
-  await expect(local).toContainText('keep the recovery copy untouched');
+  await expect(local).toContainText('leave the recovery copy untouched');
   await expect(local.locator('code').filter({ hasText: 'npm install' })).toContainText('--offline --ignore-scripts --omit=optional');
   const reopen = local.locator('code').filter({ hasText: 'npx --no-install whoisleuth-local --workspace ./review-workspace --offline' });
   await expect(reopen).toHaveCount(1);

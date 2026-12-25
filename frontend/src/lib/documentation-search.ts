@@ -2,6 +2,7 @@ import MiniSearch from 'minisearch';
 import { findCommands, suggestCommand } from './command-search.ts';
 import { suggestTerm } from '../../../packages/analysis/command-search.mts';
 import { FILE_GUIDE, KEY_GUIDE } from './reading-reference.ts';
+import { PUBLIC_CLI_GUIDANCE } from './generated/public-cli-guidance.ts';
 import { PUBLIC_CLI_INDEX } from './generated/public-cli-index.ts';
 import { PUBLIC_EXAMPLES_INDEX } from './generated/public-examples-index.ts';
 import { PUBLIC_METHODOLOGY } from './generated/public-methodology.ts';
@@ -55,6 +56,10 @@ export function documentationSearchDocuments(): SearchDocument[] {
   const documents: IndexedDocument[] = [
     { href:'/resources#files', title:'File compatibility', category:'Documentation', description: FILE_GUIDE.map(row=>[row.name, row.from, ...Object.values(row.actions), row.note].join(' ')).join(' ') },
     { href:'/resources#keys', title:'Keyboard shortcuts', category:'Documentation', description: KEY_GUIDE.flat().join(' ') },
+    ...PUBLIC_CLI_GUIDANCE.operationModes.map(mode => ({ href: `/cli#mode-${mode.id}`, title: mode.title, category: 'Ways to run WHOISleuth',
+      description: [mode.task, mode.availability, mode.prerequisites, mode.requests, mode.storage, mode.offline].join(' ') })),
+    { href: '/cli#local-application', title: 'Install or upgrade the local application', category: 'Documentation',
+      description: [...PUBLIC_CLI_GUIDANCE.localArchive.verification, ...PUBLIC_CLI_GUIDANCE.localArchive.upgrade].join(' ') },
     ...PUBLIC_REFERENCE_DESTINATIONS.map(item => ({ href: item.href, title: item.label, category: 'Documentation', description: item.detail })),
     ...PUBLIC_RESOURCES.map(resource => {
       // Each part keeps the anchor of the guide section that renders it.
