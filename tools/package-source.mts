@@ -21,6 +21,10 @@ export type PackageSnapshotState = {
   totalBytes: number;
   maximumBytes?: number;
   maximumFileBytes?: number;
+  /** What this counter admits, for its error. */
+  label?: string;
+  /** Another counter with its own limit that must admit the same bytes. */
+  within?: PackageSnapshotState;
 };
 
 type PackageCompilerClosure = Readonly<{
@@ -90,7 +94,6 @@ export async function capturePackageSourceSnapshot(
 ): Promise<PackageSourceSnapshot> {
   const snapshot = new Map<string, PackageSourceIdentity>();
   const maximumFileBytes = state?.maximumFileBytes ?? MAX_PACKAGE_FILE_BYTES;
-  const maximumBytes = state?.maximumBytes ?? MAX_PACKAGE_SOURCE_BYTES;
   for (const source of sources) {
     const safeSource = boundedSafeRelativePath(source, 'Package source');
     const bytes = await readBoundedRegularFileWithin(repositoryRoot, safeSource, {
@@ -98,10 +101,10 @@ export async function capturePackageSourceSnapshot(
       minimumBytes: 1,
       label: safeSource,
     });
-    if (state) {
-      state.totalBytes += bytes.byteLength;
-      if (state.totalBytes > maximumBytes) {
-        throw new TypeError('Package sources exceed the aggregate byte limit.');
+    for (let counter = state; counter; counter = counter.within) {
+      counter.totalBytes += bytes.byteLength;
+      if (counter.totalBytes > (counter.maximumBytes ?? MAX_PACKAGE_SOURCE_BYTES)) {
+        throw new TypeError(`${counter.label ?? 'Package sources'} exceed the aggregate byte limit.`);
       }
     }
     snapshot.set(safeSource, Object.freeze({

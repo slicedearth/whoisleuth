@@ -17,6 +17,7 @@ import {
   MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   buildCliPackageManifest,
+  captureCliSources,
   checkCliArchiveHandoff,
   checkReviewedCliInstallation,
   formatCliPackageReport,
@@ -27,7 +28,8 @@ import {
   selectMaterializedPackageSources,
 } from '../tools/cli-package.mts';
 import { assertPackageSourceSnapshot, capturePackageSourceSnapshot, compilePackageSources, emittedPackageFiles, isPackageCompilerInputPath, materializePackageSourceSnapshot, validateCompiledPackageFiles } from '../tools/package-source.mts';
-import { MAX_PACKAGE_FILE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
+import { MAX_PACKAGE_FILE_BYTES, MAX_PACKAGE_SOURCE_BYTES, PACKAGE_PROCESS_TIMEOUT_MS } from '../tools/package-resource-bounds.mts';
+import { MAX_CLI_DOCUMENT_SOURCE_BYTES, MAX_CLI_MODULE_SOURCE_BYTES, MAX_CLI_PACKAGE_UNPACKED_BYTES, MAX_CLI_TOTAL_SOURCE_BYTES } from '../tools/cli-package-contract.mts';
 import { validateCandidateReport } from '../tools/published-cli-check.mts';
 import { npmInvocation } from '../tools/maintainer-tool-helpers.mts';
 import { assertInstalledPackageDependencies, optionalPackageLock } from '../tools/optional-package.mts';
@@ -237,6 +239,30 @@ describe('scoped CLI package contract', () => {
         maximumBytes: 12,
         maximumFileBytes: MAX_PACKAGE_FILE_BYTES,
       }), /aggregate byte limit/u);
+    } finally {
+      await rm(repository, { recursive: true, force: true });
+    }
+  });
+
+  test('admits modules and documents under separate limits and one total, and keeps every admitted byte', async () => {
+    assert.deepEqual([MAX_CLI_MODULE_SOURCE_BYTES, MAX_CLI_DOCUMENT_SOURCE_BYTES, MAX_CLI_TOTAL_SOURCE_BYTES], [8_388_608, 524_288, 8_912_896]);
+    assert.deepEqual([MAX_CLI_PACKAGE_PACKED_BYTES, MAX_CLI_PACKAGE_UNPACKED_BYTES, MAX_PACKAGE_SOURCE_BYTES], [2_097_152, 16_777_216, 8_388_608],
+      'the archive limits and the limit of the other packages do not move with them');
+    const repository = await mkdtemp(path.join(tmpdir(), 'whoisleuth-cli-limits-'));
+    try {
+      const files = { 'cli.mts': 6, 'guide.md': 3, 'package.json': 2 };
+      for (const [name, bytes] of Object.entries(files)) await writeFile(path.join(repository, name), 'x'.repeat(bytes));
+      const sources = { modules: ['cli.mts'], support: ['guide.md'], manifests: ['package.json'] };
+      const captured = await captureCliSources(repository, sources, { modules: 6, documents: 5, total: 11 });
+      assert.deepEqual(captured.admission, { modules: { bytes: 6, limit: 6 }, documents: { bytes: 5, limit: 5 }, total: { bytes: 11, limit: 11 } });
+      assert.deepEqual([captured.sourceSnapshot, captured.supportSnapshot, captured.manifestSnapshot].map(snapshot => [...snapshot.keys()]), [['cli.mts'], ['guide.md'], ['package.json']]);
+      for (const [limits, refused] of [
+        [{ modules: 5, documents: 500, total: 500 }, /^CLI modules exceed/u],
+        [{ modules: 500, documents: 4, total: 500 }, /^CLI documents and manifests exceed/u],
+        [{ modules: 500, documents: 500, total: 10 }, /^CLI sources exceed/u],
+      ] as const) await assert.rejects(captureCliSources(repository, sources, limits), { name: 'TypeError', message: refused });
+      await writeFile(path.join(repository, 'guide.md'), 'abc');
+      await assert.rejects(assertPackageSourceSnapshot(repository, captured.supportSnapshot), /changed during/u, 'documents are still compared byte for byte');
     } finally {
       await rm(repository, { recursive: true, force: true });
     }
@@ -567,19 +593,20 @@ describe('scoped CLI package contract', () => {
       packageGraphModuleCount: 168,
       compilerSourceCount: 156,
       packedEntryCount: 165,
-      sourceAdmissionBytes: 8_249_020,
       archiveSha256: 'a'.repeat(64),
-      sourceAdmissionLimit: 8_388_608,
+      sourceAdmission: { modules: { bytes: 7_915_618, limit: 8_388_608 }, documents: { bytes: 433_443, limit: 524_288 }, total: { bytes: 8_349_061, limit: 8_912_896 } },
       sourceBreakdown: sourceBreakdown(files('example.mts', 42), files('guide.md', 19), files('manifest.json', 56)),
     }, { ...report, packedBytes: report.packedBytes - 50, unpackedBytes: report.unpackedBytes + 81 });
     assert.match(output, /42 module bytes, 19 support bytes, 56 metadata bytes/u);
     assert.match(output, /manifest\.json \(56\).*example\.mts \(42\).*guide\.md \(19\)/u);
     assert.match(output, /\+50 packed bytes, -81 unpacked bytes, 0 entries/u);
     assert.match(output, /Publication: disabled/u);
-    assert.match(output, /Source admission bytes: 8249020 used \/ 8388608 limit \/ 139588 remaining/u);
+    assert.match(output, /Module source bytes: 7915618 used \/ 8388608 limit \/ 472990 remaining/u);
+    assert.match(output, /Document and manifest source bytes: 433443 used \/ 524288 limit \/ 90845 remaining/u);
+    assert.match(output, /Total source bytes: 8349061 used \/ 8912896 limit \/ 563835 remaining/u);
     assert.match(output, new RegExp(`Archive headroom: ${MAX_CLI_PACKAGE_PACKED_BYTES - 700_000} of ${MAX_CLI_PACKAGE_PACKED_BYTES} packed`, 'u'));
     // Without the maintainer inventory, the report alone cannot claim source headroom.
-    assert.doesNotMatch(formatCliPackageReport(report), /Source admission/u);
+    assert.doesNotMatch(formatCliPackageReport(report), /source bytes/u);
     assert.match(output, /Runtime dependency graph: 166 modules/u);
     assert.match(output, /Package dependency graph: 168 modules/u);
     assert.match(output, /Compiler source closure: 156 sources/u);

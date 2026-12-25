@@ -87,11 +87,21 @@ This compiles the executable's bounded dependency closure, audits the archive,
 installs the exact tarball in a temporary directory, and exercises help,
 version, and offline commands across eager and lazy module loading. The
 generated manifest remains private. Its terminal summary reports remaining
-packed and unpacked archive bytes and the source-admission bytes used, the
-unchanged limit and what remains, so headroom is visible before a change reaches
-a limit. The `--json` report and release-candidate report are unchanged.
+packed and unpacked archive bytes and the source bytes used, so headroom is
+visible before a change reaches a limit. The `--json` report and
+release-candidate report are unchanged.
+
+CLI sources have three limits. Modules that are compiled into the package can
+use 8 MiB. Its documents, licences and manifests can use 512 KiB together.
+Both kinds together can use 8.5 MiB. A long guide therefore cannot use up the
+space for modules, and every file that enters the package is still read,
+hashed and counted once. The archive limits are 2 MiB packed and 16 MiB
+unpacked. Other packages keep one 8 MiB source limit. If a limit is reached,
+move code that the CLI does not run out of its import closure before you
+consider a different limit.
+
 The breakdown and five largest inputs come from the same frozen files as
-the admission counter. To compare archive bytes and entry counts against a
+the three counters. To compare archive bytes and entry counts against a
 previous release, pass `-- --compare-report path/to/cli-package-report.json`
 to the private check. This reads a local candidate report, not a registry;
 it validates the report format but does not prove publication or recover
@@ -118,6 +128,18 @@ disposable install using `--omit=optional`. Check the resolved packages on
 each platform and compare the same documents, embedded QR codes and offline
 commands. A smaller install can mean that a native renderer is missing.
 Keep the normal installation for package verification and release evidence.
+
+To compare startup time and memory, name up to four existing installations:
+
+```bash
+node tools/cli-startup.mts before=../install-before after=../install-after
+```
+
+The tool runs the same offline commands on every installation in alternating
+order and marks a command when its output or exit code differs. It installs
+nothing and makes no network requests. Times depend on what else the computer
+is doing, so compare installations in one run and repeat it before you act on
+a small difference.
 
 An explicitly approved release candidate can be assembled outside the working
 tree without performing a registry action:

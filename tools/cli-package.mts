@@ -7,7 +7,7 @@ import {
   type PackageSourceSnapshot, type PackageSnapshotState,
 } from './package-source.mts';
 import {
-  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_FILE_BYTES, MAX_PACKAGE_SOURCE_BYTES,
+  MAX_PACKAGE_GRAPH_BYTES, MAX_PACKAGE_FILE_BYTES,
   MAX_PACKAGE_COMPILER_CONTEXT_BYTES, MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES,
   PACKAGE_PROCESS_TIMEOUT_MS,
 } from './package-resource-bounds.mts';
@@ -54,6 +54,9 @@ import {
   CLI_PACKAGE_REPORT_VERSION,
   CLI_PACKAGE_SUPPORT_FILES,
   CLI_SOURCE_EXECUTABLE,
+  MAX_CLI_DOCUMENT_SOURCE_BYTES,
+  MAX_CLI_MODULE_SOURCE_BYTES,
+  MAX_CLI_TOTAL_SOURCE_BYTES,
   MAX_CLI_PACKAGE_PROCESSING_ITEMS,
   MAX_CLI_PACKAGE_PACKED_BYTES,
   MAX_CLI_PACKAGE_UNPACKED_BYTES,
@@ -99,15 +102,18 @@ type DependencyModule = Readonly<{
   dependencies?: unknown;
 }>;
 
+type AdmittedBytes = Readonly<{ bytes: number; limit: number }>;
+/** Program modules, the documents and manifests that travel with them, and both together. */
+export type CliSourceAdmission = Readonly<{ modules: AdmittedBytes; documents: AdmittedBytes; total: AdmittedBytes }>;
+
 export type CliPackageInventory = Readonly<{
   runtimeGraphModuleCount: number;
   packageGraphModuleCount: number;
   compilerSourceCount: number;
   packedEntryCount: number;
   archiveSha256: string;
-  /** Bytes the shared source-admission counter accepted, and its unchanged limit; maintainer output only. */
-  sourceAdmissionBytes: number;
-  sourceAdmissionLimit: number;
+  /** Bytes that each source limit admitted; maintainer output only. */
+  sourceAdmission: CliSourceAdmission;
   sourceBreakdown: Readonly<{ modules: number; support: number; metadata: number; largest: readonly string[] }>;
 }>;
 
@@ -495,6 +501,25 @@ export function sourceBreakdown(modules: PackageSourceSnapshot, support: Package
   return { modules: size(modules), support: size(support), metadata: size(metadata), largest };
 }
 
+/** Read every admitted source once, under the limit of its kind and the limit of both kinds together. */
+export async function captureCliSources(
+  repositoryRoot: string,
+  sources: Readonly<{ modules: readonly string[]; support: readonly string[]; manifests: readonly string[] }>,
+  limits = { modules: MAX_CLI_MODULE_SOURCE_BYTES, documents: MAX_CLI_DOCUMENT_SOURCE_BYTES, total: MAX_CLI_TOTAL_SOURCE_BYTES },
+) {
+  const total: PackageSnapshotState = { totalBytes: 0, maximumBytes: limits.total, label: 'CLI sources' };
+  const modules: PackageSnapshotState = { totalBytes: 0, maximumBytes: limits.modules, label: 'CLI modules', within: total };
+  const documents: PackageSnapshotState = { totalBytes: 0, maximumBytes: limits.documents, label: 'CLI documents and manifests', within: total };
+  const [sourceSnapshot, supportSnapshot, manifestSnapshot] = await Promise.all([
+    capturePackageSourceSnapshot(repositoryRoot, sources.modules, modules),
+    capturePackageSourceSnapshot(repositoryRoot, sources.support, documents),
+    capturePackageSourceSnapshot(repositoryRoot, sources.manifests, documents),
+  ]);
+  const admitted = (state: PackageSnapshotState): AdmittedBytes => ({ bytes: state.totalBytes, limit: state.maximumBytes! });
+  const admission: CliSourceAdmission = { modules: admitted(modules), documents: admitted(documents), total: admitted(total) };
+  return { sourceSnapshot, supportSnapshot, manifestSnapshot, admission };
+}
+
 export function selectMaterializedPackageSources(
   runtimeSources: readonly string[],
   materializedSources: readonly string[],
@@ -772,22 +797,17 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
     // materialized tree; an ephemeral extra root can therefore only cause a
     // rejection, never an emitted package module.
     const liveClosure = await discoverPackageCompilerClosure(repositoryRoot, temporaryRoot, runtimeSources, { acceptsSource: source => LOCAL_SOURCE_PATTERN.test(source), contextFiles: CLI_PACKAGE_COMPILER_CONTEXT_FILES });
-    // One counter admits package sources, support files and manifests; its total is reported as headroom.
-    const copyState: PackageSnapshotState = { totalBytes: 0, maximumBytes: MAX_PACKAGE_SOURCE_BYTES };
     const compilerState: PackageSnapshotState = {
       totalBytes: 0,
       maximumBytes: MAX_PACKAGE_COMPILER_CONTEXT_BYTES,
       maximumFileBytes: MAX_PACKAGE_COMPILER_CONTEXT_FILE_BYTES,
     };
-    const [sourceSnapshot, supportSnapshot, manifestSnapshot, compilerSnapshot] = await Promise.all([
-      capturePackageSourceSnapshot(repositoryRoot, liveClosure.sources, copyState),
-      capturePackageSourceSnapshot(repositoryRoot, CLI_PACKAGE_SUPPORT_FILES.map(([source]) => source), copyState),
-      capturePackageSourceSnapshot(repositoryRoot, [
-        'package.json',
-        ...CLI_PACKAGE_COMPILER_CONTEXT_FILES,
-        'packages/cli/package.template.json',
-        'package-lock.json',
-      ], copyState),
+    const [{ sourceSnapshot, supportSnapshot, manifestSnapshot, admission }, compilerSnapshot] = await Promise.all([
+      captureCliSources(repositoryRoot, {
+        modules: liveClosure.sources,
+        support: CLI_PACKAGE_SUPPORT_FILES.map(([source]) => source),
+        manifests: ['package.json', ...CLI_PACKAGE_COMPILER_CONTEXT_FILES, 'packages/cli/package.template.json', 'package-lock.json'],
+      }),
       capturePackageSourceSnapshot(repositoryRoot, liveClosure.contextFiles, compilerState),
     ]);
     const rootManifest = parseBoundedJsonBytes(snapshotBytes(manifestSnapshot, 'package.json'), 'package.json');
@@ -944,8 +964,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       compilerSourceCount: sources.length,
       packedEntryCount: entries.length,
       archiveSha256: candidateDigest,
-      sourceAdmissionBytes: copyState.totalBytes,
-      sourceAdmissionLimit: copyState.maximumBytes!,
+      sourceAdmission: admission,
       sourceBreakdown: sourceBreakdown(sourceSnapshot, supportSnapshot, manifestSnapshot),
     });
     options.observeInventory?.(inventory);
@@ -954,7 +973,7 @@ export async function checkCliPackage(repositoryRoot: string, options: CliPackag
       const files = (packResult.files as JsonRecord[]).map((file, index) => [entries[index], file.size]);
       const footprint = readCliFootprint({
         format: 1, version: packageVersion, platform: [os, cpu, libc].filter(Boolean).join('-'),
-        sourceBytes: inventory.sourceAdmissionBytes, packedBytes,
+        sourceBytes: admission.total.bytes, sources: { modules: admission.modules.bytes, documents: admission.documents.bytes }, packedBytes,
         files: Object.fromEntries(files), dependencies: sizes,
       });
       if (Object.values(footprint.files).reduce((a, b) => a + b, 0) !== unpackedBytes) {
@@ -1013,7 +1032,10 @@ export function formatCliPackageReport(
       `Against supplied candidate report ${baseline.packageVersion}: ${delta(report.packedBytes, baseline.packedBytes)} packed bytes, ${delta(report.unpackedBytes, baseline.unpackedBytes)} unpacked bytes, ${delta(report.packedEntryCount, baseline.packedEntryCount)} entries`,
     ] : []),
     ...(inventory ? [
-      `Source admission bytes: ${inventory.sourceAdmissionBytes} used / ${inventory.sourceAdmissionLimit} limit / ${inventory.sourceAdmissionLimit - inventory.sourceAdmissionBytes} remaining`,
+      ...([['modules', 'Module'], ['documents', 'Document and manifest'], ['total', 'Total']] as const).map(([kind, label]) => {
+        const { bytes, limit } = inventory.sourceAdmission[kind];
+        return `${label} source bytes: ${bytes} used / ${limit} limit / ${limit - bytes} remaining`;
+      }),
       `Inputs: ${inventory.sourceBreakdown.modules} module bytes, ${inventory.sourceBreakdown.support} support bytes, ${inventory.sourceBreakdown.metadata} metadata bytes`,
       `Largest inputs (bytes): ${inventory.sourceBreakdown.largest.join(', ')}`,
     ] : []),
