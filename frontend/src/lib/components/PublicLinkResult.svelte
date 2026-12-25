@@ -3,6 +3,7 @@
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { publicLinkParts } from '#lib/analysis/public-link-inspector.ts';
   import AuthorisationLinkFacts from './AuthorisationLinkFacts.svelte';
+  import { describeHostnameBoundary } from '../../../../packages/analysis/hostname-boundary.mts';
   import type { LinkIntake } from '../../../../packages/investigation/link-intake.mts';
 
   // One parsed review, shown the same way for a visitor's input and for the worked example.
@@ -32,6 +33,19 @@
   const heading = (index: number) => { const name = named(index); return name.charAt(0).toUpperCase() + name.slice(1); };
 </script>
 
+{#snippet boundaryNote(hostname: string)}
+  {const boundary = $derived(describeHostnameBoundary(hostname))}
+  {#if boundary?.prefix}
+    <p class="boundary">
+      {#if boundary.leadingDomain}<strong>This name starts with <code>{boundary.leadingDomain}</code>, but that is only text in front of <code>{boundary.registrableDomain}</code>.</strong>
+      {:else}<code>{boundary.prefix}</code> is only text in front of <code>{boundary.registrableDomain}</code>.{/if}
+      {#if boundary.platformSuffix}<code>{boundary.platformSuffix}</code> is a shared platform ending, so separate customers can each have a name in front of it.
+      {:else}Whoever controls <code>{boundary.registrableDomain}</code> can put any words before it.{/if}
+      {#if !boundary.listed}Its ending is not in the bundled suffix list, so this split is an assumption.{/if}
+    </p>
+  {/if}
+{/snippet}
+
 {#if topLevel.length === 1}
   {const link = $derived(topLevel[0]!)}
   {const embedded = $derived(inside(link.id))}
@@ -47,6 +61,7 @@
         <div><dt>Name shown to you</dt><dd>{#if link.displayedHostname}<code><DomainReading name={link.displayedHostname} compare={link.hostname} /></code>{:else}The displayed text was supplied, but no site name could be read from it.{/if}</dd></div>
       {/if}
       <div><dt>Site named by the link</dt><dd><code><DomainReading name={link.hostname} registration={link.displayedHostname ? null : link.registrationDomain} compare={link.displayedHostname} /></code></dd></div>
+      <div><dt>Registrable domain</dt><dd><code class="registrable">{link.registrationDomain ?? 'Unavailable'}</code>{@render boundaryNote(link.hostname)}</dd></div>
       <div class={{ embedded: embedded.length > 0 }}><dt>Addresses written inside it</dt><dd>
         {#if embedded.length}<ul>{#each embedded as child (child.id)}<li><code>{child.hostname}</code> · {named(position.get(child.id) ?? 0)}</li>{/each}</ul><p>{EMBEDDED_CAVEAT}</p>
         {:else}None found{/if}
@@ -98,6 +113,7 @@
         </details>
       {/if}
     </div>
+    {#if link.parentId || topLevel.length > 1}{@render boundaryNote(link.hostname)}{/if}
     <button type="button" class="btn small" aria-label={`Copy hostname for ${named(index + 1)}`} onclick={() => copy(link.hostname)}>Copy hostname</button>
     {#if link.displayedHostname || (displayedSupplied && !link.parentId) || parent}
     <dl>
@@ -128,6 +144,7 @@
   .comparison strong{font-size:var(--text-md);color:var(--text)}
   .summary p{margin:0}.summary ul{margin:0;padding:0;list-style:none}
   .summary dd p{margin-top:6px}
+  .boundary{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.55;overflow-wrap:anywhere}.boundary strong{color:var(--text)}article>.boundary{margin-block:0 12px}
   .summary dd p,.summary>p:not(.comparison){font-size:var(--text-sm);color:var(--muted)}
   article{border-top:1px solid var(--border);padding-block:18px}
   .embedded{margin-inline-start:8px;padding-inline-start:14px;border-inline-start:2px solid var(--border-strong)}

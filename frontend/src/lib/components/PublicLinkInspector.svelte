@@ -121,6 +121,9 @@
     {#key inspection}
     <section class="results" aria-label="Parsed links">
       <p role="status">{inspection.intake.links.length ? `${inspection.intake.links.length} ${inspection.intake.links.length === 1 ? 'address' : 'addresses'} found in your input.` : 'No supported HTTP or HTTPS links were found.'}</p>
+      {#if !inspection.intake.links.length}
+        <p>Finding no link doesn’t show that a message is genuine. If it asks you to pay, sign in, call or reply, check with the sender through a channel you already trust, such as a saved address or a number from an earlier statement. Don’t use the contact details in the message.</p>
+      {/if}
       {#if inspection.intake.bounded}<p role="status">Only part of this input was reviewed. Try a smaller selection to see the rest.</p>{/if}
       {#if inspection.intake.limitations.length}<ul>{#each inspection.intake.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
       <PublicLinkResult intake={inspection.intake} displayedSupplied={kind === 'link' && !!displayed.trim()} idPrefix="public-parsed" copy={(value) => void copy(value)} />

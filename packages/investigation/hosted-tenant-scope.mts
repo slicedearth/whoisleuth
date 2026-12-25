@@ -1,8 +1,6 @@
-import { parse } from 'tldts';
-
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { INCIDENT_PLATFORMS, incidentPlatformForUrl } from '../cases/platform-reporting-routes.mts';
-import { canonicalRegistrableDomain } from '../analysis/registrable-domain.mts';
+import { canonicalRegistrableDomain, privatePlatformSuffix } from '../analysis/registrable-domain.mts';
 import { SERVICE_DEPENDENCY_SIGNATURES } from './service-dependency-review.mts';
 
 // Three identities stay separate: the ICANN registrable domain carries registration evidence, the exact observed
@@ -35,12 +33,6 @@ function host(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.toLowerCase().replace(/\.$/u, '');
   return normalized === value.replace(/\.$/u, '') && isValidAsciiHostname(normalized) ? normalized : null;
-}
-
-/** The privately operated suffix covering a hostname, if the bundled Public Suffix List names one. */
-export function privatePlatformSuffix(hostname: string): string | null {
-  const parsed = parse(hostname, { allowPrivateDomains: true });
-  return parsed.isPrivate === true && parsed.publicSuffix ? parsed.publicSuffix : null;
 }
 
 // Shared suffixes the reviewed catalogue and platform routes already name, used to find suffixes nested below an entry.

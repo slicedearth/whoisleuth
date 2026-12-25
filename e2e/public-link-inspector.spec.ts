@@ -193,6 +193,39 @@ test('differences highlight only changed characters without making hostnames loo
   await expect(summary.getByRole('link')).toHaveCount(0);
 });
 
+test('a familiar prefix is shown apart from the registrable domain, and a message without a link has a next step', async ({ page }) => {
+  const inspector = await openInspector(page, false);
+  const results = inspector.getByRole('region', { name: 'Parsed links', exact: true });
+  const review = inspector.getByRole('button', { name: 'Review links', exact: true });
+  const summary = results.getByRole('group', { name: 'Summary', exact: true });
+  const domain = summary.locator('dl > div').filter({ has: page.getByText('Registrable domain', { exact: true }) }).locator('dd');
+  await page.getByLabel('Link to inspect', { exact: true }).fill('https://accounts.example.com.signin.example/start');
+  await review.click();
+  await expect(domain.locator('.registrable')).toHaveText('signin.example');
+  await expect(domain).toContainText('starts with accounts.example.com, but that is only text in front of signin.example.');
+  await expect(domain).toContainText('not in the bundled suffix list');
+  await page.getByLabel('Link to inspect', { exact: true }).fill('https://example.com/start');
+  await review.click();
+  await expect(domain).toHaveText('example.com');
+
+  await page.getByRole('radio', { name: 'Pasted text', exact: true }).check();
+  const input = page.getByLabel('Text containing links', { exact: true });
+  await input.fill('https://example.com-signin.example/a and https://mail.example.org/b');
+  await review.click();
+  await expect(results.getByRole('article', { name: 'Link 1', exact: true })).toContainText('starts with example.com, but that is only text in front of com-signin.example.');
+  await expect(results.getByRole('article', { name: 'Link 2', exact: true })).toContainText('mail is only text in front of example.org.');
+  await input.fill('Your account is on hold. Call us within one hour.');
+  await review.click();
+  await expect(results.getByRole('status')).toHaveText('No supported HTTP or HTTPS links were found.');
+  await expect(results).toContainText('a channel you already trust');
+  await expect(results.getByRole('link')).toHaveCount(0);
+  await input.fill('Pay at ftp://files.example/invoice today');
+  await review.click();
+  await expect(results).toContainText('a channel you already trust');
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expectNoHorizontalOverflow(page);
+});
+
 test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => requests.push(request.url()));

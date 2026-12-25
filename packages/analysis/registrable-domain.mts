@@ -19,6 +19,12 @@ export function isIcannTopLevelDomain(label: unknown): boolean {
   return parsed.isIcann === true && parsed.publicSuffix === label;
 }
 
+/** The privately operated suffix covering a hostname, if the bundled Public Suffix List names one. */
+export function privatePlatformSuffix(hostname: string): string | null {
+  const parsed = parse(hostname, { allowPrivateDomains: true });
+  return parsed.isPrivate === true && parsed.publicSuffix ? parsed.publicSuffix : null;
+}
+
 /** Preserve reserved single labels; compound suffixes must match the local ICANN suffix rules. */
 export function normalizeDiscoverySuffix(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length > MAX_DISCOVERY_SUFFIX_LENGTH + 1 || /[\u0000-\u001f\u007f]/u.test(raw)) return null;
