@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, link, lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
 import { checkLocalApplicationContents, checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
 import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
@@ -389,6 +391,51 @@ test('a contents check verifies saved collections and originals without changing
   await writeFile(file, before);
   await alter("UPDATE records SET payload=replace(payload,'evidence.txt','altered.txt') WHERE collection='cases'");
   await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_INTEGRITY', message: /^Cases: this collection could not be verified/u });
+}));
+
+test('a contents check finds records and files that lost their collection, through the command as well', async () => withWorkspace(async directory => {
+  const store = await LocalApplicationStore.open(directory, { create: true }), provider = providerFor(store);
+  const bytes = new TextEncoder().encode('original fixture'), reference = { digestSha256: `sha256:${sha(bytes)}`, byteLength: bytes.byteLength };
+  const item = currentCaseFixture({ attachments: [{ ...reference, id: 'attachment', fileName: 'evidence.txt', mediaType: 'application/octet-stream',
+    source: null, observedAt: null, retainedAt: CURRENT_CASE_TIME }] });
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [item], result: null }), { files: [{ reference, file: new Blob([bytes]) }] });
+  } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), sound = await readFile(file);
+  const alter = async (sql: string) => {
+    await writeFile(file, sound);
+    const database = new DatabaseSync(file, { enableForeignKeyConstraints: false });
+    try { database.exec(sql); } finally { database.close(); }
+  };
+  const command = () => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['--import', new URL('../tools/browser-server-egress-guard.mts', import.meta.url).href,
+      fileURLToPath(new URL('../packages/local-application/bin/whoisleuth-local.mts', import.meta.url)), '--workspace', directory, '--check-contents'], { encoding: 'utf8', timeout: 30_000 });
+    return { status, stdout, stderr };
+  };
+  const rejects = async (sql: string, code: string, message: RegExp) => {
+    await alter(sql);
+    const before = await readFile(file);
+    await assert.rejects(checkLocalApplicationContents(directory), { code, message });
+    const result = command();
+    assert.deepEqual([result.status, result.stdout], [2, '']);
+    assert.match(result.stderr, message.source.startsWith('^') ? new RegExp(message.source.slice(1), 'u') : message);
+    for (const secret of [directory, 'evidence.txt', item.domain, reference.digestSha256]) assert.equal(result.stderr.includes(secret), false);
+    assert.deepEqual(await readFile(file), before, 'the check wrote nothing');
+    assert.deepEqual(await readdir(directory), [LOCAL_WORKSPACE_FILE]);
+  };
+  await rejects("DELETE FROM collections WHERE id='cases'", 'LOCAL_DATA_INTEGRITY', /^Cases: this collection could not be verified/u);
+  await rejects("DELETE FROM collections WHERE id='cases'; DELETE FROM records WHERE collection='cases'", 'LOCAL_DATA_INTEGRITY', /^Cases: this collection could not be verified/u);
+  await rejects("INSERT INTO records VALUES ('unlisted','key',0,'{}',2)", 'LOCAL_DATA_INTEGRITY', /records that belong to no saved collection/u);
+  await rejects("INSERT INTO collections VALUES ('unlisted','{}')", 'LOCAL_DATA_FUTURE_SCHEMA', /collection that this version does not recognise/u);
+  // A collection that was never saved and an original that is not here are both ordinary.
+  await alter("DELETE FROM collections WHERE id='watchlists'; DELETE FROM records WHERE collection='watchlists'; DELETE FROM files");
+  const found = await checkLocalApplicationContents(directory);
+  assert.equal(found.some(({ label }) => label === 'Watchlists'), false);
+  assert.deepEqual(found.find(({ label }) => label === 'Cases')?.files, { checked: 0, missing: 1 });
+  const passed = command();
+  assert.deepEqual([passed.status, passed.stderr], [0, '']);
+  assert.match(passed.stdout, /contents check passed.*\n(?:.*\n)*Cases: 1 record, 0 of 1 original files/u);
 }));
 
 test('a damaged database fails the contents check, and opening it says what to do, without rewriting it', async () => withWorkspace(async directory => {

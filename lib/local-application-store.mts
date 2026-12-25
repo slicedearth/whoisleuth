@@ -299,9 +299,17 @@ export class LocalApplicationStore {
   /** Verify each collection and each original file in turn. Counts and formats only; no record content is returned. */
   async contents(): Promise<readonly LocalWorkspaceContent[]> {
     const found: LocalWorkspaceContent[] = [];
+    let known = 0;
     for (const { id, label, schemaVersion } of FILESYSTEM_COLLECTION_MANIFEST) {
       try {
-        if (!(await this.manifests([id]))[0]) continue;
+        if (!(await this.manifests([id]))[0]) {
+          // A collection that was never saved has nothing here. Anything else lost its metadata, and starting the application would stop at it.
+          if (this.#count('records', id) || id === 'cases' && this.#count('files')) {
+            throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'An absent collection still has retained records or files.');
+          }
+          continue;
+        }
+        known += this.#count('records', id);
         const [capture] = await this.capture([id]);
         let files: { checked: number; missing: number } | null = null;
         if (id === 'cases') {
@@ -314,7 +322,20 @@ export class LocalApplicationStore {
         throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', `${label}: this collection could not be verified. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.`, { cause });
       }
     }
+    // The database can hold a collection that is not in this version's list. It was not verified, so the check cannot pass.
+    if (this.#count('collections') !== found.length) {
+      throw new LocalWorkspaceError('LOCAL_DATA_FUTURE_SCHEMA', 'This workspace holds a collection that this version does not recognise. Check it with the application version that saved it.');
+    }
+    if (this.#count('records') !== known) {
+      throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', 'This workspace holds records that belong to no saved collection. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.');
+    }
     return Object.freeze(found);
+  }
+
+  #count(table: 'records' | 'files' | 'collections', collection?: string): number {
+    const row = collection === undefined ? this.#database.prepare(`SELECT count(*) AS count FROM ${table}`).get()
+      : this.#database.prepare('SELECT count(*) AS count FROM records WHERE collection=?').get(collection);
+    return Number(row?.count ?? 0);
   }
 
   async files(collection: string, keys: readonly string[]): Promise<(LocalDataStoredBinary | undefined)[]> {

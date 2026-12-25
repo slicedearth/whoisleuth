@@ -89,7 +89,9 @@ check, then verifies each saved collection and each original file a Case refers
 to. It prints counts, saved formats and missing originals, but no records, names
 or paths. It needs no session or port, and it never repairs, migrates or
 rewrites anything. A Case can refer to an original that was not restored, so a
-missing original is counted rather than reported as damage. A passing check
+missing original is counted rather than reported as damage. A collection that
+was never saved is left out. The check fails if records or files remain for a
+collection whose own entry is missing. A passing check
 shows that the saved records are intact, not that their evidence is accurate.
 
 The selected folder contains `workspace.sqlite` and may briefly contain its
