@@ -21,11 +21,13 @@ import {
 } from '../frontend/src/lib/analysis/analyst-review-state.ts';
 import type { CaseRecord } from '../frontend/src/lib/analysis/case-model.ts';
 import { createCase } from '../packages/cases/case-model.mts';
+import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
 import type { BulkSession } from '../frontend/src/lib/analysis/bulk-session-model.ts';
 import type { WatchlistCollection } from '../frontend/src/lib/analysis/watchlist-store.ts';
 import { postClosureFixture } from './post-closure-fixture.mts';
 
 const NOW = '2026-07-28T08:00:00.000Z';
+const watched = (collection: WatchlistCollection) => ({ collection, reviews: projectWatchlistReviews(collection, NOW) });
 
 test('one exact-object return is queued even without a dated follow-up', () => {
   const { closed, returned, returnAt, review } = postClosureFixture();
@@ -183,7 +185,7 @@ describe('analyst review inbox', () => {
     const older = source.Priority!.history[0]!;
     const results = [...source.Priority!.results, { ...source.Priority!.results[0]!, domain: 'recent.example' }];
     const recent = { ...older, checkedAt: '2026-07-28T07:00:00Z', changes: older.changes.map((change) => ({ ...change, domain: 'recent.example' })) };
-    const project = (history: WatchlistCollection[string]['history']) => buildAnalystReviewInbox({ watchlists: { Priority: { ...source.Priority!, results, history } } }, NOW).items
+    const project = (history: WatchlistCollection[string]['history']) => buildAnalystReviewInbox({ watchlists: watched({ Priority: { ...source.Priority!, results, history } }) }, NOW).items
       .filter(item => item.caseDomain !== null).map(item => [item.caseDomain, item.observedAt, item.age, item.completeness]).sort();
     const separate = [['changed.invalid', '2026-07-27T10:00:00.000Z', 'current', 'complete'], ['recent.example', '2026-07-28T07:00:00.000Z', 'current', 'complete']];
     assert.deepEqual(project([older, recent]), separate);
@@ -205,7 +207,7 @@ describe('analyst review inbox', () => {
   test('combines retained work without changing source semantics', () => {
     const inbox = buildAnalystReviewInbox({
       cases: [caseRecord()],
-      watchlists: watchlists(),
+      watchlists: watched(watchlists()),
       bulkSessions: [bulkSession()],
     }, NOW);
     // The changed domain and the unconfirmed half of the same check are separate facts.
@@ -225,7 +227,7 @@ describe('analyst review inbox', () => {
   test('groups the main queue around analyst action rather than item taxonomy', () => {
     const inbox = buildAnalystReviewInbox({
       cases: [caseRecord()],
-      watchlists: watchlists(),
+      watchlists: watched(watchlists()),
       bulkSessions: [bulkSession()],
     }, NOW);
     assert.equal(analystReviewQueue(inbox.items.find((item) => item.kind === 'watchlist_change')!, NOW), 'needs_action', 'nothing was reviewed before');
@@ -349,7 +351,7 @@ describe('analyst review inbox', () => {
     const matching = caseRecord();
     const target = 'login.review.invalid';
     matching.evidenceHistory = createCase({ domain: matching.domain, evidence: { inputHostname: target, scanDepth: 'deep', availability: 'registered' } }, NOW).evidenceHistory;
-    const linked = buildAnalystReviewInbox({ cases: [matching], watchlists: watchlists(target) }, NOW)
+    const linked = buildAnalystReviewInbox({ cases: [matching], watchlists: watched(watchlists(target)) }, NOW)
       .items.find((item) => item.kind === 'watchlist_change' && item.caseDomain === target);
     assert.equal(linked?.caseId, matching.id);
     assert.equal(linked?.href, `/monitor?view=watchlists&watchlist=Priority&domain=${target}`);
@@ -358,7 +360,7 @@ describe('analyst review inbox', () => {
     const second = caseRecord();
     second.id = 'case-two';
     second.domain = target;
-    const ambiguous = buildAnalystReviewInbox({ cases: [matching, second], watchlists: watchlists(target) }, NOW)
+    const ambiguous = buildAnalystReviewInbox({ cases: [matching, second], watchlists: watched(watchlists(target)) }, NOW)
       .items.find((item) => item.kind === 'watchlist_change' && item.caseDomain === target);
     assert.equal(ambiguous?.caseId, null);
     assert.match(ambiguous?.href ?? '', /^\/monitor\?view=watchlists/u);
@@ -510,7 +512,7 @@ describe('analyst review inbox', () => {
     Object.assign(unchanged.Priority!.history[0]!, { changeCount: 0, conclusiveCount: 2, changes: [] });
     const session = bulkSession();
     session.state = 'complete';
-    assert.equal(buildAnalystReviewInbox({ cases: [record], watchlists: unchanged, bulkSessions: [session] }, NOW).items.length, 0);
+    assert.equal(buildAnalystReviewInbox({ cases: [record], watchlists: watched(unchanged), bulkSessions: [session] }, NOW).items.length, 0);
   });
 
   test('bounds projected output deterministically', () => {

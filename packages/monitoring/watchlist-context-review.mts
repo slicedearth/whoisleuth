@@ -18,7 +18,7 @@ import {
 import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
 import { reviewWatchlistChanges, type WatchlistCollection } from '../workspace/watchlist-store.mts';
 import {
-  analystReviewAgeAt, analystReviewMaterialFingerprint, analystReviewSubjectKey, prepareAnalystReviewLifecycle, setAnalystReviewDecision,
+  analystReviewAgeAt, analystReviewMaterialFingerprint, analystReviewSubjectKey, prepareAnalystReviewLifecycle, setAnalystReviewDecision, watchlistSubjectKey,
   type AnalystReviewItem, type AnalystReviewLifecycle, type AnalystReviewStateRecord, type AnalystReviewStateStore,
 } from './analyst-review-state.mts';
 
@@ -58,11 +58,6 @@ export interface WatchlistReviewProjection {
 
 export function watchDomainSubjectKey(name: string, domain: string, brandProfileId: string | null): string {
   return analystReviewSubjectKey('comparison', ['watch_domain_context', name, domain, brandProfileId]);
-}
-
-/** Earlier releases added the one related Case, when there was one, to the identity of a list's item. */
-export function watchlistSubjectKey(name: string, related: { id: string; domain: string } | null = null): string {
-  return analystReviewSubjectKey('comparison', ['watchlist_change', `watchlist:${name}`, related?.id ?? null, related?.domain ?? null]);
 }
 
 export const watchlistReviewHref = (name: string, domain?: string) =>

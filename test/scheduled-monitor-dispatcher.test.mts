@@ -31,7 +31,8 @@ import { MAX_CYCLE_LOOKUPS, runScheduledMonitorCycle } from '../lib/scheduled-mo
 import { createScheduledMonitorManager } from '../lib/scheduled-monitor-management.mts';
 import { fetchScheduledMonitoring, mutateScheduledMonitoring } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
-import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate } from '../packages/workspace/watchlist-store.mts';
+import { applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, planHostedWatchlistRestore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
 import { appendWatchlistScan, keepsStoredMember, MAX_WATCHLIST_HISTORY_EVENTS, normalizeWatchlistEntry, projectWatchlistDomainHistory, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
 import { MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES } from '../packages/contracts/monitoring-portability.mts';
@@ -50,6 +51,7 @@ import type {
 import type { VersionedTextStore } from '../lib/scheduled-monitor-repository.mts';
 
 const START = Date.parse('2026-07-16T08:00:00.000Z');
+const watched = (collection: WatchlistCollection) => ({ collection, reviews: projectWatchlistReviews(collection, new Date(START).toISOString()) });
 
 type WatchlistFixtureOptions = Readonly<{
   id?: string;
@@ -399,7 +401,7 @@ test('a scheduled run counts and dates only the members it accepted', async () =
   assert.deepEqual([limited.map(item => item.completeness), index.omissions.duplicateRecords], [['partial'], 0]);
   assert.deepEqual(buildComparisonLedgerDetails({ watchlists }, { itemIds: limited.map(item => item.id) }).rows.map(row => [row.entityId, row.completeness]), [['beta.example', 'partial']]);
 
-  const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: saved }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+  const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: watched(saved) }, at(0)).items.find(item => item.kind === 'watchlist_change'));
   assert.deepEqual([inbox(watchlists).completeness, inbox(watchlists).observedAt], ['partial', at(-4)]);
   assert.match(inbox(watchlists).detail, /^1 of 2 /u);
 
@@ -461,7 +463,7 @@ test('a run and its history tell an exact repeat from a conflict at the same tim
     const event = required(record.entry.history.at(-1));
     assert.deepEqual([event.conclusiveCount, event.resultCount, event.changes.map(change => change.domain === tied)], [kept ? 1 : 2, 2, [false]], label);
     const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', record.entry));
-    assert.equal(required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change')).completeness, status, label);
+    assert.equal(required(buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.find(item => item.kind === 'watchlist_change')).completeness, status, label);
     assert.equal(required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt)).completeness, status, label);
   }
 });
@@ -494,7 +496,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
     h.advance(day * 60_000);
     const event = required(entry.history.at(-1));
     const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', entry));
-    const inbox = required(buildAnalystReviewInbox({ watchlists }, at(0)).items.find(item => item.kind === 'watchlist_change'));
+    const inbox = required(buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.find(item => item.kind === 'watchlist_change'));
     return { entry, event, status, limited: Number(lastError?.split(' ')[0] ?? 0), detail: inbox.detail, readers: [
       inbox.completeness,
       required(buildRetainedEvidenceTimeline({ watchlists }).items.find(item => item.observedAt === event.checkedAt)).completeness,

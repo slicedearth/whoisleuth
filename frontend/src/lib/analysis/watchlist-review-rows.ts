@@ -2,7 +2,7 @@ import {
   nextWatchlistReviewTime, projectWatchlistReviews, type WatchlistReviewOptions, type WatchlistReviewRow,
 } from '../../../../packages/monitoring/watchlist-context-review.mts';
 import type { WatchlistCollection } from '../../../../packages/workspace/watchlist-store.mts';
-import { analystReviewQueue, compareAnalystReviewAdmission } from './analyst-review-inbox.ts';
+import { analystReviewQueue, compareAnalystReviewAdmission } from './analyst-review-queues.ts';
 
 export type WaitingWatchlistRow = Readonly<WatchlistReviewRow & { key: string; /** A saved decision holds this item back for now. */ setAside: boolean }>;
 export type WaitingWatchlistRows = Readonly<{

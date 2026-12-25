@@ -124,6 +124,30 @@
       }
     },
     {
+      "name": "review-counts-do-not-load-the-inbox",
+      "severity": "error",
+      "comment": "The Dashboard counts and ranks review items when it opens. It must not load the evidence models that build them.",
+      "from": {
+        "path": "^(?:test/fixtures/architecture/)?frontend/src/lib/(?:analysis/(?:analyst-review-queues|dashboard-workspace-state)\\.m?ts|components/DashboardAttentionSummary\\.svelte)$"
+      },
+      "to": {
+        "path": "^(?:test/fixtures/architecture/)?(?:frontend/src/lib/analysis/analyst-review-inbox\\.m?ts|packages/(?:cases/case-evidence-model|workspace/watchlist-history)\\.mts)$",
+        "reachable": true
+      }
+    },
+    {
+      "name": "review-inbox-receives-watchlist-reviews",
+      "severity": "error",
+      "comment": "Callers with Watchlists supply their reviews, so a page that only reviews Cases does not load Watchlist history.",
+      "from": {
+        "path": "^(?:test/fixtures/architecture/)?frontend/src/lib/analysis/(?:analyst|brand)-review-inbox\\.m?ts$"
+      },
+      "to": {
+        "path": "^(?:test/fixtures/architecture/)?packages/workspace/watchlist-history\\.mts$",
+        "reachable": true
+      }
+    },
+    {
       "name": "frontend-no-node-core",
       "severity": "error",
       "comment": "Browser code must not import Node core modules.",

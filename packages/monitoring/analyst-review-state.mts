@@ -352,6 +352,11 @@ export function analystReviewSubjectKey(evidenceFamily: AnalystReviewEvidenceFam
   return `review:${evidenceFamily}:${stableHash(stableParts)}`;
 }
 
+/** Earlier releases added the one related Case, when there was one, to the identity of a list's item. */
+export function watchlistSubjectKey(name: string, related: { id: string; domain: string } | null = null): string {
+  return analystReviewSubjectKey('comparison', ['watchlist_change', `watchlist:${name}`, related?.id ?? null, related?.domain ?? null]);
+}
+
 export function analystReviewMaterialFingerprint(materialParts: readonly unknown[]): string {
   return `material:${stableHash(materialParts)}`;
 }

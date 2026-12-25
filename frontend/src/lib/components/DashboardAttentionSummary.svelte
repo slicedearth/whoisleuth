@@ -5,7 +5,7 @@
   import { statusLabel } from '#lib/analysis/case-record-decisions.ts';
   import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { analystReviewAttentionHref } from '#lib/analysis/analyst-review-attention.ts';
-  import { ANALYST_REVIEW_QUEUE_OPTIONS } from '#lib/analysis/analyst-review-inbox.ts';
+  import { ANALYST_REVIEW_QUEUE_OPTIONS } from '#lib/analysis/analyst-review-queues.ts';
 
   let { summary }: { summary: DashboardAttentionSummary } = $props();
 

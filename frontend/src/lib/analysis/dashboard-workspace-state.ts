@@ -2,7 +2,8 @@ import type { CaseRecord } from './case-model.ts';
 import { caseSavedNotesHref } from './case-response-stage.ts';
 import { caseStatusIsClosed } from './case-record-decisions.ts';
 import { analystReviewAttentionHref } from './analyst-review-attention.ts';
-import { analystReviewItemNeedsAttention, analystReviewQueues, type AnalystReviewInbox } from './analyst-review-inbox.ts';
+import type { AnalystReviewInbox } from './analyst-review-inbox.ts';
+import { analystReviewItemNeedsAttention, analystReviewQueues } from './analyst-review-queues.ts';
 import type {
   AnalystReviewLifecycle,
 } from './analyst-review-state.ts';

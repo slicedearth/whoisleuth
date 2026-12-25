@@ -1,4 +1,4 @@
-import { nextWatchlistReviewTime } from '../../../../packages/monitoring/watchlist-context-review.mts';
+import { nextWatchlistReviewTime, projectWatchlistReviews } from '../../../../packages/monitoring/watchlist-context-review.mts';
 import { projectBrandCandidateReview } from '../../../../packages/monitoring/brand-candidate-review.mts';
 import { buildAnalystReviewInbox } from './analyst-review-inbox.ts';
 import { buildLocalAnalystReviewProjection } from './analyst-review-local-projections.ts';
@@ -26,11 +26,10 @@ export function buildWorkspaceReviewInbox(input: WorkspaceReviewInputs, now: str
 
   return buildAnalystReviewInbox({
     cases,
-    watchlists,
+    watchlists: { collection: watchlists, reviews: projectWatchlistReviews(watchlists, now, { reviewState, brandName: id => brands.get(id) ?? null }) },
     bulkSessions,
     reviewState,
     projectedItems: [...local.items, ...certificates.reviewItems, ...candidates],
     projectedAdmissions: [local.admission, certificates.reviewAdmission],
-    brandName: id => brands.get(id) ?? null,
   }, now);
 }
