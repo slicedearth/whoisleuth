@@ -365,7 +365,7 @@ const METADATA_PATH_PATTERN = new RegExp(
   'u',
 );
 const EXPORT_NAME_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]{0,79}$/u;
-const MAX_CONTRACTS = 64;
+const MAX_CONTRACTS = 96;
 const MAX_FIXTURES = 128;
 const MAX_METADATA_COLLECTION = 128;
 const MAX_NESTED_METADATA_COLLECTION = 64;

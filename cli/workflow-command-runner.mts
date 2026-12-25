@@ -38,6 +38,7 @@ import { WORKFLOW_INLINE_COMMANDS } from './inline-command-families.mts';
 import { reviewCandidateWatchInput, parseCandidateWatchInput } from './watchlist-review.mts';
 import { readDomainFeedFile } from './domain-feed.mts';
 import { scanDomainFeed, buildDomainFeedWatchInput, normalizeDomainFeedSelection } from '../packages/monitoring/domain-feed.mts';
+import { quoteCommandArgument } from '../packages/analysis/command-argument.mts';
 import type { CandidateWatchInput } from '../packages/workspace/candidate-watch-handoff.mts';
 import { MAX_WATCHLIST_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
@@ -100,6 +101,35 @@ async function runMonitorTickCommand(args: Extract<WorkflowCommandArguments, { a
   const exitCode = result.status === 'partial' ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   events.emit({ event: 'completed', state: result.status, reason: result.stopReason, exitCode });
   return exitCode;
+}
+
+async function runMonitorReviewCommand(args: Extract<WorkflowCommandArguments, { action: 'monitor-review' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
+  context.setFailureLabel('Local monitoring review');
+  const { reviewLocalMonitorChanges, formatLocalMonitorReview } = await import('./monitor-review.mts');
+  const { MAX_LOCAL_MONITOR_STATE_BYTES } = await import('../packages/contracts/monitoring-plan.mts');
+  const review = (raw: string) => reviewLocalMonitorChanges(raw, { domains: args.domains, acknowledge: args.acknowledge, at: context.now() });
+  let document: ReturnType<typeof review>['document'];
+  if (args.acknowledge === null) {
+    document = review(await context.readInput(args.stateSource, MAX_LOCAL_MONITOR_STATE_BYTES, 'Local monitor state')).document;
+  } else {
+    const { prepareLocalDocumentWrite } = await import('./local-document-checkpoint.mts');
+    const checkpoint = await prepareLocalDocumentWrite({ destination: args.stateSource, source: args.stateSource, force: true,
+      maximumInputBytes: MAX_LOCAL_MONITOR_STATE_BYTES, maximumOutputBytes: MAX_LOCAL_MONITOR_STATE_BYTES, label: 'Monitor state',
+      ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
+    try {
+      const reviewed = review(checkpoint.sourceInput!);
+      await checkpoint.publish(reviewed.stateText!);
+      document = reviewed.document;
+    } finally {
+      if (await checkpoint.release()) throw new CliUsageError('Local monitor file lease cleanup could not be confirmed. Inspect its state directory.');
+    }
+  }
+  if (!args.quiet) {
+    const quote = (value: string) => quoteCommandArgument(value, process.platform === 'win32' ? 'powershell' : 'posix');
+    const command = ['whoisleuth monitor-review', quote(args.stateSource), ...args.domains.map(domain => `--select ${quote(domain)}`)].join(' ');
+    context.writeStdout(args.output === 'json' ? formatJsonDocument(document) : formatLocalMonitorReview(document, command));
+  }
+  return EXIT_CODES.SUCCESS;
 }
 
 async function runWatchlistReviewCommand(args: Extract<WorkflowCommandArguments, { action: 'watchlist-review' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
@@ -318,6 +348,7 @@ async function runWorkflowRecipeCommand(
 
 const WORKFLOW_COMMAND_HANDLERS = Object.freeze({
   'monitor-tick': runMonitorTickCommand,
+  'monitor-review': runMonitorReviewCommand,
   'domain-feed': runDomainFeedCommand,
   'watchlist-review': runWatchlistReviewCommand,
   'monitor-once': runMonitorOnceCommand,

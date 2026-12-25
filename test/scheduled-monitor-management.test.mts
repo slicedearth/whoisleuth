@@ -545,3 +545,48 @@ test('a reviewed-content precondition guards replacement inside the atomic updat
   const legacy = await harness.manager.execute({ action: 'update', id: item.id, entry: entry(['alpha.invalid']) });
   assert.equal(legacy.action, 'updated');
 });
+
+test('one shared review covers exactly the shown changes and a replacement keeps the rest', async () => {
+  const { planHostedWatchlistReplacement } = await import('../packages/monitoring/scheduled-watchlist-replacement.mts');
+  const { appendWatchlistScan, watchlistOutstanding } = await import('../packages/workspace/watchlist-history.mts');
+  const { outstandingForReview, outstandingReviewToken } = await import('../packages/workspace/watchlist-outstanding.mts');
+  const { planHostedWatchlistRestore, normalizeWatchlistStore, reviewWatchlistChanges } = await import('../packages/workspace/watchlist-store.mts');
+  const domains = ['alpha.invalid', 'beta.invalid', 'gamma.invalid'];
+  const row = (domain: string, day: number, registrarName: string) => ({ domain, scanDepth: 'fast', availability: 'registered', registrationSource: 'rdap', registrarName,
+    observedAt: new Date(NOW_MS + day * 86_400_000).toISOString(), mutationTypes: [] });
+  const check = (current: ScheduledWatchlist, day: number, registrar: (domain: string) => string): ScheduledWatchlist => ({ ...current,
+    entry: appendWatchlistScan(current.entry, domains.map(domain => row(domain, day, registrar(domain))), { checkedAt: new Date(NOW_MS + day * 86_400_000).toISOString(), mode: 'fast' }).entry as never });
+  const item = check(check(watchlist({ domains }), 1, () => 'First Registrar'), 2, () => 'Second Registrar');
+  const harness = manager(state([item]));
+  const hosted = async () => required((await harness.manager.read()).state.watchlists[0]);
+  const waiting = async () => watchlistOutstanding((await hosted()).entry as never).members
+    .flatMap(member => { const view = outstandingForReview(member, null); return view ? [{ domain: member.domain, token: outstandingReviewToken(view) }] : []; });
+  const shown = await waiting();
+  assert.deepEqual(shown.map(value => value.domain), domains);
+
+  const [alpha, beta, gamma] = shown as [typeof shown[number], typeof shown[number], typeof shown[number]];
+  const reviewed = await harness.manager.execute({ action: 'review', id: item.id, reviews: [alpha] });
+  assert.equal(reviewed.action, 'reviewed');
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid', 'gamma.invalid']);
+  const writes = harness.repository.writes;
+  // Another person's copy of the page still shows the reviewed change. Nothing in that request is recorded.
+  await assert.rejects(harness.manager.execute({ action: 'review', id: item.id, reviews: [beta, alpha] }), managementCode(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED));
+  for (const reviews of [[], [{ domain: beta.domain }], [{ ...beta, note: 'private' }], 'all']) {
+    await assert.rejects(harness.manager.execute({ action: 'review', id: item.id, reviews }), managementCode(MANAGEMENT_ERROR_CODES.INVALID_REQUEST));
+  }
+  await assert.rejects(harness.manager.execute({ action: 'review', id: 'watchlist-99999999', reviews: [beta] }), managementCode(MANAGEMENT_ERROR_CODES.NOT_FOUND));
+  assert.equal(harness.repository.writes, writes);
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid', 'gamma.invalid']);
+
+  // Restoring to a workspace brings the change, not the shared review.
+  const hostedEntry = (await hosted()).entry;
+  const restored = planHostedWatchlistRestore(normalizeWatchlistStore({}).watchlists, 'Priority domains', hostedEntry);
+  assert.deepEqual(restored.waiting, { before: 0, after: 3, reviewedThere: 1 });
+  // This workspace's own review stays in this workspace when its copy replaces the hosted evidence.
+  const local = { Review: { ...restored.snapshot, domainMetadata: [] } };
+  const own = reviewWatchlistChanges(local, 'Review', [{ ...beta, brandProfileId: null, reviewedAt: NOW }]).Review!;
+  const plan = planHostedWatchlistReplacement({ hosted: await hosted(), localEntry: { ...own, results: own.results.filter(value => value.domain !== gamma.domain) }, now: NOW });
+  assert.deepEqual(plan.waiting, { kept: 1, removed: ['gamma.invalid'] });
+  await harness.manager.execute({ action: 'update', id: item.id, entry: plan.entry, expectedContent: plan.expectedContent });
+  assert.deepEqual((await waiting()).map(value => value.domain), ['beta.invalid']);
+});

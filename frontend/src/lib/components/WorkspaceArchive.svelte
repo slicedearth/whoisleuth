@@ -1,7 +1,7 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import BrowserWorkspaceIndicator from '#lib/components/BrowserWorkspaceIndicator.svelte';
   import BrowserStorageHealth from './BrowserStorageHealth.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
@@ -88,6 +88,13 @@
     }catch(cause){message=cause instanceof Error?cause.message:'Could not update the workspace selection preview.';}
     finally{busy=false;}
   }
+
+  // An opened review loads once. One opened while the file or a section is still being checked loads when that check ends.
+  $effect(()=>{
+    if(busy||!archiveReview)return;
+    if(caseReviewOpen&&selected('cases')&&!caseReview&&!caseReviewStale&&!caseReviewError)untrack(()=>void reviewCaseChanges());
+    else if(recordReviewOpen&&recordSectionsSelected&&!recordReview&&!recordReviewStale&&!recordReviewError)untrack(()=>void reviewRecordChanges());
+  });
 
   async function reviewCaseChanges(){
     if(!archiveReview||busy||!selected('cases'))return;
@@ -361,8 +368,7 @@
         {/each}
       </ul>
       {#if selected('cases')}
-        <details class="archive-details" bind:open={caseReviewOpen}
-          ontoggle={event=>{if(event.currentTarget.open&&!caseReview&&!caseReviewStale&&!caseReviewError)void reviewCaseChanges();}}>
+        <details class="archive-details" bind:open={caseReviewOpen}>
           <summary>Review exact Case changes</summary>
           {#if caseReviewOpen}<section class="case-merge-review" aria-label="Proposed Case changes">
             <p>Compare a saved Case with the result of applying the backup's merge rules. No data or original files are written by this review.</p>
@@ -373,8 +379,7 @@
         </details>
       {/if}
       {#if recordSectionsSelected}
-        <details class="archive-details" bind:open={recordReviewOpen}
-          ontoggle={event=>{if(event.currentTarget.open&&!recordReview&&!recordReviewStale&&!recordReviewError)void reviewRecordChanges();}}>
+        <details class="archive-details" bind:open={recordReviewOpen}>
           <summary>Review exact Brand Profile and Watchlist changes</summary>
           {#if recordReviewOpen}<section class="case-merge-review" aria-label="Proposed Brand Profile and Watchlist changes">
             <p>See what the selected sections would save. Active Watchlist membership is separate from retained observations. No records are written by this review.</p>

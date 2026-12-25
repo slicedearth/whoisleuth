@@ -4,6 +4,7 @@
 // precondition is checked by the server inside its existing atomic update.
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { sha256IdentityHex } from '../evidence/record-identity.mts';
+import { domainsAwaitingReview } from '../workspace/watchlist-outstanding-summary.mts';
 import { createScheduledWatchlist, projectHostedWatchlistEntry } from './scheduled-monitor-model.mts';
 
 const PRECONDITION_PREFIX = 'watchlist-content-v1:';
@@ -80,6 +81,8 @@ export type HostedWatchlistReplacementPlan = Readonly<{
   added: readonly string[];
   removed: readonly string[];
   retained: readonly string[];
+  /** Hosted changes awaiting review: those that stay, and the removed domains that take theirs with them. */
+  waiting: Readonly<{ kept: number; removed: readonly string[] }>;
   cadence: Readonly<{ from: number; to: number }>;
   enabled: boolean;
   history: Readonly<{ hostedEvents: number; replacementEvents: number; prunedHostedEvents: number; latestHostedCheck: string | null }>;
@@ -111,7 +114,8 @@ export function planHostedWatchlistReplacement(options: Readonly<{
   const before = new Set(domainsOf(hosted.entry));
   const after = replacement.sources.map((source) => source.domain);
   const afterSet = new Set(after);
-  const hostedHistory = projectHostedWatchlistEntry(hosted.entry)?.history ?? [];
+  const hostedEntry = projectHostedWatchlistEntry(hosted.entry), hostedHistory = hostedEntry?.history ?? [];
+  const waiting = hostedEntry ? domainsAwaitingReview(hostedEntry) : [];
   return Object.freeze({
     id: hosted.id,
     name: hosted.name,
@@ -121,6 +125,7 @@ export function planHostedWatchlistReplacement(options: Readonly<{
     added: Object.freeze(after.filter((domain) => !before.has(domain)).sort()),
     removed: Object.freeze([...before].filter((domain) => !afterSet.has(domain)).sort()),
     retained: Object.freeze(after.filter((domain) => before.has(domain)).sort()),
+    waiting: Object.freeze({ kept: waiting.filter((domain) => afterSet.has(domain)).length, removed: Object.freeze(waiting.filter((domain) => !afterSet.has(domain))) }),
     cadence: Object.freeze({ from: hosted.intervalHours, to: intervalHours }),
     enabled: hosted.enabled,
     history: Object.freeze({

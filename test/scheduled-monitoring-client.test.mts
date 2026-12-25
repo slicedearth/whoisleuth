@@ -1,3 +1,4 @@
+import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { planHostedWatchlistReplacement } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
@@ -60,7 +61,7 @@ function responseFixture(overrides: Record<string, unknown> = {}) {
   return {
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: 1,
+      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
       watchlists: [publicWatchlist()],
     },
     capacity: {
@@ -124,7 +125,7 @@ test('accepts a bounded mutation result and validates progress against membershi
     id: 'watchlist-00000001',
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: 1,
+      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
       watchlists: [publicWatchlist({ status: 'running', progress: { completed: 0, total: 1 } })],
     },
   }));
@@ -136,7 +137,7 @@ test('accepts a bounded mutation result and validates progress against membershi
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: 1,
+      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
       watchlists: [publicWatchlist({ progress: { completed: 0, total: 2 } })],
     },
   })), null);
@@ -145,11 +146,11 @@ test('accepts a bounded mutation result and validates progress against membershi
 test('rejects future schemas, malformed records, count mismatches, and forged capacity math', () => {
   assert.equal(normalizeScheduledMonitoringResponse(null), null);
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
-    state: { schema: 'whoisleuth.scheduled-monitor', version: 2, watchlists: [] },
+    state: { schema: 'whoisleuth.scheduled-monitor', version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1, watchlists: [] },
   })), null);
   assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
     state: {
-      schema: 'whoisleuth.scheduled-monitor', version: 1,
+      schema: 'whoisleuth.scheduled-monitor', version: SCHEDULED_MONITOR_SCHEMA_VERSION,
       watchlists: [publicWatchlist({ domainCount: 2 })],
     },
   })), null);
@@ -163,7 +164,7 @@ test('rejects future schemas, malformed records, count mismatches, and forged ca
     assert.equal(normalizeScheduledMonitoringResponse(responseFixture({
       state: {
         schema: 'whoisleuth.scheduled-monitor',
-        version: 1,
+        version: SCHEDULED_MONITOR_SCHEMA_VERSION,
         watchlists: [publicWatchlist({ [field]: '2026-07-16T12:00:00' })],
       },
     })), null);
@@ -174,7 +175,7 @@ test('deduplicates bounded watchlists by id and case-insensitive name', () => {
   const result = normalizeScheduledMonitoringResponse(responseFixture({
     state: {
       schema: 'whoisleuth.scheduled-monitor',
-      version: 1,
+      version: SCHEDULED_MONITOR_SCHEMA_VERSION,
       watchlists: [
         publicWatchlist(),
         publicWatchlist({ id: 'watchlist-00000002' }),

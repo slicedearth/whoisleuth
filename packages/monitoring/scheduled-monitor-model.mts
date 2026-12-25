@@ -7,16 +7,24 @@ import {
   compactWatchlistResults,
   MAX_WATCHLIST_CHANGES_PER_EVENT,
   normalizeWatchlistEntry,
+  outstandingWeight,
+  watchlistOutstanding,
+  watchlistReviewContexts,
   type CompactWatchlistRecord,
   type WatchlistEntry as LocalWatchlistEntry,
 } from '../workspace/watchlist-history.mts';
 // Hosted collection does not acquire browser-local analyst metadata.
 type WatchlistEntry = Omit<LocalWatchlistEntry, 'domainMetadata'>;
+import {
+  emptyWatchlistOutstanding, fitOutstanding, retainOutstandingMembers, reviewOutstandingChanges, type WatchlistOutstanding,
+} from '../workspace/watchlist-outstanding.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import {
+  MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES,
   MAX_SCHEDULED_MONITOR_STORE_BYTES,
   SCHEDULED_MONITOR_SCHEMA,
   SCHEDULED_MONITOR_SCHEMA_VERSION,
+  SCHEDULED_MONITOR_SUPPORTED_VERSIONS,
 } from '../contracts/monitoring-portability.mts';
 
 export {
@@ -227,7 +235,17 @@ export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'wr
     if (intent === 'write') throw new TypeError(`Scheduled watchlists are limited to ${MAX_SCHEDULED_DOMAINS} domains.`);
     return null;
   }
-  const normalized = normalizeWatchlistEntry(input);
+  let normalized: LocalWatchlistEntry;
+  // An uploaded list never brings its own changes awaiting review.
+  const { outstanding: _saved, ...evidence } = input;
+  try { normalized = normalizeWatchlistEntry(intent === 'write' ? evidence : input); }
+  catch (error) {
+    if (intent === 'write' || input.outstanding === undefined || !(error instanceof TypeError)) throw error;
+    if (intent === 'read') return null;
+    // An unreadable record cannot remove the list's evidence. Rebuild what the history still holds and say that the rest is unknown.
+    normalized = normalizeWatchlistEntry(evidence);
+    normalized.outstanding = { ...watchlistOutstanding(normalized), earlier: 'unknown' };
+  }
   if (normalized.membershipRecovery) return null;
   if (intent === 'write' && (normalized.results.length !== input.results.length
     || input.results.some(row => typeof plainRecord(row)?.domain !== 'string'))) {
@@ -269,7 +287,17 @@ export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'wr
     results,
     baseline,
     history,
+    ...(normalized.outstanding ? { outstanding: hostedOutstanding(normalized.outstanding, domains) } : {}),
   };
+}
+
+/** Only this list's domains, one shared review, and no field that hosted checks never collect. */
+function hostedOutstanding(outstanding: WatchlistOutstanding, domains: ReadonlySet<string>): WatchlistOutstanding {
+  const retained = retainOutstandingMembers(outstanding, domains, () => [null]);
+  return { ...retained, members: retained.members.flatMap(member => {
+    const changes = member.changes.filter(change => change.field !== 'hasExternalPasswordForm');
+    return changes.length || member.shortened ? [changes.length === member.changes.length ? member : { ...member, changes }] : [];
+  }) };
 }
 
 function normalizeStoredWatchlist(value: unknown): ScheduledWatchlist | null {
@@ -443,6 +471,38 @@ export function assertScheduledMonitorStaticBudget(value: unknown): ScheduledMon
   return state;
 }
 
+/**
+ * Keep changes awaiting review inside their shared limit, and inside the static budget when `available` asks for it.
+ * Returns null when not even the affected domains, fields and times fit.
+ */
+function fitScheduledOutstanding(state: ScheduledMonitorState, available = false): ScheduledMonitorState | null {
+  const lists = state.watchlists.filter(list => list.entry.outstanding);
+  const waiting = lists.reduce((sum, list) => sum + byteLength(JSON.stringify(list.entry.outstanding)), 0);
+  const room = available ? waiting - Math.max(0, staticBytes(state) - MAX_SCHEDULED_MONITOR_STATIC_BYTES) : Infinity;
+  const fitted = fitOutstanding(lists.map(list => ({ outstanding: list.entry.outstanding!,
+    contexts: watchlistReviewContexts({}), weight: outstandingWeight })), Math.min(MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES, room));
+  if (!fitted) return null;
+  const byId = new Map(lists.map((list, index) => [list.id, fitted[index]!]));
+  return { ...state, watchlists: state.watchlists.map(list => byId.has(list.id)
+    ? { ...list, entry: { ...list.entry, outstanding: byId.get(list.id)! } } : list) };
+}
+
+export interface ScheduledWatchlistReviewRequest { domain: string; token: string }
+
+/** Record that everyone who shares this store reviewed exactly the changes that were shown. A run in progress continues. */
+export function reviewScheduledWatchlistChanges(
+  value: unknown, watchlistId: string, requests: readonly ScheduledWatchlistReviewRequest[], reviewedAt: string,
+): ScheduledMonitorState {
+  const state = normalizeScheduledMonitorState(value);
+  if (!requests.length || requests.length > MAX_SCHEDULED_DOMAINS) throw new TypeError(`Select 1–${MAX_SCHEDULED_DOMAINS} reviewed domains.`);
+  const reviewed = { ...state, watchlists: state.watchlists.map(list => list.id === watchlistId ? { ...list, entry: { ...list.entry,
+    outstanding: requests.reduce((outstanding, { domain, token }) => reviewOutstandingChanges(outstanding, { domain, token, brandProfileId: null, reviewedAt }),
+      watchlistOutstanding(list.entry)) } } : list) };
+  const fitted = fitScheduledOutstanding(reviewed, true);
+  if (!fitted) throw new ScheduledMonitorCapacityError();
+  return assertScheduledMonitorStaticBudget(fitted);
+}
+
 export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
   state: ScheduledMonitorState;
   pruned: number;
@@ -457,7 +517,9 @@ export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
   if (record.activeRun !== null) {
     throw new Error('Scheduled monitoring history cannot be pruned while a scan is active.');
   }
-  const state = structuredClone(normalizeScheduledMonitorState(record));
+  const limited = fitScheduledOutstanding(normalizeScheduledMonitorState(record));
+  if (!limited) throw new ScheduledMonitorCapacityError();
+  let state = structuredClone(limited);
   let pruned = 0;
   const affectedWatchlists = new Set<string>();
   while (staticBytes(state) > MAX_SCHEDULED_MONITOR_STATIC_BYTES) {
@@ -469,14 +531,18 @@ export function pruneScheduledMonitorHistoryToStaticBudget(value: unknown): {
         return leftTime - rightTime || String(left.id || '').localeCompare(String(right.id || ''));
       });
     const candidate = candidates[0];
-    if (!candidate) {
-      throw new ScheduledMonitorCapacityError();
-    }
+    if (!candidate) break;
+    // An older list may still hold a change only in the event that is about to go.
+    candidate.entry.outstanding ??= watchlistOutstanding({ ...candidate.entry, domainMetadata: [] });
     candidate.entry.history.shift();
     candidate.prunedHistoryEvents = boundedCounter(boundedCounter(candidate.prunedHistoryEvents) + 1);
     affectedWatchlists.add(candidate.id);
     pruned += 1;
   }
+  // History goes first. Only then shorten the changes that still need a review.
+  const shortened = fitScheduledOutstanding(state, true);
+  if (!shortened) throw new ScheduledMonitorCapacityError();
+  state = shortened;
   for (const watchlist of state.watchlists) {
     if (affectedWatchlists.has(watchlist.id)) {
       watchlist.revision = nextScheduledMonitorRevision(watchlist.revision);
@@ -510,7 +576,9 @@ function readScheduledMonitorState(value: unknown, reportRecovery: boolean): {
   const record = plainRecord(value);
   if (!record
     || record.schema !== SCHEDULED_MONITOR_SCHEMA
-    || record.version !== SCHEDULED_MONITOR_SCHEMA_VERSION) {
+    || !SCHEDULED_MONITOR_SUPPORTED_VERSIONS.includes(record.version as number)
+    || record.version === 1 && Array.isArray(record.watchlists) && record.watchlists.slice(0, MAX_SCHEDULED_WATCHLIST_INPUTS)
+      .some(list => plainRecord(plainRecord(list)?.entry)?.outstanding !== undefined)) {
     throw new Error('Scheduled monitoring data uses an unsupported schema version.');
   }
   const watchlists: ScheduledWatchlist[] = [];
@@ -620,7 +688,8 @@ export function createScheduledWatchlist({
     status: 'idle',
     lastError: null,
     prunedHistoryEvents: 0,
-    entry: { ...normalizedEntry, results },
+    // This store starts its own record with its first check. Changes in the uploaded history are reviewed where they were found.
+    entry: { ...normalizedEntry, results, outstanding: emptyWatchlistOutstanding() },
   });
   if (!created) throw new Error('Could not create the scheduled watchlist.');
   return created;

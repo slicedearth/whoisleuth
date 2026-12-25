@@ -22,9 +22,11 @@ type RecordChange = Readonly<{
 
 function records(id: SectionId, local: unknown, incoming: unknown, merged: unknown): RecordChange[] {
   const profiles = (items: BrandProfile[]) => new Map(items.map(profile => [profile.name.toLowerCase(), { name: profile.name, fields: { ...profile } }]));
-  const lists = (items: WatchlistCollection) => new Map(Object.entries(items).map(([name, entry]: [string, WatchlistEntry]) => [name, {
+  const lists = (items: WatchlistCollection) => new Map(Object.entries(items).map(([name, { outstanding, ...entry }]: [string, WatchlistEntry]) => [name, {
     name,
-    fields: { ...(entry.membershipRecovery ? {} : { activeDomains: watchlistActiveDomains(entry).map(domain => ({ domain })) }), ...entry },
+    // Each domain's changes awaiting review are compared on their own, like its other saved records.
+    fields: { ...(entry.membershipRecovery ? {} : { activeDomains: watchlistActiveDomains(entry).map(domain => ({ domain })) }), ...entry,
+      ...(outstanding ? { changesAwaitingReview: outstanding.members, changeCoverage: { from: outstanding.from, earlier: outstanding.earlier } } : {}) },
   }]));
   const [before, proposed, after] = id === 'brandProfiles'
     ? [profiles(normalizeBrandProfileStore(local).profiles), profiles(normalizeBrandProfileStore(incoming).profiles), profiles(merged as BrandProfile[])]
@@ -70,5 +72,5 @@ export type WorkspaceRecordMergeReview = ReturnType<typeof prepareWorkspaceRecor
 
 export function compareWorkspaceMergeRecord(record: RecordChange) {
   return compareRetainedRecordFields(record.before, record.after, field =>
-    ['activeDomains', 'domainMetadata', 'baseline', 'results', 'candidateObservations'].includes(field) ? 'domain' : 'id');
+    ['activeDomains', 'changesAwaitingReview', 'domainMetadata', 'baseline', 'results', 'candidateObservations'].includes(field) ? 'domain' : 'id');
 }

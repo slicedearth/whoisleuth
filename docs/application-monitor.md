@@ -24,18 +24,96 @@ common infrastructure** lists Cases supported only by values marked common in
 the retained evidence. Incomplete views remain incomplete; nothing is added to
 the campaign or a response packet, and a lead is not proof of common control.
 
-**Waiting on** lists open evidence requests, provider follow-ups and pending
-decisions, each with its reason and a link to the record. An item can appear here
-and in **Needs action** at the same time, and only recorded deadlines are shown.
-When the display bound is reached, actionable and changed items are selected
-before waiting items, and waiting items before already reviewed items. The cap
-does not delete review history, and displayed counts do not cover omitted items.
+The Dashboard and the review inbox use the same queues, order and counts:
+
+- **Needs action** holds work without a decision, and work whose review date or
+  decision has run out.
+- **Changed since review** holds only items that you decided on before and whose
+  evidence has changed since.
+- **Waiting on** lists open evidence requests, provider follow-ups and pending
+  decisions, each with its reason and a link to the record. An item can appear
+  here and in **Needs action** at the same time, and only recorded deadlines are
+  shown.
+- **Reviewed** holds resolved items whose evidence is still the same.
+
+Urgent work and dates that have passed come first. A check that found no change
+stays in the history and does not become a review item. When the display bound
+is reached, actionable and changed items are selected before waiting items, and
+waiting items before already reviewed items. The cap does not delete review
+history, and displayed counts do not cover omitted items.
 
 Each view names the saved records it opens. If a collection cannot be read, its
 counts show as unavailable rather than zero; reload to try again. Use **Search**
 (Ctrl/⌘ K) anywhere in the console to find a page or a saved record. **Storage and
 display**, above each page heading, shows where saved records are kept, which
 backend reported the console's capabilities, and a link to the public homepage.
+
+### Changes awaiting review
+
+Watchlist history keeps the last 12 checks, so an older change leaves it. The
+change itself does not: **Changes awaiting review** keeps each one until you
+mark it as reviewed or remove its domain or list. It shows the first value, up
+to four later values with their check times, and whether later checks still
+found the latest value. A change that went back to its earlier value stays
+listed. A check that failed or was incomplete neither adds nor clears a change.
+
+- **Mark as reviewed** covers only the changes on screen. If a newer change
+  arrived, or another tab recorded a review, nothing is saved and the current
+  changes are shown.
+- Each Brand that watches a domain has its own review. Resolving the item in the
+  review inbox also marks its changes as reviewed; setting it aside does not.
+- A **review date** brings a domain back when it passes, even if nothing changed
+  or no check is saved. Move or clear the date to finish it.
+- A hosted list has one shared review for everyone signed in to that deployment.
+  It is separate from the reviews in your saved watchlists. A restore from
+  hosted monitoring says how many domains still need your own review.
+- Exports and backups carry the changes and your reviews. A file with an older
+  review never clears a newer change.
+
+When space runs short, a domain keeps the names of its changed fields, their
+times and the number of changes, and says that detail was shortened. If even
+that does not fit, the check is not saved and the earlier data stays. Lists
+saved by earlier versions say from when changes are complete, because changes
+that had already left their history cannot be recovered.
+
+### Watch conditions
+
+A watch reason can name up to six conditions that it depends on: still
+registered or still not registered, the same registrar, the same nameservers,
+no mail server, a website that is still parked, and no password field. Choose
+them under **Domain watch reasons and priorities**, where a preview shows what
+will be saved for each domain. Only a condition that the latest saved check
+confirms can be saved. It keeps the time of that check and, for a registrar or
+nameservers, the value and its source.
+
+**What would this have brought back?** applies the same rule to changes that are
+still saved. It lists each change that would have asked for a review, the
+changes that the conditions do not cover, and what the saved history cannot
+show. It is a check of past evidence, not a forecast.
+
+After each later check, a condition is in one of three states:
+
+- **Holds**: the latest comparable answer still matches. The panel says whether
+  a check after the confirmation found this, or none has been made since.
+- **No longer holds**: the domain moves up in the review queue until you mark
+  the change as reviewed or update the watch reason. A change that went back
+  before you saw it still asks for a review.
+- **Could not check**: the latest check failed, was incomplete, used another
+  source or was a Fast check of a website or mail condition. This is never read
+  as a change or as confirmation.
+
+An explicit Null MX and an MX record that was not seen are shown as different
+facts. A new page title does not show that parking ended, and no password field
+seen on the checked page does not show that the site has none.
+
+Conditions only add a reason to look. They never hide another change, move a
+review date, close a Case or start a check. Checks in the browser run while the
+application is open, a local monitoring cycle runs when you start it, and hosted
+Fast checks cannot answer website or mail conditions. Conditions stay in the
+browser workspace, its exports and its backups. They are not sent to hosted
+monitoring.
+
+### Monitoring workload plan
 
 Watchlist History includes a monitoring workload plan. Set a default purpose and
 cadence, then override individual domains without changing the saved watchlist.
@@ -46,7 +124,9 @@ Download the plan for the CLI's `monitor-tick`, which previews it offline and, o
 with explicit network approval, runs one collection cycle with private resumable
 state. No background schedule is installed, and the resulting Watchlist export
 can be imported back here. Hosted monitoring is configured separately and uses
-Fast collection.
+Fast collection, so it can report registration changes but not page or mail
+changes. To review the changes in a local state file, use
+[`monitor-review`](cli-specialist.md#review-local-monitoring-changes).
 
 Watchlists retain up to 12 distinct nameservers in sorted order. A list of
 12 may be a clipped observation, including in older exports. Watchlist history

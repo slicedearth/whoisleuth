@@ -10,6 +10,9 @@
     type ScheduledWatchlist,
   } from '#lib/scheduled-monitoring.ts';
   import type { Capability } from '#lib/capabilities.ts';
+  import OutstandingChanges from './OutstandingChanges.svelte';
+  import { waitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
+  import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
   import { planHostedWatchlistRestore, type HostedWatchlistRestorePreview, type Watchlists } from '#lib/watchlists.ts';
   import { planHostedWatchlistReplacement, type HostedWatchlistReplacementPlan } from '../../../../packages/monitoring/scheduled-watchlist-replacement.mts';
 
@@ -68,6 +71,16 @@
   // a later snapshot is accepted. The refused watchlist keeps the server's exact refusal.
   let refusedSnapshot: Readonly<{ id: string; snapshot: number; refusal: string }> | null = null;
   const hosted = $derived(response?.state.watchlists || []);
+  let openReviews = $state<Record<string, boolean>>({});
+  // Each hosted list has one review that everyone signed in here shares, so no private decision or Brand applies.
+  const reviews = $derived(new Map(hosted.map((item) => {
+    const entry = { ...item.entry, domainMetadata: [] };
+    return [item.id, {
+      rows: waitingWatchlistRows({ [item.name]: entry }, new Date().toISOString()).lists.get(item.name) ?? [],
+      record: watchlistOutstanding(entry),
+      checked: new Map(entry.results.map((row) => [row.domain, typeof row.observedAt === 'string' ? row.observedAt : null] as const)),
+    }] as const;
+  })));
   const selectedEntry = $derived(selectedLocal ? localWatchlists[selectedLocal] || null : null);
   const selectedHosted = $derived(selectedLocal
     ? hosted.find((item) => item.name.toLowerCase() === selectedLocal.toLowerCase()) || null
@@ -254,6 +267,16 @@
     }
   }
 
+  /** Mark exactly the shown changes as reviewed for everyone. A refused request keeps the panel and loads the newer changes. */
+  async function reviewChanges(item: ScheduledWatchlist, shown: readonly { domain: string; token: string }[]) {
+    const failed = await execute({ action: 'review', id: item.id, reviews: shown.map(({ domain, token }) => ({ domain, token })) }, '');
+    if (!failed) return;
+    const reason = failed === 'busy' ? 'Another hosted change is still being saved. Try again when it is finished.' : error || 'The review was not saved. Refresh hosted monitoring before trying again.';
+    error = '';
+    if (failed === SCHEDULED_MONITOR_PRECONDITION_FAILED) await refresh();
+    throw new Error(reason);
+  }
+
   async function scheduleSelected() {
     if (!selectedLocal || !selectedEntry) {
       error = 'Choose a saved watchlist to schedule.';
@@ -326,7 +349,8 @@
   }
 
   async function remove(item: ScheduledWatchlist) {
-    if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history? The saved watchlist is not deleted.`)) return;
+    const waiting = reviews.get(item.id)?.rows.length ?? 0;
+    if (!confirm(`Delete the hosted copy of "${item.name}" and its hosted history?${waiting ? ` Unreviewed changes to ${waiting} ${waiting === 1 ? 'domain' : 'domains'} are deleted with it.` : ''} The saved watchlist is not deleted.`)) return;
     await execute({ action: 'delete', id: item.id }, `Deleted the hosted copy of "${item.name}".`);
   }
 
@@ -363,6 +387,9 @@
         <h3 id="restore-preview-title" bind:this={restoreHeading} tabindex="-1">Review hosted restore: {restorePreview.name}</h3>
         <p>The hosted snapshot replaces current evidence and history. All local active domains, candidate records and Brand contexts remain. Restoring does not run a scan.</p>
         <p>{restorePreview.retained.length} retained · {restorePreview.added.length} added · {restorePreview.removed.length} removed. The next Bulk queue contains {restorePreview.retained.length + restorePreview.added.length} of {restorePreview.capacity} permitted domains.</p>
+        {#if restorePreview.waiting.after !== restorePreview.waiting.before || restorePreview.waiting.reviewedThere}
+          <p>{restorePreview.waiting.after} {restorePreview.waiting.after === 1 ? 'domain' : 'domains'} will have changes awaiting review here; {restorePreview.waiting.before} {restorePreview.waiting.before === 1 ? 'has' : 'have'} now.{#if restorePreview.waiting.reviewedThere}{' '}This includes {restorePreview.waiting.reviewedThere} already marked as reviewed in hosted monitoring, because a shared review does not count as your own.{/if}</p>
+        {/if}
         {#each [{label:'Retained domains',domains:restorePreview.retained},{label:'Added domains',domains:restorePreview.added}] as group}
           <details><summary>{group.label} ({group.domains.length})</summary><ul>{#each group.domains as domain}<li>{domain}</li>{/each}</ul></details>
         {/each}
@@ -386,6 +413,7 @@
           <details><summary>{group.label} ({group.domains.length})</summary>{#if group.domains.length}<ul>{#each group.domains as domain}<li>{domain}</li>{/each}</ul>{:else}<p>None.</p>{/if}</details>
         {/each}
         <dl class="replacement-effects">
+          <div><dt>Awaiting review</dt><dd>{plan.waiting.kept || plan.waiting.removed.length ? `Hosted changes to ${plan.waiting.kept} ${plan.waiting.kept === 1 ? 'domain stay' : 'domains stay'} for review.` : 'No hosted change is waiting for a review.'}{#if plan.waiting.removed.length}{' '}Unreviewed changes to {plan.waiting.removed.length} removed {plan.waiting.removed.length === 1 ? 'domain are' : 'domains are'} deleted: {plan.waiting.removed.join(', ')}.{/if}</dd></div>
           <div><dt>Interval</dt><dd>{plan.cadence.from === plan.cadence.to ? `${intervalLabel(plan.cadence.to)} (unchanged)` : `${intervalLabel(plan.cadence.from)} → ${intervalLabel(plan.cadence.to)}`}</dd></div>
           <div><dt>Hosted history</dt><dd>{plan.history.hostedEvents} saved hosted check{plan.history.hostedEvents === 1 ? '' : 's'}{plan.history.latestHostedCheck ? `, latest ${formatDate(plan.history.latestHostedCheck)},` : ''} replaced by {plan.history.replacementEvents} from this browser.{plan.history.prunedHostedEvents ? ` The count of ${plan.history.prunedHostedEvents} older pruned events is kept.` : ''}</dd></div>
           <div><dt>Active work</dt><dd>{plan.activeRun ? `The hosted scan in progress (${plan.activeRun.completed} of ${plan.activeRun.total} checked) stops, and its partial results are discarded.` : 'No hosted scan is in progress.'} {plan.enabled ? 'The next hosted scan becomes due when you save.' : 'The watchlist stays paused.'}</dd></div>
@@ -453,6 +481,17 @@
             </dl>
             {#if item.lastError}<p class="item-error">{item.lastError}</p>{/if}
             {#if item.prunedHistoryEvents}<p class="hint">{item.prunedHistoryEvents} older hosted history event{item.prunedHistoryEvents === 1 ? '' : 's'} pruned.</p>{/if}
+            {#if reviews.get(item.id)}
+              {const review = $derived(reviews.get(item.id)!)}
+              {const waiting = $derived(new Set(review.rows.map(row => row.domain)).size)}
+              <details class="hosted-review" bind:open={() => openReviews[item.id] ?? false, value => { openReviews[item.id] = value; }}>
+                <summary>{waiting ? `Changes awaiting review: ${waiting} ${waiting === 1 ? 'domain' : 'domains'}` : 'No recorded change awaits review'}</summary>
+                {#if openReviews[item.id]}
+                  <OutstandingChanges id={`hosted-review-${item.id}`} name={item.name} rows={review.rows} record={review.record} checked={review.checked} shared
+                    disabled={loading || busy} onreview={shown => reviewChanges(item, shown)} />
+                {/if}
+              </details>
+            {/if}
             <div class="toolbar actions">
               <button class="btn small" onclick={() => toggle(item)} disabled={loading || busy}>{item.enabled ? 'Pause' : 'Resume'}</button>
               <button class="btn small" aria-describedby="hosted-watchlist-audience" onclick={event => replace(item, event.currentTarget)} disabled={loading || busy || localSourceState !== 'ready' || !localEntryFor(item.name) || Boolean(localEntryFor(item.name)?.membershipRecovery)}>Replace from browser</button>
@@ -494,6 +533,9 @@
   .error,.item-error{color:var(--danger);font-size:var(--text-xs)}
   .hosted-list{display:grid;gap:10px;margin-top:18px}
   .hosted-list article{padding:15px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .hosted-review{margin-bottom:12px}
+  .hosted-review summary{cursor:pointer;font-size:var(--text-xs)}
+  .hosted-review[open] summary{margin-bottom:12px}
   .hosted-summary{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
   .hosted-summary>div{display:grid;gap:4px;min-width:0}
   .hosted-summary strong{overflow-wrap:anywhere}

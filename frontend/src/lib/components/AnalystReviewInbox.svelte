@@ -20,6 +20,7 @@
     ANALYST_REVIEW_EVIDENCE_FAMILIES,
     ANALYST_REVIEW_KINDS,
     ANALYST_REVIEW_QUEUE_OPTIONS,
+    analystReviewItemNeedsAttention,
     analystReviewQueues,
     filterAnalystReviewItems,
     type AnalystReviewAge,
@@ -81,7 +82,7 @@
   const queues = $derived(analystReviewQueues(scopedItems, now));
   const filteredByQueue = $derived.by(() => {
     if (selectedSubjectKey) return scopedItems.filter(item => item.subjectKey === selectedSubjectKey);
-    if (attentionOnly) return scopedItems.filter(item => analystReviewNeedsAttention(item.lifecycle));
+    if (attentionOnly) return scopedItems.filter(item => analystReviewItemNeedsAttention(item, now));
     const items = queues[queue];
     return kindFilter ? items.filter(item => item.kind === kindFilter) : items;
   });

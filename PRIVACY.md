@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: 19 November 2026.
+Last updated: 25 December 2026.
 
 This notice describes the public WHOISleuth deployment. A self-hosted operator
 must adapt it when hosting, authentication, enabled providers, retention or
@@ -144,6 +144,20 @@ received it, marked as a receipt time. Local storage, watchlist and Bulk
 exports, and workspace backups include these details. Bulk review manifests and
 indicator files leave a receipt time out. In older records these details stay
 unknown and are never filled in.
+
+Watchlists also keep each recorded change until you mark it as reviewed or
+remove its domain or list, even after the check that found it leaves the recent
+history. A kept change holds the field, its RDAP, WHOIS or DNS source, the
+earlier value, up to four later values with their check times, and a count. The
+list also records when each Brand's changes were last reviewed. This detail can
+include page titles, registrar names, nameservers and dates. It is included in
+watchlist exports and workspace backups. Keeping it makes no additional requests.
+
+A watch reason can also hold up to six fixed conditions, such as no mail server
+or the same registrar. Each keeps the time of the check that confirmed it and,
+for a registrar or nameservers, the value and source at that time. They stay in
+the browser workspace, its exports and its backups. Comparing them with saved
+checks makes no requests.
 
 Brand candidate review retains bounded source names/revisions, full observed
 hostnames, source-reported intervals, local first-retention times, matching
@@ -722,15 +736,19 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
-projection, including each member's check time and source-labelled registration baselines, and
-ordinary storage metadata needed to operate it. The configured
+projection, including each member's check time, source-labelled registration
+baselines, the changes that still await a review and when they were last
+reviewed, and ordinary storage metadata needed to operate it. The configured
 store (the hosting platform's Blob store or a private SQLite file on a
 self-hosted Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
 to the same deployment can view and manage the hosted watchlists and their
-retained evidence; ordinary browser-local watchlists remain separate. Deleting a
+retained evidence, and one shared review applies to all of them; the record does
+not say who made it. Ordinary browser-local watchlists remain separate: sending
+a list to hosted monitoring does not include its changes awaiting review, your
+reviews, your watch reasons and conditions or your Brand details. Deleting a
 scheduled watchlist rewrites the encrypted logical state; it does not delete the
 Blob object or SQLite file. Disabling collection also leaves storage in place.
 Physical object deletion, removal of the SQLite file and backup removal are
@@ -851,9 +869,11 @@ collecting. A deliberate plan download retains the selected watchlist and
 per-domain purpose/cadence/priority configuration. The optional local
 `monitor-tick --approve-network` invocation sends normal Fast/Deep requests for
 explicitly selected registrable domains. It retains only the existing compact
-monitor projection, daily attempt counts, configuration digest and dispatcher
-cursor/lease in a selected private plaintext file. File locks and atomic writes
-protect local progress; no hosted store, paid provider, daemon or operating-system
+monitor projection with its changes awaiting review, daily attempt counts,
+configuration digest and dispatcher cursor/lease in a selected private plaintext
+file. The offline `monitor-review` command prints those changes, including
+domains and values, and can record in the same file that they were reviewed.
+File locks and atomic writes protect local progress; no hosted store, paid provider, daemon or operating-system
 schedule is enabled. Raw responses, exact page URLs, private watchlist context
 and Brand-based scoring are excluded from monitor state. Input/output and state
 file retention remain under the operator’s control. The offline state preview

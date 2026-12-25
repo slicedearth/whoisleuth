@@ -71,7 +71,7 @@ unknown when a row has only a receipt time; source times stay as they were.
 Imported and reopened rows are never given a new time. Rescan an undated row to
 date it.
 
-Watchlist schema 7 keeps a check time for each member. Updating some members
+Since schema 7, watchlists keep a check time for each member. Updating some members
 leaves the others with their own time, or with none. A result supplied without
 an observation time stays undated: the time of the save or scheduled run is not
 used instead. Two different results for one member at the same time are
@@ -84,8 +84,8 @@ without a registration source that the list records, or no check of a member
 that has a dated one. A reviewed hosted restore can still go back to an earlier
 check.
 
-Watchlist schema 7 and Bulk schema 8 also keep the source that supplied each
-registration value. Monitor keeps a new value only when that source answered
+Since Watchlist schema 7 and Bulk schema 8, saved rows also keep the source that
+supplied each registration value. Monitor keeps a new value only when that source answered
 completely. Another source's success does not stand in for it. A single Lookup
 checks each value on its own, so a withheld registrar does not remove complete
 nameservers that the other source published. Watchlist history does not report
@@ -99,6 +99,32 @@ without a recorded source, including one from an import or backup, is kept as
 the latest result. It is not reported as a change and does not replace a
 baseline value whose source is known. A reviewed hosted restore still replaces
 the result and its baselines. In older records the source stays unknown.
+
+Watchlist schema 8 keeps the changes that still await a review separately from
+the last 12 checks and from the comparison baseline. For each changed domain it
+holds the field, its RDAP, WHOIS or DNS source, the value before, up to four
+later values with their check times, the number of changes and how many later
+checks could not confirm the latest value. It also holds when each Brand last
+reviewed the domain and which change that covered. A change stays until it is
+reviewed or its domain or list is removed. Reviewed detail goes when the domain
+next changes or when space is needed.
+
+A Brand context can also hold up to six fixed watch conditions, each with the
+time of the check that confirmed it and, for a registrar or nameservers, the
+value and source at that time. They are removed when the condition, its context
+or the domain is removed.
+
+The changes awaiting review have their own 512 KiB limit inside the 2 MiB collection. Beyond
+it, reviewed detail goes first. After that, a domain keeps its name, its changed
+fields, their times and a count, and is marked as shortened. If the names alone
+do not fit, the save fails and the earlier data stays.
+
+Schemas 2–7 remain readable. Changes still in their history become changes
+awaiting review, and the list records that earlier coverage is unknown. Earlier
+WHOISleuth versions cannot read schema 8, so keep an export made before an
+upgrade if you may need to go back. Merging two copies of a list keeps the
+changes of both and the furthest review of each Brand that covers the same
+changes.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

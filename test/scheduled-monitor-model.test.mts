@@ -127,7 +127,7 @@ test('validates creation names, identifiers, intervals, timestamps, and domain l
 test('uses an explicit identity and rejects missing, unrelated, and future schemas', () => {
   assert.deepEqual(emptyScheduledMonitorState(), {
     schema: 'whoisleuth.scheduled-monitor',
-    version: 1,
+    version: SCHEDULED_MONITOR_SCHEMA_VERSION,
     watchlists: [],
     activeRun: null,
   });
@@ -139,7 +139,7 @@ test('uses an explicit identity and rejects missing, unrelated, and future schem
   }), /unsupported schema version/i);
   assert.throws(() => normalizeScheduledMonitorState({
     ...emptyScheduledMonitorState(),
-    version: 2,
+    version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1,
   }), /unsupported schema version/i);
 });
 

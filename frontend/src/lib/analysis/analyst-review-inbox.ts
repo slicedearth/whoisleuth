@@ -7,7 +7,7 @@ import type { WatchlistCollection } from './watchlist-store.ts';
 import type { AnalystReviewQueue } from '../../../../packages/contracts/analyst-review-state-contract.mts';
 export { ANALYST_REVIEW_QUEUE_OPTIONS, type AnalystReviewQueue } from '../../../../packages/contracts/analyst-review-state-contract.mts';
 import { normalizeExplicitIsoTimestamp as timestamp } from '../../../../packages/evidence/observation.mts';
-import { latestObservationCohort } from '../../../../packages/evidence/latest-observations.mts';
+import { projectWatchlistReviews, watchlistSubjectKey } from '../../../../packages/monitoring/watchlist-context-review.mts';
 import { caseActionSchedule, caseRequestedEvidenceQueue } from '../../../../packages/cases/case-response-queue.mts';
 import { caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
 import { formatEvidenceDate } from './evidence-time.ts';
@@ -137,7 +137,6 @@ const LIMITED_SOURCE_STATES = new Set([
 const PRIORITY_RANK: Record<AnalystReviewPriority, number> = { urgent: 0, high: 1, normal: 2 };
 const COMPLETENESS_RANK: Record<AnalystReviewCompleteness, number> = { inconclusive: 0, partial: 1, complete: 2 };
 const DISMISSAL_PREFIX = 'evidence-gap-review:';
-const CHANGED_REVIEW_KINDS = new Set<AnalystReviewKind>(['watchlist_change', 'comparison', 'certificate']);
 
 export function analystReviewQueue(
   item: AnalystReviewInboxItem,
@@ -186,6 +185,12 @@ export function analystReviewQueues(items: readonly AnalystReviewInboxItem[], no
   return { ...groups, all: items };
 }
 
+/** Work for the analyst now. The Dashboard and the inbox both count it with this rule. */
+export function analystReviewItemNeedsAttention(item: AnalystReviewInboxItem, now: unknown): boolean {
+  const queue = analystReviewQueue(item, now);
+  return queue === 'needs_action' || queue === 'changed';
+}
+
 export function analystReviewQueueMembership(
   item: AnalystReviewInboxItem,
   now: unknown,
@@ -194,19 +199,21 @@ export function analystReviewQueueMembership(
   const queue = primaryReviewQueue(item, future);
   if (queue === 'reviewed') return { queue, reason: 'The retained resolved decision still applies. This item is outside the action queues.' };
   if (queue === 'waiting' && !deferredLifecycle(item)) return { queue, reason: 'The retained follow-up time has not arrived.' };
-  if (queue === 'changed' && !changedLifecycle(item)) return { queue, reason: 'This retained change or comparison is awaiting review.' };
   return { queue, reason: item.lifecycle.reason };
 }
 
 type AdmissionComparableItem = AnalystReviewItem & Readonly<{ lifecycle?: AnalystReviewLifecycle }>;
-const changedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.invalidated || item.lifecycle?.recurred;
+/** "Changed since review" means that the evidence moved on after a decision. A date that passed is due work instead. */
+const changedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.invalidated;
+const returnedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.expired || item.lifecycle?.reviewDue;
 const deferredLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.state === 'expected' || item.lifecycle?.state === 'suppressed';
 
 function primaryReviewQueue(item: AdmissionComparableItem, future: boolean): Exclude<AnalystReviewQueue, 'all'> {
   if (changedLifecycle(item)) return 'changed';
   if (item.lifecycle?.state === 'resolved') return 'reviewed';
+  if (returnedLifecycle(item)) return 'needs_action';
   if (deferredLifecycle(item) || future) return 'waiting';
-  return CHANGED_REVIEW_KINDS.has(item.kind) ? 'changed' : 'needs_action';
+  return 'needs_action';
 }
 
 function lifecycleAdmissionRank(item: AdmissionComparableItem): number {
@@ -597,60 +604,20 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
   return items;
 }
 
-function watchlistItems(
-  watchlists: WatchlistCollection,
-  cases: readonly CaseRecord[],
-  nowIso: string,
-): AnalystReviewItem[] {
-  const items: AnalystReviewItem[] = [];
-  for (const [name, watchlist] of Object.entries(watchlists).slice(0, 100)) {
-    const cohort = latestObservationCohort(watchlist.history.filter((event) => event.changeCount > 0), (event) => event.checkedAt);
-    const candidates = [...cohort.latest, ...cohort.undated];
-    if (!candidates.length) continue;
-    if (cohort.undated.length || cohort.latest.length !== 1) {
-      items.push(withReviewMetadata({
-        id: `watchlist:${name}`, kind: 'watchlist_change', priority: 'high',
-        title: `Review change history for ${name}`,
-        detail: cohort.undated.length
-          ? 'Material-change history includes an unknown check time. No single latest change is selected.'
-          : 'Distinct material-change records share the latest check time. No single latest change is selected.',
-        source: 'Saved watchlist history', sourceIds: ['watchlist'], caseDomain: null,
-        observedAt: cohort.undated.length ? '' : cohort.observedAt ?? '', dueAt: null, completeness: 'inconclusive',
-        nextAction: 'review', href: `/monitor?view=watchlists&watchlist=${encodeURIComponent(name)}`,
-        retryHref: null, caseId: null, dismissalTarget: null,
-      }, nowIso, candidates.map((event) => analystReviewMaterialFingerprint([event])).sort()));
-      continue;
-    }
-    const latestChange = cohort.latest[0]!;
-    const observedAt = cohort.observedAt ?? '';
-    const priority: AnalystReviewPriority = latestChange.changes.some((change) => change.tone === 'danger') ? 'high' : 'normal';
-    const changedDomains = new Set(latestChange.changes.map((change) => change.domain));
-    const relatedCases = cases.filter((record) => (
-      changedDomains.has(record.domain) || changedDomains.has(caseLookupTarget(record))
-    ));
-    const relatedCase = changedDomains.size === 1 && relatedCases.length === 1 ? relatedCases[0] ?? null : null;
-    items.push(withReviewMetadata({
-      id: `watchlist:${name}`,
-      kind: 'watchlist_change',
-      priority,
-      title: `${name} has ${latestChange.changeCount} material change${latestChange.changeCount === 1 ? '' : 's'}`,
-      detail: `${latestChange.conclusiveCount} of ${latestChange.resultCount} results were conclusive. ${latestChange.omittedChanges} changes were omitted by the history bound.${relatedCase ? ` Related Case: ${relatedCase.domain}.` : relatedCases.length ? ` ${relatedCases.length} Case${relatedCases.length === 1 ? '' : 's'} match${relatedCases.length === 1 ? 'es' : ''} ${changedDomains.size > 1 ? 'only part of the changed scope' : 'the changed hostname'}; review the watchlist before choosing one.` : ''}`,
-      source: 'Saved watchlist history',
-      sourceIds: ['watchlist'],
-      caseDomain: relatedCase?.domain ?? null,
-      observedAt,
-      dueAt: null,
-      completeness: latestChange.conclusiveCount === latestChange.resultCount && latestChange.omittedChanges === 0 ? 'complete' : 'partial',
-      nextAction: 'review',
-      href: relatedCase
-        ? caseWorkspaceHref(relatedCase.id, 'evidence')
-        : `/monitor?view=watchlists&watchlist=${encodeURIComponent(name)}`,
-      retryHref: null,
-      caseId: relatedCase?.id ?? null,
-      dismissalTarget: null,
-    }, nowIso, [latestChange]));
+/** Name the one Case that covers a changed hostname. Several matches are counted, never chosen between. */
+function withRelatedCase(item: AnalystReviewItem, cases: ReadonlyMap<string, readonly CaseRecord[]>): AnalystReviewItem {
+  const related = item.caseDomain ? cases.get(item.caseDomain) ?? [] : [];
+  if (!related.length) return item;
+  return related.length === 1 ? { ...item, caseId: related[0]!.id, detail: `${item.detail} Related Case: ${related[0]!.domain}.` }
+    : { ...item, detail: `${item.detail} ${related.length} Cases match this hostname.` };
+}
+
+function casesByHostname(records: readonly CaseRecord[]): Map<string, CaseRecord[]> {
+  const output = new Map<string, CaseRecord[]>();
+  for (const record of records.slice(0, 500)) {
+    for (const hostname of new Set([record.domain, caseLookupTarget(record)])) output.set(hostname, [...output.get(hostname) ?? [], record]);
   }
-  return items;
+  return output;
 }
 
 function bulkItems(sessions: readonly BulkSession[], nowIso: string): AnalystReviewItem[] {
@@ -822,6 +789,8 @@ export function buildAnalystReviewInbox(
     reviewState?: AnalystReviewStateStore;
     projectedItems?: readonly AnalystReviewItem[];
     projectedAdmissions?: readonly AnalystReviewProjectionAdmission[];
+    /** The name of a Brand profile, when the caller holds the profiles. */
+    brandName?: (id: string) => string | null;
   }>,
   now: unknown = new Date().toISOString(),
 ): AnalystReviewInbox {
@@ -829,15 +798,16 @@ export function buildAnalystReviewInbox(
   const nowMs = Date.parse(nowIso);
   const projected = projectionAdmission(input.projectedAdmissions ?? []);
   if ((input.cases?.length ?? 0) > 500) projected.lowerBoundFamilies.add('case');
-  if (Object.keys(input.watchlists ?? {}).length > 100) projected.lowerBoundFamilies.add('comparison');
+  const watchlists = input.watchlists && typeof input.watchlists === 'object' ? input.watchlists : {};
+  const watched = projectWatchlistReviews(watchlists, nowIso, { reviewState: input.reviewState, brandName: input.brandName });
+  if (watched.truncated) projected.lowerBoundFamilies.add('comparison');
+  for (const subjectKey of watched.currentSubjectKeys) projected.currentSubjectKeys.add(subjectKey);
+  const cases = Array.isArray(input.cases) ? input.cases as readonly CaseRecord[] : [], related = casesByHostname(cases);
   if ((input.bulkSessions?.length ?? 0) > 10) projected.lowerBoundFamilies.add('bulk');
   const all = [
-    ...caseItems(Array.isArray(input.cases) ? input.cases : [], nowIso),
-    ...watchlistItems(
-      input.watchlists && typeof input.watchlists === 'object' ? input.watchlists : {},
-      Array.isArray(input.cases) ? input.cases : [],
-      nowIso,
-    ),
+    ...caseItems(cases, nowIso),
+    ...watched.lists,
+    ...watched.rows.map(row => withRelatedCase(row.item, related)),
     ...bulkItems(Array.isArray(input.bulkSessions) ? input.bulkSessions : [], nowIso),
     ...(Array.isArray(input.projectedItems) ? input.projectedItems : []),
   ];
@@ -850,8 +820,13 @@ export function buildAnalystReviewInbox(
     ...currentItems.map((item) => item.subjectKey),
     ...projected.currentSubjectKeys,
   ]);
-  const orphanedItems = review.records
-    .filter((decision) => !currentSubjects.has(decision.subjectKey))
+  const missing = review.records.filter((decision) => !currentSubjects.has(decision.subjectKey));
+  // A decision about a whole list named its one related Case. The list is still here, with an item for each domain instead.
+  const earlierLists = new Set(missing.some(decision => decision.evidenceFamily === 'comparison')
+    ? Object.entries(watchlists).slice(0, 100).flatMap(([name, entry]) => entry.results.flatMap(row => related.get(row.domain) ?? [])
+      .map(record => watchlistSubjectKey(name, record))) : []);
+  const orphanedItems = missing
+    .filter((decision) => !earlierLists.has(decision.subjectKey))
     .map((decision) => orphanedReviewItem(decision, nowIso));
   const combinedItems = [...currentItems, ...orphanedItems];
   const items = retainTopAnalystReviewItems(combinedItems, { now: nowIso }).items as AnalystReviewInboxItem[];

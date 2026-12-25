@@ -5,6 +5,7 @@ import {
   MONITORING_CONTRACT_OWNER,
   SCHEDULED_MONITOR_SCHEMA,
   SCHEDULED_MONITOR_SCHEMA_VERSION,
+  SCHEDULED_MONITOR_SUPPORTED_VERSIONS,
   MAX_SCHEDULED_MONITOR_STORE_BYTES,
   SCHEDULED_MONITOR_DELIVERY_SCHEMA,
   SCHEDULED_MONITOR_DELIVERY_VERSION,
@@ -14,11 +15,11 @@ const MONITORING_PORTABILITY_LIFECYCLE_OWNER = 'packages/contracts/monitoring-po
 
 const SCHEDULED_MONITOR_COMPATIBILITY = defineSchemaCompatibility({
   id: 'hosted.scheduled-monitor', kind: 'hosted_store', schema: SCHEDULED_MONITOR_SCHEMA,
-  currentVersion: SCHEDULED_MONITOR_SCHEMA_VERSION, supportedVersions: [SCHEDULED_MONITOR_SCHEMA_VERSION],
-  acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'exact_current_only',
+  currentVersion: SCHEDULED_MONITOR_SCHEMA_VERSION, supportedVersions: SCHEDULED_MONITOR_SUPPORTED_VERSIONS,
+  acceptsUnversionedLegacy: false, futureVersionBehavior: 'reject', migration: 'normalize_to_current',
   writeSemantics: 'optimistic_replace', byteBudget: MAX_SCHEDULED_MONITOR_STORE_BYTES,
   owner: MONITORING_PORTABILITY_LIFECYCLE_OWNER,
-  note: 'Compact authority-aware evidence only. Baselines may retain one other supplier per comparable registration field; raw responses and expanded contacts are excluded.',
+  note: 'Compact authority-aware evidence only. Version 2 adds changes awaiting review and one shared review marker per domain. Baselines may retain one other supplier per comparable registration field; raw responses and expanded contacts are excluded.',
 });
 const SCHEDULED_MONITOR_DELIVERY_COMPATIBILITY = defineSchemaCompatibility({
   id: 'hosted.scheduled-monitor-delivery', kind: 'hosted_store', schema: SCHEDULED_MONITOR_DELIVERY_SCHEMA,
@@ -36,7 +37,7 @@ export const MONITORING_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFami
   plane: 'node',
   projection: 'bounded_passive_monitor',
   retention: 'none',
-  includedCategories: ['compact-authority-evidence', 'source-health', 'observation-times', 'delivery-cursor'],
+  includedCategories: ['compact-authority-evidence', 'changes-awaiting-review', 'source-health', 'observation-times', 'delivery-cursor'],
   excludedCategories: ['raw-upstream-responses', 'expanded-contacts', 'credentials', 'cookies', 'message-content'],
   formats: [
     {
@@ -45,7 +46,8 @@ export const MONITORING_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFami
       requiredKeys: ['schema', 'version', 'watchlists', 'activeRun'],
       optionalKeys: [],
       hook: { module: 'packages/monitoring/scheduled-monitor-model.mts', exportName: 'normalizeScheduledMonitorState', role: 'normaliser', runtime: 'shared' },
-      fixtures: [{ id: 'scheduled-monitor-v1', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v1.json', bytes: 87, sha256: '1136a246c0483a3f352b7974ebc2f269050ffb1c86e259bf39040db5c762ba25', version: SCHEDULED_MONITOR_SCHEMA_VERSION }],
+      fixtures: [{ id: 'scheduled-monitor-v1', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v1.json', bytes: 87, sha256: '1136a246c0483a3f352b7974ebc2f269050ffb1c86e259bf39040db5c762ba25', version: 1 },
+        { id: 'scheduled-monitor-v2', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v2.json', bytes: 87, sha256: 'a9df0428ac69d284b0a9dd3f1bdde1a8df0bc3f31e78793875b17c905010262a', version: SCHEDULED_MONITOR_SCHEMA_VERSION }],
     },
     {
       descriptor: SCHEDULED_MONITOR_DELIVERY_COMPATIBILITY,

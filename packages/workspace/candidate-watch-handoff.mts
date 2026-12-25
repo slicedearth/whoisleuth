@@ -11,6 +11,8 @@ import {
 } from './watchlist-store.mts';
 import { MAX_WATCHLIST_DOMAINS } from '../contracts/workspace-portability.mts';
 import { assertWatchlistEditable } from './watchlist-history.mts';
+import { conditionEvidence, confirmableWatchConditions } from './watch-condition-review.mts';
+import { normalizeWatchConditions } from './watch-conditions.mts';
 import {
   MAX_WATCH_CONTEXTS,
   WATCH_PRIORITIES,
@@ -140,7 +142,7 @@ export function planCandidateWatchHandoff(
         materialFingerprint,
         reason: context
           ? input.replaceExistingContext
-            ? `Explicitly replace this context (${context.priority}) with ${input.priority}; preserve evidence and other Brand contexts.`
+            ? `Explicitly replace this context (${context.priority}) with ${input.priority}${context.conditions?.length ? ' and remove its saved conditions' : ''}; preserve evidence and other Brand contexts.`
             : `Preserve existing deliberate ${context.priority} priority and reason; merge provenance only.`
           : existing.has(domain)
             ? 'Already tracked; add this separate Brand context, preserving other contexts.'
@@ -247,6 +249,7 @@ export function setWatchDomainContexts(
   if (!entry) throw new Error('The selected watchlist was deleted; nothing was overwritten.');
   assertWatchlistEditable(entry);
   const metadata = new Map(entry.domainMetadata.map((record) => [record.domain, record])),
+    evidence = conditionEvidence(entry),
     seen = new Set<string>();
   for (const edit of edits) {
     const domain = normalizeDomain(edit.domain),
@@ -272,6 +275,11 @@ export function setWatchDomainContexts(
       (input.reviewDueAt && input.reviewDueAt <= changedAt)
     )
       throw new TypeError('Use a current change time and a later optional review time.');
+    // Each condition keeps its saved confirmation or is confirmed again by the evidence that is stored now.
+    const conditions = normalizeWatchConditions(edit.input.conditions), current = conditions.length ? confirmableWatchConditions(evidence(domain)) : [];
+    const accepted = new Set([...old?.conditions ?? [], ...current.map((item) => item.condition)].map((item) => JSON.stringify(item)));
+    if (conditions.length !== (edit.input.conditions?.length ?? 0) || conditions.some((item) => !accepted.has(JSON.stringify(item))))
+      throw new Error('The saved evidence for a watch condition changed. Reopen the selection; nothing was overwritten.');
     seen.add(key);
     metadata.set(domain, {
       ...record,
@@ -279,7 +287,8 @@ export function setWatchDomainContexts(
         ...record.contexts.filter(
           (context) => context.brandProfileId !== edit.input.brandProfileId,
         ),
-        { ...edit.input, reason: input.reason, changedAt, reviewDueAt: input.reviewDueAt ?? null },
+        { brandProfileId: edit.input.brandProfileId, priority: input.priority, reason: input.reason, changedAt, reviewDueAt: input.reviewDueAt ?? null,
+          ...(conditions.length ? { conditions } : {}) },
       ],
     });
   }

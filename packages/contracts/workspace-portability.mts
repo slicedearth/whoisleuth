@@ -38,6 +38,8 @@ export const MAX_BRAND_KEYWORD_CAMPAIGN_HISTORY = 8;
 export const MAX_BRAND_KEYWORD_TERMS = 20;
 export const MAX_BRAND_KEYWORD_TERM_LENGTH = 80;
 export const MAX_WATCH_CONTEXTS = 20;
+/** Fixed conditions that one watch reason can depend on. */
+export const MAX_WATCH_CONDITIONS = 6;
 export const MAX_PROFILE_TEXT_LENGTH = 200;
 export const MAX_PROFILE_DOMAIN_LENGTH = 253;
 export const MAX_PROFILE_URL_LENGTH = 2_048;
@@ -67,8 +69,8 @@ export const MAX_CAMPAIGN_INPUT_RECORDS = 500;
 export const MAX_CAMPAIGN_STORE_BYTES = 512 * 1024;
 
 export const WATCHLIST_SCHEMA = 'whoisleuth.watchlists';
-export const WATCHLIST_SCHEMA_VERSION = 7;
-export const WATCHLIST_BROWSER_SUPPORTED_VERSIONS = Object.freeze([2, 3, 4, 5, 6, WATCHLIST_SCHEMA_VERSION]);
+export const WATCHLIST_SCHEMA_VERSION = 8;
+export const WATCHLIST_BROWSER_SUPPORTED_VERSIONS = Object.freeze([2, 3, 4, 5, 6, 7, WATCHLIST_SCHEMA_VERSION]);
 export const WATCHLIST_EXPORT_SUPPORTED_VERSIONS = WATCHLIST_BROWSER_SUPPORTED_VERSIONS;
 export const MAX_WATCHLISTS = 100;
 export const MAX_WATCHLIST_INPUTS = MAX_WATCHLISTS * 4;
@@ -84,6 +86,9 @@ export const MAX_WATCHLIST_READ_BYTES = MAX_WATCHLIST_STORE_BYTES + MAX_WATCHLIS
 export const MAX_WATCHLIST_PORTABLE_BYTES = MAX_WATCHLIST_READ_BYTES + JSON.stringify({ exportedAt: '+999999-12-31T23:59:59.999Z' }).length - 1;
 export const MAX_WATCHLIST_HISTORY_EVENTS = 12;
 export const MAX_WATCHLIST_CHANGES_PER_EVENT = 500;
+// Changes awaiting review are kept apart from history. One changed field keeps its first and latest values.
+export const MAX_WATCHLIST_OUTSTANDING_STEPS = 4;
+export const MAX_WATCHLIST_OUTSTANDING_BYTES = 512 * 1024;
 export const MAX_WATCHLIST_DOMAINS = 2_000;
 export const MAX_WATCHLIST_INPUT_RECORDS = MAX_WATCHLIST_DOMAINS * 2;
 export const MAX_WATCHLIST_NAMESERVERS = 12;
@@ -229,6 +234,7 @@ export const WORKSPACE_PORTABILITY_BOUND_CONSTANTS = Object.freeze([
   'MAX_WATCHLISTS', 'MAX_WATCHLIST_INPUTS', 'MAX_WATCHLIST_NAME_LENGTH', 'MAX_WATCHLIST_STORE_BYTES', 'MAX_WATCHLIST_IMPORT_BYTES',
   'MAX_WATCHLIST_READ_BYTES', 'MAX_WATCHLIST_PORTABLE_BYTES',
   'MAX_WATCHLIST_HISTORY_EVENTS', 'MAX_WATCHLIST_CHANGES_PER_EVENT', 'MAX_WATCHLIST_DOMAINS', 'MAX_WATCHLIST_INPUT_RECORDS',
+  'MAX_WATCHLIST_OUTSTANDING_STEPS', 'MAX_WATCHLIST_OUTSTANDING_BYTES',
   'MAX_WATCHLIST_NAMESERVERS', 'MAX_WATCHLIST_MUTATION_TYPES', 'MAX_WATCHLIST_HISTORY_DOMAIN_OPTIONS',
   'MAX_SHORTLIST_ENTRIES', 'MAX_SHORTLIST_INPUTS', 'MAX_SHORTLIST_STORE_BYTES', 'MAX_SHORTLIST_IMPORT_BYTES', 'MAX_SHORTLIST_FACTORS',
   'MAX_CT_HISTORY_SEARCHES', 'MAX_CT_HISTORY_EVENTS', 'MAX_CT_HISTORY_DISCARDED_CHECKS', 'MAX_CT_HISTORY_DOMAINS',
@@ -291,7 +297,7 @@ export const WATCHLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   supportedVersions: WATCHLIST_BROWSER_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'preserve_without_write', migration: 'normalize_to_current', writeSemantics: 'normalized_rewrite',
   byteBudget: MAX_WATCHLIST_READ_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Version 2 infers no collection outcomes. Version 3 retains page and favicon quality. Version 7 adds member check times and up to two source-labelled values per registration field, unknown in older rows. Unversioned maps are outside this boundary.',
+  note: 'Version 3 adds page and favicon quality, version 7 member check times and two source-labelled values per registration field, and version 8 changes awaiting review. Older rows gain none of these. Unversioned maps are outside this boundary.',
 });
 export const SHORTLIST_BROWSER_COMPATIBILITY = defineSchemaCompatibility({
   id: 'browser.shortlist', kind: 'browser_store', schema: null, currentVersion: SHORTLIST_SCHEMA_VERSION,
@@ -369,7 +375,7 @@ export const WATCHLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   supportedVersions: WATCHLIST_EXPORT_SUPPORTED_VERSIONS, acceptsUnversionedLegacy: false,
   futureVersionBehavior: 'reject', migration: 'normalize_to_current', writeSemantics: 'non_destructive_merge',
   byteBudget: MAX_WATCHLIST_PORTABLE_BYTES, owner: WORKSPACE_LIFECYCLE_OWNER,
-  note: 'Versions 2–6 stay readable. Version 6 pauses older membership overflow without pruning domains. Version 7 adds member check times and up to two source-labelled values per registration field. Older rows gain no source. Brand contexts are retained.',
+  note: 'Versions 2–7 stay readable. Version 6 pauses membership overflow without pruning domains, version 7 adds member check times and source-labelled registration values, and version 8 adds changes awaiting review. Older rows gain none of these. Brand contexts are retained.',
 });
 export const SHORTLIST_EXPORT_COMPATIBILITY = defineSchemaCompatibility({
   id: 'export.shortlist', kind: 'export', schema: SHORTLIST_SCHEMA, currentVersion: SHORTLIST_SCHEMA_VERSION,

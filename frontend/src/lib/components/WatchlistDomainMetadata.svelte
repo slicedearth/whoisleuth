@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Pagination from '#lib/components/Pagination.svelte';
+  import WatchConditionList from '#lib/components/WatchConditionList.svelte';
+  import WatchConditionPreview from '#lib/components/WatchConditionPreview.svelte';
   import { watchContextBrandDisplay, type WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { WatchlistEntry } from '#lib/watchlists.ts';
@@ -9,12 +11,10 @@
     WATCH_PRIORITIES,
     type WatchPriority,
   } from '../../../../packages/workspace/brand-candidate-workflow.mts';
-  import { projectWatchlistContextReviews } from '../../../../packages/monitoring/watchlist-context-review.mts';
-  import { analystReviewSubjectKey } from '../../../../packages/monitoring/analyst-review-state.mts';
-  import {
-    formatWatchlistValue,
-    watchlistFieldLabel,
-  } from '../../../../packages/workspace/watchlist-history.mts';
+  import { conditionEvidence, planWatchConditions, reviewWatchConditions } from '../../../../packages/workspace/watch-condition-review.mts';
+  import { WATCH_CONDITIONS, watchConditionDefinition, type WatchConditionId } from '../../../../packages/workspace/watch-conditions.mts';
+  import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
+  import { outstandingForReview } from '../../../../packages/workspace/watchlist-outstanding.mts';
   let {
     name,
     entry,
@@ -34,6 +34,11 @@
     message = $state(''),
     preview = $state(''),
     identity = $state('');
+  let conditionMode = $state<'keep' | 'choose'>('keep'),
+    conditionIds = $state<Set<WatchConditionId>>(new Set());
+  let reasonField = $state<HTMLTextAreaElement>();
+  const evidence = $derived(conditionEvidence(entry));
+  const outstanding = $derived(new Map(watchlistOutstanding(entry).members.map((member) => [member.domain, member])));
   const all = $derived(
     entry.domainMetadata.flatMap((metadata) =>
       metadata.contexts.map((context) => ({
@@ -63,6 +68,35 @@
   const rows = $derived(filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
   $effect(() => { filter; search; sort; page = 1; });
   const chosen = $derived(all.filter((row) => selected.has(row.key)));
+  type ContextRow = (typeof all)[number];
+  function conditionReviews({ domain, context }: ContextRow) {
+    const member = outstanding.get(domain);
+    return reviewWatchConditions(context, evidence(domain), member ? outstandingForReview(member, context.brandProfileId) : null,
+      member?.reviews.find((review) => review.brandProfileId === context.brandProfileId) ?? null);
+  }
+  const conditionPlan = (row: ContextRow) => planWatchConditions(row.context.conditions ?? [], evidence(row.domain), conditionIds);
+  function toggleCondition(id: WatchConditionId, checked: boolean) {
+    // Still registered and still not registered answer one question, so only one of them can be chosen.
+    const { field } = watchConditionDefinition(id);
+    conditionIds = new Set([...conditionIds].filter((item) => watchConditionDefinition(item).field !== field).concat(checked ? [id] : []));
+    preview = '';
+  }
+  /** Open one saved reason in the form, with its current values. */
+  export async function edit(domain: string, brandProfileId: string | null) {
+    const row = all.find((item) => item.domain === domain && item.context.brandProfileId === brandProfileId);
+    if (!row) return;
+    selected = new Set([row.key]);
+    filter = 'all';
+    search = domain;
+    priority = row.context.priority;
+    reason = row.context.reason;
+    reviewDate = row.context.reviewDueAt?.slice(0, 10) ?? '';
+    conditionMode = 'choose';
+    conditionIds = new Set(row.context.conditions?.map((item) => item.id));
+    preview = message = '';
+    await tick();
+    reasonField?.focus();
+  }
   const previewIdentity = $derived(
     JSON.stringify({
       name,
@@ -70,10 +104,8 @@
       priority,
       reason,
       reviewDate,
+      conditions: conditionMode === 'keep' ? null : [...conditionIds],
     }),
-  );
-  const reviews = $derived(
-    projectWatchlistContextReviews({ [name]: entry }, new Date().toISOString()),
   );
   $effect(() => {
     if (identity !== name) {
@@ -81,6 +113,8 @@
       selected = new Set();
       preview = '';
       reason = '';
+      conditionMode = 'keep';
+      conditionIds = new Set();
       message = '';
       page = 1;
     }
@@ -120,7 +154,10 @@
         submitted.map((row) => ({
           domain: row.domain,
           expected: row.context,
-          input: { ...input, brandProfileId: row.context.brandProfileId },
+          input: {
+            ...input, brandProfileId: row.context.brandProfileId,
+            conditions: conditionMode === 'keep' ? row.context.conditions ?? [] : conditionPlan(row).conditions,
+          },
         })),
       );
       if (name !== selectedName) return;
@@ -191,6 +228,7 @@
         <p
           >Analyst changed: {formatEvidenceDate(row.context.changedAt, 'Unknown')} · next review: {formatEvidenceDate(row.context.reviewDueAt, 'Not set')}</p
         >
+        {#if row.context.conditions?.length}<WatchConditionList reviews={conditionReviews(row)} />{/if}
         {#if row.candidate}<details
             ><summary>Retained candidate source context</summary
             >{#each row.candidate.sources as source}<p
@@ -199,33 +237,9 @@
               ><p>{source.completeness}: {source.gap || 'Continuous coverage unknown'}</p
               >{/each}</details
           >{/if}
-        {#each reviews.items.filter((item) => item.subjectKey === analystReviewSubjectKey( 'comparison', ['watch_domain_context', name, row.domain, row.context.brandProfileId] )) as item}<details
-            ><summary>Observed change review</summary><p>{item.detail}</p>
-            <ul
-              >{#each reviews.details.find((detail) => detail.subjectKey === item.subjectKey)?.changes ?? [] as change}<li
-                  >{watchlistFieldLabel(change.field)}: {formatWatchlistValue(
-                    change.field,
-                    change.before,
-                  )} → {formatWatchlistValue(change.field, change.after)}</li
-                >{/each}</ul
-            >
-            <p
-              >Before: last comparable retained baseline; exact earlier field observation time
-              unknown.</p
-            ><p
-              >Later retained check: {item.observedAt || 'Time unknown'} · completeness {item.completeness}.
-              {item.rankingReason}</p
-            ><a href={`/cases?domain=${encodeURIComponent(row.domain)}`}
-              >Review a deliberate Case handoff</a
-            ></details
-          >{/each}
       </article>{/each}</div
   >
   <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Domain context pages" pageInputLabel="Domain context page" />
-  {#if reviews.truncated}<p
-      >Additional contextual change reviews were omitted by the 500-item bound; no absence is
-      inferred.</p
-    >{/if}
   <fieldset disabled={busy || Boolean(entry.membershipRecovery)}
     ><legend>Reviewed selected-context change</legend>
     <label
@@ -234,9 +248,27 @@
           >{/each}</select
       ></label
     >
-    <label>New watch reason<textarea bind:value={reason} maxlength="300" rows="2"></textarea></label
+    <label>New watch reason<textarea bind:this={reasonField} bind:value={reason} maxlength="300" rows="2"></textarea></label
     >
     <label>Optional next review date (UTC)<input type="date" bind:value={reviewDate} /></label>
+    <fieldset class="condition-choice"
+      ><legend>Conditions behind this reason</legend>
+      <p
+        >Choose what should stay true. When a later check shows that one no longer holds, the domain comes back for review. Every other change is still listed.</p
+      >
+      <label class="choice"><input type="radio" name={`${contextControlsId}-conditions`} value="keep" bind:group={conditionMode} />Keep the conditions already saved for each domain</label>
+      <label class="choice"><input type="radio" name={`${contextControlsId}-conditions`} value="choose" bind:group={conditionMode} />Choose conditions</label>
+      {#if conditionMode === 'choose'}
+        <div class="condition-options">
+          {#each WATCH_CONDITIONS as option (option.id)}
+            <label class="choice"><input type="checkbox" checked={conditionIds.has(option.id)} onchange={(event) => toggleCondition(option.id, event.currentTarget.checked)} /><span>{option.label}<small>{option.needs === 'deep' ? 'Deep checks only' : 'Fast or Deep checks'}</small></span></label>
+          {/each}
+        </div>
+        <p
+          >Only what the latest saved check confirms can be saved. Browser checks run while this app is open, and local cycles run when you start them. Hosted monitoring runs Fast checks, which cannot answer website or mail conditions.</p
+        >
+      {/if}
+    </fieldset>
     <button
       class="btn"
       disabled={!chosen.length || !reason.trim()}
@@ -249,7 +281,8 @@
         ><ul
           >{#each chosen as row}<li
               >{row.domain} · {row.brand.label} · {row.context
-                .priority} → {priority}{#if row.context.brandProfileId}<details><summary>Exact Brand identity</summary><p>{row.brand.description}</p></details>{/if}</li
+                .priority} → {priority}{#if row.context.brandProfileId}<details><summary>Exact Brand identity</summary><p>{row.brand.description}</p></details>{/if}
+              {#if conditionMode === 'choose'}<WatchConditionPreview {entry} domain={row.domain} plan={conditionPlan(row)} expanded={chosen.length === 1} />{:else if row.context.conditions?.length}<p>Keeps {row.context.conditions.length} saved {row.context.conditions.length === 1 ? 'condition' : 'conditions'}.</p>{/if}</li
             >{/each}</ul
         ><button class="btn" onclick={() => void save()} disabled={!chosen.length}
           >Apply reviewed context changes</button
@@ -280,6 +313,29 @@
     align-items: flex-start;
     gap: 8px;
   }
+  .domain-metadata label.choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .choice span,
+  .choice small {
+    display: block;
+  }
+  .choice small {
+    color: var(--muted);
+    font-size: var(--text-2xs);
+  }
+  .condition-choice p {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .condition-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 10px;
+  }
   .metadata-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
@@ -299,7 +355,7 @@
   }
   .domain-metadata select,
   .domain-metadata textarea,
-  .domain-metadata input:not([type='checkbox']) {
+  .domain-metadata input:not([type='checkbox'], [type='radio']) {
     width: 100%;
     min-width: 0;
     box-sizing: border-box;

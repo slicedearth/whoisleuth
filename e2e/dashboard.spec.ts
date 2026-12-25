@@ -510,7 +510,7 @@ test('the Dashboard keeps review counts neutral rather than implying an outcome 
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('dark-case', 'dark.invalid', 'new')] },
   });
   const review = page.getByRole('region', { name: 'Attention needed', exact: true });
-  const metric = review.locator('.attention-grid article').filter({ hasText: 'Open Cases' }).locator('strong');
+  const metric = review.locator('.attention-grid article').filter({ hasText: 'Open Case' }).locator('strong');
   await expect(metric).toHaveText('1');
   await expect(metric).toHaveCSS('color', await review.evaluate(element => getComputedStyle(element).color));
   await expect(review.getByRole('link', { name: 'Open review inbox' })).toBeVisible();
@@ -542,7 +542,7 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toBeVisible();
     await expect(attentionMetric).toBeVisible();
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('Review custom-rule match for attention-source.invalid');
-    await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('attention-source.invalid · adjacent website profiles');
+    await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText(/attention-source\.invalid: .+ could not be compared/u);
 
     await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Bulk/u }).click();
     await expect(page).toHaveURL('/bulk');
@@ -722,7 +722,7 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
     'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore(stored.profiles),
   }, { clearStorage: true });
 
-  await expect(page.locator('.attention-grid article', { hasText: 'Open Cases' }).locator('strong')).toHaveText('1');
+  await expect(page.locator('.attention-grid article', { hasText: 'Open Case' }).locator('strong')).toHaveText('1');
   const recent = page.getByRole('region', { name: 'Recent Cases' });
   await expect(recent.getByRole('listitem')).toHaveCount(1);
   await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
@@ -1033,6 +1033,7 @@ test('workspace backup shows Brand and Watchlist changes and preserves a same-cl
     if (label !== 'brand profiles' && label !== 'watchlists' && await checkbox.isChecked()) await checkbox.uncheck();
   }
   await expect(sections.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  // The review may be opened while the last section change is still being checked. It loads when that check ends.
   const recordSummary = preview.getByText('Review exact Brand Profile and Watchlist changes', { exact: true });
   await recordSummary.press('Enter');
   const records = preview.getByRole('region', { name: 'Proposed Brand Profile and Watchlist changes' });

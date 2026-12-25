@@ -5,15 +5,18 @@
   import { statusLabel } from '#lib/analysis/case-record-decisions.ts';
   import { caseNumber } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { analystReviewAttentionHref } from '#lib/analysis/analyst-review-attention.ts';
+  import { ANALYST_REVIEW_QUEUE_OPTIONS } from '#lib/analysis/analyst-review-inbox.ts';
 
   let { summary }: { summary: DashboardAttentionSummary } = $props();
 
+  const queueLabels = Object.fromEntries(ANALYST_REVIEW_QUEUE_OPTIONS.map(option => [option.value, option.label]));
   const metrics = $derived([
     { label: 'Overdue', value: summary.overdue, detail: 'Review Items whose explicit due time has arrived.' },
-    { label: 'Needs re-review', value: summary.changedSinceReview, detail: 'Previous decisions need another review after evidence or eligibility changes, a due or expired decision, or an unavailable review clock.' },
-    { label: 'Expired decisions', value: summary.expired, detail: 'Time-bounded expectations or suppressions that have returned to review.' },
-    { label: 'Open Cases', value: summary.openCases, detail: 'Saved Cases whose Case status is not resolved.' },
-    { label: 'Watchlists', value: summary.watchlists, detail: 'Saved change-tracking lists, whether or not they currently project a change.' },
+    { label: queueLabels.changed, value: summary.changedSinceReview, detail: 'Items whose evidence changed after a saved decision, or can no longer support it.' },
+    { label: queueLabels.waiting, value: summary.waiting, detail: 'Items that depend on evidence, a provider or a later date. Some can also need action now.' },
+    { label: summary.expired === 1 ? 'Expired decision' : 'Expired decisions', value: summary.expired, detail: 'Time-bounded expectations or suppressions that have returned to review.' },
+    { label: summary.openCases === 1 ? 'Open Case' : 'Open Cases', value: summary.openCases, detail: 'Saved Cases whose Case status is not resolved.' },
+    { label: summary.watchlists === 1 ? 'Watchlist' : 'Watchlists', value: summary.watchlists, detail: 'Saved change-tracking lists, whether or not they currently project a change.' },
   ]);
   // An all-zero grid repeats the empty message; counts return as soon as any is non-zero.
   const counts = $derived(metrics.filter(metric => metric.value > 0));

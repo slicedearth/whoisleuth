@@ -2,7 +2,9 @@
 // evidence shape and diff semantics; this module owns collection names, schema
 // migration, import merging, and exact serialized-byte accounting.
 
-import { MAX_WATCHLIST_DOMAINS, normalizeWatchlistEntry, compactWatchlistResults, appendWatchlistScan, latestWatchlistCheck, losesRegistrationSource, mergeWatchlistBaseline, retainRegistrationSources, watchlistActiveDomains, watchlistMemberOrder, assertWatchlistEditable, type CompactWatchlistRecord, type WatchlistComparableRecord } from './watchlist-history.mts';
+import { MAX_WATCHLIST_DOMAINS, normalizeWatchlistEntry, outstandingWeight, watchlistOutstanding, watchlistReviewContexts, compactWatchlistResults, appendWatchlistScan, latestWatchlistCheck, losesRegistrationSource, mergeWatchlistBaseline, retainRegistrationSources, watchlistActiveDomains, watchlistMemberOrder, assertWatchlistEditable, type CompactWatchlistRecord, type WatchlistComparableRecord } from './watchlist-history.mts';
+import { fitOutstanding, mergeOutstanding, reviewOutstandingChanges, type OutstandingReviewRequest, type WatchlistOutstanding } from './watchlist-outstanding.mts';
+import { domainsAwaitingReview } from './watchlist-outstanding-summary.mts';
 import { mergeWatchDomainMetadata, normalizeWatchDomainMetadata } from './brand-candidate-workflow.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, ordinaryWorkspaceRecord } from './hostile-input.mts';
@@ -11,6 +13,7 @@ import {
   MAX_WATCHLIST_INPUTS,
   MAX_WATCHLIST_NAME_LENGTH,
   MAX_WATCHLISTS,
+  MAX_WATCHLIST_OUTSTANDING_BYTES,
   MAX_WATCHLIST_STORE_BYTES,
   MAX_WATCHLIST_PORTABLE_BYTES,
   WATCHLIST_RECOVERY_METADATA_BYTES,
@@ -60,8 +63,22 @@ export type HostedWatchlistRestorePreview = Readonly<{
   retained: readonly string[];
   added: readonly string[];
   removed: readonly string[];
+  /** Domains that will have changes awaiting review here, and how many of them were already reviewed in hosted monitoring. */
+  waiting: Readonly<{ before: number; after: number; reviewedThere: number }>;
   capacity: number;
 }>;
+
+/**
+ * Hosted evidence replaces the local evidence, but not the local reviews. Changes that hosted monitoring recorded are new
+ * here even when someone reviewed them there, because that shared review is not this workspace's own.
+ */
+function restoredHostedEntry(previous: WatchlistEntry | null, snapshot: WatchlistEntry): WatchlistEntry {
+  const domainMetadata = normalizeWatchDomainMetadata(previous?.domainMetadata, snapshot.results.map(record => record.domain));
+  const hosted = watchlistOutstanding(snapshot);
+  const unreviewed: WatchlistOutstanding = { ...hosted, members: hosted.members.map(member => ({ ...member, reviews: [] })) };
+  return { ...snapshot, domainMetadata, outstanding: previous
+    ? mergeOutstanding(watchlistOutstanding(previous), unreviewed, true, watchlistReviewContexts(previous)) : unreviewed };
+}
 
 /** Restore evidence while retaining every local active member and its context. */
 export function planHostedWatchlistRestore(current: WatchlistCollection, name: string, input: unknown): HostedWatchlistRestorePreview {
@@ -74,17 +91,36 @@ export function planHostedWatchlistRestore(current: WatchlistCollection, name: s
   const metadata = normalizeWatchDomainMetadata(target.previous?.domainMetadata, snapshot.results.map(record => record.domain));
   const after = new Set(metadata.map(record => record.domain));
   // Check bytes as well as membership before requesting consent.
-  assertWatchlistStoreBudget({ ...current, [target.name]: { ...snapshot, domainMetadata: metadata } });
+  const restored = restoredHostedEntry(target.previous, snapshot);
+  assertWatchlistStoreBudget({ ...current, [target.name]: restored });
+  const waiting = domainsAwaitingReview(restored), hosted = new Set(domainsAwaitingReview(snapshot));
+  const reviewedThere = new Set(watchlistOutstanding(snapshot).members.filter(member => member.reviews.length && !hosted.has(member.domain)).map(member => member.domain));
   return freezePreview(structuredClone({ name: target.name, previous: target.previous, snapshot,
     retained: [...before].sort(), added: [...after].filter(domain => !before.has(domain)).sort(),
-    removed: [], capacity: MAX_WATCHLIST_DOMAINS }));
+    removed: [], capacity: MAX_WATCHLIST_DOMAINS,
+    waiting: { before: target.previous ? domainsAwaitingReview(target.previous).length : 0, after: waiting.length, reviewedThere: waiting.filter(domain => reviewedThere.has(domain)).length } }));
 }
 
 export function applyReviewedHostedWatchlistRestore(current: WatchlistCollection, reviewed: HostedWatchlistRestorePreview): WatchlistCollection {
   const fresh = planHostedWatchlistRestore(current, reviewed.name, reviewed.snapshot);
   if (JSON.stringify(fresh) !== JSON.stringify(reviewed)) throw new Error('The watchlist changed after review. Preview its membership again; nothing was overwritten.');
-  return assertWatchlistStoreBudget({ ...current, [fresh.name]: { ...fresh.snapshot,
-    domainMetadata: normalizeWatchDomainMetadata(fresh.previous?.domainMetadata, fresh.snapshot.results.map(record => record.domain)) } }).watchlists;
+  return assertWatchlistStoreBudget({ ...current, [fresh.name]: restoredHostedEntry(fresh.previous, fresh.snapshot) }).watchlists;
+}
+
+/** Record reviews of changes exactly as they were shown. Any stale request leaves the whole collection as it was. */
+export function reviewWatchlistChanges(current: WatchlistCollection, name: string, requests: readonly OutstandingReviewRequest[]): WatchlistCollection {
+  if (!requests.length || requests.length > MAX_WATCHLIST_DOMAINS) throw new RangeError('Select at least one reviewed change and at most 2,000.');
+  const watchlists = normalizeWatchlistStore(current).watchlists;
+  const entry = Object.hasOwn(watchlists, name) ? watchlists[name] : undefined;
+  if (!entry) throw new Error('The selected watchlist was removed. No review was recorded.');
+  assertWatchlistEditable(entry);
+  const contexts = watchlistReviewContexts(entry);
+  let outstanding = watchlistOutstanding(entry);
+  for (const request of requests) {
+    if (!contexts(request.domain).includes(request.brandProfileId)) throw new Error('A selected Brand context was removed from this domain. Reopen the changes; no review was recorded.');
+    outstanding = reviewOutstandingChanges(outstanding, request);
+  }
+  return assertWatchlistStoreBudget({ ...watchlists, [name]: { ...entry, outstanding } }).watchlists;
 }
 
 export function matchingWatchlistName(current: WatchlistCollection, name: string): string | undefined {
@@ -166,8 +202,9 @@ export function applyReviewedWatchlistUpdate(current: WatchlistCollection, revie
     ? { ...fresh.previous, results: fresh.previous.results.filter(record => selected.has(record.domain)),
       domainMetadata: fresh.previous.domainMetadata.filter(record => selected.has(record.domain)) }
     : fresh.previous;
-  const appended = appendWatchlistScan(previous, fresh.input, { mode: fresh.mode, checkedAt: eventTime });
-  let entry = appended.entry;
+  const appended = appendWatchlistScan(previous, fresh.input, { mode: fresh.mode, checkedAt: eventTime,
+    ...(fresh.operation === 'merge' && fresh.previous ? { otherMembers: watchlistActiveDomains(fresh.previous) } : {}) });
+  let entry: WatchlistEntry = appended.entry;
   if (fresh.operation === 'merge' && fresh.previous) {
     // Only submitted members take a new row and time. The others keep theirs, or remain undated.
     const records = new Map(fresh.previous.results.map(record => [record.domain, record]));
@@ -234,12 +271,14 @@ function assertHistoricalQuality(entry: Record<string, unknown>, version: number
       return row && (Object.hasOwn(row, 'hasExternalPasswordForm') || row.field === 'hasExternalPasswordForm');
     }))) throw new TypeError('Password-form attribution requires Watchlist schema 5; historical evidence was not reinterpreted.');
   }
-  if (version !== 2) return;
-  for (const values of [entry.results, entry.baseline]) {
-    if (Array.isArray(values) && values.some(value => plainRecord(value)?.webCollectionQuality !== undefined)) {
-      throw new TypeError('Web collection quality requires Watchlist schema 3 or later; historical evidence was not reinterpreted.');
-    }
+  if (version === 2 && [entry.results, entry.baseline].some(rows => Array.isArray(rows) && rows.some(value => plainRecord(value)?.webCollectionQuality !== undefined))) {
+    throw new TypeError('Web collection quality requires Watchlist schema 3 or later; historical evidence was not reinterpreted.');
   }
+  if (version !== null && version < 8 && Array.isArray(entry.domainMetadata) && entry.domainMetadata.some(value => {
+    const contexts = plainRecord(value)?.contexts;
+    return Array.isArray(contexts) && contexts.some(context => { const row = plainRecord(context); return row && Object.hasOwn(row, 'conditions'); });
+  })) throw new TypeError('Watch conditions require Watchlist schema 8; historical evidence was not reinterpreted.');
+  if (version !== null && version < 8 && Object.hasOwn(entry, 'outstanding')) throw new TypeError('Changes awaiting review require Watchlist schema 8; historical evidence was not reinterpreted.');
 }
 
 export function normalizeWatchlistStore(raw: unknown, membership: 'recover' | 'exact' = 'recover'): WatchlistStore {
@@ -293,8 +332,18 @@ function byteLength(value: string): number {
 export function assertWatchlistStoreBudget(watchlists: unknown): WatchlistStore {
   const store = normalizeWatchlistStore(watchlists);
   const recoveryBytes = Object.values(store.watchlists).filter(entry => entry.membershipRecovery).length * WATCHLIST_RECOVERY_METADATA_BYTES;
-  if (byteLength(JSON.stringify(store)) - recoveryBytes > MAX_WATCHLIST_STORE_BYTES) {
+  const total = byteLength(JSON.stringify(store)) - recoveryBytes;
+  const names = Object.keys(store.watchlists).filter(name => store.watchlists[name]!.outstanding);
+  const waiting = names.reduce((sum, name) => sum + byteLength(JSON.stringify(store.watchlists[name]!.outstanding)), 0);
+  if (total - waiting > MAX_WATCHLIST_STORE_BYTES) {
     throw new Error('Watchlist storage is full. Export and remove a watchlist before saving more.');
+  }
+  const allowed = Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - (total - waiting));
+  if (waiting > allowed) {
+    const fitted = fitOutstanding(names.map(name => ({ outstanding: store.watchlists[name]!.outstanding!,
+      contexts: watchlistReviewContexts(store.watchlists[name]!), weight: outstandingWeight })), allowed);
+    if (!fitted) throw new Error('Watchlist storage is full. Export and remove a watchlist, or review its waiting changes, before saving more. Nothing was changed.');
+    names.forEach((name, index) => { store.watchlists[name] = { ...store.watchlists[name]!, outstanding: fitted[index]! }; });
   }
   return store;
 }
@@ -386,12 +435,20 @@ export function mergeWatchlistStores(
       const localTime = local[name]!.updatedAt;
       const previous = local[name]!;
       const domainMetadata = mergeWatchDomainMetadata(previous.domainMetadata, Object.hasOwn(entry, 'domainMetadata') ? normalized.domainMetadata : []);
-      if (!normalized.updatedAt || !localTime || normalized.updatedAt <= localTime || losesDatedMember(previous, normalized)) {
-        if (JSON.stringify(domainMetadata) !== JSON.stringify(previous.domainMetadata)) { defineEntry(local, name, { ...previous, domainMetadata }); updated++; }
+      const accepted = Boolean(normalized.updatedAt && localTime && normalized.updatedAt > localTime && !losesDatedMember(previous, normalized));
+      // Local work stays. Only an accepted copy adds its changes, and a review carries over only for the same changes.
+      const outstanding = accepted || normalized.outstanding
+        ? mergeOutstanding(watchlistOutstanding(previous), watchlistOutstanding(normalized), accepted, watchlistReviewContexts(previous)) : null;
+      if (!accepted) {
+        const reviewed = outstanding && JSON.stringify(outstanding.members) !== JSON.stringify(watchlistOutstanding(previous).members);
+        if (reviewed || JSON.stringify(domainMetadata) !== JSON.stringify(previous.domainMetadata)) {
+          defineEntry(local, name, { ...previous, domainMetadata, ...(reviewed ? { outstanding } : {}) }); updated++;
+        }
         else skipped++;
         continue;
       }
       normalized.domainMetadata = domainMetadata;
+      normalized.outstanding = outstanding!;
       // A newer check without a source is still accepted, but it does not remove the last value that has one.
       normalized.baseline = retainRegistrationSources(previous.baseline, normalized.baseline, previous.results, normalized.results);
       updated++;

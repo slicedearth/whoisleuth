@@ -18,6 +18,7 @@
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
   import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
   import type { BrowserLocalCollectionDocumentMap } from '#lib/browser-local-data-definitions.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import { loadDeferredModule, reloadDeferredModulePage } from '#lib/deferred-module.ts';
   import {
@@ -82,6 +83,7 @@
   let workspaceState = $state<DashboardWorkspaceState>('loading');
   let attentionSummary = $state<DashboardAttentionSummaryModel | null>(null);
   let attentionUnavailable = $state(false);
+  let nextReviewTime = $state<number | null>(null);
   let workspaceMutationStatus = $state('');
   const moduleController = new AbortController();
   let mounted = false;
@@ -132,6 +134,7 @@
     let nextRecovery: 'read' | 'reload' = 'read';
     let nextAttention: DashboardAttentionSummaryModel | null = null;
     let nextAttentionUnavailable = false;
+    let nextTime: number | null = null;
     if (sourceStates.some(state => state.status === 'unavailable')) {
       nextError = nextWorkspaceState === 'unavailable'
         ? 'One or more required saved collections are unavailable. WHOISleuth cannot classify this workspace as empty.'
@@ -142,7 +145,7 @@
         nextAttentionUnavailable = true;
       } else {
         try {
-          const { buildWorkspaceReviewInbox } = await loadDeferredModule(
+          const { buildWorkspaceReviewInbox, nextWorkspaceReviewTime } = await loadDeferredModule(
             () => import('#lib/analysis/workspace-review-inbox.ts'), { signal: moduleController.signal },
           );
           if (!current()) return;
@@ -157,6 +160,7 @@
             bulkSessions: documents.get('bulk_sessions') as BrowserLocalCollectionDocumentMap['bulk_sessions'],
             reviewState,
           }, reviewNow);
+          nextTime = nextWorkspaceReviewTime({ watchlists, reviewState }, inbox, reviewNow);
           nextAttention = buildDashboardAttentionSummary({
             inbox,
             cases: caseRecords,
@@ -178,6 +182,7 @@
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 3);
     attentionSummary = nextAttention;
     attentionUnavailable = nextAttentionUnavailable;
+    nextReviewTime = nextTime;
     summaryError = nextError;
     summaryRecovery = nextRecovery;
     summaryPending = false;
@@ -210,6 +215,13 @@
       if (mounted) void refreshLocalSummary('', []);
     });
   }
+
+  // An open Dashboard looks again when a saved date passes.
+  $effect(() => {
+    if (nextReviewTime === null || $reviewClock < nextReviewTime) return;
+    nextReviewTime = null;
+    scheduleSummaryRefresh();
+  });
 
   // A returning analyst with items due starts from that work; otherwise investigation leads.
   // The form itself never moves or unmounts: only the attention card changes position, and

@@ -305,6 +305,33 @@ Completion times describe the monitoring group, not independent source clocks.
 The first actual cycle establishes its own baseline. Output is an ordinary
 Watchlist export that can be imported in the browser; no hosted setting changes.
 
+#### Review local monitoring changes
+
+The state file keeps every accepted change until you review it, even after the
+checks around it have left the six-check history.
+
+1. Run `whoisleuth monitor-review monitor-state.json` to see each changed domain,
+   its values and check times, and the last run of each list. Add
+   `--select <domain>` to see one domain; repeat it for more. This reads the file
+   and makes no requests.
+2. After reviewing the changes, run the command printed at the end, which adds
+   `--acknowledge <review code>`. The code covers exactly the changes shown. If a
+   later cycle or another review changed them, nothing is recorded and you are
+   asked to show them again.
+
+`--json` gives the same content as `whoisleuth.cli.monitor-review` version 1. The
+review is saved in the state file under the same lock as `monitor-tick`, and the
+Watchlist export carries the changes. A review made here does not mark anything
+as reviewed in a browser or a hosted deployment. State files do not hold watch
+reasons or conditions. After an import, the browser compares its own saved
+conditions with the imported checks.
+
+State files are now version 2. Version 1 files still open and are upgraded when
+the next cycle or review is saved; earlier CLI versions cannot read the new file,
+so keep a copy if you may need to go back. In an upgraded file, changes that had
+already left the history cannot be recovered, and the review says from when its
+record is complete.
+
 `whoisleuth.selected-service-context.input` version 1 contains `targets` (up to
 2,000 plain hostnames/IPs), `role` (`research_scanner`, `dynamic_dns` or
 `shared_service`), `warningListJson` (the original MISP-compatible JSON text)

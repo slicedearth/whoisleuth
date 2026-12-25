@@ -35,6 +35,12 @@ function parseMonitorTickArguments(parsed: ParsedCommandArguments<MonitorTickArg
     ...(parsed.hasOption('--events') ? { events: true as const } : {}), ...terminalOptions(parsed) };
 }
 
+type MonitorReviewArguments = { action: 'monitor-review'; stateSource: string; domains: readonly string[]; acknowledge: string | null; output: 'terminal' | 'json' } & TerminalOptions;
+function parseMonitorReviewArguments(parsed: ParsedCommandArguments<MonitorReviewArguments['action']>): MonitorReviewArguments {
+  return { action: 'monitor-review', stateSource: parsed.positionalValue('state')!, domains: Object.freeze(parsed.optionValues('--select')),
+    acknowledge: parsed.optionValue('--acknowledge'), output: jsonOutput(parsed), ...terminalOptions(parsed) };
+}
+
 function parseDomainFeedSelectors(values: readonly string[]): DomainFeedSelection {
   const hosts: string[] = [], terms: string[] = [], negativeTerms: string[] = [];
   for (const value of values) {
@@ -179,6 +185,7 @@ function parseWorkflowRunArguments(parsed: ParsedCommandArguments<WorkflowRunArg
 
 export const WORKFLOW_ARGUMENT_PARSERS = Object.freeze({
   'monitor-tick': parseMonitorTickArguments,
+  'monitor-review': parseMonitorReviewArguments,
   'domain-feed': parseDomainFeedArguments,
   'watchlist-review': parseWatchlistReviewArguments,
   'monitor-once': parseMonitorOnceArguments,

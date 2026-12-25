@@ -4,8 +4,8 @@
 // result set on every check.
 
 import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-scoring.mts';
-import { HTTP_SECURITY_HEADER_TOKENS, normalizeHttpSummary } from '../cases/http-summary.mts';
-import { normalizeDomain, normalizeEvidenceDomain } from '../evidence/domain-name.mts';
+import { HTTP_SECURITY_HEADER_TOKENS, httpSecurityHeaderLabel, normalizeHttpSummary } from '../cases/http-summary.mts';
+import { normalizeDomain } from '../evidence/domain-name.mts';
 import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import {
@@ -14,7 +14,12 @@ import {
 } from '../evidence/registration-nameservers.mts';
 import { registryDateIso } from '../evidence/registry-dates.mts';
 import { normalizeWatchDomainMetadata, type WatchDomainMetadata } from './brand-candidate-workflow.mts';
+import { normalizeWatchNameservers } from './watchlist-nameservers.mts';
 import { mergeWebCollectionQuality, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
+import {
+  emptyWatchlistOutstanding, normalizeWatchlistOutstanding, recordOutstandingChanges, retainOutstandingMembers,
+  type ObservedWatchlistChange, type OutstandingMember, type OutstandingRules, type WatchlistOutstanding,
+} from './watchlist-outstanding.mts';
 import {
   MAX_BULK_SESSION_SOURCES,
   MAX_WATCHLIST_CHANGES_PER_EVENT,
@@ -95,6 +100,8 @@ export interface WatchlistEntry {
   baseline: WatchlistComparableRecord[];
   history: WatchlistHistoryEvent[];
   domainMetadata: WatchDomainMetadata[];
+  /** Changes awaiting review. Absent until an older list is next checked or reviewed; read it with `watchlistOutstanding`. */
+  outstanding?: WatchlistOutstanding;
   membershipRecovery?: 'legacy_overflow';
 }
 
@@ -106,6 +113,8 @@ export interface AppendWatchlistScanOptions {
   unorderedMembers?: 'reject' | 'retain';
   /** How many submitted members the run itself counted as limited. Its event can report at most the rest as conclusive. */
   limitedMembers?: number;
+  /** Members that stay in the list although this check did not include them. */
+  otherMembers?: readonly string[];
 }
 
 export interface WatchlistHistoryGroup {
@@ -287,20 +296,6 @@ function inferredScanDepth(record: Record<string, unknown>): WatchlistScanDepth 
     : 'fast';
 }
 
-function normalizeNameservers(value: unknown): string[] {
-  const limit = MAX_WATCHLIST_NAMESERVERS * 4;
-  const values = typeof value === 'string' && value.length <= 4096 ? value.split(';', limit + 1) : value;
-  if (!Array.isArray(values) || values.length > limit) return [];
-  const normalized = new Set<string>();
-  for (const item of values) {
-    if (typeof item !== 'string' || item.length > 4096) return [];
-    const nameserver = normalizeEvidenceDomain(typeof value === 'string' ? item.trim() : item);
-    if (!nameserver) return [];
-    normalized.add(nameserver);
-  }
-  return [...normalized].sort().slice(0, MAX_WATCHLIST_NAMESERVERS);
-}
-
 function normalizeDate(value: unknown): string | null {
   return normalizeDateValue(value);
 }
@@ -346,7 +341,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   };
   const mail = !coverage || coverage.find(item => item.source === 'dns')?.state === 'complete';
   const registrar = boundedText(record.registrarName);
-  const nameservers = normalizeNameservers(record.nameservers);
+  const nameservers = normalizeWatchNameservers(record.nameservers);
   const observedAt = normalizeExplicitIsoTimestamp(record.observedAt);
   const providedRiskScore = typeof record.riskScore === 'number' && Number.isFinite(record.riskScore)
     ? Math.max(0, Math.min(100, Math.round(record.riskScore)))
@@ -434,9 +429,14 @@ function isComparable(field: string, value: unknown, record: WatchlistComparable
   return typeof value === 'boolean';
 }
 
+/** The value that a saved row can be compared on, or undefined when its check could not answer the field. */
+export function comparableWatchlistValue(field: string, row: WatchlistComparableRecord | undefined): unknown {
+  return row && isComparable(field, row[field], row) ? row[field] : undefined;
+}
+
 function valuesEqual(field: string, before: unknown, after: unknown): boolean {
   if (field === 'registrarName') return registrarComparisonKey(before) === registrarComparisonKey(after);
-  if (field === 'nameservers') return JSON.stringify(normalizeNameservers(before)) === JSON.stringify(normalizeNameservers(after));
+  if (field === 'nameservers') return JSON.stringify(normalizeWatchNameservers(before)) === JSON.stringify(normalizeWatchNameservers(after));
   if (field === 'httpSecurityHeaders') return JSON.stringify(before) === JSON.stringify(after);
   if (field === 'createdDate' || field === 'expiryDate') return normalizeDate(before) === normalizeDate(after);
   return before === after;
@@ -503,7 +503,7 @@ function withRegistrationAlternates(
   return Object.keys(alternates).length ? { ...updated, registrationAlternates: alternates } : updated;
 }
 
-function classifyChange(
+export function classifyWatchlistChange(
   field: string,
   before: unknown,
   after: unknown,
@@ -563,7 +563,7 @@ export function diffWatchlistBaseline(
         || previous.riskModelVersion !== next.riskModelVersion
       )) continue;
       if (valuesEqual(field, before, after)) continue;
-      changes.push({ domain: next.domain, field, before, after, ...classifyChange(field, before, after) });
+      changes.push({ domain: next.domain, field, before, after, ...classifyWatchlistChange(field, before, after) });
     }
   }
   return changes;
@@ -653,7 +653,7 @@ function normalizedOrigin(value: unknown): string | undefined {
 
 function normalizeStoredFieldValue(field: string, value: unknown): unknown {
   if (field === 'availability') return hasString(AVAILABILITY_VALUES, value) ? value : undefined;
-  if (field === 'nameservers') return Array.isArray(value) ? normalizeNameservers(value) : undefined;
+  if (field === 'nameservers') return Array.isArray(value) ? normalizeWatchNameservers(value) : undefined;
   if (field === 'httpSecurityHeaders') {
     return Array.isArray(value)
       ? [...new Set(value.slice(0, 20).filter((item): item is string => hasString(HTTP_HEADER_VALUES, item)))].sort()
@@ -751,6 +751,10 @@ export function normalizeWatchlistEntry(entry: unknown, options: { recoverLegacy
     domainMetadata: recovery ? metadata : normalizeWatchDomainMetadata(metadata, results.map(record => record.domain)),
     ...(recovery ? WATCHLIST_RECOVERY_METADATA : {}),
   };
+  if (input.outstanding !== undefined && !recovery) {
+    normalized.outstanding = retainOutstandingMembers(normalizeWatchlistOutstanding(input.outstanding, OUTSTANDING_RULES),
+      new Set(normalized.domainMetadata.map(row => row.domain)), watchlistReviewContexts(normalized));
+  }
   if (normalized.history.length === 0 && (results.length || baseline.length)) normalized.history.push(initialHistoryEvent(normalized, baseline));
   return normalized;
 }
@@ -903,6 +907,19 @@ export function appendWatchlistScan(
   const changes = previous
     ? diffWatchlistBaseline(previous.baseline, accepted, new Set([...repeated, ...options.ignoredDomains ?? []]), previous.results)
     : [];
+  // Account for every accepted change here, before this event or an older one is clipped.
+  const observed = new Map(accepted.map(row => [row.domain, row]));
+  const outstanding = recordOutstandingChanges(previous ? watchlistOutstanding(previous) : emptyWatchlistOutstanding(checkedAt), {
+    at: checkedAt, mode,
+    changes: changes.map(({ domain, field, before, after }): ObservedWatchlistChange => ({ domain, field, before, after,
+      source: isRegistrationField(field) ? registrationFieldSource(observed.get(domain)!, field) : null })),
+    checked: new Set(accepted.filter(row => !repeated.has(row.domain)).map(row => row.domain)),
+    confirms: (domain, { field, source }) => {
+      const row = observed.get(domain)!;
+      return isComparable(field, row[field], row) && (source === null || registrationFieldSource(row, field as CompactRegistrationField) === source);
+    },
+    contexts: watchlistReviewContexts(previous ?? {}),
+  });
   const storedChanges = changes.slice(0, MAX_WATCHLIST_CHANGES_PER_EVENT);
   const event = {
     checkedAt,
@@ -924,18 +941,64 @@ export function appendWatchlistScan(
   // Members are checked at their own times, so an accepted check can be earlier than the list's latest one.
   const listTime = previous?.updatedAt ?? null;
   const updatedAt = unchanged || checkedAt && listTime && listTime > checkedAt ? listTime : checkedAt;
+  const domainMetadata = normalizeWatchDomainMetadata(previous?.domainMetadata, current.map(record => record.domain));
+  const members = new Set([...domainMetadata.map(row => row.domain), ...options.otherMembers ?? []]);
   return {
     entry: {
       updatedAt,
       results: current,
       baseline: mergeWatchlistBaseline(previous?.baseline || [], current, previous?.results),
       history,
-      domainMetadata: normalizeWatchDomainMetadata(previous?.domainMetadata, current.map(record => record.domain)),
+      domainMetadata,
+      outstanding: retainOutstandingMembers(outstanding, members, watchlistReviewContexts({ domainMetadata: previous?.domainMetadata ?? domainMetadata })),
     },
     changes,
     /** Members whose stored check was kept because the submitted one was not newer. */
     retainedMembers: retained.size,
   };
+}
+
+const OUTSTANDING_RULES: OutstandingRules = {
+  value: normalizeStoredFieldValue,
+  knownField: field => Object.hasOwn(FIELD_LABELS, field),
+};
+
+/** The Brand contexts that review a domain separately. A list without them has one review. */
+export function watchlistReviewContexts(entry: { domainMetadata?: readonly WatchDomainMetadata[] }): (domain: string) => readonly (string | null)[] {
+  const contexts = new Map(entry.domainMetadata?.map(row => {
+    // Every member starts with an empty context of its own. Beside a Brand it holds no separate decision to make.
+    const used = row.contexts.filter(context => context.brandProfileId !== null || context.changedAt !== null || context.reason !== '');
+    return [row.domain, (used.length ? used : row.contexts).map(context => context.brandProfileId)];
+  }));
+  return domain => contexts.get(domain) ?? [null];
+}
+
+/**
+ * Changes awaiting review. A list saved before they were recorded can offer only what its bounded history still holds, so
+ * its earlier coverage stays unknown.
+ */
+export function watchlistOutstanding(entry: Pick<WatchlistEntry, 'history' | 'outstanding' | 'results'> & { domainMetadata?: readonly WatchDomainMetadata[] }): WatchlistOutstanding {
+  if (entry.outstanding) return entry.outstanding;
+  // A clipped check names only some of its domains, so complete coverage starts after the last one.
+  const clipped = entry.history.reduce((last, event, index) => event.omittedChanges > 0 || event.changeCount > event.changes.length ? index : last, -1);
+  const from = entry.history.slice(clipped + 1).map(event => event.checkedAt).filter(time => time !== null).sort()[0] ?? null;
+  const contexts = watchlistReviewContexts(entry);
+  let outstanding = emptyWatchlistOutstanding(from, entry.history.length ? 'unknown' : 'known');
+  for (const event of entry.history) {
+    if (!event.changes.length) continue;
+    outstanding = recordOutstandingChanges(outstanding, { at: event.checkedAt, mode: event.mode, checked: new Set(), confirms: () => false, contexts,
+      changes: event.changes.map(({ domain, field, before, after }) => ({ domain, field, source: null, before, after })) });
+  }
+  outstanding = { ...outstanding, from };
+  const members = new Set([...entry.results, ...entry.domainMetadata ?? []].map(row => row.domain));
+  return retainOutstandingMembers(outstanding, members, contexts);
+}
+
+/** Keep detail longest for the changes that the history already marks as the most significant. */
+export function outstandingWeight(member: OutstandingMember): number {
+  const tones = member.changes.flatMap(change => change.steps.map((step, index) =>
+    classifyWatchlistChange(change.field, index ? change.steps[index - 1]!.value : change.before, step.value).tone));
+  return tones.includes('danger') ? 2 : tones.includes('warn') ? 1 : 0;
 }
 
 export function watchlistFieldLabel(field: string): string {
@@ -945,7 +1008,7 @@ export function watchlistFieldLabel(field: string): string {
 export function formatWatchlistValue(field: string, value: unknown): string {
   if (field === 'availability') return (typeof value === 'string' ? AVAILABILITY_LABELS[value] : '') || String(value ?? 'None');
   if (field === 'activityStatus') return (typeof value === 'string' ? ACTIVITY_LABELS[value] : '') || String(value ?? 'None');
-  if (field === 'nameservers') return Array.isArray(value) && value.length ? value.join(', ') : 'None';
+  if (Array.isArray(value)) return (field === 'httpSecurityHeaders' ? value.map(item => httpSecurityHeaderLabel(String(item))) : value).join(', ') || 'None';
   if (field === 'faviconHash') return value ? `${String(value).slice(0, 12)}…` : 'None';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (value === null || value === undefined || value === '') return 'None';

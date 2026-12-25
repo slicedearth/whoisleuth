@@ -1,7 +1,8 @@
 <script lang="ts">
   import AnalystReviewInbox from './AnalystReviewInbox.svelte';
   import type { AnalystReviewDismissalReason, AnalystReviewItem } from '#lib/analysis/analyst-review-inbox.ts';
-  import { buildWorkspaceReviewInbox } from '#lib/analysis/workspace-review-inbox.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
+  import { buildWorkspaceReviewInbox, nextWorkspaceReviewTime } from '#lib/analysis/workspace-review-inbox.ts';
   import type { AnalystReviewDisposition, AnalystReviewStateStore } from '#lib/analysis/analyst-review-state.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
   import type { BulkSession } from '#lib/bulk-sessions.ts';
@@ -36,10 +37,15 @@
     oncount?: (count: number) => void;
   } = $props();
 
+  // An open inbox looks again only when a saved date passes, not on every tick of the clock.
+  let passed = $state(0);
   const review = $derived.by(() => {
+    passed;
     const now = new Date().toISOString();
-    return { now, inbox: buildWorkspaceReviewInbox({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now) };
+    const inbox = buildWorkspaceReviewInbox({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now);
+    return { now, inbox, next: nextWorkspaceReviewTime({ watchlists, reviewState }, inbox, now) };
   });
+  $effect(() => { if (review.next !== null && $reviewClock >= review.next) passed = $reviewClock; });
   const inbox = $derived(review.inbox);
 
   $effect(() => { oncount?.(inbox.counts.all); });

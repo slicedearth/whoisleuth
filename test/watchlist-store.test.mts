@@ -426,7 +426,6 @@ test('Watchlist 7 bounds other publishers to comparable registration values on b
   const gap = saveRows(switched, [{ ...other, observedAt: T2,
     sourceCoverage: [{ source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }] }], 'replace').watchlists;
   const file = JSON.parse(JSON.stringify(buildWatchlistExport(gap, T3)));
-  assert.equal(file.version, 7);
   const alternates = file.watchlists.Review.baseline[0].registrationAlternates;
   const fields = ['createdDate', 'expiryDate', 'nameservers', 'privacyProtected', 'registrarName'];
   assert.deepEqual(Object.keys(alternates).sort(), fields);

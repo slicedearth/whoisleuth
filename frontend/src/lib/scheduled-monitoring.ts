@@ -70,7 +70,7 @@ export type ScheduledMonitoringRecoveryReport = {
 export type ScheduledMonitoringResponse = {
   state: ScheduledMonitoringState;
   capacity: ScheduledMonitoringCapacity;
-  action: 'created' | 'updated' | 'deleted' | 'unchanged' | null;
+  action: 'created' | 'updated' | 'deleted' | 'unchanged' | 'reviewed' | null;
   id: string | null;
   recovery: ScheduledMonitoringRecoveryReport | null;
 };
@@ -79,13 +79,15 @@ export type ScheduledMonitoringCommand =
   | { action: 'update'; id: string; name?: string; entry?: WatchlistEntry | Omit<WatchlistEntry, 'domainMetadata'>; intervalHours?: number; enabled?: boolean;
     /** Optional reviewed-content precondition from planHostedWatchlistReplacement. */
     expectedContent?: string }
-  | { action: 'delete'; id: string };
+  | { action: 'delete'; id: string }
+  /** One review shared by everyone signed in to this deployment. Each token names exactly the changes that were shown. */
+  | { action: 'review'; id: string; reviews: readonly { domain: string; token: string }[] };
 
 const ENDPOINT = '/api/scheduled-monitor';
 const CONTROL_RE = /[\u0000-\u001f\u007f]/u;
 const INTERVALS = new Set<number>(ALLOWED_SCHEDULE_INTERVAL_HOURS);
 const STATUSES = new Set<string>(SCHEDULED_WATCHLIST_STATUSES);
-const ACTIONS = new Set(['created', 'updated', 'deleted', 'unchanged']);
+const ACTIONS = new Set(['created', 'updated', 'deleted', 'unchanged', 'reviewed']);
 const RECOVERY_CATEGORIES = Object.freeze([
   'invalidWatchlists',
   'duplicateIdentifiers',
@@ -325,9 +327,11 @@ export async function mutateScheduledMonitoring(
   command: ScheduledMonitoringCommand,
   fetcher: typeof fetch = fetch,
 ): Promise<ScheduledMonitoringResponse> {
-  const projected = command.action !== 'delete' && command.entry ? projectHostedWatchlistEntry(command.entry, 'write') : null;
-  if (command.action !== 'delete' && command.entry && !projected) throw new TypeError('Hosted monitoring needs observed domains; candidate-only metadata cannot enable collection.');
-  const payload = command.action === 'delete' || !projected ? command : { ...command, entry: projected };
+  // The write projection keeps a list's own changes awaiting review in this workspace.
+  const uploaded = 'entry' in command ? command.entry : undefined;
+  const projected = uploaded ? projectHostedWatchlistEntry(uploaded, 'write') : null;
+  if (uploaded && !projected) throw new TypeError('Hosted monitoring needs observed domains; candidate-only metadata cannot enable collection.');
+  const payload = projected ? { ...command, entry: projected } : command;
   const result = await requestJsonCapped(ENDPOINT, {
     method: 'POST',
     credentials: 'same-origin',

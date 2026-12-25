@@ -6,7 +6,7 @@
       "schema": "whoisleuth.capability-manifest",
       "version": 1,
       "capabilityCount": 37,
-      "cliOperationCount": 64,
+      "cliOperationCount": 65,
       "cliVariantCount": 18
     },
     "cliCommandCatalogue": {
@@ -2126,6 +2126,7 @@
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
         "The worker retains only the documented compact encrypted projection and is not general evidence custody.",
+        "Recorded changes stay in that projection until they are reviewed or the domain or list is removed. One shared review applies to everyone signed in to the deployment and does not name its author.",
         "Disabling collection does not delete retained ciphertext; deletion remains deliberate.",
         "An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle."
       ]
@@ -2570,7 +2571,8 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used."
+        "Saved monitoring state is not refreshed automatically unless a separately configured worker is used.",
+        "A recorded change, its earlier value and up to four later values stay in the watchlist until they are reviewed or the domain or list is removed. A review states only that someone looked at the change."
       ]
     },
     {
@@ -6569,6 +6571,77 @@
       "variants": []
     },
     {
+      "id": "command.cli.monitor-review",
+      "command": "monitor-review",
+      "capabilityFamilyId": "offline_review",
+      "title": "Review what changed in local monitoring",
+      "requestPurpose": "One selected local state file; no requests.",
+      "collectionMode": "offline",
+      "executionPlanes": [
+        "local_cli_offline"
+      ],
+      "trigger": "explicit_cli_command",
+      "networkMode": "none",
+      "authorisation": "explicit_action",
+      "dataSent": [
+        "none"
+      ],
+      "dataDeliberatelyNotSent": [
+        "no_network_request",
+        "no_third_party_disclosure",
+        "credentials",
+        "cookies_and_session_data",
+        "local_paths"
+      ],
+      "recipientClasses": [
+        "none"
+      ],
+      "returnedDataCategories": [
+        "bounded_local_derivation"
+      ],
+      "processingClasses": [
+        "transient_processing",
+        "deliberate_local_file_export",
+        "offline_processing_no_request"
+      ],
+      "requestBudget": "none",
+      "responseBudget": "bounded_local_input",
+      "concurrency": "none",
+      "retention": {
+        "mode": "local_output_deliberate",
+        "storageClass": "operator_controlled_local_output",
+        "durationControl": "no_automatic_retention_beyond_process_unless_operator_saves_output"
+      },
+      "exports": {
+        "mode": "local_output",
+        "classes": [
+          "operator_selected_local_output"
+        ]
+      },
+      "credentialModel": "none",
+      "credentialUse": "No operation credential is required.",
+      "cancellation": "bounded_atomic",
+      "partialResults": "all_or_nothing",
+      "outcomes": [
+        "complete"
+      ],
+      "normalisedOutcomes": {
+        "unavailable": "not_declared_for_boundary",
+        "blocked": "not_declared_for_boundary",
+        "partial": "not_declared_for_boundary",
+        "unsupported": "not_declared_for_boundary"
+      },
+      "documentStates": [],
+      "scoringEffect": "none",
+      "nonInferences": [
+        "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
+        "Reads one private state file written by monitor-tick and makes no request. Changes stay listed until they are reviewed, however many checks follow. Each output ends with a review code for exactly the changes it shows; pass it to --acknowledge with the same --select values to record the review in the state file. If anything changed since then, the code no longer matches and nothing is recorded. A review is not a verdict, does not affect later checks and is not sent to a browser workspace or hosted monitoring. The state file is locked and atomically replaced. States from earlier versions can show only the changes that their short history still holds.",
+        "The command reads only selected bounded local input and makes no network request.",
+        "Output remains under the operator's local retention and deletion control."
+      ],
+      "variants": []
+    },
+    {
       "id": "command.cli.monitor-tick",
       "command": "monitor-tick",
       "capabilityFamilyId": "lookup",
@@ -8615,7 +8688,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 7 without creating a scan or baseline. Neither mode enables collection or scheduling.",
+        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 8 without creating a scan or baseline. Neither mode enables collection or scheduling.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -9788,14 +9861,15 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.watchlist-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         2,
         3,
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -11029,14 +11103,15 @@
       "schema": "whoisleuth.watchlists",
       "lifecycleSchema": "whoisleuth.watchlists",
       "coverageClass": "registered_schema",
-      "currentVersion": 7,
+      "currentVersion": 8,
       "supportedVersions": [
         2,
         3,
         4,
         5,
         6,
-        7
+        7,
+        8
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -11151,12 +11226,13 @@
       "schema": "whoisleuth.scheduled-monitor",
       "lifecycleSchema": "whoisleuth.scheduled-monitor",
       "coverageClass": "registered_schema",
-      "currentVersion": 1,
+      "currentVersion": 2,
       "supportedVersions": [
-        1
+        1,
+        2
       ],
       "futureVersionBehavior": "reject",
-      "migration": "exact_current_only",
+      "migration": "normalize_to_current",
       "writeSemantics": "optimistic_replace",
       "byteBudget": 1572864,
       "storageClass": "configured_worker_storage",
@@ -12371,6 +12447,7 @@
       "projection": "bounded_passive_monitor",
       "includedCategories": [
         "compact-authority-evidence",
+        "changes-awaiting-review",
         "source-health",
         "observation-times",
         "delivery-cursor"
@@ -15762,7 +15839,8 @@
         {
           "schema": "whoisleuth.scheduled-monitor",
           "versions": [
-            1
+            1,
+            2
           ],
           "mode": "direct",
           "discriminator": null
@@ -15770,7 +15848,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.scheduled-monitor",
-        "version": 1,
+        "version": 2,
         "discriminator": null
       },
       "privacyProfileId": "monitoring-portability.privacy",
@@ -16579,7 +16657,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -16587,7 +16666,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.watchlist-store",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -17028,7 +17107,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "mode": "direct",
           "discriminator": null
@@ -17052,7 +17132,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.watchlists",
-        "version": 7,
+        "version": 8,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",

@@ -1,118 +1,238 @@
-import type { WatchlistCollection } from '../workspace/watchlist-store.mts';
-import type { WatchlistChange, WatchlistHistoryEvent } from '../workspace/watchlist-history.mts';
+// Review items for watchlists. Every changed domain has one item for each Brand
+// that watches it. The inbox, the Dashboard and the watchlist all read this
+// projection, so they show the same work.
+
+import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { domainTransitionReview } from '../investigation/domain-transition-review.mts';
-import { latestObservationCohort } from '../evidence/latest-observations.mts';
+import type { WatchDomainContext } from '../workspace/brand-candidate-workflow.mts';
 import {
-  analystReviewMaterialFingerprint,
-  analystReviewSubjectKey,
-  analystReviewAgeAt,
-  type AnalystReviewItem,
+  classifyWatchlistChange, watchlistOutstanding, watchlistReviewContexts, type WatchlistEntry, type WatchlistHistoryEvent,
+} from '../workspace/watchlist-history.mts';
+import {
+  outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, outstandingStatus, outstandingTone, reviewableOutstanding,
+} from '../workspace/watchlist-outstanding-summary.mts';
+import {
+  outstandingForReview, outstandingOccurrence, outstandingReviewToken,
+  type OutstandingMember, type OutstandingView, type WatchlistOutstanding,
+} from '../workspace/watchlist-outstanding.mts';
+import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
+import { reviewWatchlistChanges, type WatchlistCollection } from '../workspace/watchlist-store.mts';
+import {
+  analystReviewAgeAt, analystReviewMaterialFingerprint, analystReviewSubjectKey, prepareAnalystReviewLifecycle, setAnalystReviewDecision,
+  type AnalystReviewItem, type AnalystReviewLifecycle, type AnalystReviewStateRecord, type AnalystReviewStateStore,
 } from './analyst-review-state.mts';
 
-/** Source-qualified transitions remain independent of discovery suppression and scoring. */
-export function projectWatchlistContextReviews(watchlists: WatchlistCollection, now: string) {
-  const items: AnalystReviewItem[] = [];
-  const details: Array<{ subjectKey: string; changes: WatchlistChange[] }> = [];
-  let truncated = false;
-  outer: for (const [name, entry] of Object.entries(watchlists).slice(0, 100)) {
-    const byDomain = new Map<
-      string,
-      Array<{ event: WatchlistHistoryEvent; changes: WatchlistChange[] }>
-    >();
-    for (const event of entry.history) {
-      const grouped = new Map<string, WatchlistChange[]>();
-      for (const change of event.changes) {
-        if (!domainTransitionReview(change.field, change.before, change.after)) continue;
-        const rows = grouped.get(change.domain) ?? [];
-        rows.push(change);
-        grouped.set(change.domain, rows);
-      }
-      for (const [domain, changes] of grouped) {
-        const observations = byDomain.get(domain) ?? [];
-        observations.push({ event, changes });
-        byDomain.set(domain, observations);
-      }
+const MAX_REVIEW_LISTS = 100;
+/** A bound on work, not on display: the inbox ranks every item before it applies its own limit. */
+export const MAX_WATCHLIST_REVIEW_ITEMS = 10_000;
+
+export interface WatchlistReviewRow {
+  name: string;
+  domain: string;
+  brandProfileId: string | null;
+  context: WatchDomainContext | null;
+  /** The changes this Brand context has not reviewed, or null when only a date or a saved decision remains. */
+  view: OutstandingView | null;
+  /** The review date set for this domain, once it has arrived. */
+  due: string | null;
+  /** The conditions behind this Brand's watch reason, compared with the saved evidence. */
+  conditions: readonly WatchConditionReview[];
+  item: AnalystReviewItem;
+  lifecycle: AnalystReviewLifecycle;
+}
+
+export interface WatchlistReviewOptions {
+  reviewState?: AnalystReviewStateStore | undefined;
+  /** The name of a Brand profile, when the caller holds the profiles. */
+  brandName?: ((id: string) => string | null) | undefined;
+}
+
+export interface WatchlistReviewProjection {
+  rows: WatchlistReviewRow[];
+  /** One item per list for what no domain can represent: checks that could not be confirmed, or changes without detail. */
+  lists: AnalystReviewItem[];
+  /** Subjects whose watchlist still exists, so an earlier decision is not reported as having lost its evidence. */
+  currentSubjectKeys: string[];
+  truncated: boolean;
+}
+
+export function watchDomainSubjectKey(name: string, domain: string, brandProfileId: string | null): string {
+  return analystReviewSubjectKey('comparison', ['watch_domain_context', name, domain, brandProfileId]);
+}
+
+/** Earlier releases added the one related Case, when there was one, to the identity of a list's item. */
+export function watchlistSubjectKey(name: string, related: { id: string; domain: string } | null = null): string {
+  return analystReviewSubjectKey('comparison', ['watchlist_change', `watchlist:${name}`, related?.id ?? null, related?.domain ?? null]);
+}
+
+export const watchlistReviewHref = (name: string, domain?: string) =>
+  `/monitor?view=watchlists&watchlist=${encodeURIComponent(name)}${domain ? `&domain=${encodeURIComponent(domain)}` : ''}`;
+
+/**
+ * Whether decisions saved before changes had an order of arrival already covered everything that is waiting. Those
+ * decisions named only the values of the latest check, so each check must match a decision made after it. The same values
+ * seen again later are a new occurrence.
+ */
+function earlierDecisionCovers(view: OutstandingView, reason: string, decision: AnalystReviewStateRecord): boolean {
+  if (view.shortened || view.undated || view.changes.some(change => change.omitted)) return false;
+  const checks = new Map<string, unknown[]>();
+  for (const change of view.changes) change.steps.forEach((step, index) => {
+    const before = index ? change.steps[index - 1]!.value : change.before, rows = checks.get(step.at!) ?? [];
+    checks.set(step.at!, rows);
+    if (domainTransitionReview(change.field, before, step.value)) {
+      rows.push([change.field, before, step.value, classifyWatchlistChange(change.field, before, step.value).kind]);
     }
-    for (const metadata of entry.domainMetadata.slice(0, 2_000)) {
-      const observations = byDomain.get(metadata.domain) ?? [];
-      const latest = latestObservationCohort(
-        observations,
-        (observation) => observation.event.checkedAt,
-      );
-      const retained = [...latest.latest, ...latest.undated];
-      if (!retained.length) continue;
-      for (const context of metadata.contexts.slice(0, 20)) {
-        if (items.length >= 500) {
-          truncated = true;
-          break outer;
-        }
-        const ambiguous = latest.undated.length > 0 || latest.latest.length !== 1;
-        const changes = retained.flatMap((observation) => observation.changes);
-        const observedAt = latest.observedAt ?? '';
-        const prompts = [
-          ...new Set(
-            changes
-              .map((change) => domainTransitionReview(change.field, change.before, change.after))
-              .filter(Boolean),
-          ),
-        ];
-        const sourceScope = [...new Set(changes.map((change) => change.field))].sort();
-        const subjectKey = analystReviewSubjectKey('comparison', [
-          'watch_domain_context',
-          name,
-          metadata.domain,
-          context.brandProfileId,
-        ]);
-        details.push({ subjectKey, changes });
-        items.push({
-          id: `watch-context:${name}:${metadata.domain}:${context.brandProfileId ?? 'local'}`,
-          kind: 'watchlist_change',
-          evidenceFamily: 'comparison',
-          subjectKey,
-          materialFingerprint: analystReviewMaterialFingerprint([
-            metadata.domain,
-            context.brandProfileId,
-            context.reason,
-            // A repeated observation clock alone is not a new transition.
-            changes
-              .map((change) => [change.field, change.before, change.after, change.kind])
-              .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
-          ]),
-          requiresExpiry: true,
-          priority:
-            context.priority === 'p1'
-              ? 'urgent'
-              : context.priority === 'p2' || changes.some((change) => change.tone === 'danger')
-                ? 'high'
-                : 'normal',
-          title: `Review observed changes for ${metadata.domain}`,
-          detail: `${context.brandProfileId ? `Exact Brand context ${context.brandProfileId}` : 'Watchlist-only context'}; analyst priority ${context.priority}. Watch reason: ${context.reason || 'Not assigned'}. Changed fields: ${sourceScope.join(', ')}. ${prompts.join(' ')} ${ambiguous ? 'Source time is missing or tied; no unique latest event is selected.' : 'The earlier value is the last comparable retained baseline; its exact field observation time is not retained.'}`,
-          source: 'Saved watchlist comparable changes',
-          sourceIds: sourceScope,
-          caseDomain: metadata.domain,
-          observedAt,
-          dueAt: context.reviewDueAt,
-          age: analystReviewAgeAt(observedAt, now),
-          completeness:
-            ambiguous ||
-            retained.some(
-              (observation) =>
-                observation.event.omittedChanges > 0 ||
-                observation.event.conclusiveCount < observation.event.resultCount,
-            )
-              ? 'partial'
-              : 'complete',
-          nextAction: 'review',
-          rankingReason:
-            'Suggested attention only. Analyst-set priority is retained and is not automatically changed.',
-          href: `/monitor?view=watchlists&watchlist=${encodeURIComponent(name)}&domain=${encodeURIComponent(metadata.domain)}`,
-          retryHref: null,
-          caseId: null,
-          campaignIds: [],
-          dismissalTarget: null,
-        });
+  });
+  const covers = (at: string, rows: unknown[], decisions: readonly Pick<AnalystReviewStateRecord, 'reviewedFingerprint' | 'reviewedAt'>[]) => {
+    const material = analystReviewMaterialFingerprint([view.domain, view.brandProfileId, reason,
+      rows.sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))]);
+    return decisions.some(saved => saved.reviewedFingerprint === material && Date.parse(saved.reviewedAt) >= Date.parse(at));
+  };
+  const latest = view.lastAt!;
+  return covers(latest, checks.get(latest)!, [decision])
+    && [...checks].every(([at, rows]) => at === latest || covers(at, rows, [decision, ...decision.history]));
+}
+
+function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, member: OutstandingMember | undefined, checkedAt: string | null,
+  decision: AnalystReviewStateRecord | undefined, now: string, brandName: WatchlistReviewOptions['brandName']): AnalystReviewItem {
+  const { name, domain, brandProfileId, context, view, due } = input;
+  const broken = brokenConditionText(input.conditions);
+  const review = member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null;
+  const occurrence = view ? outstandingOccurrence(view) : [domain, brandProfileId, review?.through ?? 0, review?.changedAt ?? null];
+  const status = view ? outstandingStatus(view, checkedAt) : null, limit = view ? outstandingLimitNote(view) : null;
+  const priority = context?.priority ?? 'unassigned', tone = view ? outstandingTone(view) : null;
+  const brand = brandProfileId ? brandName?.(brandProfileId) ?? 'another Brand' : null;
+  // The latest value still holds when every later check confirmed it, so its age counts from the latest check.
+  const confirmedAt = status?.state === 'unconfirmed' ? view!.lastAt : checkedAt ?? view?.lastAt ?? null;
+  const detail = [
+    broken,
+    view ? `${outstandingHeadline(view)}.` : due ? 'The review date set for this domain has arrived.' : broken ? '' : 'No change has been recorded since this was reviewed.',
+    status?.text, limit,
+    view && due ? 'The review date set for this domain has also arrived.' : '',
+    due && !checkedAt ? 'No check of this domain is saved, so there is nothing to compare.' : '',
+    brand ? `Watched for ${brand}.` : '',
+    context?.reason ? `Watch reason: ${context.reason}` : '',
+  ].filter(Boolean).join(' ');
+  return {
+    id: `watch-context:${name}:${domain}:${brandProfileId ?? 'local'}`,
+    kind: 'watchlist_change', evidenceFamily: 'comparison',
+    subjectKey: watchDomainSubjectKey(name, domain, brandProfileId),
+    materialFingerprint: view && !due && decision && earlierDecisionCovers(view, context?.reason ?? '', decision)
+      ? decision.reviewedFingerprint : analystReviewMaterialFingerprint(['watch_outstanding', ...occurrence, due,
+        // Without a recorded change, the broken conditions themselves are what was decided on.
+        ...(broken && !view ? [input.conditions.filter(item => item.waiting).map(item => [item.condition, item.fact])] : [])]),
+    requiresExpiry: true,
+    priority: priority === 'p1' ? 'urgent' : priority === 'p2' || due || broken || tone === 'danger' ? 'high' : 'normal',
+    title: `${domain}: ${view ? `${outstandingFieldLabels(view)} changed` : due ? 'review date reached' : broken ? 'watch condition no longer holds' : 'reviewed changes'}${brand ? ` (${brand})` : ''}`,
+    detail, source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
+    observedAt: (view ? view.undated ? null : normalizeExplicitIsoTimestamp(view.lastAt) : checkedAt) ?? '',
+    dueAt: due, age: view?.undated ? 'unknown' : analystReviewAgeAt(confirmedAt, now),
+    completeness: view ? status!.state === 'unconfirmed' || view.undated || limit ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
+    nextAction: view || !due ? 'review' : 'follow_up',
+    rankingReason: due ? 'Its review date has arrived.' : broken ? 'A condition behind its watch reason stopped holding.' : priority === 'p1' || priority === 'p2' ? 'You gave this domain a high watch priority.'
+      : tone === 'danger' ? 'One of these changes can put visitors or mail at risk.' : 'Listed by the time of its latest change.',
+    href: watchlistReviewHref(name, domain), retryHref: null, caseId: null, campaignIds: [], dismissalTarget: null,
+    ...(view ? { watchlistReview: { name, domain, brandProfileId, token: outstandingReviewToken(view) } } : {}),
+  };
+}
+
+const omittedDetail = (event: WatchlistHistoryEvent) => Math.max(event.omittedChanges, event.changeCount - event.changes.length, 0);
+
+/** The latest check and an older list's lost detail are facts about the list, not about one of its domains. */
+function listItem(name: string, entry: WatchlistEntry, record: WatchlistOutstanding, now: string): AnalystReviewItem | null {
+  const latest = entry.history.at(-1);
+  if (!latest) return null;
+  const missed = Math.max(latest.resultCount - latest.conclusiveCount, latest.webComparisonLimitedCount ?? 0, 0);
+  const lost = record.earlier === 'unknown'
+    ? entry.history.filter(event => record.from === null || !event.checkedAt || event.checkedAt < record.from).reduce((sum, event) => sum + omittedDetail(event), 0) : 0;
+  if (!missed && !lost) return null;
+  const domains = (count: number) => `${count.toLocaleString('en-AU')} ${count === 1 ? 'domain' : 'domains'}`;
+  const observedAt = normalizeExplicitIsoTimestamp(latest.checkedAt) ?? '';
+  return {
+    id: `watchlist:${name}`, kind: 'watchlist_change', evidenceFamily: 'comparison',
+    subjectKey: watchlistSubjectKey(name),
+    // A count that moves from check to check is the same limit. Losing every answer is not.
+    materialFingerprint: analystReviewMaterialFingerprint(['watchlist_limits', name, missed > 0, missed >= latest.resultCount, lost]),
+    requiresExpiry: true, priority: 'normal',
+    title: missed ? `${name}: the latest check could not confirm ${domains(missed)}` : `${name}: ${lost.toLocaleString('en-AU')} earlier ${lost === 1 ? 'change has' : 'changes have'} no detail`,
+    detail: [
+      missed ? `${latest.conclusiveCount.toLocaleString('en-AU')} of ${domains(latest.resultCount)} had a complete answer. A missing answer does not show that nothing changed.` : '',
+      lost ? `An earlier version kept only part of a large check, so ${lost.toLocaleString('en-AU')} ${lost === 1 ? 'change' : 'changes'} cannot be matched to a domain. Compare the list with its current evidence.` : '',
+    ].filter(Boolean).join(' '),
+    source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: null, observedAt, dueAt: null, age: analystReviewAgeAt(observedAt, now),
+    completeness: 'partial', nextAction: missed ? 'refresh' : 'review',
+    rankingReason: 'Checks that could not be confirmed stay listed until a later check is complete.',
+    href: watchlistReviewHref(name), retryHref: null, caseId: null, campaignIds: [], dismissalTarget: null,
+  };
+}
+
+/** The next saved date that can bring an item back or end a decision, or null when none is ahead. */
+export function nextWatchlistReviewTime(watchlists: WatchlistCollection, reviewState: AnalystReviewStateStore | undefined, now: string): number | null {
+  const after = Date.parse(now);
+  let next = Infinity;
+  const consider = (value: string | null | undefined) => { const time = value ? Date.parse(value) : NaN; if (time > after && time < next) next = time; };
+  for (const entry of Object.values(watchlists)) for (const row of entry.domainMetadata ?? []) for (const context of row.contexts) consider(context.reviewDueAt);
+  for (const record of reviewState?.records ?? []) { consider(record.reviewDueAt); consider(record.expiresAt); }
+  return Number.isFinite(next) ? next : null;
+}
+
+/**
+ * Save a decision and, when it resolves watchlist changes, mark exactly those changes as reviewed. The caller writes both
+ * documents together, so a change that arrived after the item was shown refuses the whole decision.
+ */
+export function applyWatchlistReviewDecision(documents: { watchlists: WatchlistCollection; reviewState: AnalystReviewStateStore }, item: AnalystReviewItem,
+  input: Parameters<typeof setAnalystReviewDecision>[2] & { reviewedAt: string }): { watchlists: WatchlistCollection; reviewState: AnalystReviewStateStore } {
+  const reviewState = setAnalystReviewDecision(documents.reviewState, item, input), shown = item.watchlistReview;
+  if (input.disposition !== 'resolved' || !shown) return { ...documents, reviewState };
+  const request = { domain: shown.domain, brandProfileId: shown.brandProfileId, token: shown.token, reviewedAt: input.reviewedAt };
+  return { watchlists: reviewWatchlistChanges(documents.watchlists, shown.name, [request]), reviewState };
+}
+
+/** A decision keeps its place while its own evidence or reminder still applies, even when nothing new is waiting. */
+export function analystReviewDecisionApplies(lifecycle: AnalystReviewLifecycle): boolean {
+  return lifecycle.decision !== null && (!lifecycle.invalidated || lifecycle.reviewDue);
+}
+
+export function projectWatchlistReviews(watchlists: WatchlistCollection, now: string, options: WatchlistReviewOptions = {}): WatchlistReviewProjection {
+  const decisions = prepareAnalystReviewLifecycle(options.reviewState, now);
+  const saved = new Map(decisions.records.map(record => [record.subjectKey, record] as const));
+  const nowMs = Date.parse(now), entries = Object.entries(watchlists);
+  const output: WatchlistReviewProjection = { rows: [], lists: [], currentSubjectKeys: [], truncated: entries.length > MAX_REVIEW_LISTS };
+  for (const [name, entry] of entries.slice(0, MAX_REVIEW_LISTS)) {
+    const outstanding = watchlistOutstanding(entry), contexts = watchlistReviewContexts(entry);
+    const list = listItem(name, entry, outstanding, now), listSubject = watchlistSubjectKey(name);
+    if (list) output.lists.push(list);
+    // An elapsed reminder on an older list-wide decision still surfaces when its evidence has left the history.
+    const listDecision = saved.get(listSubject);
+    if (listDecision && ![listDecision.reviewDueAt, listDecision.expiresAt].some(time => time !== null && Date.parse(time) <= nowMs)) output.currentSubjectKeys.push(listSubject);
+    const members = new Map(outstanding.members.map(member => [member.domain, member]));
+    const metadata = new Map((entry.domainMetadata ?? []).map(row => [row.domain, row.contexts]));
+    const checked = new Map(entry.results.map(row => [row.domain, normalizeExplicitIsoTimestamp(row.observedAt)])), evidence = conditionEvidence(entry);
+    for (const domain of new Set([...metadata.keys(), ...members.keys()])) {
+      const member = members.get(domain), ids = contexts(domain);
+      for (const brandProfileId of ids.length ? ids : [null]) {
+        // Hashing every watched domain is only useful when a saved decision could match it.
+        const decision = saved.size ? saved.get(watchDomainSubjectKey(name, domain, brandProfileId)) : undefined;
+        const context = metadata.get(domain)?.find(value => value.brandProfileId === brandProfileId) ?? null;
+        const found = member ? outstandingForReview(member, brandProfileId) : null;
+        const view = found && reviewableOutstanding(found) ? found : null;
+        const dueAt = normalizeExplicitIsoTimestamp(context?.reviewDueAt), due = dueAt && Date.parse(dueAt) <= nowMs ? dueAt : null;
+        const conditions = context?.conditions
+          ? reviewWatchConditions(context, evidence(domain), view, member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null) : [];
+        const waiting = conditions.some(item => item.waiting);
+        if (!view && !due && !waiting && !decision) continue;
+        const base = { name, domain, brandProfileId, context, view, due, conditions };
+        const item = watchlistItem(base, member, checked.get(domain) ?? null, decision, now, options.brandName);
+        const lifecycle = decisions.evaluate(item);
+        if (decision) output.currentSubjectKeys.push(item.subjectKey);
+        // Reviewed evidence that has only grown old does not become new work.
+        const settled = !view && !waiting && decision?.disposition === 'resolved' && decision.reviewedFingerprint === item.materialFingerprint
+          && !lifecycle.reviewDue && !lifecycle.expired && Date.parse(decision.reviewedAt) <= nowMs;
+        if (settled ? lifecycle.state !== 'resolved' : !view && !due && !waiting && !analystReviewDecisionApplies(lifecycle)) continue;
+        if (output.rows.length >= MAX_WATCHLIST_REVIEW_ITEMS) { output.truncated = true; return output; }
+        output.rows.push({ ...base, item, lifecycle });
       }
     }
   }
-  return { items, details, truncated };
+  return output;
 }

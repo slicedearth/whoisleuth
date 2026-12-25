@@ -2,7 +2,7 @@ import { INVESTIGATION_PLAN_RECIPES, RUNNABLE_INVESTIGATION_PLAN_RECIPES } from 
 import { positional, OPTIONAL_FILE_POSITIONAL, constraint, commandSeed, integer, BASE_INTEGER_RANGE, file, optionDefinition } from './command-definition.mts';
 import { DOMAIN_FEED_CATALOGUE } from '../packages/monitoring/domain-feed-selection.mts';
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
-import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
+import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_REVIEW_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA } from '../packages/contracts/monitoring-plan.mts';
 
 export const WORKFLOW_COMMAND_DEFINITIONS = Object.freeze({
   'monitor-tick': commandSeed({
@@ -20,6 +20,18 @@ export const WORKFLOW_COMMAND_DEFINITIONS = Object.freeze({
     schemaIdentifiers: Object.freeze([MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_SCHEMA, LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_TICK_PREVIEW_SCHEMA, 'whoisleuth.watchlists']),
     primaryArtefacts: Object.freeze(['Private resumable monitor state', 'Ordinary Watchlist export']), planSupport: true,
     additionalOutputFormats: Object.freeze([]), bootstrapProfile: 'allowed',
+  }),
+  'monitor-review': commandSeed({
+    reference: { description: 'Show what changed in local monitoring and record that you reviewed it.',
+      example: 'whoisleuth monitor-review monitor-state.json',
+      boundary: 'Reads one private state file written by monitor-tick and makes no request. Changes stay listed until they are reviewed, however many checks follow. Each output ends with a review code for exactly the changes it shows; pass it to --acknowledge with the same --select values to record the review in the state file. If anything changed since then, the code no longer matches and nothing is recorded. A review is not a verdict, does not affect later checks and is not sent to a browser workspace or hosted monitoring. The state file is locked and atomically replaced. States from earlier versions can show only the changes that their short history still holds.' },
+    collection: { scope: 'One selected local state file; no requests.' },
+    summary: 'Review what changed in local monitoring', options: ['--select', '--acknowledge', '--json', '--quiet', '--no-color'],
+    optionOverrides: { '--select': optionDefinition('text', 'Show or review only this exact domain; repeat for more domains.', { occurrence: 'repeatable' }) },
+    positionals: Object.freeze([positional('state', 'file', 1, 1)]), constraints: Object.freeze([]),
+    handlerOwner: 'workflow', networkEffect: 'offline', common: false,
+    schemaIdentifiers: Object.freeze([LOCAL_MONITOR_STATE_SCHEMA, LOCAL_MONITOR_REVIEW_SCHEMA]), primaryArtefacts: Object.freeze(['Changes awaiting review', 'Private monitor state with recorded reviews']),
+    planSupport: true, additionalOutputFormats: Object.freeze([]), bootstrapProfile: 'allowed',
   }),
   'domain-feed': commandSeed({
     reference: { description: 'Review exact hosts or literal terms in a selected local plain-domain feed.',

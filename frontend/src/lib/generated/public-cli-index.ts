@@ -1,7 +1,7 @@
 // Generated from canonical runtime-neutral metadata. Do not edit by hand.
 export const PUBLIC_CLI_INDEX = {
   "version": "2.14.0",
-  "commandCount": 64,
+  "commandCount": 65,
   "groups": [
     "investigate",
     "respond",
@@ -449,6 +449,15 @@ export const PUBLIC_CLI_INDEX = {
       "networkEffect": "conditional_network",
       "networkDefault": "Offline unless --approve-network",
       "options": "--help --output --force --config --profile --palette --state --preview-state --approve-network --json --events --quiet --no-color"
+    },
+    {
+      "id": "monitor-review",
+      "summary": "Review what changed in local monitoring",
+      "group": "assure",
+      "common": false,
+      "networkEffect": "offline",
+      "networkDefault": null,
+      "options": "--help --output --force --config --profile --palette --select --acknowledge --json --quiet --no-color"
     },
     {
       "id": "assurance",

@@ -1,3 +1,4 @@
+import { SCHEDULED_MONITOR_SCHEMA_VERSION, SCHEDULED_MONITOR_SUPPORTED_VERSIONS } from '../packages/contracts/monitoring-portability.mts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -50,10 +51,9 @@ describe('extracted domain lifecycle contracts', () => {
 
   test('admits every readable compatibility fixture through its canonical validator', async () => {
     assert.ok(parseSerializedHandoff(await readFile(`${FIXTURE_ROOT}candidate-handoff-v2.json`, 'utf8')));
-    assert.equal(
-      normalizeScheduledMonitorState(await fixture(`${FIXTURE_ROOT}scheduled-monitor-v1.json`)).version,
-      1,
-    );
+    for (const version of SCHEDULED_MONITOR_SUPPORTED_VERSIONS) {
+      assert.equal(normalizeScheduledMonitorState(await fixture(`${FIXTURE_ROOT}scheduled-monitor-v${version}.json`)).version, SCHEDULED_MONITOR_SCHEMA_VERSION);
+    }
     assert.ok(normalizeScheduledMonitorDelivery(await fixture(`${FIXTURE_ROOT}scheduled-monitor-delivery-v1.json`)));
     assert.ok(parseCacaoInvestigationPlaybook(await fixture(`${FIXTURE_ROOT}investigation-cacao-profile-v2.json`)));
     assert.ok(parseWebCaptureSummary(await fixture(`${FIXTURE_ROOT}web-capture-summary-v1.json`)));
@@ -65,8 +65,8 @@ describe('extracted domain lifecycle contracts', () => {
     const candidate = await fixture(`${FIXTURE_ROOT}candidate-handoff-v2.json`) as Record<string, unknown>;
     assert.equal(parseSerializedHandoff(JSON.stringify({ ...candidate, version: 3 })), null);
 
-    const monitor = await fixture(`${FIXTURE_ROOT}scheduled-monitor-v1.json`) as Record<string, unknown>;
-    assert.throws(() => normalizeScheduledMonitorState({ ...monitor, version: 2 }), /unsupported schema version/u);
+    const monitor = await fixture(`${FIXTURE_ROOT}scheduled-monitor-v${SCHEDULED_MONITOR_SCHEMA_VERSION}.json`) as Record<string, unknown>;
+    assert.throws(() => normalizeScheduledMonitorState({ ...monitor, version: SCHEDULED_MONITOR_SCHEMA_VERSION + 1 }), /unsupported schema version/u);
 
     const cacao = structuredClone(await fixture(`${FIXTURE_ROOT}investigation-cacao-profile-v2.json`)) as Record<string, unknown>;
     const extensions = cacao.playbook_extensions as Record<string, Record<string, unknown>>;

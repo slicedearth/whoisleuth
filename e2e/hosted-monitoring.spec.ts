@@ -6,6 +6,7 @@ import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLoc
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 
 const NOW = '2026-07-16T12:00:00.000Z';
 const WATCHLIST_KEY = 'whois-rdap-watchlist-v1';
@@ -103,7 +104,7 @@ function managementResponse(
     total + (item.enabled ? item.domainCount * (7 * 24 / item.intervalHours) : 0)
   ), 0);
   return {
-    state: { schema: 'whoisleuth.scheduled-monitor', version: 1, watchlists },
+    state: { schema: 'whoisleuth.scheduled-monitor', version: SCHEDULED_MONITOR_SCHEMA_VERSION, watchlists },
     capacity: {
       version: 1,
       triggerIntervalMinutes: 5,
@@ -625,6 +626,7 @@ test('replacing a hosted watchlist previews exact membership, cadence, history a
   expect(mock.commands).toHaveLength(1);
 
   // A successful refresh followed by a fresh review is what can be sent.
+  await expect(again).toBeEnabled();
   await again.press('Enter');
   await expect.poll(mock.reads).toBe(readsBeforeConflict + 3);
   await expect(review.getByRole('heading', { level: 3 })).toBeFocused();

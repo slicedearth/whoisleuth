@@ -13,14 +13,19 @@ import {
   assertScheduledMonitorStaticBudget,
   createScheduledWatchlist,
   isScheduledMonitorId,
+  MAX_SCHEDULED_DOMAINS,
   MAX_SCHEDULED_WATCHLISTS,
   nextScheduledMonitorRevision,
   normalizeScheduledMonitorState,
   normalizeScheduledWatchlistName,
+  reviewScheduledWatchlistChanges,
+  ScheduledMonitorCapacityError,
   scheduledMonitorPublicState,
   type ScheduledMonitorRecoveryReport,
   type ScheduledWatchlist,
 } from '../packages/monitoring/scheduled-monitor-model.mts';
+import { retainOutstandingMembers } from '../packages/workspace/watchlist-outstanding.mts';
+import { watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import {
   isScheduledWatchlistContentPrecondition,
   scheduledWatchlistContentPrecondition,
@@ -54,7 +59,7 @@ type ScheduledMonitorManagerOptions = {
 };
 type ScheduledMonitorCommand = Record<string, unknown>;
 type ScheduledMonitorCommandResult = {
-  action: 'created' | 'updated' | 'deleted' | 'unchanged';
+  action: 'created' | 'updated' | 'deleted' | 'unchanged' | 'reviewed';
   id: string;
 };
 type CapacityReport = {
@@ -83,6 +88,8 @@ const CREATE_KEYS = new Set(['action', 'name', 'entry', 'intervalHours']);
 // expectedContent is an optional reviewed-content precondition; clients that omit it keep the original update behaviour.
 const UPDATE_KEYS = new Set(['action', 'id', 'name', 'entry', 'intervalHours', 'enabled', 'expectedContent']);
 const DELETE_KEYS = new Set(['action', 'id']);
+const REVIEW_KEYS = new Set(['action', 'id', 'reviews']);
+const REVIEW_ITEM_KEYS = new Set(['domain', 'token']);
 
 const MANAGEMENT_ERROR_CODES = Object.freeze({
   INVALID_REQUEST: 'SCHEDULED_MONITOR_INVALID_REQUEST',
@@ -199,6 +206,17 @@ function normalizeCommand(value: unknown): ScheduledMonitorCommand {
   if (command.action === 'delete') {
     if (!hasOnlyKeys(command, DELETE_KEYS) || !Object.hasOwn(command, 'id')) {
       managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The delete action is incomplete or contains unsupported fields.');
+    }
+    return command;
+  }
+  if (command.action === 'review') {
+    if (!hasOnlyKeys(command, REVIEW_KEYS) || !Object.hasOwn(command, 'id') || !Array.isArray(command.reviews)
+      || !command.reviews.length || command.reviews.length > MAX_SCHEDULED_DOMAINS
+      || command.reviews.some((item) => {
+        const review = plainRecord(item);
+        return !review || !hasOnlyKeys(review, REVIEW_ITEM_KEYS) || typeof review.domain !== 'string' || typeof review.token !== 'string';
+      })) {
+      managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'The review action is incomplete or contains unsupported fields.');
     }
     return command;
   }
@@ -388,7 +406,9 @@ function applyUpdate(
           : current.nextRunAt || timestamp)
       : null,
     status: enabled ? 'idle' : 'paused',
-    ...(replacement ? { entry: replacement.entry, sources: replacement.sources } : {}),
+    // New evidence does not review the changes that still wait on the domains that remain.
+    ...(replacement ? { sources: replacement.sources, entry: { ...replacement.entry,
+      outstanding: retainOutstandingMembers(watchlistOutstanding(current.entry), new Set(replacement.sources.map((source) => source.domain)), () => [null]) } } : {}),
   };
   const watchlists = [...state.watchlists];
   watchlists[index] = nextWatchlist;
@@ -402,6 +422,32 @@ function applyUpdate(
     state: next,
     result: { action: 'updated', id: current.id },
   };
+}
+
+/** One review shared by everyone signed in here. It covers only the changes that were shown and never a later one. */
+function applyReview(
+  state: ScheduledMonitorState,
+  command: ScheduledMonitorCommand,
+  timestamp: string,
+): RepositoryUpdate<ScheduledMonitorCommandResult> {
+  if (!isScheduledMonitorId(command.id)) {
+    managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, 'Scheduled watchlist identifier is invalid.');
+  }
+  const id = command.id;
+  if (!state.watchlists.some((watchlist) => watchlist.id === id)) {
+    managementError(MANAGEMENT_ERROR_CODES.NOT_FOUND, 'The scheduled watchlist was not found.');
+  }
+  try {
+    const reviews = command.reviews as readonly { domain: string; token: string }[];
+    return { state: reviewScheduledWatchlistChanges(state, id, reviews, timestamp), result: { action: 'reviewed', id } };
+  } catch (error) {
+    if (error instanceof ScheduledMonitorCapacityError) {
+      managementError(MANAGEMENT_ERROR_CODES.LIMIT_REACHED, 'Hosted monitoring storage is full. No review was recorded.');
+    }
+    if (error instanceof TypeError) managementError(MANAGEMENT_ERROR_CODES.INVALID_REQUEST, error.message);
+    managementError(MANAGEMENT_ERROR_CODES.PRECONDITION_FAILED,
+      'These changes were updated or reviewed after they were opened. Refresh them; no review was recorded.');
+  }
 }
 
 function applyDelete(
@@ -437,6 +483,7 @@ function applyScheduledMonitorCommand(
   if (command.action === 'create') {
     return applyCreate(state, command, timestamp, generatedId(options.randomUUID));
   }
+  if (command.action === 'review') return applyReview(state, command, timestamp);
   return applyUpdate(state, command, timestamp);
 }
 

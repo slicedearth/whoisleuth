@@ -413,6 +413,7 @@ const CLI_OPERATION_POLICY = Object.freeze({
   'domain-control': OFFLINE_PER_SOURCE,
   'monitor-once': Object.freeze({ kind: 'monitor' }),
   'monitor-tick': Object.freeze({ kind: 'local_monitor' }),
+  'monitor-review': OFFLINE_ALL_OR_NOTHING,
   assurance: OFFLINE_PER_SOURCE,
   'change-packet': offlinePolicy('explicit_document', ['complete', 'partial', 'blocked']),
   'sharing-review': offlinePolicy('explicit_document', ['complete', 'partial', 'blocked']),
@@ -1217,6 +1218,7 @@ const capabilities: readonly CapabilityDefinition[] = Object.freeze([
     outcomes: LOCAL_OUTCOMES,
     privacyLimitations: [
       'Saved monitoring state is not refreshed automatically unless a separately configured worker is used.',
+      'A recorded change, its earlier value and up to four later values stay in the watchlist until they are reviewed or the domain or list is removed. A review states only that someone looked at the change.',
     ],
     legacyCapability: { status: 'local_only', execution: 'browser', scanModes: ['fast', 'deep'] },
   }),
@@ -1376,6 +1378,7 @@ const capabilities: readonly CapabilityDefinition[] = Object.freeze([
     outcomes: ['complete', 'partial', 'blocked', 'unavailable', 'budget_exhausted'],
     privacyLimitations: [
       'The worker retains only the documented compact encrypted projection and is not general evidence custody.',
+      'Recorded changes stay in that projection until they are reviewed or the domain or list is removed. One shared review applies to everyone signed in to the deployment and does not name its author.',
       'Disabling collection does not delete retained ciphertext; deletion remains deliberate.',
       'An optional operator-configured alert receives only a generated watchlist ID, run status, change count and check time with fixed schema and explanation. Names, domains and evidence are excluded; delivery stops with the monitoring cycle.',
     ],

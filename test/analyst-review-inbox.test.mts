@@ -142,7 +142,7 @@ function watchlists(domain = 'changed.invalid'): WatchlistCollection {
     Priority: {
       domainMetadata: [],
       updatedAt: '2026-07-27T10:00:00.000Z',
-      results: [],
+      results: [{ domain, availability: 'registered', observedAt: '2026-07-27T10:00:00.000Z' } as WatchlistCollection[string]['results'][number]],
       baseline: [],
       history: [{
         checkedAt: '2026-07-27T10:00:00.000Z',
@@ -178,23 +178,19 @@ describe('analyst review inbox', () => {
     }
   });
 
-  test('selects material-change cohorts by check time and invalidates same-count content changes', () => {
+  test('an older list gives each changed domain one review, whatever the order of its history', () => {
     const source = watchlists();
     const older = source.Priority!.history[0]!;
+    const results = [...source.Priority!.results, { ...source.Priority!.results[0]!, domain: 'recent.example' }];
     const recent = { ...older, checkedAt: '2026-07-28T07:00:00Z', changes: older.changes.map((change) => ({ ...change, domain: 'recent.example' })) };
-    const project = (history: WatchlistCollection[string]['history']) => buildAnalystReviewInbox({ watchlists: { Priority: { ...source.Priority!, history } } }, NOW).items[0]!;
-    const selected = project([recent, older]);
-    assert.equal(selected.observedAt, '2026-07-28T07:00:00.000Z');
-    assert.deepEqual(project([older, recent]), selected);
-    const conflict = { ...recent, checkedAt: '2026-07-28T17:00:00+10:00', changes: older.changes };
-    const ambiguous = project([recent, conflict]);
-    assert.equal(ambiguous.completeness, 'inconclusive');
-    assert.match(ambiguous.detail, /share the latest check time/u);
-    assert.deepEqual(project([conflict, recent]), ambiguous);
-    assert.equal(project([{ ...older, checkedAt: '' }, recent]).age, 'unknown');
-    const changed = project([{ ...recent, changes: older.changes }]);
-    assert.equal(changed.subjectKey, selected.subjectKey);
-    assert.notEqual(changed.materialFingerprint, selected.materialFingerprint);
+    const project = (history: WatchlistCollection[string]['history']) => buildAnalystReviewInbox({ watchlists: { Priority: { ...source.Priority!, results, history } } }, NOW).items
+      .filter(item => item.caseDomain !== null).map(item => [item.caseDomain, item.observedAt, item.age, item.completeness]).sort();
+    const separate = [['changed.invalid', '2026-07-27T10:00:00.000Z', 'current', 'complete'], ['recent.example', '2026-07-28T07:00:00.000Z', 'current', 'complete']];
+    assert.deepEqual(project([older, recent]), separate);
+    assert.deepEqual(project([recent, older]), separate);
+    const unknown = project([{ ...older, checkedAt: null }, recent]);
+    assert.deepEqual(unknown[0], ['changed.invalid', '', 'unknown', 'partial'], 'a missing check time is shown, not guessed');
+    assert.deepEqual(unknown[1], separate[1]);
   });
 
   test('orders unknown dates and then newest observations without a non-finite comparator', () => {
@@ -212,14 +208,15 @@ describe('analyst review inbox', () => {
       watchlists: watchlists(),
       bulkSessions: [bulkSession()],
     }, NOW);
-    assert.equal(inbox.counts.all, 4);
+    // The changed domain and the unconfirmed half of the same check are separate facts.
+    assert.equal(inbox.counts.all, 5);
     assert.equal(inbox.counts.overdue, 1);
     assert.equal(inbox.items[0]?.kind, 'case_action');
-    assert.equal(inbox.items.find((item) => item.kind === 'watchlist_change')?.completeness, 'partial');
+    assert.deepEqual(inbox.items.filter((item) => item.kind === 'watchlist_change').map(item => [item.caseDomain, item.completeness]).sort(), [[null, 'partial'], ['changed.invalid', 'complete']]);
     assert.equal(inbox.items.find((item) => item.kind === 'case')?.completeness, 'inconclusive');
     assert.equal(inbox.items.find((item) => item.kind === 'bulk_session')?.href, '/bulk#bulk-sessions-title');
-    assert.equal(inbox.admission.displayed, 4);
-    assert.equal(inbox.admission.totalAtLeast, 4);
+    assert.equal(inbox.admission.displayed, 5);
+    assert.equal(inbox.admission.totalAtLeast, 5);
     assert.equal(inbox.admission.omittedAtLeast, 0);
     assert.equal(inbox.admission.totalIsExact, true);
     assert.equal(inbox.truncated, false);
@@ -231,7 +228,7 @@ describe('analyst review inbox', () => {
       watchlists: watchlists(),
       bulkSessions: [bulkSession()],
     }, NOW);
-    assert.equal(analystReviewQueue(inbox.items.find((item) => item.kind === 'watchlist_change')!, NOW), 'changed');
+    assert.equal(analystReviewQueue(inbox.items.find((item) => item.kind === 'watchlist_change')!, NOW), 'needs_action', 'nothing was reviewed before');
     assert.equal(analystReviewQueue(inbox.items.find((item) => item.kind === 'case_action')!, NOW), 'needs_action');
     assert.equal(analystReviewQueue(inbox.items.find((item) => item.kind === 'bulk_session')!, NOW), 'needs_action');
     const reviewed = inbox.items.find((item) => item.kind === 'case_action')!;
@@ -353,16 +350,16 @@ describe('analyst review inbox', () => {
     const target = 'login.review.invalid';
     matching.evidenceHistory = createCase({ domain: matching.domain, evidence: { inputHostname: target, scanDepth: 'deep', availability: 'registered' } }, NOW).evidenceHistory;
     const linked = buildAnalystReviewInbox({ cases: [matching], watchlists: watchlists(target) }, NOW)
-      .items.find((item) => item.kind === 'watchlist_change');
+      .items.find((item) => item.kind === 'watchlist_change' && item.caseDomain === target);
     assert.equal(linked?.caseId, matching.id);
-    assert.equal(linked?.href, '/cases?case=case-one&section=evidence');
+    assert.equal(linked?.href, `/monitor?view=watchlists&watchlist=Priority&domain=${target}`);
     assert.match(linked?.detail ?? '', /Related Case: review\.invalid/u);
 
     const second = caseRecord();
     second.id = 'case-two';
     second.domain = target;
     const ambiguous = buildAnalystReviewInbox({ cases: [matching, second], watchlists: watchlists(target) }, NOW)
-      .items.find((item) => item.kind === 'watchlist_change');
+      .items.find((item) => item.kind === 'watchlist_change' && item.caseDomain === target);
     assert.equal(ambiguous?.caseId, null);
     assert.match(ambiguous?.href ?? '', /^\/monitor\?view=watchlists/u);
     assert.match(ambiguous?.detail ?? '', /2 Cases match/u);
@@ -510,7 +507,7 @@ describe('analyst review inbox', () => {
     record.status = 'resolved';
     record.actions[0]!.state = 'terminal';
     const unchanged = watchlists();
-    unchanged.Priority!.history[0]!.changeCount = 0;
+    Object.assign(unchanged.Priority!.history[0]!, { changeCount: 0, conclusiveCount: 2, changes: [] });
     const session = bulkSession();
     session.state = 'complete';
     assert.equal(buildAnalystReviewInbox({ cases: [record], watchlists: unchanged, bulkSessions: [session] }, NOW).items.length, 0);

@@ -330,25 +330,26 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   async function recordAnalystReviewDecision(item:AnalystReviewItem,input:{disposition:AnalystReviewDisposition;rationale:string;expiresAt:string|null;reviewDueAt:string|null}){
     analystReviewState=await saveAnalystReviewDecision(item,input);
     analystReviewStateSourceState='ready';
-    caseMessage=`Recorded ${input.disposition.replaceAll('_',' ')} for ${item.title}. The retained evidence, Case disposition, score, and collection state were not changed.`;
+    const reviewedChanges=input.disposition==='resolved'&&item.watchlistReview;
+    caseMessage=`Recorded ${input.disposition.replaceAll('_',' ')} for ${item.title}. ${reviewedChanges?'These changes are also marked as reviewed in the watchlist. ':''}The retained evidence, Case disposition, score, and collection state were not changed.`;
+    if(reviewedChanges){try{await refresh();}catch{caseMessage+=' Refreshing the watchlists failed. Reload to show the saved review there.';}}
   }
   function prunedNote(pruned:number){return pruned?` (pruned ${pruned} old evidence snapshot${pruned===1?'':'s'} to stay within storage)`:'';}
 
   let appliedMonitorRouteKey='';
-  let watchlistFocusId: string | null = null;
+  let watchlistFocusIds: readonly string[] = [];
 
   function restoreWatchlistTarget(){
-    if (!watchlistFocusId) return;
-    const target = document.getElementById(watchlistFocusId);
+    const target = watchlistFocusIds.map(id => document.getElementById(id)).find(element => element !== null);
     if (!target) return;
-    watchlistFocusId = null;
+    watchlistFocusIds = [];
     target.scrollIntoView({block:'start'});
     target.focus({preventScroll:true});
   }
 
   async function applyMonitorRouteTarget(currentUrl: URL, routeKey: string, loadedWatchlists: Watchlists, watchlistState: typeof watchlistsSourceState) {
     if (routeKey === appliedMonitorRouteKey) return;
-    watchlistFocusId = null;
+    watchlistFocusIds = [];
     const target = monitorRouteTarget(currentUrl);
     const returnId = monitorViewFromUrl(currentUrl) === 'watchlists' ? currentUrl.searchParams.get('watchlist-return') : null;
     if (target.kind !== 'watchlist' && !returnId) { appliedMonitorRouteKey = routeKey; return; }
@@ -361,9 +362,11 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       return;
     }
     selectWatchlist(name);
-    if (returning && watchlistHistoryDomains(loadedWatchlists[name] ?? null).domains.includes(returning.domain)) focusedDomain = returning.domain;
+    const domain = returnId ? returning?.domain : target.kind === 'watchlist' ? target.domain : undefined;
+    if (domain && watchlistHistoryDomains(loadedWatchlists[name] ?? null).domains.includes(domain)) focusedDomain = domain;
     changedOnly = false;
-    watchlistFocusId = focusedDomain ? 'domain-history-heading' : 'watchlist-history';
+    // A link from the review inbox opens the waiting change itself. Its history follows below.
+    watchlistFocusIds = [...(domain && !returnId ? [`watch-review-${domain}`] : []), ...(focusedDomain ? ['domain-history-heading'] : []), 'watchlist-history'];
     await tick();
     if (monitorRouteKey(new URL(page.url.href)) !== routeKey) return;
     restoreWatchlistTarget();
@@ -558,7 +561,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/MonitorActivityHeatmap.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
-    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,history,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,history,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,reviewState:analystReviewStateSourceState==='ready'?analystReviewState:undefined,onreviewed:(saved:Watchlists)=>{watchlists=saved;},openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."

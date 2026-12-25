@@ -6,13 +6,18 @@
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import MonitorDomainTimeline from '#lib/components/MonitorDomainTimeline.svelte';
+  import OutstandingChanges from '#lib/components/OutstandingChanges.svelte';
   import WatchlistDomainMetadata from '#lib/components/WatchlistDomainMetadata.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
   import type { WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
+  import { waitingWatchlistRows, type WaitingWatchlistRow } from '#lib/analysis/watchlist-review-rows.ts';
+  import type { AnalystReviewStateStore } from '#lib/analysis/analyst-review-state.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
+  import { formatWatchlistValue, watchlistFieldLabel, watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
   import {
-    fieldLabels,
-    formatValue,
     projectWatchlistDomainHistory,
+    saveWatchlistReviews,
+    updateWatchContexts,
     watchlistHistoryDomains,
     watchlistActiveDomains,
     type WatchlistEntry,
@@ -41,6 +46,8 @@
     formatDate,
     refresh,
     brandNames,
+    reviewState,
+    onreviewed,
   }: {
     watchlists: Watchlists;
     names: string[];
@@ -62,17 +69,36 @@
     formatDate: (value: string | null) => string;
     refresh: () => Promise<unknown>;
     brandNames: WatchBrandNames;
+    /** Decisions saved in the review inbox, once they could be read. */
+    reviewState?: AnalystReviewStateStore | undefined;
+    onreviewed: (saved: Watchlists) => void;
   } = $props();
 
   const PAGE_SIZE=25;
   let page=$state(1);
   let componentRoot=$state<HTMLElement>();
+  let reasons=$state<WatchlistDomainMetadata>();
   const pageCount=$derived(Math.max(1,Math.ceil(names.length/PAGE_SIZE)));
   const currentPage=$derived(Math.min(page,pageCount));
   const pagedNames=$derived(names.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE));
   const domainOptions=$derived(watchlistHistoryDomains(entry));
   const domainHistory=$derived(focusedDomain?projectWatchlistDomainHistory(entry,focusedDomain):null);
   const currentDomainEvidence=$derived(entry?.results.find(record=>record.domain===focusedDomain));
+  // A saved date can bring a domain back while this page stays open.
+  let passed=$state(0);
+  const review=$derived.by(()=>{passed;return waitingWatchlistRows(watchlists,new Date().toISOString(),{reviewState,brandName:id=>brandNames.get(id)??null});});
+  $effect(()=>{if(review.next!==null&&$reviewClock>=review.next)passed=$reviewClock;});
+  const waitingCount=(name:string)=>new Set(review.lists.get(name)?.filter(row=>!row.setAside).map(row=>row.domain)).size;
+  const checked=$derived(new Map(entry?.results.map(row=>[row.domain,typeof row.observedAt==='string'?row.observedAt:null])));
+  async function reschedule(row:WaitingWatchlistRow,reviewDueAt:string|null){
+    if(!row.context)throw new Error('This domain has no saved watch context. Nothing was changed.');
+    onreviewed(await updateWatchContexts(row.name,[{domain:row.domain,expected:row.context,input:{...row.context,reviewDueAt}}]));
+  }
+  async function showHistory(domain:string){
+    setFocusedDomain(domain);
+    await tick();
+    document.getElementById('domain-history-heading')?.focus();
+  }
   function setPage(value:number){page=Math.min(pageCount,Math.max(1,Math.trunc(value)));}
   async function removeAndFocus(name:string){
     const origin=document.activeElement;
@@ -125,11 +151,12 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
     <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" {@attach horizontalKeyboardScroll}>
       <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Awaiting review</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
         <tbody>{#each pagedNames as name}{const item = $derived(watchlists[name])}{#if item}{const latest = $derived(item.history.at(-1))}
           <tr>
             <th scope="row">{name}</th><td>{#if item.membershipRecovery}Paused — recovery required{:else}{watchlistActiveDomains(item).length}{/if}</td><td>{item.history.length}</td>
             <td><span class={{ changed: (latest?.changeCount || 0) > 0 }}>{latest?.changeCount || 0}</span></td>
+            <td>{const waiting = $derived(waitingCount(name))}<span class={{ changed: waiting > 0 }}>{waiting}{review.truncated ? ' or more' : ''}</span></td>
             <td>{formatDate(item.updatedAt)}</td>
             <td><div class="actions toolbar">
               <button class="btn small" onclick={() => rescan(name)} disabled={Boolean(item.membershipRecovery)}>Rescan in Bulk</button>
@@ -156,7 +183,11 @@
       <button class="btn" onclick={downloadWatchlists}>Export preserved watchlists</button>
     </section>
   {/if}
-  <WatchlistDomainMetadata name={selected} {entry} {brandNames} onrefresh={refresh} />
+  <div class="awaiting card">
+    <OutstandingChanges id="watch-review" name={selected} rows={review.lists.get(selected) ?? []} record={watchlistOutstanding(entry)} truncated={review.truncated} {checked} {brandNames} {focusedDomain}
+      disabled={Boolean(entry.membershipRecovery)} onreview={async shown => onreviewed(await saveWatchlistReviews(selected, shown))} onreschedule={reschedule} onreason={row => void reasons?.edit(row.domain, row.brandProfileId)} onhistory={domain => void showHistory(domain)} />
+  </div>
+  <WatchlistDomainMetadata bind:this={reasons} name={selected} {entry} {brandNames} onrefresh={refresh} />
   <MonitoringPlan name={selected} {entry} />
   <section id="watchlist-history" class="history card" aria-labelledby="watchlist-history-title" tabindex="-1">
     <header class="section-head">
@@ -211,7 +242,7 @@
                 {#each event.groups as group}
                   <section class="change-group" aria-label={`${group.label} changes`}>
                     <h4>{group.label}</h4>
-                    <ul>{#each group.changes as change}<li class={change.tone}><span>{fieldLabels[change.field] || change.field}</span><small>{formatValue(change.before, change.field)} → {formatValue(change.after, change.field)}</small></li>{/each}</ul>
+                    <ul>{#each group.changes as change}<li class={change.tone}><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small></li>{/each}</ul>
                   </section>
                 {/each}
               </article>
@@ -222,7 +253,7 @@
         {/if}
       </section>
     {:else}
-      <div class="events">{#each [...history].reverse() as event}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<ul>{#each event.changes as change}<li class={change.tone}><strong>{change.domain}</strong><span>{fieldLabels[change.field] || change.field}</span><small>{formatValue(change.before, change.field)} → {formatValue(change.after, change.field)}</small></li>{/each}</ul>{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
+      <div class="events">{#each [...history].reverse() as event}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<ul>{#each event.changes as change}<li class={change.tone}><strong>{change.domain}</strong><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small></li>{/each}</ul>{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
     {/if}
   </section>
 {/if}
@@ -231,8 +262,9 @@
   .message{color:var(--accent);font-size:var(--text-sm)}
   .wl-toolbar{margin:0 0 var(--space-3)}
   .top-actions .danger{margin-inline-start:auto}
-  .watchlists,.history,.recovery{padding:var(--card-pad)}
-  .watchlists table{min-width:44rem;table-layout:fixed}
+  .watchlists,.history,.recovery,.awaiting{padding:var(--card-pad)}
+  .awaiting{margin-top:16px}
+  .watchlists table{min-width:50rem;table-layout:fixed}
   .watchlists th,.watchlists td{overflow-wrap:anywhere}
   .watchlists th:last-child{width:30%}
   .scroll-hint{display:none;color:var(--muted);font-size:var(--text-xs);margin:0 0 10px}

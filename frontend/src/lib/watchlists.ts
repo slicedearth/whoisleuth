@@ -6,13 +6,13 @@ import {
   projectWatchlistDomainHistory as projectDomainHistory,
   watchlistHistoryDomains as historyDomains,
 } from './analysis/watchlist-history.ts';
-import { httpSecurityHeaderLabel } from './analysis/http-summary.ts';
 import {
   serializeWatchlistExport,
   mergeWatchlistStores,
   normalizeWatchlistName,
   serializeWatchlistStore,
   resolveWatchlistMutationTarget,
+  reviewWatchlistChanges,
   planWatchlistUpdate,
   assertWatchlistCheckOrder,
   applyReviewedWatchlistUpdate,
@@ -24,6 +24,7 @@ import {
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
 import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
+import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
   WatchlistCollection,
   WatchlistEntry,
@@ -69,6 +70,16 @@ export async function updateWatchContexts(name: string, edits: readonly WatchDom
   const captured = structuredClone(edits);
   return updateBrowserLocalData('watchlists', current => {
     const document = setWatchDomainContexts(current, name, captured.map(edit => ({ ...edit, input: { ...edit.input, changedAt } })));
+    return { document, result: document };
+  });
+}
+
+/** Mark exactly the changes that were shown as reviewed. A change saved after that refuses the whole request. */
+export async function saveWatchlistReviews(name: string, shown: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<Watchlists> {
+  const reviewedAt = new Date().toISOString();
+  const requests = shown.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt }));
+  return updateBrowserLocalData('watchlists', current => {
+    const document = reviewWatchlistChanges(current, name, requests);
     return { document, result: document };
   });
 }
@@ -167,7 +178,5 @@ export async function importWatchlists(value:unknown){return updateBrowserLocalD
 
 export async function exportWatchlists(){const blob=new Blob([serializeWatchlistExport(await loadWatchlists())],{type:'application/json'});downloadLocalFile(blob, `whoisleuth-watchlists-${new Date().toISOString().slice(0,10)}.json`);}
 
-export const fieldLabels:Record<string,string>={availability:'Availability',registrarName:'Registrar',nameservers:'Nameservers',createdDate:'Creation date',expiryDate:'Expiry date',privacyProtected:'WHOIS privacy',hasMx:'MX',hasSpf:'SPF',hasDmarc:'DMARC',activityStatus:'Website activity',pageTitle:'Page title',httpEvidenceStatus:'HTTP evidence status',httpFinalOrigin:'Final website origin',httpResponseStatus:'HTTP response status',httpTransportSecurity:'Website transport',httpRedirectCount:'HTTP redirect count',httpCrossOriginRedirect:'Cross-origin redirect',httpHttpsDowngrade:'HTTPS downgrade',httpContentType:'Website content type',httpSecurityHeaders:'Observed security headers',faviconHash:'Favicon',faviconMatch:'Official favicon match',faviconNearMatch:'Official favicon near-match',hasPasswordField:'Password form',phishingLanguageMatch:'Phishing language',reusesOfficialAssets:'Official asset reuse',riskScore:'Risk score'};
-export function formatValue(value:unknown,field=''){if(Array.isArray(value))return (field==='httpSecurityHeaders'?value.map(item=>httpSecurityHeaderLabel(String(item))):value).join(', ')||'None';if(typeof value==='boolean')return value?'Yes':'No';return value==null||value===''?'None':String(value);}
 export function watchlistHistoryDomains(entry:WatchlistEntry|null){return historyDomains(entry);}
 export function projectWatchlistDomainHistory(entry:WatchlistEntry|null,domain:string):WatchlistDomainHistory|null{return projectDomainHistory(entry,domain);}
