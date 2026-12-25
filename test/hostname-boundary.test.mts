@@ -17,7 +17,7 @@ test('a familiar name in front of the registrable domain is identified as only a
   assert.deepEqual(read('accounts.example.com.signin.example'), ['signin.example', 'accounts.example.com', 'accounts.example.com']);
   assert.deepEqual(read('example.com.help.signin.example'), ['signin.example', 'example.com.help', 'example.com'], 'the first name that reads as a domain is the one shown');
   assert.deepEqual(read('example.com-signin.example'), ['com-signin.example', 'example', 'example.com'], 'a hyphen does not hide the boundary');
-  assert.deepEqual(read('www.example.co.uk.portal.org.au'), ['portal.org.au', 'www.example.co.uk', 'www.example.co.uk'], 'endings with several labels stay whole');
+  assert.deepEqual(read('www.example.co.uk.example.com.au'), ['example.com.au', 'www.example.co.uk', 'www.example.co.uk'], 'endings with several labels stay whole');
 });
 
 test('an ordinary subdomain is a prefix without being called another domain', () => {

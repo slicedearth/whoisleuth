@@ -147,6 +147,26 @@ test('tied or older imports, repeated files and another copy cannot clear, dupli
   assert.deepEqual(values(mergeWatchlistStores(moved, exported(sibling)).watchlists, A), [['hasMx', true, false], ['hasSpf', false, true]]);
 });
 
+test('a merged list claims no longer coverage than its copies can support', () => {
+  const coverage = (lists: WatchlistCollection) => { const { from, earlier } = watchlistOutstanding(lists.Review!); return [from, earlier]; };
+  // An older format whose history no longer holds the first check, then a new check in the current format.
+  const { outstanding: _none, ...entry } = mailChange().Review!;
+  const older = normalizeWatchlistStore({ schema: 'whoisleuth.watchlists', version: 7, watchlists: { Review: { ...entry, history: entry.history.slice(1) } } }).watchlists;
+  const partial = save(older, [quiet(A, 4, { hasMx: true })], 4);
+  assert.deepEqual(coverage(partial), [at(1), 'unknown']);
+  const complete = save(mailChange(), [quiet(A, 6, { hasMx: true, hasSpf: true })], 6);
+  assert.deepEqual(coverage(complete), [at(0), 'known']);
+  assert.deepEqual(coverage(mergeWatchlistStores(partial, exported(complete)).watchlists), [at(1), 'unknown'], 'a complete copy cannot fill the gap in this copy');
+  const later = save(partial, [quiet(A, 8, { hasMx: true })], 8);
+  assert.deepEqual(coverage(mergeWatchlistStores(complete, exported(later)).watchlists), [at(1), 'unknown'], 'an accepted copy brings its gap with it');
+  // Only a review is taken from a copy that is not newer, so the coverage of this copy does not move.
+  const local = save(mailChange(), [quiet(A, 9, { hasMx: true })], 9), merged = mergeWatchlistStores(local, exported(review(later, A))).watchlists;
+  assert.deepEqual([values(merged, A), coverage(merged)], [null, [at(0), 'known']]);
+  // Two complete copies account for every check that either one made.
+  const second = save(save({}, [quiet(A, 5, { hasMx: true })], 5), [quiet(A, 7, { hasMx: true, hasSpf: true })], 7);
+  assert.deepEqual(coverage(mergeWatchlistStores(second, exported(save(mailChange(), [quiet(A, 10), quiet(B, 10)], 10))).watchlists), [at(0), 'known']);
+});
+
 test('merging, replacing, renaming and removing keep outstanding work with the domains that remain', () => {
   const opened = mailChange();
   const merged = save(opened, [quiet(B, 2, { hasMx: true })], 2);

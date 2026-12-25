@@ -124,7 +124,8 @@ awaiting review, and the list records that earlier coverage is unknown. Earlier
 WHOISleuth versions cannot read schema 8, so keep an export made before an
 upgrade if you may need to go back. Merging two copies of a list keeps the
 changes of both and the furthest review of each Brand that covers the same
-changes.
+changes. If either copy has an unknown earlier period, the merged list keeps
+that gap and does not take the other copy's earlier start.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

@@ -317,11 +317,14 @@ export function mergeOutstanding(
     const next: OutstandingMember = { domain: mine.domain, n, changes: [...changes.values()], ...(shortened ? { shortened } : {}), reviews: mine.reviews };
     members.set(mine.domain, { ...next, reviews: mergeReviews(next, other) });
   }
-  return {
-    from: times([local.from, incoming.from]).at(0) ?? null,
-    earlier: local.earlier === 'unknown' || incoming.earlier === 'unknown' ? 'unknown' : 'known',
-    members: [...members.values()],
-  };
+  return { ...(acceptsEvidence ? joinCoverage(local, incoming) : { from: local.from, earlier: local.earlier }), members: [...members.values()] };
+}
+
+/** A copy with an unknown earlier period keeps that gap, because the other copy cannot show what it missed. */
+function joinCoverage(...copies: readonly WatchlistOutstanding[]): Pick<WatchlistOutstanding, 'from' | 'earlier'> {
+  const partial = copies.filter(copy => copy.earlier === 'unknown');
+  if (!partial.length) return { from: times(copies.map(copy => copy.from))[0] ?? null, earlier: 'known' };
+  return { from: partial.some(copy => copy.from === null) ? null : times(partial.map(copy => copy.from)).at(-1)!, earlier: 'unknown' };
 }
 
 function mergeReviews(mine: OutstandingMember, other: OutstandingMember): OutstandingReview[] {
