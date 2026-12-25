@@ -12,21 +12,12 @@ import {
   buildPortableGeneratorMetadata,
   portableGeneratorAttribution,
 } from '../packages/analysis/portable-generator.mts';
-import {
-  createLookupViewModel,
-  isJsonObject,
-  type JsonObject,
-  type LookupHttpResponse,
-} from './lookup-response-contract.mts';
+import { createLookupViewModel, type LookupHttpResponse } from './lookup-response-contract.mts';
+import { isJsonObject, type JsonObject } from './lookup-contract-primitives.mts';
 import { technologyEvidenceRoles } from './technology-evidence-role.mts';
-import {
-  DECISION_FACT_PRESENTATION_LABELS,
-  projectDecisionFacts,
-  type DecisionFact,
-  type DecisionFactProjection,
-  type DecisionFactProjectionCollection,
-  type DecisionFactProjectionSet,
-} from '../packages/evidence/decision-fact.mts';
+import { DECISION_FACT_PRESENTATION_LABELS, projectDecisionFacts } from '../packages/evidence/decision-fact.mts';
+import type { DecisionFactProjectionSet } from '../packages/evidence/decision-fact-types.mts';
+import type { DecisionFact, DecisionFactProjection, DecisionFactProjectionCollection } from '../packages/evidence/decision-fact-types.mts';
 
 export const LOOKUP_READABLE_REPORT_SCHEMA = 'whoisleuth.lookup-readable-report';
 export const LOOKUP_READABLE_REPORT_VERSION = 3;

@@ -1,6 +1,6 @@
 // Lookup diagnostics, bounded source errors and optional deep-lookup timing.
 
-import { OPERATION_BUDGET_ERROR_CODE } from './operation-budget.mts';
+import { OPERATION_BUDGET_ERROR_CODE } from './operation-budget-error.mts';
 import { FEATURE_DISABLED_ERROR_CODE } from './feature-policy.mts';
 import { LOOKUP_SOURCE_STATES, lookupDiagnosticStates, lookupSourceTruncated } from './lookup-progress.mts';
 import { LOOKUP_SOURCE_IDS } from '../packages/evidence/lookup-collection-receipt.mts';

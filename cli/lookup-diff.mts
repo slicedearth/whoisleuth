@@ -8,7 +8,7 @@ import {
   projectBulkDnsQueryStates,
   type BulkDomainComparison,
 } from '../packages/investigation/bulk-domain-comparison.mts';
-import { relationshipObservation } from '../packages/comparison/relationship-evidence.mts';
+import { relationshipObservation } from '../packages/comparison/relationship-observation.mts';
 import { CliUsageError } from './errors.mts';
 import { parseSavedLookupDocument, type SavedLookupDocument, type UnknownRecord } from './saved-lookup.mts';
 import { lookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';

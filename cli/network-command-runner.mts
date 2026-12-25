@@ -24,13 +24,8 @@ import {
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandFor } from './command-reference.mts';
 import { CliUsageError } from './errors.mts';
-import {
-  buildCliCtSearchDocument,
-  buildCliHttpDocument,
-  buildCliPostureDocument,
-  buildCliTlsDocument,
-  formatJsonDocument,
-} from './formatters/json.mts';
+import { buildCliCtSearchDocument, buildCliHttpDocument, buildCliPostureDocument, buildCliTlsDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import {
   formatTerminalCtSearch,
   formatTerminalHttp,

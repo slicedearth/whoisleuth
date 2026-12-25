@@ -5,7 +5,7 @@ import { CASE_SELECTED_EVIDENCE_SOURCE_LIMITATION } from './case-evidence-links.
 import { CASE_RESPONSE_PACKET_SCHEMA, DELIVERY_CORRECTION_CASE_RESPONSE_PACKET_VERSION, DELIVERY_CORRECTION_CASE_REVIEW_INPUTS_VERSION, OBJECT_RESPONSE_CASE_PACKET_VERSION, OBJECT_RESPONSE_CASE_REVIEW_INPUTS_VERSION } from '../contracts/case-portability.mts';
 import type { CaseActionRecord, CaseActionTransitionEvent } from './case-response-records.mts';
 import { assertBoundedJsonStructure } from '../analysis/bounded-json.mts';
-import { assertCaseResponseRecipientAction } from './case-response-review-inputs.mts';
+import { assertCaseResponseRecipientAction } from './case-response-recipient-action.mts';
 
 import { canonicalArtifactJsonV2, sha256ArtifactBytes } from '../evidence/artifact-integrity.mts';
 import { EVIDENCE_FOLLOW_UP_CASE_RESPONSE_PACKET_VERSION, EVIDENCE_FOLLOW_UP_CASE_RESPONSE_REVIEW_INPUTS_VERSION } from '../contracts/case-portability.mts';
@@ -30,15 +30,17 @@ import {
   MAX_RESPONSE_CONTACTS,
   MAX_RESPONSE_CONTRADICTIONS,
   MAX_RESPONSE_SELECTED_EVIDENCE,
+  RESPONSE_ROUTE_STALE_AFTER_DAYS,
+} from '../contracts/case-portability.mts';
+import {
   RESPONSE_AUTHORISATION_CONFIRMATION_IDS,
-  RESPONSE_PACKET_PROFILES,
   RESPONSE_CONTACT_KINDS,
   RESPONSE_PACKET_PROFILE_IDS,
   RESPONSE_READINESS_ROW_IDS,
   RESPONSE_READINESS_STATES,
-  RESPONSE_ROUTE_STALE_AFTER_DAYS,
-  verifyCaseResponsePacketIntegrity,
-} from './case-response-packet.mts';
+} from './case-response-packet-vocabulary.mts';
+import { RESPONSE_PACKET_PROFILES } from './case-response-packet-profiles.mts';
+import { verifyCaseResponsePacketIntegrity } from './case-response-packet-integrity.mts';
 import {
   CASE_ACTION_EVENT_SOURCE_CLASSES,
   CASE_ACTION_STATES,

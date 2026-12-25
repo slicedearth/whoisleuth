@@ -15,10 +15,8 @@ import {
   validateSignedDigestArtifactStructure,
 } from './offline-artifact-validation.mts';
 
-import {
-  verifyCaseResponsePacketIntegrity,
-  type CaseResponsePacket,
-} from '../packages/cases/case-response-packet.mts';
+import { verifyCaseResponsePacketIntegrity } from '../packages/cases/case-response-packet-integrity.mts';
+import type { CaseResponsePacket } from '../packages/cases/case-response-packet-types.mts';
 import {
   CASE_PORTABILITY_VERIFIER_DISPATCH,
   CASE_RESPONSE_PACKET_VERSION,
@@ -91,20 +89,13 @@ import {
   LOOKUP_EVIDENCE_SCHEMA,
   SUPPORTED_LOOKUP_EVIDENCE_SCHEMA_VERSIONS,
 } from '../lib/evidence-export.mts';
+import { UnsupportedOfflineArtifactError } from './unsupported-artifact-error.mts';
+export { UnsupportedOfflineArtifactError } from './unsupported-artifact-error.mts';
 
 export const OFFLINE_ARTIFACT_VERIFICATION_SCHEMA = 'whoisleuth.offline-artifact-verification';
 export const OFFLINE_ARTIFACT_VERIFICATION_VERSION = 5;
 export const MAX_OFFLINE_ARTIFACT_BYTES = Math.max(MAX_DOMAIN_CONTROL_MANIFEST_BYTES, MAX_ENCRYPTED_WORKSPACE_ARCHIVE_BYTES);
 export const MAX_OFFLINE_PASSPHRASE_FILE_BYTES = 1024;
-
-export class UnsupportedOfflineArtifactError extends TypeError {
-  readonly code = 'unsupported_artifact';
-
-  constructor(message: string) {
-    super(message);
-    this.name = 'UnsupportedOfflineArtifactError';
-  }
-}
 
 type ArtifactKind =
   | 'case_export'

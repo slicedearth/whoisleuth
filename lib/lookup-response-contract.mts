@@ -20,22 +20,12 @@ import {
   THREAT_INTELLIGENCE_SEVERITIES,
   type ThreatIntelligenceResultState,
 } from '../packages/analysis/threat-intelligence-types.mts';
-import {
-  MAX_HTTP_ATTEMPTS,
-  MAX_HTTP_ERROR_LENGTH,
-  MAX_HTTP_EVIDENCE_REDIRECTS,
-} from '../packages/analysis/http-evidence-bounds.mts';
-import {
-  MAX_OBSERVATION_LIMITATIONS,
-  MAX_OBSERVATION_LIMITATION_LENGTH,
-  normalizeExplicitIsoTimestamp,
-} from '../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { assertBoundedJsonStructure } from '../packages/analysis/bounded-json.mts';
 import { canonicalIpAddress } from '../packages/contracts/ip-address.mts';
 import { canonicalRegistrableDomain } from '../packages/analysis/registrable-domain.mts';
 import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupRangeContains, validLookupObservationScope } from '../packages/evidence/lookup-target.mts';
-import { isWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import {
   MAX_LOOKUP_DNS_RECORDS_PER_TYPE,
@@ -46,37 +36,29 @@ import {
   MAX_LOOKUP_TLS_FINDINGS,
   MAX_LOOKUP_TLS_NAME_VALUES,
 } from './lookup-network-evidence-bounds.mts';
+import { MAX_SECURITY_POSTURE_FINDINGS } from './lookup-child-profile-fields.mts';
 import {
-  MAX_SECURITY_POSTURE_FINDINGS,
   sanitizeLookupChildProfiles,
   validSecurityPostureFinding,
   validTlsChainCertificate,
   validTlsFinding,
 } from './lookup-child-profile-contract.mts';
-import {
-  validHttpDeliveryMetadata,
-  validPagePublicationMetadata,
-} from './homepage-metadata-contract.mts';
+import { validPagePublicationMetadata } from './homepage-metadata-contract.mts';
 import {
   registrarStandingObservedBy,
   resolveRegistrarIanaId,
   validRegistrarStanding,
 } from './registrar-standing-contract.mts';
 import {
-  LOOKUP_CONTROL_CHAR_RE as CONTROL_CHAR_RE,
-  isJsonObject,
-  normalizedDomain,
-  validBoundedString,
-  validHttpProvenanceUrl,
-  FULL_ONLY_AVAILABILITY_FIELDS,
-  validObservationDiagnostics,
-  validOptionalNullableText,
-  validStringArray,
-  validUint,
-  type JsonObject,
-  type JsonPrimitive,
-  type JsonValue,
+  LOOKUP_CONTROL_CHAR_RE as CONTROL_CHAR_RE, type JsonObject, type JsonPrimitive, type JsonValue, isJsonObject, normalizedDomain,
+  validBoundedString, validOptionalNullableText, validStringArray, validUint,
 } from './lookup-contract-primitives.mts';
+import {
+  type CompactBulkComparisonEvidence, type CompactLookupAvailabilityState, type CompactLookupConfidence,
+  MAX_COMPACT_LOOKUP_AVAILABILITY_KEYS, MAX_LOOKUP_RESPONSE_HOST_LENGTH, optionalBoundedText, validAvailabilityScalars, validCompactLookupAvailability,
+  validNormalizedHttpEvidence, validObservationFields, validOptionalStringArray,
+} from './compact-lookup-availability.mts';
+import { MAX_THREAT_INTELLIGENCE_PROVIDERS } from './lookup-response-limits.mts';
 type LookupQueryType = 'domain' | 'ipv4' | 'ipv6' | 'asn';
 type LookupTimingSource =
   | 'rdap'
@@ -125,28 +107,6 @@ type LookupHttpResponse = JsonObject & {
   readonly threatIntelligence?: JsonObject;
   readonly registryInsights?: JsonObject;
   readonly registrarStanding?: JsonObject;
-};
-
-type CompactLookupAvailabilityState =
-  | 'available'
-  | 'expiring'
-  | 'for_sale'
-  | 'registered'
-  | 'unknown';
-type CompactLookupConfidence = 'high' | 'low' | 'medium';
-type CompactBulkComparisonState = 'error' | 'not_found' | 'partial' | 'success' | 'unavailable';
-type CompactBulkComparisonEvidence = {
-  readonly version: 1;
-  readonly technology: JsonObject & {
-    readonly state: CompactBulkComparisonState;
-    readonly ids: string[];
-    readonly truncated: boolean;
-  };
-  readonly tls: JsonObject & {
-    readonly state: CompactBulkComparisonState;
-    readonly issuerLabel: string | null;
-    readonly spkiSha256: string | null;
-  };
 };
 type CompactLookupHttpResponse = JsonObject & {
   readonly whoisDates?: Readonly<{ domainName: string; createdDateIso: string | null; expiryDateIso: string | null }>;
@@ -248,42 +208,20 @@ const INVALID_LOOKUP_RESPONSE_MESSAGE = 'Lookup returned an invalid response.';
 const INVALID_COMPACT_LOOKUP_RESPONSE = 'INVALID_COMPACT_LOOKUP_RESPONSE';
 const INVALID_COMPACT_LOOKUP_RESPONSE_MESSAGE = 'Bulk lookup returned an invalid response.';
 const MAX_LOOKUP_RESPONSE_QUERY_LENGTH = 4096;
-const MAX_LOOKUP_RESPONSE_HOST_LENGTH = 253;
-const MAX_LOOKUP_RESPONSE_PAGE_TITLE_LENGTH = 200;
 const MAX_LOOKUP_RESPONSE_TOP_LEVEL_KEYS = 32;
 const MAX_LOOKUP_RESPONSE_ERROR_LENGTH = 240;
 /** The server's exact message when it rejects a query as not a domain, IP address or ASN. */
 const LOOKUP_INVALID_QUERY_MESSAGE = 'Invalid query';
 const MAX_LOOKUP_RESPONSE_CONTAINER_ITEMS = 500;
 const MAX_COMPACT_LOOKUP_RESPONSE_TOP_LEVEL_KEYS = 8;
-const MAX_COMPACT_LOOKUP_AVAILABILITY_KEYS = 128;
 const MAX_COMPACT_LOOKUP_DIAGNOSTIC_KEYS = 16;
-const MAX_COMPACT_BULK_TECHNOLOGY_IDS = 12;
-const MAX_THREAT_INTELLIGENCE_PROVIDERS = 10;
 const MAX_THREAT_INTELLIGENCE_FINDINGS = 100;
 const MAX_THREAT_INTELLIGENCE_LIMITATIONS = 10;
 const MAX_THREAT_INTELLIGENCE_TEXT_LENGTH = 500;
 const MAX_LOOKUP_TIMING_MS = 120_000;
 const MAX_LOOKUP_TIMING_SOURCES = 10;
 const QUERY_TYPES = new Set<LookupQueryType>(['domain', 'ipv4', 'ipv6', 'asn']);
-const COMPACT_AVAILABILITY_STATES = new Set<CompactLookupAvailabilityState>([
-  'available',
-  'expiring',
-  'for_sale',
-  'registered',
-  'unknown',
-]);
-const COMPACT_CONFIDENCE_LEVELS = new Set<CompactLookupConfidence>(['high', 'low', 'medium']);
 const COMPACT_AVAILABILITY_DIAGNOSTIC_STATES = new Set(['complete', 'disabled', 'error']);
-const COMPACT_BULK_COMPARISON_STATES = new Set<CompactBulkComparisonState>([
-  'error',
-  'not_found',
-  'partial',
-  'success',
-  'unavailable',
-]);
-const COMPACT_BULK_TECHNOLOGY_ID_RE = /^[a-z0-9][a-z0-9_-]{0,79}$/u;
-const SHA256_RE = /^[a-f0-9]{64}$/u;
 const THREAT_INTELLIGENCE_PROVIDERS: Readonly<Record<string, Readonly<{ label: string; host: string }>>> = Object.freeze({
   urlscan_search: Object.freeze({ label: 'URLscan archived verdicts', host: 'urlscan.io' }),
   urlhaus_host: Object.freeze({ label: 'URLhaus malware-host records', host: 'urlhaus.abuse.ch' }),
@@ -481,39 +419,6 @@ function projectThreatProviders(values: readonly unknown[], expectedDomain: stri
   return { providers, withheld };
 }
 
-function optionalBoundedText(value: unknown, maxLength: number): boolean {
-  return value === undefined || (
-    typeof value === 'string'
-    && value.length <= maxLength
-    && !CONTROL_CHAR_RE.test(value)
-  );
-}
-
-function validCompactBulkComparison(value: unknown): value is CompactBulkComparisonEvidence {
-  if (!isJsonObject(value)
-    || Object.keys(value).length > 3
-    || value.version !== 1
-    || !isJsonObject(value.technology)
-    || Object.keys(value.technology).length > 3
-    || typeof value.technology.state !== 'string'
-    || !COMPACT_BULK_COMPARISON_STATES.has(value.technology.state as CompactBulkComparisonState)
-    || !Array.isArray(value.technology.ids)
-    || value.technology.ids.length > MAX_COMPACT_BULK_TECHNOLOGY_IDS
-    || typeof value.technology.truncated !== 'boolean'
-    || !isJsonObject(value.tls)
-    || Object.keys(value.tls).length > 3
-    || typeof value.tls.state !== 'string'
-    || !COMPACT_BULK_COMPARISON_STATES.has(value.tls.state as CompactBulkComparisonState)
-    || (value.tls.issuerLabel !== null && !optionalBoundedText(value.tls.issuerLabel, 240))
-    || (value.tls.spkiSha256 !== null
-      && (typeof value.tls.spkiSha256 !== 'string' || !SHA256_RE.test(value.tls.spkiSha256)))) {
-    return false;
-  }
-  const ids = value.technology.ids;
-  return ids.every((id) => typeof id === 'string' && COMPACT_BULK_TECHNOLOGY_ID_RE.test(id))
-    && new Set(ids).size === ids.length;
-}
-
 function invalidLookupResponse(): LookupResponseParseResult {
   return {
     ok: false,
@@ -530,40 +435,6 @@ function invalidCompactLookupResponse(): CompactLookupResponseParseResult {
   };
 }
 
-function validOptionalHttpUrl(value: unknown): boolean {
-  return value === undefined || value === null || validHttpProvenanceUrl(value);
-}
-
-function validOptionalHttpStatus(value: unknown): boolean {
-  return value === undefined || value === null
-    || Number.isInteger(value) && Number(value) >= 100 && Number(value) <= 599;
-}
-
-function validObservationLimitations(value: unknown): boolean {
-  return value === undefined || Array.isArray(value)
-    && value.length <= MAX_OBSERVATION_LIMITATIONS
-    && value.every((item) => typeof item === 'string'
-      && Boolean(item)
-      && item.length <= MAX_OBSERVATION_LIMITATION_LENGTH
-      && !CONTROL_CHAR_RE.test(item));
-}
-
-function validObservationFields(value: unknown): value is JsonObject {
-  if (!isJsonObject(value)) return false;
-  return optionalBoundedText(value.status, 40)
-    && optionalBoundedText(value.source, 40)
-    && (value.observedAt === null || optionalBoundedText(value.observedAt, 64))
-    && (value.scanMode === undefined || value.scanMode === null
-      || typeof value.scanMode === 'string' && ['fast', 'deep'].includes(value.scanMode))
-    && (value.durationMs === undefined || value.durationMs === null
-      || Number.isFinite(value.durationMs) && Number(value.durationMs) >= 0
-        && Number(value.durationMs) <= 120_000)
-    && (value.complete === undefined || typeof value.complete === 'boolean')
-    && (value.truncated === undefined || typeof value.truncated === 'boolean')
-    && validObservationLimitations(value.limitations)
-    && validObservationDiagnostics(value.diagnostics);
-}
-
 function validSourceStatus(value: unknown): value is JsonObject {
   if (!isJsonObject(value)) return false;
   return optionalBoundedText(value.status, 40)
@@ -576,49 +447,6 @@ function validSourceStatus(value: unknown): value is JsonObject {
       && value.attempts.length <= 3
       && value.attempts.every((item) => isJsonObject(item)
         && optionalBoundedText(item.outcome, 40)));
-}
-
-function validNormalizedHttpEvidence(value: unknown): boolean {
-  if (!validObservationFields(value)
-    || !validOptionalHttpUrl(value.requestUrl)
-    || !validOptionalHttpUrl(value.finalUrl)
-    || !validObservationLimitations(value.limitations)) return false;
-
-  const redirects = value.redirects;
-  if (redirects !== undefined && (!Array.isArray(redirects)
-    || redirects.length > MAX_HTTP_EVIDENCE_REDIRECTS
-    || !redirects.every((item) => isJsonObject(item)
-      && validHttpProvenanceUrl(item.from)
-      && validHttpProvenanceUrl(item.to)
-      && validOptionalHttpStatus(item.status)
-      && (item.queryOmitted === undefined || typeof item.queryOmitted === 'boolean')))) return false;
-
-  const attempts = value.attempts;
-  if (attempts !== undefined && (!Array.isArray(attempts)
-    || attempts.length > MAX_HTTP_ATTEMPTS
-    || !attempts.every((item) => isJsonObject(item)
-      && validOptionalHttpUrl(item.url)
-      && validOptionalHttpStatus(item.httpStatus)
-      && (item.queryOmitted === undefined || typeof item.queryOmitted === 'boolean')
-      && (item.outcome === undefined || typeof item.outcome === 'string'
-        && ['error', 'response', 'unknown'].includes(item.outcome))
-      && (item.error === undefined || item.error === null || typeof item.error === 'string'
-        && item.error.length <= MAX_HTTP_ERROR_LENGTH && !CONTROL_CHAR_RE.test(item.error))))) return false;
-
-  if (value.redirectCount !== undefined
-    && (!Number.isInteger(value.redirectCount)
-      || Number(value.redirectCount) < 0
-      || Number(value.redirectCount) > MAX_HTTP_EVIDENCE_REDIRECTS)) return false;
-  if (Array.isArray(redirects) && value.redirectCount !== undefined
-    && value.redirectCount !== redirects.length) return false;
-  if (value.response !== undefined && value.response !== null) {
-    if (!isJsonObject(value.response)
-      || !validOptionalHttpStatus(value.response.status)
-      || value.response.deliveryMetadata !== undefined
-        && (!['success', 'partial'].includes(String(value.status))
-          || !validHttpDeliveryMetadata(value.response.deliveryMetadata))) return false;
-  }
-  return true;
 }
 
 function optionalStringArrayWithin(value: JsonValue | undefined, maximum: number): boolean {
@@ -691,14 +519,6 @@ function validDnsHttpsRecord(value: unknown): boolean {
     && validUint(item.key, 0xffff)
     && (item.name === null || typeof item.name === 'string' && /^[a-z0-9-]{1,63}$/u.test(item.name))
     && validUint(item.length, 0xffff));
-}
-
-function validOptionalStringArray(
-  value: unknown,
-  maximumItems: number,
-  maximumLength: number,
-): boolean {
-  return value === undefined || validStringArray(value, maximumItems, maximumLength);
 }
 
 function validOptionalRecordArray(
@@ -890,25 +710,6 @@ function validPageEvidence(value: LookupHttpResponse): boolean {
 
   const credential = availability.credentialSurfaceProfile;
   return credential === undefined || credential === null || validObservationFields(credential);
-}
-
-function validAvailabilityScalars(value: JsonObject): boolean {
-  return (value.applicable === undefined || typeof value.applicable === 'boolean')
-    && validOptionalNullableText(value.domain, MAX_LOOKUP_RESPONSE_HOST_LENGTH)
-    && validOptionalNullableText(value.state, 40)
-    && validOptionalNullableText(value.confidence, 40)
-    && validOptionalNullableText(value.activityStatus, 40)
-    && validOptionalNullableText(value.websiteProbeDetail, 500)
-    && validOptionalNullableText(value.pageTitle, MAX_LOOKUP_RESPONSE_PAGE_TITLE_LENGTH)
-    && validOptionalNullableText(value.dnssec, 40)
-    && (value.deepScanComplete === undefined || typeof value.deepScanComplete === 'boolean')
-    && (value.webCollectionQuality === undefined || isWebCollectionQuality(value.webCollectionQuality))
-    && (value.hasMx === undefined || value.hasMx === null || typeof value.hasMx === 'boolean')
-    && (value.hasNullMx === undefined || value.hasNullMx === null || typeof value.hasNullMx === 'boolean')
-    && (value.hasSpf === undefined || value.hasSpf === null || typeof value.hasSpf === 'boolean')
-    && (value.hasDmarc === undefined || value.hasDmarc === null || typeof value.hasDmarc === 'boolean')
-    && (value.hasExternalPasswordForm === undefined || value.hasExternalPasswordForm === null || typeof value.hasExternalPasswordForm === 'boolean')
-    && validOptionalStringArray(value.mxHosts, MAX_LOOKUP_DNS_RECORDS_PER_TYPE, 253);
 }
 
 /** A registration domain is not the requested host. Compare the actual collection identities, never a redacted page path. */
@@ -1131,21 +932,6 @@ function parseLookupHttpResponse(value: unknown): LookupResponseParseResult {
   } catch {
     return invalidLookupResponse();
   }
-}
-
-/** Validate the domain portion shared by the HTTP envelope and locally restored Bulk rows. */
-function validCompactLookupAvailability(availability: unknown, expectedRegistrableDomain: string): boolean {
-  if (!isJsonObject(availability) || Object.keys(availability).length > MAX_COMPACT_LOOKUP_AVAILABILITY_KEYS
-    || FULL_ONLY_AVAILABILITY_FIELDS.some(key => Object.hasOwn(availability, key))
-    || availability.applicable !== true || normalizedDomain(availability.domain) !== expectedRegistrableDomain
-    || !COMPACT_AVAILABILITY_STATES.has(availability.state as CompactLookupAvailabilityState)
-    || !COMPACT_CONFIDENCE_LEVELS.has(availability.confidence as CompactLookupConfidence)
-    || !validAvailabilityScalars(availability)
-    || availability.bulkComparison !== undefined && !validCompactBulkComparison(availability.bulkComparison)) return false;
-  const page = availability.pageIdentity, http = availability.http;
-  return !(isJsonObject(page) && Object.hasOwn(page, 'publicationMetadata'))
-    && (http === undefined || http === null || validNormalizedHttpEvidence(http))
-    && !(isJsonObject(http) && isJsonObject(http.response) && Object.hasOwn(http.response, 'deliveryMetadata'));
 }
 
 function validCompactWhoisDates(value: unknown, domain: string, availability: unknown, diagnostics: JsonObject): boolean {

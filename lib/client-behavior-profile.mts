@@ -5,10 +5,7 @@
 
 import { createObservation } from '../packages/evidence/observation.mts';
 import { requestedActionHints } from '../packages/investigation/requested-action-hints.mts';
-import {
-  CLIENT_BEHAVIOR_PROFILE_VERSION,
-  MAX_CLIENT_BEHAVIOR_INDICATORS,
-} from './lookup-child-profile-contract.mts';
+import { CLIENT_BEHAVIOR_PROFILE_VERSION, MAX_CLIENT_BEHAVIOR_INDICATORS } from './lookup-child-profile-fields.mts';
 import {
   analyzeStaticHtml,
   type StaticHtmlAnalysis,

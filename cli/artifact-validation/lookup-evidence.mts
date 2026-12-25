@@ -23,7 +23,7 @@ import {
 } from '../../lib/evidence-export.mts';
 import { validLookupObservationScope } from '../../packages/evidence/lookup-target.mts';
 import { externalPasswordFormObservation } from '../../packages/evidence/credential-form-attribution.mts';
-import { credentialSurfaceContractState } from '../../lib/lookup-child-profile-contract.mts';
+import { credentialSurfaceContractState } from '../../lib/lookup-child-profile-fields.mts';
 import {
   registrarStandingObservedBy,
   retainedRegistrarIanaId,

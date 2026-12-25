@@ -8,7 +8,7 @@ import { runBulkLookups } from './bulk.mts';
 import { REGISTERED_STATES, BULK_CSV_METADATA_COLUMNS, availabilityState, bulkCsvMetadataValues, bulkDnsSummary } from './bulk-output.mts';
 import { cliCsvCell } from './csv.mts';
 import { CliUsageError } from './errors.mts';
-import { terminalSafeJson } from './formatters/json.mts';
+import { terminalSafeJson } from '../packages/interchange/json-output.mts';
 import { dnsMailFlags } from '../packages/evidence/dns-query-outcome.mts';
 import type { UnknownRecord } from './saved-lookup.mts';
 

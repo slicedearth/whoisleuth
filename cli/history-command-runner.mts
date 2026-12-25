@@ -3,31 +3,9 @@ import { Buffer } from 'node:buffer';
 import type { CliArguments } from './arguments.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { buildCliEvidenceExport, formatCliEvidenceExport } from './export-evidence.mts';
-import { formatJsonDocument } from './formatters/json.mts';
-import { formatLookupEvidenceHtml } from './formatters/html.mts';
-import { formatLookupEvidenceMarkdown } from './formatters/markdown.mts';
-import {
-  MAX_LOOKUP_RECONCILIATION_INPUT_BYTES,
-  buildCliLookupReconciliation,
-  formatCliLookupReconciliation,
-} from './lookup-reconcile.mts';
-import {
-  MAX_LOOKUP_TIMELINE_INPUT_BYTES,
-  buildCliLookupTimeline,
-  formatCliLookupTimeline,
-} from './lookup-timeline.mts';
-import {
-  MAX_RETAINED_ARTIFACT_DIFF_BYTES,
-  prepareCliRetainedArtifactDiff,
-  formatCliRetainedArtifactDiff,
-} from './retained-artifact-diff.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
-import { formatTerminalLookup } from './formatters/terminal.mts';
-import { plainReplay, plainSavedLookup } from './formatters/lookup-reading.mts';
-import { CLI_LOOKUP_DIFF_SCHEMA } from './lookup-diff.mts';
-import { browseLookupDocument, browseLookupComparison, browseOfflinePanels, offlineBrowserOptions } from './lookup-browser.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { HISTORY_INLINE_COMMANDS } from './inline-command-families.mts';
@@ -85,7 +63,8 @@ async function runViewCommand(
   args: Extract<HistoryCommandArguments, { action: 'view' }>, dependencies: HistoryCommandDependencies, context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Saved Lookup');
-  const browser = args.browse ? offlineBrowserOptions([args.source], dependencies, context, args.color) : null;
+  const browsing = args.browse ? await import('./lookup-browser.mts') : null;
+  const browser = browsing && browsing.offlineBrowserOptions([args.source], dependencies, context, args.color);
   const input = dependencies.readDiffInput
     ? await dependencies.readDiffInput(args.source || '-')
     : await context.readInput(args.source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Saved Lookup');
@@ -95,13 +74,13 @@ async function runViewCommand(
     if (args.edition) throw new CliUsageError('Certificate edition review requires a private saved Deep domain Lookup, not an evidence export.');
     const { buildCliLookupEvidenceView, buildCliLookupEvidenceViewPanels, formatCliLookupEvidenceView } = await import('./lookup-evidence-replay.mts');
     const evidence = await buildCliLookupEvidenceView(input, context.now());
-    if (browser) {
-      await browseOfflinePanels(evidence.replay.target, 'offline evidence export', buildCliLookupEvidenceViewPanels(evidence), browser);
+    if (browsing && browser) {
+      await browsing.browseOfflinePanels(evidence.replay.target, 'offline evidence export', buildCliLookupEvidenceViewPanels(evidence), browser);
       return EXIT_CODES.SUCCESS;
     }
     if (!args.quiet) context.writeStdout(args.output === 'json'
       ? formatJsonDocument(evidence) : context.terminal(args.reading === 'plain'
-        ? plainReplay(evidence.replay) : formatCliLookupEvidenceView(evidence), args.color));
+        ? (await import('./formatters/lookup-reading.mts')).plainReplay(evidence.replay) : formatCliLookupEvidenceView(evidence), args.color));
     return EXIT_CODES.SUCCESS;
   }
   const { document } = selected;
@@ -109,10 +88,11 @@ async function runViewCommand(
     const { reviewCertificateEdition, formatCertificateEditionReview } = await import('./certificate-edition-review.mts');
     const review = await reviewCertificateEdition(document, args.edition, args.previousCache, context.readInput, context.now());
     if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
-  } else if (browser) await browseLookupDocument(document, browser);
+  } else if (browsing && browser) await browsing.browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
     ? formatJsonDocument(document) : context.terminal(args.reading === 'plain'
-      ? plainSavedLookup(document) : formatTerminalLookup(document, { detail: 'verbose' }), args.color));
+      ? (await import('./formatters/lookup-reading.mts')).plainSavedLookup(document)
+      : (await import('./formatters/terminal.mts')).formatTerminalLookup(document, { detail: 'verbose' }), args.color));
   return EXIT_CODES.SUCCESS;
 }
 
@@ -150,7 +130,10 @@ async function runRetainedDiffCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Retained artefact diff');
-  const browser = args.browse ? offlineBrowserOptions([args.leftSource, args.rightSource], dependencies, context, args.color) : null;
+  const { MAX_RETAINED_ARTIFACT_DIFF_BYTES, prepareCliRetainedArtifactDiff, formatCliRetainedArtifactDiff } =
+    await import('./retained-artifact-diff.mts');
+  const browsing = args.browse ? await import('./lookup-browser.mts') : null;
+  const browser = browsing && browsing.offlineBrowserOptions([args.leftSource, args.rightSource], dependencies, context, args.color);
   const readDiffInput = dependencies.readDiffInput
     || ((source: string) => context.readInput(source, MAX_RETAINED_ARTIFACT_DIFF_BYTES, 'Retained diff input'));
   let leftInput: string;
@@ -171,8 +154,8 @@ async function runRetainedDiffCommand(
   if (selected.kind === 'lookup_evidence') {
     const { reviewCliLookupEvidenceDiff, buildCliLookupEvidenceDiffPanels, formatCliLookupEvidenceDiff } = await import('./lookup-evidence-diff.mts');
     const { document: evidenceDiff, observations } = await reviewCliLookupEvidenceDiff(leftInput, rightInput, context.now());
-    if (browser) {
-      await browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff, observations), browser);
+    if (browsing && browser) {
+      await browsing.browseOfflinePanels(evidenceDiff.target, 'offline evidence comparison', buildCliLookupEvidenceDiffPanels(evidenceDiff, observations), browser);
       return EXIT_CODES.SUCCESS;
     }
     if (!args.quiet) {
@@ -183,9 +166,10 @@ async function runRetainedDiffCommand(
     return EXIT_CODES.SUCCESS;
   }
   const { document, observations } = selected.review(context.now());
-  if (browser) {
+  if (browsing && browser) {
+    const { CLI_LOOKUP_DIFF_SCHEMA } = await import('./lookup-diff.mts');
     if (document.schema !== CLI_LOOKUP_DIFF_SCHEMA) throw new CliUsageError('--browse supports two saved Lookups or two Lookup evidence exports. Omit it for other retained artefacts.');
-    await browseLookupComparison(document, browser, observations);
+    await browsing.browseLookupComparison(document, browser, observations);
   } else if (!args.quiet) {
     context.writeStdout(args.output === 'json'
       ? formatJsonDocument(document)
@@ -200,6 +184,8 @@ async function runReconciliationCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Lookup observation reconciliation');
+  const { MAX_LOOKUP_RECONCILIATION_INPUT_BYTES, buildCliLookupReconciliation, formatCliLookupReconciliation } =
+    await import('./lookup-reconcile.mts');
   const readReconciliationInput = dependencies.readDiffInput
     || ((source: string) => context.readInput(source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Lookup reconciliation input'));
   const inputs: string[] = [];
@@ -232,6 +218,7 @@ async function runTimelineCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Lookup observation timeline');
+  const { MAX_LOOKUP_TIMELINE_INPUT_BYTES, buildCliLookupTimeline, formatCliLookupTimeline } = await import('./lookup-timeline.mts');
   const readTimelineInput = dependencies.readDiffInput
     || ((source: string) => context.readInput(source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Lookup timeline input'));
   const inputs: string[] = [];
@@ -274,13 +261,14 @@ async function runExportCommand(
     throw new CliUsageError(`Could not read evidence export input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
   }
   if (!input.trim()) throw new CliUsageError('export requires one lookup JSON file or a lookup document on stdin.');
+  const { buildCliEvidenceExport, formatCliEvidenceExport } = await import('./export-evidence.mts');
   const loadEvidence = dependencies.loadEvidenceExport || (() => import('../lib/evidence-export.mts'));
   const evidenceModule = await loadEvidence();
   const document = buildCliEvidenceExport(input, evidenceModule, context.now());
   const output = args.format === 'markdown'
-    ? formatLookupEvidenceMarkdown(document, { includeAttribution: args.includeAttribution })
+    ? (await import('./formatters/markdown.mts')).formatLookupEvidenceMarkdown(document, { includeAttribution: args.includeAttribution })
     : args.format === 'html'
-      ? formatLookupEvidenceHtml(document, { includeAttribution: args.includeAttribution })
+      ? (await import('./formatters/html.mts')).formatLookupEvidenceHtml(document, { includeAttribution: args.includeAttribution })
       : formatCliEvidenceExport(document, args.compact);
   context.writeStdout(output);
   return EXIT_CODES.SUCCESS;
@@ -307,6 +295,7 @@ async function runPriorRegistrationCommand(
   return EXIT_CODES.SUCCESS;
 }
 
+// Each handler loads its own reader, so opening one saved Lookup does not start the comparison and export modules.
 const HISTORY_COMMAND_HANDLERS = Object.freeze({
   'mcp': runMcpCommand,
   'view': runViewCommand,

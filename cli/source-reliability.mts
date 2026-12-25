@@ -15,7 +15,7 @@ import {
 import { normalizeCliLookupDocument } from './saved-lookup.mts';
 import { CLI_BULK_SCHEMA, CLI_BULK_ITEM_SCHEMA, CLI_BULK_SCHEMA_VERSION } from './formatters/json.mts';
 import { LOOKUP_THREAT_INTELLIGENCE_PROVIDERS } from '../lib/lookup-threat-provider-inventory.mts';
-import { MAX_THREAT_INTELLIGENCE_PROVIDERS } from '../lib/lookup-response-contract.mts';
+import { MAX_THREAT_INTELLIGENCE_PROVIDERS } from '../lib/lookup-response-limits.mts';
 import { THREAT_INTELLIGENCE_SCHEMA, THREAT_INTELLIGENCE_CONTRACT_VERSION } from '../packages/analysis/threat-intelligence-types.mts';
 
 export const SOURCE_RELIABILITY_REPORT_SCHEMA = 'whoisleuth.source-reliability-report';

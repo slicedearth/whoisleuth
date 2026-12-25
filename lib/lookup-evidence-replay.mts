@@ -48,7 +48,7 @@ import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
 import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
-import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-contract.mts';
+import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-fields.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';

@@ -1,71 +1,17 @@
 import type { CliArguments } from './arguments.mts';
-import { runIntakeCommand } from './intake-command.mts';
-import { runIndicatorSetCommand } from './indicator-set-command.mts';
 import { CONTEXT_REVIEW_KINDS } from '../packages/contracts/context-review.mts';
 import { decodeBoundedUtf8, readBoundedRegularFile } from '../lib/bounded-file.mts';
 import { DKIM_VERIFICATION_STATES, MAX_DKIM_KEY_BYTES, MAX_DKIM_MESSAGE_BYTES, type DkimVerification } from '../packages/contracts/dkim-verification.mts';
 import { MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES } from '../packages/contracts/investigation-package-limits.mts';
-import { verifyOfflineInvestigationFolder, verifyOfflineInvestigationPackage } from './investigation-package-review.mts';
-import { readInvestigationFolder } from './investigation-folder.mts';
-import { readBagItFolder } from './bagit-folder.mts';
-import { verifyOfflineBagIt } from './bagit-review.mts';
-import { MAX_BAGIT_ZIP_BYTES } from '../packages/interchange/bagit.mts';
-import {
-  MAX_OFFLINE_ARTIFACT_BYTES,
-  formatOfflineArtifactVerification,
-  isCompleteOfflineArtifactVerification,
-  verifyOfflineArtifact,
-} from './artifact-verify.mts';
-import { MAX_CASE_PACK_INPUT_BYTES, buildCliCasePack, formatCliCasePack } from './case-pack.mts';
-import {
-  MAX_COMPARE_INPUT_BYTES,
-  compareLookupDocument,
-  parseCliLookupDocument,
-} from './compare.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import { reportOfflineReviewFailure } from './offline-review-errors.mts';
-import { LOCAL_MMDB_REVIEW_SCHEMA, LOCAL_MMDB_REVIEW_VERSION } from './local-mmdb-review.mts';
 import EXIT_CODES from './exit-codes.mts';
-import {
-  MAX_OFFLINE_EVIDENCE_INPUT_BYTES,
-  buildOfflineEvidenceReviewWithLocalResources,
-  formatOfflineEvidenceReview,
-} from './offline-evidence-review.mts';
-import { buildCliLookupBrief, formatCliLookupBrief } from './lookup-brief.mts';
-import { runCaseCommand } from './case-command.mts';
-import {
-  MAX_MAIL_REVIEW_INPUT_BYTES,
-  buildCliMailReview,
-  formatCliMailReview,
-} from './mail-review.mts';
-import {
-  MAX_MAIL_HEADER_INPUT_BYTES,
-  buildCliMailHeaderReview,
-  formatCliMailHeaderReview,
-} from './mail-header-review.mts';
-import { buildCliPageComparison, formatCliPageComparison } from './page-compare.mts';
-import {
-  MAX_SOURCE_RELIABILITY_INPUT_BYTES,
-  buildSourceReliabilityReport,
-  formatSourceReliabilityReport,
-} from './source-reliability.mts';
-import {
-  buildInterchangeFidelityReport,
-  formatInterchangeFidelityReport,
-} from './interchange-report.mts';
-import {
-  buildCliCompareDocument,
-  formatJsonDocument,
-} from './formatters/json.mts';
-import { formatTerminalCompare } from './formatters/terminal.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import type { CaseCommandDependencies } from './case-command.mts';
 import type { IntakeCommandDependencies } from './intake-command.mts';
 import type { IndicatorSetCommandDependencies } from './indicator-set-command.mts';
-import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
 import { REVIEW_INLINE_COMMANDS } from './inline-command-families.mts';
-import { readAssistedProofInput } from './selected-proof-input.mts';
-import { assertClaimPickerAvailable, createClaimPicker } from './claim-picker.mts';
 
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
@@ -120,35 +66,47 @@ async function runVerifyArtifactCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Artefact verification');
+  const { MAX_OFFLINE_ARTIFACT_BYTES, formatOfflineArtifactVerification, isCompleteOfflineArtifactVerification, verifyOfflineArtifact } =
+    await import('./artifact-verify.mts');
   if (args.folder) {
+    const readFolder = args.bagit
+      ? (await import('./bagit-folder.mts')).readBagItFolder
+      : (await import('./investigation-folder.mts')).readInvestigationFolder;
     let files: Map<string, Uint8Array>;
-    try { files = await (args.bagit ? readBagItFolder : readInvestigationFolder)(args.folder, dependencies.signal); }
+    try { files = await readFolder(args.folder, dependencies.signal); }
     catch (cause) {
       dependencies.signal?.throwIfAborted();
       if (!(cause instanceof TypeError)) throw new CliUsageError('The selected folder is unavailable or could not be read.', 'input_unavailable');
       throw new CliUsageError('The selected folder is unavailable or does not meet the evidence folder requirements.');
     }
-    const report = args.bagit ? await verifyOfflineBagIt(files) : await verifyOfflineInvestigationFolder(files, args.claim);
+    const report = args.bagit
+      ? await (await import('./bagit-review.mts')).verifyOfflineBagIt(files)
+      : await (await import('./investigation-package-review.mts')).verifyOfflineInvestigationFolder(files, args.claim);
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, report, formatOfflineArtifactVerification);
     return args.strictExit && !isCompleteOfflineArtifactVerification(report) ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   }
   if (args.package) {
     if (!args.source || args.source === '-') throw new CliUsageError('--package requires a selected ZIP file; binary stdin is not accepted.');
+    const { assertClaimPickerAvailable, createClaimPicker } = await import('./claim-picker.mts');
     const pickerOptions = { output: context.stderr, ...(dependencies.signal ? { signal: dependencies.signal } : {}),
       ...(dependencies.claimQuestion ? { question: dependencies.claimQuestion } : {}) };
     if (args.pickClaim) assertClaimPickerAvailable(pickerOptions);
+    const maximumBytes = args.bagit
+      ? (await import('../packages/interchange/bagit.mts')).MAX_BAGIT_ZIP_BYTES
+      : MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES;
     let bytes: Uint8Array;
     try {
       bytes = dependencies.readBinaryArtifactInput ? await dependencies.readBinaryArtifactInput(args.source)
-        : await readBoundedRegularFile(args.source, { maximumBytes: args.bagit ? MAX_BAGIT_ZIP_BYTES : MAX_ENCRYPTED_INVESTIGATION_PACKAGE_BYTES, minimumBytes: 22, label: 'Investigation package', ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
+        : await readBoundedRegularFile(args.source, { maximumBytes, minimumBytes: 22, label: 'Investigation package', ...(dependencies.signal ? { signal: dependencies.signal } : {}) });
     } catch (error) {
       if (error instanceof CliUsageError) throw error;
       throw new CliUsageError(`Could not read package input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
     }
     const passphrase = args.passphraseSource ? await context.readPassphraseSource(args.passphraseSource) : undefined;
-    const report = args.bagit ? await verifyOfflineBagIt(bytes)
-      : await verifyOfflineInvestigationPackage(bytes, passphrase, args.pickClaim ? createClaimPicker(pickerOptions) : args.claim);
+    const report = args.bagit
+      ? await (await import('./bagit-review.mts')).verifyOfflineBagIt(bytes)
+      : await (await import('./investigation-package-review.mts')).verifyOfflineInvestigationPackage(bytes, passphrase, args.pickClaim ? createClaimPicker(pickerOptions) : args.claim);
     dependencies.signal?.throwIfAborted();
     writeReviewReport(context, args, report, formatOfflineArtifactVerification);
     return args.strictExit && !isCompleteOfflineArtifactVerification(report) ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
@@ -190,6 +148,8 @@ async function runInterchangeReportCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Interchange fidelity report');
+  const { MAX_OFFLINE_ARTIFACT_BYTES } = await import('./artifact-verify.mts');
+  const { buildInterchangeFidelityReport, formatInterchangeFidelityReport } = await import('./interchange-report.mts');
   const input = await readReviewInput(
     async () => dependencies.readArtifactInput
       ? await dependencies.readArtifactInput(args.source)
@@ -212,6 +172,8 @@ async function runSourceReportCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Source reliability report');
+  const { MAX_SOURCE_RELIABILITY_INPUT_BYTES, buildSourceReliabilityReport, formatSourceReliabilityReport } =
+    await import('./source-reliability.mts');
   const input = await readReviewInput(
     async () => dependencies.readSourceReliabilityInput
       ? await dependencies.readSourceReliabilityInput(args.source)
@@ -235,6 +197,9 @@ async function runCompareCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Registry comparison');
+  const { MAX_COMPARE_INPUT_BYTES, compareLookupDocument, parseCliLookupDocument } = await import('./compare.mts');
+  const { buildCliCompareDocument } = await import('./formatters/json.mts');
+  const { formatTerminalCompare } = await import('./formatters/terminal.mts');
   const input = await readReviewInput(
     async () => dependencies.readCompareInput
       ? await dependencies.readCompareInput(args.source)
@@ -261,6 +226,8 @@ async function runPageCompareCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Static page comparison');
+  const { MAX_SAVED_LOOKUP_INPUT_BYTES } = await import('./saved-lookup.mts');
+  const { buildCliPageComparison, formatCliPageComparison } = await import('./page-compare.mts');
   const readDiffInput = dependencies.readDiffInput
     || ((source: string) => context.readInput(source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Page comparison input'));
   let leftInput: string;
@@ -285,6 +252,7 @@ async function runMailReviewCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Passive mail review');
+  const { MAX_MAIL_REVIEW_INPUT_BYTES, buildCliMailReview, formatCliMailReview } = await import('./mail-review.mts');
   const input = await readReviewInput(
     async () => dependencies.readMailReviewInput
       ? await dependencies.readMailReviewInput(args.source)
@@ -302,6 +270,7 @@ async function runMailHeadersCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Mail-header review');
+  const { MAX_MAIL_HEADER_INPUT_BYTES, buildCliMailHeaderReview, formatCliMailHeaderReview } = await import('./mail-header-review.mts');
   const input = await readReviewInput(
     async () => dependencies.readMailHeaderInput
       ? await dependencies.readMailHeaderInput(args.source)
@@ -327,6 +296,7 @@ async function runOfflineEvidenceReviewCommand(
     }
     const { readDnsChangePlan, MAX_DNS_CHANGE_PLAN_BYTES, projectSavedLookupDnsChangeObservation, verifyDnsChange, DNS_CHANGE_ROW_LABELS,
       reviewDnsChangeMx, formatDnsChangeMxLines } = await import('../packages/investigation/dns-change-verification.mts');
+    const { MAX_SAVED_LOOKUP_INPUT_BYTES } = await import('./saved-lookup.mts');
     const { readCliLookupReviewInput } = await import('./lookup-evidence-format.mts');
     const read = (path: string | null, maximum: number, label: string) => readReviewInput(
       async () => dependencies.readArtifactInput ? await dependencies.readArtifactInput(path) : await context.readInput(path, maximum, label), label,
@@ -379,7 +349,10 @@ async function runOfflineEvidenceReviewCommand(
     return strictFailed || requiredFailed ? EXIT_CODES.PARTIAL_FAILURE : EXIT_CODES.SUCCESS;
   }
   if (args.assistProof && (args.source || args.mmdbSource)) throw new CliUsageError('Assisted proof review cannot be combined with a JSON input or MMDB file.');
-  const input = args.assistProof ? JSON.stringify(await readAssistedProofInput(args.assistProof, {
+  const { MAX_OFFLINE_EVIDENCE_INPUT_BYTES, buildOfflineEvidenceReviewWithLocalResources, formatOfflineEvidenceReview } =
+    await import('./offline-evidence-review.mts');
+  const { LOCAL_MMDB_REVIEW_SCHEMA, LOCAL_MMDB_REVIEW_VERSION } = await import('./local-mmdb-review.mts');
+  const input = args.assistProof ? JSON.stringify(await (await import('./selected-proof-input.mts')).readAssistedProofInput(args.assistProof, {
     output: context.stderr, ...(dependencies.signal ? { signal: dependencies.signal } : {}),
     ...(dependencies.proofQuestion ? { question: dependencies.proofQuestion } : {}),
     ...(dependencies.readBinaryArtifactInput ? { readFile: dependencies.readBinaryArtifactInput } : {}),
@@ -534,27 +507,33 @@ async function runBriefOrCasePackCommand(
 ): Promise<number> {
   const isBrief = args.action === 'brief';
   context.setFailureLabel(isBrief ? 'Lookup brief' : 'Case pack');
+  const maximumBytes = isBrief
+    ? (await import('./saved-lookup.mts')).MAX_SAVED_LOOKUP_INPUT_BYTES
+    : (await import('./case-pack.mts')).MAX_CASE_PACK_INPUT_BYTES;
   const input = await readReviewInput(
     async () => dependencies.readArtifactInput
       ? await dependencies.readArtifactInput(args.source)
       : await context.readInput(
         args.source,
-        isBrief ? MAX_SAVED_LOOKUP_INPUT_BYTES : MAX_CASE_PACK_INPUT_BYTES,
+        maximumBytes,
         isBrief ? 'Lookup brief input' : 'Case-pack input',
       ),
     `${isBrief ? 'Lookup brief' : 'case-pack'} input`,
     `${args.action} requires one JSON file or a document on stdin.`,
   );
   if (args.action === 'brief') {
+    const { buildCliLookupBrief, formatCliLookupBrief } = await import('./lookup-brief.mts');
     const document = buildCliLookupBrief(input, context.now());
     writeReviewReport(context, args, document, formatCliLookupBrief);
   } else {
+    const { buildCliCasePack, formatCliCasePack } = await import('./case-pack.mts');
     const document = buildCliCasePack(input, { audience: args.audience, reviewed: args.reviewed }, context.now());
     writeReviewReport(context, args, document, formatCliCasePack);
   }
   return EXIT_CODES.SUCCESS;
 }
 
+// Each handler loads its own reader, so one command does not start every review module.
 const REVIEW_COMMAND_HANDLERS = Object.freeze({
   'verify-artifact': runVerifyArtifactCommand,
   'interchange-report': runInterchangeReportCommand,
@@ -564,12 +543,12 @@ const REVIEW_COMMAND_HANDLERS = Object.freeze({
   'mail-review': runMailReviewCommand,
   'mail-headers': runMailHeadersCommand,
   'verify-dkim': runVerifyDkimCommand,
-  intake: runIntakeCommand,
+  intake: async (args, dependencies, context) => (await import('./intake-command.mts')).runIntakeCommand(args, dependencies, context),
   'review-evidence': runOfflineEvidenceReviewCommand,
   'brief': runBriefOrCasePackCommand,
-  'case': runCaseCommand,
+  'case': async (args, dependencies, context) => (await import('./case-command.mts')).runCaseCommand(args, dependencies, context),
   'case-pack': runBriefOrCasePackCommand,
-  'indicator-set': runIndicatorSetCommand,
+  'indicator-set': async (args, dependencies, context) => (await import('./indicator-set-command.mts')).runIndicatorSetCommand(args, dependencies, context),
 } satisfies DiscriminatedCommandHandlerMap<
   ReviewCommandArguments,
   [ReviewCommandDependencies, CliCommandContext],

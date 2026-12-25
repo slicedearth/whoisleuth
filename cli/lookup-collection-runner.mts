@@ -12,7 +12,7 @@ import EXIT_CODES from './exit-codes.mts';
 import { buildCliEvidenceExport } from './export-evidence.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';
 import { formatLookupEvidenceHtml } from './formatters/html.mts';
-import { buildCliLookupDocument } from './formatters/json.mts';
+import { buildCliLookupDocument } from './saved-lookup.mts';
 import { formatLookupEvidenceMarkdown } from './formatters/markdown.mts';
 import { formatTerminalLookup } from './formatters/terminal.mts';
 import { plainSavedLookup } from './formatters/lookup-reading.mts';

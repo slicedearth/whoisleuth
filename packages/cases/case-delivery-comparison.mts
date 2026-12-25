@@ -2,7 +2,7 @@ import type { CaseRecord } from './case-record-contracts.mts';
 import type { CaseActionRecord, CaseActionTransitionEvent } from './case-response-records.mts';
 import type { CaseDeliveryPacketReceipt } from './case-packet-correction.mts';
 import type { CaseResponsePacket } from './case-response-packet-types.mts';
-import { verifyCaseResponsePacketIntegrity } from './case-response-packet.mts';
+import { verifyCaseResponsePacketIntegrity } from './case-response-packet-integrity.mts';
 import type { CaseHandoffChange, CaseHandoffCopy, compareCaseHandoffCopies } from './case-handoff-comparison.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 

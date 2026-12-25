@@ -1,8 +1,4 @@
-import {
-  MAX_EVIDENCE_PER_TECHNOLOGY,
-  MAX_LIBRARY_FINDINGS,
-  MAX_TECHNOLOGY_FINDINGS,
-} from '../../lib/lookup-child-profile-contract.mts';
+import { MAX_EVIDENCE_PER_TECHNOLOGY, MAX_LIBRARY_FINDINGS, MAX_TECHNOLOGY_FINDINGS } from '../../lib/lookup-child-profile-fields.mts';
 import {
   TECHNOLOGY_EVIDENCE_ROLE_ORDER,
   technologyEvidenceRoles,

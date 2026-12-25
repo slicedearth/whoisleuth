@@ -12,7 +12,7 @@ import { selectReceiverTrust, authenticationHeaderLabel } from '../packages/inve
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
 import { CliUsageError } from './errors.mts';
-import { formatJsonDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import EXIT_CODES from './exit-codes.mts';
 
 export type IntakeCommandDependencies = {

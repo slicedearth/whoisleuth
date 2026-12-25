@@ -17,7 +17,7 @@ import { updateDiscoveryObservationSnapshot } from './discovery-observation-snap
 import { generateDiscoveryCandidates } from './discovery-workflow.mts';
 import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { formatJsonDocument } from './formatters/json.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import { createCliProgressEvents } from './progress-events.mts';
 import { buildCollectionPreflight, formatCollectionPreflight } from './collection-preflight.mts';
 import { evaluateCliFailPolicies, reportCliFailPolicies } from './fail-policy.mts';

@@ -6,10 +6,7 @@
 import { createObservation } from '../packages/evidence/observation.mts';
 import { dnsQueryAnswered, dnsQueryLimited, dnsQueryState } from '../packages/evidence/dns-query-outcome.mts';
 import { RESPONSE_POLICY_VERSION } from './response-policy.mts';
-import {
-  MAX_SECURITY_POSTURE_FINDINGS,
-  WEBSITE_SECURITY_POSTURE_VERSION,
-} from './lookup-child-profile-contract.mts';
+import { MAX_SECURITY_POSTURE_FINDINGS, WEBSITE_SECURITY_POSTURE_VERSION } from './lookup-child-profile-fields.mts';
 
 type UnknownRecord = Record<string, unknown>;
 type PostureCategory = 'transport' | 'response headers' | 'forms and resources' | 'certificate' | 'domain controls';

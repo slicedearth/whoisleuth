@@ -32,7 +32,7 @@ import {
   MAX_TECHNOLOGY_EVIDENCE_DESCRIPTION_LENGTH,
   MAX_TECHNOLOGY_FINDINGS,
   TECHNOLOGY_PROFILE_VERSION,
-} from './lookup-child-profile-contract.mts';
+} from './lookup-child-profile-fields.mts';
 
 const TECHNOLOGY_CATEGORIES = Object.freeze([
   'application runtime',

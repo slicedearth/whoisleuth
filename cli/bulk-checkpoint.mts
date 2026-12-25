@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { recordOrNull } from '../lib/bounded-contract-normalizers.mts';
 import { LOOKUP_DIAGNOSTICS_VERSION, LOOKUP_LEGACY_DIAGNOSTICS_VERSION } from '../lib/lookup-diagnostics.mts';
-import { validCompactLookupAvailability } from '../lib/lookup-response-contract.mts';
+import { validCompactLookupAvailability } from '../lib/compact-lookup-availability.mts';
 import { scanBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import type { ClassifiedQuery } from '../lib/classify.mts';

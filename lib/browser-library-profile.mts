@@ -13,10 +13,7 @@ import { CISA_KEV_CATALOG } from './generated/cisa-kev-catalog.mts';
 import { kevProjectionIsCurrent, type KevProjection } from './cisa-kev-source.mts';
 import { createObservation, normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { isCveIdentifier } from '../packages/contracts/vulnerability-identifiers.mts';
-import {
-  BROWSER_LIBRARY_PROFILE_VERSION,
-  MAX_LIBRARY_FINDINGS,
-} from './lookup-child-profile-contract.mts';
+import { BROWSER_LIBRARY_PROFILE_VERSION, MAX_LIBRARY_FINDINGS } from './lookup-child-profile-fields.mts';
 import {
   MAX_INLINE_SCRIPT_CHARS,
   MAX_INLINE_SCRIPT_TOTAL_CHARS,

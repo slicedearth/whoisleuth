@@ -1,32 +1,8 @@
 import { createCliProgressEvents } from './progress-events.mts';
 import type { CliArguments } from './arguments.mts';
-import { formatCliJunit } from './ci-report.mts';
-import { formatDomainControlMonitor, runDomainControlMonitor } from './domain-control-monitor.mts';
 import { boundedCliErrorMessage, createCliDiagnosticOutput, CliReviewError, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
-import { evaluateCliFailPolicies, formatFailPolicyNotice } from './fail-policy.mts';
-import { formatJsonDocument } from './formatters/json.mts';
-import {
-  buildInvestigationPlan,
-  buildWorkflowRecipeCatalogue,
-  formatInvestigationPlan,
-  formatWorkflowRecipeCatalogue,
-} from './investigation-plan.mts';
-import {
-  MAX_INVESTIGATION_RUN_BYTES,
-  formatInvestigationRun,
-  investigationRunExitCode,
-  runInvestigationRecipe,
-  previewInvestigationRecipe,
-  formatInvestigationPreview,
-} from './investigation-run.mts';
-import { MAX_OFFLINE_EVIDENCE_INPUT_BYTES } from './offline-evidence-review.mts';
-import { MAX_OFFLINE_ARTIFACT_BYTES } from './artifact-verify.mts';
-import { MAX_RETAINED_ARTIFACT_DIFF_BYTES } from './retained-artifact-diff.mts';
-import { MAX_SAVED_LOOKUP_INPUT_BYTES } from './saved-lookup.mts';
-import { MAX_COMPARE_INPUT_BYTES } from './compare.mts';
-import { MAX_SOURCE_RELIABILITY_INPUT_BYTES } from './source-reliability.mts';
-import { MAX_SHARING_REVIEW_BYTES } from './sharing-review.mts';
+import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { WorkflowStepInputs } from './investigation-artifacts.mts';
 import type { CliCommand } from './command-reference.mts';
 import { createBufferedOutput } from './output-file.mts';
@@ -35,11 +11,8 @@ import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
 import { boundedInteractiveAnswer, canReadInteractiveLine, interactivePath, readBoundedInteractiveLine } from './terminal-input.mts';
 import { WORKFLOW_INLINE_COMMANDS } from './inline-command-families.mts';
-import { reviewCandidateWatchInput, parseCandidateWatchInput } from './watchlist-review.mts';
-import { readDomainFeedFile } from './domain-feed.mts';
-import { scanDomainFeed, buildDomainFeedWatchInput, normalizeDomainFeedSelection } from '../packages/monitoring/domain-feed.mts';
 import { quoteCommandArgument } from '../packages/analysis/command-argument.mts';
-import type { CandidateWatchInput } from '../packages/workspace/candidate-watch-handoff.mts';
+import type { CandidateWatchInput } from '../packages/workspace/candidate-watch-plan.mts';
 import { MAX_WATCHLIST_IMPORT_BYTES } from '../packages/contracts/workspace-portability.mts';
 import { runDiscriminatedCommandHandler, type DiscriminatedCommandHandlerMap } from './discriminated-command-handlers.mts';
 
@@ -133,6 +106,7 @@ async function runMonitorReviewCommand(args: Extract<WorkflowCommandArguments, {
 }
 
 async function runWatchlistReviewCommand(args: Extract<WorkflowCommandArguments, { action: 'watchlist-review' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
+  const { reviewCandidateWatchInput } = await import('./watchlist-review.mts');
   const raw = dependencies.readArtifactInput ? await dependencies.readArtifactInput(args.source) : await context.readInput(args.source, MAX_WATCHLIST_IMPORT_BYTES, 'Candidate watch selection');
   const document = reviewCandidateWatchInput(raw, args.operation, context.now());
   if (!args.quiet) context.writeStdout(formatJsonDocument(document));
@@ -141,6 +115,9 @@ async function runWatchlistReviewCommand(args: Extract<WorkflowCommandArguments,
 
 async function runDomainFeedCommand(args: Extract<WorkflowCommandArguments, { action: 'domain-feed' }>, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<number> {
   context.setFailureLabel('Offline domain-feed review');
+  const { parseCandidateWatchInput } = await import('./watchlist-review.mts');
+  const { readDomainFeedFile } = await import('./domain-feed.mts');
+  const { scanDomainFeed, buildDomainFeedWatchInput, normalizeDomainFeedSelection } = await import('../packages/monitoring/domain-feed.mts');
   const handoff = args.contextSource ? parseCandidateWatchInput(dependencies.readArtifactInput
     ? await dependencies.readArtifactInput(args.contextSource)
     : await context.readInput(args.contextSource, MAX_WATCHLIST_IMPORT_BYTES, 'Candidate watch context')) : null;
@@ -161,7 +138,7 @@ async function runDomainFeedCommand(args: Extract<WorkflowCommandArguments, { ac
   return EXIT_CODES.SUCCESS;
 }
 
-function boundWorkflowInputs(command: CliCommand, inputs: WorkflowStepInputs, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Partial<CliDependencies> {
+async function boundWorkflowInputs(command: CliCommand, inputs: WorkflowStepInputs, dependencies: WorkflowCommandDependencies, context: CliWorkflowContext): Promise<Partial<CliDependencies>> {
   if (!inputs.size) return {};
   const read = <Source extends string | null | undefined>(
     source: Source,
@@ -171,6 +148,12 @@ function boundWorkflowInputs(command: CliCommand, inputs: WorkflowStepInputs, de
   ) => typeof source === 'string' && inputs.has(source)
     ? inputs.get(source)!
     : fallback ? fallback(source) : context.readInput(source, maximumBytes, label);
+  const { MAX_SAVED_LOOKUP_INPUT_BYTES } = await import('./saved-lookup.mts');
+  const { MAX_OFFLINE_ARTIFACT_BYTES } = await import('./artifact-verify.mts');
+  const { MAX_SHARING_REVIEW_BYTES } = await import('./sharing-review.mts');
+  const { MAX_COMPARE_INPUT_BYTES } = await import('./compare.mts');
+  const { MAX_SOURCE_RELIABILITY_INPUT_BYTES } = await import('./source-reliability.mts');
+  const { MAX_RETAINED_ARTIFACT_DIFF_BYTES } = await import('./retained-artifact-diff.mts');
   switch (command) {
     case 'export': return { readExportInput: (source) => read(source, dependencies.readExportInput,
       MAX_SAVED_LOOKUP_INPUT_BYTES, 'Evidence export input') };
@@ -196,6 +179,10 @@ async function runMonitorOnceCommand(
   context: CliWorkflowContext,
 ): Promise<number> {
   context.setFailureLabel('One-shot domain control review');
+  const { MAX_OFFLINE_EVIDENCE_INPUT_BYTES } = await import('./offline-evidence-review.mts');
+  const { formatDomainControlMonitor, runDomainControlMonitor } = await import('./domain-control-monitor.mts');
+  const { formatCliJunit } = await import('./ci-report.mts');
+  const { evaluateCliFailPolicies, formatFailPolicyNotice } = await import('./fail-policy.mts');
   let manifestInput: string;
   let previousInput: string | null = null;
   try {
@@ -251,6 +238,8 @@ async function runWorkflowPlanCommand(
   context: CliWorkflowContext,
 ): Promise<number> {
   context.setFailureLabel('Investigation plan');
+  const { buildInvestigationPlan, buildWorkflowRecipeCatalogue, formatInvestigationPlan, formatWorkflowRecipeCatalogue } =
+    await import('./investigation-plan.mts');
   if ('discovery' in args) {
     const catalogue = buildWorkflowRecipeCatalogue(args.discovery === 'explain' ? args.recipe : null);
     if (!args.quiet) {
@@ -275,6 +264,8 @@ async function runWorkflowRecipeCommand(
   context: CliWorkflowContext,
 ): Promise<number> {
   context.setFailureLabel('Investigation workflow');
+  const { MAX_INVESTIGATION_RUN_BYTES, formatInvestigationRun, investigationRunExitCode, runInvestigationRecipe,
+    previewInvestigationRecipe, formatInvestigationPreview } = await import('./investigation-run.mts');
   const input = (dependencies.stdin ?? process.stdin) as Parameters<typeof canReadInteractiveLine>[0];
   if (args.interactive && !canReadInteractiveLine(input, context.stderr, dependencies.environment)) {
     throw new CliUsageError('--interactive requires terminal input and terminal stderr. Use --select for unattended workflows.');
@@ -329,7 +320,7 @@ async function runWorkflowRecipeCommand(
         const exitCode = await context.executeCli([command, ...stepArguments], {
           stdout: stepStdout.stream,
           stderr: stepStderr.stream,
-          ...boundWorkflowInputs(command, inputs, dependencies, context),
+          ...await boundWorkflowInputs(command, inputs, dependencies, context),
         });
         return { exitCode, stdout: stepStdout.value() };
       } finally {
@@ -346,6 +337,7 @@ async function runWorkflowRecipeCommand(
   return investigationRunExitCode(document);
 }
 
+// Each handler loads its own workflow, so reading a plan does not start every review module.
 const WORKFLOW_COMMAND_HANDLERS = Object.freeze({
   'monitor-tick': runMonitorTickCommand,
   'monitor-review': runMonitorReviewCommand,

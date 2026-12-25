@@ -46,10 +46,7 @@ import {
   enforceBulkSessionStoreBudget,
   mergeBulkSessions,
 } from './bulk-session-model.mts';
-import {
-  buildWebsiteSnapshotExport,
-  mergeWebsiteSnapshots,
-} from './website-snapshot-model.mts';
+import { buildWebsiteSnapshotExport, mergeWebsiteSnapshots } from './website-snapshot-store.mts';
 import {
   buildInvestigationTemplateExport,
   mergeInvestigationTemplates,
@@ -62,7 +59,7 @@ import {
   buildAnalystReviewStateExport,
   emptyAnalystReviewStateStore,
   mergeAnalystReviewStateStores,
-} from '../monitoring/analyst-review-state.mts';
+} from '../monitoring/analyst-review-state-store.mts';
 import {
   isSupportedWorkspaceArchiveVersion,
   MAX_WORKSPACE_ARCHIVE_BYTES,

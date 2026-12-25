@@ -1,12 +1,11 @@
-import {
-  LOOKUP_CLAIM_READINESS_VERSION,
-  LOOKUP_CLAIM_IDS,
-  LOOKUP_CLAIM_REQUIREMENT_IDS,
-  type LookupClaimId,
-  type LookupClaimReadiness,
-  type LookupClaimReadinessState,
-  type LookupClaimRequirementId,
-  type LookupClaimRequirementMode,
+import { LOOKUP_CLAIM_READINESS_VERSION } from '../contracts/investigation-portability.mts';
+import { LOOKUP_CLAIM_IDS, LOOKUP_CLAIM_REQUIREMENT_IDS } from './lookup-claim-ids.mts';
+import type {
+  LookupClaimId,
+  LookupClaimReadiness,
+  LookupClaimReadinessState,
+  LookupClaimRequirementId,
+  LookupClaimRequirementMode,
 } from './lookup-claim-readiness.mts';
 import {
   SORTED_JSON_V2,

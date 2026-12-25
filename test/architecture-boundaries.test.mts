@@ -80,6 +80,7 @@ describe('architecture boundaries', () => {
       'verification-policy-does-not-load-builders',
       'review-counts-do-not-load-the-inbox',
       'review-inbox-receives-watchlist-reviews',
+      'cli-does-not-load-browser-builders',
     ]) assert.ok(violatedRules.has(name), `${name} must report an actual forbidden dependency`);
     const newDomainViolations = report.summary.violations.filter(violation =>
       violation.from.endsWith('packages/new-domain/forbidden-dependencies.mts'));
