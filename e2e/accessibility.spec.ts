@@ -251,6 +251,8 @@ test('scans representative public initial, error, populated, and expanded states
   await page.evaluate(() => sessionStorage.setItem('whoisleuth:synthetic-demo:v1', '{malformed'));
   await page.reload();
   await expect(page.getByRole('status')).toContainText('Stored demo progress was invalid');
+  // Contrast is measured on the settled panel, not part-way through its short entrance fade.
+  await page.locator('.demo-panel').evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)));
   await expectNoAccessibilityViolations(page, testInfo, 'public-error-dark-desktop');
 
   await page.setViewportSize({ width: 390, height: 844 });
