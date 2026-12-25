@@ -226,6 +226,8 @@ test('draft inventory reads saved copies without restoring forms and recovers fr
   await inventory.getByRole('button', { name: 'Refresh saved drafts', exact: true }).click();
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
   await inventory.getByRole('link', { name: 'Open Case', exact: true }).click();
+  // The link opens the Case summary. Choosing a section before that navigation ends would be undone by it.
+  await expect(page.getByRole('navigation', { name: 'Case sections', exact: true }).getByRole('link', { name: 'Summary', exact: true })).toHaveAttribute('aria-current', 'page');
   form = await pinForm(page);
   await expect(inventory.getByRole('status')).toContainText('1 saved draft');
   await expect(inventory.locator('pre')).toHaveCount(0);

@@ -225,12 +225,23 @@
       ?.querySelector<HTMLElement>('form[aria-label="Record response event"] :is(input,select,button):not(:disabled)')?.focus();
   }
 
-  async function openQueuedRecheck(id: string) {
-    if (!await outcomeStage?.selectQuestion(id)) return;
+  async function openQueuedRecheck(id: string, object = '') {
+    if (!await outcomeStage?.selectQuestion(id, object)) return;
     presentationMode = 'quick';
     await openStage('outcome_tracking');
     if (activeSection === 'response') document.getElementById(`case-response-outcome-${record.id}`)
       ?.querySelector<HTMLElement>('form[data-recovery-form="observed-effect"] select')?.focus();
+  }
+
+  async function openQueuedQuestion(id: string) {
+    presentationMode = 'quick';
+    await openStage('outcome_tracking');
+    if (activeSection === 'response') await outcomeStage?.showQuestion(id);
+  }
+
+  async function openQueuedClosure() {
+    presentationMode = 'quick';
+    await openStage('outcome_tracking');
   }
 
   async function openRequestedEvidence(actionId: string, requestId: string) {
@@ -372,7 +383,7 @@
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
         {#if activeSection === 'response' || visited.response}
-          <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onrequest={openRequestedEvidence} />
+          <CaseResponseQueue {record} {mutationBusy} onaction={openQueuedAction} onrecheck={openQueuedRecheck} onquestion={openQueuedQuestion} onclosure={openQueuedClosure} onrequest={openRequestedEvidence} />
           <CaseToolDisclosure kind="rehearsal" label="Rehearse a proposed containment control">
             {#snippet children(toggle)}
               <DeferredSurface load={() => import('./CaseContainmentRehearsal.svelte')}

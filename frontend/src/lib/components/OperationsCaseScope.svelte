@@ -5,6 +5,7 @@
   import { caseDeliveryNoticeHref, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
+  import { caseObjectName, caseReviewResultLabel } from '../../../../packages/cases/case-object-results.mts';
   import CaseIncidentCoverage from './CaseIncidentCoverage.svelte';
 
   let { records, sourceState, campaignDomains }: {
@@ -39,7 +40,7 @@
             {#if !row.coverage.length}<small>No incident links retained; exact-object coverage unavailable.</small>{/if}
           </td>
           <td>{#if row.lifecycle.latestProviderOutcome}<span>{row.lifecycle.latestProviderOutcome.outcome.replaceAll('_', ' ')}</span><small>Source class: {row.providerEvent?.sourceClass ?? 'unknown'}</small><small>Event: {row.lifecycle.latestProviderOutcome.eventId}</small><time datetime={row.lifecycle.latestProviderOutcome.occurredAt}>{formatEvidenceDate(row.lifecycle.latestProviderOutcome.occurredAt)}</time>{:else}{row.lifecycle.providerOutcomeState === 'ambiguous' ? 'Ambiguous retained outcomes' : 'No typed provider outcome retained'}{/if}</td>
-          <td>{#if row.latestReview}<span>{row.latestReview.state.replaceAll('_', ' ')}</span><small>{row.latestReview.sourceClass} · {row.latestReview.completeness}</small><small>Review: {row.latestReview.id}</small><time datetime={row.latestReview.observedAt}>{formatEvidenceDate(row.latestReview.observedAt)}</time>
+          <td>{#if row.latestReview}<span>{caseReviewResultLabel(row.latestReview)}</span><small>Concerns: {row.latestReview.responseObject ? caseObjectName(row.latestReview.responseObject) : 'no exact object recorded'}. Other objects keep their own results.</small><small>{row.latestReview.sourceClass} · {row.latestReview.completeness}</small><small>Review: {row.latestReview.id}</small><time datetime={row.latestReview.observedAt}>{formatEvidenceDate(row.latestReview.observedAt)}</time>
               {#if row.latestReview.recheck}<small>Hostname scope: {row.latestReview.recheck.targetHostname}</small><small>Baseline reference: {row.latestReview.recheck.baselinePinId ?? 'none'} · {row.baselineRetained ? 'pin retained' : 'baseline unavailable'}</small><small>Condition comparison: {row.latestReview.recheck.conditionsMatch}</small><details><summary>Recorded recheck conditions</summary><p>{row.latestReview.recheck.question}</p><p>{row.latestReview.recheck.conditions}</p></details>{:else}<small>No structured comparison baseline or conditions retained.</small>{/if}
             {:else}{row.observedState === 'ambiguous' ? 'Ambiguous latest independent reviews' : 'No independent review retained'}{/if}
             {#if row.lifecycle.latestClosure}<small>Recorded closure: {row.lifecycle.latestClosure.reason.replaceAll('_', ' ')}</small><small>Closure ID: {row.lifecycle.latestClosure.id}</small><time datetime={row.lifecycle.latestClosure.createdAt}>Closure recorded: {formatEvidenceDate(row.lifecycle.latestClosure.createdAt)}</time>{/if}

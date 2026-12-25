@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { CASE_CLOSURE_REASONS } from '../../../../packages/cases/case-response-records.mts';
   import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
   import type { CaseRecord } from '../cases.ts';
   import { buildCaseResponseLifecycleSummary } from '#lib/analysis/case-response-model.ts';
   import { list } from '#lib/analysis/case-response-form-values.ts';
   import { caseObjectReturnAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
-  import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
+  import { createCaseDraft, trackStageDrafts } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseRecheckReview from './CaseRecheckReview.svelte';
   import CaseRecheckQuestions from './CaseRecheckQuestions.svelte';
@@ -25,11 +26,16 @@
   } = $props();
 
   let expanded = $state(false);
-  $effect(() => { expanded = mode === 'quick'; });
+  const drafts = trackStageDrafts();
+  // Quick shows each result and its next step above, so these editors open on request or for unfinished entries.
+  $effect(() => { expanded = mode === 'quick' && untrack(() => returnReviews.some(review => review.returned)); });
+  $effect(() => { if (mode === 'quick' && drafts.unfinished) expanded = true; });
   let recheckReview = $state<ReturnType<typeof CaseRecheckReview>>();
-  export async function selectQuestion(id: string): Promise<boolean> {
-    return await recheckReview?.selectQuestion(id) ?? false;
+  let recheckQuestions = $state<ReturnType<typeof CaseRecheckQuestions>>();
+  export async function selectQuestion(id: string, object = ''): Promise<boolean> {
+    return await recheckReview?.selectQuestion(id, object) ?? false;
   }
+  export async function showQuestion(id: string): Promise<void> { await recheckQuestions?.showQuestion(id); }
 
   const closureDraft = createCaseDraft(() => record.id, 'closure', {
     closureReason: 'unable_to_proceed' as typeof CASE_CLOSURE_REASONS[number],
@@ -111,7 +117,7 @@
       {#if record.observedEffects.preV13HistoryUnavailable || record.closures.preV13HistoryUnavailable}
         <p class="history-warning">This Case predates v13. Earlier independent review or deliberate closure history is unavailable and was not reconstructed.</p>
       {/if}
-      <CaseRecheckQuestions {record} {mutationBusy} {persist} />
+      <CaseRecheckQuestions bind:this={recheckQuestions} {record} {mutationBusy} {persist} />
       <CaseRecheckReview bind:this={recheckReview} {record} {mode} {mutationBusy} {persist} />
       {#if record.observedEffects.reviews.length}
         <ol class="records embedded-records" aria-label="Independent observed-effect reviews">

@@ -13,7 +13,7 @@ import {
   requiredValue,
   useTheme,
 } from './helpers';
-import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, openSeededTimelineCase } from './case-test-fixtures';
+import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, openResponseEditor, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, caseWorkspaceActionStatus, currentActionFixture, openPacketWizardStep } from './case-response-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
@@ -209,7 +209,7 @@ test('a recheck uses selected evidence without advancing its clock or discarding
   const record = caseRecord({ domain: 'retained-recheck.invalid', evidencePins: [pin, { ...pin, id: 'pin-undated', observedAt: null }] });
   await openSeededTimelineCase(page, record.domain, [record]);
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const form = workspace.getByRole('form', { name: 'Record a recheck', exact: true });
   await form.getByLabel('Source', { exact: true }).fill('Separate manual review');
   await form.getByLabel('Observed at', { exact: true }).fill('2026-09-02T11:30');
@@ -553,7 +553,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await expect(actions.locator('.draft-recovery[data-recovery-form="action-receipt"]')).toHaveAttribute('data-recovery-status', 'idle');
   await expect(actions.getByLabel('Outcome detail', { exact: true })).toHaveValue('');
 
-  const recheck = workspace.getByRole('link', { name: 'Prepare a recheck for quick-stages.invalid', exact: true });
+  const recheck = workspace.getByRole('link', { name: 'Prepare recheck for quick-stages.invalid', exact: true });
   const caseId = new URL(page.url()).searchParams.get('case');
   expect(caseId).toBeTruthy();
   await recheck.focus();
@@ -564,7 +564,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   expect(collectionRequests).toBe(0);
   await selectedContext.getByRole('link', { name: 'quick-stages.invalid', exact: true }).click();
   await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   await expect(outcome.getByRole('list', { name: 'Independent observed-effect reviews' })).toHaveCount(0);
   await expect(outcome).toContainText('accepted for review');
@@ -611,7 +611,7 @@ test('Quick recipient refresh invalidates approval and stale manual previews can
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await addFixtureCasePin(page, 'Route review evidence');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'action');
   const actions = workspace.getByRole('region', { name: 'Case response actions', exact: true });
   await actions.locator('details.stage-history > summary').click();
   await actions.locator('details.route-guidance > summary').press('Enter');
@@ -669,7 +669,7 @@ test('a Quick closure without a response action preserves validation, failed-wri
   await openCasesView(page);
   await createCase(page, 'no-action-closure.invalid');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   const summary = outcome.getByLabel('Closure summary', { exact: true });
   const submit = outcome.getByRole('button', { name: 'Close case with reason', exact: true });
@@ -710,7 +710,7 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   await assessment.getByLabel('Conclusion summary', { exact: true }).fill('Submitted conclusion');
   await assessment.getByLabel('Evidence-based rationale', { exact: true }).fill('Submitted rationale');
   await assessment.getByRole('checkbox', { name: /^Pin 1: Draft fixture evidence ·/u }).check();
-  await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'recheck');
   const outcome = workspace.getByRole('region', { name: 'Case independent review and closure', exact: true });
   await outcome.getByLabel('Source', { exact: true }).fill('Unsubmitted independent review');
   await outcome.getByLabel('Closure summary', { exact: true }).fill('Unsubmitted closure');

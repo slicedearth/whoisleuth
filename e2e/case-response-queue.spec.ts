@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
-import { caseRecord, openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
+import { at, fourPages } from '../test/case-four-page-fixture.mts';
+import { caseRecord, openSeededTimelineCase, openCaseResponseWorkspace, openResponseEditor } from './case-test-fixtures';
 import { currentActionFixture, caseWorkspaceActionStatus } from './case-response-fixtures';
 import { openCaseSection, inboxReviewControls, openInboxReview } from './console-navigation';
 import { expectNoHorizontalOverflow, useTheme, readBrowserLocalCollection, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite } from './helpers';
@@ -125,6 +126,7 @@ test('receipt validation and write failures retain the draft while a committed r
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
   await openCaseResponseWorkspace(page, '', 'quick');
   await openCaseSection(page, 'Response');
+  await openResponseEditor(page, 'action');
   const receipt = page.getByRole('form', { name: 'Record response event', exact: true });
   const submit = receipt.getByRole('button', { name: 'Record final provider outcome', exact: true });
   await expect(submit).toBeDisabled();
@@ -151,4 +153,44 @@ test('receipt validation and write failures retain the draft while a committed r
   await queue.getByRole('checkbox', { name: /Include completed actions/u }).check();
   await expect(queue).toContainText('FINAL-RECEIPT');
   await expect(queue).toContainText('No independent recheck recorded');
+});
+
+test('Quick view keeps four reported pages apart and opens each next step on request', async ({ page }, testInfo) => {
+  const pages = fourPages();
+  pages.answer(0, 'still_observed', 1); pages.answer(1, 'not_reproduced', 2); pages.answer(2, 'unavailable', 3);
+  await page.clock.setFixedTime(at(4));
+  await openSeededTimelineCase(page, pages.record.domain, [pages.record], CASE_SCHEMA_VERSION);
+  const workspace = await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+  const objects = page.getByRole('list', { name: 'Reported objects', exact: true });
+  const row = (name: string) => objects.locator(':scope > li').filter({ hasText: `https://reported.example/${name}` });
+  await expect(objects.locator(':scope > li')).toHaveCount(4);
+  for (const [name, result] of [['one', 'still_observed'], ['two', 'not_reproduced'], ['three', 'unavailable'], ['four', 'unrecorded']] as const) {
+    await expect(row(name)).toHaveAttribute('data-result', result);
+  }
+  await expect(objects).not.toContainText(/gone|taken down/iu);
+  await expect(page.getByLabel('Recheck question counts')).toContainText('4 open questions · 2 answered · 2 unanswered');
+  const recheck = page.getByRole('form', { name: 'Record a recheck', exact: true });
+  await expect(recheck).toBeHidden();
+  for (const theme of ['light', 'dark'] as const) {
+    await useTheme(page, theme);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectNoHorizontalOverflow(page);
+      if (captureVisualEvidenceEnabled()) await objects.screenshot({ path: testInfo.outputPath(`reported-objects-${theme}-${width}.png`) });
+    }
+  }
+  await row('four').getByRole('button').press('Enter');
+  const question = recheck.getByRole('combobox', { name: 'Saved question', exact: true });
+  await expect(question).toBeFocused();
+  await expect(question.locator('option:checked')).toContainText('/four still served');
+  await recheck.getByRole('combobox', { name: 'Observed effect', exact: true }).selectOption('unavailable');
+  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await expect(recheck.getByRole('combobox', { name: 'Observed effect', exact: true })).toHaveValue('unavailable');
+  await row('one').getByRole('button').press('Enter');
+  const resolve = page.getByRole('button', { name: /^Resolve question: .*\/one still served/u });
+  await expect(resolve).toBeFocused();
+  await resolve.press('Enter');
+  await expect(page.getByLabel('Recheck question counts')).toContainText('3 open questions · 1 answered · 2 unanswered');
+  await expect(row('one')).toHaveAttribute('data-result', 'still_observed');
 });

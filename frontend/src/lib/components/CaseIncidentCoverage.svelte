@@ -2,6 +2,7 @@
   import type { CaseRecord } from '#lib/cases.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
+  import { caseObjectResultLabel } from '../../../../packages/cases/case-object-results.mts';
   import { buildCaseIncidentCoverage } from '../../../../packages/cases/case-workflow-metadata.mts';
   let { record, deliveryNoticeHref }: {
     record: CaseRecord;
@@ -76,7 +77,7 @@
                 {row.actionCoverage === 'bound'
                   ? `${row.actionIds.length} explicitly bound action${row.actionIds.length === 1 ? '' : 's'}`
                   : 'Unknown action binding'}
-                <small>Exact-object observation coverage {row.observationCoverage}</small>
+                <small>Latest independent result: {caseObjectResultLabel(row.reviews)}</small>
                 <small
                   >Response records: {row.providerEvents.length + row.unappliedProviderEvents.length} ·
                   independent reviews: {row.reviews.length}</small

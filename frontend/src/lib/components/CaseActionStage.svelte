@@ -1,6 +1,6 @@
 <script lang="ts">
   import CaseRouteGuidance from './CaseRouteGuidance.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import {
     CASE_ACTION_EVENT_SOURCE_CLASSES,
     CASE_ACTION_STATES,
@@ -11,7 +11,7 @@
   import { isLegalCaseActionTransition, providerOutcomeRequiresObjectScope, type CaseActionEventSourceClass } from '#lib/analysis/case-response-model.ts';
   import { isoFromUtcInput, utcInputFromIso, utcDateTimeInputAttributes, list } from '#lib/analysis/case-response-form-values.ts';
   import { caseRecordedDeliveryAnchor, type CaseResponsePresentation, type PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
-  import { createCaseDraft } from '#lib/controllers/case-draft.svelte.ts';
+  import { createCaseDraft, trackStageDrafts } from '#lib/controllers/case-draft.svelte.ts';
   import CaseDraftRecovery from './CaseDraftRecovery.svelte';
   import CaseEvidencePinSelect from './CaseEvidencePinSelect.svelte';
   import CaseLinkedEvidence from './CaseLinkedEvidence.svelte';
@@ -33,7 +33,10 @@
   } = $props();
 
   let expanded = $state(false);
-  $effect(() => { expanded = mode === 'quick'; });
+  const drafts = trackStageDrafts();
+  // Quick lists recorded actions above, so this editor opens on request, for unfinished entries or for the first action.
+  $effect(() => { expanded = mode === 'quick' && untrack(() => record.actions.length === 0); });
+  $effect(() => { if (mode === 'quick' && drafts.unfinished) expanded = true; });
 
   let receipt = $state<ReturnType<typeof CaseActionReceipt>>();
   let requestedEvidence = $state<ReturnType<typeof CaseRequestedEvidence>>();

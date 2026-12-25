@@ -33,7 +33,7 @@ test('campaign domain scope keeps incident IDs and unresolved objects separate w
   await expect(scope.getByRole('link', { name: 'First separate incident · Case scope-first', exact: true })).toHaveAttribute('href', '/cases?case=scope-first&section=response');
   await expect(scope.getByRole('link', { name: 'Second separate incident · Case scope-second', exact: true })).toHaveAttribute('href', '/cases?case=scope-second&section=response');
   await expect(scope.getByRole('link', { name: 'Outside campaign · Case scope-unrelated', exact: true })).toHaveCount(0);
-  await expect(scope.getByRole('cell', { name: /unavailable.*analyst.*unknown/u })).toHaveCount(1);
+  await expect(scope.getByRole('cell', { name: /Could not be checked.*analyst.*unknown/u })).toHaveCount(1);
   await expect(scope.getByRole('cell', { name: 'No typed provider outcome retained', exact: true })).toHaveCount(2);
   await scope.getByText('1 campaign domain without an inspected Case', { exact: true }).click();
   await expect(scope).toContainText('missing.example · object coverage unavailable');

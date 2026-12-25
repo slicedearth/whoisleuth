@@ -15,6 +15,8 @@ import { normalizeDomain } from '../packages/cases/case-record-core.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
+import { buildCaseObjectResults, caseQuestionStatus } from '../packages/cases/case-object-results.mts';
+import { MAX_CASE_RESPONSE_OBJECT_IDENTIFIER, type CaseResponseObject } from '../packages/cases/case-response-object.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
@@ -198,7 +200,12 @@ export function applyCliCaseOperation(cases: CaseRecord[], args: CaseArguments, 
   return result.cases;
 }
 
-function formatCases(cases: readonly CaseRecord[], digest: string): string {
+/** Full bounded identifiers: two long links can differ only near their end. */
+function objectLabels(objects: readonly CaseResponseObject[] | undefined): string {
+  return objects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier, '—', MAX_CASE_RESPONSE_OBJECT_IDENTIFIER)}`).join('; ') || 'unknown binding';
+}
+
+function formatCases(cases: readonly CaseRecord[], digest: string, now: string): string {
   const lines = ['Local case review', `File digest  ${digest}`, `Cases        ${cases.length}`, ''];
   for (const record of cases) {
     lines.push(`Case ${safeTerminalValue(record.id)} · ${safeTerminalValue(record.title || record.domain)}`,
@@ -206,6 +213,7 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
       `Disposition  ${dispositionLabel(record.disposition)} (analyst assessment)`, `Updated      ${record.updatedAt}`);
     for (const note of record.notes) lines.push(`Note ${note.createdAt}`, safeTerminalValue(note.body, '—', MAX_NOTE_LENGTH));
     for (const pin of record.evidencePins) lines.push(`Pin ${safeTerminalValue(pin.id)} · ${safeTerminalValue(pin.label)}`,
+      `  Object: ${objectLabels(pin.responseObject && [pin.responseObject])}`,
       safeTerminalValue(pin.value, '—', MAX_RESPONSE_VALUE_LENGTH),
       `  Source ${safeTerminalValue(pin.source)} · ${safeTerminalValue(pin.observedAt, 'time unavailable')} · ${pin.completeness}`);
     for (const decision of record.decisions) lines.push(`Assessment ${decision.createdAt}`,
@@ -220,20 +228,26 @@ function formatCases(cases: readonly CaseRecord[], digest: string): string {
     }
     for (const action of record.actions) {
       lines.push(`Action ${safeTerminalValue(action.id)} · ${action.type} · ${action.state}`,
-        `  Objects: ${action.responseObjects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier)}`).join('; ') || 'unknown binding'}`);
+        `  Objects: ${objectLabels(action.responseObjects)}`);
       if (action.routeGuidance) {
         for (const note of action.routeGuidance.notes) lines.push(`  Recipient asks for: ${safeTerminalValue(note)}`);
         lines.push(`  Guidance source: ${safeTerminalValue(action.routeGuidance.sourceUrl)}`);
         if (action.routeGuidance.reviewAfter) lines.push(`  Guidance recheck: ${action.routeGuidance.reviewAfter}`);
       }
       for (const event of action.history) lines.push(`  Event ${event.occurredAt} · ${event.sourceClass} · ${event.nextState}${event.objectOutcome ? ` · reported ${event.objectOutcome}` : ''}`,
-        `    Scope: ${event.responseObjects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier)}`).join('; ') || 'unknown binding'}`);
+        `    Scope: ${objectLabels(event.responseObjects)}`);
     }
     for (const entry of record.analystContext ?? []) {
       lines.push(`Analyst context ${entry.recordedAt} · ranked #${entry.rank} in a selected popularity list · sha256:${entry.listSha256}`);
     }
     for (const review of record.observedEffects.reviews) lines.push(`Recheck ${safeTerminalValue(review.observedAt, 'time unavailable')} · ${review.state} · ${review.completeness} · ${safeTerminalValue(review.source)}`,
-      `  Object: ${review.responseObject ? `${review.responseObject.kind}: ${safeTerminalValue(review.responseObject.identifier)}` : 'unknown binding'}${review.objectOutcome ? ` · observed ${review.objectOutcome}` : ''}`);
+      `  Object: ${objectLabels(review.responseObject && [review.responseObject])}${review.objectOutcome ? ` · observed ${review.objectOutcome}` : ''}`);
+    const results = buildCaseObjectResults(record, now);
+    for (const row of results.objects) {
+      lines.push(`Result for ${objectLabels([row.object])}`, `  Independent check: ${row.label}${row.checks.observedAt ? ` · ${row.checks.observedAt}` : ''}`);
+      for (const { question, ...review } of row.questions) lines.push(`  Question: ${safeTerminalValue(question.statement, '—', MAX_RESPONSE_RATIONALE_LENGTH)} · ${caseQuestionStatus(review)}`);
+    }
+    for (const { question, ...review } of results.unassigned.questions) lines.push(`Question without an exact object: ${safeTerminalValue(question.statement, '—', MAX_RESPONSE_RATIONALE_LENGTH)} · ${caseQuestionStatus(review)}`);
     lines.push(`Other retained records: ${record.evidenceHistory.length} snapshots, ${record.actions.length} actions, ${record.assertions.length} assertions, ${record.attachments?.length ?? 0} file references.`, '');
   }
   lines.push('Use --json for the full case export. Attached file bytes remain separate. This command makes no request.', '');
@@ -252,7 +266,7 @@ export async function runCaseCommand(args: CaseArguments, dependencies: CaseComm
     if (!now) throw new CliUsageError('A valid current timestamp is required.');
     if (args.operation === 'show') {
       const selected = selection(cases, args, false);
-      context.writeStdout(args.output === 'json' ? `${JSON.stringify(buildCaseExport(selected, now))}\n` : context.terminal(formatCases(selected, digest!), args.color));
+      context.writeStdout(args.output === 'json' ? `${JSON.stringify(buildCaseExport(selected, now))}\n` : context.terminal(formatCases(selected, digest!, now), args.color));
       return EXIT_CODES.SUCCESS;
     }
     const input = args.inputSource ? parseBoundedJsonObject(await context.readInput(args.inputSource, MAX_EDITABLE_CASE_INPUT_BYTES, 'Case operation input'), {

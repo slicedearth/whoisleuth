@@ -6,7 +6,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { createCase, updateCase } from '../packages/cases/case-record-operations.mts';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { buildCaseExport } from '../packages/cases/case-storage-model.mts';
-import { openSeededTimelineCase, openCaseResponseWorkspace } from './case-test-fixtures';
+import { openSeededTimelineCase, openCaseResponseWorkspace, openResponseEditor } from './case-test-fixtures';
 import { openCaseClassification, openCaseSection } from './console-navigation';
 import { caseWorkspaceActionStatus } from './case-response-fixtures';
 import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
@@ -106,7 +106,7 @@ test('exact affected subset survives failed writes and committed refresh failure
   const { record, objects } = fixture();
   await page.clock.setFixedTime(after);
   await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
-  await openCaseResponseWorkspace(page, '', 'quick'); await openCaseSection(page, 'Response');
+  await openCaseResponseWorkspace(page, '', 'quick'); await openResponseEditor(page, 'action');
   const form = page.getByRole('form', { name: 'Record response event', exact: true });
   const subset = form.getByRole('listbox', { name: 'Objects affected by the provider result', exact: true });
   await expect(subset).toBeVisible();

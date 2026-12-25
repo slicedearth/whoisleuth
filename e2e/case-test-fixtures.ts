@@ -183,6 +183,16 @@ export async function openCaseResponseWorkspace(
   return workspace;
 }
 
+/** Response editors open on request. Open one through its own disclosure when it is still closed. */
+export async function openResponseEditor(page: Page, editor: 'action' | 'recheck') {
+  await openCaseSection(page, 'Response');
+  const details = page.locator(`details[id^="case-response-${editor === 'action' ? 'decision' : 'outcome'}-"]`);
+  await expect(details).toBeVisible();
+  if (await details.getAttribute('open') === null) await details.locator(':scope > summary').click();
+  await expect(details).toHaveAttribute('open', '');
+  return details;
+}
+
 const JOURNEY_CASE_ID = 'capacity-case-317';
 const JOURNEY_DOMAIN = 'case-317.example';
 const JOURNEY_SOURCE = 'Fixture page capture';
