@@ -12,6 +12,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "completion",
       "summary": "Print shell completion",
+      "tasks": [],
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
@@ -21,6 +22,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "doctor",
       "summary": "Check the local CLI runtime",
+      "tasks": [],
       "group": "utilities",
       "common": true,
       "networkEffect": "conditional_network",
@@ -30,6 +32,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "commands",
       "summary": "List installed command contracts",
+      "tasks": [],
       "group": "utilities",
       "common": true,
       "networkEffect": "offline",
@@ -39,6 +42,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "manual",
       "summary": "Print the generated manual page",
+      "tasks": [],
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
@@ -48,6 +52,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "sources",
       "summary": "Synchronise a public source edition",
+      "tasks": [],
       "group": "utilities",
       "common": false,
       "networkEffect": "always_network",
@@ -57,6 +62,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "manifest",
       "summary": "Build an evidence manifest offline",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -66,6 +72,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "map-observations",
       "summary": "Apply a declarative observation map offline",
+      "tasks": [],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -75,6 +82,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "oam-export",
       "summary": "Project external findings to Open Asset Model",
+      "tasks": [],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -84,6 +92,10 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "lookup",
       "summary": "Collect one domain, IP, or ASN",
+      "tasks": [
+        "Check with a new Deep Lookup whether a site is still live",
+        "Read the current expiry date before a renewal; nothing is renewed"
+      ],
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
@@ -93,6 +105,10 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "bulk",
       "summary": "Run bounded multi-target collection",
+      "tasks": [
+        "Check with a new Deep run which sites are still live",
+        "Read expiry dates for a list before renewal; nothing is renewed"
+      ],
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
@@ -102,6 +118,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "ct-search",
       "summary": "Search certificate observations",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -111,6 +128,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "ct-intake",
       "summary": "Normalise certificate observations offline",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -120,6 +138,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "discover",
       "summary": "Generate lookalike candidates offline",
+      "tasks": [
+        "Find lookalike names that a phishing site could use"
+      ],
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
@@ -129,6 +150,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "discover-scan",
       "summary": "Collect a supervised candidate review queue",
+      "tasks": [],
       "group": "investigate",
       "common": true,
       "networkEffect": "conditional_network",
@@ -138,6 +160,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "posture",
       "summary": "Review DNS and mail posture",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -147,6 +170,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "resolver-compare",
       "summary": "Compare selected DNS resolvers",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -156,6 +180,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "peeringdb-context",
       "summary": "Read selected network-directory context",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -165,6 +190,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "archive-history",
       "summary": "Read web archive capture history",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -174,6 +200,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "http",
       "summary": "Inspect one homepage request",
+      "tasks": [
+        "Check with one new request whether a page is still live"
+      ],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -183,6 +212,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "tls",
       "summary": "Inspect one TLS connection",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "always_network",
@@ -192,6 +222,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "dnssec-validate",
       "summary": "Validate an authorised DNSSEC chain",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
@@ -201,6 +232,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "mail-transport",
       "summary": "Review selected authorised SMTP transports",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
@@ -210,6 +242,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "registry-support",
       "summary": "Explain local registry coverage",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -219,6 +252,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "registry-doctor",
       "summary": "Diagnose saved registry collection",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -228,6 +262,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "registry-cohort",
       "summary": "Build target-free registry quality timelines",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -237,6 +272,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "registrar-route",
       "summary": "Show a registrar reporting route",
+      "tasks": [
+        "Find where to send a takedown or phishing report; nothing is sent"
+      ],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -246,6 +284,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "registry-scaffold",
       "summary": "Create a sanitised registry fixture scaffold",
+      "tasks": [],
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
@@ -255,6 +294,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "risk-calibrate",
       "summary": "Replay reviewed Risk labels offline",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -264,6 +304,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "lookalike-calibrate",
       "summary": "Summarise reviewed lookalike yield offline",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -273,6 +314,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "verify-artifact",
       "summary": "Validate saved evidence offline",
+      "tasks": [],
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
@@ -282,6 +324,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "interchange-report",
       "summary": "Report portable artefact fidelity offline",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -291,6 +334,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "inspect-archive",
       "summary": "Inspect an archive locally",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -300,6 +344,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "sign-artifact",
       "summary": "Sign a reviewed artefact locally",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -309,6 +354,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "verify-signature",
       "summary": "Verify a signed evidence package",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -318,6 +364,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "source-report",
       "summary": "Build a target-free source report",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -327,6 +374,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "compare",
       "summary": "Compare registry publications in one lookup",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -336,6 +384,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "page-compare",
       "summary": "Compare saved static page evidence",
+      "tasks": [
+        "Compare the page evidence in two saved Lookups to see what changed; no new check is made"
+      ],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -345,6 +396,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "mail-review",
       "summary": "Review saved passive mail evidence",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -354,6 +406,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "mail-headers",
       "summary": "Review message headers offline",
+      "tasks": [
+        "Check the sender details of a suspected phishing message"
+      ],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -363,6 +418,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "verify-dkim",
       "summary": "Verify a DKIM signature against a supplied key",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -372,6 +428,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "intake",
       "summary": "Review selected files and identity events offline",
+      "tasks": [
+        "Review a suspected phishing message, file or link without opening it"
+      ],
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
@@ -381,6 +440,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "review-evidence",
       "summary": "Review supplied evidence offline",
+      "tasks": [],
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
@@ -390,6 +450,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "brief",
       "summary": "Build a decision brief from a saved lookup",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -399,6 +460,10 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "case",
       "summary": "Review and update ordinary local case files",
+      "tasks": [
+        "Record a takedown request, its replies and later checks; nothing is sent",
+        "Keep the evidence and decisions for a phishing report"
+      ],
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
@@ -408,6 +473,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "indicator-set",
       "summary": "Manage reviewed indicator revisions offline",
+      "tasks": [],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -417,6 +483,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "case-pack",
       "summary": "Build a reviewed case package",
+      "tasks": [
+        "Package the evidence for a takedown or phishing report; nothing is sent"
+      ],
       "group": "respond",
       "common": true,
       "networkEffect": "offline",
@@ -426,6 +495,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "domain-control",
       "summary": "Build or review a domain control manifest",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -435,6 +505,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "monitor-once",
       "summary": "Run one bounded domain control review",
+      "tasks": [
+        "Check with new requests what changed on a domain you control"
+      ],
       "group": "assure",
       "common": false,
       "networkEffect": "always_network",
@@ -444,6 +517,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "monitor-tick",
       "summary": "Run a resumable local monitoring cycle",
+      "tasks": [
+        "Check, after approval, what changed on watched domains"
+      ],
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
@@ -453,6 +529,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "monitor-review",
       "summary": "Review what changed in local monitoring",
+      "tasks": [
+        "See what changed and what needs your review; no new check is made"
+      ],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -462,6 +541,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "assurance",
       "summary": "Review domain change, recovery, or retirement plans",
+      "tasks": [
+        "Review a change or retirement plan before a renewal decision; nothing is renewed"
+      ],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -471,6 +553,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "change-packet",
       "summary": "Build a reviewed change packet offline",
+      "tasks": [],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -480,6 +563,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "sharing-review",
       "summary": "Lint an artefact before deliberate sharing",
+      "tasks": [],
       "group": "respond",
       "common": false,
       "networkEffect": "offline",
@@ -489,6 +573,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "workflow-plan",
       "summary": "Plan a fixed investigation recipe",
+      "tasks": [],
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
@@ -498,6 +583,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "watchlist-review",
       "summary": "Review a local candidate watchlist handoff",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -507,6 +593,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "domain-feed",
       "summary": "Review a selected local plain-domain feed",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -516,6 +603,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "workflow-run",
       "summary": "Execute approved fixed-recipe steps",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "conditional_network",
@@ -525,6 +613,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "diff",
       "summary": "Compare two compatible retained artefacts",
+      "tasks": [
+        "Compare two saved Lookups or other results to see what changed; no new check is made"
+      ],
       "group": "assure",
       "common": true,
       "networkEffect": "offline",
@@ -534,6 +625,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "view",
       "summary": "Read or browse a saved Lookup or evidence export offline",
+      "tasks": [],
       "group": "investigate",
       "common": true,
       "networkEffect": "offline",
@@ -543,6 +635,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "certificate-editions",
       "summary": "Compare two SSLBL editions across saved Deep Lookups",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -552,6 +645,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "mcp",
       "summary": "Serve selected evidence read-only over local MCP",
+      "tasks": [],
       "group": "utilities",
       "common": false,
       "networkEffect": "offline",
@@ -561,6 +655,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "reconcile",
       "summary": "Reconcile independently labelled observations",
+      "tasks": [],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -570,6 +665,9 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "timeline",
       "summary": "Build same-domain history from saved lookups",
+      "tasks": [
+        "See what changed across saved Lookups, including a renewal; no new check is made"
+      ],
       "group": "assure",
       "common": false,
       "networkEffect": "offline",
@@ -579,6 +677,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "prior-registration",
       "summary": "Compare registration date with earlier observations",
+      "tasks": [],
       "group": "investigate",
       "common": false,
       "networkEffect": "offline",
@@ -588,6 +687,7 @@ export const PUBLIC_CLI_INDEX = {
     {
       "id": "export",
       "summary": "Convert a lookup to an evidence report",
+      "tasks": [],
       "group": "respond",
       "common": true,
       "networkEffect": "offline",

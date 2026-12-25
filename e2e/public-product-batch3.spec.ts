@@ -373,6 +373,23 @@ test('the command index stays beside the current detail on wide screens, with a 
   await expectNoHorizontalOverflow(page);
 });
 
+test('an everyday task finds existing commands and says what they do not do', async ({ page }) => {
+  await page.goto('/cli/commands');
+  const catalogue = page.getByTestId('public-cli-catalogue'), search = catalogue.getByRole('searchbox', { name: 'Search commands' });
+  const found = catalogue.locator('article[data-command]');
+  await expect(search).toBeEnabled();
+  await search.fill('takedown');
+  await expect(found).toHaveCount(3);
+  await expect(found.filter({ has: page.locator('code', { hasText: /^registrar-route$/u }) })).toContainText('nothing is sent');
+  await search.fill('still live');
+  await expect(found).toHaveCount(3);
+  await expect(found.filter({ hasText: /·\s*Offline\s*$/u })).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expectNoHorizontalOverflow(page);
+  await search.fill('zebra crossing');
+  await expect(catalogue).toContainText('No commands match all selected filters.');
+});
+
 test('filters and opens the canonical CLI catalogue entirely by keyboard', async ({ page }) => {
   const investigationRequests = collectInvestigationRequests(page);
   await page.goto('/cli/commands');

@@ -71,6 +71,7 @@ for (const [label, scale, width, theme, density] of [
       };
       await page.goto('/resources#try-evidence');
       await capture(page.locator('#try-evidence'),'exercise',true);
+      await page.locator('#keys > summary').click();
       await page.locator('#keys input').fill('launcher');
       await capture(page.locator('#keys'),'shortcuts',true);
       await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {

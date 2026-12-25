@@ -42,7 +42,7 @@ The command index groups work under Investigate, Respond, Assure and Utilities.
 Filters combine by intersection. `--find` takes one argument of up to 160
 characters with one to eight space-separated terms. Matching ignores case.
 Terms starting with `--` match complete option names; other terms match parts
-of the command name, group, summary, description, collection scope, format,
+of the command name, group, summary, listed tasks, description, collection scope, format,
 schema, artefact or option names. All terms must match. `commands --json`
 emits the filtered versioned catalogue without reading evidence, repeating
 search text or running the listed commands.

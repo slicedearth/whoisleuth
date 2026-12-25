@@ -67,6 +67,7 @@ type CliCommandDefinition = Readonly<{
   help: Readonly<{
     group: CliHelpGroup;
     summary: string;
+    tasks: readonly string[];
   }>;
   documentation: Readonly<{
     common: boolean;

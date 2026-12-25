@@ -5,6 +5,7 @@ import {
   glossaryTerms,
   guideFaqs,
   publicGuideGoals,
+  resourceGuideGoals,
   referenceGuides,
   resultStates,
   toolGuides,
@@ -46,6 +47,8 @@ import {
   publicBreadcrumbTrail,
   publicReferenceCommandNavigation,
 } from '../frontend/src/lib/public-reference-navigation.ts';
+import { documentationAnchor } from '../frontend/src/lib/documentation-anchors.ts';
+import { PUBLIC_RESOURCES } from '../frontend/src/lib/public-resources.ts';
 import { publicTerminalFields } from '../frontend/src/lib/analysis/public-terminal-fields.ts';
 import { commandTokens } from '../frontend/src/lib/command-tokens.ts';
 import { PUBLIC_EXAMPLE_LOADERS } from '../frontend/src/lib/generated/public-examples.ts';
@@ -147,6 +150,14 @@ test('public guide separates domain, supplied-message, Brand and retained-Case s
     assert.ok(goal.title && goal.summary && goal.requirements && goal.example.label);
     assert.match(goal.requirements, /Console access/u);
     if (goal.id !== 'review-a-message') assert.match(goal.example.href, /^\/demo(?:#case-practice)?$/u);
+  }
+  // Resources adds two routes; every step opens instructions that the page or a guide renders.
+  assert.deepEqual(resourceGuideGoals.slice(publicGuideGoals.length).map(goal => goal.id), ['see-what-changed', 'report-a-harmful-site']);
+  const answers = new Set(guideFaqs.map(item => `#question-${documentationAnchor(item.question)}`));
+  const guides = new Set(PUBLIC_RESOURCES.map(item => `/resources/${item.slug}`));
+  for (const goal of resourceGuideGoals) {
+    assert.equal(unique(goal.steps.map(step => step.href)), true);
+    for (const { href } of goal.steps) assert.ok(href.startsWith('#question-') ? answers.has(href) : href.startsWith('#') || guides.has(href), href);
   }
   const message = publicGuideGoals.find(goal => goal.id === 'review-a-message')!;
   assert.equal(message.example.href, '/demo?practice=email-only#case-practice');
@@ -321,7 +332,7 @@ test('glossary, FAQ, state, and mistake content is bounded and deterministic', (
   assert.match(glossaryTerms.find((item) => item.term === 'Website profile snapshot')?.definition || '', /not proof of compromise/i);
   assert.doesNotMatch(guideFaqs.find((item) => item.question === 'How do I export or delete saved work?')?.answer || '', /local-storage controls/iu);
 
-  const strings = allStrings({ publicGuideGoals, toolGuides, referenceGuides, resultStates, glossaryTerms, guideFaqs, commonMistakes });
+  const strings = allStrings({ resourceGuideGoals, toolGuides, referenceGuides, resultStates, glossaryTerms, guideFaqs, commonMistakes });
   assert.equal(strings.every((value) => value.length > 0 && value.length <= 500), true);
   assert.equal(strings.every((value) => !/[\x00-\x1f\x7f]/u.test(value)), true);
   assert.equal(strings.every((value) => !value.includes('—')), true);

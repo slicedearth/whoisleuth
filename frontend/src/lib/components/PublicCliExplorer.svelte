@@ -7,7 +7,7 @@
   import CommandTokens from './CommandTokens.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import PublicExampleGallery from './PublicExampleGallery.svelte';
-  import { findCommands, suggestCommand } from '#lib/command-search.ts';
+  import { findCommands, matchedCommandTasks, suggestCommand } from '#lib/command-search.ts';
   import { PUBLIC_CLI_INDEX } from '#lib/generated/public-cli-index.ts';
   import { PUBLIC_EXAMPLES_INDEX } from '#lib/generated/public-examples-index.ts';
   import { CLI_REFERENCE_FILTER_KEYS, CLI_REFERENCE_NETWORK_LABELS, commandReferenceSections, resolveCommandReferenceHash } from '#lib/public-cli-sections.ts';
@@ -392,6 +392,7 @@
         <p>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</p>
         <h2 id="selected-command-title"><code>{command.id}</code></h2>
         <p class="command-purpose">{command.summary}</p>
+        {#if command.tasks.length}<ul class="command-tasks" aria-label={`Common uses of ${command.id}`}>{#each command.tasks as task}<li>{task}.</li>{/each}</ul>{/if}
         <nav class="command-contents" aria-label={`${command.id} command sections`}>
           {#each commandReferenceSections(command.id) as section}<a href={section.href}>{section.label}</a>{/each}
         </nav>
@@ -477,6 +478,7 @@
               <span class="command-copy">
                 <span class="command-identity"><code>{command.id}</code><small>{labelToken(command.group)} · {command.networkDefault ?? CLI_REFERENCE_NETWORK_LABELS[command.networkEffect]}{command.common ? ' · Common' : ''}</small></span>
                 <span class="command-summary" id={`command-summary-${command.id}`}>{command.summary}</span>
+                {#each matchedCommandTasks(query, command.tasks) as task}<span class="command-summary">{task}.</span>{/each}
               </span>
               <span class={['command-action', { 'sr-only': loadingId !== command.id }]}>{loadingId === command.id ? 'Loading…' : 'View command'}</span>
             </a>
@@ -563,6 +565,7 @@
   }
   @media print{.reading-command .explorer-layout{display:block}.reading-command .explorer-layout .filter-pane{display:none}}
   .command-workspace { min-width: 0; scroll-margin-top: var(--reference-anchor-offset, 24px); outline: none; }
+  .command-tasks { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--text-sm); }
   .command-workspace:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
   .command-detail-heading { padding: 0 0 24px; border-bottom: 1px solid var(--border); }
   .command-detail-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; margin-bottom: 22px; }

@@ -13,8 +13,8 @@
     commonMistakes,
     glossaryTerms,
     guideFaqs,
-    publicGuideGoals,
     referenceGuides,
+    resourceGuideGoals,
     resultStates,
     toolGuides,
   } from '#lib/public-guide.ts';
@@ -112,7 +112,7 @@
 
 <section id="start" class="resource-section" aria-labelledby="start-title">
   <div class="section-intro"><h2 id="start-title">Choose a task</h2></div>
-  <PublicGoalPaths goals={publicGuideGoals} linkSteps ariaLabel="Common WHOISleuth tasks" />
+  <PublicGoalPaths goals={resourceGuideGoals} linkSteps ariaLabel="Common WHOISleuth tasks" />
 </section>
 
 <section id="topics" class="resource-section" aria-labelledby="topics-title">
@@ -163,19 +163,17 @@
 <ReadingReference />
 
 <section id="reference" class="resource-section" aria-labelledby="reference-title">
-  <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>See the <a href="#directory">directory</a> for commands, evidence rules, supported sources and example output.</p></div>
-  <p><a class="text-link" href="/cli#task-examples">Follow a browser task through the terminal and read its output</a></p>
-  <div class="reference-guide responsive-grid">
+  <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>Check how a domain ending is handled, or <a href="/cli#task-examples">follow a browser task through the terminal</a>.</p></div>
+  <div class="tool-guide">
     {#each referenceGuides as resource}
-      <article id={`reference-${resource.id}`}>
-        <h3>{resource.name}</h3>
+      <details class="tool-entry compact-disclosure" id={`reference-${resource.id}`}>
+        <summary><span><strong>{resource.name}</strong><span>{resource.useWhen}</span></span></summary>
         <dl>
-          <div><dt>Use it when</dt><dd>{resource.useWhen}</dd></div>
           <div><dt>What you provide</dt><dd>{resource.input}</dd></div>
           <div><dt>What you receive</dt><dd>{resource.result}</dd></div>
-          <div><dt>What to do next</dt><dd>{resource.next}</dd></div>
+          <div><dt>What to do next</dt><dd>{resource.next} <a href={resource.href}>Open {resource.name.toLowerCase()}</a></dd></div>
         </dl>
-      </article>
+      </details>
     {/each}
   </div>
 </section>
@@ -279,7 +277,7 @@
     .reference-pages ul{display:flex;flex-wrap:wrap;gap:0 20px}
     .reference-pages a{font-size:var(--text-xs)}
   }
-  .tool-guide,.reference-guide{--grid-min:330px;--grid-gap:10px}.reference-guide article{padding:20px}.reference-guide article:only-child{grid-column:1 / -1}.reference-guide article:only-child dl{grid-template-columns:repeat(2,minmax(0,1fr))}.reference-guide h3{margin:0 0 16px;color:var(--accent);font:700 1.05rem var(--font-heading)}.tool-guide dl,.reference-guide dl{display:grid;gap:1px;margin:0;background:var(--border)}.tool-guide dl div,.reference-guide dl div{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;padding:10px;background:var(--panel)}.tool-guide dt,.reference-guide dt{color:var(--muted);font:650 var(--type-label-size) var(--mono)}.tool-guide dd,.reference-guide dd{margin:0;font-size:var(--type-supporting-size);line-height:1.5}
+  .tool-guide dl{display:grid;gap:1px;margin:0;background:var(--border)}.tool-guide dl div{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;padding:10px;background:var(--panel)}.tool-guide dt{color:var(--muted);font:650 var(--type-label-size) var(--mono)}.tool-guide dd{margin:0;font-size:var(--type-supporting-size);line-height:1.5}
   .state-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:0 24px}.state-grid article{padding:16px 0;border-top:1px solid var(--border)}.state-grid h3{margin:0;color:var(--interface-accent);font:700 var(--text-sm) var(--mono)}.state-grid p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.interpretation{margin-top:12px;padding:19px;border-left:3px solid var(--amber)}.interpretation strong{font:700 var(--text-sm) var(--mono)}.interpretation p{margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.6}
   .result-layout{margin-bottom:32px}.result-layout h3{margin:0 0 8px;font:700 1.125rem/1.4 var(--font-sans)}.result-layout p{margin:0;color:var(--muted);line-height:1.65}.result-layout ol{display:grid;gap:0;margin:20px 0;padding:0;list-style:none}.result-layout li{display:grid;grid-template-columns:190px minmax(0,1fr);gap:20px;padding:12px 0;border-bottom:1px solid var(--border)}.result-layout li strong{font-size:.9375rem}.result-layout li span{color:var(--muted);font-size:.9375rem;line-height:1.6}
   .glossary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px;margin:0}.glossary-grid>div{display:grid;grid-template-columns:145px minmax(0,1fr);gap:15px;padding:16px 0;border-top:1px solid var(--border)}.glossary-grid dt{color:var(--accent);font:700 var(--text-xs) var(--font-heading)}.glossary-grid dd{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
@@ -288,8 +286,6 @@
   @media(max-width:900px){.glossary-grid{grid-template-columns:1fr}}
   @media(max-width:680px){
     .state-grid{grid-template-columns:1fr}
-    .reference-guide article:only-child{grid-column:auto}
-    .reference-guide article:only-child dl{grid-template-columns:1fr}
-    .tool-guide dl div,.reference-guide dl div,.glossary-grid>div,.result-layout li{grid-template-columns:1fr;gap:4px}
+    .tool-guide dl div,.glossary-grid>div,.result-layout li{grid-template-columns:1fr;gap:4px}
   }
 </style>

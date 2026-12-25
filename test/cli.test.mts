@@ -366,6 +366,8 @@ describe('CLI argument parsing', () => {
       ['--brow', []],
       ['--save-lookup', []],
       ['--claim-pin', ['verify-artifact']],
+      ['takedown', ['case', 'case-pack', 'registrar-route']],
+      ['zebra crossing', []],
     ] as const) {
       const stdout = capture(), stderr = capture();
       const denied = () => { throw new Error('Catalogue search must not read inputs or collect'); };
@@ -377,6 +379,9 @@ describe('CLI argument parsing', () => {
       assert.equal(report.version, 1);
       assert.deepEqual(report.commands.map((item: { command: string }) => item.command).sort(), [...expected].sort(), term);
     }
+    const tasks = capture();
+    assert.equal(await runCli(['commands', '--find', 'takedown', '--group', 'respond'], { stdout: tasks.stream }), EXIT_CODES.SUCCESS);
+    assert.match(tasks.value(), /registrar-route \[offline\]\n {2}Show a registrar reporting route\.\n {2}Find where to send a takedown or phishing report; nothing is sent\./u);
     const stdout = capture();
     assert.equal(await runCli(['commands', '--find', 'JSONL'], { stdout: stdout.stream }), EXIT_CODES.SUCCESS);
     assert.match(stdout.value(), /bulk \[network unless --plan\]/u);

@@ -5,7 +5,7 @@ import { FILE_GUIDE, KEY_GUIDE } from './reading-reference.ts';
 import { PUBLIC_CLI_INDEX } from './generated/public-cli-index.ts';
 import { PUBLIC_EXAMPLES_INDEX } from './generated/public-examples-index.ts';
 import { PUBLIC_METHODOLOGY } from './generated/public-methodology.ts';
-import { glossaryTerms, guideFaqs, publicGuideGoals, resultStates, toolGuides, referenceGuides } from './public-guide.ts';
+import { glossaryTerms, guideFaqs, resourceGuideGoals, resultStates, toolGuides, referenceGuides } from './public-guide.ts';
 import { PUBLIC_REFERENCE_DESTINATIONS } from './public-reference-navigation.ts';
 import { PUBLIC_RESOURCES } from './public-resources.ts';
 import { documentationAnchor } from './documentation-anchors.ts';
@@ -66,10 +66,10 @@ export function documentationSearchDocuments(): SearchDocument[] {
       ];
       return { href: `/resources/${resource.slug}`, title: resource.title, category: 'Evidence guide', description: sections.map(section => section.text).join(' '), sections };
     }),
-    ...PUBLIC_CLI_INDEX.commands.map(command => ({ href: `/cli/commands#command-${command.id}`, title: command.id, category: 'CLI command', description: command.summary })),
+    ...PUBLIC_CLI_INDEX.commands.map(command => ({ href: `/cli/commands#command-${command.id}`, title: command.id, category: 'CLI command', description: [command.summary, ...command.tasks].join('. ') })),
     ...toolGuides.map(tool => ({ href: `/resources#tool-${tool.id}`, title: tool.name, category: 'Tool guide', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
     ...referenceGuides.map(tool => ({ href: `/resources#reference-${tool.id}`, title: tool.name, category: 'Reference', description: `${tool.useWhen} ${tool.input} ${tool.result} ${tool.next}` })),
-    ...publicGuideGoals.map(goal => ({ href: `/resources#${goal.id}`, title: goal.title, category: 'Task', description: `${goal.summary} ${goal.requirements}` })),
+    ...resourceGuideGoals.map(goal => ({ href: `/resources#${goal.id}`, title: goal.title, category: 'Task', description: `${goal.summary} ${goal.requirements}` })),
     ...glossaryTerms.map(item => ({ href: `/resources#term-${documentationAnchor(item.term)}`, title: item.term, category: 'Glossary', description: item.definition })),
     ...resultStates.map(item => ({ href: `/resources#state-${documentationAnchor(item.term)}`, title: item.term, category: 'Evidence state', description: item.definition })),
     ...guideFaqs.map(item => ({ href: `/resources#question-${documentationAnchor(item.question)}`, title: item.question, category: 'Question', description: item.answer })),
@@ -90,13 +90,15 @@ export function createDocumentationSearch() {
   const byId = new Map(documents.map(document => [document.id, document]));
   const index = new MiniSearch<SearchDocument>({ fields: ['title', 'text'], searchOptions: { boost: { title: 3 }, prefix: true, combineWith: 'AND' } });
   index.addAll(documents);
+  // A guided task answers an everyday question before a single command or term does.
+  const boostDocument = (id: string) => byId.get(id)?.category === 'Task' ? 4 : 1;
   return (query: string): DocumentationResult[] => {
     const bounded = query.slice(0, 256).trim();
     if (!bounded) return [];
     // Punctuation tokenisation loses the distinction between flags and ordinary words.
     // A flag search is limited by the command list, even for options common to every command.
     const flags = bounded.split(/\s+/u).some(word => word.startsWith('--'));
-    const results = flags ? [] : index.search(bounded).slice(0, 12).flatMap(result => {
+    const results = flags ? [] : index.search(bounded, { boostDocument }).slice(0, 12).flatMap(result => {
       const document = byId.get(String(result.id));
       if (!document) return [];
       const terms = new Set(result.terms.map(term => term.toLowerCase()));

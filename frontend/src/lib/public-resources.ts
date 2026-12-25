@@ -302,8 +302,8 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
     referencesIntroduction: 'Use the provider-owned pages below to verify the current reporting route, eligibility and disclosure terms before submitting anything.',
     demoHref: '/demo#case-practice',
     demoLabel: 'Practise evidence and separate response scopes',
-    guideHref: '/resources#reference',
-    guideLabel: 'Open product references',
+    guideHref: '/resources#report-a-harmful-site',
+    guideLabel: 'Report a harmful site',
     repositoryDoc: 'docs/application-guide.md',
   }),
   Object.freeze({

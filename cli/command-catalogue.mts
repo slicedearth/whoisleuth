@@ -44,7 +44,7 @@ function matchesTerms(definition: CliCommandDefinition, terms: readonly string[]
   if (!terms.length) return true;
   const { command, help, reference, documentation, grammar, collection } = definition;
   const text = [
-    command, help.group, help.summary, reference.description, collection.scope,
+    command, help.group, help.summary, ...help.tasks, reference.description, collection.scope,
     ...documentation.supportedSchemaIdentifiers, ...documentation.outputFormats,
     ...documentation.primaryEvidenceArtefacts, ...grammar.options.map(option => option.option),
   ].join(' ').toLowerCase();
@@ -100,7 +100,7 @@ function formatCliCommandCatalogue(catalogue: CliCommandCatalogue, filter: CliCo
     'Run "whoisleuth <command> --help" for syntax, examples and limits.',
     '',
   ];
-  if (catalogue.commands.length) lines.push(groupedCommandList(new Set(catalogue.commands.map(entry => entry.command)), 'catalogue'));
+  if (catalogue.commands.length) lines.push(groupedCommandList(new Set(catalogue.commands.map(entry => entry.command)), 'catalogue', commandTerms(filter.find ?? '')));
   if (catalogue.commands.length === 0) {
     lines.push('No commands match the selected filters. Try fewer words or omit the group or mode.');
     const suggestion = suggestTerm(filter.find ?? '', CLI_COMMAND_REGISTRY.flatMap(({command, grammar}) =>

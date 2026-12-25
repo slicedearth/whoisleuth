@@ -181,6 +181,7 @@ whoisleuth commands --group respond --mode offline
 whoisleuth commands --find "compare saved lookups"
 whoisleuth commands --find --browse --mode offline
 whoisleuth commands --find JSONL
+whoisleuth commands --find takedown
 whoisleuth commands --json
 whoisleuth manual | man -l -
 ```
@@ -193,7 +194,9 @@ can contact sources without asking for confirmation when you run it.
 In `lookup --help`, the indented usage lines belong to one command.
 Read **Boundary** for what it sends, what stays local and what it retains.
 Run `whoisleuth commands` for the full list.
-Use **--find** for words in the command descriptions, file formats and options.
+Use **--find** for a task, such as `takedown`, `phishing`, `renewal`, `what
+changed` or `still live`, or for words in the command descriptions, file formats
+and options. A matching task is shown under its command.
 Quote multiple words to require all of them. A term starting with `--` must
 match a complete flag. If the list is empty, remove a word or another filter.
 The text list shows when a request is possible. For example, `doctor` needs

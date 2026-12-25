@@ -2124,6 +2124,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "completion",
       "summary": "Print shell completion",
+      "tasks": [],
       "description": "Print a static shell-completion script for the installed CLI.",
       "group": "utilities",
       "common": false,
@@ -2193,6 +2194,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "doctor",
       "summary": "Check the local CLI runtime",
+      "tasks": [],
       "description": "Check the supported runtime and local terminal capabilities.",
       "group": "utilities",
       "common": true,
@@ -2267,6 +2269,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "commands",
       "summary": "List installed command contracts",
+      "tasks": [],
       "description": "List the installed command contracts in terminal or versioned JSON form.",
       "group": "utilities",
       "common": true,
@@ -2336,6 +2339,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "manual",
       "summary": "Print the generated manual page",
+      "tasks": [],
       "description": "Print a generated roff manual page for local installation.",
       "group": "utilities",
       "common": false,
@@ -2391,6 +2395,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "sources",
       "summary": "Synchronise a public source edition",
+      "tasks": [],
       "description": "Synchronise a selected public source to one local file.",
       "group": "utilities",
       "common": false,
@@ -2491,6 +2496,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "manifest",
       "summary": "Build an evidence manifest offline",
+      "tasks": [],
       "description": "Record an ordered, path-free manifest for up to 129 local files. Use --package --output evidence.zip for a ZIP, add --passphrase-file to encrypt the ordinary package, or use --folder ./evidence for a new unencrypted folder. Add --bagit to ZIP or folder output for BagIt 1.0 with SHA-512 checksums.",
       "group": "assure",
       "common": false,
@@ -2573,6 +2579,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "map-observations",
       "summary": "Apply a declarative observation map offline",
+      "tasks": [],
       "description": "Convert selected local observations using a declarative profile or a bounded dnsx/httpx JSONL adapter.",
       "group": "respond",
       "common": false,
@@ -2651,6 +2658,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "oam-export",
       "summary": "Project external findings to Open Asset Model",
+      "tasks": [],
       "description": "Project browser-compatible external findings into a bounded Open Asset Model bridge document.",
       "group": "respond",
       "common": false,
@@ -2728,6 +2736,10 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "lookup",
       "summary": "Collect one domain, IP, or ASN",
+      "tasks": [
+        "Check with a new Deep Lookup whether a site is still live",
+        "Read the current expiry date before a renewal; nothing is renewed"
+      ],
       "description": "Collect registration evidence for one domain, IP, or ASN.",
       "group": "investigate",
       "common": true,
@@ -2857,6 +2869,10 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "bulk",
       "summary": "Run bounded multi-target collection",
+      "tasks": [
+        "Check with a new Deep run which sites are still live",
+        "Read expiry dates for a list before renewal; nothing is renewed"
+      ],
       "description": "Triage newline-delimited domains, IPs, or ASNs with bounded concurrency.",
       "group": "investigate",
       "common": true,
@@ -2991,6 +3007,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "ct-search",
       "summary": "Search certificate observations",
+      "tasks": [],
       "description": "Search certificate-transparency observations for one bounded keyword.",
       "group": "investigate",
       "common": false,
@@ -3069,6 +3086,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "ct-intake",
       "summary": "Normalise certificate observations offline",
+      "tasks": [],
       "description": "Normalise source-qualified local certificate events into browser-compatible findings.",
       "group": "investigate",
       "common": false,
@@ -3147,6 +3165,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "discover",
       "summary": "Generate lookalike candidates offline",
+      "tasks": [
+        "Find lookalike names that a phishing site could use"
+      ],
       "description": "Generate bounded lookalike-domain candidates from a brand or registrable domain, including multi-part public suffixes.",
       "group": "investigate",
       "common": true,
@@ -3246,6 +3267,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "discover-scan",
       "summary": "Collect a supervised candidate review queue",
+      "tasks": [],
       "description": "Generate a bounded candidate set, collect a selected subset, and produce a supervised review queue.",
       "group": "investigate",
       "common": true,
@@ -3380,6 +3402,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "posture",
       "summary": "Review DNS and mail posture",
+      "tasks": [],
       "description": "Review bounded DNS mail, delegation, and domain-control posture.",
       "group": "investigate",
       "common": false,
@@ -3471,6 +3494,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "resolver-compare",
       "summary": "Compare selected DNS resolvers",
+      "tasks": [],
       "description": "Compare explicitly selected public resolvers for one hostname, keeping A and AAAA outcomes separate.",
       "group": "investigate",
       "common": false,
@@ -3549,6 +3573,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "peeringdb-context",
       "summary": "Read selected network-directory context",
+      "tasks": [],
       "description": "Read one ASN’s minimal community-maintained network-directory context for permitted operational use.",
       "group": "investigate",
       "common": false,
@@ -3617,6 +3642,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "archive-history",
       "summary": "Read web archive capture history",
+      "tasks": [],
       "description": "Read the earliest and latest web archive captures of one domain’s homepage.",
       "group": "investigate",
       "common": false,
@@ -3693,6 +3719,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "http",
       "summary": "Inspect one homepage request",
+      "tasks": [
+        "Check with one new request whether a page is still live"
+      ],
       "description": "Inspect one homepage request, redirects, and bounded response metadata.",
       "group": "investigate",
       "common": false,
@@ -3772,6 +3801,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "tls",
       "summary": "Inspect one TLS connection",
+      "tasks": [],
       "description": "Inspect one hostname certificate through a bounded TLS connection.",
       "group": "investigate",
       "common": false,
@@ -3851,6 +3881,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "dnssec-validate",
       "summary": "Validate an authorised DNSSEC chain",
+      "tasks": [],
       "description": "Cryptographically validate one authorised DNSSEC chain from a supplied trust anchor through one selected public resolver.",
       "group": "assure",
       "common": false,
@@ -3933,6 +3964,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mail-transport",
       "summary": "Review selected authorised SMTP transports",
+      "tasks": [],
       "description": "Review selected authorised MX endpoints, DNSSEC-qualified TLSA evidence, SMTP capabilities, and optional STARTTLS certificates.",
       "group": "assure",
       "common": false,
@@ -4019,6 +4051,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "registry-support",
       "summary": "Explain local registry coverage",
+      "tasks": [],
       "description": "Explain the local registry capability profile for one domain or suffix.",
       "group": "investigate",
       "common": false,
@@ -4096,6 +4129,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "registry-doctor",
       "summary": "Diagnose saved registry collection",
+      "tasks": [],
       "description": "Compare a saved Lookup registry result with the reviewed local capability profile.",
       "group": "investigate",
       "common": false,
@@ -4173,6 +4207,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "registry-cohort",
       "summary": "Build target-free registry quality timelines",
+      "tasks": [],
       "description": "Build privacy-safe suffix and capability-profile timelines from saved observations or retained cohort reports.",
       "group": "investigate",
       "common": false,
@@ -4250,6 +4285,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "registrar-route",
       "summary": "Show a registrar reporting route",
+      "tasks": [
+        "Find where to send a takedown or phishing report; nothing is sent"
+      ],
       "description": "Show the reviewed reporting route for one registrar IANA ID, or list every catalogued route.",
       "group": "respond",
       "common": false,
@@ -4326,6 +4364,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "registry-scaffold",
       "summary": "Create a sanitised registry fixture scaffold",
+      "tasks": [],
       "description": "Create a bounded synthetic WHOIS fixture scaffold for one existing capability profile.",
       "group": "utilities",
       "common": false,
@@ -4384,6 +4423,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "risk-calibrate",
       "summary": "Replay reviewed Risk labels offline",
+      "tasks": [],
       "description": "Replay reviewed labels against the current explainable Risk model.",
       "group": "assure",
       "common": false,
@@ -4466,6 +4506,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "lookalike-calibrate",
       "summary": "Summarise reviewed lookalike yield offline",
+      "tasks": [],
       "description": "Summarise reviewed candidate dispositions by mutation family without retaining domains.",
       "group": "assure",
       "common": false,
@@ -4543,6 +4584,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "verify-artifact",
       "summary": "Validate saved evidence offline",
+      "tasks": [],
       "description": "Validate a supported archive, ordinary case export, claim passport, packet, manifest, saved Lookup or Lookup-evidence export without printing evidence contents. Use --package for an evidence ZIP or encrypted package, with --passphrase-file to unlock it; use --folder ./evidence for an unencrypted evidence folder. Add --bagit with --package or --folder to verify BagIt 1.0. Add --claim-pin and --claim-file to check whether up to five retained MX, A, AAAA or TLS leaf certificate observations in one packaged Case can be reproduced from one selected original in this copy, or --pick-claim to choose both at a terminal prompt for an ordinary ZIP package.",
       "group": "assure",
       "common": true,
@@ -4634,6 +4676,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "interchange-report",
       "summary": "Report portable artefact fidelity offline",
+      "tasks": [],
       "description": "Report what one recognised portable artefact preserves, excludes, and supports across browser and CLI workflows.",
       "group": "assure",
       "common": false,
@@ -4714,6 +4757,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "inspect-archive",
       "summary": "Inspect an archive locally",
+      "tasks": [],
       "description": "Summarise or search one current version-10 workspace archive, with exact version-5 and version-6 and version-7 and version-8 and version-9 support and redacted output by default.",
       "group": "assure",
       "common": false,
@@ -4797,6 +4841,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "sign-artifact",
       "summary": "Sign a reviewed artefact locally",
+      "tasks": [],
       "description": "Sign one reviewed response packet or supported manifest with a local private key.",
       "group": "assure",
       "common": false,
@@ -4866,6 +4911,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "verify-signature",
       "summary": "Verify a signed evidence package",
+      "tasks": [],
       "description": "Verify one signed package and report embedded-artefact assurance separately. --trust-store-file also checks an explicit local fingerprint policy and emits a signer-trust report; unknown, retired, revoked or future-reviewed entries exit 4.",
       "group": "assure",
       "common": false,
@@ -4948,6 +4994,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "source-report",
       "summary": "Build a target-free source report",
+      "tasks": [],
       "description": "Summarise source reliability from saved Lookup or Bulk evidence, or merge source-reliability reports.",
       "group": "investigate",
       "common": false,
@@ -5025,6 +5072,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "compare",
       "summary": "Compare registry publications in one lookup",
+      "tasks": [],
       "description": "Compare separately attributed registry publications in a saved lookup.",
       "group": "investigate",
       "common": false,
@@ -5102,6 +5150,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "page-compare",
       "summary": "Compare saved static page evidence",
+      "tasks": [
+        "Compare the page evidence in two saved Lookups to see what changed; no new check is made"
+      ],
       "description": "Compare static page identity, favicon, technology, and TLS evidence in two saved deep lookups.",
       "group": "investigate",
       "common": false,
@@ -5179,6 +5230,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mail-review",
       "summary": "Review saved passive mail evidence",
+      "tasks": [],
       "description": "Review passive MX, null MX, SPF, DMARC, and shared mail-provider evidence from saved Bulk results.",
       "group": "investigate",
       "common": false,
@@ -5256,6 +5308,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mail-headers",
       "summary": "Review message headers offline",
+      "tasks": [
+        "Check the sender details of a suspected phishing message"
+      ],
       "description": "Review identity, reported authentication, domain alignment, and Received routing from selected message headers.",
       "group": "investigate",
       "common": false,
@@ -5334,6 +5389,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "verify-dkim",
       "summary": "Verify a DKIM signature against a supplied key",
+      "tasks": [],
       "description": "Check one original email’s signed headers and canonicalized body against a selected, scope-bound RSA public key.",
       "group": "investigate",
       "common": false,
@@ -5423,6 +5479,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "intake",
       "summary": "Review selected files and identity events offline",
+      "tasks": [
+        "Review a suspected phishing message, file or link without opening it"
+      ],
       "description": "Review selected messages, indicators, document links, QR destinations, HTTP archives or identity events locally. Plain text offers phone candidates; --intake-context adds explicit selections and source declarations. With digest-bound phone selections, --locate-selected deliberately displays private passages from the matching original. It cannot be combined with --json or --quiet.",
       "group": "investigate",
       "common": true,
@@ -5527,6 +5586,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "review-evidence",
       "summary": "Review supplied evidence offline",
+      "tasks": [],
       "description": "Review supplied protocol evidence, certificate-log inclusion proofs, timestamp tokens, BIMI certificate/logo material, selected warning lists, monitoring workload plans, infrastructure snapshots/comparisons, incident sequences, domain history, two-provider DNSSEC rollovers, release dependencies, recovery drills, platform objects, storefronts, connector configuration, an explicitly selected internal containment handoff or a containment rehearsal offline. Use --against-lookup to verify a DNS rehearsal against later evidence, adding --check-intended mx to compare its intended MX set and --require-intended mx to make that comparison an exit gate, or --anchor-at to inspect a root trust-anchor publication. Use --assist-proof ct or --assist-proof timestamp for guided local proof selection; prompts use stderr and require a terminal.",
       "group": "investigate",
       "common": true,
@@ -5646,6 +5706,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "brief",
       "summary": "Build a decision brief from a saved lookup",
+      "tasks": [],
       "description": "Turn one saved Lookup into a compact decision brief with facts, unknowns, contradictions, and next actions.",
       "group": "investigate",
       "common": false,
@@ -5723,6 +5784,10 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "case",
       "summary": "Review and update ordinary local case files",
+      "tasks": [
+        "Record a takedown request, its replies and later checks; nothing is sent",
+        "Keep the evidence and decisions for a phishing report"
+      ],
       "description": "Show, compare or open a local case, append a note or evidence pin, link evidence, record an assessment or offline recheck, retain an incident-link, create an action, append an action-event, save a recheck-question, or close-object. JSON mutations use --input; notes use --text or --note-file. Link input contains fromPinId, toPinId, kind and basis. Action-event input contains id and transition. Explicit responseObjects bind an action; a typed objectOutcome requires an explicit affected subset on its event. Object closure never closes other objects or the case. Mutations require --output and write the complete current case export. Compare reads two exports of one Case or two response packets (the second with --input) and groups changes into claims and evidence, recipient and disclosure scope, and issuance details. Check the first packet with --receipt-digest and optionally check the second with --comparison-receipt-digest. Select an exact package entry with --manifest-entry or --comparison-manifest-entry and its corresponding receipt digest. Use --passphrase-file or --comparison-passphrase-file only for the encrypted side.",
       "group": "respond",
       "common": true,
@@ -5841,6 +5906,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "indicator-set",
       "summary": "Manage reviewed indicator revisions offline",
+      "tasks": [],
       "description": "Create or revise a file-based indicator set, inspect its identities and review windows, or export the exact revision as STIX or MISP JSON. Revise takes a plan containing basis, name, expiresAt, reviewed rows and selectedDomains; later plans embed previous and explicitly select renewIds, withdrawIds or reintroduceDomains. Use --json with revise to retain the manifest. STIX and MISP operations always output JSON. Impact checks an exported dnsmasq or RPZ file against --inventory without applying it. Add --previous with an earlier export to review which supplied hostnames gain or lose potential coverage.",
       "group": "respond",
       "common": false,
@@ -5937,6 +6003,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "case-pack",
       "summary": "Build a reviewed case package",
+      "tasks": [
+        "Package the evidence for a takedown or phishing report; nothing is sent"
+      ],
       "description": "Package browser-created case records from schemas 15 or 16 or 17 or 18 or 19 or 20 or 21 or 22 or 23 or 24 as a reviewed, audience-specific Case-pack v2 with current schema 24.",
       "group": "respond",
       "common": true,
@@ -6018,6 +6087,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "domain-control",
       "summary": "Build or review a domain control manifest",
+      "tasks": [],
       "description": "Build an integrity-protected desired-state manifest or compare one with supplied observations.",
       "group": "assure",
       "common": false,
@@ -6096,6 +6166,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "monitor-once",
       "summary": "Run one bounded domain control review",
+      "tasks": [
+        "Check with new requests what changed on a domain you control"
+      ],
       "description": "Collect one bounded owned-domain review and compare it with an optional prior checkpoint.",
       "group": "assure",
       "common": false,
@@ -6191,6 +6264,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "monitor-tick",
       "summary": "Run a resumable local monitoring cycle",
+      "tasks": [
+        "Check, after approval, what changed on watched domains"
+      ],
       "description": "Preview a per-domain monitoring plan, or explicitly execute one bounded local cycle.",
       "group": "assure",
       "common": false,
@@ -6286,6 +6362,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "monitor-review",
       "summary": "Review what changed in local monitoring",
+      "tasks": [
+        "See what changed and what needs your review; no new check is made"
+      ],
       "description": "Show what changed in local monitoring and record that you reviewed it.",
       "group": "assure",
       "common": false,
@@ -6368,6 +6447,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "assurance",
       "summary": "Review domain change, recovery, or retirement plans",
+      "tasks": [
+        "Review a change or retirement plan before a renewal decision; nothing is renewed"
+      ],
       "description": "Review a versioned domain change, recovery-dependency, or retirement plan.",
       "group": "assure",
       "common": false,
@@ -6446,6 +6528,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "change-packet",
       "summary": "Build a reviewed change packet offline",
+      "tasks": [],
       "description": "Assemble pre-change, post-change, and planning evidence into one integrity-protected packet.",
       "group": "respond",
       "common": false,
@@ -6525,6 +6608,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "sharing-review",
       "summary": "Lint an artefact before deliberate sharing",
+      "tasks": [],
       "description": "Lint one reviewed artefact against local integrity, marking, recipient, personal-data, and redaction controls.",
       "group": "respond",
       "common": false,
@@ -6609,6 +6693,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "workflow-plan",
       "summary": "Plan a fixed investigation recipe",
+      "tasks": [],
       "description": "Build a fixed domain-investigation plan from existing bounded CLI commands.",
       "group": "assure",
       "common": true,
@@ -6711,6 +6796,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "watchlist-review",
       "summary": "Review a local candidate watchlist handoff",
+      "tasks": [],
       "description": "Preview or export an explicit candidate selection to a local watchlist.",
       "group": "assure",
       "common": false,
@@ -6805,6 +6891,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "domain-feed",
       "summary": "Review a selected local plain-domain feed",
+      "tasks": [],
       "description": "Review exact hosts or literal terms in a selected local plain-domain feed.",
       "group": "investigate",
       "common": false,
@@ -6931,6 +7018,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "workflow-run",
       "summary": "Execute approved fixed-recipe steps",
+      "tasks": [],
       "description": "Execute approved steps from a fixed investigation recipe and emit a resumable checkpoint.",
       "group": "assure",
       "common": false,
@@ -7058,6 +7146,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "diff",
       "summary": "Compare two compatible retained artefacts",
+      "tasks": [
+        "Compare two saved Lookups or other results to see what changed; no new check is made"
+      ],
       "description": "Compare two saved Lookups, two Lookup evidence exports, two Bulk sessions or two domain portfolios.",
       "group": "assure",
       "common": true,
@@ -7143,6 +7234,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "view",
       "summary": "Read or browse a saved Lookup or evidence export offline",
+      "tasks": [],
       "description": "Read one saved Lookup or Lookup evidence export without collecting again.",
       "group": "investigate",
       "common": true,
@@ -7231,6 +7323,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "certificate-editions",
       "summary": "Compare two SSLBL editions across saved Deep Lookups",
+      "tasks": [],
       "description": "Review how two selected SSLBL editions treat the TLS leaf retained in each of several saved Deep Lookups.",
       "group": "investigate",
       "common": false,
@@ -7313,6 +7406,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "mcp",
       "summary": "Serve selected evidence read-only over local MCP",
+      "tasks": [],
       "description": "Summarise selected evidence disclosure locally, print exact tool results locally, or serve read-only to an MCP client over stdio.",
       "group": "utilities",
       "common": false,
@@ -7384,6 +7478,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "reconcile",
       "summary": "Reconcile independently labelled observations",
+      "tasks": [],
       "description": "Reconcile bounded values across independently labelled observations of one domain.",
       "group": "assure",
       "common": false,
@@ -7461,6 +7556,9 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "timeline",
       "summary": "Build same-domain history from saved lookups",
+      "tasks": [
+        "See what changed across saved Lookups, including a renewal; no new check is made"
+      ],
       "description": "Build an ordered same-domain history from saved Lookup observations.",
       "group": "assure",
       "common": false,
@@ -7540,6 +7638,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "prior-registration",
       "summary": "Compare registration date with earlier observations",
+      "tasks": [],
       "description": "Compare a domain’s registration creation date with earlier certificate-log and web archive observations.",
       "group": "investigate",
       "common": false,
@@ -7621,6 +7720,7 @@ export const PUBLIC_CLI_CATALOGUE = {
     {
       "id": "export",
       "summary": "Convert a lookup to an evidence report",
+      "tasks": [],
       "description": "Convert one saved lookup into a versioned evidence report.",
       "group": "respond",
       "common": true,

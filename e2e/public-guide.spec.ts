@@ -7,7 +7,7 @@ import { PUBLIC_EXAMPLE as preflight } from '../frontend/src/lib/generated/publi
 import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index';
 import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings';
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation';
-import { glossaryTerms, guideFaqs, publicGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
+import { glossaryTerms, guideFaqs, publicGuideGoals, resourceGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
 
 test('CLI guide previews actual terminal panels and generated command output without collection', async ({ page }, testInfo) => {
   const collectionRequests: string[] = [];
@@ -810,6 +810,8 @@ test('reference tools match file tasks, fictional answers and printable shortcut
   await exercise.locator('select').first().selectOption('unavailable');
   await exercise.locator('select').last().selectOption('answered');
   await expect(exercise.getByRole('status')).toContainText('Registration unknown. A page responded.');
+  await expect(page.locator('#keys')).not.toHaveAttribute('open', '');
+  await page.locator('#keys > summary').press('Enter');
   await page.getByLabel('Find a shortcut').fill('launcher');
   await expect(page.locator('#keys dt')).toHaveCount(4);
   await page.getByLabel('Find a shortcut').fill('CLI browser :');
@@ -854,7 +856,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(trackingSteps.nth(2)).toHaveAttribute('href', '#tool-monitor-next');
   await trackingSteps.nth(2).click();
   await expect(page.locator('#tool-monitor-next')).toBeInViewport();
-  await expect(page.locator('.goal-paths article')).toHaveCount(publicGuideGoals.length);
+  await expect(page.locator('.goal-paths article')).toHaveCount(resourceGuideGoals.length);
   await page.getByRole('button', { name: 'Open offline practice' }).click();
   const practice = page.getByRole('region', { name: 'Try a guided analyst decision.' });
   await expect(practice).toBeVisible();
@@ -862,8 +864,8 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await practice.getByLabel('Review the official domain and trusted allowlists before generating candidates.').check();
   await expect(practice.getByText('Defensible choice')).toBeVisible();
   await expect(practice.getByRole('button', { name: 'Next decision' })).toBeEnabled();
-  const toolCards = page.locator('.tool-guide details');
-  const referenceCards = page.locator('.reference-guide article');
+  const toolCards = page.locator('#tools .tool-guide details');
+  const referenceCards = page.locator('#reference details');
   await expect(toolCards).toHaveCount(toolGuides.length);
   const cases = page.locator('#tool-cases');
   await cases.locator('summary').focus();
@@ -993,8 +995,9 @@ test('public starting points keep guide and fictional practice navigation separa
       await page.goto('/');
     }
     const paths = page.getByRole('region', { name: pathname === '/' ? 'WHOISleuth investigation paths' : 'Common WHOISleuth tasks', exact: true });
-    await expect(paths.getByRole('article')).toHaveCount(4);
-    for (const goal of publicGuideGoals) {
+    const goals = pathname === '/' ? publicGuideGoals : resourceGuideGoals;
+    await expect(paths.getByRole('article')).toHaveCount(goals.length);
+    for (const goal of goals) {
       const card = paths.getByRole('article', { name: goal.title, exact: true });
       if (pathname === '/resources') {
         const disclosure = card.locator('details');
@@ -1059,7 +1062,7 @@ test('public starting points keep guide and fictional practice navigation separa
 test('resource task links open the intended instructions and preserve the other choices', async ({ page }) => {
   await page.goto('/resources#review-a-message');
   const tasks = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
-  await expect(tasks.locator('summary')).toHaveCount(4);
+  await expect(tasks.locator('summary')).toHaveCount(resourceGuideGoals.length);
   await expect(tasks.locator('details[open]')).toHaveAttribute('id', 'review-a-message');
   await expect(tasks.getByRole('link', { name: 'Supply material', exact: true })).toBeVisible();
   await tasks.locator('#review-a-message summary').click();
@@ -1070,10 +1073,30 @@ test('resource task links open the intended instructions and preserve the other 
       const {width, height} = element.getBoundingClientRect();
       return {width, height};
     }));
-    expect(sizes).toHaveLength(4);
+    expect(sizes).toHaveLength(resourceGuideGoals.length);
     expect(sizes.every(size => size.width >= 50 && size.height >= 28 && size.width === sizes[0]?.width)).toBe(true);
     await expectNoHorizontalOverflow(page);
   }
+});
+
+test('a returning reader reaches each monitoring answer and the reporting guide by keyboard', async ({ page }) => {
+  await page.goto('/resources');
+  const tasks = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
+  const changes = tasks.locator('#see-what-changed');
+  await changes.locator('summary').press('Enter');
+  await changes.getByRole('link', { name: 'Know when checks ran', exact: true }).press('Enter');
+  const checks = page.locator('#question-when-do-monitoring-checks-run');
+  await expect(page.locator('#faq')).toHaveAttribute('open', '');
+  await expect(checks).toHaveAttribute('open', '');
+  await expect(checks).toBeInViewport();
+  await expect(checks).toContainText('shown as a gap, not as no change');
+  await page.goBack();
+  await tasks.locator('#report-a-harmful-site summary').press('Enter');
+  await tasks.getByRole('link', { name: 'Follow the reporting guide', exact: true }).press('Enter');
+  await expect(page).toHaveURL('/resources/reporting-and-takedown-guidance');
+  await page.goto('/resources#reference-registry-support');
+  await page.locator('#reference-registry-support').getByRole('link', { name: 'Open registry support', exact: true }).click();
+  await expect(page).toHaveURL('/coverage');
 });
 
 test('public footer links remain reachable without overlap on mobile', async ({ page }) => {
