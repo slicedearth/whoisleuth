@@ -121,7 +121,7 @@
       : 'Marking a change as reviewed applies to this workspace only, and to one Brand at a time.'}
   </p>
   {#if record.earlier === 'unknown'}
-    <p class="limit">{#if record.from}Changes are complete from <EvidenceTimestamp value={record.from} copyable={false} />. An earlier change may be missing, because this list was saved before they were kept.{:else}Earlier changes may be missing, because this list was saved before they were kept. The next check starts a complete record.{/if}</p>
+    <p class="limit">{#if record.from}Changes are complete from <EvidenceTimestamp value={record.from} copyable={false} />. An earlier change may be missing, because this list was saved before they were kept.{:else}Earlier changes may be missing, because this list was saved before they were kept. The next check starts a complete record.{/if} Check times that were saved before then can be the time when a Bulk result was received here. The saved record does not say which ones.</p>
   {/if}
   <p class="message" role="status" aria-live="polite">{message}</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}

@@ -8688,7 +8688,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 8 without creating a scan or baseline. Neither mode enables collection or scheduling.",
+        "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 9 without creating a scan or baseline. Neither mode enables collection or scheduling.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],
@@ -9861,7 +9861,7 @@
       "schema": null,
       "lifecycleSchema": "whoisleuth.browser.watchlist-store",
       "coverageClass": "registered_non_schema_identity",
-      "currentVersion": 8,
+      "currentVersion": 9,
       "supportedVersions": [
         2,
         3,
@@ -9869,7 +9869,8 @@
         5,
         6,
         7,
-        8
+        8,
+        9
       ],
       "futureVersionBehavior": "preserve_without_write",
       "migration": "normalize_to_current",
@@ -11103,7 +11104,7 @@
       "schema": "whoisleuth.watchlists",
       "lifecycleSchema": "whoisleuth.watchlists",
       "coverageClass": "registered_schema",
-      "currentVersion": 8,
+      "currentVersion": 9,
       "supportedVersions": [
         2,
         3,
@@ -11111,7 +11112,8 @@
         5,
         6,
         7,
-        8
+        8,
+        9
       ],
       "futureVersionBehavior": "reject",
       "migration": "normalize_to_current",
@@ -16658,7 +16660,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "mode": "direct",
           "discriminator": null
@@ -16666,7 +16669,7 @@
       ],
       "emittedContract": {
         "schema": "whoisleuth.browser.watchlist-store",
-        "version": 8,
+        "version": 9,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.browser-state",
@@ -17108,7 +17111,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "mode": "direct",
           "discriminator": null
@@ -17132,7 +17136,7 @@
       "acceptedContracts": [],
       "emittedContract": {
         "schema": "whoisleuth.watchlists",
-        "version": 8,
+        "version": 9,
         "discriminator": null
       },
       "privacyProfileId": "workspace.privacy.portable-output",

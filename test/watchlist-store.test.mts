@@ -1,6 +1,7 @@
 import { requiredValue } from './value-assertions.mts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   assertWatchlistStoreBudget,
   buildWatchlistExport,
@@ -425,7 +426,7 @@ test('Watchlist 7 bounds other publishers to comparable registration values on b
   const switched = saveRows(first, [{ ...other, observedAt: T1 }]).watchlists;
   const gap = saveRows(switched, [{ ...other, observedAt: T2,
     sourceCoverage: [{ source: 'whois', state: 'partial' }, { source: 'availability', state: 'complete' }] }], 'replace').watchlists;
-  const file = JSON.parse(JSON.stringify(buildWatchlistExport(gap, T3)));
+  const file = { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists: JSON.parse(JSON.stringify(gap)) };
   const alternates = file.watchlists.Review.baseline[0].registrationAlternates;
   const fields = ['createdDate', 'expiryDate', 'nameservers', 'privacyProtected', 'registrarName'];
   assert.deepEqual(Object.keys(alternates).sort(), fields);
@@ -491,11 +492,11 @@ test('Monitor membership review distinguishes scoped evidence from complete repl
   assert.deepEqual(merge.added, ['third.example']);
   assert.deepEqual(merge.removed, []);
   const applied = applyReviewedWatchlistUpdate(original, merge, '2026-07-15T08:00:00.000Z');
-  const stored = JSON.parse(serializeWatchlistStore(applied.watchlists)).watchlists.Review;
-  assert.deepEqual(stored.results.map((record: { domain: string }) => record.domain), ['first.example', 'second.example', 'third.example']);
-  assert.equal(stored.history.at(-1).resultCount, 1);
+  const stored = normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(applied.watchlists))).watchlists.Review!;
+  assert.deepEqual(stored.results.map(record => record.domain), ['first.example', 'second.example', 'third.example']);
+  assert.equal(stored.history.at(-1)!.resultCount, 1);
   assert.equal(stored.history.length, original.Review!.history.length + 1);
-  assert.deepEqual(stored.baseline.map((record: { domain: string }) => record.domain), ['first.example', 'second.example', 'third.example']);
+  assert.deepEqual(stored.baseline.map(record => record.domain), ['first.example', 'second.example', 'third.example']);
   const replace = planWatchlistUpdate(original, 'Review', [c], 'fast', 'replace');
   assert.deepEqual(replace.retained, []);
   assert.deepEqual(replace.removed, ['first.example', 'second.example']);
@@ -586,11 +587,12 @@ test('internal watchlist maps normalize without confusing a list named watchlist
 test('versioned stores retain only bounded known evidence fields', () => {
   const source = { schema: WATCHLIST_SCHEMA, version: 2, watchlists: { Priority: entry({ results: [{ domain: 'example.invalid', availability: 'registered', private: 'drop me' }] }) } };
   const before = structuredClone(source);
-  const parsed = JSON.parse(serializeWatchlistStore(source.watchlists));
+  const text = serializeWatchlistStore(source.watchlists), parsed = JSON.parse(text);
   assert.deepEqual(source, before);
   assert.equal(parsed.version, WATCHLIST_SCHEMA_VERSION);
   assert.equal(parsed.schema, WATCHLIST_SCHEMA);
-  assert.equal(parsed.watchlists.Priority.results[0].private, undefined);
+  assert.ok(!text.includes('private') && !text.includes('drop me'));
+  assert.equal(normalizeWatchlistStore(parsed).watchlists.Priority!.results[0]!.domain, 'example.invalid');
 });
 
 test('current envelopes and internal maps require explicit timestamp zones', () => {
@@ -684,7 +686,7 @@ test('unknown history times survive current serialisation and export while genui
     assert.equal(normalized.watchlists.Unknown?.updatedAt, null);
     assert.equal(normalized.watchlists.Unknown?.history[0]?.checkedAt, null);
     assert.equal(normalized.watchlists.Epoch?.history[0]?.checkedAt, '1970-01-01T00:00:00.000Z');
-    assert.deepEqual(JSON.parse(serializeWatchlistStore(normalized)), normalized);
+    assert.deepEqual(normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(normalized))), normalized);
     const exported = buildWatchlistExport(normalized, NOW);
     assert.equal(exported.version, WATCHLIST_SCHEMA_VERSION);
     assert.deepEqual(mergeWatchlistStores({}, exported).watchlists, normalized.watchlists);
@@ -692,30 +694,30 @@ test('unknown history times survive current serialisation and export while genui
 });
 
 test('a normal store remains below its dedicated UTF-8 byte budget', () => {
-  const store = assertWatchlistStoreBudget({ Priority: entry() });
-  assert.ok(new TextEncoder().encode(JSON.stringify(store)).byteLength <= MAX_WATCHLIST_STORE_BYTES);
+  assertWatchlistStoreBudget({ Priority: entry() });
+  assert.ok(new TextEncoder().encode(serializeWatchlistStore({ Priority: entry() })).byteLength <= MAX_WATCHLIST_STORE_BYTES);
 });
 
 test('oversized normalized evidence fails before browser storage is touched', () => {
+  const text = (length: number, ...parts: unknown[]) => Array.from({ length: 4 }, (_, part) => createHash('sha512').update(JSON.stringify([...parts, part])).digest('base64url')).join('').slice(0, length);
   const results = Array.from({ length: 2000 }, (_, index) => ({
     domain: `item-${index}.invalid`,
     availability: 'registered',
     scanDepth: 'deep',
-    registrarName: 'R'.repeat(300),
-    pageTitle: 'T'.repeat(200),
-    phishingLanguageMatch: 'P'.repeat(200),
-    nameservers: Array.from({ length: 12 }, (_, ns) => `ns-${ns}-${index}.invalid`),
+    registrarName: text(300, index, 'registrar'),
+    pageTitle: text(200, index, 'title'),
+    phishingLanguageMatch: text(200, index, 'phrase'),
+    nameservers: Array.from({ length: 12 }, (_, ns) => `${text(40, index, ns).replace(/[^a-z0-9]/giu, 'x').toLowerCase()}.invalid`),
   }));
   assert.throws(() => assertWatchlistStoreBudget({ Large: entry({ results }) }), /Watchlist storage is full/);
 });
 
 test('portable exports carry schema identity and normalized watchlists', () => {
-  const result = buildWatchlistExport({ Priority: entry() }, NOW);
+  const lists = normalizeWatchlistStore({ Priority: entry() }).watchlists, result = buildWatchlistExport(lists, NOW);
   assert.equal(result.schema, 'whoisleuth.watchlists');
   assert.equal(result.version, WATCHLIST_SCHEMA_VERSION);
   assert.equal(result.exportedAt, NOW);
-  const priority = requiredValue(result.watchlists.Priority);
-  assert.equal(requiredValue(priority.results[0]).domain, 'example.invalid');
+  assert.deepEqual(normalizeWatchlistStore(result).watchlists, lists);
   assert.throws(
     () => buildWatchlistExport({ Priority: entry() }, '2026-07-14T08:00:00'),
     /explicit timezone/u,

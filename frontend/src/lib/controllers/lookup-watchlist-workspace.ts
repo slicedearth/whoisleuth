@@ -4,6 +4,7 @@ import {
   lookupWatchlistsForDomain,
   singleWatchlistDestination,
 } from '../analysis/lookup-watchlist-handoff.ts';
+import { shortenedText } from '../../../../packages/workspace/watchlist-storage-review.mts';
 import { createLookupWatchlistState, type LookupWatchlistState } from './lookup-view-state.ts';
 import type { loadWatchlists, saveSingleDomainWatchlist } from '../watchlists.ts';
 
@@ -139,14 +140,12 @@ export class LookupWatchlistWorkspace {
     try {
       const saved = await this.#options.save(name, record, context.depth, context.observedAt);
       if (write !== this.#write || !this.#current(context)) return;
-      this.#update({
-        name: saved.name,
-        status: saved.created
-          ? `Created the watchlist “${saved.name}” with this ${context.depth} observation.`
-          : saved.changes.length
-            ? `Updated “${saved.name}” and retained ${saved.changes.length} material change${saved.changes.length === 1 ? '' : 's'}.`
-            : `Updated “${saved.name}”; no comparable material change was observed.`,
-      });
+      const status = saved.created
+        ? `Created the watchlist “${saved.name}” with this ${context.depth} observation.`
+        : saved.changes.length
+          ? `Updated “${saved.name}” and retained ${saved.changes.length} material change${saved.changes.length === 1 ? '' : 's'}.`
+          : `Updated “${saved.name}”; no comparable material change was observed.`;
+      this.#update({ name: saved.name, status: `${status}${shortenedText(saved.shortened)}` });
       // Refresh failure changes source readiness, not the already committed save.
       await this.refresh(context.revision);
     } catch (cause) {

@@ -14,7 +14,7 @@
   import { conditionEvidence, planWatchConditions, reviewWatchConditions } from '../../../../packages/workspace/watch-condition-review.mts';
   import { WATCH_CONDITIONS, watchConditionDefinition, type WatchConditionId } from '../../../../packages/workspace/watch-conditions.mts';
   import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
-  import { outstandingForReview } from '../../../../packages/workspace/watchlist-outstanding.mts';
+  import { outstandingForReview, reviewedOutstanding } from '../../../../packages/workspace/watchlist-outstanding.mts';
   let {
     name,
     entry,
@@ -72,7 +72,7 @@
   function conditionReviews({ domain, context }: ContextRow) {
     const member = outstanding.get(domain);
     return reviewWatchConditions(context, evidence(domain), member ? outstandingForReview(member, context.brandProfileId) : null,
-      member?.reviews.find((review) => review.brandProfileId === context.brandProfileId) ?? null);
+      reviewedOutstanding(member, context.brandProfileId));
   }
   const conditionPlan = (row: ContextRow) => planWatchConditions(row.context.conditions ?? [], evidence(row.domain), conditionIds);
   function toggleCondition(id: WatchConditionId, checked: boolean) {

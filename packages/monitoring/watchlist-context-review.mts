@@ -12,7 +12,7 @@ import {
   outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, outstandingStatus, outstandingTone, reviewableOutstanding,
 } from '../workspace/watchlist-outstanding-summary.mts';
 import {
-  outstandingEvidence, outstandingForReview, outstandingOccurrence, outstandingReviewToken, outstandingSequence,
+  outstandingEvidence, outstandingForReview, outstandingOccurrence, outstandingReviewToken, outstandingSequence, reviewedOutstanding,
   type OutstandingMember, type OutstandingView, type WatchlistOutstanding,
 } from '../workspace/watchlist-outstanding.mts';
 import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
@@ -218,7 +218,7 @@ export function projectWatchlistReviews(watchlists: WatchlistCollection, now: st
         const view = found && reviewableOutstanding(found) ? found : null;
         const dueAt = normalizeExplicitIsoTimestamp(context?.reviewDueAt), due = dueAt && Date.parse(dueAt) <= nowMs ? dueAt : null;
         const conditions = context?.conditions
-          ? reviewWatchConditions(context, evidence(domain), view, member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null) : [];
+          ? reviewWatchConditions(context, evidence(domain), view, reviewedOutstanding(member, brandProfileId)) : [];
         const waiting = conditions.some(item => item.waiting);
         if (!view && !due && !waiting && !decision) continue;
         const base = { name, domain, brandProfileId, context, view, due, conditions };

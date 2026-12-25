@@ -8,6 +8,7 @@
   import MonitorDomainTimeline from '#lib/components/MonitorDomainTimeline.svelte';
   import OutstandingChanges from '#lib/components/OutstandingChanges.svelte';
   import WatchlistDomainMetadata from '#lib/components/WatchlistDomainMetadata.svelte';
+  import WatchlistStorage from '#lib/components/WatchlistStorage.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
   import type { WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import { waitingWatchlistRows, type WaitingWatchlistRow } from '#lib/analysis/watchlist-review-rows.ts';
@@ -169,6 +170,7 @@
     </div>
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
   </section>
+  <WatchlistStorage {watchlists} />
 {:else}
   <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}

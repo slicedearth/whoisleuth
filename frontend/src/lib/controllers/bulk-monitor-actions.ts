@@ -1,5 +1,5 @@
 import type { ScanMode, ScanResult } from '../analysis/bulk-result-model.ts';
-import type { WatchlistUpdatePreview } from '../analysis/watchlist-store.ts';
+import { shortenedText, type ReviewedWatchlistUpdate } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
 export type BulkMonitorScope = 'all' | 'selected' | 'row';
 export type BulkMonitorRequest = Readonly<{
@@ -20,11 +20,11 @@ export class BulkMonitorActions {
   #busy = false;
   #generation = 0;
   #disposed = false;
-  #review: WatchlistUpdatePreview | null = null;
+  #review: ReviewedWatchlistUpdate | null = null;
   #pending: Readonly<{ excluded: number; scope: BulkMonitorScope }> | null = null;
   private readonly storage: MonitorStorage;
-  readonly #publish: (state: Readonly<{ busy: boolean; review: WatchlistUpdatePreview | null }>) => void;
-  constructor(storage: MonitorStorage, publish: (state: Readonly<{ busy: boolean; review: WatchlistUpdatePreview | null }>) => void = () => {}) { this.storage = storage; this.#publish = publish; }
+  readonly #publish: (state: Readonly<{ busy: boolean; review: ReviewedWatchlistUpdate | null }>) => void;
+  constructor(storage: MonitorStorage, publish: (state: Readonly<{ busy: boolean; review: ReviewedWatchlistUpdate | null }>) => void = () => {}) { this.storage = storage; this.#publish = publish; }
   get state() { return { busy: this.#busy, review: this.#review }; }
   #update(): void { if (!this.#disposed) this.#publish(this.state); }
   cancel(): void { this.#generation++; this.#review = null; this.#pending = null; this.#update(); }
@@ -63,12 +63,12 @@ export class BulkMonitorActions {
       }
       const saved: ScanResult['saved'] = { ...findings[0]!.saved, sourceCoverage: findings[0]!.sourceCoverage };
       const observedAt = typeof saved.observedAt === 'string' ? saved.observedAt : undefined;
-      const changes = (await this.storage.saveSingle(name, saved, mode, observedAt)).changes;
+      const { changes, shortened } = await this.storage.saveSingle(name, saved, mode, observedAt);
       if (this.#disposed || generation !== this.#generation) return null;
       const status = changes.length
         ? `Updated ${name} with ${findings[0]!.domain} and recorded ${changes.length} material change${changes.length === 1 ? '' : 's'}.`
         : `Saved ${findings[0]!.domain} to ${name}.`;
-      return { status, clearName: false };
+      return { status: `${status}${shortenedText(shortened)}`, clearName: false };
     } catch (cause) {
       if (this.#disposed || generation !== this.#generation) return null;
       return rejected(cause instanceof Error ? cause.message : 'Could not save the selected results.');
@@ -82,11 +82,11 @@ export class BulkMonitorActions {
     this.#busy = true;
     this.#update();
     try {
-      const changes = await this.storage.saveSnapshot(reviewed);
+      const { changes, shortened } = await this.storage.saveSnapshot(reviewed);
       if (this.#disposed || generation !== this.#generation) return null;
       this.#review = null;
       this.#pending = null;
-      return { status: `${reviewed.operation === 'merge' ? 'Merged' : 'Saved'} ${reviewed.input.length} explicitly reviewed result${reviewed.input.length === 1 ? '' : 's'} to ${reviewed.name}${changes.length ? `; recorded ${changes.length} material change${changes.length === 1 ? '' : 's'}` : ''}${pending.excluded ? `; excluded ${pending.excluded} trusted domain${pending.excluded === 1 ? '' : 's'}` : ''}.`, clearName: true };
+      return { status: `${reviewed.plan.operation === 'merge' ? 'Merged' : 'Saved'} ${reviewed.plan.input.length} explicitly reviewed result${reviewed.plan.input.length === 1 ? '' : 's'} to ${reviewed.plan.name}${changes.length ? `; recorded ${changes.length} material change${changes.length === 1 ? '' : 's'}` : ''}${pending.excluded ? `; excluded ${pending.excluded} trusted domain${pending.excluded === 1 ? '' : 's'}` : ''}.${shortenedText(shortened)}`, clearName: true };
     } catch (cause) {
       if (this.#disposed || generation !== this.#generation) return null;
       this.#review = null;

@@ -581,7 +581,7 @@ test('one shared review covers exactly the shown changes and a replacement keeps
   // Restoring to a workspace brings the change, not the shared review.
   const hostedEntry = (await hosted()).entry;
   const restored = planHostedWatchlistRestore(normalizeWatchlistStore({}).watchlists, 'Priority domains', hostedEntry);
-  assert.deepEqual(restored.waiting, { before: 0, after: 3, reviewedThere: 1 });
+  assert.deepEqual(restored.waiting, { before: 0, after: 3, reviewedThere: 1, shortened: [] });
   // This workspace's own review stays in this workspace when its copy replaces the hosted evidence.
   const local = { Review: { ...restored.snapshot, domainMetadata: [] } };
   const own = reviewWatchlistChanges(local, 'Review', [{ ...beta, brandProfileId: null, reviewedAt: NOW }]).Review!;

@@ -1,9 +1,13 @@
 import { openConsoleView } from './console-navigation';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFileSync } from 'node:fs';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalCollectionReadAfterWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { mailWatchlistRows, nearlyShortenedWatchlists, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
+import { buildWatchlistExport, normalizeWatchlistStore, packWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { buildMonitoringPlan } from '../packages/monitoring/monitoring-plan.mts';
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { watchlistV5Boundary } from '../test/helpers/watchlist-v5-boundary.mts';
 
@@ -36,14 +40,14 @@ test('a maximum historical watchlist imports into paused recovery and downloads 
   await row.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Watchlist membership recovery', exact: true })).toBeVisible();
   const stored = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 3 });
-  expect(stored.manifest.serializedBytes).toBe(2097152 + 78);
+  expect(stored.manifest.serializedBytes).toBeLessThanOrEqual(2097152);
   const event = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
   const stream = await (await event).createReadStream();
   if (!stream) throw new Error('Watchlist export stream is unavailable.');
   const chunks: Buffer[] = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   const bytes = Buffer.concat(chunks);
   const exported = JSON.parse(bytes.toString('utf8'));
-  for (const [name, entry] of Object.entries(exported.watchlists) as Array<[string, Record<string, unknown>]>) {
+  for (const [name, entry] of Object.entries(normalizeWatchlistStore(exported).watchlists)) {
     const { membershipRecovery: _marker, ...retained } = entry;
     expect(retained).toEqual(historical.watchlists[name]);
   }
@@ -124,6 +128,32 @@ test('watchlist workload preview separates purpose and cadence without collectin
   expect(requests).toBe(0);
 });
 
+test('a list of 2,000 changing domains opens with its monitoring plan, and a smaller one downloads', async ({ page }) => {
+  let lists: WatchlistCollection = {};
+  for (let hour = 0; hour < 13; hour++) lists = saveWatchlistRows(saveWatchlistRows(lists, 'Large', mailWatchlistRows('l', 2_000, hour), hour), 'Small', mailWatchlistRows('s', 100, hour), hour);
+  await seed(page, packWatchlistStore(lists));
+  const open = async (name: string) => {
+    await page.getByRole('row', { name: new RegExp(`^${name}`, 'u') }).getByRole('button', { name: 'History', exact: true }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    const plan = page.locator('.monitoring-plan');
+    if (!await plan.evaluate(element => (element as HTMLDetailsElement).open)) await plan.locator(':scope > summary').click();
+    return plan;
+  };
+  const large = await open('Large');
+  await expect(large.locator('dd').nth(0)).toHaveText('2000');
+  await large.getByRole('combobox', { name: 'Check interval', exact: true }).selectOption('168');
+  await expect(large.locator('dd').nth(1)).toHaveText('2000');
+  await expect(large.getByRole('button', { name: 'Download local monitoring plan', exact: true })).toBeDisabled();
+
+  const small = await open('Small');
+  await expect(small.locator('dd').nth(0)).toHaveText('100');
+  const downloaded = page.waitForEvent('download');
+  await small.getByRole('button', { name: 'Download local monitoring plan', exact: true }).click();
+  const plan = JSON.parse(readFileSync(await (await downloaded).path(), 'utf8'));
+  expect(buildMonitoringPlan(plan, NOW).counts.distinctTargets).toBe(100);
+  expect(normalizeWatchlistStore(plan.watchlists).watchlists).toEqual({ Small: lists.Small });
+});
+
 test('unknown Watchlist times remain visible and portable without invented dates', async ({ page }) => {
   await seed(page, { Undated: { ...entry('undated.invalid'), updatedAt: null, history: [{
     checkedAt: null, mode: 'saved', resultCount: 1, conclusiveCount: 1, changeCount: 1, omittedChanges: 0,
@@ -149,7 +179,7 @@ test('unknown Watchlist times remain visible and portable without invented dates
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   const exported = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   expect(exported.version).toBe(WATCHLIST_SCHEMA_VERSION);
-  expect(exported.watchlists.Undated.history[0].checkedAt).toBeNull();
+  expect(normalizeWatchlistStore(exported).watchlists.Undated!.history[0]!.checkedAt).toBeNull();
   for (const theme of ['dark', 'light']) for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
@@ -197,6 +227,33 @@ test('history distinguishes omitted changes from a completed check with no chang
   await expect(omitted).toHaveCount(1);
   await expect(omitted).not.toContainText('No comparable material changes');
   await expect(events.filter({ hasText: 'No comparable material changes' })).toHaveCount(1);
+});
+
+test('Watchlist storage warns before waiting changes are shortened, and an import says what it shortened', async ({ page }) => {
+  const lists = nearlyShortenedWatchlists();
+  await seed(page, packWatchlistStore(lists));
+  const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true });
+  await expect(storage.getByRole('status')).toContainText('Changes awaiting review use');
+  await expect(storage.getByRole('status')).toContainText('review changes');
+  await expect(storage.getByRole('progressbar')).toHaveCount(2);
+  const summary = storage.getByText('Size of each list', { exact: true });
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(storage.getByRole('term').filter({ hasText: 'Busy' })).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) for (const width of [320, 1280]) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('.storage').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await storage.screenshot({ path: test.info().outputPath(`storage-${theme}-${width}.png`) });
+  }
+
+  let other = saveWatchlistRows({}, 'Other', noisyWatchlistRows('o', 400, 0), 0);
+  other = saveWatchlistRows(other, 'Other', noisyWatchlistRows('o', 400, 1), 1);
+  await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildWatchlistExport(other, NOW))) });
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toContainText('waiting changes were shortened');
+  await expect(storage.getByRole('status')).toContainText('fewer values of a waiting change');
+  await expect(storage.getByRole('term').filter({ hasText: 'Other' })).toBeVisible();
 });
 
 test('a future watchlist schema is never overwritten by an older app', async ({ page }) => {
@@ -251,7 +308,7 @@ test('watchlist history filters material changes and hands retained domains back
   await expect(activity.locator('.week-label')).toHaveCount(4);
   await expect(activity.locator('g[data-state="changed"]')).toHaveCount(1);
   await expect(activity.locator('g[data-state="checked"]')).toHaveCount(1);
-  await expect(activity.getByRole('list', { name: 'Retained watchlist activity by UTC day' })).toContainText(/14 July UTC/u);
+  await expect(activity.getByRole('list', { name: 'Retained watchlist activity by UTC day' }).locator('time[datetime="2026-07-14"]')).toHaveText(/^14 Jul(?:y)? UTC$/u);
 
   await page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'History' }).click();
   const history = page.locator('.history');

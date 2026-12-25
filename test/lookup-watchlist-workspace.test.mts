@@ -33,7 +33,7 @@ function harness(overrides: Partial<Pick<Options, 'load' | 'save'>> = {}, observ
       overrides.save ??
       (async (...args) => {
         writes.push(args);
-        return { created: true, name: args[0], changes: [] };
+        return { created: true, name: args[0], changes: [], shortened: [] };
       }),
   });
   return {
@@ -143,7 +143,7 @@ test('save admission uses the selected target and captured depth, and rejects du
     ],
   ]);
   assert.equal(h.workspace.state.busy, true);
-  held.resolve({ created: true, name: 'Reviewed target', changes: [] });
+  held.resolve({ created: true, name: 'Reviewed target', changes: [], shortened: [] });
   await saving;
   assert.equal(h.workspace.state.busy, false);
   assert.equal(
@@ -187,7 +187,7 @@ test('late writes cannot publish into a reset, changed or disposed observation',
       h.change();
       h.workspace.reset();
     } else h.workspace[action]();
-    held.resolve({ created: true, name: 'Old completion', changes: [] });
+    held.resolve({ created: true, name: 'Old completion', changes: [], shortened: [] });
     await saving;
     assert.notEqual(h.workspace.state.name, 'Old completion', action);
     assert.equal(h.workspace.state.status, '', action);
@@ -199,7 +199,7 @@ test('write failure preserves the draft and permits a deliberate retry', async (
   const h = harness({
     save: async (name) => {
       if (++calls === 1) throw new Error('Storage is unavailable.');
-      return { name, created: false, changes: [] };
+      return { name, created: false, changes: [], shortened: [] };
     },
   });
   h.workspace.setName('Keep this name');

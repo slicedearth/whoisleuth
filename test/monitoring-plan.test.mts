@@ -5,7 +5,7 @@ import { LOCAL_MONITOR_STATE_VERSION, MONITORING_PLAN_INPUT_SCHEMA, MONITORING_P
 import { normalizeWatchlistEntry, watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview } from '../packages/workspace/watchlist-outstanding.mts';
 import { conditionEvidence, reviewWatchConditions } from '../packages/workspace/watch-condition-review.mts';
-import { buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
+import { applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, packWatchlistStore, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { runCli } from '../cli/runner.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { CliUsageError } from '../cli/errors.mts';
@@ -163,6 +163,33 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
     }, readState: async () => JSON.parse(await readFile(state, 'utf8')) };
 }
 
+test('a large list with many waiting changes is planned from its saved form, within the same limits', async t => {
+  const saved = (count: number) => {
+    let lists: WatchlistCollection = {};
+    for (let hour = 0; hour < 3; hour++) {
+      const present = hour % 2 === 1, checkedAt = `2026-10-01T0${hour}:00:00.000Z`;
+      const rows = Array.from({ length: count }, (_, index) => ({ domain: `d${index}.example`, scanDepth: 'deep', availability: 'registered',
+        observedAt: checkedAt, hasMx: present, hasSpf: present, hasDmarc: present, mutationTypes: [] } as const));
+      lists = applyReviewedWatchlistUpdate(lists, planWatchlistUpdate(lists, 'Review', rows, 'deep', 'merge'), checkedAt).watchlists;
+    }
+    return lists;
+  };
+  const large = saved(2_000);
+  assert.throws(() => buildMonitoringPlan(selection(large), AT), /node ceiling/u, 'the reader does not accept more records than before');
+  const plan = selection(packWatchlistStore(large));
+  assert.equal(buildMonitoringPlan(plan, AT).counts.distinctTargets, 2_000);
+  const refused = await localHarness(t, plan);
+  const result = await refused.run(['--approve-network']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /1–100 active targets/u);
+  assert.deepEqual(refused.calls, []);
+
+  const h = await localHarness(t, selection(packWatchlistStore(saved(100))));
+  const preview = await h.run();
+  assert.equal(preview.code, 0, preview.stderr);
+  assert.equal(JSON.parse(preview.stdout).counts.distinctTargets, 100);
+});
+
 test('plans and approved ticks reject lossy membership without disabling local recovery', async t => {
   const first = entry(['alpha.example']), last = entry(['beta.example']);
   const hundred = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`Watch ${i}`, first]));
@@ -216,7 +243,7 @@ test('the real command previews without requests and executes resumable priority
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].hasPasswordField, true);
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].hasExternalPasswordForm, undefined);
   assert.equal(stored.scheduler.watchlists[0].entry.results[0].riskScore, null);
-  assert.equal(normalizeWatchlistEntry(Object.values(exported.watchlists)[0]).results.length, 3);
+  assert.equal(Object.values(normalizeWatchlistStore(exported).watchlists)[0]!.results.length, 3);
   assert.equal(JSON.stringify(stored).includes('not retained'), false);
   assert.equal((await h.run(['--approve-network', '--quiet'])).stdout, '');
   assert.equal(h.calls.length, 3);
@@ -473,9 +500,9 @@ test('a change found on the second cycle is still listed after its history event
     last = await h.run(['--approve-network']);
     const state = await h.readState();
     assert.equal(state.scheduler.activeRun, null);
-    if (cycle === 1) assert.deepEqual(waiting(JSON.parse(last.stdout).watchlists), []);
+    if (cycle === 1) assert.deepEqual(waiting(normalizeWatchlistStore(JSON.parse(last.stdout)).watchlists), []);
     if (cycle >= 2) {
-      const exported = waiting(JSON.parse(last.stdout).watchlists);
+      const exported = waiting(normalizeWatchlistStore(JSON.parse(last.stdout)).watchlists);
       expected ??= exported;
       assert.deepEqual(exported, expected, `the Watchlist export after cycle ${cycle}`);
       assert.deepEqual(waiting(Object.fromEntries(state.scheduler.watchlists.map((list: { name: string; entry: unknown }) => [list.name, list.entry]))), expected, `the saved state after cycle ${cycle}`);

@@ -6,6 +6,7 @@ import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLoc
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
+import { normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { SCHEDULED_MONITOR_SCHEMA_VERSION } from '../packages/contracts/monitoring-portability.mts';
 
 const NOW = '2026-07-16T12:00:00.000Z';
@@ -466,9 +467,10 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   const path=await(await download).path(); expect(path).not.toBeNull();
   const exported=JSON.parse(await readFile(path!,'utf8'));
   expect(exported.version).toBe(WATCHLIST_SCHEMA_VERSION);
-  expect(exported.watchlists.Retained.domainMetadata).toEqual(original.watchlists.Retained.domainMetadata);
-  expect(exported.watchlists.Retained.results).toEqual(original.watchlists.Retained.results);
-  expect(exported.watchlists.Retained.membershipRecovery).toBe('legacy_overflow');
+  const preserved=normalizeWatchlistStore(exported).watchlists.Retained!;
+  expect(preserved.domainMetadata).toEqual(original.watchlists.Retained.domainMetadata);
+  expect(preserved.results).toEqual(original.watchlists.Retained.results);
+  expect(preserved.membershipRecovery).toBe('legacy_overflow');
   await page.reload(); await expect(affected).toContainText('Paused — recovery required');
   await affected.getByRole('button',{name:'History',exact:true}).click();
   for(const width of [320,1280])for(const theme of ['light','dark'] as const){

@@ -11,7 +11,7 @@ import {
   comparableWatchlistValue, formatWatchlistValue, memberObservedAt, watchlistFieldLabel, watchlistOutstanding, type WatchlistComparableRecord, type WatchlistEntry,
 } from './watchlist-history.mts';
 import {
-  outstandingChangeName, outstandingSequence, type OutstandingMode, type OutstandingReview, type OutstandingSource, type OutstandingView,
+  outstandingChangeName, outstandingSequence, type OutstandingChange, type OutstandingMode, type OutstandingReviewed, type OutstandingSource, type OutstandingView,
 } from './watchlist-outstanding.mts';
 
 export interface ConditionEvidence {
@@ -28,6 +28,8 @@ export interface WatchConditionReview {
   fact: string;
   /** Whether that evidence is newer than the confirmation. */
   coverage: string;
+  /** The latest saved check matches, but it can be older than a change that was already reviewed. It confirms no return. */
+  matchOnly: boolean;
   /**
    * Changes that broke it, that this Brand context has not reviewed and that were not observed before the confirmation. A
    * null time is unknown.
@@ -61,7 +63,7 @@ function unansweredReason(needs: 'fast' | 'deep', row: WatchlistComparableRecord
   return needs === 'deep' && row.scanDepth !== 'deep' ? 'The latest check was a Fast check, which covers registration only.' : 'The latest check could not answer this.';
 }
 
-export function reviewWatchCondition(condition: WatchCondition, evidence: ConditionEvidence, view: Pick<OutstandingView, 'changes' | 'shortened'> | null, acknowledged = false): WatchConditionReview {
+export function reviewWatchCondition(condition: WatchCondition, evidence: ConditionEvidence, view: Pick<OutstandingView, 'changes' | 'shortened'> | null, reviewed: OutstandingReviewed | null = null): WatchConditionReview {
   const { field, label, needs } = watchConditionDefinition(condition.id), format = (value: unknown) => formatWatchlistValue(field, value);
   const now = observe(field, evidence.latest), checkedAt = memberObservedAt(evidence.latest);
   let state = assessWatchCondition(condition, now), shown = now;
@@ -79,14 +81,19 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
     const known = earlier(field, evidence.baseline).find(value => assessWatchCondition(condition, value) !== 'unchecked');
     if (known) { shown = known; if (assessWatchCondition(condition, known) === 'broken') state = 'broken'; }
   }
-  const steps = (view?.changes ?? []).filter(change => change.field === field).flatMap(change => outstandingSequence(change).steps.map(({ step }) => {
+  const stepsOf = (recorded: readonly OutstandingChange[]) => recorded.filter(change => change.field === field).flatMap(change => outstandingSequence(change).steps.map(({ step }) => {
     const seen = { value: step.value, source: change.source };
     return { step, seen, latestTime: step.at ?? step.recordedBy ?? null, state: assessWatchCondition(condition, seen) };
   }));
-  const breaks = steps.filter(item => item.state === 'broken' && (item.latestTime === null || item.latestTime > condition.confirmedAt));
+  const breaksIn = (items: ReturnType<typeof stepsOf>) => items.filter(item => item.state === 'broken' && (item.latestTime === null || item.latestTime > condition.confirmedAt));
+  const steps = stepsOf(view?.changes ?? []), breaks = breaksIn(steps);
   const changes = breaks.map(({ step, seen }) => ({ at: step.at, mode: step.mode, text: describeConditionEvidence(condition.id, seen, format) }));
   // A matching value shows a return only when it was observed after every break. A restored row can be older than one.
-  const followsBreaks = (time: string | null) => time !== null && breaks.every(item => item.latestTime !== null && item.latestTime < time);
+  const follows = (time: string | null, earlierBreaks: typeof breaks) => time !== null && earlierBreaks.every(item => item.latestTime !== null && item.latestTime < time);
+  const followsBreaks = (time: string | null) => follows(time, breaks);
+  // Every later break is recorded as a change of its own, so a review after the confirmation covers what is broken without one.
+  const acknowledged = reviewed !== null && reviewed.reviewedAt > condition.confirmedAt, reviewedBreaks = reviewed ? breaksIn(stepsOf(reviewed.changes)) : [];
+  let matchOnly = false;
   if (state === 'holds' && !followsBreaks(checkedAt)) {
     if (steps.some(item => item.state === 'holds' && followsBreaks(item.step.at))) coverage = 'A later change back was recorded, but the latest saved check is older than that.';
     else {
@@ -96,24 +103,29 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
         ? 'The latest saved check was not made later than this change, so it cannot show a return.'
         : 'The time of this change was not recorded, so the latest check cannot show a return.';
     }
+  } else if (state === 'holds' && reviewedBreaks.length) {
+    matchOnly = !follows(checkedAt, reviewedBreaks);
+    coverage = matchOnly ? 'The latest saved check was not made later than a change that you reviewed, so it does not show a return.' : 'Confirmed by the latest check, which was made after the change that you reviewed.';
+  } else if (state === 'holds' && acknowledged && reviewed.others && checkedAt! > condition.confirmedAt && checkedAt! <= reviewed.reviewedAt) {
+    matchOnly = true;
+    coverage = 'The latest saved check was made before your last review. It can be older than a change that you reviewed, so it does not show a return.';
   }
   if (view?.shortened?.fields.includes(field)) coverage += ` A change to ${watchlistFieldLabel(field)} was recorded without its values.`;
-  return { condition, label, state, coverage, changes, fact: describeConditionEvidence(condition.id, shown, format),
+  return { condition, label, state, coverage, matchOnly, changes, fact: describeConditionEvidence(condition.id, shown, format),
     waiting: changes.length > 0 || (state === 'broken' && !acknowledged) };
 }
 
 /** Every condition of one Brand's watch reason. */
 export function reviewWatchConditions(context: Pick<WatchDomainContext, 'conditions'> | null, evidence: ConditionEvidence,
-  view: Pick<OutstandingView, 'changes' | 'shortened'> | null, review: Pick<OutstandingReview, 'reviewedAt'> | null): WatchConditionReview[] {
-  // Every later break is recorded as a change of its own, so a review after the confirmation covers what is broken without one.
-  return (context?.conditions ?? []).map(condition => reviewWatchCondition(condition, evidence, view, Boolean(review && review.reviewedAt > condition.confirmedAt)));
+  view: Pick<OutstandingView, 'changes' | 'shortened'> | null, reviewed: OutstandingReviewed | null): WatchConditionReview[] {
+  return (context?.conditions ?? []).map(condition => reviewWatchCondition(condition, evidence, view, reviewed));
 }
 
 /** One sentence for each condition that asks for a review. */
 export function brokenConditionText(reviews: readonly WatchConditionReview[]): string {
   return reviews.filter(item => item.waiting).map(item => {
     const change = item.changes.at(-1);
-    const state = item.state === 'broken' ? 'no longer holds' : item.state === 'holds' ? 'stopped holding and later held again' : 'stopped holding, and the latest check could not confirm it';
+    const state = item.state === 'broken' ? 'no longer holds' : item.state === 'holds' && !item.matchOnly ? 'stopped holding and later held again' : 'stopped holding, and the latest check could not confirm it';
     return `“${item.label}” ${state}: ${change?.text ?? item.fact}`;
   }).join(' ');
 }

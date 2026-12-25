@@ -3,7 +3,7 @@ import {
   applyCandidateWatchHandoff,
   planCandidateWatchHandoff,
   type CandidateWatchInput,
-} from '../packages/workspace/candidate-watch-handoff.mts';
+} from '../packages/workspace/candidate-watch-plan.mts';
 import {
   buildWatchlistExport,
   mergeWatchlistStores,

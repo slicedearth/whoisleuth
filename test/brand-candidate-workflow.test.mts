@@ -708,7 +708,7 @@ test('offline fixture plan and portable export never require a Lookup result', (
     typeof buildWatchlistExport
   >;
   assert.equal(exported.version, WATCHLIST_SCHEMA_VERSION);
-  assert.deepEqual(exported.watchlists['Example review']!.baseline, []);
+  assert.deepEqual(mergeWatchlistStores({}, exported).watchlists['Example review']!.baseline, []);
   assert.throws(() => parseCandidateWatchInput({ ...fixture, version: 2 }), /schema 1/);
   assert.throws(
     () =>

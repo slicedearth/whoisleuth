@@ -5,7 +5,6 @@
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { sha256IdentityHex } from '../evidence/record-identity.mts';
-import { countWorkspaceInputNodes } from './hostile-input.mts';
 import {
   MAX_WATCHLIST_DOMAINS, MAX_WATCH_CONTEXTS, MAX_WATCHLIST_OUTSTANDING_REFERENCES, MAX_WATCHLIST_OUTSTANDING_SETS, MAX_WATCHLIST_OUTSTANDING_STEPS,
 } from '../contracts/workspace-portability.mts';
@@ -138,7 +137,10 @@ const chainKey = (change: Pick<OutstandingChange, 'field' | 'source'>) => `${cha
 const times = (values: readonly (string | null)[]) => values.filter((time): time is string => time !== null).sort();
 
 const NAME_RE = /^[a-f0-9]{12}$/u, SET_RE = /^[1-9]\d{0,15}:[a-f0-9]{12}$/u;
-const digest = (value: unknown) => sha256IdentityHex(new TextEncoder().encode(JSON.stringify(value) ?? '')).slice(0, 12);
+const shortDigest = (value: unknown) => sha256IdentityHex(new TextEncoder().encode(JSON.stringify(value) ?? '')).slice(0, 12);
+/** Most values are one of these, and every change names the value before it. */
+const COMMON_DIGESTS = new Map<unknown, string>([undefined, null, true, false].map(value => [value, shortDigest(value)]));
+const digest = (value: unknown) => COMMON_DIGESTS.get(value) ?? shortDigest(value);
 const NAME_RANGE = 2 ** 48;
 /** Order does not matter, so the same changes have the same sum before and after some of them lose their detail. */
 const sumNames = (names: readonly string[]) => names.reduce((total, name) => (total + Number.parseInt(name, 16)) % NAME_RANGE, 0).toString(16).padStart(12, '0');
@@ -168,14 +170,21 @@ function change(value: OutstandingChange): OutstandingChange {
 /** The name of the value before one kept change. */
 const priorOf = (value: OutstandingChange, index: number) => value.steps[index]!.prior ?? digest(index ? value.steps[index - 1]!.value : value.before);
 
-const runsOfSteps = new WeakMap<OutstandingChange, readonly OutstandingRun[]>();
+const runsOfSteps = new WeakMap<OutstandingChange, OutstandingRun[]>();
 
-/** Each kept change as a run of one. A sequence is never altered in place, so its names are calculated once. */
-function stepRuns(value: OutstandingChange): readonly OutstandingRun[] {
-  const found = runsOfSteps.get(value) ?? value.steps.map((step, index): OutstandingRun => ({ n: step.n, count: 1, firstAt: step.at, lastAt: step.at,
-    ...(step.at === null ? { undated: true as const } : {}), ids: [stepName(value, priorOf(value, index), step)], ...(step.mayRepeat ? { mayRepeat: 1 } : {}) }));
-  runsOfSteps.set(value, found);
-  return found;
+/** Every run lists its parts in one order, so that a saved record compares equal to the one that it was saved from. */
+function runOf({ n, count: total, ids, mark, firstAt, lastAt, undated, mayRepeat }: OutstandingRun): OutstandingRun {
+  return { n, count: total, ...(ids?.length ? { ids } : {}), ...(mark ? { mark } : {}), firstAt, lastAt,
+    ...(undated ? { undated } : {}), ...(mayRepeat ? { mayRepeat } : {}) };
+}
+
+/** One kept change as a run of one. A sequence is never altered in place, so each of its names is calculated once, when it is needed. */
+function stepRun(value: OutstandingChange, index: number): OutstandingRun {
+  let runs = runsOfSteps.get(value);
+  if (!runs) { runs = []; runsOfSteps.set(value, runs); }
+  const step = value.steps[index]!;
+  return runs[index] ??= runOf({ n: step.n, count: 1, ids: [stepName(value, priorOf(value, index), step)], firstAt: step.at, lastAt: step.at,
+    ...(step.at === null ? { undated: true } : {}), ...(step.mayRepeat ? { mayRepeat: 1 } : {}) });
 }
 
 function joinRuns(left: OutstandingRun, right: OutstandingRun): OutstandingRun {
@@ -183,9 +192,8 @@ function joinRuns(left: OutstandingRun, right: OutstandingRun): OutstandingRun {
   const unlisted = [left.mark, right.mark].filter(mark => mark !== undefined).concat(names.slice(0, names.length - ids.length));
   const dated = times([left.firstAt, left.lastAt, right.firstAt, right.lastAt]);
   const mayRepeat = (left.mayRepeat ?? 0) + (right.mayRepeat ?? 0);
-  return { n: Math.max(left.n, right.n), count: count(left.count + right.count), firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null,
-    ...(left.undated || right.undated ? { undated: true as const } : {}), ...(ids.length ? { ids } : {}), ...(unlisted.length ? { mark: sumNames(unlisted) } : {}),
-    ...(mayRepeat ? { mayRepeat: count(mayRepeat) } : {}) };
+  return runOf({ n: Math.max(left.n, right.n), count: count(left.count + right.count), ids, ...(unlisted.length ? { mark: sumNames(unlisted) } : {}),
+    firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null, ...(left.undated || right.undated ? { undated: true } : {}), mayRepeat: count(mayRepeat) });
 }
 
 const joinSummaries = (left: OutstandingSummary, right: OutstandingSummary): OutstandingSummary =>
@@ -247,7 +255,7 @@ function boundSteps(value: OutstandingChange, edges: readonly number[], maximum:
   const kept = new Set([...new Set([recent[0]!, ...reviewed, ordered[0]!, ...recent.filter(step => step.n > last), ...recent])].slice(0, maximum));
   const steps = value.steps.flatMap((step, index) => !kept.has(step) ? []
     : [index && !kept.has(value.steps[index - 1]!) && step.prior === undefined ? { ...step, prior: priorOf(value, index) } : step]);
-  const dropped = value.steps.flatMap((step, index) => kept.has(step) ? [] : [stepRuns(value)[index]!]);
+  const dropped = value.steps.flatMap((step, index) => kept.has(step) ? [] : [stepRun(value, index)]);
   return change({ ...value, steps, skipped: foldRuns([...value.skipped ?? [], ...dropped], [...edges, ...steps.map(step => step.n)], joinRuns) });
 }
 
@@ -262,7 +270,7 @@ function entriesOf(member: Pick<OutstandingMember, 'changes' | 'shortened'>): En
   const start = (run: OutstandingRun, sequence: readonly { n: number }[]) => Math.max(0, ...sequence.map(item => item.n).filter(n => n < run.n)) + 1;
   return [
     ...member.changes.flatMap(value => [
-      ...value.steps.map((step, index): Entry => ({ n: step.n, from: step.n, run: stepRuns(value)[index]!, fields: [value.field], change: value, index })),
+      ...value.steps.map((step, index): Entry => ({ n: step.n, from: step.n, run: stepRun(value, index), fields: [value.field], change: value, index })),
       ...(value.skipped ?? []).map((run): Entry => ({ n: run.n, from: start(run, [...value.steps, ...value.skipped!]), run, fields: [value.field], change: value })),
     ]),
     ...(member.shortened ?? []).map((run): Entry => ({ n: run.n, from: start(run, member.shortened!), run, fields: run.fields })),
@@ -308,6 +316,32 @@ const contextIds = (domain: string, contexts: ReviewContexts): readonly (string 
 /** The last change that every review context of the domain has covered. */
 function coveredByAll(member: OutstandingMember, contexts: ReviewContexts): number {
   return Math.min(...contextIds(member.domain, contexts).map(id => reviewed(member, id)));
+}
+
+/** How much a domain still says about the changes that wait for at least one of its contexts. */
+export interface OutstandingDetail {
+  /** Whether at least one change still waits. */
+  waits: boolean;
+  /** The later values that are listed. */
+  values: number;
+  /** Whether some changes keep only their fields, times and counts. */
+  summary: boolean;
+  /** Whether a field counts changes without their values although it lists fewer than its usual number of values. */
+  reduced: boolean;
+  /** Whether a field has more changes than its usual number of values, and lists that many. */
+  limited: boolean;
+}
+
+export function outstandingDetail(member: OutstandingMember, contexts: ReviewContexts): OutstandingDetail {
+  const floor = coveredByAll(member, contexts), waits = (item: { n: number }) => item.n > floor;
+  const counted = member.changes.filter(value => value.skipped?.some(waits));
+  return {
+    waits: waits(member),
+    values: member.changes.reduce((total, value) => total + value.steps.filter(waits).length, 0),
+    summary: Boolean(member.shortened?.some(waits)),
+    reduced: counted.some(value => value.steps.length < MAX_WATCHLIST_OUTSTANDING_STEPS),
+    limited: counted.some(value => value.steps.length >= MAX_WATCHLIST_OUTSTANDING_STEPS),
+  };
 }
 
 /** A change that one context still has to review. `omitted` counts the changes to it that have no value here. */
@@ -400,6 +434,22 @@ export function reviewOutstandingChanges(outstanding: WatchlistOutstanding, requ
 const upTo = ({ changes, shortened = [], ...member }: OutstandingMember, through: number): OutstandingMember =>
   ({ ...member, ...selected({ ...member, changes, shortened }, n => n <= through, value => value.before) });
 
+/** What one review covered. */
+export interface OutstandingReviewed {
+  reviewedAt: string;
+  /** The reviewed changes whose values are still here. */
+  changes: readonly OutstandingChange[];
+  /** Whether it also covered changes whose values are no longer here. */
+  others: boolean;
+}
+
+export function reviewedOutstanding(member: OutstandingMember | undefined, brandProfileId: string | null): OutstandingReviewed | null {
+  const review = member?.reviews.find(item => item.brandProfileId === brandProfileId);
+  if (!member || !review) return null;
+  const { changes, shortened } = upTo(member, review.through);
+  return { reviewedAt: review.reviewedAt, changes, others: Boolean(review.settled || shortened || changes.some(value => value.skipped)) };
+}
+
 export interface RecordedCheck {
   /** The time of the list's check. It never dates a change of one domain. */
   at: string | null;
@@ -427,8 +477,9 @@ function withSet(member: OutstandingMember, key: string): OutstandingMember {
 
 /** Drop the detail that every context has reviewed, but remember which changes it was so that an older copy cannot bring them back. */
 function withoutReviewed(member: OutstandingMember, contexts: ReviewContexts): OutstandingMember {
-  const floor = coveredByAll(member, contexts), dropped = entriesOf(member).filter(entry => entry.n <= floor).map(entry => entry.run);
+  const floor = coveredByAll(member, contexts);
   if (!floor) return member;
+  const dropped = entriesOf(member).filter(entry => entry.n <= floor).map(entry => entry.run);
   const { changes, shortened, ...rest } = member, kept = { ...rest, ...after(member, floor) };
   if (!dropped.length) return kept;
   const reviews = member.reviews.map(review => {
@@ -645,8 +696,9 @@ function shorten(member: OutstandingMember): OutstandingMember {
 
 /** Keep only the number and sum of the names. Another copy of these changes can then only be recognised as a whole. */
 function withoutNames<T extends OutstandingNames>(run: T): T {
-  const { ids, ...rest } = run;
-  return ids ? { ...rest, mark: sumNames(runNames(run)) } as T : run;
+  if (!run.ids) return run;
+  // The sum takes the place of the names.
+  return Object.fromEntries(Object.entries(run).flatMap(([key, value]) => key === 'mark' ? [] : [key === 'ids' ? ['mark', sumNames(runNames(run))] : [key, value]])) as unknown as T;
 }
 
 export interface OutstandingBudgetList {
@@ -658,41 +710,73 @@ export interface OutstandingBudgetList {
 
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 
+/** How a stored record is sized. Without this it is stored as plain JSON, where each member adds its own bytes. */
+export interface OutstandingSizes {
+  /** The exact size of one list's record as it is stored. */
+  list: (outstanding: WatchlistOutstanding, list: number) => number;
+  /** About how much one member adds to it. It only tells whether shortening a member can help, and how many it may take. */
+  member: (member: OutstandingMember) => number;
+}
+
+/** How often one step of `fitOutstanding` may size the whole record while it looks for the fewest members to shorten. */
+const MAX_FIT_ATTEMPTS = 6;
+
 /**
- * Fit the waiting work of several lists into one shared limit, in bytes and in stored objects, without losing any domain.
- * Reviewed work goes first, then the names of changes without values and what is remembered about reviewed ones, then the
- * values between the first and the latest, then all detail beyond the fields, times and counts. A value is worth more to a
- * review than a name, which only helps to compare copies. Returns null when even that does not fit, so the caller can keep
- * the earlier data.
+ * Fit the waiting work of several lists into one shared limit without losing any domain. Reviewed work goes first, then the
+ * names of changes without values and what is remembered about reviewed ones, then the values between the first and the
+ * latest, then all detail beyond the fields, times and counts. A value is worth more to a review than a name, which only
+ * helps to compare copies. Returns null when even that does not fit, so the caller can keep the earlier data.
  */
-export function fitOutstanding(lists: readonly OutstandingBudgetList[], maximumBytes: number, maximumNodes = Infinity): WatchlistOutstanding[] | null {
-  const output = lists.map(list => ({ ...list.outstanding, members: [...list.outstanding.members] }));
-  let total = output.reduce((sum, value) => sum + bytes(value), 0), nodes = output.reduce((sum, value) => sum + countWorkspaceInputNodes(value), 0);
-  const fits = () => total <= maximumBytes && nodes <= maximumNodes;
+export function fitOutstanding(lists: readonly OutstandingBudgetList[], maximumBytes: number, sizes?: OutstandingSizes): WatchlistOutstanding[] | null {
+  const listSize = sizes?.list ?? bytes, memberSize = sizes?.member ?? ((member: OutstandingMember) => bytes(member) + 1);
+  const listSizes = lists.map((list, index) => listSize(list.outstanding, index));
+  let total = listSizes.reduce((sum, size) => sum + size, 0);
+  const fits = () => total <= maximumBytes;
   if (fits()) return lists.map(list => list.outstanding);
-  const rows = output.flatMap((value, list) => value.members.map((member, index) => ({
-    list, index, member: member as OutstandingMember | null, size: bytes(member) + 1, nodes: countWorkspaceInputNodes(member),
-    weight: lists[list]!.weight(member), done: coveredByAll(member, lists[list]!.contexts) >= member.n,
+  const rows = lists.flatMap((value, list) => value.outstanding.members.map((member, index) => ({
+    list, index, member: member as OutstandingMember | null, size: memberSize(member),
+    weight: value.weight(member), done: coveredByAll(member, value.contexts) >= member.n,
     reviewedAt: times(member.reviews.map(review => review.reviewedAt)).at(-1) ?? '',
   })));
-  const apply = (selected: typeof rows, reduce: (member: OutstandingMember) => OutstandingMember | null) => {
-    for (const row of selected) {
-      if (fits()) return;
-      if (!row.member) continue;
-      const next = reduce(row.member), size = next ? bytes(next) + 1 : 0, objects = countWorkspaceInputNodes(next);
-      // Counting changes without their values can take fewer bytes but more objects, so it has to help with what is over.
-      if (!(total > maximumBytes && size < row.size) && !(nodes > maximumNodes && objects < row.nodes)) continue;
-      total -= row.size - size; nodes -= row.nodes - objects;
-      row.member = next; row.size = size; row.nodes = objects;
+  type Row = typeof rows[number];
+  const rowsOf = lists.map((_, list) => rows.filter(row => row.list === list));
+  const members = (list: number, replaced: ReadonlyMap<Row, OutstandingMember | null>) => rowsOf[list]!.flatMap(row => (replaced.has(row) ? replaced.get(row) : row.member) ?? []);
+  /** Shorten as few of the selected members as it takes, in their order. When all of them are not enough, shorten them all. */
+  const apply = (selected: readonly Row[], reduce: (member: OutstandingMember) => OutstandingMember | null) => {
+    if (fits()) return;
+    const changes = selected.flatMap(row => {
+      const next = row.member && reduce(row.member), size = next ? memberSize(next) : 0;
+      return row.member && size < row.size ? [{ row, next, size }] : [];
+    });
+    if (!changes.length) return;
+    let saved = 0;
+    const savings = changes.map(({ row, size }) => { saved += row.size - size; return saved; });
+    /** The sizes with only the first `amount` of the changes. */
+    const sized = (amount: number): number[] => {
+      if (!sizes) { const size = [...listSizes]; for (const { row, size: next } of changes.slice(0, amount)) size[row.list]! -= row.size - next; return size; }
+      const replaced = new Map(changes.slice(0, amount).map(({ row, next }) => [row, next])), touched = new Set([...replaced.keys()].map(row => row.list));
+      return listSizes.map((size, list) => touched.has(list) ? listSize({ ...lists[list]!.outstanding, members: members(list, replaced) }, list) : size);
+    };
+    const sum = (values: readonly number[]) => values.reduce((all, size) => all + size, 0);
+    let low = 0, high = changes.length, result = sized(high), lowTotal = total;
+    if (sum(result) <= maximumBytes) for (let attempt = 0; high - low > 1 && (!sizes || attempt < MAX_FIT_ATTEMPTS); attempt += 1) {
+      // The savings predict the place. The range still halves when they are wrong about it.
+      const share = (lowTotal - maximumBytes) / (lowTotal - sum(result)), from = low ? savings[low - 1]! : 0;
+      const aim = from + share * (savings[high - 1]! - from), guess = savings.findIndex(value => value >= aim) + 1;
+      const amount = Math.min(high - 1, Math.max(low + 1, attempt % 2 ? Math.floor((low + high) / 2) : guess)), tried = sized(amount), size = sum(tried);
+      if (size <= maximumBytes) { high = amount; result = tried; } else { low = amount; lowTotal = size; }
     }
+    for (const { row, next, size } of changes.slice(0, high)) { row.member = next; row.size = size; }
+    result.forEach((size, list) => { listSizes[list] = size; });
+    total = sum(result);
   };
-  const order = (left: typeof rows[number], right: typeof rows[number]) =>
-    left.weight - right.weight || right.size - left.size || left.list - right.list || left.index - right.index;
+  const order = (left: Row, right: Row) => left.weight - right.weight || right.size - left.size || left.list - right.list || left.index - right.index;
   const done = rows.filter(row => row.done).sort((left, right) => left.reviewedAt.localeCompare(right.reviewedAt) || order(left, right));
-  const sumsOnly = ({ shortened, ...member }: OutstandingMember): OutstandingMember => ({ ...member,
-    changes: member.changes.map(value => value.skipped ? { ...value, skipped: value.skipped.map(withoutNames) } : value),
+  // In the order that the reader gives, so that the result compares equal to its saved record.
+  const sumsOnly = ({ domain, n, changes, shortened, reviews, sets }: OutstandingMember): OutstandingMember => ({ domain, n,
+    changes: changes.map(value => value.skipped ? { ...value, skipped: value.skipped.map(withoutNames) } : value),
     ...(shortened ? { shortened: shortened.map(withoutNames) } : {}),
-    reviews: member.reviews.map(review => review.settled ? { ...review, settled: withoutNames(review.settled) } : review) });
+    reviews: reviews.map(review => review.settled ? { ...review, settled: withoutNames(review.settled) } : review), ...(sets ? { sets } : {}) });
   apply(done, member => sumsOnly(shorten(member)));
   apply(done, () => null);
   const open = rows.filter(row => row.member).sort(order);
@@ -703,7 +787,7 @@ export function fitOutstanding(lists: readonly OutstandingBudgetList[], maximumB
   apply([...open].sort((left, right) => left.weight - right.weight || Number(Boolean(right.member!.shortened)) - Number(Boolean(left.member!.shortened))),
     member => sumsOnly(shorten(member)));
   if (!fits()) return null;
-  return output.map((value, list) => ({ ...value, members: rows.flatMap(row => row.list === list && row.member ? [row.member] : []) }));
+  return lists.map((value, list) => ({ ...value.outstanding, members: members(list, new Map()) }));
 }
 
 /** Read a stored or imported record. A change whose detail is not valid keeps its field name and count. */
@@ -781,7 +865,7 @@ function readRun(value: unknown): OutstandingRun | null {
   const input = record(value), n = ordinal(input?.n), names = readNamesLeft(value);
   if (!input || !n || !names) return null;
   const dated = times([normalizeExplicitIsoTimestamp(input.firstAt), normalizeExplicitIsoTimestamp(input.lastAt)]), mayRepeat = Math.min(count(input.mayRepeat), names.count);
-  return { n, ...names, firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null, ...(input.undated === true || !dated.length ? { undated: true as const } : {}), ...(mayRepeat ? { mayRepeat } : {}) };
+  return runOf({ n, ...names, firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null, ...(input.undated === true || !dated.length ? { undated: true } : {}), mayRepeat });
 }
 
 function readSummary(value: unknown, rules: OutstandingRules): OutstandingSummary | null {

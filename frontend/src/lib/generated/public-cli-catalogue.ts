@@ -6802,7 +6802,7 @@ export const PUBLIC_CLI_CATALOGUE = {
       "common": false,
       "usage": "whoisleuth watchlist-review \u003cplan|export> [\u003csource>] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth watchlist-review plan selection.json --json",
-      "boundary": "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 8 without creating a scan or baseline. Neither mode enables collection or scheduling.",
+      "boundary": "Reads bounded local JSON only. Plan shows exact domains, duplicates, per-domain outcomes, destination and review priority with zero additional requests. Export emits Watchlist schema 9 without creating a scan or baseline. Neither mode enables collection or scheduling.",
       "collection": {
         "mode": "offline",
         "scope": "At most 2,000 selected candidate domains; no target requests."

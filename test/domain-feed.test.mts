@@ -6,6 +6,7 @@ import { DOMAIN_FEED_CATALOGUE, DOMAIN_FEED_LIMITS, domainFeedDefinition, normal
   strictDomainFeedHostname, scanDomainFeed, projectDomainFeedMatch, buildDomainFeedReview, normalizeDomainFeedReview,
   buildDomainFeedWatchInput } from '../packages/monitoring/domain-feed.mts';
 import { reviewCandidateWatchInput } from '../cli/watchlist-review.mts';
+import { normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { normalizeCandidateObservation } from '../packages/workspace/brand-candidate-workflow.mts';
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
 
@@ -199,7 +200,7 @@ test('feed review composes with existing candidate-watch input without changing 
   assert.equal(plan.additionalRequests, 0); assert.equal(plan.rows[0]!.domain, 'mybrand.example');
   const exported = reviewCandidateWatchInput(JSON.stringify(input), 'export', NOW);
   assert.ok('watchlists' in exported);
-  const watchlist = exported.watchlists['Local review']!;
+  const watchlist = normalizeWatchlistStore(exported).watchlists['Local review']!;
   assert.deepEqual(watchlist.results, []); assert.deepEqual(watchlist.baseline, []);
   assert.equal(watchlist.domainMetadata.length, 1);
   assert.doesNotMatch(JSON.stringify(result.matches[0]!.candidate), /availability|riskScore|opportunityScore/u);

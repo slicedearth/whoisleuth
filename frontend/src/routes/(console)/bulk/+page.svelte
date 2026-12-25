@@ -30,7 +30,7 @@
   import { comparisonJumpPlacement, sameComparisonPair } from '#lib/controllers/bulk-comparison-jump.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import { previewWatchlistUpdate, saveReviewedWatchlistUpdate, saveSingleDomainWatchlist } from '#lib/watchlists.ts';
-  import type { WatchlistUpdatePreview } from '#lib/analysis/watchlist-store.ts';
+  import type { ReviewedWatchlistUpdate } from '../../../../../packages/workspace/watchlist-storage-review.mts';
   import MonitorMembershipReview from '#lib/components/MonitorMembershipReview.svelte';
   import {
     failedLocalMutationOutcome,
@@ -248,7 +248,7 @@
   let indicatorStatus = $state('');
   let watchlistName = $state('');
   let saveStatus = $state('');
-  let monitorReview = $state.raw<WatchlistUpdatePreview | null>(null);
+  let monitorReview = $state.raw<ReviewedWatchlistUpdate | null>(null);
   let monitorBusy = $state(false);
   function setWatchlistName(value: string) { monitorActions.cancel(); watchlistName = value; }
   let profile = $state<BrandProfile | null>(null);
@@ -1799,7 +1799,7 @@
 
 <svelte:head><title>Bulk · WHOISleuth</title></svelte:head>
 <PageHeading eyebrow="Investigate" title="Bulk" description="Compare multiple domains and retry inconclusive results." />
-{#if monitorReview}<MonitorMembershipReview preview={monitorReview} busy={monitorBusy} confirm={confirmMonitorSave} cancel={() => monitorActions.cancel()} />{/if}
+{#if monitorReview}<MonitorMembershipReview reviewed={monitorReview} busy={monitorBusy} confirm={confirmMonitorSave} cancel={() => monitorActions.cancel()} />{/if}
 {#if sessionToOpen}
   <section class="card linked-session" aria-labelledby="linked-session-title">
     <h2 id="linked-session-title">Open {sessionToOpen.name}?</h2>

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { WatchlistEntry } from '#lib/watchlists.ts';
+  import { watchlistActiveDomains, type WatchlistEntry } from '#lib/watchlists.ts';
   import { buildMonitoringPlan, reviewMonitoringCapacity, type MonitoringTargetPolicy } from '../../../../packages/monitoring/monitoring-plan.mts';
   import { MONITORING_PLAN_INPUT_SCHEMA, MONITORING_PLAN_VERSION, MONITORING_PURPOSES, type MonitoringPurpose } from '../../../../packages/contracts/monitoring-plan.mts';
   import { ALLOWED_SCHEDULE_INTERVAL_HOURS, MAX_SCHEDULED_DOMAINS } from '../../../../packages/monitoring/scheduled-monitor-model.mts';
+  import { packWatchlistStore } from '../../../../packages/workspace/watchlist-store.mts';
   import { WATCH_PRIORITIES } from '../../../../packages/workspace/brand-candidate-workflow.mts';
   import { downloadLocalFile } from '../download-local-file';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
@@ -14,10 +15,12 @@
   let policies = $state<Record<string, MonitoringTargetPolicy>>({});
   let selectedDomain = $state('');
   let maxLookupsPerDay = $state(MAX_SCHEDULED_DOMAINS);
-  const baseInput = $derived({ schema: MONITORING_PLAN_INPUT_SCHEMA, version: MONITORING_PLAN_VERSION,
-    watchlists: { [name]: entry }, purpose, intervalHours });
-  const defaults = $derived(buildMonitoringPlan(baseInput));
-  const input = $derived({ ...baseInput, targetPolicies: Object.values(policies).filter(policy => defaults.targets.some(target => target.domain === policy.domain)), maxLookupsPerDay });
+  let open = $state(false);
+  // The plan reader accepts a large list only in its saved form. The download holds the same document.
+  const watchlists = $derived(packWatchlistStore({ [name]: entry }));
+  const domains = $derived(new Set(entry.membershipRecovery ? [] : watchlistActiveDomains(entry)));
+  const input = $derived({ schema: MONITORING_PLAN_INPUT_SCHEMA, version: MONITORING_PLAN_VERSION, watchlists, purpose, intervalHours,
+    targetPolicies: Object.values(policies).filter(policy => domains.has(policy.domain)), maxLookupsPerDay });
   const plan = $derived(buildMonitoringPlan(input));
   const capacity = $derived(reviewMonitoringCapacity(plan));
   const selected = $derived(plan.targets.find(target => target.domain === selectedDomain) ?? plan.targets[0]);
@@ -30,8 +33,9 @@
   }
 </script>
 
-<details class="monitoring-plan card">
+<details class="monitoring-plan card" bind:open>
   <summary>Plan monitoring workload</summary>
+  {#if open}
   <p>Preview a collection purpose and cadence for this watchlist. Nothing is scheduled or collected.</p>
   <div class="controls">
     <label>Collection purpose<select bind:value={purpose}>{#each MONITORING_PURPOSES as option}<option value={option.value}>{option.label} ({tokenLabel(option.mode)})</option>{/each}</select></label>
@@ -73,6 +77,7 @@
     <ul>{#each plan.targets.slice(0, 50) as target}<li>{target.domain} · {tokenLabel(target.mode)} · {target.intervalHours === 168 ? 'weekly' : `${target.intervalHours} hours`} · {target.priority.toUpperCase()}</li>{/each}</ul>
     {#if plan.targets.length > 50}<p>{plan.targets.length - 50} additional targets are included in the totals.</p>{/if}
   </details>
+  {/if}
 </details>
 
 <style>

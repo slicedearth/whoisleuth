@@ -5,7 +5,7 @@ export { DOMAIN_FEED_CATALOGUE, DOMAIN_FEED_LIMITS, DOMAIN_FEED_LIMITATIONS, dom
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { createIncrementalSha256, sha256IdentityHex } from '../evidence/record-identity.mts';
 import { MAX_CANDIDATE_MATCHES, normalizeCandidateObservation, type BrandCandidateObservation } from '../workspace/brand-candidate-workflow.mts';
-import { planCandidateWatchHandoff, type CandidateWatchInput } from '../workspace/candidate-watch-handoff.mts';
+import { planCandidateWatchHandoff, type CandidateWatchInput } from '../workspace/candidate-watch-plan.mts';
 import { CANDIDATE_WATCH_INPUT_SCHEMA, CANDIDATE_WATCH_INPUT_VERSION } from '../contracts/candidate-watch-review.mts';
 import { assertWorkspaceInputGraph, ordinaryWorkspaceRecord } from '../workspace/hostile-input.mts';
 import { matchBrandKeywordTerms } from '../workspace/brand-keyword-campaign.mts';

@@ -2,7 +2,7 @@ import { canonicalArtifactJsonV2 } from '../../../../packages/evidence/artifact-
 import { compareRetainedRecordFields } from '../../../../packages/evidence/retained-record-comparison.mts';
 import { normalizeBrandProfileStore, type BrandProfile } from '../../../../packages/workspace/brand-profile-model.mts';
 import { watchlistActiveDomains, type WatchlistEntry } from '../../../../packages/workspace/watchlist-history.mts';
-import { normalizeWatchlistStore, type WatchlistCollection } from '../../../../packages/workspace/watchlist-store.mts';
+import { normalizeWatchlistCollection, normalizeWatchlistStore, type WatchlistCollection } from '../../../../packages/workspace/watchlist-store.mts';
 import { mergeReadyWorkspaceArchiveData, type WorkspaceArchivePreviewSection } from './workspace-archive.ts';
 
 export function isWorkspaceRecordReviewSection(id: string): id is 'brandProfiles' | 'watchlists' {
@@ -30,7 +30,7 @@ function records(id: SectionId, local: unknown, incoming: unknown, merged: unkno
   }]));
   const [before, proposed, after] = id === 'brandProfiles'
     ? [profiles(normalizeBrandProfileStore(local).profiles), profiles(normalizeBrandProfileStore(incoming).profiles), profiles(merged as BrandProfile[])]
-    : [lists(normalizeWatchlistStore(local).watchlists), lists(normalizeWatchlistStore(incoming).watchlists), lists(merged as WatchlistCollection)];
+    : [lists(normalizeWatchlistCollection(local)), lists(normalizeWatchlistStore(incoming).watchlists), lists(merged as WatchlistCollection)];
 
   const changes: RecordChange[] = [];
   for (const key of new Set([...proposed.keys(), ...after.keys()])) {

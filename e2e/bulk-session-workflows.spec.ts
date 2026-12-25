@@ -6,6 +6,8 @@ import { BULK_SESSION_SCHEMA, BULK_SESSION_SCHEMA_VERSION } from '../packages/co
 import { MAX_BULK_SESSIONS } from '../packages/workspace/bulk-session-model.mts';
 import { RISK_MODEL_VERSION } from '../packages/analysis/risk-scoring.mts';
 import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
+import { fullWatchlists } from './watchlist-storage-fixtures';
+import { packWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 
 // Saved Bulk sessions, provenance, resumption and cancellation coverage.
@@ -197,6 +199,27 @@ test('Monitor review conserves scoped membership and rejects stale replacement c
     await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('changed after review');
     expect((await readBrowserLocalCollection(page, 'watchlists')).records).toHaveLength(0);
   } finally { await peer.close(); }
+});
+
+test('Monitor review says that a save would be refused, does not offer it, and keeps the saved lists', async ({ page }) => {
+  const session = richBulkSessionStore(1).sessions[0]!;
+  await migrateLegacyBrowserData(page, {
+    'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]),
+    'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', packWatchlistStore(fullWatchlists())),
+  });
+  await openBulkWorkspaceTools(page);
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
+  await openBulkFilters(page);
+  const before = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
+  await page.getByLabel('Watchlist name', { exact: true }).fill('One more');
+  await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Review Monitor membership' });
+  await expect(review.getByRole('status')).toContainText('This save would be refused.');
+  for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 844 }); await expectNoHorizontalOverflow(page); }
+  await expect(review.getByRole('button', { name: 'Confirm snapshot replacement', exact: true })).toBeDisabled();
+  await review.getByRole('button', { name: 'Cancel Monitor save', exact: true }).click();
+  await expect(review).toHaveCount(0);
+  expect(await readBrowserLocalCollection(page, 'watchlists')).toEqual(before);
 });
 
 test('confirmed Monitor replacement survives reload and prepares only the reviewed active members', async ({ page }) => {
@@ -769,7 +792,9 @@ test('leaving a paused scan retains every settled result and releases paused wor
   await expect(page.getByRole('status').filter({ hasText: 'Stopped after 1 of 13 lookups when you left Bulk.' })).toBeVisible();
 });
 
-test('a comparison evidence link opens the exact retained row on its page and returns with the comparison focus intact', async ({ page }, testInfo) => {
+test('a comparison evidence link opens the exact retained row on its page and returns with the comparison focus intact', async ({ page, browserName }, testInfo) => {
+  // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   // 150 retained results sorted by domain put the second compared result on page 2.
   const session = richBulkSessionStore(150).sessions[0]!;
   const [first, last] = [session.results[0]!.domain, session.results.at(-1)!.domain];
@@ -799,7 +824,7 @@ test('a comparison evidence link opens the exact retained row on its page and re
   await expect(row.getByRole('status')).toHaveText('Shown from the domain comparison on page 2. Filters and sort are unchanged.');
   await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 2 of 2');
   await expect(page.getByRole('combobox', { name: 'Desktop result sort', exact: true })).toHaveValue('domain');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(nextControl);
   const back = row.getByRole('button', { name: 'Return to comparison' });
   await expect(back).toBeFocused();
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
@@ -856,7 +881,9 @@ test('a comparison evidence link opens the exact retained row on its page and re
   await expectNoHorizontalOverflow(page);
 });
 
-test('a compared result outside the current filters is named, shown only on request, and a replaced result is never opened', async ({ page }, testInfo) => {
+test('a compared result outside the current filters is named, shown only on request, and a replaced result is never opened', async ({ page, browserName }, testInfo) => {
+  // On macOS, WebKit uses Option–Tab to include every control in native keyboard navigation.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   const session = richBulkSessionStore(2).sessions[0]!;
   session.results[1] = { ...session.results[1]!, registrar: 'Other Registrar' };
   await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
@@ -879,7 +906,7 @@ test('a compared result outside the current filters is named, shown only on requ
   await expect(note).toBeFocused();
   await expect(note).toHaveText('item0001.example from the domain comparison is outside the current filters. Filters, sort, saved views and the shortlist are unchanged.');
   await expect(page.locator('#bulk-result-1')).toHaveCount(0);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(nextControl);
   await expect(page.getByRole('button', { name: 'Show only this result' })).toBeFocused();
   await page.keyboard.press('Enter');
   const row = page.locator('#bulk-result-1');
@@ -893,7 +920,7 @@ test('a compared result outside the current filters is named, shown only on requ
     await expectNoHorizontalOverflow(page);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-comparison-outside-${width}-${theme}.png`) });
   }
-  await row.focus(); await page.keyboard.press('Tab');
+  await row.focus(); await page.keyboard.press(nextControl);
   await expect(row.getByRole('button', { name: 'Return to comparison' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(opener).toBeFocused();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
-import { outstandingForReview, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
+import { outstandingForReview, outstandingReviewToken, reviewedOutstanding } from '../packages/workspace/watchlist-outstanding.mts';
 import { buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, reviewWatchlistChanges, serializeWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { setWatchDomainContexts } from '../packages/workspace/candidate-watch-handoff.mts';
 import { normalizeWatchConditions, type WatchConditionId } from '../packages/workspace/watch-conditions.mts';
@@ -39,7 +39,7 @@ function watch(lists: WatchlistCollection, ids: readonly WatchConditionId[], che
 const view = (lists: WatchlistCollection) => { const member = watchlistOutstanding(lists.Review!).members.find(item => item.domain === A); return member ? outstandingForReview(member, null) : null; };
 function results(lists: WatchlistCollection) {
   const member = watchlistOutstanding(lists.Review!).members.find(item => item.domain === A);
-  return reviewWatchConditions(context(lists), evidence(lists.Review!), view(lists), member?.reviews.find(item => item.brandProfileId === null) ?? null);
+  return reviewWatchConditions(context(lists), evidence(lists.Review!), view(lists), reviewedOutstanding(member, null));
 }
 const states = (lists: WatchlistCollection) => Object.fromEntries(results(lists).map(item => [item.condition.id, item.state]));
 const result = (lists: WatchlistCollection, id: WatchConditionId) => results(lists).find(item => item.condition.id === id)!;
@@ -150,8 +150,8 @@ test('conditions survive storage, export and import, and older formats cannot de
   const { domainMetadata: _, ...compact } = append(lists, row(2, { hasMx: true, activityStatus: 'active' }), 2).Review!;
   const merged = mergeWatchlistStores(lists, { schema: 'whoisleuth.watchlists', version: 8, watchlists: { Review: compact } }).watchlists;
   assert.deepEqual([states(merged).no_mail, states(merged).parked], ['broken', 'broken']);
-  const old = { ...JSON.parse(serializeWatchlistStore(lists)), version: 7 };
-  for (const entry of Object.values(old.watchlists) as Record<string, unknown>[]) delete entry.outstanding;
+  const old = { schema: 'whoisleuth.watchlists', version: 7, watchlists: structuredClone(lists) };
+  for (const entry of Object.values(old.watchlists)) delete entry.outstanding;
   assert.throws(() => normalizeWatchlistStore(old), /Watch conditions require Watchlist schema 8/u);
 });
 

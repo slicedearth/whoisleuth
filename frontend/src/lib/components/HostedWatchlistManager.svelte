@@ -13,6 +13,7 @@
   import OutstandingChanges from './OutstandingChanges.svelte';
   import { waitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
   import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
+  import { shorteningText } from '../../../../packages/workspace/watchlist-storage-review.mts';
   import { planHostedWatchlistRestore, type HostedWatchlistRestorePreview, type Watchlists } from '#lib/watchlists.ts';
   import { planHostedWatchlistReplacement, type HostedWatchlistReplacementPlan } from '../../../../packages/monitoring/scheduled-watchlist-replacement.mts';
 
@@ -390,6 +391,7 @@
         {#if restorePreview.waiting.after !== restorePreview.waiting.before || restorePreview.waiting.reviewedThere}
           <p>{restorePreview.waiting.after} {restorePreview.waiting.after === 1 ? 'domain' : 'domains'} will have changes awaiting review here; {restorePreview.waiting.before} {restorePreview.waiting.before === 1 ? 'has' : 'have'} now.{#if restorePreview.waiting.reviewedThere}{' '}This includes {restorePreview.waiting.reviewedThere} already marked as reviewed in hosted monitoring, because a shared review does not count as your own.{/if}</p>
         {/if}
+        {#if shorteningText(restorePreview.waiting.shortened)}<p>To fit the storage limit of this browser, this restore would shorten waiting changes. {shorteningText(restorePreview.waiting.shortened)}</p>{/if}
         {#each [{label:'Retained domains',domains:restorePreview.retained},{label:'Added domains',domains:restorePreview.added}] as group}
           <details><summary>{group.label} ({group.domains.length})</summary><ul>{#each group.domains as domain}<li>{domain}</li>{/each}</ul></details>
         {/each}

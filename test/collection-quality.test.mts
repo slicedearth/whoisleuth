@@ -201,7 +201,8 @@ describe('Watchlist qualified baselines', () => {
     const document = buildWatchlistExport({ Review: entry }, NOW);
     assert.equal(document.version, WATCHLIST_SCHEMA_VERSION);
     assert.deepEqual(mergeWatchlistStores({}, document).watchlists.Review!.results[0]!.webCollectionQuality, COMPLETE);
-    assert.throws(() => normalizeWatchlistStore({ ...document, version: 2 }), /requires Watchlist schema/u);
+    assert.throws(() => normalizeWatchlistStore({ ...document, version: 2 }), /requires? Watchlist schema/u);
+    assert.throws(() => normalizeWatchlistStore({ ...document, version: 2, watchlists: { Review: { results: [raw()] } } }), /quality requires Watchlist schema/u);
     assert.throws(() => normalizeWatchlistStore({ ...document, version: WATCHLIST_SCHEMA_VERSION + 1 }), /unsupported/u);
     const legacy = normalizeWatchlistStore({ schema: document.schema, version: 2, watchlists: { Review: { results: [raw({ webCollectionQuality: undefined })] } } });
     assert.equal(legacy.watchlists.Review!.results[0]!.webCollectionQuality, undefined);

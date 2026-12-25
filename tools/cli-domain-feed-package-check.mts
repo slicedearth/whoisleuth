@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { normalizeDomainFeedReview } from '../packages/monitoring/domain-feed.mts';
+import { normalizeWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { requireJsonRecord as record } from './maintainer-tool-helpers.mts';
 import type { RunInstalledCli } from './installed-cli-check.mts';
 
@@ -26,9 +27,8 @@ export async function checkInstalledDomainFeed(temporaryRoot: string, run: RunIn
   if (plan.additionalRequests !== 0 || plan.collectionAuthorised !== false || !Array.isArray(plan.rows) || plan.rows.length !== 2)
     throw new TypeError('Installed domain-feed handoff acquired collection authority or lost exact membership.');
   const exported = record(JSON.parse(await run(['watchlist-review', 'export', selected, '--json'], 'offline domain-feed portable watch export')), 'Installed feed export');
-  const list = record(record(exported.watchlists, 'Exported feed watchlists')['Feed review'], 'Exported feed watchlist');
-  if (!Array.isArray(list.results) || list.results.length || !Array.isArray(list.baseline) || list.baseline.length
-    || !Array.isArray(list.domainMetadata) || list.domainMetadata.length !== 2)
+  const list = normalizeWatchlistStore(exported).watchlists['Feed review'];
+  if (!list || list.results.length || list.baseline.length || list.domainMetadata.length !== 2)
     throw new TypeError('Installed domain-feed export invented a scan, baseline or candidate membership.');
   await run(['domain-feed', 'review', 'tif-mini', 'https://example.test/feed', ...selectors, '--json'], 'offline domain-feed URL refusal', 2, /explicit local regular file/u);
 }

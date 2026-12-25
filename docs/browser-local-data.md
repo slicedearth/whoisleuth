@@ -107,9 +107,9 @@ the latest result. It is not reported as a change and does not replace a
 baseline value whose source is known. A reviewed hosted restore still replaces
 the result and its baselines. In older records the source stays unknown.
 
-Watchlist schema 8 keeps the changes that still await a review separately from
-the last 12 checks and from the comparison baseline. For each changed domain it
-holds the field, its RDAP, WHOIS or DNS source, the value before, up to four
+Since Watchlist schema 8, a list keeps the changes that still await a review
+separately from the last 12 checks and from the comparison baseline. For each
+changed domain it holds the field, its RDAP, WHOIS or DNS source, the value before, up to four
 later values with the domain's own check times, the number of changes and how
 many later checks could not confirm the latest value. When more than four values
 are waiting, the latest one, the one that each Brand's review ended on and the
@@ -132,18 +132,31 @@ time of the check that confirmed it and, for a registrar or nameservers, the
 value and source at that time. They are removed when the condition, its context
 or the domain is removed.
 
-The changes awaiting review have their own 512 KiB limit inside the 2 MiB collection. The
-whole collection can also hold at most 25,000 stored objects and lists, because
-a larger one could not be read back. Beyond either limit, reviewed detail goes
-first, then the short codes, which leave a number and a sum, and then the values
-between the first and the latest. After that, a domain keeps its name, its
+Watchlist schema 9 holds the same records in a compact form. Current evidence,
+check history and changes awaiting review are three separate parts of each list.
+Each part has one text column for each field, writes a repeated value once and
+writes regular times as a rule. A comparison baseline is written as its
+differences from the latest result. Nothing is rounded or left out: opening a
+list gives the same records again. The form is not encryption. Browser storage,
+exports, backups and the CLI all use it, and it is also what the size limits
+count. Opened lists may hold at most 32 MiB of text and field names, with every
+baseline and repeated name counted in full. A save, an import and a reader apply
+that same limit, so lists that open can also be saved again. The reader also
+makes a rough count of each part before it builds it, with limits of 32 MiB and
+2.5 million places for values.
+
+The changes awaiting review have their own 512 KiB limit inside the 2 MiB
+collection. Beyond either limit, reviewed detail goes first, then the short
+codes, which leave a number and a sum, and then the values between the first and
+the latest. After that, a domain keeps its name, its
 changed fields, their times and a count, and is marked as shortened. If that
 does not fit, the save fails and the earlier data stays.
 
-Schemas 2–7 remain readable. Changes still in their history become changes
-awaiting review, with an unknown check time and source, and the list records
-that earlier coverage is unknown. Earlier WHOISleuth versions cannot read schema
-8, so keep an export made before an upgrade if you may need to go back.
+Schemas 2–8 remain readable. Schema 8 opens without any change to its records.
+In schemas 2–7, changes still in the history become changes awaiting review,
+with an unknown check time and source, and the list records that earlier
+coverage is unknown. Earlier WHOISleuth versions cannot read schema 9, so keep
+an export made before an upgrade if you may need to go back.
 
 A review from another copy counts only up to the first change here that it
 did not cover, so a Brand may be asked again about a change it reviewed only

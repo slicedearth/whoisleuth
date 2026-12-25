@@ -302,7 +302,8 @@ capacity against the local daily quota and an aligned-weekly-check scenario.
 These are not predictions of due times or catch-up work. Optional `targetPolicies` entries
 contain an exact active `domain`, `purpose`, `intervalHours` and `priority`
 (`p1`–`p4` or `unassigned`); `maxLookupsPerDay` bounds local attempts. Version 1 remains readable
-with its global settings. Request counts, storage and cost remain unestimated.
+with its global settings. A plan from the browser holds the watchlist in its compact
+saved form, so a CLI that does not know Watchlist version 9 refuses it. Request counts, storage and cost remain unestimated.
 The browser’s Watchlist History view offers the same settings and a plan download.
 
 `whoisleuth monitor-tick plan.json` previews planned workload offline. Add

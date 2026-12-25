@@ -89,9 +89,46 @@ that instead.
 When space runs short, the values between the first and the latest go first.
 After that, a domain keeps the names of its changed fields, their times and the
 number of changes, and says that detail was shortened. If even
-that does not fit, the check is not saved and the earlier data stays. Lists
-saved by earlier versions say from when changes are complete, because changes
-that had already left their history cannot be recovered.
+that does not fit, the check is not saved and the earlier data stays.
+
+Lists saved by earlier versions say from when changes are complete, because
+changes that had already left their history cannot be recovered. A check time
+saved before then can be the time when a Bulk result arrived, not when the
+domain was observed. The saved record does not say which ones, so the panel says
+that they are uncertain instead of guessing.
+
+### Watchlist storage
+
+**Watchlist storage**, below the saved lists, shows how much of the 2 MiB for
+all lists is used and how much of the room for changes awaiting review. Open
+**Size of each list** to see how much of each list is current evidence, check
+history and changes awaiting review. Reviewed changes keep some space until it
+is needed, and are the first to make room.
+
+- From 80 per cent of the room for changes, a notice says that the next checks
+  can keep fewer values, and which list has the most waiting. Review changes, or
+  export the lists first to keep the values.
+- From 90 per cent of the space for the other data, a notice names the list that
+  takes the most. A save that does not fit is refused, and the saved lists stay
+  as they are. Export a list that you no longer need, then delete it to make
+  room.
+- Opened lists have a limit of their own. Many similar lists can come close to it
+  while they take little saved space. A separate notice appears from 90 per cent,
+  and names the list that takes the most when opened.
+- The preview of a Bulk save, and that of a restore from hosted monitoring, says
+  how many domains would keep fewer earlier values, and how many would keep only
+  their changed fields, times and counts. A save and an import say so afterwards.
+  If another list changes that effect before you confirm, nothing is saved and
+  you review the save again.
+- As long as such changes wait, a notice says how many domains are affected. An
+  export or backup from before then still has the values.
+
+A field lists four later values at most, also when there is plenty of room, and
+counts the others. That is not a sign of a lack of space, so it appears only in
+**Size of each list**.
+
+These sizes come from the same rule that a save applies, so they can fall when a
+list has many similar domains and rise when page titles or nameservers differ.
 
 ### Watch conditions
 
@@ -108,13 +145,16 @@ still saved. It lists each change that would have asked for a review, the
 changes that the conditions do not cover, and what the saved history cannot
 show. It is a check of past evidence, not a forecast.
 
-After each later check, a condition is in one of three states:
+After each later check, a condition is in one of four states:
 
 - **Holds**: the latest comparable answer still matches. The panel says whether
   a check after the confirmation found this, or none has been made since. While
   a change awaits review, a return requires a later, dated match from the same
-  source. After review, **Holds** describes the saved check, which can predate
-  the change if you restored an older copy.
+  source.
+- **Matches the latest saved check**: the answer matches, but that check may be
+  older than a change that you already reviewed, as can happen after you restore
+  an older copy. It is not shown as a return, and it asks for nothing. A later
+  dated check from the same source settles it.
 - **No longer holds**: the domain moves up in the review queue until you mark
   the change as reviewed or update the watch reason. A change that went back
   before you saw it still asks for a review.

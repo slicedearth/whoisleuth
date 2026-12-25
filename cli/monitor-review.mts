@@ -14,12 +14,14 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 type LocalState = ReturnType<typeof parseLocalMonitorState>;
 
 function waitingChanges(state: LocalState, selected: ReadonlySet<string> | null) {
-  return state.scheduler.watchlists.flatMap(list => watchlistOutstanding(list.entry).members.flatMap(member => {
-    if (selected && !selected.has(member.domain)) return [];
-    const view = outstandingForReview(member, null);
-    return view ? [{ listId: list.id, list: list.name, view, token: outstandingReviewToken(view),
-      status: outstandingStatus(view, list.entry.results.find(row => row.domain === member.domain)) }] : [];
-  }));
+  return state.scheduler.watchlists.flatMap(list => {
+    const rows = new Map(list.entry.results.map(row => [row.domain, row]));
+    return watchlistOutstanding(list.entry).members.flatMap(member => {
+      if (selected && !selected.has(member.domain)) return [];
+      const view = outstandingForReview(member, null);
+      return view ? [{ listId: list.id, list: list.name, view, token: outstandingReviewToken(view), status: outstandingStatus(view, rows.get(member.domain)) }] : [];
+    });
+  });
 }
 
 /** One code for the changes in this output. A later change or review gives a different code. */

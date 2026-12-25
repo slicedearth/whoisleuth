@@ -158,7 +158,9 @@ and short codes calculated from them, so that another copy of the list can be
 compared without bringing them back.
 This detail can include page titles, registrar names, nameservers and dates. It
 is included in watchlist exports and workspace backups. Keeping it makes no
-additional requests.
+additional requests. Watchlists are saved, exported and backed up in a compact
+form that needs WHOISleuth to open. This is not encryption: anyone who has the
+file can read it.
 
 A watch reason can also hold up to six fixed conditions, such as no mail server
 or the same registrar. Each keeps the time of the check that confirmed it and,

@@ -17,7 +17,8 @@ import {
 import type { BrandProfile } from '../../../packages/workspace/brand-profile-model.mts';
 import {
   WATCHLIST_SCHEMA,
-  normalizeWatchlistStore,
+  normalizeWatchlistCollection,
+  packWatchlistStore,
   serializeWatchlistStore,
   watchlistStoreVersion,
 } from '../../../packages/workspace/watchlist-store.mts';
@@ -217,10 +218,12 @@ export const WATCHLISTS_COLLECTION = Object.freeze({
   legacyKey: LEGACY_WATCHLIST_KEY,
   empty: () => ({}),
   acceptLegacyRoot: watchlistVersionedRoot,
-  normalize: (raw) => normalizeWatchlistStore(raw).watchlists,
+  // A stored document names its schema and meets the strict reader. An updated document is already open.
+  normalize: normalizeWatchlistCollection,
   version: watchlistStoreVersion,
   serialize: serializeWatchlistStore,
   split: (watchlists) => Object.entries(watchlists).map(([id, value]) => ({ id, value })),
+  storageRecords: (watchlists) => Object.entries(packWatchlistStore(watchlists).watchlists).map(([id, value]) => ({ id, value })),
   join: (records, schemaVersion) => ({
     schema: WATCHLIST_SCHEMA,
     version: schemaVersion,

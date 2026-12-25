@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fc from 'fast-check';
 import { fastCheckParameters } from './helpers/fast-check-config.mts';
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { fitOutstanding, outstandingForReview, outstandingOccurrence, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
 import {
   applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, assertWatchlistStoreBudget, buildWatchlistExport, mergeWatchlistStores,
-  normalizeWatchlistStore, planHostedWatchlistRestore, planWatchlistUpdate, reviewWatchlistChanges, serializeWatchlistStore, type WatchlistCollection,
+  normalizeWatchlistStore, planHostedWatchlistRestore, planWatchlistUpdate, reviewWatchlistChanges, serializeWatchlistStore, watchlistStorageUse, type WatchlistCollection,
 } from '../packages/workspace/watchlist-store.mts';
 import {
   describeOutstandingChange, outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, reviewableOutstanding,
@@ -211,7 +212,7 @@ test('a list saved before outstanding work was recorded says that earlier covera
   assert.throws(() => normalizeWatchlistStore({ ...old, watchlists: mailChange() }), /schema 8/u);
   const { outstanding: _kept, ...current } = mailChange().Review!;
   assert.throws(() => normalizeWatchlistStore({ ...old, watchlists: { Review: current } }), /schema 8/u, 'version 7 cannot carry the new history detail');
-  assert.throws(() => mergeWatchlistStores({}, { ...exported(mailChange()), version: 9 }), /newer schema 9|version/u);
+  assert.throws(() => mergeWatchlistStores({}, { ...exported(mailChange()), version: 10 }), /newer schema 10|version/u);
 });
 
 test('evidence that cannot confirm a change leaves it waiting and is counted', () => {
@@ -227,23 +228,27 @@ test('evidence that cannot confirm a change leaves it waiting and is counted', (
 });
 
 test('a full store shortens the least significant work first and otherwise keeps the earlier data', () => {
-  const names = Array.from({ length: 500 }, (_, index) => name(index)), text = 'Account notice for a sample page with a longer heading';
+  // Text that differs everywhere cannot be stored more briefly.
+  const names = Array.from({ length: 900 }, (_, index) => name(index));
+  const text = (...parts: unknown[]) => ['first', 'second', 'third'].map(half => createHash('sha512').update(JSON.stringify([half, ...parts])).digest('base64')).join('');
   let lists = save({}, names.map(domain => quiet(domain, 0)), 0);
   for (let check = 1; check <= 4; check++) {
-    lists = save(lists, names.map((domain, index) => quiet(domain, check, { pageTitle: `${check} ${text}`, registrarName: `${check} ${text}`,
-      faviconHash: String(check).repeat(64), hasPasswordField: index < 20 && check % 2 === 1 })), check);
+    lists = save(lists, names.map((domain, index) => quiet(domain, check, { pageTitle: text(domain, check, 'title'), registrarName: text(domain, check, 'registrar'),
+      nameservers: [1, 2, 3, 4].map(server => `${text(domain, check, server).replace(/[^a-z]/giu, '').toLowerCase().slice(0, 50)}.example`), hasPasswordField: index < 20 && check % 2 === 1 })), check);
   }
-  const outstanding = lists.Review!.outstanding!;
-  assert.ok(Buffer.byteLength(JSON.stringify(outstanding)) <= MAX_WATCHLIST_OUTSTANDING_BYTES);
-  assert.ok(Buffer.byteLength(serializeWatchlistStore(lists)) <= MAX_WATCHLIST_STORE_BYTES);
+  const outstanding = lists.Review!.outstanding!, use = watchlistStorageUse(lists);
+  assert.ok(use.waitingBytes <= MAX_WATCHLIST_OUTSTANDING_BYTES && use.waitingBytes > MAX_WATCHLIST_OUTSTANDING_BYTES * 0.9, `${use.waitingBytes} bytes`);
+  assert.equal(use.bytes, Buffer.byteLength(serializeWatchlistStore(lists)));
+  assert.ok(use.bytes <= MAX_WATCHLIST_STORE_BYTES);
   assert.deepEqual(names.filter(domain => !waiting(lists.Review!, domain)), [], 'every affected domain is still named');
   assert.deepEqual(names.slice(0, 20).filter(domain => waiting(lists.Review!, domain)!.shortened), []);
-  const short = names.map(domain => waiting(lists.Review!, domain)!).find(view => view.shortened && !view.changes.length)!;
-  assert.deepEqual([short.fields, short.count, short.firstAt, short.lastAt], [['faviconHash', 'pageTitle', 'registrarName'], 12, at(1), at(4)]);
+  const short = names.map(domain => waiting(lists.Review!, domain)!).filter(view => view.shortened && !view.changes.length);
+  assert.ok(short.length > 0 && short.length < 450, `${short.length} domains without values`);
+  assert.deepEqual([short[0]!.fields, short[0]!.count, short[0]!.firstAt, short[0]!.lastAt], [['nameservers', 'pageTitle', 'registrarName'], 12, at(1), at(4)]);
   assert.deepEqual(reread(lists), lists);
 
   const full = { ...lists };
-  assert.throws(() => { for (let copy = 0; copy < 5; copy++) { full[`Copy ${copy}`] = lists.Review!; assertWatchlistStoreBudget(full); } }, /storage is full/u);
+  assert.throws(() => { for (let copy = 0; copy < 12; copy++) { full[`Copy ${copy}`] = lists.Review!; assertWatchlistStoreBudget(full); } }, /storage is full/u);
   assert.equal(fitOutstanding([{ outstanding, contexts: () => [null], weight: () => 0 }], 1_000), null);
 });
 

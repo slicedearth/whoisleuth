@@ -3,15 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
-import { MAX_WORKSPACE_INPUT_GRAPH_NODES } from '../packages/contracts/workspace-portability.mts';
+import { MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES, MAX_WORKSPACE_INPUT_GRAPH_NODES } from '../packages/contracts/workspace-portability.mts';
 import { countWorkspaceInputNodes } from '../packages/workspace/hostile-input.mts';
 import { appendWatchlistScan, normalizeWatchlistEntry, projectWatchlistDomainHistory, watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
-import { fitOutstanding, outstandingForReview, outstandingOccurrence, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
+import { fitOutstanding, outstandingForReview, outstandingOccurrence, outstandingReviewToken, reviewedOutstanding } from '../packages/workspace/watchlist-outstanding.mts';
 import { outstandingChangeSummaries, outstandingLimitNote } from '../packages/workspace/watchlist-outstanding-summary.mts';
 import {
   applyReviewedHostedWatchlistRestore, applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore,
-  planHostedWatchlistRestore, planWatchlistUpdate, reviewWatchlistChanges, serializeWatchlistStore, type WatchlistCollection,
+  planHostedWatchlistRestore, planWatchlistUpdate, reviewWatchlistChanges, serializeWatchlistStore, watchlistStorageUse, type WatchlistCollection,
 } from '../packages/workspace/watchlist-store.mts';
+import { packedMemberSize, packWaitingChanges, WatchlistDomains } from '../packages/workspace/watchlist-packed.mts';
 import { applyWatchlistReviewDecision, projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
 import { emptyAnalystReviewStateStore } from '../packages/monitoring/analyst-review-state.mts';
 import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monitor-model.mts';
@@ -54,46 +55,62 @@ const restore = async (lists: WatchlistCollection, backup: WatchlistCollection) 
   return reread(merged!.document as WatchlistCollection);
 };
 
-test('a large list that changes at every check keeps saving, reading back and counting all of its waiting changes', async () => {
-  const names = Array.from({ length: 800 }, (_, index) => `a${index}.example`), fields = ['hasDmarc', 'hasMx', 'hasSpf'];
-  const check = (lists: WatchlistCollection, hour: number, on = Boolean(hour % 2)) => reread(save(lists, names.map(domain => ({ domain, scanDepth: 'deep', availability: 'registered',
-    observedAt: at(hour), hasMx: on, hasSpf: on, hasDmarc: on })), hour));
-  const views = (lists: WatchlistCollection) => watchlistOutstanding(lists.Review!).members.map(member => outstandingForReview(member, null)!);
+const mail = ['hasDmarc', 'hasMx', 'hasSpf'];
+const mailCheck = (lists: WatchlistCollection, names: readonly string[], hour: number, on = Boolean(hour % 2)) => save(lists, names.map(domain => ({ domain, scanDepth: 'deep', availability: 'registered',
+  observedAt: at(hour), hasMx: on, hasSpf: on, hasDmarc: on })), hour);
+const views = (lists: WatchlistCollection) => watchlistOutstanding(lists.Review!).members.map(member => outstandingForReview(member, null)!);
+const withinLimits = (lists: WatchlistCollection) => {
+  const text = serializeWatchlistStore(lists), use = watchlistStorageUse(lists);
+  assert.equal(use.bytes, Buffer.byteLength(text), 'the size that is shown is the size that is stored');
+  assert.ok(use.bytes <= MAX_WATCHLIST_STORE_BYTES && use.waitingBytes <= MAX_WATCHLIST_OUTSTANDING_BYTES && countWorkspaceInputNodes(JSON.parse(text)) <= MAX_WORKSPACE_INPUT_GRAPH_NODES);
+  return use;
+};
+
+test('a full list that changes at every check keeps every waiting change with its values, and still travels', async () => {
+  const names = Array.from({ length: 2000 }, (_, index) => `a${index}.example`);
   let lists: WatchlistCollection = {};
-  for (let hour = 0; hour < 8; hour++) lists = check(lists, hour);
-  assert.ok(countWorkspaceInputNodes(JSON.parse(serializeWatchlistStore(lists))) <= MAX_WORKSPACE_INPUT_GRAPH_NODES);
+  for (let hour = 0; hour < 13; hour++) { lists = mailCheck(lists, names, hour); if (hour > 9) lists = reread(lists); }
+  withinLimits(lists);
+  assert.equal(lists.Review!.history.length, 12);
   const waitingViews = views(lists);
   assert.deepEqual(waitingViews.map(item => item.domain), names);
-  for (const item of waitingViews) assert.deepEqual([item.count, [...item.fields].sort(), item.firstAt, item.lastAt, item.mayRepeat], [21, fields, at(1), at(7), 0]);
-  // Values go only where they do not fit, and that is stated. The others still show the first and the latest value.
-  const complete = waitingViews.filter(item => !item.shortened);
-  assert.ok(complete.length >= 400, `${complete.length} domains keep their values`);
-  for (const item of complete) assert.deepEqual(item.changes.map(change => [change.before, change.steps.at(-1)!.value, change.steps.length + (change.omitted ?? 0)]), fields.map(() => [false, true, 7]));
-  assert.equal(lists.Review!.history.length, 8);
-
-  // A full list still travels: into an empty workspace, over itself, and in a backup.
+  for (const item of waitingViews) {
+    assert.deepEqual([item.count, [...item.fields].sort(), item.firstAt, item.lastAt, item.mayRepeat, item.shortened], [36, mail, at(1), at(12), 0, null]);
+    assert.deepEqual(item.changes.map(change => [change.before, change.steps.at(-1)!.value, change.steps.length + (change.omitted ?? 0)]), mail.map(() => [false, false, 12]));
+  }
+  // Into an empty workspace, over itself, and in a backup.
   assert.deepEqual(imported({}, lists), lists);
   assert.deepEqual(imported(lists, lists), lists);
   assert.deepEqual(await restore({}, lists), lists);
-  assert.equal(waiting(inbox(review(lists, names[0]))).length, 799);
-  // Two full copies that went on separately can still be joined. What their detail cannot tell apart is said to be uncertain.
-  for (const item of views(imported(check(lists, 8), check(lists, 9, false)))) assert.ok(item.count - item.mayRepeat <= 27 && item.count >= 27, `${item.count} and ${item.mayRepeat}`);
+  assert.equal(waiting(inbox(review(lists, names[0]))).length, 1999);
 });
 
-test('the object limit shortens waiting changes without losing a domain, and never by adding objects', () => {
+test('two long lists that went on separately can still be joined, and what their detail cannot tell apart is said to be uncertain', () => {
+  const names = Array.from({ length: 800 }, (_, index) => `a${index}.example`);
+  let lists: WatchlistCollection = {};
+  for (let hour = 0; hour < 8; hour++) lists = mailCheck(lists, names, hour);
+  for (const item of views(imported(mailCheck(lists, names, 8), mailCheck(lists, names, 9, false)))) assert.ok(item.count - item.mayRepeat <= 27 && item.count >= 27, `${item.count} and ${item.mayRepeat}`);
+});
+
+test('waiting changes are shortened by what they take in the stored form, without losing a domain', () => {
   let lists = save({}, [row(A, 0), row(B, 0)], 0);
   for (let hour = 1; hour <= 5; hour++) lists = save(lists, [A, B].map(domain => row(domain, hour, { pageTitle: `Title ${hour}` })), hour);
-  const outstanding = lists.Review!.outstanding!, whole = countWorkspaceInputNodes(outstanding);
-  const fit = (nodes: number) => fitOutstanding([{ outstanding, contexts: () => [null], weight: member => Number(member.domain === A) }], Infinity, nodes)?.[0];
+  const outstanding = lists.Review!.outstanding!;
+  const size = (value: typeof outstanding) => Buffer.byteLength(JSON.stringify(packWaitingChanges(value, new WatchlistDomains([A, B]), { remaining: Infinity, cells: Infinity })));
+  const fit = (bytes: number) => fitOutstanding([{ outstanding, contexts: () => [null], weight: member => Number(member.domain === A) }], bytes, { list: size, member: packedMemberSize })?.[0];
+  const whole = size(outstanding);
   assert.equal(fit(whole), outstanding);
   const [first, second] = fit(whole - 1)!.members.map(member => outstandingForReview(member, null)!);
   assert.deepEqual([first!.shortened, second!.domain, second!.count], [null, B, 5]);
-  for (let nodes = whole; nodes >= 0; nodes--) {
-    const fitted = fit(nodes);
-    if (!fitted) { assert.ok(nodes < 15, `refused at ${nodes}`); break; }
-    assert.ok(countWorkspaceInputNodes(fitted) <= nodes);
+  let least = whole;
+  for (let bytes = whole; bytes >= 0; bytes -= 7) {
+    const fitted = fit(bytes);
+    if (!fitted) break;
+    least = bytes;
+    assert.ok(size(fitted) <= bytes);
     assert.deepEqual(fitted.members.map(member => outstandingForReview(member, null)!.count), [5, 5]);
   }
+  assert.ok(least < whole * 0.8, `${least} of ${whole} bytes`);
 });
 
 test('a review of another change with the same later value and time does not clear local work', async () => {
@@ -384,6 +401,16 @@ test('a condition is said to hold again only after a comparable check that was m
     const returned = read(restored(snapshot(answer(2, 'Registrar A')), reread(save(broken, [answer(4, 'Registrar A')], 4))));
     assert.equal(returned.state, 'holds', source);
     assert.doesNotMatch(returned.text, /Confirmed by the latest check/u);
+
+    // A review ends the work but not the uncertainty: an older row that matches is not a return, with or without the reviewed values.
+    const reviewed = review(broken, A, null, 4);
+    for (const [hour, extra, confirmed] of [[2, {}, false], [3, {}, false], [2, { hasMx: true }, false], [6, {}, true]] as const) {
+      const lists = restored(snapshot(answer(hour, 'Registrar A', extra)), reviewed);
+      const [condition] = reviewWatchConditions(lists.Review!.domainMetadata[0]!.contexts[0]!, conditionEvidence(lists.Review!)(A), view(lists),
+        reviewedOutstanding(lists.Review!.outstanding!.members.find(item => item.domain === A), null));
+      assert.deepEqual([condition!.state, condition!.waiting, condition!.matchOnly], ['holds', false, !confirmed], `${source} at ${hour}`);
+      assert.equal(/Confirmed by the latest check/u.test(condition!.coverage), confirmed);
+    }
   }
 });
 
@@ -406,7 +433,7 @@ test('older changes from another copy still wait when this copy already holds as
 test('a stored sequence that cannot be read keeps its field and the number of changes, with and without values', () => {
   let lists = save({}, [row(A, 0)], 0);
   for (let hour = 1; hour <= 7; hour++) lists = save(lists, [row(A, hour, { pageTitle: `Title ${hour}` })], hour);
-  const store = JSON.parse(serializeWatchlistStore(lists)), [stored] = store.watchlists.Review.outstanding.members;
+  const store = { schema: 'whoisleuth.watchlists', version: 9, watchlists: JSON.parse(JSON.stringify(lists)) }, [stored] = store.watchlists.Review.outstanding.members;
   assert.equal(stored.changes[0].steps.length, 4);
   stored.changes[0].steps[0].mode = 'unknown';
   const read = normalizeWatchlistStore(store).watchlists;
@@ -480,13 +507,13 @@ test('an overlap that the kept detail cannot show is kept as work, but not prese
   assert.deepEqual([waitingCount(reviewedAll), waitingCount(imported(titled(reviewedAll, 200, { hasMx: true, hasSpf: true, hasDmarc: true }), save(other, [row(A, 210, { pageTitle: 'Title 5', hasMx: true, hasSpf: true })], 210)))], [[0, 0], [1, 0]]);
 });
 
-test('long histories in two copies that keep importing each other lose no work and claim nothing unproven', () => {
+test('long histories in two copies that keep importing each other lose no work and claim nothing unproven', async () => {
   const fields = ['hasMx', 'hasSpf', 'hasDmarc', 'hasPasswordField', 'privacyProtected'] as const;
   type Copy = { lists: WatchlistCollection; values: Record<string, boolean>; known: Set<string>; reviewed: Set<string> };
   const checks = (maxLength: number) => fc.array(fc.integer({ min: 1, max: 31 }), { maxLength });
   const round = fc.record({ who: fc.constantFrom(0, 1), changes: checks(14), reviews: fc.boolean(), takes: fc.boolean() });
   let beyond = 0;
-  fc.assert(fc.property(checks(25), fc.array(round, { minLength: 4, maxLength: 10 }), (before, rounds) => {
+  await fc.assert(fc.property(checks(25), fc.array(round, { minLength: 4, maxLength: 10 }), (before, rounds) => {
     let hour = 0;
     const anywhere = new Set<string>(), values = Object.fromEntries(fields.map(field => [field, false]));
     const check = (copy: Copy, changes: readonly number[]) => { for (const bits of changes) {

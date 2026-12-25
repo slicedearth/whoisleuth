@@ -10,20 +10,20 @@ import {
   serializeWatchlistExport,
   mergeWatchlistStores,
   normalizeWatchlistName,
-  serializeWatchlistStore,
+  assertWatchlistStoreBudget,
   resolveWatchlistMutationTarget,
   reviewWatchlistChanges,
-  planWatchlistUpdate,
   assertWatchlistCheckOrder,
-  applyReviewedWatchlistUpdate,
-  type WatchlistUpdatePreview,
   planHostedWatchlistRestore,
   applyReviewedHostedWatchlistRestore,
   type HostedWatchlistRestorePreview,
+  fitProducedWatchlists,
+  type WatchlistShortening,
 } from './analysis/watchlist-store.ts';
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
 import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
+import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate } from '../../../packages/workspace/watchlist-storage-review.mts';
 import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
   WatchlistCollection,
@@ -85,21 +85,22 @@ export async function saveWatchlistReviews(name: string, shown: readonly Omit<Ou
 }
 
 function boundedWatchlists(all: Watchlists): Watchlists {
-  return JSON.parse(serializeWatchlistStore(all)).watchlists as Watchlists;
+  return assertWatchlistStoreBudget(all).watchlists;
 }
 
 export { resolveWatchlistMutationTarget };
 export { planHostedWatchlistRestore, type HostedWatchlistRestorePreview };
 
+/** What an update would change, and what it would do to saved detail by the rule that the save applies. */
 export async function previewWatchlistUpdate(name: string, results: readonly WatchlistComparableRecord[], mode: 'fast' | 'deep', operation: 'merge' | 'replace') {
   const captured = structuredClone(results);
-  return planWatchlistUpdate(await loadWatchlists(), name, captured, mode, operation);
+  return reviewWatchlistUpdate(await loadWatchlists(), name, captured, mode, operation);
 }
 
-export async function saveReviewedWatchlistUpdate(reviewed: WatchlistUpdatePreview) {
+export async function saveReviewedWatchlistUpdate(reviewed: ReviewedWatchlistUpdate) {
   return updateBrowserLocalData('watchlists', current => {
-    const result = applyReviewedWatchlistUpdate(current, reviewed);
-    return { document: result.watchlists, result: result.changes };
+    const result = applyConfirmedWatchlistUpdate(current, reviewed);
+    return { document: result.watchlists, result: { changes: result.changes, shortened: result.shortened } };
   });
 }
 
@@ -131,7 +132,7 @@ export async function saveSingleDomainWatchlist(
   result: WatchlistComparableRecord,
   mode: 'fast' | 'deep',
   observedAt?: string,
-): Promise<{ changes: WatchlistChange[]; created: boolean; name: string }> {
+): Promise<{ changes: WatchlistChange[]; created: boolean; name: string; shortened: WatchlistShortening }> {
   const normalizedName = normalizeWatchlistName(name);
   if (!normalizedName) throw new Error('Watchlist names must be 1–100 characters and use a safe name.');
   const domain = normalizeDomain(result.domain);
@@ -156,10 +157,8 @@ export async function saveSingleDomainWatchlist(
       enumerable: true,
       configurable: true,
     });
-    return {
-      document: boundedWatchlists(all),
-      result: { changes, created: !previous, name: effectiveName },
-    };
+    const { watchlists, shortened } = fitProducedWatchlists(all);
+    return { document: watchlists, result: { changes, created: !previous, name: effectiveName, shortened } };
   });
 }
 
@@ -174,7 +173,7 @@ export async function deleteWatchlist(name: string, expected: WatchlistEntry): P
   });
 }
 
-export async function importWatchlists(value:unknown){return updateBrowserLocalData('watchlists',(current)=>{const result=mergeWatchlistStores(current,value);const watchlists=boundedWatchlists(result.watchlists as Watchlists);return{document:watchlists,result:{added:result.added,updated:result.updated,skipped:result.skipped}};});}
+export async function importWatchlists(value:unknown){return updateBrowserLocalData('watchlists',(current)=>{const result=mergeWatchlistStores(current,value);const watchlists=boundedWatchlists(result.watchlists as Watchlists);return{document:watchlists,result:{added:result.added,updated:result.updated,skipped:result.skipped,shortened:result.shortened}};});}
 
 export async function exportWatchlists(){const blob=new Blob([serializeWatchlistExport(await loadWatchlists())],{type:'application/json'});downloadLocalFile(blob, `whoisleuth-watchlists-${new Date().toISOString().slice(0,10)}.json`);}
 
