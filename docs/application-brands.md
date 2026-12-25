@@ -181,6 +181,9 @@ observations, Case snapshots or exports.
 Other Brand views include:
 
 - a posture matrix across saved baselines and observations;
+- **Nameserver names** for each domain in **Domain controls**, which says how
+  many share a parent domain. Their addresses are not kept there, so a shared
+  address stays unknown;
 - a **Nameserver dependency preview** in **Domain controls**: choose one
   nameserver to see which official domains name it in expected settings and
   which usable retained answers include it. Partial, older, conflicting,

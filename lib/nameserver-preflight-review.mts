@@ -8,10 +8,13 @@ import {
   requireRecord,
 } from './bounded-contract-normalizers.mts';
 import { isPrivateAddress } from './safe-fetch.mts';
+import { NAMESERVER_DEPENDENCY_LIMITATION, describeNameserverDependencies } from '../packages/analysis/nameserver-dependencies.mts';
 
 export const NAMESERVER_PREFLIGHT_INPUT_SCHEMA = 'whoisleuth.nameserver-preflight.input';
 export const NAMESERVER_PREFLIGHT_REVIEW_SCHEMA = 'whoisleuth.nameserver-preflight.review';
-export const NAMESERVER_PREFLIGHT_REVIEW_VERSION = 1;
+export const NAMESERVER_PREFLIGHT_INPUT_VERSION = 1;
+/** Version 2 adds what the intended nameservers have in common. The readiness gate is unchanged. */
+export const NAMESERVER_PREFLIGHT_REVIEW_VERSION = 2;
 export const MAX_PREFLIGHT_NAMESERVERS = 8;
 export const MAX_PREFLIGHT_ADDRESSES = 4;
 
@@ -63,8 +66,8 @@ function sameSet(left: readonly string[], right: readonly string[]): boolean {
 export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = new Date().toISOString()) {
   const input = requireRecord(inputRaw, 'Nameserver preflight input');
   const generatedAt = timestamp(generatedAtValue, 'generatedAt');
-  if (input.schema !== NAMESERVER_PREFLIGHT_INPUT_SCHEMA || input.version !== 1) {
-    throw new TypeError(`Nameserver preflight input must use ${NAMESERVER_PREFLIGHT_INPUT_SCHEMA} version 1.`);
+  if (input.schema !== NAMESERVER_PREFLIGHT_INPUT_SCHEMA || input.version !== NAMESERVER_PREFLIGHT_INPUT_VERSION) {
+    throw new TypeError(`Nameserver preflight input must use ${NAMESERVER_PREFLIGHT_INPUT_SCHEMA} version ${NAMESERVER_PREFLIGHT_INPUT_VERSION}.`);
   }
   exactKeys(input, ROOT_KEYS, 'Nameserver preflight input');
   const domain = hostname(input.domain, 'domain');
@@ -167,11 +170,16 @@ export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = 
     intendedNameservers,
     rows: Object.freeze(rows),
     gate: Object.freeze({ pass, reasons: Object.freeze(reasons) }),
+    dependencies: describeNameserverDependencies(intendedNameservers.map((nameserver) => {
+      const observation = observations.find((item) => item.nameserver === nameserver);
+      return { nameserver, addresses: observation?.addresses ?? [], partial: observation?.state === 'partial' };
+    })),
     limitations: Object.freeze([
       'This local preflight uses only analyst-supplied observations and makes no DNS or registry request.',
       'A ready result describes the supplied collection moment; it does not apply a delegation, publish glue, or prove continued reachability.',
       'Partial, unavailable, and omitted observations remain unknown and cannot satisfy the preflight gate.',
       'Only in-bailiwick nameservers require supplied public glue evidence in this review; registry-specific policy must be checked separately.',
+      NAMESERVER_DEPENDENCY_LIMITATION,
     ]),
   });
 }

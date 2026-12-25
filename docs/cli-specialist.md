@@ -175,6 +175,36 @@ reason; the check also carries `"required": true`. `--require-intended` does not
 change the NS and DS result. Without `--strict-exit`, an NS or DS failure still
 does not change the exit status; with both options, both gates must pass.
 
+### Check nameservers before a delegation
+
+`whoisleuth review-evidence nameservers.json --strict-exit` accepts
+`whoisleuth.nameserver-preflight.input` version 1: the `domain`, its
+`intendedNameservers` (up to eight) and one observation for each that you
+collected. An observation names its `source`, `observedAt` time and `state`,
+with any `addresses`, `authoritative` answer, `servedNameservers`, `soaPrimary`
+and `soaSerial`. The review makes no DNS or registry request.
+
+The result is **ready** only when each nameserver answered with authority,
+served the intended set and returned an SOA, and any name inside the domain has
+a public address. Missing or partial evidence never counts as ready.
+
+Version 2 of the result also reports what the names share. This is separate
+from readiness and does not change the exit code:
+
+- **Parent names** groups the names by registrable domain.
+- **Addresses** says whether the supplied addresses are identical, partly
+  shared or separate, and lists each shared address with its names. IPv4 and
+  IPv6 addresses count separately, and different spellings of one IPv6 address
+  count once.
+- When an address is missing or an observation is partial, the result says for
+  how many names the addresses are complete. It reports sharing as unknown
+  unless a shared address was supplied.
+
+Four names under one parent on one address can therefore be ready and still
+depend on that one address. A shared parent or address does not show one
+operator, one physical system or a certain failure, because one address can be
+served from many places.
+
 ### Offline certificate-log and timestamp proofs
 
 `review-evidence proof.json --json --strict-exit` also accepts these version-1

@@ -983,6 +983,10 @@ test('Domain controls preview one nameserver without treating partial or older a
   await openBrandWorkbench(page, 'control');
   const controls = page.getByRole('region', { name: 'Domain controls', exact: true });
   const preview = controls.getByRole('region', { name: 'Nameserver dependency preview', exact: true });
+  const card = (domain: string) => controls.getByRole('article').filter({ has: page.getByText(domain, { exact: true }) });
+  await expect(card('alpha.example')).toContainText('2 names under 2 different parent domains.');
+  await expect(card('gamma.example')).toContainText('One name, under shared.example.');
+  await expect(controls).toContainText('whether these names share an address is unknown');
   const choice = preview.getByRole('combobox', { name: 'Nameserver', exact: true });
   await expect(choice.locator('option')).toHaveText(['Choose a nameserver', 'ns1.alpha.example', 'ns2.shared.example', 'ns3.beta.example', 'ns4.beta.example']);
   await choice.focus();

@@ -157,3 +157,11 @@ test('previews one nameserver across overlapping expected sets and admitted reta
   assert.deepEqual(narrower?.rows.slice(0, 2).map((row) => [row.declaration, row.retained]), [['includes', 'includes'], ['excludes', 'excludes']]);
   assert.equal(buildNameserverDependencyPreview(report, 'not a nameserver', NOW), null);
 });
+
+test('shows the shared parent of expected or retained nameserver names, and nothing when none are known', () => {
+  const row = (overrides: Partial<DesiredPostureBaseline>) => buildDomainControlCentre(profile([baseline('one.example.invalid', overrides)]), NOW).rows[0]?.nameserverNames;
+  assert.deepEqual(row({ nameservers: ['ns1.dns.invalid', 'ns2.dns.invalid'] }), { basis: 'expected', summary: 'All 2 names are under dns.invalid.' });
+  assert.deepEqual(row({ nameservers: ['ns1.dns.invalid', 'ns2.dns.invalid', 'ns1.other.invalid'] }), { basis: 'expected', summary: '2 of 3 names are under dns.invalid.' });
+  assert.deepEqual(row({ nameservers: ['ns1.dns.invalid', 'ns1.other.invalid'] }), { basis: 'expected', summary: '2 names under 2 different parent domains.' });
+  assert.equal(buildDomainControlCentre(profile([]), NOW).rows[0]?.nameserverNames, null);
+});
