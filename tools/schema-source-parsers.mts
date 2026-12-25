@@ -537,6 +537,7 @@ function discoverTypeScriptSource(
   const aliases: SourceSchemaAlias[] = [];
   const emitters: SourceSchemaEmitter[] = [];
   const localDeclarations: SourceLocalDeclaration[] = [];
+  const declaredSymbols = new Set<string>();
   const referencedSymbols = new Set<string>();
   const initializers = new Map<string, ts.Expression[]>();
   const pendingSchemaDeclarations: Array<{ node: ts.VariableDeclaration; expression: ts.Expression }> = [];
@@ -653,7 +654,9 @@ function discoverTypeScriptSource(
         }
       }
     }
-    if (ts.isIdentifier(node) && isLocalDeclarationIdentifier(node)) {
+    // Resolution asks only whether a file declares a name, so the first declaration of each name is enough.
+    if (ts.isIdentifier(node) && isLocalDeclarationIdentifier(node) && !declaredSymbols.has(node.text)) {
+      declaredSymbols.add(node.text);
       admitBinding(localDeclarations, {
         file,
         line: lineFor(node.getStart(sourceFile)),

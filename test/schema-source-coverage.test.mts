@@ -129,6 +129,16 @@ describe('schema source coverage', () => {
     await assert.rejects(discoverSchemaSources(root), /100000 distinct symbol names/u);
   });
 
+  test('records each declared name once per file, however often it is reused', async (t) => {
+    const root = await fixtureRepository(t);
+    const reuse = Array.from({ length: 60 }, (_, i) => `export function use${i}(item: string) { const value = item; return value; }`).join('\n');
+    for (const file of ['first', 'second']) await writeFile(path.join(root, 'lib', `${file}.mts`), reuse);
+    const { localDeclarations } = await discoverSchemaSources(root);
+    const repeated = localDeclarations.filter(({ symbol }) => symbol === 'item' || symbol === 'value').map(({ file, symbol }) => `${file} ${symbol}`);
+    assert.deepEqual(repeated.sort(), ['lib/first.mts item', 'lib/first.mts value', 'lib/second.mts item', 'lib/second.mts value']);
+    assert.equal(localDeclarations.filter(({ file }) => file === 'lib/first.mts').length, 62);
+  });
+
   test('discovers literals and definitions while excluding comments', () => {
     const result = discoverSchemaIdentifiersInSource(`
       // const HIDDEN_SCHEMA = 'whoisleuth.hidden';
