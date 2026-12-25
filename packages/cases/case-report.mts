@@ -31,7 +31,8 @@ import { OBJECT_RESPONSE_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-po
 import { DELIVERY_CORRECTION_CASE_REPORT_SCHEMA_VERSION } from '../contracts/case-portability.mts';
 import { CASE_DELIVERY_RECEIPT_LIMITATION } from './case-packet-correction.mts';
 import { CASE_RECHECK_CONDITIONS } from './case-recheck-model.mts';
-import { buildCaseObjectResults, caseObjectName, caseQuestionStatus } from './case-object-results.mts';
+import { currentCaseReviews } from './case-follow-ups.mts';
+import { buildCaseObjectResults, caseFollowUpText, caseObjectName, caseQuestionStatus } from './case-object-results.mts';
 import { escapeCaseMarkdownInline as escapeMarkdownInline } from './case-markdown.mts';
 import {
   CASE_REPORT_SCHEMA,
@@ -778,9 +779,11 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, obse
       lines.push(`- **${escapeMarkdownInline(caseObjectName(row.object))}**: ${row.label}${row.checks.observedAt ? ` at ${escapeMarkdownInline(row.checks.observedAt)}` : ''}.`,
         `  Provider statement: ${provider.length ? escapeMarkdownInline(provider.join('; ')) : 'none recorded for this object'}.`);
       for (const item of row.questions) lines.push(`  Question: ${escapeMarkdownInline(item.question.statement)} (${caseQuestionStatus(item).toLowerCase()})`);
+      for (const item of row.followUps) lines.push(`  ${escapeMarkdownInline(caseFollowUpText(item))}${item.question ? `, for the question ${escapeMarkdownInline(item.question)}` : ''}`);
     }
     lines.push('', '#### Individual reviews', '');
   }
+  const standing = new Set(currentCaseReviews(retained).map(({ review }) => review.id));
   for (const review of response.observedEffects.reviews) {
     lines.push(`- **${escapeMarkdownInline(review.state.replaceAll('_', ' '))}** (${escapeMarkdownInline(review.observedAt)}): ${escapeMarkdownInline(review.source)}; class ${escapeMarkdownInline(review.sourceClass)}; completeness ${escapeMarkdownInline(review.completeness)}.`);
     if (review.responseObject) lines.push(`  Exact object: ${escapeMarkdownInline(review.responseObject.kind)} · ${escapeMarkdownInline(review.responseObject.identifier)}`);
@@ -793,7 +796,7 @@ function buildMarkdown(report: CaseReportJson, includeAttribution: boolean, obse
     }
     if (review.evidencePinId) lines.push(`  Evidence pin: ${escapeMarkdownInline(review.evidencePinId)}`);
     if (review.sightingId) lines.push(`  Sighting: ${escapeMarkdownInline(review.sightingId)}`);
-    if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}`);
+    if (review.followUpAt) lines.push(`  Scheduled local follow-up: ${escapeMarkdownInline(review.followUpAt)}${standing.has(review.id) ? '' : '; replaced by a later check'}`);
     if (review.limitations.length) lines.push(`  Limitations: ${escapeMarkdownInline(review.limitations.join('; '))}`);
   }
   if (response.observedEffects.omitted) lines.push(`- Independent reviews not retained: ${response.observedEffects.omitted}`);

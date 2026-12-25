@@ -7,6 +7,7 @@ import type { WatchlistCollection } from './watchlist-store.ts';
 import { normalizeExplicitIsoTimestamp as timestamp } from '../../../../packages/evidence/observation.mts';
 import type { WatchlistReviewProjection } from '../../../../packages/monitoring/watchlist-context-review.mts';
 import { caseActionSchedule, caseRequestedEvidenceQueue } from '../../../../packages/cases/case-response-queue.mts';
+import { currentCaseReviews } from '../../../../packages/cases/case-follow-ups.mts';
 import { caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../packages/cases/case-response-outcomes.mts';
 import { formatEvidenceDate } from './evidence-time.ts';
 import {
@@ -337,7 +338,7 @@ export function currentCaseEvidenceGapDismissedPinIds(record: CaseRecord, nowRaw
   return gap.dismissed ? new Set(gap.limitedPinRecords.map((item) => item.id)) : new Set();
 }
 
-function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystReviewItem[] {
+function caseItems(records: readonly CaseRecord[], nowIso: string, settledSubjects: Set<string>): AnalystReviewItem[] {
   const items: AnalystReviewItem[] = [];
   for (const record of records.slice(0, 500)) {
     const updatedAt = timestamp(record.updatedAt) ?? '';
@@ -457,10 +458,13 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
     const returnReviews = new Map((record.closures?.records.length ? caseObjectReturnReview(record) : [])
       .flatMap(entry => entry.returned && Date.parse(entry.returned.createdAt) <= Date.parse(nowIso)
         ? [[entry.returned.id, entry] as const] : []));
-    for (const review of (record.observedEffects?.reviews ?? []).slice(-40)) {
-      const dueAt = timestamp(review.followUpAt);
+    const reviews = (record.observedEffects?.reviews ?? []).slice(-40);
+    const standing = new Set(reviews.some(review => review.followUpAt) ? currentCaseReviews(record).map(({ review }) => review.id) : []);
+    for (const review of reviews) {
+      // A later check of the same object and question replaced this deadline.
+      const dueAt = standing.has(review.id) ? timestamp(review.followUpAt) : null;
       const returnReview = returnReviews.get(review.id);
-      if (!dueAt && !returnReview) continue;
+      if (!review.followUpAt && !returnReview) continue;
       const overdue = dueAt !== null && Date.parse(dueAt) <= Date.parse(nowIso);
       const window = returnReview?.window ?? (Date.parse(review.createdAt) <= Date.parse(nowIso) ? caseRecheckEvidenceWindow(record, review) : null);
       const comparison = window ? ` Evidence window: ${formatEvidenceDate(window.start)} to ${formatEvidenceDate(window.end)}${window.between.length ? ` · ${window.between.length} intervening ${window.between.length === 1 ? 'check' : 'checks'}` : ''}.` : '';
@@ -483,6 +487,8 @@ function caseItems(records: readonly CaseRecord[], nowIso: string): AnalystRevie
         caseId: record.id,
         dismissalTarget: null,
       }, nowIso, returnReview ? [returnReview.closure.id, returnReview.baseline.id, review.evidencePinId] : undefined);
+      // A replaced deadline is not listed, but its evidence is still here, so an earlier decision about it stays settled.
+      if (!dueAt && !returnReview) { settledSubjects.add(item.subjectKey); continue; }
       // Presentation of existing evidence is not a new review decision or a new item identity.
       items.push({ ...item, detail: item.detail + comparison });
     }
@@ -689,7 +695,7 @@ export function buildAnalystReviewInbox(
   const cases = Array.isArray(input.cases) ? input.cases as readonly CaseRecord[] : [], related = casesByHostname(cases);
   if ((input.bulkSessions?.length ?? 0) > 10) projected.lowerBoundFamilies.add('bulk');
   const all = [
-    ...caseItems(cases, nowIso),
+    ...caseItems(cases, nowIso, projected.currentSubjectKeys),
     ...watched?.lists ?? [],
     ...(watched?.rows ?? []).map(row => withRelatedCase(row.item, related)),
     ...bulkItems(Array.isArray(input.bulkSessions) ? input.bulkSessions : [], nowIso),

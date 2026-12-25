@@ -2,7 +2,7 @@
   import { caseLookupTarget } from '../../../../packages/cases/case-evidence-model.mts';
   import type { CaseRecord } from '../cases.ts';
   import { caseResponseQueue } from '../../../../packages/cases/case-response-queue.mts';
-  import { caseCheckConditions, caseQuestionStatus, caseReviewResultLabel, type CaseObjectResult, type CaseQuestionReview } from '../../../../packages/cases/case-object-results.mts';
+  import { caseCheckConditions, caseFollowUpText, caseQuestionStatus, caseReviewResultLabel, type CaseObjectResult, type CaseQuestionReview } from '../../../../packages/cases/case-object-results.mts';
   import type { CaseObservedEffectReview } from '../../../../packages/cases/case-response-records.mts';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
@@ -94,7 +94,7 @@
               {#each row.checks.shown as review (review.id)}{@render check(review, row.checks.shown.length > 1)}
               {:else}<p>None recorded for this object.</p>{/each}
               {#each row.lastConclusive as review (review.id)}<p>Earlier result: {caseReviewResultLabel(review)} · {time(review.observedAt)}. It may no longer apply.</p>{/each}
-              {#if row.followUpAt}<p>Next check: {time(row.followUpAt)} · {row.followUpDue === null ? 'Clock unavailable' : row.followUpDue ? 'Due now' : 'Upcoming'}</p>{/if}
+              {#each row.followUps as item (item.at + item.questionId)}<p>{caseFollowUpText(item, time)}{#if item.question && row.questions.length > 1}<br><small>{item.question}</small>{/if}</p>{/each}
             </dd></div>
           </dl>
           {#each row.questions as item (item.question.id)}<p class="question"><strong>{item.question.statement}</strong><br>{caseQuestionStatus(item)}</p>{/each}
@@ -112,6 +112,7 @@
       {#each unassigned.checks.shown as review (review.id)}
         <article>{@render check(review, true)}</article>
       {:else}<p>No independent recheck recorded.</p>{/each}
+      {#each unassigned.followUps as item (item.at + item.questionId)}<p>{caseFollowUpText(item, time)}{#if item.question}<br><small>{item.question}</small>{/if}</p>{/each}
     </section>{/if}
     {#if unassigned.questions.length}<section aria-label={questionsHeading}>
       <h4>{questionsHeading}</h4>

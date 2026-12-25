@@ -15,7 +15,7 @@ import { normalizeDomain } from '../packages/cases/case-record-core.mts';
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import type { CliArguments } from './arguments.mts';
 import type { CliCommandContext } from './runner-types.mts';
-import { buildCaseObjectResults, caseQuestionStatus } from '../packages/cases/case-object-results.mts';
+import { buildCaseObjectResults, caseFollowUpText, caseQuestionStatus, type CaseObjectFollowUp } from '../packages/cases/case-object-results.mts';
 import { MAX_CASE_RESPONSE_OBJECT_IDENTIFIER, type CaseResponseObject } from '../packages/cases/case-response-object.mts';
 import { safeTerminalValue } from './formatters/terminal.mts';
 import { CliUsageError } from './errors.mts';
@@ -205,6 +205,9 @@ function objectLabels(objects: readonly CaseResponseObject[] | undefined): strin
   return objects?.map(object => `${object.kind}: ${safeTerminalValue(object.identifier, '—', MAX_CASE_RESPONSE_OBJECT_IDENTIFIER)}`).join('; ') || 'unknown binding';
 }
 
+const followUpLine = (item: CaseObjectFollowUp) =>
+  `${caseFollowUpText(item)}${item.question ? ` · for ${safeTerminalValue(item.question, '—', MAX_RESPONSE_RATIONALE_LENGTH)}` : ''}`;
+
 function formatCases(cases: readonly CaseRecord[], digest: string, now: string): string {
   const lines = ['Local case review', `File digest  ${digest}`, `Cases        ${cases.length}`, ''];
   for (const record of cases) {
@@ -246,7 +249,9 @@ function formatCases(cases: readonly CaseRecord[], digest: string, now: string):
     for (const row of results.objects) {
       lines.push(`Result for ${objectLabels([row.object])}`, `  Independent check: ${row.label}${row.checks.observedAt ? ` · ${row.checks.observedAt}` : ''}`);
       for (const { question, ...review } of row.questions) lines.push(`  Question: ${safeTerminalValue(question.statement, '—', MAX_RESPONSE_RATIONALE_LENGTH)} · ${caseQuestionStatus(review)}`);
+      for (const item of row.followUps) lines.push(`  ${followUpLine(item)}`);
     }
+    for (const item of results.unassigned.followUps) lines.push(`${followUpLine(item)} · without an exact object`);
     for (const { question, ...review } of results.unassigned.questions) lines.push(`Question without an exact object: ${safeTerminalValue(question.statement, '—', MAX_RESPONSE_RATIONALE_LENGTH)} · ${caseQuestionStatus(review)}`);
     lines.push(`Other retained records: ${record.evidenceHistory.length} snapshots, ${record.actions.length} actions, ${record.assertions.length} assertions, ${record.attachments?.length ?? 0} file references.`, '');
   }

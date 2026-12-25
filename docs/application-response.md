@@ -77,6 +77,13 @@ complete linked review. When assessing DNS removal, repeat observations of the s
 hostname and compare both IPv4 and IPv6: no address records is not the same as a
 missing name, and a timeout shows neither.
 
+Each follow-up date belongs to the object and the question of the check that set
+it. A later check replaces that date only when it covers the same object and the
+same question, so answering one question about a page leaves the date of another
+in place. When a date is due, the reported object leads to its question. A date
+set without a question, or for a question that is no longer open, stays listed
+until a later check of the same object that also has no question.
+
 **Post-closure rechecks** shows saved follow-up dates for exact objects and
 suggests a dated follow-up where none was recorded. **Possible return — review**
 needs a later, complete review of the same object and question under comparable

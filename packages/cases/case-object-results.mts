@@ -1,8 +1,9 @@
 // Reads what is retained about each exact reported object. Nothing here is saved, collected or decided.
 import type { CaseRecord } from './case-record-contracts.mts';
-import type { CaseAssertionRecord, CaseObservedEffectReview } from './case-response-records.mts';
+import type { CaseObservedEffectReview } from './case-response-records.mts';
 import { buildCaseIncidentCoverage } from './case-object-coverage.mts';
-import { CASE_RECHECK_CONDITIONS, caseRecheckAnswerContext, caseRecheckQuestions } from './case-recheck-model.mts';
+import { answersCurrentWording, caseFollowUps, type CaseFollowUp } from './case-follow-ups.mts';
+import { CASE_RECHECK_CONDITIONS, caseRecheckQuestions } from './case-recheck-model.mts';
 import { sameCaseResponseObject, type CaseResponseObject } from './case-response-object.mts';
 import { latestObservationCohort } from '../evidence/latest-observations.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
@@ -54,12 +55,6 @@ export function caseObjectResultLabel(reviews: readonly CaseObservedEffectReview
   return CASE_OBJECT_RESULT_LABELS[resultState(reviewCohort(reviews).shown)];
 }
 
-/** An answer keeps the question it was given. A later edit to the question does not change what was answered. */
-function answersCurrentWording(question: CaseAssertionRecord, answer: CaseObservedEffectReview): boolean {
-  return Boolean(answer.recheck)
-    && JSON.stringify(caseRecheckAnswerContext(question, answer.recheck!.conditionsMatch)) === JSON.stringify(answer.recheck);
-}
-
 export function reviewCaseQuestions(record: Pick<CaseRecord, 'assertions' | 'observedEffects'>) {
   return caseRecheckQuestions(record.assertions).map(question => {
     const answers = record.observedEffects.reviews.filter(review => review.recheck?.questionId === question.id);
@@ -100,20 +95,33 @@ const NEXT_STEP_ORDER = Object.keys(NEXT_STEPS) as CaseObjectNextStepKind[];
 
 type NextStepInput = Readonly<{
   state: CaseObjectResultState; questions: readonly CaseQuestionReview[];
-  followUpAt: string | null; followUpDue: boolean | null; settled: boolean; checkedAfterClosure: boolean;
+  followUps: readonly CaseObjectFollowUp[]; settled: boolean; checkedAfterClosure: boolean;
 }>;
+
+/** One scheduled check of an object. `due` is null when the current time is unknown. */
+export type CaseObjectFollowUp = Readonly<{ at: string; due: boolean | null; questionId: string | null; question: string | null }>;
+
+function objectFollowUps(followUps: readonly CaseFollowUp[], clock: string | null): CaseObjectFollowUp[] {
+  const rows = followUps.map(({ at, question }) => ({ at, due: clock === null ? null : at <= clock, questionId: question?.id ?? null, question: question?.statement ?? null }));
+  return rows.filter((row, index) => rows.findIndex(other => other.at === row.at && other.questionId === row.questionId) === index);
+}
+
+/** One line for each scheduled check, naming its question. */
+export function caseFollowUpText(followUp: CaseObjectFollowUp, time: (value: string) => string = value => value): string {
+  return `Next check: ${time(followUp.at)} · ${followUp.due === null ? 'Clock unavailable' : followUp.due ? 'Due now' : 'Upcoming'}`;
+}
 
 function nextStep(input: NextStepInput) {
   const { state, questions } = input;
   const unanswered = questions.find(item => !item.answered), answered = questions.find(item => item.answered);
-  const step = (kind: CaseObjectNextStepKind, question = unanswered ?? answered) =>
-    ({ kind, label: NEXT_STEPS[kind], questionId: question?.question.id ?? null });
+  const step = (kind: CaseObjectNextStepKind, questionId = (unanswered ?? answered)?.question.id ?? null) => ({ kind, label: NEXT_STEPS[kind], questionId });
   if (state === 'conflicting') return step('resolve_conflict');
   if (input.checkedAfterClosure) return step('review_closure');
-  if (input.followUpDue) return step('due_check');
+  // The check that is due belongs to one question, or to none. Another open question does not take its place.
+  if (input.followUps[0]?.due) return step('due_check', input.followUps[0].questionId);
   if (unanswered) return step(unanswered.attempted ? 'retry' : 'answer');
   if (answered) return step(state === 'unavailable' || state === 'not_checked' ? 'retry' : 'review_answer');
-  if (input.followUpAt) return step('scheduled');
+  if (input.followUps.length) return step('scheduled');
   if (input.settled) return step('none');
   if (state === 'unrecorded') return step('first_check');
   return step(isInconclusive(state) ? 'retry' : 'none');
@@ -131,13 +139,12 @@ export function buildCaseObjectResults(
   record: Parameters<typeof buildCaseIncidentCoverage>[0] & Pick<CaseRecord, 'assertions' | 'observedEffects'>, now: string,
 ) {
   const clock = normalizeExplicitIsoTimestamp(now);
-  const questions = reviewCaseQuestions(record);
+  const questions = reviewCaseQuestions(record), scheduled = caseFollowUps(record);
   const objects = buildCaseIncidentCoverage(record).map(row => {
     const checks = reviewCohort(row.reviews);
     const state = resultState(checks.shown);
     const asked = questions.filter(item => sameCaseResponseObject(item.question.recheck?.responseObject, row.responseObject));
-    const followUpAt = checks.shown.flatMap(review => normalizeExplicitIsoTimestamp(review.followUpAt) ?? []).sort()[0] ?? null;
-    const followUpDue = followUpAt === null || clock === null ? null : followUpAt <= clock;
+    const followUps = objectFollowUps(scheduled.filter(item => sameCaseResponseObject(item.review.responseObject, row.responseObject)), clock);
     const closed = latestObservationCohort(row.closures, closure => closure.createdAt);
     return {
       key: JSON.stringify(row.responseObject), object: row.responseObject,
@@ -148,8 +155,8 @@ export function buildCaseObjectResults(
       state, label: CASE_OBJECT_RESULT_LABELS[state], checks,
       /** What an inconclusive latest check leaves standing. It is older evidence, not the current state. */
       lastConclusive: isInconclusive(state) ? latestObservationCohort(row.reviews.filter(isConclusive), review => review.observedAt).latest : [],
-      questions: asked, followUpAt, followUpDue, closures: row.closures,
-      next: nextStep({ state, questions: asked, followUpAt, followUpDue,
+      questions: asked, followUps, followUpAt: followUps[0]?.at ?? null, followUpDue: followUps[0]?.due ?? null, closures: row.closures,
+      next: nextStep({ state, questions: asked, followUps,
         settled: row.closures.length > 0 || (row.targetRetained && row.target.state === 'resolved'),
         checkedAfterClosure: closed.observedAt !== null && (state === 'still_observed' || state === 'changed')
           && checks.latest.length > 0 && checks.observedAt! > closed.observedAt }),
@@ -163,6 +170,7 @@ export function buildCaseObjectResults(
     unassigned: {
       checks: reviewCohort(record.observedEffects.reviews.filter(review => unlisted(review.responseObject))),
       questions: questions.filter(item => unlisted(item.question.recheck?.responseObject)),
+      followUps: objectFollowUps(scheduled.filter(item => unlisted(item.review.responseObject)), clock),
     },
     questions: { open: questions.length, answered, unanswered: questions.length - answered,
       earlierWording: questions.filter(item => item.earlierWording > 0).length },

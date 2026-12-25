@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { at, fourPages } from '../test/case-four-page-fixture.mts';
+import { caseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
 import { caseRecord, openSeededTimelineCase, openCaseResponseWorkspace, openResponseEditor } from './case-test-fixtures';
 import { currentActionFixture, caseWorkspaceActionStatus } from './case-response-fixtures';
 import { openCaseSection, inboxReviewControls, openInboxReview } from './console-navigation';
@@ -193,4 +194,28 @@ test('Quick view keeps four reported pages apart and opens each next step on req
   await resolve.press('Enter');
   await expect(page.getByLabel('Recheck question counts')).toContainText('3 open questions · 1 answered · 2 unanswered');
   await expect(row('one')).toHaveAttribute('data-result', 'still_observed');
+});
+
+test('two questions about one page keep their own follow-up dates, and the due one opens first', async ({ page }) => {
+  const pages = fourPages(), object = pages.objects[0]!, first = pages.record.assertions[0]!;
+  const form = 'Does its form still accept input?';
+  pages.change({ assertion: { kind: 'next_step', statement: form, state: 'open', recheck: { ...first.recheck!, responseObject: object } } }, at(0));
+  pages.answer(0, 'still_observed', 1, { followUpAt: at(5) });
+  // Two checks without a question that share a time and a date are listed once.
+  for (const source of ['First observer', 'Second observer']) pages.answer(0, 'still_observed', 1, { recheck: undefined, source, followUpAt: at(9) });
+  const answered = pages.record;
+  pages.answer(0, 'still_observed', 2, { recheck: caseRecheckAnswerContext(answered.assertions.at(-1)!, 'comparable') });
+  await page.clock.setFixedTime(at(6));
+  for (const record of [answered, pages.record]) {
+    await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
+    await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+    const row = page.getByRole('list', { name: 'Reported objects', exact: true }).locator(':scope > li').filter({ hasText: object.identifier });
+    await expect(row.getByText('Due now')).toHaveCount(1);
+    await expect(row.getByText('Upcoming')).toHaveCount(1);
+    for (const width of [320, 1280]) { await page.setViewportSize({ width, height: 844 }); await expectNoHorizontalOverflow(page); }
+    await row.getByRole('button').press('Enter');
+    const question = page.getByRole('form', { name: 'Record a recheck', exact: true }).getByRole('combobox', { name: 'Saved question', exact: true });
+    await expect(question).toBeFocused();
+    await expect(question).toHaveValue(first.id);
+  }
 });

@@ -4,7 +4,14 @@ import { normalizeCaseStore, serializeCaseStore } from '../packages/cases/case-m
 import type { CaseRecord } from '../packages/cases/case-record-contracts.mts';
 import { buildCaseObjectResults, caseQuestionStatus, reviewCaseQuestions } from '../packages/cases/case-object-results.mts';
 import { buildCaseReport } from '../packages/cases/case-report.mts';
+import { caseFollowUps, caseFollowUpSources } from '../packages/cases/case-follow-ups.mts';
+import { caseRecheckAnswerContext } from '../packages/cases/case-recheck-model.mts';
+import { buildCaseDecisionOverview } from '../packages/cases/case-decision-overview.mts';
+import { caseWorkspaceContext } from '../frontend/src/lib/analysis/case-workspace-context.ts';
+import { buildCaseLifecycleEvents, projectCaseLifecycleEvents } from '../frontend/src/lib/analysis/case-lifecycle-calendar.ts';
+import { buildAnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { DAY, START, at, fourPages } from './case-four-page-fixture.mts';
+import { postClosureFixture } from './post-closure-fixture.mts';
 
 test('one report over four pages keeps every page, result and next step apart when their checks are staggered', () => {
   const pages = fourPages();
@@ -140,4 +147,137 @@ test('a failed check is kept without answering its question', () => {
   const row = pages.row(pages.objects[0]!, at(2));
   assert.equal(caseQuestionStatus(row.questions[0]!), 'Checked, no answer yet');
   assert.equal(row.next.kind, 'retry');
+});
+
+/** Each scheduled check that the other Case views and the inbox still show, as its time. */
+const deadlines = (record: CaseRecord, now: string) => ({
+  overview: buildCaseDecisionOverview(record, now).reviews.map(item => item.at),
+  context: caseWorkspaceContext(record).followUps.map(item => item.at),
+  calendar: buildCaseLifecycleEvents([record], now).filter(event => event.kind === 'observed_effect_follow_up').map(event => event.startsAt),
+  inbox: buildAnalystReviewInbox({ cases: [record] }, now).items.filter(item => item.kind === 'observed_effect_review' && item.dueAt).map(item => item.dueAt).sort(),
+});
+const everywhere = (...times: string[]) => ({ overview: times, context: times, calendar: times, inbox: times });
+
+/** Two questions about the first page. `ask(1)` answers the second one. */
+function twoQuestions() {
+  const pages = fourPages(), object = pages.objects[0]!, first = pages.record.assertions[0]!;
+  pages.change({ assertion: { kind: 'next_step', statement: 'Does its form still accept input?', state: 'open', recheck: {
+    targetHostname: 'reported.example', baselinePinId: first.recheck!.baselinePinId, conditions: 'Same signed-out desktop view', responseObject: object } } }, at(0));
+  const second = pages.record.assertions.at(-1)!.id;
+  const ask = (question: 0 | 1, day: number, extra: Record<string, unknown> = {}) => pages.answer(0, 'still_observed', day, question
+    ? { recheck: caseRecheckAnswerContext(pages.record.assertions.find(item => item.id === second)!, 'comparable'), ...extra } : extra);
+  const unbound = (day: number, extra: Record<string, unknown> = {}) => pages.answer(0, 'still_observed', day, { recheck: undefined, ...extra });
+  const row = (day: number) => pages.row(object, at(day));
+  const next = (day: number) => [row(day).next.kind, row(day).next.questionId];
+  const shown = (day: number) => ({ queue: row(day).followUps.map(item => item.at), ...deadlines(pages.record, at(day)) });
+  return { ...pages, get record() { return pages.record; }, ids: [first.id, second] as const, ask, unbound, row, next, shown };
+}
+
+test('a due check leads to its own question, and answering another question does not remove it', () => {
+  const page = twoQuestions(), [first, second] = page.ids;
+  page.ask(0, 1, { followUpAt: at(5) });
+  assert.deepEqual(page.next(6), ['due_check', first], 'the other question is still unanswered, but this one is due');
+  page.ask(1, 2);
+  assert.equal(page.row(6).followUpAt, at(5));
+  assert.equal(page.row(6).followUpDue, true);
+  assert.deepEqual(page.next(6), ['due_check', first]);
+  assert.deepEqual(page.shown(6), { queue: [at(5)], ...everywhere(at(5)) }, 'every view agrees');
+  const report = buildCaseReport(page.record, { generatedAt: at(6) }).markdown;
+  assert.match(report, /Next check: .*Due now, for the question Is .*still served/u);
+  const reopened = normalizeCaseStore(JSON.parse(serializeCaseStore([page.record]))).cases[0]!;
+  assert.deepEqual(caseFollowUps(reopened).map(item => [item.at, item.question?.id]), [[at(5), first]]);
+  // Answering the question that was due settles it. The view then moves on.
+  page.ask(0, 6);
+  assert.deepEqual(page.shown(7), { queue: [], ...everywhere() });
+  assert.equal(page.row(7).next.kind, 'review_answer');
+  assert.match(buildCaseReport(page.record, { generatedAt: at(7) }).markdown, /Scheduled local follow-up: .*; replaced by a later check/u);
+  assert.notEqual(second, first);
+});
+
+test('every view drops one of two deadlines only when its own question is checked again', () => {
+  const page = twoQuestions(), historical = () => projectCaseLifecycleEvents([page.record], { window: 'all', includeHistorical: true }, at(9)).events
+    .filter(event => event.kind === 'observed_effect_follow_up').map(event => event.startsAt);
+  page.ask(0, 1, { followUpAt: at(5) });
+  page.ask(1, 2, { followUpAt: at(7) });
+  assert.deepEqual(page.shown(6), { queue: [at(5), at(7)], ...everywhere(at(5), at(7)) });
+  // Another page has its own deadline throughout, and its check settles nothing here.
+  page.answer(1, 'still_observed', 3, { followUpAt: at(8) });
+  assert.deepEqual(deadlines(page.record, at(6)), everywhere(at(5), at(7), at(8)));
+  page.ask(0, 6);
+  assert.deepEqual(page.shown(8), { queue: [at(7)], ...everywhere(at(7), at(8)) }, 'the other question keeps its deadline');
+  page.ask(1, 8);
+  assert.deepEqual(page.shown(9), { queue: [], ...everywhere(at(8)) }, 'both questions were checked again');
+  assert.deepEqual(historical(), [at(5), at(7), at(8)], 'replaced deadlines are shown only when they are asked for');
+});
+
+test('checks that cannot be ordered keep every deadline in every view', () => {
+  const page = twoQuestions();
+  page.ask(0, 1, { followUpAt: at(5) });
+  page.ask(0, 1, { followUpAt: at(6) });
+  assert.deepEqual(page.shown(7), { queue: [at(5), at(6)], ...everywhere(at(5), at(6)) }, 'checks at the same time do not replace each other');
+  const [saved] = page.record.observedEffects.reviews;
+  const undated: CaseRecord = { ...page.record, observedEffects: { ...page.record.observedEffects, reviews: [saved!, { ...saved!, id: 'undated', observedAt: '', followUpAt: null }] } };
+  assert.deepEqual(deadlines(undated, at(7)), everywhere(saved!.followUpAt!), 'an undated check cannot replace a dated one');
+});
+
+test('a possible return stays in the inbox after its own deadline was replaced', () => {
+  const { returned } = postClosureFixture(), found = returned.observedEffects.reviews.at(-1)!;
+  const day = (count: number) => new Date(Date.parse(found.observedAt) + count * DAY).toISOString();
+  const record = (reviews: CaseRecord['observedEffects']['reviews']): CaseRecord => ({ ...returned, assertions: returned.assertions.map(item => ({ ...item, state: 'resolved' as const })),
+    observedEffects: { ...returned.observedEffects, reviews: [...returned.observedEffects.reviews.slice(0, -1), ...reviews] } });
+  const returns = (value: CaseRecord) => buildAnalystReviewInbox({ cases: [value] }, day(9)).items.filter(item => item.title.startsWith('Possible return')).map(item => item.dueAt);
+  const scheduled = { ...found, followUpAt: day(5) }, waiting = record([scheduled]);
+  assert.deepEqual([returns(waiting), deadlines(waiting, day(9))], [[day(5)], everywhere(day(5))]);
+  const replaced = record([scheduled, { ...found, id: 'later-check', observedAt: day(6), createdAt: day(6), followUpAt: null, recheck: undefined as never }]);
+  assert.deepEqual([returns(replaced), deadlines(replaced, day(9))], [[null], everywhere()]);
+});
+
+test('several deadlines of one page stay in order, and equal times follow the order of the questions', () => {
+  const page = twoQuestions(), [first, second] = page.ids;
+  page.ask(1, 1, { followUpAt: at(5) });
+  page.ask(0, 2, { followUpAt: at(8) });
+  assert.deepEqual(page.row(3).followUps.map(item => [item.at, item.due, item.questionId]), [[at(5), false, second], [at(8), false, first]]);
+  assert.deepEqual([page.next(6), page.next(9)], [['due_check', second], ['due_check', second]]);
+  page.ask(1, 6);
+  assert.deepEqual([page.row(7).followUpAt, page.next(9)], [at(8), ['due_check', first]]);
+  const tied = twoQuestions();
+  tied.ask(1, 1, { followUpAt: at(5) });
+  tied.ask(0, 1, { followUpAt: at(5) });
+  assert.deepEqual(tied.row(6).followUps.map(item => item.questionId), [...tied.ids]);
+  assert.deepEqual(tied.next(6), ['due_check', tied.ids[0]]);
+  assert.equal(tied.row(6).followUps.every(item => item.due), true);
+});
+
+test('a scheduled check without a question is kept apart from the questions', () => {
+  const page = twoQuestions(), [first] = page.ids;
+  page.unbound(1, { followUpAt: at(4) });
+  page.ask(0, 2, { followUpAt: at(6) });
+  assert.deepEqual(page.next(5), ['due_check', null], 'no open question is named for it');
+  page.unbound(5);
+  assert.deepEqual([page.row(7).followUps.map(item => item.at), page.next(7)], [[at(6)], ['due_check', first]]);
+  // A check of another page, or of no exact page, never settles this one.
+  page.answer(1, 'still_observed', 8);
+  page.change({ observedEffectReview: { state: 'changed', observedAt: at(8), sourceClass: 'analyst', source: 'Hostname check', completeness: 'complete', followUpAt: at(9) } }, at(8));
+  assert.deepEqual(page.next(9), ['due_check', first]);
+  assert.deepEqual(buildCaseObjectResults(page.record, at(9)).unassigned.followUps, [{ at: at(9), due: true, questionId: null, question: null }]);
+});
+
+test('edited and resolved questions keep their deadlines without leading to the wrong question', () => {
+  const page = twoQuestions(), [first] = page.ids, earlier = caseRecheckAnswerContext(page.record.assertions[0]!, 'comparable');
+  page.ask(0, 1, { followUpAt: at(5) });
+  const withQuestion = (patch: Record<string, unknown>, reviews = page.record.observedEffects.reviews): CaseRecord => ({ ...page.record,
+    assertions: page.record.assertions.map(item => item.id === first ? { ...item, ...patch } : item), observedEffects: { ...page.record.observedEffects, reviews } });
+  const edited = withQuestion({ statement: 'Is the edited page still served?', updatedAt: at(2) });
+  assert.deepEqual(caseFollowUps(edited).map(item => [item.at, item.question?.statement]), [[at(5), 'Is the edited page still served?']]);
+  // An answer to the current wording was given on day 3. A later answer to the earlier wording does not replace its deadline.
+  const [saved] = page.record.observedEffects.reviews, current = caseRecheckAnswerContext(edited.assertions[0]!, 'comparable');
+  const answers = [saved!, { ...saved!, id: 'current', observedAt: at(3), followUpAt: at(7), recheck: current }, { ...saved!, id: 'late-copy', observedAt: at(4), followUpAt: null, recheck: earlier }];
+  assert.deepEqual(caseFollowUps(withQuestion({ statement: 'Is the edited page still served?', updatedAt: at(2) }, answers)).map(item => item.review.id), ['current']);
+  const resolved = withQuestion({ state: 'resolved' });
+  assert.deepEqual(caseFollowUps(resolved).map(item => [item.at, item.question]), [[at(5), null]], 'the deadline stands, but the question is closed');
+  const settled = withQuestion({ state: 'resolved' }, [saved!, { ...saved!, id: 'unbound', observedAt: at(4), followUpAt: null, recheck: undefined as never }]);
+  assert.deepEqual(caseFollowUps(settled), []);
+  const undated = withQuestion({}, [saved!, { ...saved!, id: 'undated', observedAt: '', followUpAt: null }]);
+  assert.equal(caseFollowUps(undated).length, 1, 'an undated check cannot be shown to be later');
+  assert.deepEqual(caseFollowUpSources(undated).reviews.length, 2);
 });
