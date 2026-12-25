@@ -1,9 +1,10 @@
+import type { Locator } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { openCaseMetadata, openCaseSection, openConsoleView } from './console-navigation';
 import { createHash } from 'node:crypto';
 import { gzipSync, zipSync } from 'fflate';
 import { expect, test } from './fixtures';
-import { expectFocusedResultsVisible, expectNoHorizontalOverflow, failNextBrowserLocalCollectionReadAfterWrite, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, readBrowserLocalCollection, runBulkScan, useTheme } from './helpers';
+import { expectFocusedResultsVisible, expectNoHorizontalOverflow, failNextBrowserLocalCollectionReadAfterWrite, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, readBrowserLocalCollection, reopenDisclosureAtOnce, runBulkScan, useTheme } from './helpers';
 import { createCase, openCaseResponseWorkspace, openCasesView, openSeededTimelineCase } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { EXTERNAL_FINDINGS_VERSION } from '../packages/interchange/external-findings-import.mts';
@@ -73,6 +74,26 @@ test('a full Case previews excluded actions and branches and saves the original 
   expect(saved.records[0]?.value).toMatchObject({ title: incoming.title, actions: local.actions, branches: local.branches });
 });
 
+test('closing a Case import preview returns to its file control unless the analyst has moved on', async ({ page }) => {
+  await openCasesView(page);
+  const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
+  const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
+  const close = preview.getByRole('button', { name: 'Close Case preview' }), newCase = page.locator('#new-case');
+  const payload = Buffer.from(JSON.stringify(buildCaseExport([responseCase(1, 1, 1)], '2026-09-13T00:00:00.000Z')));
+  const openPreview = async () => {
+    await input.setInputFiles({ name: 'history.json', mimeType: 'application/json', buffer: payload });
+    await expect(preview).toContainText('1 new');
+  };
+  await openPreview(); await close.click();
+  await expect(preview).toHaveCount(0); await expect(input).toBeFocused();
+  await openPreview(); await close.press('Enter');
+  await expect(preview).toHaveCount(0); await expect(input).toBeFocused();
+  await openPreview();
+  await close.evaluate((button: HTMLElement) => { button.focus(); button.click(); document.getElementById('new-case')!.focus(); });
+  await expect(preview).toHaveCount(0); await expect(input).toBeEnabled(); await expect(newCase).toBeFocused();
+  expect((await readBrowserLocalCollection(page, 'cases')).records).toHaveLength(0);
+});
+
 test('a complete maximum-size Case file imports without losing records or notes', async ({ page }, testInfo) => {
   const source = caseStoreAtCapacity();
   const raw = JSON.stringify(buildCaseExport(source.cases, '2026-09-13T00:00:00.000Z'), null, 2);
@@ -137,8 +158,9 @@ test('every accepted finding is reachable and the final deselection stays empty 
     await expect(checkboxes).toHaveCount(10);
     encountered.push(...await checkboxes.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label') ?? '')));
     if (index < 9) {
-      await navigation.getByRole('button', { name: 'Next', exact: true }).click();
-      await expect(navigation.getByRole('button', { name: 'Next', exact: true })).toBeFocused();
+      const next = navigation.getByRole('button', { name: 'Next', exact: true });
+      await next.focus(); await page.keyboard.press('Enter');
+      await expect(next).toBeFocused();
     }
   }
   expect(encountered).toEqual(Array.from({ length: 100 }, (_, index) => `Include finding ${index + 1}: review-${Math.floor(index / 5)}.invalid`));
@@ -231,6 +253,45 @@ test('new files and cancellation reset review selection without writing Cases', 
   await expect(review).toHaveCount(0);
   await expect(fileInput).toBeFocused();
   await expect(page.locator('.case-head')).toHaveCount(0);
+});
+
+test('an import review ends with its panel, even when the panel reopens at once', async ({ page }) => {
+  await openCasesView(page);
+  const before = await readBrowserLocalCollection(page, 'cases');
+  const importer = page.locator('details').filter({ has: page.getByText('Import external observations and claims', { exact: true }) });
+  const toggle = importer.getByText('Import external observations and claims', { exact: true });
+  const fileInput = importer.locator('input[type="file"]'), review = importer.getByRole('region', { name: 'Import content review' });
+  await toggle.press('Enter');
+  await fileInput.setInputFiles(pagedFindingFile(12)); await expect(review).toContainText('12 of 12 findings selected');
+  await reopenDisclosureAtOnce(toggle);
+  await expect(importer).toHaveAttribute('open'); await expect(review).toHaveCount(0);
+  await fileInput.setInputFiles(pagedFindingFile(1));
+  await expect(review).toContainText('1 of 1 finding selected');
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+});
+
+test('finishing or cancelling an import leaves focus with an analyst who has moved on', async ({ page }) => {
+  await openCasesView(page);
+  const importer = page.locator('details').filter({ has: page.getByText('Import external observations and claims', { exact: true }) });
+  await importer.getByText('Import external observations and claims', { exact: true }).click();
+  const fileInput = importer.locator('input[type="file"]'), newCase = page.locator('#new-case');
+  const review = importer.getByRole('region', { name: 'Import content review' });
+  const submit = review.getByRole('button', { name: 'Import into cases', exact: true });
+  // The analyst moves on in the same task, before the action has finished.
+  const activateAndMoveOn = (action: Locator) => action.evaluate((button: HTMLElement) => {
+    button.focus(); button.click(); document.getElementById('new-case')!.focus();
+  });
+  await fileInput.setInputFiles(pagedFindingFile(1));
+  await activateAndMoveOn(review.getByRole('button', { name: 'Cancel', exact: true }));
+  await expect(review).toHaveCount(0); await expect(newCase).toBeFocused();
+  await fileInput.setInputFiles(pagedFindingFile(1)); await expect(submit).toBeEnabled();
+  await failNextBrowserLocalManifestWrite(page, 'cases');
+  await activateAndMoveOn(submit);
+  await expect(caseWorkspaceActionStatus(page)).toContainText('out of storage space');
+  await expect(submit).toBeEnabled(); await expect(newCase).toBeFocused();
+  await activateAndMoveOn(submit);
+  await expect(review).toHaveCount(0); await expect(page.locator('.case-head')).toHaveCount(1);
+  await expect(newCase).toBeFocused();
 });
 
 for (const format of ['json', 'csv'] as const) for (const phase of ['file', 'digest'] as const) for (const exit of ['replace', 'navigate'] as const) {

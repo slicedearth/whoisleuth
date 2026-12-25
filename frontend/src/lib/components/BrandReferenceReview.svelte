@@ -6,6 +6,7 @@
   import { filterGalleryFiles, galleryComparisonUnavailableReason, galleryObservationContext, type GalleryFile } from '#lib/analysis/retained-evidence-gallery.ts';
   import { readRetainedCaseFiles } from '#lib/case-attachments.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import { onDisclosureClose } from '#lib/disclosure-close.ts';
   import ComparisonFrame from './ComparisonFrame.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import Pagination from './Pagination.svelte';
@@ -90,7 +91,7 @@
     loadingLabel="Preparing selected PNG…" unavailableLabel="The local PNG viewer could not be loaded." />
 {/snippet}
 
-<details class="brand-reference-review card" bind:open ontoggle={event => { if (!event.currentTarget.open) { clear(); message = ''; } }}>
+<details class="brand-reference-review card" bind:open {@attach onDisclosureClose(() => { clear(); message = ''; })}>
   <summary>Choose Brand review references</summary>
   {#if open}
     <p>Compare the context of references you have reviewed for {profile.name}. Choose up to {MAX_BRAND_REVIEW_REFERENCES} for this visit.</p>

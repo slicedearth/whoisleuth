@@ -725,6 +725,11 @@ export async function failNextBrowserLocalCollectionReadAfterWrite(
   }, collection);
 }
 
+/** Close an open disclosure and open it again in one task, before the browser can report either change. */
+export async function reopenDisclosureAtOnce(summary: Locator): Promise<void> {
+  await summary.evaluate((element: HTMLElement) => { element.click(); element.click(); });
+}
+
 export async function holdBrowserLocalTransaction(page: Page): Promise<() => Promise<void>> {
   await page.evaluate((databaseName) => new Promise<void>((resolve, reject) => {
     const state = { released: false, finished: false };

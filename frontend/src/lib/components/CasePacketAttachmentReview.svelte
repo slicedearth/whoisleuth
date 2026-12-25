@@ -10,6 +10,7 @@
   import { MAX_PACKET_SHARING_FILES, MAX_PACKET_SHARING_FILE_BYTES, readPacketFileSharingMetadata } from '../../../../packages/cases/case-packet-sharing.mts';
   import { inspectRetainedCaseOriginals, caseOriginalFileState, compareCaseOriginalChecks, assertCaseReviewHandoffCurrent } from '#lib/case-review-package.ts';
   import { captureConsoleReferenceScope, subscribeConsoleReferenceView } from '#lib/console-workflow-state.ts';
+  import { onDisclosureClose } from '#lib/disclosure-close.ts';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import EvidenceFileExport from './EvidenceFileExport.svelte';
   import CasePacketOriginalMatches from './CasePacketOriginalMatches.svelte';
@@ -160,7 +161,7 @@
 </script>
 
 <svelte:window onpagehide={reset} />
-<details class="packet-files" bind:this={root} bind:open={expanded} ontoggle={event => { if (!event.currentTarget.open) reset(); }}>
+<details class="packet-files" bind:this={root} bind:open={expanded} {@attach onDisclosureClose(reset)}>
   <summary>{packetHandoff ? 'Package response packet with selected originals' : `Prepare original files separately · ${references.length} retained references`}</summary>
   {#if expanded}
     <div class="file-review" role="region" aria-label="Recipient file preparation">

@@ -75,6 +75,8 @@ test('every indexed destination exists and hidden guide sections open on direct 
   const documents = documentationSearchDocuments();
   for (const pathname of new Set(documents.map(item => item.href.split('#')[0]!))) {
     await page.goto(pathname);
+    // The session control appears once the page has started. Leaving earlier cancels its modules.
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     for (const document of documents.filter(item => item.href.startsWith(`${pathname}#`))) {
       const id = document.href.split('#')[1]!;
       await expect(page.locator(`[id="${id}"]`), document.href).toHaveCount(1);

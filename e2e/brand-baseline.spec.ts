@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, requiredValue, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalManifestWrite, failNextBrowserLocalCollectionReadAfterWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBrandProfileList, openBrandWorkbench, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, useTheme } from './helpers';
 import { createCase as makeCase } from '../packages/cases/case-record-operations.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -104,6 +104,21 @@ test('temporary Brand references preserve original attribution and clear across 
   } finally { await release(); }
   await summary.click(); await expect(panel.getByRole('list', { name: 'Selected Brand references', exact: true }).getByRole('listitem')).toHaveCount(0);
   await expect(opened).toHaveCount(0); await expect(panel.getByRole('checkbox')).not.toBeChecked();
+  await selectFile('reference.png');
+  // The panel can also close and reopen before the browser reports either change.
+  await panel.getByRole('checkbox').check();
+  const releaseReopened = await holdBrowserLocalTransaction(page);
+  try {
+    const cancel = panel.getByRole('button', { name: 'Cancel preview', exact: true });
+    await preview.click(); await expect(cancel).toBeVisible();
+    await reopenDisclosureAtOnce(summary);
+    await expect(panel).toHaveAttribute('open'); await expect(cancel).toHaveCount(0);
+    await expect(panel.getByRole('list', { name: 'Selected Brand references', exact: true }).getByRole('listitem')).toHaveCount(0);
+    await expect(panel.getByRole('checkbox')).not.toBeChecked();
+  } finally { await releaseReopened(); }
+  // This read waits behind the one that the closed review started.
+  expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  await expect(opened).toHaveCount(0); await expect(panel.getByRole('alert')).toHaveCount(0);
   await selectFile('reference.png');
   await openBrandProfileList(page); await page.getByRole('radio', { name: 'Set Other Brand active', exact: true }).check();
   await expect(panel).toContainText('for Other Brand'); await expect(picker.locator('option')).toHaveCount(1);
@@ -537,7 +552,8 @@ test('a rejected profile write keeps optional drafts for a deliberate retry and 
   await page.getByText('Rights and official channels', { exact: true }).click();
   await failNextBrowserLocalManifestWrite(page, 'brand_profiles');
   const save = page.getByRole('button', { name: 'Save profile', exact: true });
-  await save.click();
+  await save.focus(); await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('out of storage space');
   await expect(save).toBeFocused();
   await expect(page.getByLabel('Brand name', { exact: true })).toHaveValue('Example Brand');
@@ -930,9 +946,8 @@ test('official-site baseline controls fit a narrow mobile viewport without horiz
 });
 
 test('a future Brand Profile schema is never overwritten by an older app', async ({ page }) => {
-  await cleanBrandStorage(page);
   const future = { version: 99, profiles: [{ future: true }] };
-  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: future });
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: future, [ACTIVE_KEY]: null }, { destination: '/brands' });
 
   await expect(page.getByRole('heading', { name: 'Browser-local data unavailable' })).toBeVisible();
   await expect(page.getByText(/created by a newer app version/)).toBeVisible();
@@ -941,20 +956,21 @@ test('a future Brand Profile schema is never overwritten by an older app', async
 });
 
 test('a browser quota failure reports a stable message and preserves the previous profiles', async ({ page }) => {
-  await cleanBrandStorage(page);
   const stored = [profileFixture()];
-  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore(stored) });
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: currentBrandProfileBrowserStore(stored), [ACTIVE_KEY]: null }, { destination: '/brands' });
   const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   await failBrowserLocalManifestWrites(page, 'brand_profiles');
 
   await openBrandProfileList(page);
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByLabel('Brand name').fill('Changed name');
-  await page.getByRole('button', { name: 'Save profile' }).click();
+  const save = page.getByRole('button', { name: 'Save profile', exact: true });
+  await save.focus(); await expect(save).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('out of storage space');
   await expect(page.locator('.local-context-status')).toHaveCount(0);
   await expect(page.getByLabel('Brand name')).toHaveValue('Changed name');
-  await expect(page.getByRole('button', { name: 'Save profile', exact: true })).toBeFocused();
+  await expect(save).toBeFocused();
   const after = await readBrowserLocalCollection(page, 'brand_profiles');
   expect(after.records.map((entry) => entry.value)).toEqual(before.records.map((entry) => entry.value));
 });

@@ -36,11 +36,13 @@
     if (file) { selected = file; previewStatus = ''; }
   }
 
-  async function closePreview(restoreFocus: boolean, status: string) {
+  async function closePreview(focusOrigin: Element | null, status: string) {
     selected = null;
     previewStatus = status;
     await tick();
-    if (restoreFocus && importInput?.isConnected && document.activeElement === document.body) importInput.focus();
+    // A pointer click does not focus the button in every browser, so focus can still be where it was.
+    const focused = document.activeElement;
+    if (focusOrigin && importInput?.isConnected && (focused === document.body || focused === focusOrigin)) importInput.focus();
   }
 </script>
 

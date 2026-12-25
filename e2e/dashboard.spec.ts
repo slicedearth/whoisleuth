@@ -1,6 +1,7 @@
+import type { Locator } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -139,6 +140,41 @@ test('Dashboard reviews selected saved formats locally before opening their dedi
   await expect(picker.getByRole('status')).toContainText('Imported 1 new');
   await summary.press('Enter');
   await expect(fileInput).toHaveCount(0);
+});
+
+test('Saved file review ends with its panel, and closing a review leaves focus with an analyst who has moved on', async ({ page }) => {
+  const retained = createCase({ domain: 'already-saved.example' }, NOW), input = createCase({ domain: 'selected-private.example' }, NOW);
+  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [retained] } }, { destination: '/dashboard' });
+  await openDashboardSecondaryWorkspaces(page);
+  const picker = page.locator('details.saved-file'), summary = picker.getByText('Saved file review', { exact: true });
+  const fileInput = picker.getByLabel('Choose saved file');
+  const open = picker.getByRole('button', { name: 'Preview Case export' }), clear = picker.getByRole('button', { name: 'Clear file review' });
+  const casePreview = picker.getByRole('region', { name: 'Case import preview', exact: true });
+  const choose = async () => {
+    await fileInput.setInputFiles({ name: 'cases.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildCaseExport([input], NOW))) });
+    await expect(open).toBeVisible();
+  };
+  const expectCleared = async () => {
+    await expect(picker).toHaveAttribute('open'); await expect(fileInput).toBeEnabled();
+    await expect(open).toHaveCount(0); await expect(casePreview).toHaveCount(0); await expect(clear).toHaveCount(0);
+  };
+  await summary.press('Enter');
+  await choose(); await reopenDisclosureAtOnce(summary);
+  await expectCleared();
+  await choose(); await open.click(); await expect(casePreview).toContainText('1 new');
+  await reopenDisclosureAtOnce(summary);
+  await expectCleared();
+
+  // The analyst moves on in the same task, before the page has removed the action.
+  const activateAndMoveOn = (action: Locator) => action.evaluate((button: HTMLElement) => {
+    button.focus(); button.click(); button.closest('details')!.querySelector('summary')!.focus();
+  });
+  await choose(); await open.click(); await expect(casePreview).toContainText('1 new');
+  await activateAndMoveOn(casePreview.getByRole('button', { name: 'Close Case preview' }));
+  await expect(casePreview).toHaveCount(0); await expect(fileInput).toBeVisible(); await expect(summary).toBeFocused();
+  await activateAndMoveOn(clear);
+  await expect(clear).toHaveCount(0); await expect(summary).toBeFocused();
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records.map(item => item.value.domain)).toEqual([retained.domain]);
 });
 
 test('Dashboard verifies a response packet before matching exact saved receipts', async ({ page }, testInfo) => {

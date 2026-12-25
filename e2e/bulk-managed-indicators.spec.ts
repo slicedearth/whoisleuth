@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures';
-import { expectNoHorizontalOverflow, openBulkWorkspaceTools, readBrowserLocalCollection, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, openBulkWorkspaceTools, readBrowserLocalCollection, reopenDisclosureAtOnce, useTheme } from './helpers';
 import { captureDownloads } from './bulk-analysis-fixtures';
 import { buildManagedIndicatorRevision, parseManagedIndicatorJson, readManagedIndicatorSet, serializeManagedIndicatorSet } from '../packages/interchange/managed-indicator-set.mts';
 import { MAX_MANAGED_INDICATOR_SET_BYTES } from '../packages/contracts/analyst-interchange.mts';
@@ -65,6 +65,53 @@ async function openRetainedIndicators(page: import('@playwright/test').Page) {
   return section;
 }
 
+test('an indicator comparison ends with its panel, even when the panel reopens at once', { tag: '@timing-sensitive' }, async ({ page }) => {
+  const revision = (await buildManagedIndicatorRevision({ name: 'Selected indicator fixture', basis: 'Reviewed records',
+    expiresAt: '2026-11-04T00:00:00.000Z', selectedDomains: ['www.example.test'],
+    rows: [{ domain: 'www.example.test', availability: 'registered', risk: 85, analystDisposition: 'suspicious', profileContext: { sourceState: 'ready' } }],
+  }, '2026-10-04T00:00:00.000Z')).manifest;
+  await page.goto('/bulk'); await openBulkWorkspaceTools(page, 'indicators');
+  const section = page.getByRole('region', { name: 'Indicator revisions', exact: true });
+  await section.getByLabel('Preview a retained revision').setInputFiles({
+    name: 'revision.json', mimeType: 'application/json', buffer: Buffer.from(serializeManagedIndicatorSet(revision)),
+  });
+  const toggle = section.getByText('Compare with a saved DNS snapshot', { exact: true });
+  const review = section.getByRole('region', { name: 'Exact DNS name comparison', exact: true });
+  const input = review.getByLabel('Saved infrastructure snapshot', { exact: true });
+  const matches = review.getByRole('list', { name: 'Exact queried-name matches', exact: true });
+  const snapshot = 'test/fixtures/infrastructure-observations/infrastructure-observation-v1.json';
+  const expectCleared = async () => {
+    await expect(review).toBeVisible(); await expect(input).toHaveValue('');
+    await expect(matches).toHaveCount(0); await expect(review.getByRole('status')).toHaveCount(0); await expect(review.getByRole('alert')).toHaveCount(0);
+  };
+  await toggle.press('Enter');
+  await input.setInputFiles(snapshot); await expect(matches).toContainText('www.example.test');
+  await reopenDisclosureAtOnce(toggle);
+  await expectCleared();
+
+  // A read of the closed review that is released in the same task cannot show its result in the reopened one.
+  const gate = await page.evaluateHandle(() => {
+    const read = Blob.prototype.arrayBuffer;
+    let release!: () => void, enter!: () => void, finish!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { enter = resolve; }), finished = new Promise<void>(resolve => { finish = resolve; });
+    Blob.prototype.arrayBuffer = async function() {
+      Blob.prototype.arrayBuffer = read; enter();
+      const bytes = await read.call(this); await held; finish(); return bytes;
+    };
+    return { started: () => started, finished: () => finished, release: () => { Blob.prototype.arrayBuffer = read; release(); } };
+  });
+  try {
+    await input.setInputFiles(snapshot); await gate.evaluate(control => control.started());
+    await expect(review.getByRole('status')).toHaveCount(1);
+    await toggle.evaluate(async (summary: HTMLElement, control) => {
+      summary.click(); summary.click(); control.release();
+      await control.finished(); await new Promise(resolve => requestAnimationFrame(resolve));
+    }, gate);
+    await expectCleared();
+  } finally { await gate.evaluate(control => control.release()); await gate.dispose(); }
+  await input.setInputFiles(snapshot); await expect(matches).toContainText('www.example.test');
+});
+
 test('a verified indicator revision compares exact query names in just one local snapshot', async ({ page }) => {
   const now = '2026-10-04T00:00:00.000Z';
   const domains = ['www.example.test', 'edge.example.test', 'example.test'];
@@ -108,7 +155,8 @@ test('retained indicators require an explicit reviewed withdrawal and preserve n
   await form.getByLabel('Withdraw candidate.example.test', { exact: true }).check();
   await form.getByLabel('Review basis', { exact: true }).fill('The reviewed attribution was corrected.');
   const prepare = form.getByRole('button', { name: 'Prepare revision preview' });
-  await prepare.click();
+  await prepare.focus(); await expect(prepare).toBeFocused();
+  await page.keyboard.press('Enter');
   const preview = section.getByRole('region', { name: 'Prepared indicator revision' });
   await expect(preview).toContainText('candidate.example.test · withdrawn');
   await expect(prepare).toBeFocused();

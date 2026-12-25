@@ -27,7 +27,7 @@
     conversionReport: ExternalFindingConversionReport | null;
     cases: readonly CaseRecord[];
     applying: boolean;
-    onimport: (selected: ExternalImportPreview, targetCaseId: string) => void | Promise<void>;
+    onimport: (selected: ExternalImportPreview, targetCaseId: string, submitter: HTMLElement) => void | Promise<void>;
     oncancel: () => void;
   } = $props();
 
@@ -58,12 +58,12 @@
     excluded = included ? excluded.filter((value) => value !== index) : [...new Set([...excluded, index])];
   }
 
-  function importSelection() {
+  function importSelection(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
     if (applying || !selectedCount) return;
     const selected: ExternalImportPreview = preview.kind === 'findings'
       ? { kind: 'findings', document: { ...preview.document, findings: preview.document.findings.filter((_, index) => !excluded.includes(index)) } }
       : { kind: 'intelligence', document: { ...preview.document, items: preview.document.items.filter((_, index) => !excluded.includes(index)) } };
-    void onimport(selected, targetCaseId);
+    void onimport(selected, targetCaseId, event.currentTarget);
   }
 
   function countLabel(count: number, singular: string) { return `${count} ${singular}${count === 1 ? '' : 's'}`; }

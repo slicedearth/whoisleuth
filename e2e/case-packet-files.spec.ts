@@ -1,11 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { caseRecord, openCaseResponseWorkspace, openSeededTimelineCase } from './case-test-fixtures';
 import { currentActionFixture, openPacketWizardStep } from './case-response-fixtures';
 import { openRetainedFiles, storedFiles } from './case-attachment-fixtures';
-import { expectNoHorizontalOverflow, readBrowserLocalCollection, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, readBrowserLocalCollection, reopenDisclosureAtOnce, useTheme } from './helpers';
 import { inspectInvestigationPackage } from '../packages/investigation/investigation-package.mts';
 import { decryptInvestigationPackage } from '../packages/investigation/investigation-package-crypto.mts';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
@@ -314,23 +314,53 @@ async function holdOriginalRead(page: Page) {
   }, [...original]);
 }
 
+/** Start the check and return the native signal that this single action creates, without changing its behaviour. */
+const startObservedCheck = (check: Locator) => check.evaluateHandle((button: HTMLButtonElement) => {
+  const Native = window.AbortController;
+  const signals: AbortSignal[] = [];
+  window.AbortController = class extends Native {
+    constructor() { super(); signals.push(this.signal); }
+  };
+  try { button.click(); } finally { window.AbortController = Native; }
+  if (signals.length !== 1) throw new Error('Expected a signal for the original-file check.');
+  return signals[0]!;
+});
+
+test('closing original-file preparation and reopening it at once clears the check and aborts a held one', { tag: '@timing-sensitive' }, async ({ page }) => {
+  const { packet, review, before } = await prepareReview(page);
+  const toggle = packet.getByText('Prepare original files separately · 2 retained references', { exact: true });
+  const check = review.getByRole('button', { name: 'Check all Case originals', exact: true });
+  const status = review.getByRole('status', { name: 'Recipient original-file check', exact: true });
+  const selected = review.getByRole('checkbox', { name: /^selected\.json/ });
+  await check.click(); await expect(status).toContainText('2 verified · 0 missing · 0 unverified'); await selected.check();
+  await reopenDisclosureAtOnce(toggle);
+  await expect(status).toContainText('has not been checked'); await expect(selected).not.toBeChecked();
+  const gate = await holdOriginalRead(page);
+  try {
+    await expect(check).toBeEnabled();
+    const signal = await startObservedCheck(check);
+    try {
+      await gate.evaluate(control => control.wait());
+      const aborted = await toggle.evaluate(async (summary: HTMLElement, [active, control]) => {
+        summary.click(); summary.click(); control.release();
+        await Promise.resolve();
+        return active.aborted;
+      }, [signal, gate] as const);
+      expect(aborted).toBe(true);
+      await expect(status).toContainText('has not been checked'); await expect(check).toBeEnabled();
+    } finally { await signal.dispose(); }
+    await check.click(); await expect(status).toContainText('2 verified · 0 missing · 0 unverified'); await expect(selected).not.toBeChecked();
+    expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
+  } finally { await gate.evaluate(control => control.release()); await gate.dispose(); }
+});
+
 test('closing original-file preparation aborts a held byte check before reopening', { tag: '@timing-sensitive' }, async ({ page }) => {
   const { packet, review, before } = await prepareReview(page);
   const gate = await holdOriginalRead(page);
   try {
     const check = review.getByRole('button', { name: 'Check all Case originals', exact: true });
     await expect(check).toBeEnabled();
-    // Observe the native signal created by this single action without changing its behaviour.
-    const signal = await check.evaluateHandle((button: HTMLButtonElement) => {
-      const Native = window.AbortController;
-      const signals: AbortSignal[] = [];
-      window.AbortController = class extends Native {
-        constructor() { super(); signals.push(this.signal); }
-      };
-      try { button.click(); } finally { window.AbortController = Native; }
-      if (signals.length !== 1) throw new Error('Expected a signal for the original-file check.');
-      return signals[0]!;
-    });
+    const signal = await startObservedCheck(check);
     try {
       await gate.evaluate(control => control.wait());
       expect(await signal.evaluate(value => value.aborted)).toBe(false);
