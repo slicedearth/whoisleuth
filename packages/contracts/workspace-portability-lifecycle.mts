@@ -34,6 +34,8 @@ import {
   MAX_WATCHLISTS,
   MAX_WATCHLIST_HISTORY_EVENTS,
   MAX_WATCHLIST_DOMAINS,
+  MAX_WATCHLIST_OUTSTANDING_REFERENCES,
+  MAX_WATCHLIST_OUTSTANDING_SETS,
   MAX_WATCHLIST_OUTSTANDING_STEPS,
   SHORTLIST_SCHEMA,
   MAX_SHORTLIST_ENTRIES,
@@ -197,6 +199,8 @@ const WORKSPACE_LIFECYCLE_DEFINITIONS: readonly WorkspaceLifecycleDefinition[] =
       { id: 'watch-conditions', path: 'watchlists[].domainMetadata[].contexts[].conditions', maximum: MAX_WATCH_CONDITIONS, handling: 'truncate' },
       { id: 'outstanding-domains', path: 'watchlists[].outstanding.members', maximum: MAX_WATCHLIST_DOMAINS, handling: 'reject' },
       { id: 'outstanding-values', path: 'watchlists[].outstanding.members[].changes[].steps', maximum: MAX_WATCHLIST_OUTSTANDING_STEPS, handling: 'drop_value' },
+      { id: 'outstanding-references', path: 'watchlists[].outstanding.members[].reviews[].settled.ids', maximum: MAX_WATCHLIST_OUTSTANDING_REFERENCES, handling: 'truncate' },
+      { id: 'outstanding-sets', path: 'watchlists[].outstanding.members[].sets', maximum: MAX_WATCHLIST_OUTSTANDING_SETS, handling: 'truncate' },
     ],
     portable: {
       descriptor: WATCHLIST_EXPORT_COMPATIBILITY,

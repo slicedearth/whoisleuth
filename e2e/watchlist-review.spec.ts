@@ -5,10 +5,11 @@ import { inboxReviewControls, openConsoleView, openInboxReview } from './console
 import { expect, test } from './fixtures';
 import {
   currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, migrateLegacyBrowserData,
-  readBrowserLocalCollection, useTheme,
+  readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme,
 } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
+import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore } from '../packages/workspace/watchlist-store.mts';
 import { reviewScheduledWatchlistChanges, createScheduledWatchlist, emptyScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 
 const START = Date.UTC(2026, 8, 1);
@@ -165,6 +166,33 @@ test('two Brands review one domain separately, and a stale or failed review chan
   await expect(waitingPanel(page)).toContainText('No recorded change is waiting for a review.');
 });
 
+test('an imported copy keeps the work it cannot account for and never confirms a value that was not checked', async ({ page }) => {
+  await page.clock.setFixedTime(at(20));
+  const copy = (first: string, changed: string, check: number) => append(append(null, [row(CHANGED, 0, { pageTitle: first }), row(SHARED, 0)], 0),
+    [row(CHANGED, check - 1, { pageTitle: changed }), row(SHARED, check)], check);
+  const mine = copy('Site A', 'Site B', 3), other = copy('Site C', 'Site B', 3), domains = watchlistOutstanding(other).members;
+  const reviewed = { ...other, outstanding: { ...watchlistOutstanding(other), members: domains.map(member => ({ ...member, reviews: [{ brandProfileId: null, reviewedAt: at(4), through: member.n }] })) } };
+  await seed(page, { Review: mine }, '/monitor?view=watchlists&watchlist=Review');
+  const waiting = waitingPanel(page).locator('.waiting-row'), bring = async (entry: WatchlistEntry) => {
+    await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'copy.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(currentBrowserLocalDocument('watchlists', { watchlists: { Review: entry } }))) });
+    await expect(page.getByRole('status').filter({ hasText: /^Imported/u })).toBeVisible();
+  };
+  await expect(waiting).toHaveCount(1);
+  await expect(waiting).toContainText('Found by the latest check.');
+  await expect(waiting.locator(`time[datetime="${at(2)}"]`)).toHaveCount(1);
+  await expect(waiting.locator(`time[datetime="${at(3)}"]`)).toHaveCount(0);
+  await bring(normalizeWatchlistEntry(reviewed));
+  await expect(waiting).toContainText(/Site A\s*→\s*Site B/u);
+  // A newer copy that started from another title says nothing about the change that is waiting here.
+  await bring(append(null, [row(CHANGED, 6, { pageTitle: 'Site D' }), row(SHARED, 6)], 6));
+  await expect(waiting).toHaveCount(1);
+  await expect(waiting).toContainText('The latest check shows a different value');
+  await expect(waiting).not.toContainText('Still the same');
+  await page.goto('/dashboard');
+  await expect(page.getByRole('region', { name: 'Attention needed', exact: true })).toContainText(CHANGED);
+});
+
 test('a review date that passes while the page is open brings the domain back until it is moved or cleared', async ({ page }) => {
   await page.clock.install({ time: at(9) });
   let entry = append(null, NAMES.map(domain => row(domain, 0)), 0);
@@ -189,6 +217,69 @@ test('a review date that passes while the page is open brings the domain back un
   await expect(rows).toHaveCount(1);
   await rows.getByRole('button', { name: `Clear date for ${CHANGED}` }).click();
   await expect(rows).toHaveCount(0);
+});
+
+test('a due domain with an undated check is told apart from one that was never checked', async ({ page }) => {
+  await page.clock.setFixedTime(at(20));
+  let entry = append(null, [row(CHANGED, 0, { observedAt: null }), row(SHARED, 0)], 0);
+  entry = append(entry, [row(CHANGED, 1, { observedAt: null, pageTitle: 'Site B' }), row(SHARED, 1)], 1);
+  const context = { brandProfileId: null, priority: 'p2', reason: 'Renewal decision', changedAt: at(0), reviewDueAt: at(10) };
+  entry = normalizeWatchlistEntry({ ...entry, results: entry.results.filter(item => item.domain !== SHARED),
+    domainMetadata: [CHANGED, SHARED].map(domain => ({ domain, contexts: [context] })) });
+  await seed(page, { Review: entry }, '/monitor?view=watchlists&watchlist=Review');
+  const rows = waitingPanel(page).locator('.waiting-row'), undated = rows.filter({ hasText: CHANGED }), missing = rows.filter({ hasText: SHARED });
+  await expect(rows).toHaveCount(2);
+  await expect(undated).toContainText('Review date reached:');
+  await expect(undated).toContainText('has no recorded observation time');
+  await expect(undated).not.toContainText('No check of this domain is saved');
+  await expect(missing).toContainText('Review date reached:');
+  await expect(missing).toContainText('No check of this domain is saved');
+  await expect(missing).not.toContainText('has no recorded observation time');
+});
+
+test('a registrar preview names the publisher of every change that it lists', async ({ page }) => {
+  await page.clock.setFixedTime(at(20));
+  const registrar = (check: number, registrarName: string, registrationSource: string) => [row(CHANGED, check, { registrarName, registrationSource }), row(SHARED, check)];
+  let entry: WatchlistEntry | null = null;
+  for (const [check, name, source] of [[0, 'Registrar A', 'rdap'], [1, 'Registrar X', 'whois'], [2, 'Registrar B', 'rdap'], [3, 'Registrar Y', 'whois'], [4, 'Registrar X', 'whois']] as const) {
+    entry = append(entry, registrar(check, name, source), check);
+  }
+  await seed(page, { Review: entry! }, '/monitor?view=watchlists&watchlist=Review');
+  const reasons = page.getByRole('region', { name: 'Domain watch reasons and priorities' });
+  await reasons.getByRole('checkbox', { name: new RegExp(`^${CHANGED}`, 'u') }).check();
+  await reasons.getByLabel('New watch reason').fill('Same registrar');
+  await reasons.getByRole('radio', { name: 'Choose conditions' }).check();
+  await reasons.getByRole('checkbox', { name: /registrar/iu }).check();
+  await reasons.getByRole('button', { name: 'Preview selected priority changes' }).click();
+  const prompts = reasons.getByRole('region', { name: 'Domain priority change preview' }).locator('details ol > li');
+  await expect(prompts).toHaveCount(3);
+  const rdap = prompts.filter({ hasText: 'RDAP' }), whois = prompts.filter({ hasText: 'WHOIS' });
+  await expect(rdap).toHaveCount(1);
+  await expect(rdap).toContainText('Registrar A → Registrar B');
+  await expect(rdap).not.toContainText('returned to the earlier value');
+  await expect(whois).toHaveCount(2);
+  await expect(whois.first()).toContainText('Registrar X → Registrar Y');
+  await expect(whois.first()).toContainText('returned to the earlier value');
+});
+
+test('a restored check is shown as a return only when it is later than the change that broke the condition', async ({ page }) => {
+  await page.clock.setFixedTime(at(20));
+  const answer = (check: number, registrarName: string, registrationSource: string) => [row(CHANGED, check, { registrarName, registrationSource })];
+  const list = (source: string, restoredAt: number): WatchlistEntry => {
+    const start = append(null, answer(0, 'Registrar A', source), 0);
+    const context = { brandProfileId: null, priority: 'p3', reason: 'Same registrar', changedAt: at(0), reviewDueAt: null, conditions: [{ id: 'registrar', confirmedAt: at(0), source, value: 'Registrar A' }] };
+    const broken = append(normalizeWatchlistEntry({ ...start, domainMetadata: [{ domain: CHANGED, contexts: [context] }] }), answer(3, 'Registrar B', source), 3);
+    const lists = { Review: broken };
+    return applyReviewedHostedWatchlistRestore(lists, planHostedWatchlistRestore(lists, 'Review', append(null, answer(restoredAt, 'Registrar A', source), restoredAt))).Review!;
+  };
+  for (const [source, restoredAt, returned] of [['rdap', 2, false], ['whois', 3, false], ['whois', 4, true]] as const) {
+    await seed(page, { Review: list(source, restoredAt) }, '/monitor?view=watchlists&watchlist=Review');
+    const waiting = waitingPanel(page).locator('.waiting-row'), condition = waiting.getByRole('list', { name: 'Watch conditions' });
+    await expect(waiting).toHaveCount(1);
+    await expect(condition).toContainText(returned ? 'Stopped holding, then held again' : 'Stopped holding, could not confirm since');
+    await expect(condition).toContainText('Registrar B');
+    if (!returned) await expect(condition).not.toContainText('then held again');
+  }
 });
 
 test('a saved condition is previewed against past checks and brings the domain back when it stops holding', async ({ page }, testInfo) => {
@@ -251,7 +342,7 @@ test('a hosted review is shared, covers only the shown changes and reloads after
   const created = createScheduledWatchlist({ id: 'hosted-watchlist01', name: 'Priority domains', intervalHours: 24, now: at(0),
     entry: { updatedAt: at(0), results: [quiet(SHARED, 0, 'First Registrar'), quiet(CHANGED, 0, 'First Registrar')], baseline: [], history: [] } });
   let entry = append(created.entry as never, [SHARED, CHANGED].map(domain => quiet(domain, 1, 'First Registrar')), 1, 'fast');
-  entry = append(entry, [SHARED, CHANGED].map(domain => quiet(domain, 2, 'Second Registrar')), 2, 'fast');
+  entry = append(entry, [quiet(SHARED, 1.5, 'Second Registrar'), quiet(CHANGED, 2, 'Second Registrar')], 2, 'fast');
   let state = { ...emptyScheduledMonitorState(), watchlists: [{ ...created, entry: entry as never }] };
   const commands: Record<string, unknown>[] = [];
   const response = (extra: object = {}) => {
@@ -278,6 +369,9 @@ test('a hosted review is shared, covers only the shown changes and reloads after
   const panel = waitingPanel(page), rows = panel.locator('.waiting-row');
   await expect(rows).toHaveCount(2);
   await expect(panel).toContainText('applies to everyone signed in to this deployment');
+  for (const [domain, checked] of [[SHARED, 1.5], [CHANGED, 2]] as const) {
+    await expect(rows.filter({ hasText: domain }).locator(`time[datetime="${at(checked)}"]`)).toHaveCount(1);
+  }
   await panel.getByRole('button', { name: `Mark as reviewed: changes to ${SHARED}` }).click();
   await expect(rows).toHaveCount(1);
   await expect(panel.getByRole('status').filter({ hasText: 'marked as reviewed' })).toBeVisible();
@@ -296,4 +390,40 @@ test('a hosted review is shared, covers only the shown changes and reloads after
   await page.setViewportSize({ width: 320, height: 800 });
   await expectNoHorizontalOverflow(page);
 });
+});
+
+for (const supplied of [false, true]) test(`a Bulk answer ${supplied ? 'with' : 'without'} an observation time ${supplied ? 'can' : 'cannot'} date or confirm a change in Monitor`, async ({ page }) => {
+  let state = 'registered';
+  await page.route('**/api/lookup?*', async route => {
+    const domain = new URL(route.request().url()).searchParams.get('q')!;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      ...(supplied ? { observedAt: new Date().toISOString() } : {}),
+      availability: { applicable: true, domain, state, confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  await page.goto('/bulk');
+  for (const next of ['registered', 'available', 'available']) {
+    state = next;
+    await runBulkScan(page, [CHANGED]);
+    await selectBulkResultView(page, 'Review');
+    const inspector = page.getByRole('region', { name: 'Review one result' });
+    await inspector.getByLabel('Monitor list for the current row').fill('Review');
+    await inspector.getByRole('button', { name: 'Save current to Monitor' }).click();
+    await expect(inspector.getByRole('status')).toContainText(`Saved ${CHANGED} to Review`);
+  }
+  await page.goto('/monitor?view=watchlists&watchlist=Review');
+  const change = waitingPanel(page).locator('.waiting-row');
+  await expect(change).toHaveCount(1);
+  if (supplied) await expect(change).toContainText('Still the same at the latest check.');
+  else {
+    await expect(change).toContainText(/Time unknown.*could not confirm this/u);
+    await expect(change).not.toContainText('Still the same');
+  }
+  const saved = (await savedEntry(page)).records[0]!.value.results[0]!;
+  expect(saved.observedAt).toEqual(expect.any(String));
+  expect(saved.observedAtBasis).toBe(supplied ? undefined : 'receipt');
+  await page.goto('/monitor?view=inbox&queue=all');
+  await expect(inboxReviewControls(page)).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Review items', exact: true })).toContainText(supplied ? /complete/iu : /partial/iu);
 });

@@ -341,9 +341,9 @@ The state file keeps every accepted change until you review it, even after the
 checks around it have left the six-check history.
 
 1. Run `whoisleuth monitor-review monitor-state.json` to see each changed domain,
-   its values and check times, and the last run of each list. Add
-   `--select <domain>` to see one domain; repeat it for more. This reads the file
-   and makes no requests.
+   its values, when that domain itself was checked, what its latest check shows
+   and the last run of each list. Add `--select <domain>` to see one domain;
+   repeat it for more. This reads the file and makes no requests.
 2. After reviewing the changes, run the command printed at the end, which adds
    `--acknowledge <review code>`. The code covers exactly the changes shown. If a
    later cycle or another review changed them, nothing is recorded and you are

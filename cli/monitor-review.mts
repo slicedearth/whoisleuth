@@ -7,7 +7,7 @@ import { reviewScheduledWatchlistChanges } from '../packages/monitoring/schedule
 import { LOCAL_MONITOR_REVIEW_SCHEMA, LOCAL_MONITOR_REVIEW_VERSION } from '../packages/contracts/monitoring-plan.mts';
 import { watchlistOutstanding } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview, outstandingReviewToken } from '../packages/workspace/watchlist-outstanding.mts';
-import { outstandingChangeSummaries, outstandingLimitNote } from '../packages/workspace/watchlist-outstanding-summary.mts';
+import { outstandingChangeSummaries, outstandingLimitNote, outstandingStatus } from '../packages/workspace/watchlist-outstanding-summary.mts';
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
@@ -17,11 +17,12 @@ function waitingChanges(state: LocalState, selected: ReadonlySet<string> | null)
   return state.scheduler.watchlists.flatMap(list => watchlistOutstanding(list.entry).members.flatMap(member => {
     if (selected && !selected.has(member.domain)) return [];
     const view = outstandingForReview(member, null);
-    return view ? [{ listId: list.id, list: list.name, view, token: outstandingReviewToken(view) }] : [];
+    return view ? [{ listId: list.id, list: list.name, view, token: outstandingReviewToken(view),
+      status: outstandingStatus(view, list.entry.results.find(row => row.domain === member.domain)) }] : [];
   }));
 }
 
-/** One code for exactly the changes in this output. A later change or review gives a different code. */
+/** One code for the changes in this output. A later change or review gives a different code. */
 function reviewCode(items: ReturnType<typeof waitingChanges>): string {
   const shown = items.map(item => [item.listId, item.view.domain, item.token]);
   return sha256IdentityHex(new TextEncoder().encode(JSON.stringify(shown))).slice(0, 24);
@@ -60,8 +61,8 @@ export function reviewLocalMonitorChanges(raw: string, options: Readonly<{ domai
     reviewedDomains: reviewed, waitingDomains: items.length, waitingChanges: items.reduce((total, item) => total + item.view.count, 0),
     reviewCode: items.length ? reviewCode(items) : null,
     lists,
-    items: items.map(({ list, view }) => ({ list, domain: view.domain, changes: view.count, firstAt: view.firstAt, lastAt: view.lastAt, undated: view.undated,
-      fields: outstandingChangeSummaries(view).map(({ field: _field, ...change }) => change), limited: outstandingLimitNote(view) })),
+    items: items.map(({ list, view, status }) => ({ list, domain: view.domain, changes: view.count, firstAt: view.firstAt, lastAt: view.lastAt, undated: view.undated,
+      fields: outstandingChangeSummaries(view).map(({ field: _field, ...change }) => change), latestCheck: status, limited: outstandingLimitNote(view) })),
     networkRequestsMade: false, stateChanged: reviewed > 0,
     limitations: ['A change here is a difference between two comparable checks. It does not show that a domain is safe or harmful.',
       'A check that failed or was incomplete neither adds a change nor removes one.'],
@@ -82,8 +83,8 @@ export function formatLocalMonitorReview(document: ReviewDocument, command: stri
     for (const change of item.fields) {
       lines.push(`  ${change.label}${change.source ? ` from ${change.source}` : ''}: ${safeTerminalValue(change.values, '—', 600)}${change.reversed ? ' (back to the earlier value)' : ''}`);
       for (const step of change.steps) lines.push(`    ${step.at ?? 'time not recorded'}  ${step.mode}: ${safeTerminalValue(step.value)}`);
-      if (change.unconfirmed) lines.push(`    ${plural(change.unconfirmed, 'later check')} could not confirm the latest value.`);
     }
+    lines.push(`  ${safeTerminalValue(item.latestCheck.text, '—', 600)}`);
     if (item.limited) lines.push(`  ${safeTerminalValue(item.limited, '—', 600)}`);
   }
   lines.push('');

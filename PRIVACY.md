@@ -142,16 +142,23 @@ Each watchlist member can also keep the time of its own last check. If a Bulk
 response gives no overall time, the saved row keeps the time this browser
 received it, marked as a receipt time. Local storage, watchlist and Bulk
 exports, and workspace backups include these details. Bulk review manifests and
-indicator files leave a receipt time out. In older records these details stay
-unknown and are never filled in.
+indicator files leave a receipt time out. A deliberately scheduled watchlist
+leaves out each domain's receipt time and its mark. It still sends the time of
+the list's latest check and the check times in its history, and these can be the
+times at which this browser received a Bulk response.
+In older records these details stay unknown and are never filled in.
 
 Watchlists also keep each recorded change until you mark it as reviewed or
 remove its domain or list, even after the check that found it leaves the recent
 history. A kept change holds the field, its RDAP, WHOIS or DNS source, the
-earlier value, up to four later values with their check times, and a count. The
-list also records when each Brand's changes were last reviewed. This detail can
-include page titles, registrar names, nameservers and dates. It is included in
-watchlist exports and workspace backups. Keeping it makes no additional requests.
+earlier value, up to four later values with the time that domain was checked,
+and a count. The list also records when each Brand's changes were last reviewed.
+For reviewed changes and for values that were left out, it keeps their number
+and short codes calculated from them, so that another copy of the list can be
+compared without bringing them back.
+This detail can include page titles, registrar names, nameservers and dates. It
+is included in watchlist exports and workspace backups. Keeping it makes no
+additional requests.
 
 A watch reason can also hold up to six fixed conditions, such as no mail server
 or the same registrar. Each keeps the time of the check that confirmed it and,
@@ -737,8 +744,9 @@ credentials. Normal Lookup does not refresh the file or install a schedule.
 Optional scheduled monitoring is disabled by default. When configured, the
 worker retains only the bounded application-encrypted compact watchlist
 projection, including each member's check time, source-labelled registration
-baselines, the changes that still await a review and when they were last
-reviewed, and ordinary storage metadata needed to operate it. The configured
+baselines, the changes that still await a review, the number of reviewed ones
+and short codes for them, when they were last reviewed, and ordinary storage
+metadata needed to operate it. The configured
 store (the hosting platform's Blob store or a private SQLite file on a
 self-hosted Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key

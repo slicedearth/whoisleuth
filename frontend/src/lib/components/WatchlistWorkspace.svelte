@@ -89,7 +89,7 @@
   const review=$derived.by(()=>{passed;return waitingWatchlistRows(watchlists,new Date().toISOString(),{reviewState,brandName:id=>brandNames.get(id)??null});});
   $effect(()=>{if(review.next!==null&&$reviewClock>=review.next)passed=$reviewClock;});
   const waitingCount=(name:string)=>new Set(review.lists.get(name)?.filter(row=>!row.setAside).map(row=>row.domain)).size;
-  const checked=$derived(new Map(entry?.results.map(row=>[row.domain,typeof row.observedAt==='string'?row.observedAt:null])));
+  const checked=$derived(new Map(entry?.results.map(row=>[row.domain,row])));
   async function reschedule(row:WaitingWatchlistRow,reviewDueAt:string|null){
     if(!row.context)throw new Error('This domain has no saved watch context. Nothing was changed.');
     onreviewed(await updateWatchContexts(row.name,[{domain:row.domain,expected:row.context,input:{...row.context,reviewDueAt}}]));
@@ -238,7 +238,7 @@
           <div class="domain-events">
             {#each [...domainHistory.events].reverse() as event}
               <article>
-                <div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span></div>
+                <div class="event-head"><EvidenceTimestamp value={event.observedAt ?? event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span>{#if !event.observedAt && event.checkedAt}<small>Time of the list’s check; this domain’s own time was not recorded</small>{/if}</div>
                 {#each event.groups as group}
                   <section class="change-group" aria-label={`${group.label} changes`}>
                     <h4>{group.label}</h4>

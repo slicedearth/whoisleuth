@@ -187,12 +187,13 @@ describe('analyst review inbox', () => {
     const recent = { ...older, checkedAt: '2026-07-28T07:00:00Z', changes: older.changes.map((change) => ({ ...change, domain: 'recent.example' })) };
     const project = (history: WatchlistCollection[string]['history']) => buildAnalystReviewInbox({ watchlists: watched({ Priority: { ...source.Priority!, results, history } }) }, NOW).items
       .filter(item => item.caseDomain !== null).map(item => [item.caseDomain, item.observedAt, item.age, item.completeness]).sort();
-    const separate = [['changed.invalid', '2026-07-27T10:00:00.000Z', 'current', 'complete'], ['recent.example', '2026-07-28T07:00:00.000Z', 'current', 'complete']];
+    // The older format kept only the time of the list's check, which does not say when either domain was observed.
+    const separate = [['changed.invalid', '', 'unknown', 'partial'], ['recent.example', '', 'unknown', 'partial']];
     assert.deepEqual(project([older, recent]), separate);
     assert.deepEqual(project([recent, older]), separate);
-    const unknown = project([{ ...older, checkedAt: null }, recent]);
-    assert.deepEqual(unknown[0], ['changed.invalid', '', 'unknown', 'partial'], 'a missing check time is shown, not guessed');
-    assert.deepEqual(unknown[1], separate[1]);
+    assert.deepEqual(project([{ ...older, checkedAt: null }, recent]), separate);
+    const dated = { ...recent, changes: recent.changes.map(change => ({ ...change, observedAt: '2026-07-28T06:00:00.000Z' })) };
+    assert.equal(project([older, dated])[1]![1], '2026-07-28T06:00:00.000Z', 'a recorded time of the domain itself is kept');
   });
 
   test('orders unknown dates and then newest observations without a non-finite comparator', () => {
@@ -214,7 +215,7 @@ describe('analyst review inbox', () => {
     assert.equal(inbox.counts.all, 5);
     assert.equal(inbox.counts.overdue, 1);
     assert.equal(inbox.items[0]?.kind, 'case_action');
-    assert.deepEqual(inbox.items.filter((item) => item.kind === 'watchlist_change').map(item => [item.caseDomain, item.completeness]).sort(), [[null, 'partial'], ['changed.invalid', 'complete']]);
+    assert.deepEqual(inbox.items.filter((item) => item.kind === 'watchlist_change').map(item => [item.caseDomain, item.completeness]).sort(), [[null, 'partial'], ['changed.invalid', 'partial']]);
     assert.equal(inbox.items.find((item) => item.kind === 'case')?.completeness, 'inconclusive');
     assert.equal(inbox.items.find((item) => item.kind === 'bulk_session')?.href, '/bulk#bulk-sessions-title');
     assert.equal(inbox.admission.displayed, 5);

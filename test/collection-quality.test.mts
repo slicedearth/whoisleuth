@@ -155,7 +155,7 @@ describe('Watchlist qualified baselines', () => {
     const changed = appendWatchlistScan(first, [raw({ hasExternalPasswordForm: true })], { checkedAt: LATER, mode: 'deep' });
     assert.deepEqual(changed.changes.filter(change => change.field === 'hasExternalPasswordForm'), [{
       domain: 'example.test', field: 'hasExternalPasswordForm', before: false, after: true,
-      kind: 'risk_signal_added', tone: 'danger',
+      kind: 'risk_signal_added', tone: 'danger', observedAt: null,
     }]);
     const failed = appendWatchlistScan(changed.entry, [raw({ hasExternalPasswordForm: false, webCollectionQuality: FAILED })], { checkedAt: '2026-09-03T00:00:00.000Z', mode: 'deep' });
     assert.equal(failed.changes.some(change => change.field === 'hasExternalPasswordForm'), false);

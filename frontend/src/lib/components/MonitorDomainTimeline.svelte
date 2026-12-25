@@ -7,6 +7,7 @@
 
   type TimelineEvent = {
     checkedAt: string | null;
+    observedAt: string | null;
     mode: string;
     groups: Array<{ key: string; label: string; changes: unknown[] }>;
   };
@@ -19,9 +20,11 @@
     formatDate: (value: string | null) => string;
   } = $props();
 
+  /** A column without the domain's own time stands at the time of the list's check, and the note says so. */
+  const listTimes = $derived(events.filter(event => !event.observedAt && event.checkedAt).length);
   const timeline = $derived(projectMonitorTimeline(events.map((event, index): MonitorTimelineInput => ({
     id: `${event.checkedAt}-${index}`,
-    checkedAt: event.checkedAt,
+    checkedAt: event.observedAt ?? event.checkedAt,
     mode: event.mode,
     groups: event.groups.map((group) => ({
       key: group.key,
@@ -32,6 +35,7 @@
 </script>
 
 {#if timeline.undatedEvents}<p class="undated">{timeline.undatedEvents} retained check{timeline.undatedEvents === 1 ? ' has' : 's have'} an unknown time and cannot be placed on the dated chart. The details remain below.</p>{/if}
+{#if listTimes}<p class="undated">{listTimes === 1 ? '1 check has' : `${listTimes} checks have`} no recorded time for this domain itself. The chart uses the time of the whole list’s check instead, and the domain may have been observed earlier.</p>{/if}
 {#if timeline.events.length && timeline.lanes.length}
   <section class="timeline" aria-labelledby="domain-change-timeline-title">
     <header><div><p class="eyebrow">Change sequence</p><h4 id="domain-change-timeline-title">Domain check history</h4></div>{#if timeline.truncated}<span>Partial visual</span>{/if}</header>

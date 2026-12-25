@@ -349,7 +349,10 @@ function watchlistTimelineItems(watchlists: WatchlistCollection, now: string | n
         completeness: complete ? 'complete' : event.conclusiveCount > 0 ? 'partial' : 'inconclusive',
         truncated: event.omittedChanges > 0,
         derived: false,
-        limitations: ['A retained check represents this browser-local history only. Missing days do not prove that no monitoring occurred.'],
+        limitations: [
+          'A retained check represents this browser-local history only. Missing days do not prove that no monitoring occurred.',
+          'This is the time of the list check. One of its domains can have been checked earlier, or can have no recorded observation time.',
+        ],
       });
     }
   }

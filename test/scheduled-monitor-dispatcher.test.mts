@@ -1255,6 +1255,6 @@ test('the scheduled change limit clips an event but not the record of which doma
   const { state } = pruneScheduledMonitorHistoryToStaticBudget({ ...emptyScheduledMonitorState(), watchlists: [{ ...list, entry: second.entry }] });
   const event = required(state.watchlists[0]?.entry.history.at(-1));
   assert.deepEqual([event.changes.length, event.omittedChanges], [100, 300]);
-  const latest = required(state.watchlists[0]?.entry.outstanding).members.map(member => [member.domain, required(outstandingForReview(member, null)).changes.filter(change => change.steps.at(-1)!.at === event.checkedAt).length]);
+  const latest = required(state.watchlists[0]?.entry.outstanding).members.map(member => [member.domain, required(outstandingForReview(member, null)).changes.filter(change => change.steps.at(-1)!.at === null && change.steps.at(-1)!.recordedBy === event.checkedAt).length]);
   assert.deepEqual(new Map(latest as [string, number][]), new Map(names.map(name => [name, 4])));
 });

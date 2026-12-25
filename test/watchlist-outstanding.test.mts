@@ -147,10 +147,15 @@ test('tied or older imports, repeated files and another copy cannot clear, dupli
   assert.deepEqual(values(mergeWatchlistStores(moved, exported(sibling)).watchlists, A), [['hasMx', true, false], ['hasSpf', false, true]]);
 });
 
+/** The same list as version 7 wrote it: no kept changes, and no time or publisher on a recorded change. */
+function versionSeven({ outstanding: _none, ...entry }: WatchlistCollection[string]) {
+  return { ...entry, history: entry.history.map(check => ({ ...check, changes: check.changes.map(({ observedAt: _time, source: _publisher, ...change }) => change) })) };
+}
+
 test('a merged list claims no longer coverage than its copies can support', () => {
   const coverage = (lists: WatchlistCollection) => { const { from, earlier } = watchlistOutstanding(lists.Review!); return [from, earlier]; };
   // An older format whose history no longer holds the first check, then a new check in the current format.
-  const { outstanding: _none, ...entry } = mailChange().Review!;
+  const entry = versionSeven(mailChange().Review!);
   const older = normalizeWatchlistStore({ schema: 'whoisleuth.watchlists', version: 7, watchlists: { Review: { ...entry, history: entry.history.slice(1) } } }).watchlists;
   const partial = save(older, [quiet(A, 4, { hasMx: true })], 4);
   assert.deepEqual(coverage(partial), [at(1), 'unknown']);
@@ -160,8 +165,11 @@ test('a merged list claims no longer coverage than its copies can support', () =
   const later = save(partial, [quiet(A, 8, { hasMx: true })], 8);
   assert.deepEqual(coverage(mergeWatchlistStores(complete, exported(later)).watchlists), [at(1), 'unknown'], 'an accepted copy brings its gap with it');
   // Only a review is taken from a copy that is not newer, so the coverage of this copy does not move.
-  const local = save(mailChange(), [quiet(A, 9, { hasMx: true })], 9), merged = mergeWatchlistStores(local, exported(review(later, A))).watchlists;
+  const local = save(mailChange(), [quiet(A, 9, { hasMx: true })], 9), both = mergeWatchlistStores(complete, exported(later)).watchlists;
+  const merged = mergeWatchlistStores(local, exported(review(both, A))).watchlists;
   assert.deepEqual([values(merged, A), coverage(merged)], [null, [at(0), 'known']]);
+  const undated = mergeWatchlistStores(local, exported(review(later, A))).watchlists;
+  assert.deepEqual([values(undated, A), coverage(undated)], [[['hasMx', false, true]], [at(0), 'known']], 'a review of a change without its own time cannot be shown to cover this one');
   // Two complete copies account for every check that either one made.
   const second = save(save({}, [quiet(A, 5, { hasMx: true })], 5), [quiet(A, 7, { hasMx: true, hasSpf: true })], 7);
   assert.deepEqual(coverage(mergeWatchlistStores(second, exported(save(mailChange(), [quiet(A, 10), quiet(B, 10)], 10))).watchlists), [at(0), 'known']);
@@ -187,7 +195,7 @@ test('restoring hosted evidence keeps local work and does not treat the shared h
 });
 
 test('a list saved before outstanding work was recorded says that earlier coverage is unknown and keeps what its history still holds', () => {
-  const { outstanding: _none, ...entry } = mailChange().Review!;
+  const entry = versionSeven(mailChange().Review!);
   const old = { schema: 'whoisleuth.watchlists', version: 7, watchlists: { Review: entry } };
   const read = normalizeWatchlistStore(old).watchlists;
   assert.equal(read.Review!.outstanding, undefined, 'reading does not write a claim');
@@ -198,7 +206,11 @@ test('a list saved before outstanding work was recorded says that earlier covera
   assert.deepEqual(values(checked, A), [['hasMx', false, true]]);
   assert.equal(checked.Review!.outstanding!.earlier, 'unknown');
   assert.equal(watchlistOutstanding(mailChange().Review!).earlier, 'known');
+  const migrated = waiting(read.Review!, A)!;
+  assert.deepEqual([migrated.lastAt, migrated.changes[0]!.source, migrated.changes[0]!.steps[0]!.at], [null, null, null], 'an older record names no time or publisher of its own');
   assert.throws(() => normalizeWatchlistStore({ ...old, watchlists: mailChange() }), /schema 8/u);
+  const { outstanding: _kept, ...current } = mailChange().Review!;
+  assert.throws(() => normalizeWatchlistStore({ ...old, watchlists: { Review: current } }), /schema 8/u, 'version 7 cannot carry the new history detail');
   assert.throws(() => mergeWatchlistStores({}, { ...exported(mailChange()), version: 9 }), /newer schema 9|version/u);
 });
 
@@ -258,7 +270,8 @@ test('the plain-language summary names values, limits and what later checks foun
   assert.deepEqual([headers.label, headers.values], ['Observed security headers', 'None → HSTS']);
   const long = describeOutstandingChange(change('pageTitle', 'Parked', `${'long title '.repeat(40)}\u0000`));
   assert.ok(long.steps[0]!.value.length <= 120 && !/[\u0000-\u001f]/u.test(long.steps[0]!.value));
-  const returned = describeOutstandingChange({ ...change('hasMx', false, true, false), omitted: 3, unconfirmed: 1 });
+  const mail = change('hasMx', false, true, false), returned = describeOutstandingChange({ ...mail, omitted: 3, unconfirmed: 1,
+    steps: [mail.steps[0]!, { ...mail.steps[1]!, prior: 'a'.repeat(12) }] });
   assert.deepEqual([returned.values, returned.reversed, returned.unconfirmed], ['No → Yes → … → No', true, 1]);
   const view = { changes: ['pageTitle', 'hasMx', 'hasSpf', 'hasDmarc', 'registrarName'].map(field => change(field, null, 'x')), shortened: undefined } as never;
   assert.match(outstandingFieldLabels(view), /, .+, .+ and 2 more$/u);

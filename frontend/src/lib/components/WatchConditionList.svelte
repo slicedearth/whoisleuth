@@ -4,7 +4,8 @@
 
   let { reviews }: { reviews: readonly WatchConditionReview[] } = $props();
   const stateLabel = (item: WatchConditionReview) => item.state === 'broken' ? 'No longer holds'
-    : item.changes.length ? 'Stopped holding, then held again' : item.state === 'holds' ? 'Holds' : 'Could not check';
+    : item.state === 'holds' ? item.changes.length ? 'Stopped holding, then held again' : 'Holds'
+      : item.changes.length ? 'Stopped holding, could not confirm since' : 'Could not confirm';
 </script>
 
 <ul class="conditions" aria-label="Watch conditions">
@@ -13,7 +14,7 @@
       <strong>{item.label}</strong>
       <span><b>{stateLabel(item)}.</b> {item.fact}</span>
       <small>{item.coverage} Last confirmed <EvidenceTimestamp value={item.condition.confirmedAt} copyable={false} />.</small>
-      {#if item.changes.length}<small>{#each item.changes as change, index}{index ? ' ' : ''}<EvidenceTimestamp value={change.at} copyable={false} />: {change.text}{/each}</small>{/if}
+      {#if item.changes.length}<small>{#each item.changes as change, index}{index ? ' ' : ''}<EvidenceTimestamp value={change.at} unavailable="Time unknown" copyable={false} />: {change.text}{/each}</small>{/if}
     </li>
   {/each}
 </ul>

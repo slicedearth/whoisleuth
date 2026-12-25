@@ -78,13 +78,14 @@ function buildWatchlistRows(
         source: `Watchlist ${entityId} · ${event.mode} check`,
         sourceState: watchlistCompleteness(event),
         value: change.after,
-        observedAt: event.checkedAt,
+        observedAt: change.observedAt ?? null,
         retainedAt: event.checkedAt,
       },
       completeness: state === 'incomplete' ? 'not_reported' : watchlistCompleteness(event),
       truncated: sourceOmittedRows > 0,
       limitations: [
         'The earlier value is the last comparable retained baseline and may predate the immediately preceding watchlist check.',
+        ...(change.observedAt ? [] : ['The time at which this domain itself was observed was not recorded. Only the time of the list check is known.']),
         ...(state === 'incomplete'
           ? ['Watchlist history does not retain field-level completeness, so a missing later field is not represented as removal or resolution.']
           : []),

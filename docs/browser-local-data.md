@@ -53,12 +53,16 @@ and keeps the existing history.
 Saving a Bulk result to Monitor uses the time in the response, not the time the
 session was reopened. If the response gave no overall time, Monitor orders the
 row by its local check time, which is when this browser received the response.
-Watchlists do not mark which kind of time they keep, so a member's check time
-does not show when a source observed the evidence. A dated baseline cannot be
-overwritten by older or undated results. Each member is ordered by its own
-check, so one member's result can be earlier than another member's. The list
-keeps the time of its latest check. If a member's stored check is newer, rescan
-or use a separate watchlist.
+Since schema 8, Monitor marks this as a receipt time. It still orders the
+member's checks and protects it from older results, but it does not
+date a change, show that a value stayed the same or confirm a watch condition.
+A scheduled copy has no observation time for that member until its first
+hosted check. Members saved by earlier versions have no such mark, so
+their check time does not show when a source observed the evidence. A dated
+baseline cannot be overwritten by older or undated results. Each member is
+ordered by its own check, so one member's result can be earlier than another
+member's. The list keeps the time of its latest check. If a member's stored
+check is newer, rescan or use a separate watchlist.
 
 A live Bulk response normally has no overall observation time, so each new row
 takes the time this browser received its response, by this device's clock. The
@@ -68,6 +72,9 @@ Scores, registration dates and source times do not use the receipt time, and
 Case evidence still uses the time its sources answered. Review manifests,
 indicator files and saved-session comparisons show the observation time as
 unknown when a row has only a receipt time; source times stay as they were.
+Sending a list to hosted monitoring leaves out each row's receipt time and its
+mark, but not the time of the list's latest check (`updatedAt`) or the check
+times in its history (`history[].checkedAt`), which can be receipt times.
 Imported and reopened rows are never given a new time. Rescan an undated row to
 date it.
 
@@ -103,29 +110,45 @@ the result and its baselines. In older records the source stays unknown.
 Watchlist schema 8 keeps the changes that still await a review separately from
 the last 12 checks and from the comparison baseline. For each changed domain it
 holds the field, its RDAP, WHOIS or DNS source, the value before, up to four
-later values with their check times, the number of changes and how many later
-checks could not confirm the latest value. It also holds when each Brand last
-reviewed the domain and which change that covered. A change stays until it is
-reviewed or its domain or list is removed. Reviewed detail goes when the domain
-next changes or when space is needed.
+later values with the domain's own check times, the number of changes and how
+many later checks could not confirm the latest value. When more than four values
+are waiting, the latest one, the one that each Brand's review ended on and the
+first one are kept before the others. The rest are counted in their place. It
+also holds when each Brand last reviewed the domain and which change that
+covered. A change stays until it is reviewed or its domain or list is removed.
+Reviewed detail goes when the domain next changes or when space is needed. For
+each review, the number of those changes, up to 48 short codes and one sum of
+the older codes then remain. The domain also keeps the number and sum of up to
+16 complete sets of changes that were reviewed or imported here. They let a copy
+that holds the same changes be recognised without keeping the changes. The codes
+are short, so a match is very likely to be the same change but does not prove
+it. A copy of a list that is already here adds changes only when it is accepted
+as newer. When the codes can neither match such a change nor rule it out, it is
+listed and marked as possibly reviewed before. Changes in the last 12 checks also
+record the domain's own check time and, for a registration value, its source.
 
 A Brand context can also hold up to six fixed watch conditions, each with the
 time of the check that confirmed it and, for a registrar or nameservers, the
 value and source at that time. They are removed when the condition, its context
 or the domain is removed.
 
-The changes awaiting review have their own 512 KiB limit inside the 2 MiB collection. Beyond
-it, reviewed detail goes first. After that, a domain keeps its name, its changed
-fields, their times and a count, and is marked as shortened. If the names alone
-do not fit, the save fails and the earlier data stays.
+The changes awaiting review have their own 512 KiB limit inside the 2 MiB collection. The
+whole collection can also hold at most 25,000 stored objects and lists, because
+a larger one could not be read back. Beyond either limit, reviewed detail goes
+first, then the short codes, which leave a number and a sum, and then the values
+between the first and the latest. After that, a domain keeps its name, its
+changed fields, their times and a count, and is marked as shortened. If that
+does not fit, the save fails and the earlier data stays.
 
 Schemas 2–7 remain readable. Changes still in their history become changes
-awaiting review, and the list records that earlier coverage is unknown. Earlier
-WHOISleuth versions cannot read schema 8, so keep an export made before an
-upgrade if you may need to go back. Merging two copies of a list keeps the
-changes of both and the furthest review of each Brand that covers the same
-changes. If either copy has an unknown earlier period, the merged list keeps
-that gap and does not take the other copy's earlier start.
+awaiting review, with an unknown check time and source, and the list records
+that earlier coverage is unknown. Earlier WHOISleuth versions cannot read schema
+8, so keep an export made before an upgrade if you may need to go back.
+
+A review from another copy counts only up to the first change here that it
+did not cover, so a Brand may be asked again about a change it reviewed only
+in the other copy. If either copy has an unknown earlier period, the merged
+list keeps that gap and does not take the other copy's earlier start.
 
 Since schema 6, watchlists retain schema-5 membership overflow as a paused recovery
 record. Its observations, history and Brand contexts remain reviewable and

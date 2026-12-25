@@ -225,6 +225,8 @@ export function projectHostedCompactRecord<T extends Record<string, unknown>>(re
   for (const field of HOSTED_RECORD_FIELDS) {
     if (Object.hasOwn(record, field)) result[field] = record[field];
   }
+  // The time at which a browser received an answer is not an observation, so it stays in that workspace.
+  if (record.observedAtBasis === 'receipt') delete result.observedAt;
   return result as T;
 }
 

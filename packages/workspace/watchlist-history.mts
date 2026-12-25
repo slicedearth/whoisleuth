@@ -7,7 +7,7 @@ import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-sc
 import { HTTP_SECURITY_HEADER_TOKENS, httpSecurityHeaderLabel, normalizeHttpSummary } from '../cases/http-summary.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, suppliedObservationTime } from '../evidence/observation.mts';
 import {
   COMPACT_REGISTRATION_FIELDS, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, retainedRegistrationProvenance,
   type CompactRegistrationField, type RegistrationProvenance, type RegistrationSupplier,
@@ -17,8 +17,8 @@ import { normalizeWatchDomainMetadata, type WatchDomainMetadata } from './brand-
 import { normalizeWatchNameservers } from './watchlist-nameservers.mts';
 import { mergeWebCollectionQuality, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
 import {
-  emptyWatchlistOutstanding, normalizeWatchlistOutstanding, recordOutstandingChanges, retainOutstandingMembers,
-  type ObservedWatchlistChange, type OutstandingMember, type OutstandingRules, type WatchlistOutstanding,
+  emptyWatchlistOutstanding, latestOutstandingStep, normalizeWatchlistOutstanding, outstandingSequence, recordOutstandingChanges, retainOutstandingMembers,
+  type ObservedWatchlistChange, type OutstandingChange, type OutstandingMember, type OutstandingRules, type WatchlistOutstanding,
 } from './watchlist-outstanding.mts';
 import {
   MAX_BULK_SESSION_SOURCES,
@@ -48,6 +48,10 @@ const MAX_MUTATION_TYPE_LENGTH = 60;
 const MAX_TIMESTAMP_LENGTH = 64;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
 
+/** When a member was observed. A receipt time only orders its checks, so it is not such a time. */
+export const memberObservedAt = (row: Readonly<Record<string, unknown>> | undefined): string | null =>
+  row ? suppliedObservationTime({ observedAt: row.observedAt, observedAtBasis: row.observedAtBasis }) : null;
+
 export type WatchlistScanDepth = 'fast' | 'deep';
 export type WatchlistScanMode = WatchlistScanDepth | 'saved';
 
@@ -66,6 +70,8 @@ export interface WatchlistComparableRecord extends Record<string, unknown>, Regi
 export interface CompactWatchlistRecord extends WatchlistComparableRecord {
   /** When this member was last observed. Absent if no such time was supplied, as in every older row. */
   observedAt?: string | null;
+  /** The time above is only when the answer arrived. It orders this member's checks, but it dates and confirms nothing. */
+  observedAtBasis?: 'receipt';
   availability: string | null;
   registrarName: string | null;
   nameservers: string[];
@@ -81,6 +87,10 @@ export interface WatchlistChange {
   after: unknown;
   kind: string;
   tone: string;
+  /** When this member was observed. Null when its row had no time, and absent when an earlier format did not record it. */
+  observedAt?: string | null;
+  /** The publisher that both registration values came from. */
+  source?: RegistrationSupplier;
 }
 
 export interface WatchlistHistoryEvent {
@@ -124,7 +134,10 @@ export interface WatchlistHistoryGroup {
 }
 
 export interface WatchlistDomainHistoryEvent {
+  /** The time of the list's check. Another member can have been observed then. */
   checkedAt: string | null;
+  /** When this domain itself was observed, or null when that was not recorded. */
+  observedAt: string | null;
   mode: WatchlistScanMode;
   groups: WatchlistHistoryGroup[];
 }
@@ -359,6 +372,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
     domain,
     scanDepth,
     ...(observedAt ? { observedAt } : {}),
+    ...(observedAt && record.observedAtBasis === 'receipt' ? { observedAtBasis: 'receipt' as const } : {}),
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
     availability: hasString(AVAILABILITY_VALUES, record.availability) ? record.availability : null,
     registrarName: supplied('registrarName', registrar === '—' ? null : registrar),
@@ -444,6 +458,22 @@ function valuesEqual(field: string, before: unknown, after: unknown): boolean {
 
 function isRegistrationField(field: string): field is CompactRegistrationField {
   return (COMPACT_REGISTRATION_FIELDS as readonly string[]).includes(field);
+}
+
+export type WaitingValueCheck = 'found' | 'confirmed' | 'different' | 'unconfirmed' | 'unordered';
+
+/**
+ * What a saved row shows about the latest value of a waiting change. Only the same field from the same known publisher can
+ * confirm it, and only a row observed after the change can be a later check.
+ */
+export function checkWaitingValue(change: OutstandingChange, row: WatchlistComparableRecord | undefined): WaitingValueCheck {
+  const step = latestOutstandingStep(change), observedAt = memberObservedAt(row), changedBy = step.at ?? step.recordedBy ?? null;
+  if (!row || !observedAt || !changedBy || observedAt < changedBy || observedAt === changedBy && step.at === null) return 'unordered';
+  const value = comparableWatchlistValue(change.field, row);
+  const comparable = value !== undefined && (!isRegistrationField(change.field) || change.source !== null && registrationFieldSource(row, change.field) === change.source);
+  const equal = comparable && valuesEqual(change.field, step.value, value);
+  if (observedAt === changedBy) return equal ? 'found' : 'unordered';
+  return equal ? 'confirmed' : comparable ? 'different' : 'unconfirmed';
 }
 
 function recordsValue(value: unknown): boolean {
@@ -563,7 +593,9 @@ export function diffWatchlistBaseline(
         || previous.riskModelVersion !== next.riskModelVersion
       )) continue;
       if (valuesEqual(field, before, after)) continue;
-      changes.push({ domain: next.domain, field, before, after, ...classifyWatchlistChange(field, before, after) });
+      const source = isRegistrationField(field) ? registrationFieldSource(next, field) : null;
+      changes.push({ domain: next.domain, field, before, after, ...classifyWatchlistChange(field, before, after),
+        observedAt: memberObservedAt(next), ...(source ? { source } : {}) });
     }
   }
   return changes;
@@ -591,7 +623,7 @@ export function mergeWatchlistBaseline(
   return current.map((next) => {
     const previous = previousByDomain.get(next.domain);
     // The check time belongs to a result, not to the last-known values. Their sources are rebuilt below.
-    const { observedAt: _checked, registrationSource: _source, registrationFieldSources: _fields, ...recorded } = previous || next;
+    const { observedAt: _checked, observedAtBasis: _basis, registrationSource: _source, registrationFieldSources: _fields, ...recorded } = previous || next;
     const updated: WatchlistComparableRecord = {
       ...recorded,
       domain: next.domain,
@@ -629,6 +661,7 @@ function sanitizeStoredChange(value: unknown): WatchlistChange | null {
   const before = normalizeStoredFieldValue(change.field, change.before);
   const after = normalizeStoredFieldValue(change.field, change.after);
   if (before === undefined || after === undefined) return null;
+  const source = isRegistrationField(change.field) && ['rdap', 'whois', 'dns'].includes(change.source as string) ? change.source as RegistrationSupplier : null;
   return {
     domain,
     field: change.field,
@@ -638,6 +671,8 @@ function sanitizeStoredChange(value: unknown): WatchlistChange | null {
     tone: typeof change.tone === 'string' && ['danger', 'warn', 'good', 'neutral'].includes(change.tone)
       ? change.tone
       : 'neutral',
+    ...(change.observedAt === undefined ? {} : { observedAt: normalizeExplicitIsoTimestamp(change.observedAt) }),
+    ...(source ? { source } : {}),
   };
 }
 
@@ -770,7 +805,7 @@ function limitedWebComparisonCount(current: WatchlistComparableRecord[], baselin
 /** The same evidence for one member. A source that only one row records is unknown on the other, not a difference. */
 function sameMemberEvidence(before: CompactWatchlistRecord, after: CompactWatchlistRecord): boolean {
   const sourced = recordsSources(before) && recordsSources(after);
-  const evidence = ({ observedAt: _checked, registrationSource, registrationFieldSources, ...row }: CompactWatchlistRecord) =>
+  const evidence = ({ observedAt: _checked, observedAtBasis: _basis, registrationSource, registrationFieldSources, ...row }: CompactWatchlistRecord) =>
     JSON.stringify(sourced ? [row, registrationSource, registrationFieldSources] : row);
   return evidence(before) === evidence(after);
 }
@@ -899,8 +934,10 @@ export function appendWatchlistScan(
       return before;
     }
     repeated.add(row.domain);
+    // One answer can be stored without its receipt marker, as earlier versions did. The marker then applies to both copies.
+    const timed: CompactWatchlistRecord = before.observedAtBasis && row.observedAt ? { ...row, observedAtBasis: before.observedAtBasis } : row;
     // Repeating an export from before sources were kept must not remove the ones already recorded.
-    return recordsSources(row) ? row : { ...row, ...readRegistrationProvenance(before) };
+    return recordsSources(row) ? timed : { ...timed, ...readRegistrationProvenance(before) };
   });
   const accepted = current.filter(row => !retained.has(row.domain));
   const checkedAt = checkTime(accepted);
@@ -911,13 +948,9 @@ export function appendWatchlistScan(
   const observed = new Map(accepted.map(row => [row.domain, row]));
   const outstanding = recordOutstandingChanges(previous ? watchlistOutstanding(previous) : emptyWatchlistOutstanding(checkedAt), {
     at: checkedAt, mode,
-    changes: changes.map(({ domain, field, before, after }): ObservedWatchlistChange => ({ domain, field, before, after,
-      source: isRegistrationField(field) ? registrationFieldSource(observed.get(domain)!, field) : null })),
+    changes: changes.map(waitingChange),
     checked: new Set(accepted.filter(row => !repeated.has(row.domain)).map(row => row.domain)),
-    confirms: (domain, { field, source }) => {
-      const row = observed.get(domain)!;
-      return isComparable(field, row[field], row) && (source === null || registrationFieldSource(row, field as CompactRegistrationField) === source);
-    },
+    confirms: (domain, change) => checkWaitingValue(change, observed.get(domain)) === 'confirmed',
     contexts: watchlistReviewContexts(previous ?? {}),
   });
   const storedChanges = changes.slice(0, MAX_WATCHLIST_CHANGES_PER_EVENT);
@@ -973,6 +1006,10 @@ export function watchlistReviewContexts(entry: { domainMetadata?: readonly Watch
   return domain => contexts.get(domain) ?? [null];
 }
 
+/** The same change in the waiting record. What an earlier format did not record stays unknown there. */
+const waitingChange = ({ domain, field, before, after, source, observedAt }: WatchlistChange): ObservedWatchlistChange =>
+  ({ domain, field, before, after, source: source ?? null, at: observedAt ?? null });
+
 /**
  * Changes awaiting review. A list saved before they were recorded can offer only what its bounded history still holds, so
  * its earlier coverage stays unknown.
@@ -987,7 +1024,7 @@ export function watchlistOutstanding(entry: Pick<WatchlistEntry, 'history' | 'ou
   for (const event of entry.history) {
     if (!event.changes.length) continue;
     outstanding = recordOutstandingChanges(outstanding, { at: event.checkedAt, mode: event.mode, checked: new Set(), confirms: () => false, contexts,
-      changes: event.changes.map(({ domain, field, before, after }) => ({ domain, field, source: null, before, after })) });
+      changes: event.changes.map(waitingChange) });
   }
   outstanding = { ...outstanding, from };
   const members = new Set([...entry.results, ...entry.domainMetadata ?? []].map(row => row.domain));
@@ -996,8 +1033,7 @@ export function watchlistOutstanding(entry: Pick<WatchlistEntry, 'history' | 'ou
 
 /** Keep detail longest for the changes that the history already marks as the most significant. */
 export function outstandingWeight(member: OutstandingMember): number {
-  const tones = member.changes.flatMap(change => change.steps.map((step, index) =>
-    classifyWatchlistChange(change.field, index ? change.steps[index - 1]!.value : change.before, step.value).tone));
+  const tones = member.changes.flatMap(change => outstandingSequence(change).steps.map(({ step, previous }) => classifyWatchlistChange(change.field, previous, step.value).tone));
   return tones.includes('danger') ? 2 : tones.includes('warn') ? 1 : 0;
 }
 
@@ -1078,7 +1114,7 @@ export function projectWatchlistDomainHistory(entry: unknown, domain: unknown) {
     }
     const uncategorized = matching.filter((change) => watchlistHistoryCategory(change.field) === null);
     if (uncategorized.length) groups.push({ key: 'other', label: 'Other', changes: uncategorized });
-    events.push({ checkedAt: event.checkedAt, mode: event.mode, groups });
+    events.push({ checkedAt: event.checkedAt, observedAt: matching[0]!.observedAt ?? null, mode: event.mode, groups });
   }
 
   return {

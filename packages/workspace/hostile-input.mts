@@ -165,6 +165,12 @@ export function assertWorkspaceInputGraph(
   }
 }
 
+/** How many objects and lists a value has once it is stored, which is what a reader's node ceiling then counts. */
+export function countWorkspaceInputNodes(value: unknown): number {
+  if (!value || typeof value !== 'object') return 0;
+  return Object.values(value).reduce<number>((total, item) => total + countWorkspaceInputNodes(item), 1);
+}
+
 export function assertWorkspacePortableVersion(
   value: unknown,
   currentVersion: number,

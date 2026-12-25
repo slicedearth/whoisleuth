@@ -144,7 +144,7 @@ describe('watchlist history', () => {
     const changed = [...usable.slice(1), 'replacement.example'];
     const last = scan(partial.entry, changed);
     assert.deepEqual(last.changes, [{ domain, field: 'nameservers', before: usable, after: changed,
-      kind: 'infrastructure_changed', tone: 'warn' }]);
+      kind: 'infrastructure_changed', tone: 'warn', observedAt: null }]);
   });
 
   test('fast scans retain the previous deep baseline and do not invent removed signals', () => {

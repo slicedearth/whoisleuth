@@ -6,7 +6,7 @@ import {
   matchingWatchlistName,
   normalizeWatchlistName,
   normalizeWatchlistStore,
-  assertWatchlistStoreBudget,
+  assertProducedWatchlistBudget,
   type WatchlistCollection,
 } from './watchlist-store.mts';
 import { MAX_WATCHLIST_DOMAINS } from '../contracts/workspace-portability.mts';
@@ -229,7 +229,7 @@ export function applyCandidateWatchHandoff(
     configurable: true,
     writable: true,
   });
-  return { watchlists: assertWatchlistStoreBudget(local).watchlists, plan };
+  return { watchlists: assertProducedWatchlistBudget(local).watchlists, plan };
 }
 
 export type WatchDomainContextEdit = Readonly<{
@@ -293,5 +293,5 @@ export function setWatchDomainContexts(
     });
   }
   local[name] = { ...entry, domainMetadata: [...metadata.values()] };
-  return assertWatchlistStoreBudget(local).watchlists;
+  return assertProducedWatchlistBudget(local).watchlists;
 }

@@ -7,7 +7,7 @@ import { fitOutstanding, mergeOutstanding, reviewOutstandingChanges, type Outsta
 import { domainsAwaitingReview } from './watchlist-outstanding-summary.mts';
 import { mergeWatchDomainMetadata, normalizeWatchDomainMetadata } from './brand-candidate-workflow.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, ordinaryWorkspaceRecord } from './hostile-input.mts';
+import { assertWorkspaceDeclaredVersion, assertWorkspaceInputGraph, assertWorkspacePortableVersion, countWorkspaceInputNodes, ordinaryWorkspaceRecord } from './hostile-input.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../analysis/bounded-json.mts';
 import {
   MAX_WATCHLIST_INPUTS,
@@ -16,6 +16,7 @@ import {
   MAX_WATCHLIST_OUTSTANDING_BYTES,
   MAX_WATCHLIST_STORE_BYTES,
   MAX_WATCHLIST_PORTABLE_BYTES,
+  MAX_WORKSPACE_INPUT_GRAPH_NODES,
   WATCHLIST_RECOVERY_METADATA_BYTES,
   serialiseWorkspacePortableJson,
   WATCHLIST_SCHEMA,
@@ -68,6 +69,12 @@ export type HostedWatchlistRestorePreview = Readonly<{
   capacity: number;
 }>;
 
+/** Rows of an accepted copy. One that lost the receipt marker of the same answer does not turn that receipt into an observation. */
+function withKnownReceipts(previous: WatchlistEntry, results: WatchlistEntry['results']): WatchlistEntry['results'] {
+  const receipts = new Map(previous.results.filter(row => row.observedAtBasis).map(row => [row.domain, row.observedAt]));
+  return results.map(row => row.observedAt && receipts.get(row.domain) === row.observedAt ? { ...row, observedAtBasis: 'receipt' } : row);
+}
+
 /**
  * Hosted evidence replaces the local evidence, but not the local reviews. Changes that hosted monitoring recorded are new
  * here even when someone reviewed them there, because that shared review is not this workspace's own.
@@ -76,8 +83,9 @@ function restoredHostedEntry(previous: WatchlistEntry | null, snapshot: Watchlis
   const domainMetadata = normalizeWatchDomainMetadata(previous?.domainMetadata, snapshot.results.map(record => record.domain));
   const hosted = watchlistOutstanding(snapshot);
   const unreviewed: WatchlistOutstanding = { ...hosted, members: hosted.members.map(member => ({ ...member, reviews: [] })) };
-  return { ...snapshot, domainMetadata, outstanding: previous
-    ? mergeOutstanding(watchlistOutstanding(previous), unreviewed, true, watchlistReviewContexts(previous)) : unreviewed };
+  if (!previous) return { ...snapshot, domainMetadata, outstanding: unreviewed };
+  return { ...snapshot, results: withKnownReceipts(previous, snapshot.results), domainMetadata,
+    outstanding: mergeOutstanding(watchlistOutstanding(previous), unreviewed, true, watchlistReviewContexts(previous)) };
 }
 
 /** Restore evidence while retaining every local active member and its context. */
@@ -92,7 +100,7 @@ export function planHostedWatchlistRestore(current: WatchlistCollection, name: s
   const after = new Set(metadata.map(record => record.domain));
   // Check bytes as well as membership before requesting consent.
   const restored = restoredHostedEntry(target.previous, snapshot);
-  assertWatchlistStoreBudget({ ...current, [target.name]: restored });
+  assertProducedWatchlistBudget({ ...current, [target.name]: restored });
   const waiting = domainsAwaitingReview(restored), hosted = new Set(domainsAwaitingReview(snapshot));
   const reviewedThere = new Set(watchlistOutstanding(snapshot).members.filter(member => member.reviews.length && !hosted.has(member.domain)).map(member => member.domain));
   return freezePreview(structuredClone({ name: target.name, previous: target.previous, snapshot,
@@ -104,7 +112,7 @@ export function planHostedWatchlistRestore(current: WatchlistCollection, name: s
 export function applyReviewedHostedWatchlistRestore(current: WatchlistCollection, reviewed: HostedWatchlistRestorePreview): WatchlistCollection {
   const fresh = planHostedWatchlistRestore(current, reviewed.name, reviewed.snapshot);
   if (JSON.stringify(fresh) !== JSON.stringify(reviewed)) throw new Error('The watchlist changed after review. Preview its membership again; nothing was overwritten.');
-  return assertWatchlistStoreBudget({ ...current, [fresh.name]: restoredHostedEntry(fresh.previous, fresh.snapshot) }).watchlists;
+  return assertProducedWatchlistBudget({ ...current, [fresh.name]: restoredHostedEntry(fresh.previous, fresh.snapshot) }).watchlists;
 }
 
 /** Record reviews of changes exactly as they were shown. Any stale request leaves the whole collection as it was. */
@@ -120,7 +128,7 @@ export function reviewWatchlistChanges(current: WatchlistCollection, name: strin
     if (!contexts(request.domain).includes(request.brandProfileId)) throw new Error('A selected Brand context was removed from this domain. Reopen the changes; no review was recorded.');
     outstanding = reviewOutstandingChanges(outstanding, request);
   }
-  return assertWatchlistStoreBudget({ ...watchlists, [name]: { ...entry, outstanding } }).watchlists;
+  return assertProducedWatchlistBudget({ ...watchlists, [name]: { ...entry, outstanding } }).watchlists;
 }
 
 export function matchingWatchlistName(current: WatchlistCollection, name: string): string | undefined {
@@ -216,7 +224,7 @@ export function applyReviewedWatchlistUpdate(current: WatchlistCollection, revie
   }
   const all = { ...current };
   Object.defineProperty(all, fresh.name, { value: entry, enumerable: true, writable: true, configurable: true });
-  return { watchlists: assertWatchlistStoreBudget(all).watchlists, changes: appended.changes };
+  return { watchlists: assertProducedWatchlistBudget(all).watchlists, changes: appended.changes };
 }
 
 function plainRecord(value: unknown): Record<string, unknown> | null {
@@ -278,6 +286,14 @@ function assertHistoricalQuality(entry: Record<string, unknown>, version: number
     const contexts = plainRecord(value)?.contexts;
     return Array.isArray(contexts) && contexts.some(context => { const row = plainRecord(context); return row && Object.hasOwn(row, 'conditions'); });
   })) throw new TypeError('Watch conditions require Watchlist schema 8; historical evidence was not reinterpreted.');
+  if (version !== null && version < 8 && Array.isArray(entry.history) && entry.history.some(event => {
+    const changes = plainRecord(event)?.changes;
+    return Array.isArray(changes) && changes.some(change => { const row = plainRecord(change); return row && (Object.hasOwn(row, 'observedAt') || Object.hasOwn(row, 'source')); });
+  })) throw new TypeError('The time and publisher of a recorded change require Watchlist schema 8; historical evidence was not reinterpreted.');
+  if (version !== null && version < 8 && [entry.results, entry.baseline].some(rows => Array.isArray(rows) && rows.some(value => {
+    const row = plainRecord(value);
+    return row && Object.hasOwn(row, 'observedAtBasis');
+  }))) throw new TypeError('A receipt time requires Watchlist schema 8; historical evidence was not reinterpreted.');
   if (version !== null && version < 8 && Object.hasOwn(entry, 'outstanding')) throw new TypeError('Changes awaiting review require Watchlist schema 8; historical evidence was not reinterpreted.');
 }
 
@@ -329,8 +345,14 @@ function byteLength(value: string): number {
   return new TextEncoder().encode(value).byteLength;
 }
 
-export function assertWatchlistStoreBudget(watchlists: unknown): WatchlistStore {
-  const store = normalizeWatchlistStore(watchlists);
+const STORE_FULL = 'Watchlist storage is full. Export and remove a watchlist, or review its waiting changes, before saving more. Nothing was changed.';
+
+/**
+ * Shorten waiting changes until the store fits its byte limits and the number of objects that every reader accepts. Null
+ * when that is not enough.
+ */
+function fitWaitingChanges(watchlists: WatchlistCollection): WatchlistCollection | null {
+  const store: WatchlistStore = { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists };
   const recoveryBytes = Object.values(store.watchlists).filter(entry => entry.membershipRecovery).length * WATCHLIST_RECOVERY_METADATA_BYTES;
   const total = byteLength(JSON.stringify(store)) - recoveryBytes;
   const names = Object.keys(store.watchlists).filter(name => store.watchlists[name]!.outstanding);
@@ -339,13 +361,37 @@ export function assertWatchlistStoreBudget(watchlists: unknown): WatchlistStore 
     throw new Error('Watchlist storage is full. Export and remove a watchlist before saving more.');
   }
   const allowed = Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - (total - waiting));
-  if (waiting > allowed) {
-    const fitted = fitOutstanding(names.map(name => ({ outstanding: store.watchlists[name]!.outstanding!,
-      contexts: watchlistReviewContexts(store.watchlists[name]!), weight: outstandingWeight })), allowed);
-    if (!fitted) throw new Error('Watchlist storage is full. Export and remove a watchlist, or review its waiting changes, before saving more. Nothing was changed.');
-    names.forEach((name, index) => { store.watchlists[name] = { ...store.watchlists[name]!, outstanding: fitted[index]! }; });
-  }
-  return store;
+  const nodes = countWorkspaceInputNodes(store), waitingNodes = names.reduce((sum, name) => sum + countWorkspaceInputNodes(watchlists[name]!.outstanding), 0);
+  if (waiting <= allowed && nodes <= MAX_WORKSPACE_INPUT_GRAPH_NODES) return watchlists;
+  const fitted = fitOutstanding(names.map(name => ({ outstanding: watchlists[name]!.outstanding!,
+    contexts: watchlistReviewContexts(watchlists[name]!), weight: outstandingWeight })), allowed, MAX_WORKSPACE_INPUT_GRAPH_NODES - (nodes - waitingNodes));
+  if (!fitted) return null;
+  const output = { ...watchlists };
+  names.forEach((name, index) => { defineEntry(output, name, { ...watchlists[name]!, outstanding: fitted[index]! }); });
+  return output;
+}
+
+export function assertWatchlistStoreBudget(watchlists: unknown): WatchlistStore {
+  const store = normalizeWatchlistStore(watchlists), fitted = fitWaitingChanges(store.watchlists);
+  if (!fitted) throw new Error(STORE_FULL);
+  return { ...store, watchlists: fitted };
+}
+
+/**
+ * Lists that were just produced here from input that was already admitted. A new check adds to the waiting changes before
+ * they are shortened, so shorten them first. The reader's own limits then still apply to the result.
+ */
+export function assertProducedWatchlistBudget(watchlists: WatchlistCollection): WatchlistStore {
+  const fitted = fitProduced(watchlists);
+  if (!fitted) throw new Error(STORE_FULL);
+  return assertWatchlistStoreBudget(fitted);
+}
+
+function fitProduced(watchlists: WatchlistCollection): WatchlistCollection | null {
+  if (countWorkspaceInputNodes(watchlists) < MAX_WORKSPACE_INPUT_GRAPH_NODES) return watchlists;
+  const produced: WatchlistCollection = {};
+  for (const [name, entry] of Object.entries(watchlists)) defineEntry(produced, name, normalizeWatchlistEntry(entry));
+  return fitWaitingChanges(produced);
 }
 
 export function serializeWatchlistStore(watchlists: unknown): string {
@@ -449,6 +495,7 @@ export function mergeWatchlistStores(
       }
       normalized.domainMetadata = domainMetadata;
       normalized.outstanding = outstanding!;
+      normalized.results = withKnownReceipts(previous, normalized.results);
       // A newer check without a source is still accepted, but it does not remove the last value that has one.
       normalized.baseline = retainRegistrationSources(previous.baseline, normalized.baseline, previous.results, normalized.results);
       updated++;
@@ -457,7 +504,7 @@ export function mergeWatchlistStores(
     else added++;
     defineEntry(local, name, normalized);
   }
-  return { watchlists: local, added, updated, skipped };
+  return { watchlists: fitProduced(local) ?? local, added, updated, skipped };
 }
 
 export function buildWatchlistExport(

@@ -78,7 +78,7 @@
     return [item.id, {
       rows: waitingWatchlistRows({ [item.name]: entry }, new Date().toISOString()).lists.get(item.name) ?? [],
       record: watchlistOutstanding(entry),
-      checked: new Map(entry.results.map((row) => [row.domain, typeof row.observedAt === 'string' ? row.observedAt : null] as const)),
+      checked: new Map(entry.results.map((row) => [row.domain, row] as const)),
     }] as const;
   })));
   const selectedEntry = $derived(selectedLocal ? localWatchlists[selectedLocal] || null : null);

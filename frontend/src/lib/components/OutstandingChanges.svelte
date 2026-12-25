@@ -10,6 +10,7 @@
   import {
     outstandingChangeSummaries, outstandingLimitNote, outstandingStatus, type OutstandingChangeSummary,
   } from '../../../../packages/workspace/watchlist-outstanding-summary.mts';
+  import type { WatchlistComparableRecord } from '../../../../packages/workspace/watchlist-history.mts';
   import type { WatchlistOutstanding } from '../../../../packages/workspace/watchlist-outstanding.mts';
 
   type ShownChange = Readonly<{ domain: string; brandProfileId: string | null; token: string }>;
@@ -24,8 +25,8 @@
     /** Reviews apply to everyone who uses the hosted deployment. */
     shared?: boolean;
     truncated?: boolean;
-    /** The time of each domain's latest saved check. */
-    checked: ReadonlyMap<string, string | null>;
+    /** Each domain's latest saved row. */
+    checked: ReadonlyMap<string, WatchlistComparableRecord>;
     brandNames?: WatchBrandNames;
     focusedDomain?: string;
     disabled?: boolean;
@@ -106,7 +107,7 @@
 {#snippet change(item: OutstandingChangeSummary)}
   <li class={item.tone}>
     <strong>{item.label}</strong>
-    <span class="values">{item.before}{#each item.steps as step, index}{#if index === 1 && item.omitted}{' '}→ …{/if}{' '}→ <b>{step.value}</b> <small>{#if step.at}<EvidenceTimestamp value={step.at} copyable={false} />{:else}Time unknown{/if} · {step.mode}</small>{/each}</span>
+    <span class="values">{item.before ?? '…'}{#each item.steps as step}{#if step.gap}{' '}→ …{/if}{' '}→ <b>{step.value}</b> <small>{#if step.at}<EvidenceTimestamp value={step.at} copyable={false} />{:else}Time unknown{/if} · {step.mode}</small>{/each}</span>
     <small>{[item.source, item.reversed ? 'Back to the earlier value' : ''].filter(Boolean).join(' · ')}</small>
   </li>
 {/snippet}
@@ -146,11 +147,11 @@
               </details>
             {/if}
           {/if}
-          {#if row.view}<p class="note">{outstandingStatus(row.view, checked.get(row.domain) ?? null).text}{#if limit}{' '}{limit}{/if}</p>{/if}
+          {#if row.view}<p class="note">{outstandingStatus(row.view, checked.get(row.domain)).text}{#if limit}{' '}{limit}{/if}</p>{/if}
           {#if row.context?.reason}<p class="note">Watch reason: {row.context.reason}</p>{/if}
           {#if row.conditions.length}<WatchConditionList reviews={row.conditions} />{/if}
           {#if row.due}
-            <p class="note"><strong>Review date reached:</strong> <EvidenceTimestamp value={row.due} copyable={false} />{#if !checked.get(row.domain)}. No check of this domain is saved, so there is nothing to compare.{/if}</p>
+            <p class="note"><strong>Review date reached:</strong> <EvidenceTimestamp value={row.due} copyable={false} />{#if !checked.has(row.domain)}. No check of this domain is saved, so there is nothing to compare.{/if}</p>
             {#if onreschedule}
               <form class="actions toolbar" onsubmit={event => { event.preventDefault(); void reschedule(row, index, dates[row.key] ?? ''); }}>
                 <label>Next review date (UTC)<input type="date" required min={tomorrow()} disabled={busy || disabled} bind:value={() => dates[row.key] ?? '', value => { dates[row.key] = value; }}></label>

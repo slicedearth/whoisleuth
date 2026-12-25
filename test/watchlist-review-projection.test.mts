@@ -49,6 +49,28 @@ const setContext = (lists: WatchlistCollection, domain: string, input: Partial<C
 };
 const reread = (lists: WatchlistCollection) => normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(lists))).watchlists;
 
+test('a due domain is said to have no saved check only when it has no saved row', () => {
+  const rows = (check: number, pageTitle: string) => [{ ...quiet(A, check, { pageTitle }), observedAt: null }, quiet(B, check)];
+  const undatedEntry = append(append(null, rows(0, 'Site A'), 0), rows(1, 'Site B'), 1);
+  const detail = (entry: WatchlistEntry) => {
+    const lists = reread(setContext({ Review: entry }, A, { reviewDueAt: at(5) }));
+    const [item, ...others] = inbox({ watchlists: lists }, at(6)).items.filter(value => value.caseDomain === A);
+    assert.equal(others.length, 0, 'one item for the change and the due date');
+    return item!.detail;
+  };
+  // The row is saved, and only its time is missing.
+  assert.equal(undatedEntry.results.find(value => value.domain === A)!.observedAt ?? null, null);
+  assert.match(detail(undatedEntry), /has no recorded observation time/u);
+  assert.match(detail(undatedEntry), /review date set for this domain has also arrived/u);
+  assert.doesNotMatch(detail(undatedEntry), /No (?:later )?check of this domain is saved/u);
+  // The same domain without a saved row, with and without a waiting change.
+  const missing = { ...undatedEntry, results: undatedEntry.results.filter(value => value.domain !== A) };
+  for (const entry of [missing, { ...missing, outstanding: { ...watchlistOutstanding(missing), members: [] } }]) {
+    assert.match(detail(entry as WatchlistEntry), /No check of this domain is saved/u);
+    assert.doesNotMatch(detail(entry as WatchlistEntry), /has no recorded observation time/u);
+  }
+});
+
 test('one changed domain among forty leads both views until it is reviewed, and quiet names create no work', () => {
   const names = Array.from({ length: 40 }, (_, index) => name(index)), changed = { hasMx: true, hasPasswordField: true, pageTitle: 'Sign in' };
   const scan = (check: number, overrides = {}) => names.map((domain, index) => quiet(domain, check, index === 17 ? overrides : {}));

@@ -3,9 +3,10 @@
 // change in the same way.
 
 import {
-  classifyWatchlistChange, formatWatchlistValue, watchlistFieldLabel, watchlistOutstanding, watchlistReviewContexts, type WatchlistChange,
+  checkWaitingValue, classifyWatchlistChange, formatWatchlistValue, memberObservedAt, watchlistFieldLabel, watchlistOutstanding, watchlistReviewContexts,
+  type WatchlistChange, type WatchlistComparableRecord,
 } from './watchlist-history.mts';
-import { outstandingForReview, type OutstandingChange, type OutstandingMode, type OutstandingView } from './watchlist-outstanding.mts';
+import { outstandingForReview, outstandingSequence, type OutstandingMode, type OutstandingView, type OutstandingViewChange } from './watchlist-outstanding.mts';
 
 const MAX_VALUE_LENGTH = 120;
 const SOURCE_LABELS = { rdap: 'RDAP', whois: 'WHOIS', dns: 'DNS' } as const;
@@ -17,10 +18,12 @@ export interface OutstandingChangeSummary {
   label: string;
   /** The publisher that reported a registration value, when the record names one. */
   source: string | null;
-  /** Every kept value in order, such as "No → Yes → No". */
+  /** Every kept value in order, such as "No → Yes → No". An ellipsis marks a place where values are missing. */
   values: string;
-  before: string;
-  steps: readonly { at: string | null; mode: string; value: string }[];
+  /** The value before the first change, or null when it was not kept. */
+  before: string | null;
+  /** `at` is this domain's own observation time, or null when that is unknown. `gap` says that values before it are missing. */
+  steps: readonly { at: string | null; mode: string; value: string; gap: boolean }[];
   /** The latest kept value equals the value before the first change. */
   reversed: boolean;
   omitted: number;
@@ -34,17 +37,16 @@ function shown(field: string, value: unknown): string {
   return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH - 1)}…` : text;
 }
 
-export function describeOutstandingChange(change: OutstandingChange): OutstandingChangeSummary {
-  const before = shown(change.field, change.before);
-  const steps = change.steps.map(step => ({ at: step.at, mode: OUTSTANDING_MODE_LABELS[step.mode], value: shown(change.field, step.value) }));
-  const tones = change.steps.map((step, index) => classifyWatchlistChange(change.field, index ? change.steps[index - 1]!.value : change.before, step.value).tone);
-  const omitted = change.omitted ?? 0;
+export function describeOutstandingChange(change: OutstandingViewChange): OutstandingChangeSummary {
+  const sequence = outstandingSequence(change);
+  const before = sequence.before === undefined ? null : shown(change.field, sequence.before);
+  const steps = sequence.steps.map(({ step, gap }) => ({ at: step.at, mode: OUTSTANDING_MODE_LABELS[step.mode], value: shown(change.field, step.value), gap }));
+  const tones = sequence.steps.map(({ step, previous }) => classifyWatchlistChange(change.field, previous, step.value).tone);
   return {
     field: change.field, label: watchlistFieldLabel(change.field), source: change.source ? SOURCE_LABELS[change.source] : null, before, steps,
-    // The changes that were counted but not kept lie between the first and the second kept ones.
-    values: [before, steps[0]!.value, ...(omitted ? ['…'] : []), ...steps.slice(1).map(step => step.value)].join(' → '),
-    reversed: JSON.stringify(change.steps.at(-1)!.value) === JSON.stringify(change.before),
-    omitted, unconfirmed: change.unconfirmed ?? 0, tone: TONES.find(tone => tones.includes(tone))!,
+    values: [before ?? '…', ...steps.flatMap(step => step.gap ? ['…', step.value] : [step.value])].join(' → '),
+    reversed: sequence.before !== undefined && JSON.stringify(sequence.steps.at(-1)!.step.value) === JSON.stringify(sequence.before),
+    omitted: change.omitted ?? 0, unconfirmed: change.unconfirmed ?? 0, tone: TONES.find(tone => tones.includes(tone))!,
   };
 }
 
@@ -52,16 +54,22 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count.toLoca
 
 /** The most significant changes first, then in order of arrival. */
 export function outstandingChangeSummaries(view: Pick<OutstandingView, 'changes'>): OutstandingChangeSummary[] {
-  return [...view.changes].sort((left, right) => left.steps[0]!.n - right.steps[0]!.n).map(describeOutstandingChange)
+  return [...view.changes].sort((left, right) => left.steps[0]!.n - right.steps[0]!.n).map(change => describeOutstandingChange(change))
     .sort((left, right) => TONES.indexOf(left.tone) - TONES.indexOf(right.tone));
 }
 
-/** What the record can no longer show in detail, or null when nothing was shortened. */
-export function outstandingLimitNote(view: Pick<OutstandingView, 'changes' | 'shortened'>): string | null {
+/** What the record cannot show, or null when every value is here. */
+export function outstandingLimitNote(view: Pick<OutstandingView, 'changes' | 'shortened' | 'count' | 'mayRepeat'>): string | null {
   const omitted = view.changes.reduce((total, change) => total + (change.omitted ?? 0), 0);
+  const labels = (changes: readonly OutstandingViewChange[]) => [...new Set(changes.map(change => watchlistFieldLabel(change.field)))].join(', ');
+  const unknown = view.changes.filter(change => change.before === undefined);
+  const unrecorded = view.changes.filter(change => !change.omitted && change.before !== undefined && outstandingSequence(change).steps.some(step => step.gap));
   return [
     view.shortened ? `Detail was shortened to save space: ${plural(view.shortened.count, 'change')} to ${view.shortened.fields.map(watchlistFieldLabel).join(', ')}.` : '',
-    omitted ? `${plural(omitted, 'change')} between the first and the latest ${omitted === 1 ? 'is' : 'are'} counted without detail.` : '',
+    omitted ? `${plural(omitted, 'other change')} to ${labels(view.changes.filter(change => change.omitted))} ${omitted === 1 ? 'is' : 'are'} counted without ${omitted === 1 ? 'its value' : 'their values'}.` : '',
+    unknown.length ? `The value at the last review of ${labels(unknown)} was not kept.` : '',
+    unrecorded.length ? `At least one value of ${labels(unrecorded)} between these changes was not recorded.` : '',
+    view.mayRepeat ? `${view.count === 1 ? 'This change' : `Up to ${view.mayRepeat.toLocaleString('en-AU')} of these ${view.count.toLocaleString('en-AU')} changes`} came from another copy and may already have been listed or reviewed here. The detail that would show it was not kept.` : '',
   ].filter(Boolean).join(' ') || null;
 }
 
@@ -83,12 +91,29 @@ export function outstandingTone(view: Pick<OutstandingView, 'changes'>): Watchli
   return outstandingChangeSummaries(view)[0]?.tone ?? 'neutral';
 }
 
-/** What later checks of the domain found about the latest values. */
-export function outstandingStatus(view: Pick<OutstandingView, 'changes' | 'lastAt'>, checkedAt: string | null): { state: 'latest' | 'confirmed' | 'unconfirmed'; text: string } {
-  const missed = Math.max(0, ...view.changes.map(change => change.unconfirmed ?? 0));
-  if (missed) return { state: 'unconfirmed', text: `${plural(missed, 'later check')} could not confirm ${view.changes.length === 1 ? 'this' : 'every value'}.` };
-  if (checkedAt && view.lastAt && checkedAt > view.lastAt) return { state: 'confirmed', text: 'Still the same at the latest check.' };
-  return { state: 'latest', text: 'Found by the latest check.' };
+export interface OutstandingStatus {
+  /** `latest` was found by the latest check. `confirmed` was seen again by a later one. */
+  state: 'latest' | 'confirmed' | 'different' | 'unconfirmed';
+  text: string;
+}
+
+/** What the domain's latest saved check shows about the latest values. Only an equal value from the same publisher confirms one. */
+export function outstandingStatus(view: Pick<OutstandingView, 'changes' | 'shortened'>, row: WatchlistComparableRecord | undefined): OutstandingStatus {
+  const found = view.changes.map(change => ({ change, check: checkWaitingValue(change, row) }));
+  // A failed check has no observation time, but the record still counted it as a later check that confirmed nothing.
+  const having = (state: typeof found[number]['check']) => found.filter(({ check, change }) =>
+    (check === 'unordered' && change.unconfirmed ? 'unconfirmed' : check) === state).map(item => item.change);
+  const different = having('different'), unconfirmed = having('unconfirmed'), unordered = having('unordered');
+  const missed = Math.max(1, ...unconfirmed.map(change => change.unconfirmed ?? 0));
+  const limits = [
+    different.length ? `The latest check shows a different value for ${[...new Set(different.map(change => watchlistFieldLabel(change.field)))].join(', ')}.` : '',
+    unconfirmed.length ? `${plural(missed, 'later check')} could not confirm ${view.changes.length === 1 ? 'this' : 'every value'}.` : '',
+    unordered.length ? row && !memberObservedAt(row) ? 'The latest check of this domain has no recorded observation time, so it cannot confirm this.' : 'No later check of this domain is saved.' : '',
+    view.shortened ? 'Values that were shortened cannot be compared with the latest check.' : '',
+  ].filter(Boolean).join(' ');
+  if (limits) return { state: different.length ? 'different' : 'unconfirmed', text: limits };
+  if (found.every(item => item.check === 'confirmed')) return { state: 'confirmed', text: 'Still the same at the latest check.' };
+  return { state: 'latest', text: found.every(item => item.check === 'found') ? 'Found by the latest check.' : 'The latest check found the newest change. The other values are still the same.' };
 }
 
 /** The changed fields by name, most significant first: "MX, Password form and 2 more". */

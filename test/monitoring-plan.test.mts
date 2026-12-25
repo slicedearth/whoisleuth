@@ -145,7 +145,7 @@ async function localHarness(t: TestContext, input: unknown, initialTime = AT) {
     activityStatus: 'active', pageTitle: 'Selected website', hasPasswordField: true, hasExternalPasswordForm: false,
     webCollectionQuality: capturedWebCollectionQuality('complete', 'complete'), ignoredPrivateField: 'not retained' }, diagnostics: { rdap: { status: 'success' } } });
   let collect: (domain: string) => Promise<unknown> = healthy;
-  return { plan, state, root, calls, healthy, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
+  return { plan, state, root, calls, healthy, now: () => now, stderr: () => stderr, advance: (hours: number) => { now = new Date(Date.parse(now) + hours * 3_600_000).toISOString(); },
     setCollect: (callback: typeof collect) => { collect = callback; },
     async run(extra: string[] = [], signal?: AbortSignal, statePath = state) {
       stdout = ''; stderr = '';
@@ -592,5 +592,45 @@ test('a version 1 state resumes, keeps the changes its history still holds and i
     assert.notEqual((await h.review()).code, 0);
     assert.equal(h.calls.length, calls);
     assert.equal(await readFile(h.state, 'utf8'), JSON.stringify(invalid));
+  }
+});
+
+test('a review names the check time of each domain itself, in both modes and after every reread', async t => {
+  for (const purpose of ['registration', 'configuration'] as const) {
+    const h = await localHarness(t, selection({ One: entry(['alpha.example', 'beta.example']) }, { purpose, intervalHours: 24 }));
+    let nameservers = ['ns.example'], failing = false;
+    // Each lookup takes some seconds here, so the list's check ends later than the first domain's own observation.
+    h.setCollect(async domain => {
+      const { availability } = await h.healthy(), observedAt = h.now();
+      h.advance(5 / 3_600);
+      if (failing) throw new Error('A fictional outage.');
+      return { observedAt, availability: { ...availability, source: 'rdap', ...(domain === 'alpha.example' ? { nameservers } : {}) }, diagnostics: { rdap: { status: 'success' } } };
+    });
+    const tick = async () => { const result = await h.run(['--approve-network']); assert.equal(result.code, 0, result.stderr); h.advance(24); };
+    const reviewed = async () => JSON.parse((await h.review(['--json'])).stdout);
+    await tick();
+    nameservers = ['ns.other.example'];
+    await tick();
+    const entryState = async () => (await h.readState()).scheduler.watchlists[0].entry;
+    const saved = await entryState(), own = saved.results.find((row: { domain: string }) => row.domain === 'alpha.example').observedAt;
+    const listCheck = saved.history.at(-1).checkedAt;
+    assert.ok(own && listCheck && own < listCheck, 'the fixture must separate the two times');
+    const first = await reviewed();
+    assert.deepEqual(first.items.map((item: { domain: string }) => item.domain), ['alpha.example']);
+    assert.deepEqual([first.items[0].firstAt, first.items[0].lastAt, first.items[0].undated, first.items[0].fields[0].steps[0].at], [own, own, false, own]);
+    assert.equal(first.items[0].latestCheck.state, 'latest');
+    assert.equal(saved.history.at(-1).changes[0].observedAt, own);
+    assert.deepEqual(await reviewed(), first, 'reading the state again changes nothing');
+    const text = (await h.review()).stdout;
+    assert.ok(text.includes(own) && text.includes('Found by the latest check.'));
+    await tick();
+    const later = await reviewed();
+    assert.deepEqual([later.items[0].lastAt, later.items[0].latestCheck.state], [own, 'confirmed']);
+    // A failed check neither confirms the value nor moves its time.
+    failing = true;
+    await h.run(['--approve-network']);
+    const failed = await reviewed();
+    assert.deepEqual([failed.items[0].lastAt, failed.items[0].latestCheck.state], [own, 'unconfirmed']);
+    assert.match(failed.items[0].latestCheck.text, /1 later check could not confirm this/u);
   }
 });

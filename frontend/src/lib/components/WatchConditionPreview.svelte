@@ -30,7 +30,7 @@
       {#if past.prompts.length}
         <ol>
           {#each past.prompts as item, index (index)}
-            <li><strong>{item.label}</strong>: {item.before} → {item.value}, {#if item.at}<EvidenceTimestamp value={item.at} copyable={false} />{:else}time unknown{/if} ({item.mode} check).{#if item.returned}{' '}It returned to the earlier value{#if item.returnedAt}{' '}at <EvidenceTimestamp value={item.returnedAt} copyable={false} />{/if}, and would still have asked for a review.{/if}</li>
+            <li><strong>{item.label}</strong>: {item.before} → {item.value}, {#if item.at}<EvidenceTimestamp value={item.at} copyable={false} />{:else}time unknown{/if} ({item.publisher ? `${item.publisher}, ` : ''}{item.mode} check).{#if item.returned}{' '}It returned to the earlier value{#if item.returnedAt}{' '}at <EvidenceTimestamp value={item.returnedAt} copyable={false} />{/if}, and would still have asked for a review.{/if}</li>
           {/each}
         </ol>
       {:else}<p>No saved change would have broken these conditions.</p>{/if}

@@ -52,10 +52,17 @@ backend reported the console's capabilities, and a link to the public homepage.
 
 Watchlist history keeps the last 12 checks, so an older change leaves it. The
 change itself does not: **Changes awaiting review** keeps each one until you
-mark it as reviewed or remove its domain or list. It shows the first value, up
-to four later values with their check times, and whether later checks still
-found the latest value. A change that went back to its earlier value stays
-listed. A check that failed or was incomplete neither adds nor clears a change.
+mark it as reviewed or remove its domain or list. It shows the first value and
+up to four later values. An ellipsis marks a place where a value was left out or
+not recorded. A change that went back to its earlier value stays listed. A check
+that failed or was incomplete neither adds nor clears a change.
+
+Each time is when that domain itself was checked. Another domain in the list can
+have been checked later. If the domain's own time was not recorded, the change
+says so instead of using the time of the list. **Still the same at the latest
+check** means that a later check found an equal value from the same source. If
+the latest check shows a different value, or could not answer, the change says
+that instead.
 
 - **Mark as reviewed** covers only the changes on screen. If a newer change
   arrived, or another tab recorded a review, nothing is saved and the current
@@ -67,11 +74,21 @@ listed. A check that failed or was incomplete neither adds nor clears a change.
 - A hosted list has one shared review for everyone signed in to that deployment.
   It is separate from the reviews in your saved watchlists. A restore from
   hosted monitoring says how many domains still need your own review.
-- Exports and backups carry the changes and your reviews. A file with an older
-  review never clears a newer change.
+- Exports and backups carry the changes and your reviews. A copy of a list that
+  you already have adds its changes only if its latest check is newer than the
+  one here and it would not replace any domain's dated check with an older or
+  missing one. It then adds every change that this list does not have, even one
+  found before the latest check here. Any other copy adds no changes.
+- A review in a copy, newer or not, clears a change here only if it covered
+  exactly the same one. If that cannot be shown, the change stays.
+- A list remembers the changes that you reviewed by short codes, not by their
+  values. After many reviews, it can no longer tell whether some changes in a
+  newer copy were among them. It then lists them and says how many may already
+  have been reviewed.
 
-When space runs short, a domain keeps the names of its changed fields, their
-times and the number of changes, and says that detail was shortened. If even
+When space runs short, the values between the first and the latest go first.
+After that, a domain keeps the names of its changed fields, their times and the
+number of changes, and says that detail was shortened. If even
 that does not fit, the check is not saved and the earlier data stays. Lists
 saved by earlier versions say from when changes are complete, because changes
 that had already left their history cannot be recovered.
@@ -94,13 +111,25 @@ show. It is a check of past evidence, not a forecast.
 After each later check, a condition is in one of three states:
 
 - **Holds**: the latest comparable answer still matches. The panel says whether
-  a check after the confirmation found this, or none has been made since.
+  a check after the confirmation found this, or none has been made since. While
+  a change awaits review, a return requires a later, dated match from the same
+  source. After review, **Holds** describes the saved check, which can predate
+  the change if you restored an older copy.
 - **No longer holds**: the domain moves up in the review queue until you mark
   the change as reviewed or update the watch reason. A change that went back
   before you saw it still asks for a review.
-- **Could not check**: the latest check failed, was incomplete, used another
-  source or was a Fast check of a website or mail condition. This is never read
-  as a change or as confirmation.
+- **Could not confirm**: the latest check failed, was incomplete, used another
+  source, was a Fast check of a website or mail condition, has no recorded
+  observation time, or was not made later than a change that is still waiting,
+  as can happen after a restore. This is never read as a change or as
+  confirmation.
+
+A Bulk response normally has no observation time, so Monitor keeps only when it
+arrived. A change found that way still asks for a review, but its time is shown
+as unknown. A later Bulk save that also has only its arrival time cannot confirm
+the change or a condition, even with the same value. One with an observation
+time can. So can a hosted or local monitoring check, or a Lookup saved to a list
+that holds only that domain.
 
 An explicit Null MX and an MX record that was not seen are shown as different
 facts. A new page title does not show that parking ended, and no password field

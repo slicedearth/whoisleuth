@@ -6,13 +6,13 @@ import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { domainTransitionReview } from '../investigation/domain-transition-review.mts';
 import type { WatchDomainContext } from '../workspace/brand-candidate-workflow.mts';
 import {
-  classifyWatchlistChange, watchlistOutstanding, watchlistReviewContexts, type WatchlistEntry, type WatchlistHistoryEvent,
+  classifyWatchlistChange, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry, type WatchlistHistoryEvent,
 } from '../workspace/watchlist-history.mts';
 import {
   outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, outstandingStatus, outstandingTone, reviewableOutstanding,
 } from '../workspace/watchlist-outstanding-summary.mts';
 import {
-  outstandingForReview, outstandingOccurrence, outstandingReviewToken,
+  outstandingEvidence, outstandingForReview, outstandingOccurrence, outstandingReviewToken, outstandingSequence,
   type OutstandingMember, type OutstandingView, type WatchlistOutstanding,
 } from '../workspace/watchlist-outstanding.mts';
 import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
@@ -69,42 +69,47 @@ export const watchlistReviewHref = (name: string, domain?: string) =>
  * seen again later are a new occurrence.
  */
 function earlierDecisionCovers(view: OutstandingView, reason: string, decision: AnalystReviewStateRecord): boolean {
-  if (view.shortened || view.undated || view.changes.some(change => change.omitted)) return false;
+  if (view.shortened) return false;
   const checks = new Map<string, unknown[]>();
-  for (const change of view.changes) change.steps.forEach((step, index) => {
-    const before = index ? change.steps[index - 1]!.value : change.before, rows = checks.get(step.at!) ?? [];
-    checks.set(step.at!, rows);
+  for (const change of view.changes) for (const { step, previous: before, gap } of outstandingSequence(change).steps) {
+    // Those decisions name a check by the time of the list, which is all that the earlier format recorded for a change.
+    const recorded = step.at ?? step.recordedBy;
+    if (gap || before === undefined || !recorded) return false;
+    const rows = checks.get(recorded) ?? [];
+    checks.set(recorded, rows);
     if (domainTransitionReview(change.field, before, step.value)) {
       rows.push([change.field, before, step.value, classifyWatchlistChange(change.field, before, step.value).kind]);
     }
-  });
+  }
   const covers = (at: string, rows: unknown[], decisions: readonly Pick<AnalystReviewStateRecord, 'reviewedFingerprint' | 'reviewedAt'>[]) => {
     const material = analystReviewMaterialFingerprint([view.domain, view.brandProfileId, reason,
       rows.sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))]);
     return decisions.some(saved => saved.reviewedFingerprint === material && Date.parse(saved.reviewedAt) >= Date.parse(at));
   };
-  const latest = view.lastAt!;
+  const latest = [...checks.keys()].sort().at(-1)!;
   return covers(latest, checks.get(latest)!, [decision])
     && [...checks].every(([at, rows]) => at === latest || covers(at, rows, [decision, ...decision.history]));
 }
 
-function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, member: OutstandingMember | undefined, checkedAt: string | null,
+function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, member: OutstandingMember | undefined, row: CompactWatchlistRecord | undefined,
   decision: AnalystReviewStateRecord | undefined, now: string, brandName: WatchlistReviewOptions['brandName']): AnalystReviewItem {
   const { name, domain, brandProfileId, context, view, due } = input;
-  const broken = brokenConditionText(input.conditions);
+  const broken = brokenConditionText(input.conditions), checkedAt = memberObservedAt(row);
   const review = member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null;
-  const occurrence = view ? outstandingOccurrence(view) : [domain, brandProfileId, review?.through ?? 0, review?.changedAt ?? null];
-  const status = view ? outstandingStatus(view, checkedAt) : null, limit = view ? outstandingLimitNote(view) : null;
+  // After a review, the item still names the evidence that was reviewed.
+  const occurrence = outstandingOccurrence(view ?? { domain, brandProfileId, evidence: review?.mark ?? (member ? outstandingEvidence(member) : '') });
+  const status = view ? outstandingStatus(view, row) : null, limit = view ? outstandingLimitNote(view) : null;
   const priority = context?.priority ?? 'unassigned', tone = view ? outstandingTone(view) : null;
   const brand = brandProfileId ? brandName?.(brandProfileId) ?? 'another Brand' : null;
-  // The latest value still holds when every later check confirmed it, so its age counts from the latest check.
-  const confirmedAt = status?.state === 'unconfirmed' ? view!.lastAt : checkedAt ?? view?.lastAt ?? null;
+  // A value that the latest check found or confirmed is as old as that check. Otherwise it is as old as its own observation.
+  const holds = !status || status.state === 'confirmed' || status.state === 'latest';
+  const confirmedAt = holds ? checkedAt ?? view?.lastAt ?? null : view!.lastAt;
   const detail = [
     broken,
     view ? `${outstandingHeadline(view)}.` : due ? 'The review date set for this domain has arrived.' : broken ? '' : 'No change has been recorded since this was reviewed.',
     status?.text, limit,
     view && due ? 'The review date set for this domain has also arrived.' : '',
-    due && !checkedAt ? 'No check of this domain is saved, so there is nothing to compare.' : '',
+    due && !row ? 'No check of this domain is saved, so there is nothing to compare.' : '',
     brand ? `Watched for ${brand}.` : '',
     context?.reason ? `Watch reason: ${context.reason}` : '',
   ].filter(Boolean).join(' ');
@@ -122,7 +127,7 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
     detail, source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
     observedAt: (view ? view.undated ? null : normalizeExplicitIsoTimestamp(view.lastAt) : checkedAt) ?? '',
     dueAt: due, age: view?.undated ? 'unknown' : analystReviewAgeAt(confirmedAt, now),
-    completeness: view ? status!.state === 'unconfirmed' || view.undated || limit ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
+    completeness: view ? !holds || view.undated || limit ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
     nextAction: view || !due ? 'review' : 'follow_up',
     rankingReason: due ? 'Its review date has arrived.' : broken ? 'A condition behind its watch reason stopped holding.' : priority === 'p1' || priority === 'p2' ? 'You gave this domain a high watch priority.'
       : tone === 'danger' ? 'One of these changes can put visitors or mail at risk.' : 'Listed by the time of its latest change.',
@@ -202,7 +207,7 @@ export function projectWatchlistReviews(watchlists: WatchlistCollection, now: st
     if (listDecision && ![listDecision.reviewDueAt, listDecision.expiresAt].some(time => time !== null && Date.parse(time) <= nowMs)) output.currentSubjectKeys.push(listSubject);
     const members = new Map(outstanding.members.map(member => [member.domain, member]));
     const metadata = new Map((entry.domainMetadata ?? []).map(row => [row.domain, row.contexts]));
-    const checked = new Map(entry.results.map(row => [row.domain, normalizeExplicitIsoTimestamp(row.observedAt)])), evidence = conditionEvidence(entry);
+    const checked = new Map(entry.results.map(row => [row.domain, row])), evidence = conditionEvidence(entry);
     for (const domain of new Set([...metadata.keys(), ...members.keys()])) {
       const member = members.get(domain), ids = contexts(domain);
       for (const brandProfileId of ids.length ? ids : [null]) {
@@ -217,7 +222,7 @@ export function projectWatchlistReviews(watchlists: WatchlistCollection, now: st
         const waiting = conditions.some(item => item.waiting);
         if (!view && !due && !waiting && !decision) continue;
         const base = { name, domain, brandProfileId, context, view, due, conditions };
-        const item = watchlistItem(base, member, checked.get(domain) ?? null, decision, now, options.brandName);
+        const item = watchlistItem(base, member, checked.get(domain), decision, now, options.brandName);
         const lifecycle = decisions.evaluate(item);
         if (decision) output.currentSubjectKeys.push(item.subjectKey);
         // Reviewed evidence that has only grown old does not become new work.
