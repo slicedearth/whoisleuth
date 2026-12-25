@@ -1,6 +1,6 @@
-import { DEFAULT_BULK_RESULT_COLUMNS } from '../../../../packages/workspace/bulk-columns.mts';
+import { DEFAULT_BULK_RESULT_COLUMNS, normalizeBulkResultColumns, type BulkResultColumn } from '../../../../packages/workspace/bulk-columns.mts';
 import type { BulkReviewPresetView } from '../../../../packages/workspace/bulk-review-model.mts';
-import { normalizeBulkPresentationSortKey } from '../../../../packages/workspace/bulk-sort.mts';
+import { normalizeBulkPresentationSortKey, type BulkSortKey } from '../../../../packages/workspace/bulk-sort.mts';
 import type { BulkPrimaryFilter } from '../analysis/bulk-route-model.ts';
 
 export type BulkViewState = Omit<BulkReviewPresetView, 'primaryFilter' | 'signalFilters' | 'columns'> & {
@@ -25,6 +25,11 @@ export function createBulkViewState(): BulkViewState {
   };
 }
 
+/** A list ordered by creation date shows the dates it is ordered by. Every other sort leaves the columns alone. */
+export function columnsForBulkSort(columns: readonly BulkResultColumn[], key: BulkSortKey): BulkResultColumn[] {
+  return key === 'created' ? normalizeBulkResultColumns([...columns, 'created']) : [...columns];
+}
+
 /** Clearing constraints does not discard the analyst's chosen table presentation. */
 export function clearBulkViewFilters(state: BulkViewState): BulkViewState {
   return { ...createBulkViewState(), groupBy: state.groupBy, sortKey: state.sortKey,
@@ -45,5 +50,5 @@ export function restoreBulkView(view: BulkReviewPresetView, page = 1): BulkViewS
 
 /** Review-state data loads independently; navigation must not restore a filter before it is available. */
 export function bulkNavigationView(state: BulkViewState): BulkReviewPresetView {
-  return { ...bulkReviewView(state), reviewStateFilter: '', columns: [...DEFAULT_BULK_RESULT_COLUMNS] };
+  return { ...bulkReviewView(state), reviewStateFilter: '', columns: columnsForBulkSort(DEFAULT_BULK_RESULT_COLUMNS, state.sortKey) };
 }

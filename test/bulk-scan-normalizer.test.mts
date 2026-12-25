@@ -9,6 +9,8 @@ import {
 import { fromBulkSessionResult, toBulkSessionResult } from '../frontend/src/lib/analysis/bulk-result-model.ts';
 import { buildBulkDomainComparison } from '../frontend/src/lib/analysis/bulk-domain-comparison.ts';
 import { normalizeBulkSessionResult } from '../frontend/src/lib/analysis/bulk-session-model.ts';
+import { buildBulkResultDisplayRows } from '../frontend/src/lib/analysis/bulk-route-model.ts';
+import { eligibleLookupDate } from '../lib/lookup-key-facts.mts';
 import type { CompactLookupHttpResponse } from '../frontend/src/lib/analysis/lookup-response.ts';
 
 test('DNS comparison uses qualified live queries without upgrading lost or contradictory evidence after compaction', () => {
@@ -342,4 +344,31 @@ test('Bulk qualifies the creation date by the registration source that supplied 
     assert.equal(limited.registrationCreation, null);
   }
   assert.equal(Object.hasOwn(toBulkSessionResult(qualified), 'registrationCreation'), false);
+});
+
+test('the creation date in the Bulk list is the date and source that Lookup supports, or a dash', () => {
+  const observedAt = '2026-03-01T00:00:00.000Z', rdapDate = '2024-03-01T09:30:00.000Z', whoisDate = '2020-01-05T00:00:00.000Z';
+  const domain = 'candidate.example';
+  const complete = { status: 'complete' }, failed = { status: 'error' }, partial = { status: 'partial', complete: false };
+  const read = (source: string | undefined, created: string, rdap: object, whois: object) => {
+    const body = { observedAt,
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', createdDateIso: created, ...(source ? { source } : {}) },
+      diagnostics: { version: 7, rdap, whois, availability: { status: 'complete' } },
+      whoisDates: { domainName: domain, createdDateIso: whoisDate, expiryDateIso: null },
+    } as unknown as CompactLookupHttpResponse;
+    const row = normalizeBulkScanResult(body, { targetDomain: domain, mode: 'deep', profile: null, candidate: null });
+    const expected = eligibleLookupDate({ type: 'domain', registrableDomain: domain, observedAt, availability: body.availability,
+      diagnostics: body.diagnostics, whois: { parsed: body.whoisDates } }, 'createdDate')?.value ?? null;
+    assert.equal(row.saved.createdDate, expected && new Date(expected).toISOString());
+    const reopened = fromBulkSessionResult(normalizeBulkSessionResult(toBulkSessionResult(row))!);
+    const [shown, afterReload] = [row, reopened].map((visible) => buildBulkResultDisplayRows({ visibleResults: [visible], allResults: [visible],
+      shortlistedDomains: new Set(), caseByDomain: new Map(), reviewStateByDomain: new Map(), mutationLabels: {} })[0]!.created);
+    assert.deepEqual(afterReload, shown, 'a saved session keeps the date and its source');
+    return shown && [shown.date, shown.source];
+  };
+  assert.deepEqual(read('rdap', rdapDate, complete, complete), ['2024-03-01', 'RDAP'], 'conflicting publications are not mixed');
+  assert.deepEqual(read('whois', whoisDate, failed, complete), ['2020-01-05', 'WHOIS']);
+  assert.equal(read('rdap', rdapDate, partial, failed), null, 'an incomplete source supports no date');
+  assert.equal(read('rdap', '2026-04-01T00:00:00.000Z', complete, failed), null, 'a date after the check is not used');
+  assert.equal(read('rdap', 'unknown', complete, failed), null);
 });

@@ -1,4 +1,6 @@
-export const BULK_SORT_KEYS = ['domain', 'availability', 'confidence', 'risk', 'opportunity', 'activity', 'registrar', 'mutation'] as const;
+import { bulkCreationDate, type BulkCreationRecord } from './bulk-creation-date.mts';
+
+export const BULK_SORT_KEYS = ['domain', 'availability', 'confidence', 'risk', 'opportunity', 'activity', 'registrar', 'mutation', 'created'] as const;
 export type BulkSortKey = typeof BULK_SORT_KEYS[number];
 
 export type BulkSortDirection = 1 | -1;
@@ -17,6 +19,7 @@ type BulkSortableResult = {
   activity: string;
   registrar: string;
   mutationTypes: string[];
+  saved?: BulkCreationRecord;
 };
 
 const CONFIDENCE_RANK: Record<string, number> = {
@@ -56,12 +59,16 @@ function sortValue(
     const rank = CONFIDENCE_RANK[confidence];
     return { missing: rank === undefined, value: rank ?? confidence };
   }
+  if (key === 'created') {
+    const created = bulkCreationDate(row.saved);
+    return { missing: !created, value: created ? Date.parse(created.iso) : 0 };
+  }
   if (key === 'mutation') return textValue(row.mutationTypes.join(' '));
   return textValue(row[key]);
 }
 
 export function defaultBulkSortDirection(key: BulkSortKey): BulkSortDirection {
-  return key === 'risk' || key === 'opportunity' || key === 'confidence' ? -1 : 1;
+  return key === 'risk' || key === 'opportunity' || key === 'confidence' || key === 'created' ? -1 : 1;
 }
 
 export function sortBulkResults<T extends BulkSortableResult>(

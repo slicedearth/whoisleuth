@@ -195,7 +195,7 @@
   </fieldset>
   <p>Domain and actions stay available. This only changes the List view, not evidence or exports. Save a review view to reuse these choices.</p>
   <div class="toolbar">
-    <button type="button" class="btn small" onclick={() => setColumns([...DEFAULT_BULK_RESULT_COLUMNS])}>Show all columns</button>
+    <button type="button" class="btn small" onclick={() => setColumns(BULK_RESULT_COLUMNS.map(({ id }) => id))}>Show all columns</button>
     <button type="button" class="btn small" disabled={!removableColumns.length}
       onclick={() => setColumns(columns.filter(id => !emptyListColumns.includes(id)))}>
       Hide empty columns{#if removableColumns.length}{` (${removableColumns.map(({label}) => label).join(', ')})`}{/if}
@@ -215,6 +215,7 @@
       {#if columns.includes('risk')}<th aria-sort={sortKey === 'risk' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('risk')}>Risk {#if sortKey === 'risk'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('website')}<th aria-sort={sortKey === 'activity' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('activity')}>Website {#if sortKey === 'activity'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('registrar')}<th aria-sort={sortKey === 'registrar' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('registrar')}>Registrar {#if sortKey === 'registrar'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
+      {#if columns.includes('created')}<th aria-sort={sortKey === 'created' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('created')}>Created {#if sortKey === 'created'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {#if sortKey === 'mutation'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
       {#if columns.includes('review')}<th>Row review</th>{/if}
       {#if columns.includes('case')}<th>Case disposition</th>{/if}
@@ -246,6 +247,7 @@
           {#if columns.includes('risk')}<td data-label="Risk" class={{ high: row.highRisk }}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={riskOpen} {panelId} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
           {#if columns.includes('website')}<td class="mobile-secondary" data-label="Website">{row.activity}</td>{/if}
           {#if columns.includes('registrar')}<td class={['mobile-secondary', { placeholder: row.registrar === '—' }]} data-label="Registrar">{row.registrar}</td>{/if}
+          {#if columns.includes('created')}<td class={['mobile-secondary', { placeholder: !row.created }]} data-label="Created">{#if row.created}<span><time datetime={row.created.date}>{row.created.readable}</time><small class="source-unavailable">{row.created.source}</small></span>{:else}—{/if}</td>{/if}
           {#if columns.includes('mutation')}<td class={['mobile-secondary', { placeholder: row.mutationLabel === '—' }]} data-label="Mutation">{row.mutationLabel}</td>{/if}
           {#if columns.includes('review')}<td class="mobile-secondary" data-label="Review">{#if reviewAvailable}<select class="review-state" aria-label={`Review state for ${row.domain}`} value={row.reviewState} onchange={(event) => setReviewState(row.resultIndex, event.currentTarget.value)}><option value="unreviewed">Unreviewed</option><option value="reviewing">Reviewing</option><option value="reviewed">Reviewed</option><option value="deferred">Deferred</option></select>{:else if reviewSourceState === 'loading'}<span class="source-unavailable">Review loading</span>{:else if reviewSourceState === 'idle'}<span class="source-unavailable">Not loaded</span>{:else}<span class="source-unavailable">Review unavailable</span>{/if}</td>{/if}
           {#if columns.includes('case')}<td class="mobile-secondary" data-label="Case">

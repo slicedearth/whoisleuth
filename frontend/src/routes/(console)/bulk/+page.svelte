@@ -72,6 +72,7 @@
     bulkNavigationView,
     bulkReviewView,
     clearBulkViewFilters,
+    columnsForBulkSort,
     createBulkViewState,
     restoreBulkView,
     type BulkListDisclosures,
@@ -145,6 +146,7 @@
     BulkReviewState,
     BulkReviewStore,
   } from '#lib/bulk-review.ts';
+  import { bulkCreationDate } from '../../../../../packages/workspace/bulk-creation-date.mts';
   import type { BulkResultColumn } from '../../../../../packages/workspace/bulk-columns.mts';
   import { suppliedObservationTime } from '../../../../../packages/evidence/observation.mts';
   import {
@@ -513,6 +515,7 @@
     const empty: BulkResultColumn[] = [];
     if (!filtered.length || comparisonTargetRows || scan.running) return empty;
     if (filtered.every(row => row.registrar === '—')) empty.push('registrar');
+    if (filtered.every(row => !bulkCreationDate(row.saved))) empty.push('created');
     if (filtered.every(row => !row.mutationTypes.length)) empty.push('mutation');
     return empty;
   });
@@ -1311,6 +1314,7 @@
     else {
       view.sortKey = next;
       view.sortDirection = defaultBulkSortDirection(next);
+      view.resultColumns = columnsForBulkSort(view.resultColumns, next);
     }
     view.page = 1;
   }
@@ -1319,6 +1323,7 @@
     if (view.sortKey !== next) {
       view.sortKey = next;
       view.sortDirection = defaultBulkSortDirection(next);
+      view.resultColumns = columnsForBulkSort(view.resultColumns, next);
     }
     view.page = 1;
   }

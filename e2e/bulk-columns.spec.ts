@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { expectNoHorizontalOverflow, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 
 test('saved Bulk columns survive reload without collecting targets or dropping result evidence', async ({ page }, testInfo) => {
   let requests = 0;
@@ -20,11 +20,12 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await expect(empty).toHaveText('Hide empty columns (Registrar, Mutation)');
   await empty.click();
   await expect(empty).toBeDisabled();
-  await expect(picker.locator('summary')).toHaveText('List columns · 2 hidden');
+  await expect(picker.locator('summary')).toHaveText('List columns · 3 hidden');
   await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"]')).toHaveCount(0);
   await expect(page.locator('td[data-label="Website"]')).toBeVisible();
   await picker.getByRole('button', {name:'Show all columns'}).click();
-  await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"]')).toHaveCount(2);
+  await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"], td[data-label="Created"]')).toHaveCount(3);
+  await picker.getByRole('checkbox', { name: 'Created', exact: true }).uncheck();
   const registration = picker.getByRole('checkbox', { name: 'Registration', exact: true });
   await registration.focus();
   await page.keyboard.press('Space');
@@ -101,4 +102,46 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await picker.getByRole('button', { name: 'Show all columns' }).click();
   await expect(row.locator('td[data-label="Registration"] .state')).toHaveText(/^registered$/iu);
   expect(requests).toBe(2);
+});
+
+test('sorting a Bulk list by creation date shows each date with its source and keeps unknown dates last', async ({ page }) => {
+  const dates: Record<string, { date?: string; source?: string }> = {
+    'older.example': { date: '2009-10-02T00:00:00.000Z', source: 'rdap' }, 'newer.example': { date: '2025-02-01T00:00:00.000Z', source: 'whois' },
+    'undated.example': {}, 'middle.example': { date: '2019-06-10T00:00:00.000Z', source: 'rdap' },
+  };
+  await page.route('**/api/lookup?*', async (route) => {
+    const domain = new URL(route.request().url()).searchParams.get('q')!, { date, source } = dates[domain]!;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      observedAt: '2026-03-01T00:00:00.000Z',
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', ...(date ? { createdDateIso: date } : {}), ...(source ? { source } : {}) },
+      diagnostics: { version: 7, rdap: { status: source === 'whois' ? 'error' : 'complete' }, whois: { status: source === 'whois' ? 'complete' : 'skipped' }, availability: { status: 'complete' } },
+    }) });
+  });
+  await page.goto('/bulk');
+  await runBulkScan(page, Object.keys(dates));
+  await selectBulkResultView(page, 'List');
+  const rows = page.locator('.results-table tbody tr'), created = page.locator('.results-table td[data-label="Created"]');
+  await expect(rows).toHaveCount(4);
+  await expect(created).toHaveCount(0);
+  await openBulkFilters(page);
+  await page.getByLabel('Desktop result sort').selectOption('created');
+  const newestFirst = ['newer.example', 'middle.example', 'older.example', 'undated.example'];
+  await expect(rows.locator('td[data-label="Domain"] strong')).toHaveText(newestFirst);
+  await expect(created).toHaveText([/2025\s*WHOIS/u, /2019\s*RDAP/u, /2009\s*RDAP/u, '—']);
+  const header = page.getByRole('columnheader', { name: 'Created', exact: true });
+  await expect(header).toHaveAttribute('aria-sort', 'descending');
+  await header.getByRole('button').click();
+  await expect(header).toHaveAttribute('aria-sort', 'ascending');
+  await expect(rows.locator('td[data-label="Domain"] strong')).toHaveText(['older.example', 'middle.example', 'newer.example', 'undated.example']);
+  await expect(rows.first().locator('td[data-label="Registration"] .state')).toHaveText(/^registered$/iu);
+  for (const width of [320, 390, 1024, 1280]) for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await useTheme(page, theme);
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(created.first()).toBeHidden();
+  await page.getByRole('button', { name: 'Show details for older.example', exact: true }).click();
+  await expect(created.first()).toContainText('RDAP');
+  await expect(page.getByLabel('Mobile result sort')).toHaveValue('created');
 });
