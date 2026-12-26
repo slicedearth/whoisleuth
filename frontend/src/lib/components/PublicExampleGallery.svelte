@@ -77,7 +77,7 @@
       openedId = id;
     } catch {
       if (!active || request !== loadGeneration) return;
-      loadError = 'The synthetic example is unavailable.';
+      loadError = 'The fictional example is unavailable.';
     } finally {
       if (active && request === loadGeneration) loadingId = '';
     }
@@ -132,7 +132,7 @@
     copyGeneration++;
     const bytes = binaryBytes(example);
     downloadLocalFile(new Blob([bytes ? new Uint8Array(bytes) : example.content], { type: example.mediaType }), example.downloadName);
-    actionStatus = `${example.title} downloaded as a synthetic local example.`;
+    actionStatus = `${example.title} downloaded as a fictional local example.`;
   }
 
   onMount(() => { clientReady = true; });
@@ -146,16 +146,16 @@
 
 <section class={['gallery', { inline: Boolean(command) }]} aria-labelledby={headingId} data-testid="public-example-gallery">
   {#if command}<h4 id={headingId}>Example output</h4>
-  {:else}<div class="gallery-heading"><div><p class="eyebrow">Inputs and outputs</p><h2 id={headingId}>Open a synthetic format</h2><p>Fictional examples for the current CLI.</p></div><label><span>Example type</span><select bind:value={direction} disabled={!clientReady}><option value="all">Inputs and outputs</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label><label><span>Format</span><select bind:value={format} disabled={!clientReady}><option value="all">All formats</option>{#each formats as item}<option value={item}>{item}</option>{/each}</select></label></div>{/if}
+  {:else}<div class="gallery-heading"><div><p class="eyebrow">Inputs and outputs</p><h2 id={headingId}>Open a fictional example</h2><p>Fictional examples for the current CLI.</p></div><label><span>Example type</span><select bind:value={direction} disabled={!clientReady}><option value="all">Inputs and outputs</option><option value="input">Inputs</option><option value="output">Outputs</option></select></label><label><span>Format</span><select bind:value={format} disabled={!clientReady}><option value="all">All formats</option>{#each formats as item}<option value={item}>{item}</option>{/each}</select></label></div>{/if}
   {#if loadError}<div class="load-error" role="alert"><p>{loadError}</p><small>{DEFERRED_MODULE_RECOVERY_DETAIL}</small><button type="button" onclick={reloadDeferredModulePage}>Reload page</button></div>{/if}
   <div class="example-grid independent-grid">
     {#each filtered as example (example.id)}
       <article class="card" id={`example-${example.id}`} data-example={example.id}>
-        <header><span class="synthetic-chip">Synthetic</span><span>{example.format} · {example.direction}{example.large ? ' · larger output' : ''}</span></header>
+        <header><span class="synthetic-chip">Fictional example</span><span>{example.format} · {example.direction}{example.large ? ' · larger output' : ''}</span></header>
         <h3>{example.title}</h3>
         <p>{example.summary}</p>
         <code><CommandTokens value={example.command} /></code>
-        <button type="button" disabled={!clientReady || Boolean(loadError)} aria-expanded={openedId === example.id} aria-controls={openedId === example.id && outputFor(example.id) ? `example-output-${example.id}` : undefined} onpointerenter={() => preloadOutput(example.id)} onfocus={() => preloadOutput(example.id)} aria-label={`${loadingId === example.id ? `Loading synthetic ${example.direction}` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`} for ${example.title}`} onclick={() => void toggleOutput(example.id)}>{loadingId === example.id ? `Loading synthetic ${example.direction}…` : openedId === example.id ? `Close synthetic ${example.direction}` : `Open synthetic ${example.direction}`}</button>
+        <button type="button" disabled={!clientReady || Boolean(loadError)} aria-expanded={openedId === example.id} aria-controls={openedId === example.id && outputFor(example.id) ? `example-output-${example.id}` : undefined} onpointerenter={() => preloadOutput(example.id)} onfocus={() => preloadOutput(example.id)} aria-label={`${loadingId === example.id ? `Loading fictional ${example.direction}` : openedId === example.id ? `Close fictional ${example.direction}` : `Open fictional ${example.direction}`} for ${example.title}`} onclick={() => void toggleOutput(example.id)}>{loadingId === example.id ? `Loading fictional ${example.direction}…` : openedId === example.id ? `Close fictional ${example.direction}` : `Open fictional ${example.direction}`}</button>
         {#if openedId === example.id && outputFor(example.id)}
           {const output = $derived(outputFor(example.id)!)}
           {const reading = $derived(publicExampleReadings[example.id])}
@@ -169,7 +169,7 @@
               {#if cue}<button type="button" aria-pressed={view === 'annotated'} onclick={() => view = 'annotated'}>Annotated</button>{/if}
             </div>
             <div class="views">
-              <textarea class={['output-scroll', { inactive: view !== 'data' }]} readonly wrap="off" spellcheck="false" aria-label={`${output.title} synthetic ${output.direction}`} value={output.content}></textarea>
+              <textarea class={['output-scroll', { inactive: view !== 'data' }]} readonly wrap="off" spellcheck="false" aria-label={`${output.title} fictional ${output.direction}`} value={output.content}></textarea>
               <div class={['reading', { inactive: view !== 'reading' }]} role="region" aria-label={`Interpretation of ${output.title}`}>
                 <code>{reading.cue}</code>
                 <p>{reading.meaning}</p>

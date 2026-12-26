@@ -507,7 +507,7 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await expect(homepage).toHaveAttribute('target', '_blank');
   await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Try the synthetic demo/u })).toHaveAttribute('href', '/demo');
+  await expect(page.getByRole('link', { name: /Try the fictional example/u })).toHaveAttribute('href', '/demo');
   await expect(page.getByRole('textbox', { name: 'Investigate a target' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start a guided investigation/u })).toBeVisible();
   await expect(page.getByRole('button', { name: /Import existing work/u })).toBeVisible();
@@ -546,7 +546,7 @@ test('the Dashboard keeps review counts neutral rather than implying an outcome 
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [caseRecord('dark-case', 'dark.invalid', 'new')] },
   });
   const review = page.getByRole('region', { name: 'Attention needed', exact: true });
-  const metric = review.locator('.attention-grid article').filter({ hasText: 'Open Case' }).locator('strong');
+  const metric = page.getByRole('group', { name: 'Review counts' }).getByRole('link', { name: /Open Case$/u }).locator('strong');
   await expect(metric).toHaveText('1');
   await expect(metric).toHaveCSS('color', await review.evaluate(element => getComputedStyle(element).color));
   await expect(review.getByRole('link', { name: 'Open review inbox' })).toBeVisible();
@@ -573,8 +573,8 @@ for (const unavailableSource of ['detection_rules', 'website_snapshots'] as cons
   test(`the Dashboard withholds attention counts when ${unavailableSource} cannot be read`, async ({ page }) => {
     await page.goto('/dashboard');
     await seedDashboardAttentionSources(page);
-    const attentionMetric = page.getByRole('region', { name: 'Attention needed', exact: true })
-      .getByText('3 retained review items awaiting attention.', { exact: true });
+    const attentionMetric = page.getByRole('group', { name: 'Review counts', exact: true })
+      .getByRole('link', { name: /3 Need attention/u });
     await expect(page.getByRole('heading', { name: 'Attention needed', exact: true })).toBeVisible();
     await expect(attentionMetric).toBeVisible();
     await expect(page.getByRole('list', { name: 'Items needing attention' })).toContainText('Review custom-rule match for attention-source.invalid');
@@ -758,7 +758,8 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
     'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore(stored.profiles),
   }, { clearStorage: true });
 
-  await expect(page.locator('.attention-grid article', { hasText: 'Open Case' }).locator('strong')).toHaveText('1');
+  const openCount = page.getByRole('group', { name: 'Review counts' }).getByRole('link', { name: /Open Case$/u });
+  await expect(openCount.locator('strong')).toHaveText('1');
   const recent = page.getByRole('region', { name: 'Recent Cases' });
   await expect(recent.getByRole('listitem')).toHaveCount(1);
   await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
@@ -783,6 +784,20 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
 
   await page.setViewportSize({ width: 320, height: 700 });
   await expectNoHorizontalOverflow(page);
+
+  // The count opens exactly the Cases that it counted, and says what that leaves out.
+  await openCount.click();
+  await expect(page).toHaveURL(/\/cases\?status=open$/u);
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await expect(page.locator('#case-head-case-open')).toBeVisible();
+  await expect(page.getByText('1 closed Case is left out.')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.reload();
+  await expect(page.locator('.case-head')).toHaveCount(1);
+  await page.getByRole('link', { name: 'Show all Cases', exact: true }).click();
+  await expect(page.locator('.case-head')).toHaveCount(2);
+  await page.goBack();
+  await expect(page.locator('.case-head')).toHaveCount(1);
 });
 
 test('saved collections open their canonical workspaces', async ({ page }) => {

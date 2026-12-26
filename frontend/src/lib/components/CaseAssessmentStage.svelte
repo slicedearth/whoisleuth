@@ -1,5 +1,6 @@
 <script lang="ts">
   import CaseEvidenceSetAsideReview from './CaseEvidenceSetAsideReview.svelte';
+  import CaseCorrectionImpact from './CaseCorrectionImpact.svelte';
   import CasePinDeliveryReview from './CasePinDeliveryReview.svelte';
   import PublisherValidity from '#lib/components/PublisherValidity.svelte';
   import {
@@ -20,13 +21,16 @@
   import CaseAssessmentComparison from './CaseAssessmentComparison.svelte';
   import { caseEvidenceChoiceName } from '#lib/analysis/case-evidence-presentation.ts';
 
-  let { record, mode, mutationBusy, persist, onmessage }: {
+  let { record, mode, mutationBusy, persist, onmessage, onpreparecorrection }: {
     record: CaseRecord;
     mode: CaseResponsePresentation;
     mutationBusy: boolean;
     persist: PersistCaseResponse;
     onmessage: (message: string) => void;
+    /** Left out where a Case has no deliveries to correct, as in practice. */
+    onpreparecorrection?: (actionId: string, eventId: string) => void | Promise<void>;
   } = $props();
+  let impact = $state<ReturnType<typeof CaseCorrectionImpact>>();
 
   let expanded = $state(false);
   $effect(() => { expanded = mode === 'quick'; });
@@ -171,6 +175,7 @@
   </details>
   <CaseEvidenceSetAsideReview {record} />
   {#key record}<CasePinDeliveryReview {record} />{/key}
+  {#if onpreparecorrection}<CaseCorrectionImpact bind:this={impact} {record} disabled={mutationBusy} onprepare={onpreparecorrection} />{/if}
 
   {#if mode === 'advanced'}
     <CaseAssessmentComparison {record} />
@@ -205,6 +210,7 @@
               <small>Updated {assertion.updatedAt}</small>
               <CaseLinkedEvidence pins={record.evidencePins} ids={assertion.evidencePinIds} relations={assertion.evidenceRelations ?? []} />
               {#if assertion.state === 'open'}<button class="btn small" type="button" disabled={mutationBusy} onclick={() => void setAssertionState(assertion.id, 'resolved')}>Mark resolved</button>{/if}
+              {#if impact}<button class="btn small" type="button" aria-label={`Trace impact: ${assertion.statement}`} onclick={() => void impact?.trace(assertion.id)}>Trace impact</button>{/if}
             </li>
           {/each}
         </ol>

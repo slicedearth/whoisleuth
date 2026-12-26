@@ -2,6 +2,19 @@
   import PageHeading from '#lib/components/PageHeading.svelte';
   import PublicSeo from '#lib/components/PublicSeo.svelte';
   import { WHOISLEUTH_SOURCE_REPOSITORY_URL } from '../../../../../packages/analysis/project-metadata.mts';
+
+  // A way into the policy, not a replacement: each row links to the section that governs it.
+  const tasks = [
+    { task: 'Run a Lookup or Bulk scan', sent: 'The name or IP address, to this service and the sources in the plan. Some checks contact the site.', kept: 'Results can stay in the tab. Saved work stays local. Temporary caches and hosting logs can also apply.', href: '#privacy-requests', label: 'Lookup targets and requests' },
+    { task: 'Review a link, message or file', sent: 'Nothing. Links are not opened.', kept: 'Nothing, until you save a review or its original.', href: '#privacy-mail', label: 'Email, messages and links' },
+    { task: 'Save Cases, Brands or watchlists', sent: 'Nothing.', kept: 'In this browser until you delete it, or in the folder you chose for the local application.', href: '#privacy-saved-work', label: 'Saved work' },
+    { task: 'Schedule monitoring', sent: 'The list to this deployment for scheduled checks. Configured alerts can notify an external service.', kept: 'Encrypted at rest but shared with everyone signed in to this deployment. Backups can outlast deletion.', href: '#privacy-monitoring', label: 'Monitoring and alerts' },
+    { task: 'Use optional Lookup intelligence', sent: 'The registrable domain, to each selected provider.', kept: 'By the provider, under its own terms.', href: '#privacy-providers', label: 'Optional providers' },
+    { task: 'Prepare a report or evidence package', sent: 'Nothing. You choose whether to send it.', kept: 'In the files you download.', href: '#privacy-packets', label: 'Evidence packages' },
+    { task: 'Use the CLI', sent: 'Networked commands contact their sources from your machine. Offline commands send nothing.', kept: 'In the files you choose to write.', href: '#privacy-offline', label: 'CLI and local tools' },
+    { task: 'Back up or restore', sent: 'Nothing.', kept: 'In the backup file, and in the workspace you restore into.', href: '#privacy-backups', label: 'Backups and recovery' },
+    { task: 'Contact the project', sent: 'A verification token and contact category. Your message goes only in the email you send.', kept: 'Not kept by WHOISleuth.', href: '#privacy-access', label: 'Contact and reporting' },
+  ] as const;
 </script>
 
 <PublicSeo
@@ -11,6 +24,23 @@
 />
 
 <PageHeading eyebrow="Policy" title="Privacy policy" description="What leaves your device, what stays local, and how retained data can be removed." />
+
+<section class="by-task" aria-labelledby="privacy-by-task">
+  <h2 id="privacy-by-task">Find your task</h2>
+  <ul>
+    {#each tasks as item (item.href)}
+      <li>
+        <h3>{item.task}</h3>
+        <dl>
+          <div><dt>Sent</dt><dd>{item.sent}</dd></div>
+          <div><dt>Kept</dt><dd>{item.kept}</dd></div>
+        </dl>
+        <a href={item.href}>{item.label}<span class="sr-only"> in the policy</span></a>
+      </li>
+    {/each}
+  </ul>
+  <p>This is a summary. The full policy below covers the limits and exceptions. <a href="#privacy-retention">Delete retained data</a></p>
+</section>
 
 <div class="policy-layout">
   <nav class="policy-index card" aria-label="Privacy policy sections">
@@ -28,7 +58,7 @@
 
   <article class="policy card" aria-labelledby="privacy-title">
     <h2 id="privacy-introduction">1. Introduction</h2>
-    <p id="privacy-title"><strong>Last updated: 25 December 2026.</strong></p>
+    <p id="privacy-title"><strong>Last updated: 27 December 2026.</strong></p>
     <p>WHOISleuth is local-first. Ordinary investigation state stays in this browser profile, and the service has no general user, Case, or workspace database. Network collection, local retention, export, and active review are separate deliberate actions.</p>
     <p>Only a deliberately started network-capable operation sends its declared bounded target or evidence fields. WHOISleuth does not automatically submit reports, contact recipients, acquire domains, apply defensive controls, or change external infrastructure. Missing, blocked, stale, malformed, partial, unavailable, or unsupported evidence never becomes absence, safety, ownership, control, intent, or remediation.</p>
     <p>This policy describes the public deployment. A self-hosted operator must adapt it when hosting, authentication, enabled providers, retention, or contact routes differ.</p>
@@ -39,7 +69,7 @@
     <p>Normal page and asset requests reach the website host. The browser framework also checks a same-origin application-version file when the page regains focus or becomes visible; periodic version polling is disabled. These checks include ordinary connection metadata and any eligible first-party session cookie, but no target or workspace payload. The document's no-referrer policy omits its page URL, including investigation query parameters, from outgoing referrers. Version checks do not collect evidence or submit saved investigations.</p>
     <p>Depending on the selected operation, WHOISleuth can process a domain, hostname, IP address, ASN, nameserver, certificate-search term, or other explicit technical target; public registry, registrar, WHOIS, DNS, routing, HTTP, TLS, certificate, security.txt, and provider evidence; analyst-supplied workspace records including Case classifications and exact incident links; imported evidence files; authentication and operation-control metadata; and local output selected by the operator.</p>
     <p>Public registration sources can expose contact names, organisations, addresses, email addresses, and telephone numbers. WHOISleuth relays or normalises what the selected source publishes rather than building a separate registrant database. Many sources redact those fields.</p>
-    <p>The public synthetic demo uses fixed fictional evidence on reserved domains. It performs no live investigation request and writes no protected workspace data. The deployment has no individual user-account database and no advertising or behavioural audience measurement.</p>
+    <p>The public demo is a fictional example. It uses fixed evidence on reserved domains. It performs no live investigation request and writes no protected workspace data. The deployment has no individual user-account database and no advertising or behavioural audience measurement.</p>
     <p>Case-form practice keeps edits and unfinished forms only in page memory. Restarting, reloading or leaving discards them; it does not open the saved-work database, export practice files or expose collection and reporting controls.</p>
     <p>Its optional draft comparison generates and validates two fictional packets in memory, without authorising, downloading, delivering or importing them. Closing or clearing the comparison or leaving its practice step discards the pair; ordinary practice edits remain separate.</p>
     <p>The optional decorative source-map cover reduces only the selected fictional map to numeric geometry in page memory. It has no labels, export or saved state and clears on replacement, stage change or reset. It is not anonymisation.</p>
@@ -179,7 +209,7 @@
     <p><strong>Selected SVG and Case files.</strong> A selected SVG is read as inert text without rendering its artwork, following references or retaining URL paths, queries or fragments. Search of a selected ordinary Case export uses a separate in-memory index with no matching workspace links. Neither selection is uploaded, imported or saved by these previews. Closing the review discards the selection.</p>
     <p>The explicit CLI source sync command contacts only selected public publishers. Public source editions and check metadata stay in a local file you choose. It does not send investigation data or credentials, and Lookup does not trigger a refresh.</p>
     <h3 id="privacy-monitoring">Monitoring, alerts and operations</h3>
-    <p><strong>Optional monitoring.</strong> Scheduled monitoring is disabled by default. Scheduled runs use Fast compact collection: registration-led RDAP and the bounded authoritative DNS fallback where required, without WHOIS, HTTP, TLS, page, or optional intelligence collection. The configured store (the hosting platform's Blob store or a private SQLite file on a self-hosted Node installation) receives only the bounded application-encrypted compact projection, including the changes that still await a review, the number of reviewed ones and short codes for them, when they were last reviewed, and ordinary storage metadata, not the browser workspace or an embedded key. The worker runtime receives the encryption key through its deployment environment, so an operator or hosting runtime with environment access can decrypt the state while configured. Anyone signed in to the same deployment can view and manage the hosted watchlists and their retained evidence, and one shared review applies to all of them; the record does not say who made it. Ordinary browser-local watchlists remain separate: sending a list to hosted monitoring does not include its changes awaiting review, your reviews, your watch reasons and conditions or your Brand details. Deleting a scheduled watchlist rewrites the encrypted logical state; it does not delete the Blob object or SQLite file. Disabling collection also leaves storage in place. Physical object deletion, removal of the SQLite file and backup removal are separate deployment-operator actions, as documented in the operations guide.</p>
+    <p><strong>Optional monitoring.</strong> Scheduled monitoring is disabled by default. Scheduled runs use Fast compact collection: registration-led RDAP and the bounded authoritative DNS fallback where required, without WHOIS, HTTP, TLS, page, or optional intelligence collection. The configured store (the hosting platform's Blob store or a private SQLite file on a self-hosted Node installation) receives only the bounded application-encrypted compact projection, including the changes that still await a review, the number of reviewed ones and short codes for them, when they were last reviewed, and ordinary storage metadata, not the browser workspace or an embedded key. The encrypted history can also keep the number of domains with a limited page or favicon comparison for each check. Missing counts are not inferred. This adds no website requests. The worker runtime receives the encryption key through its deployment environment, so an operator or hosting runtime with environment access can decrypt the state while configured. Anyone signed in to the same deployment can view and manage the hosted watchlists and their retained evidence, and one shared review applies to all of them; the record does not say who made it. Ordinary browser-local watchlists remain separate: sending a list to hosted monitoring does not include its changes awaiting review, your reviews, your watch reasons and conditions or your Brand details. Deleting a scheduled watchlist rewrites the encrypted logical state; it does not delete the Blob object or SQLite file. Disabling collection also leaves storage in place. Physical object deletion, removal of the SQLite file and backup removal are separate deployment-operator actions, as documented in the operations guide.</p>
     <p><strong>Optional monitoring alerts.</strong> An operator can configure an alert webhook, which is off by default. After a scheduled run records a change, the worker posts a summary with a generated watchlist ID, run status, change count, check time and a fixed limitation. The ID lets the recipient link alerts for the same watchlist. The alert never includes names, domains, observations, evidence, contacts or notes. The destination receives the deployment's outbound IP address and processes the alert under its own terms. Delivery stops with the monitoring cycle, follows no redirect, reads no response body and is not retried.</p>
     <p>The private scheduled-function log can record alert configuration status and aggregate delivery counts under the hosting provider’s log retention. It does not record the destination, signature, watchlist ID, targets or evidence.</p>
     <p><strong>Operation controls.</strong> Optional distributed limits send only operation class, opaque lease, expiry, one-way opaque-session fingerprint, fixed usage bucket, and count metadata to the configured counter service. They do not include targets, evidence, Cases, notes, browser records, or session tokens.</p>
@@ -243,6 +273,7 @@
     <p>Selected shared-service/scanner context compares identifiers already in the view with one local warning-list file and optional declared provenance. Warning data and provenance stay in page memory until replaced or the view closes; reports clear when the selected target context changes. Nothing is uploaded, saved, suppressed or rescored; the CLI reads only its selected input.</p>
     <p>Explicit <code>--brand-profile</code> on Lookup, Bulk or Discover scan reads one bounded local Brand Profile export for Risk failure-policy comparisons. Only its normalised domain declarations and favicon references are used in memory; the profile is not sent to collectors or copied into result documents/checkpoints. It makes no additional requests and does not enable Deep collection.</p>
     <p>Local continuity reviews use selected release inventories, service declarations, recovery aliases, communication samples, aggregate asset logs, app associations and certificate observations. Registration recovery compares two selected Lookup files. Optional DNS and HAR excerpts may contain sensitive data. Supply only the necessary rows. These reviews do not upload files, save inventories or test a live service. An optional continuity follow-up note lists review times, release positions or route counts and next steps, without hostnames, versions or account aliases. Local command output includes the supplied aliases; handle it privately.</p>
+    <p>The planned change comparison reads a rehearsal you choose beside changes already retained in this browser. The field history comparison reads the copies kept in a Case and the Lookup, Bulk or evidence files you choose, in the browser or with <code>timeline --field</code>. Both run locally and make no request. The plan for due questions checks originals already kept in the workspace first; opening it sends nothing, and any later check starts from its own page.</p>
     <p>DNS change verification compares a selected rehearsal with an admitted later Lookup locally. It shows only the domain, NS/DS values, comparison states and their times. When the intended MX check is selected, it also shows the intended and observed MX values for the exact rehearsal hostname. The browser does not retain the plan or the selection, and CLI comparison output omits local input paths. Neither refreshes, uploads or edits the selected inputs. An earlier private saved CLI Lookup or portable Lookup evidence file chosen for recheck changes is read in a local worker; only its NS and DS values and times, including any direct nameserver sample addresses the saved file retained, reach the page by default. Selecting intended MX also passes the earlier resolver MX observation to the panel. Changing this option clears the earlier selection. The rest of the file, including registration contacts and diagnostics, stays in the worker and is discarded. The file is not uploaded, kept or rewritten, and nothing is collected.</p>
     <p>Offline root trust-anchor review reads the selected public XML and optional detached signature and independently pinned CA file. The report contains publication values, check states and digests, not original bytes, certificates or local paths. It makes no network request, reads no ambient trust store and does not change resolver or application trust.</p>
     <p>With explicit <code>review-evidence --mmdb</code>, the CLI reads one selected local database of at most 512 MiB. It is not bundled, downloaded, updated or transmitted. Current version-2 queries retain the exact-byte SHA-256, byte length, intrinsic database type, build time, binary/IP versions, review time and analyst-justified age policy, separately from declared source/version/licence labels. Only supported coarse location and ASN fields survive; local paths and raw records are excluded. The review makes no network request. Stale, future, unsupported, missing or unusable records remain unavailable context, not location absence. Historical version-1 queries retain their previous output without freshness admission.</p>
@@ -260,6 +291,7 @@
     <p>The optional comparisons of return addresses, post-reset access, forwarded messages, PDF link and code placement, mail signing keys and checkout scripts run locally. They can reveal address differences, account aliases, message relationships or page locations on screen. These comparisons do not save the supplied reference values or add the previews to intake exports. Saving an original or exporting an ordinary intake review remains a separate choice.</p>
     <p>Message intake processes selected text, email, calendar, still PNG, PDF, DOCX and HAR files locally, without opening links or executing attachments. Exact URLs remain in the temporary review; downloaded summaries omit paths, queries, fragments, message bodies, subjects and address local parts. Calendar attachment references can contribute hostnames; their bodies are not fetched or decoded. Selecting a destination fills Lookup without starting collection. Saving a review in a Case is explicit; retaining the unredacted original requires a separate choice. Reported account actions can be recorded as analyst claims and select recovery guidance. They do not establish account compromise.</p>
     <p>The optional sightings check compares one chosen destination hostname or the selected file's whole-file digest with retained Case metadata in the open workspace. It does not read saved original bytes, open the destination, upload, link, or save a match, or add it to the review download.</p>
+    <p>The comparison of reported messages reads two to twelve selected files locally, each in its own worker. It lists displayed names, addresses in extracted text, link hosts, addresses inside links and QR hosts with their file and page or message part. File names and hosts stay in the current view. Nothing is opened, uploaded, saved or added to a Case, and clearing the comparison, leaving the page or switching workspace removes it.</p>
     <p>The forwarded-email comparison reads selected EML files locally and shows file-position and digest matches and review coverage. File names are shown only in the current view. The comparison is not saved or exported.</p>
     <h3 id="privacy-reports">Applications, adverts, payments and links</h3>
     <p>Top-level domain application review compares exact labels with a selected CSV, or two selected dated CSV editions, in the browser. The files, their digests and matches are not uploaded or saved.</p>
@@ -326,6 +358,23 @@
 </div>
 
 <style>
+  .by-task{container-type:inline-size;margin-bottom:var(--section-gap)}
+  .by-task h2{margin:0 0 6px;font:700 clamp(1.3rem,2vw,1.7rem)/1.23 var(--font-heading);letter-spacing:var(--title-tracking);scroll-margin-top:20px}
+  .by-task ul{margin:0;padding:0;list-style:none}
+  .by-task li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;min-width:0;padding:12px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}
+  .by-task h3{margin:0;font:650 var(--text-md)/1.4 var(--font-sans);align-self:center}
+  .by-task dl{grid-column:1/-1;grid-row:2;display:grid;gap:4px;margin:0;font-size:var(--text-sm);line-height:1.5}
+  .by-task dl div{display:grid;grid-template-columns:2.6rem minmax(0,1fr);gap:0 10px}
+  .by-task dt{color:var(--muted)}
+  .by-task dd{margin:0;min-width:0}
+  .by-task li>a{display:inline-flex;align-items:center;min-height:44px;font-size:var(--text-sm);text-decoration:underline;text-underline-offset:.2em}
+  .by-task>p{margin:0;padding-top:12px;border-top:1px solid var(--border);color:var(--muted);font-size:var(--text-sm)}
+  @container(width < 30rem){.by-task li{grid-template-columns:minmax(0,1fr)}.by-task dl{grid-row:auto}}
+  @container(width >= 58rem){
+    .by-task li{grid-template-columns:minmax(0,.8fr) minmax(0,2fr) minmax(0,.6fr);align-items:center}
+    .by-task dl{grid-column:2;grid-row:1;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 24px;align-items:start}
+    .by-task li>a{grid-column:3}
+  }
   .policy-layout{display:grid;grid-template-columns:minmax(205px,1fr) minmax(0,850px);align-items:start;gap:clamp(18px,3vw,40px)}
   .policy-index{position:sticky;top:18px;display:grid;gap:3px;padding:12px}
   .policy-index p{margin:3px 8px 8px}

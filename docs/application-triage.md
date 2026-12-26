@@ -15,7 +15,9 @@ domain (the part you register, such as `example.test` rather than
 `shop.example.test`). Generation supports multi-part suffixes such as `co.uk`.
 Use the domain ending in the **TLDs** field, such as `example` in the fictional
 exercises. Generation does not quietly shorten a subdomain or URL to a
-different seed. Each candidate records how it was generated. A custom dictionary
+different seed. **One example from each family** shows what every selected family
+does to a fictional name before you generate a list. Each candidate records how
+it was generated. A custom dictionary
 stays in the current tab. Only selected candidates enter the Bulk queue.
 Lookalikes and Name ideas can also pass the generated set within that tab
 to show coverage, including excluded names. Bulk does not scan those names
@@ -67,8 +69,10 @@ Bulk compares many domains at once: up to 500 in Fast mode and up to 50 in
 compact Deep mode. Each domain is a separate request, so progress and pacing stay
 visible.
 
-When a scan finishes, its inputs shrink to a short summary with the outcome
-counts so the results come first. **Edit inputs** reopens the domain list, and
+When a scan finishes, its inputs shrink to one line with the outcome counts so
+the results come first. The result views, filters and current selection stay in
+reach above the rows. The heading says how many rows the filters hide, and the
+selection line says how many selected domains an action would leave out. **Edit inputs** reopens the domain list, and
 the scan button runs the same list again. Loading a new list from a group or
 file opens the inputs. Opening a saved session shows its retained results
 without collecting again.

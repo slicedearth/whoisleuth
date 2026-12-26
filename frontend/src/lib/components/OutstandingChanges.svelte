@@ -1,28 +1,37 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
+  import SharedChangeComparison from './SharedChangeComparison.svelte';
+  import SharedChangeGroups from './SharedChangeGroups.svelte';
   import Pagination from './Pagination.svelte';
   import WatchConditionList from './WatchConditionList.svelte';
   import { afterPaint } from '../after-paint.ts';
   import { watchContextBrandDisplay, type WatchBrandNames } from '../analysis/watchlist-context-labels.ts';
   import type { WaitingWatchlistRow } from '../analysis/watchlist-review-rows.ts';
+  import { sharedMemberText } from '../analysis/shared-change-text.ts';
+  import { keepFocusBelow } from '../visible-focus.ts';
   import { restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
   import { WATCH_PRIORITIES } from '../../../../packages/workspace/brand-candidate-workflow.mts';
   import {
     outstandingChangeSummaries, outstandingLimitNote, outstandingStatus, type OutstandingChangeSummary,
   } from '../../../../packages/workspace/watchlist-outstanding-summary.mts';
-  import type { WatchlistComparableRecord } from '../../../../packages/workspace/watchlist-history.mts';
+  import type { WatchlistComparableRecord, WatchlistEntry } from '../../../../packages/workspace/watchlist-history.mts';
   import type { WatchlistOutstanding } from '../../../../packages/workspace/watchlist-outstanding.mts';
+  import { reviewSharedChanges, sharedChangeRowKey, type SharedChangeGroup, type SharedChangeReview } from '../../../../packages/monitoring/shared-change-review.mts';
 
   type ShownChange = Readonly<{ domain: string; brandProfileId: string | null; token: string }>;
   let {
-    id, name, rows, record, shared = false, truncated = false, checked, brandNames = new Map(), focusedDomain = '', whole = false, disabled = false,
-    onreview, onreschedule, onreason, onhistory,
+    id, name, rows, record, entry = null, comparison = '', shared = false, truncated = false, checked, brandNames = new Map(), focusedDomain = '', whole = false, short = false, disabled = false,
+    onopen, onreview, onreschedule, onreason, onhistory,
   }: {
     id: string;
     name: string;
     rows: readonly WaitingWatchlistRow[];
     record: WatchlistOutstanding;
+    /** The saved checks of this list, which say what several of these domains share. */
+    entry?: Pick<WatchlistEntry, 'history' | 'results'> | null;
+    /** The shared change that a link opens, by its `id`. */
+    comparison?: string;
     /** Reviews apply to everyone who uses the hosted deployment. */
     shared?: boolean;
     truncated?: boolean;
@@ -32,7 +41,10 @@
     focusedDomain?: string;
     /** Draw a page of rows at once, because something below them is about to get the focus. */
     whole?: boolean;
+    /** Leave the rows out and offer to open them, because something else about the list was asked for. */
+    short?: boolean;
     disabled?: boolean;
+    onopen?: () => void;
     /** Both resolve once the saved result is on screen and reject without changing anything. */
     onreview: (shown: readonly ShownChange[]) => Promise<void>;
     onreschedule?: (row: WaitingWatchlistRow, reviewDueAt: string | null) => Promise<void>;
@@ -47,9 +59,37 @@
   let page = $state(1), drawn = $state(FIRST_ROWS), busy = $state(false), saving = $state(''), message = $state(''), error = $state('');
   let dates = $state<Record<string, string>>({});
   let section = $state<HTMLElement>(), heading = $state<HTMLHeadingElement>();
-  const pageCount = $derived(Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
+  // Changes that several of these domains share are found after the first rows are drawn.
+  const NO_GROUPS: SharedChangeReview = { groups: [], omittedGroups: 0 };
+  let grouped = $state.raw<Readonly<{ name: string; rows: readonly WaitingWatchlistRow[]; review: SharedChangeReview }> | null>(null);
+  let group = $state(''), followed = '';
+  $effect(() => {
+    const list = name, waiting = rows, saved = entry;
+    if (!saved || !waiting.length || short || grouped?.name === list && grouped.rows === waiting) return;
+    return afterPaint(() => { grouped = { name: list, rows: waiting, review: reviewSharedChanges(list, saved, waiting) }; });
+  });
+  const groups = $derived(grouped?.name === name && rows.length ? grouped.review : NO_GROUPS);
+  $effect(() => {
+    const target = comparison;
+    if (!target) { followed = ''; return; }
+    if (target === followed || rows.length && grouped?.name !== name) return;
+    followed = target;
+    group = target;
+    // The link put the focus on the heading of these changes. It moves on unless the reader already did.
+    void tick().then(() => { if (document.activeElement === heading) document.getElementById(`${id}-comparison`)?.focus(); });
+  });
+  // The evidence of the open comparison. When what the check recorded changes, the comparison closes instead of showing other values.
+  let compared = $state<Readonly<{ id: string; evidence: string }> | null>(null);
+  const opened = $derived(group ? groups.groups.find(item => item.id === group && (compared?.id !== item.id || compared.evidence === item.evidence)) ?? null : null);
+  // The domains that differ come first. Otherwise the order stays that of the review inbox.
+  const listed = $derived.by(() => {
+    if (!opened) return rows;
+    const members = rows.filter(row => opened.waiting.has(sharedChangeRowKey(row))), differs = new Set(opened.differing.map(member => member.domain));
+    return [...members.filter(row => differs.has(row.domain)), ...members.filter(row => !differs.has(row.domain))];
+  });
+  const pageCount = $derived(Math.max(1, Math.ceil(listed.length / PAGE_SIZE)));
   const currentPage = $derived(Math.min(page, pageCount));
-  const shown = $derived(rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
+  const shown = $derived(listed.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
   const complete = $derived(whole || drawn >= shown.length);
   const drawnRows = $derived(complete ? shown : shown.slice(0, drawn));
   const reviewable = $derived(shown.filter(row => row.item.watchlistReview));
@@ -62,15 +102,29 @@
   });
   const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
-  $effect.pre(() => { name; untrack(() => { page = 1; message = ''; error = ''; saving = ''; dates = {}; }); });
+  // A saved review passes every property again. Only another list starts this section over.
+  const listName = $derived(name);
+  $effect.pre(() => { listName; untrack(() => { page = 1; message = ''; error = ''; saving = ''; dates = {}; compared = null; group = ''; }); });
+  $effect.pre(() => {
+    const target = group, current = opened;
+    untrack(() => {
+      if (!target) { compared = null; return; }
+      if (current) { if (compared?.id !== current.id) { compared = { id: current.id, evidence: current.evidence }; page = 1; } return; }
+      const changed = groups.groups.some(item => item.id === target);
+      if (changed) error = 'The saved evidence behind this comparison changed. Open it again to compare the current values. No decision was made.';
+      else message = 'No change in that comparison is waiting any more.';
+      group = '';
+      page = 1;
+    });
+  });
   $effect.pre(() => {
     const domain = focusedDomain;
     untrack(() => {
-      const index = domain ? rows.findIndex(row => row.domain === domain) : -1;
+      const index = domain ? listed.findIndex(row => row.domain === domain) : -1;
       if (index >= 0) page = Math.floor(index / PAGE_SIZE) + 1;
     });
   });
-  $effect.pre(() => { name; currentPage; untrack(() => { drawn = FIRST_ROWS; }); });
+  $effect.pre(() => { listName; currentPage; untrack(() => { drawn = FIRST_ROWS; }); });
   $effect(() => {
     if (complete) { drawn = PAGE_SIZE; return; }
     drawn;
@@ -83,10 +137,35 @@
     ? watchContextBrandDisplay(row.brandProfileId, brandNames).label : '';
   const label = (row: WaitingWatchlistRow) => [row.domain, brandLabel(row)].filter(Boolean).join(', ');
 
+  async function openGroup(next: SharedChangeGroup) {
+    message = ''; error = '';
+    group = next.id;
+    await tick();
+    document.getElementById(`${id}-comparison`)?.focus();
+  }
+  async function closeGroup() {
+    group = '';
+    page = 1;
+    await tick();
+    (document.getElementById(`${id}-shared`) ?? heading)?.focus();
+  }
+
   async function setPage(value: number) {
     page = Math.min(pageCount, Math.max(1, Math.trunc(value)));
     await tick();
     heading?.focus();
+  }
+
+  function followReview(feedback: HTMLElement) {
+    const panel = feedback.closest<HTMLElement>('.outstanding')!;
+    const focus = keepFocusBelow(panel, () => feedback);
+    const resize = new ResizeObserver(() => {
+      // Long labels and errors must not reserve most of a small screen.
+      feedback.classList.toggle('compact', feedback.offsetHeight < window.innerHeight / 4);
+      focus.reveal();
+    });
+    resize.observe(feedback);
+    return () => { resize.disconnect(); focus.destroy(); };
   }
 
   async function save(position: number, target: string, work: () => Promise<void>, saved: string) {
@@ -110,7 +189,12 @@
       await tick();
       const stayed = error && origin instanceof HTMLElement && origin.isConnected ? origin : null;
       const next = section?.querySelectorAll<HTMLElement>('.waiting-row h4').item(Math.min(position, shown.length - 1));
-      restoreSubmittedFocus(origin, stayed ?? next ?? heading, section);
+      const target = stayed ?? next ?? heading;
+      if (target && restoreSubmittedFocus(origin, target, section)) {
+        // Removing the last row can leave its predecessor a full card above the viewport.
+        const rect = target.getBoundingClientRect();
+        if (rect.top < 0 || rect.bottom > window.innerHeight) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
     }
   }
 
@@ -143,10 +227,18 @@
   {#if record.earlier === 'unknown'}
     <p class="limit">{#if record.from}Changes are complete from <EvidenceTimestamp value={record.from} copyable={false} />. An earlier change may be missing, because this list was saved before they were kept.{:else}Earlier changes may be missing, because this list was saved before they were kept. The next check starts a complete record.{/if} Check times that were saved before then can be the time when a Bulk result was received here. The saved record does not say which ones.</p>
   {/if}
-  <p class="message" role="status" aria-live="polite">{message}</p>
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  {#if rows.length}
+  {#if short}
+    <button class="btn open-changes" type="button" onclick={onopen}>Review changes</button>
+  {:else}
+  {#if opened}<SharedChangeComparison {id} group={opened} close={() => void closeGroup()} />
+  {:else if groups.groups.length}<SharedChangeGroups {id} review={groups} open={item => void openGroup(item)} />{/if}
+
+  <div class="feedback" hidden={!message && !error} {@attach followReview}>
+    <p class="message" role="status" aria-live="polite">{message}</p>
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+  </div>
+  {#if listed.length}
     <ol class="waiting-rows" aria-busy={!complete}>
       {#each drawnRows as row, index (row.key)}
         {const changes = $derived(row.view ? outstandingChangeSummaries(row.view) : [])}
@@ -158,6 +250,7 @@
             {#if brand}<span>{brand}</span>{/if}
             {#if row.context && row.context.priority !== 'unassigned'}<span>{WATCH_PRIORITIES.find(option => option.value === row.context?.priority)?.label}</span>{/if}
           </header>
+          {#if opened}<p class="note relation">{sharedMemberText(opened, row.domain)}</p>{/if}
           {#if row.setAside}<p class="note"><strong>Set aside in the review inbox.</strong> {row.lifecycle.reason}</p>{/if}
           {#if changes.length}
             <ul class="changes">{#each changes.slice(0, SHOWN_FIELDS) as item (item.field + item.source)}{@render change(item)}{/each}</ul>
@@ -196,9 +289,10 @@
       {/each}
     </ol>
     <div class="footer">
-      {#if complete && reviewable.length > 1}<button class="btn" disabled={busy || disabled} onclick={() => void review(reviewable, 0, EVERY_ROW)}>{saving === EVERY_ROW ? 'Saving…' : `Mark the ${reviewable.length} shown here as reviewed`}</button>{/if}
+      {#if complete && !opened && reviewable.length > 1}<button class="btn" disabled={busy || disabled} onclick={() => void review(reviewable, 0, EVERY_ROW)}>{saving === EVERY_ROW ? 'Saving…' : `Mark the ${reviewable.length} shown here as reviewed`}</button>{/if}
       <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Pages of changes awaiting review" />
     </div>
+  {/if}
   {/if}
 </section>
 
@@ -206,8 +300,11 @@
   .outstanding{min-width:0;display:grid;gap:10px}
   .outstanding p{margin:0;overflow-wrap:anywhere}
   .outstanding>h3,h4{margin:0;overflow-wrap:anywhere;scroll-margin-top:76px}
+  .open-changes{justify-self:start}
   .summary,.limit,.note{color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .limit{color:var(--amber)}
+  .feedback{padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--border)}
+  .feedback:global(.compact){position:sticky;top:var(--console-toolbar-height,0px);z-index:2}
   .message{color:var(--accent);font-size:var(--text-xs)}
   .message:empty{display:none}
   .error{color:var(--danger);font-size:var(--text-xs)}

@@ -6,15 +6,18 @@
 
 Dashboard is the authenticated starting point. A new workspace offers a few
 first actions: explore the demo, investigate a target, start a guide or import an
-existing workspace. Once you have saved work, it shows what needs attention,
-what is overdue or changed since review, and your Case and watchlist counts.
-Open an item to review it. For Cases with notes, **Saved notes** opens their
-History directly. The first few items appear beside **Investigate a
-target** on wide screens and above it on smaller screens. Counts sit below the
-items. Expand **Categories with no items** to see the remaining counts.
-**Open review inbox** shows the rest. Search and file review stay at the top.
-The form stays where it is while you are typing in it. Viewing Dashboard does
-not mark anything reviewed.
+existing workspace. Once you have saved work, **Attention needed** lists the
+first few items with due work first. Each row names its subject, the reason and
+the page it opens. When every row has the same reason, it is stated once above
+the list. For Cases with notes, **Saved notes** opens their History directly.
+**Open review inbox** shows the rest.
+
+The counts below open the exact queue or list they describe, so the open Case
+count opens Cases already filtered to open ones. Items that are waiting on
+someone can also need attention, so the counts are not a total. **Investigate a
+target** sits beside the list on wide screens and below it on smaller ones. It
+keeps what you type while the list refreshes. Viewing Dashboard does not mark
+anything reviewed.
 
 **Search saved work** finds Cases, Lookups and other retained records in this
 browser. Use the page controls above the results to jump ahead without scrolling

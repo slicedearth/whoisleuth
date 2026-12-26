@@ -294,6 +294,20 @@ reading view works for a standalone verified packet JSON, with no Case import.
 
 #### Follow up or correct a delivery
 
+If a conclusion was wrong or has changed, open **Trace the impact of a
+correction** in **Assessment** and choose the claim, or **Trace impact** beside
+it. It lists the evidence linked to the claim, the decisions and other claims
+that cite that evidence, and each recorded delivery with its correction status.
+
+- Select the packet you kept for a delivery to check whether it held the
+  evidence. Its bytes must match the recorded receipt. Without the packet, the
+  result is **unknown**.
+- A decision that cites the same evidence did not necessarily rely on the
+  claim, and the recipient was not necessarily told about it.
+- **Prepare a correction** is offered for one eligible delivery at a time. It
+  selects that delivery in the correction form. Enter the original statement
+  from the packet, not a later Case note. Nothing is sent, closed or changed.
+
 In **Compare with a sent packet**, select the delivery and either its standalone
 packet or the ZIP or encrypted evidence package you kept. For a package, unlock
 it if needed, then choose the response packet entry and check it against the

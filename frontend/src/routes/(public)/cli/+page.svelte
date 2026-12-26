@@ -82,6 +82,16 @@
     { id: 'compare', label: 'Compare observations', input: 'Two saved Lookup files', output: 'A JSON comparison report', requests: 'No request', command: workflow('compare'), samples: ['earlier', 'later'] },
     { id: 'plan', label: 'Plan a lookup', input: 'A domain name', output: 'The planned sources and limits as JSON', requests: 'No request; the plan does not collect', command: workflow('plan'), samples: [] },
   ] as const;
+  const taskRoutes = [
+    { href: '#start', label: 'Install, update or run once' },
+    { href: '#task-group-investigate', label: 'Investigate a domain or saved file' },
+    { href: '/cli/commands#command-timeline', label: 'Explain a date, registrar or nameserver across saved files' },
+    { href: '#task-group-respond', label: 'Update a local Case file' },
+    { href: '#task-group-assure', label: 'Compare evidence or inspect a recipe' },
+    { href: '#browser-handoff', label: 'Move reviewed work to or from the browser' },
+    { href: '#local-application', label: 'Run the console from a folder you choose' },
+    { href: '#behaviour', label: 'Check request limits, files and exit codes' },
+  ] as const;
   const walkthroughs = ([
     {
       id: 'lookup-preflight', title: 'Plan a Deep Lookup', guide: '/resources#tool-lookup',
@@ -177,6 +187,10 @@
   </ul>
   <p class="sr-only" role="status">{sampleStatus}</p>
   {#if sampleError}<p role="alert">{sampleError} <a href="/examples">Open examples</a></p>{/if}
+  <nav class="task-routes" aria-labelledby="task-routes-title">
+    <h3 id="task-routes-title">Other tasks</h3>
+    <ul>{#each taskRoutes as route (route.href)}<li><a href={route.href}>{route.label}</a></li>{/each}</ul>
+  </nav>
 </section>
 
 <section class="cli-section" id="start" aria-labelledby="start-title">
@@ -203,11 +217,11 @@
   <div class="section-intro"><p class="eyebrow">Common tasks</p><h2 id="tasks-title">Start with what you need to do</h2><p>Examples use reserved domains or local files chosen by the user.</p></div>
   <div class="task-groups">
     {#each commonTaskGroups as group}
-      <section aria-labelledby={`task-group-${group.id}`}>
-        <header><h3 id={`task-group-${group.id}`}>{group.label}</h3><p>{group.description}</p></header>
+      <details class="compact-disclosure">
+        <summary><h3 id={`task-group-${group.id}`}>{group.label}</h3><span>{group.description}</span></summary>
         <ul>{#each group.tasks as task}<li><strong>{task.label}</strong><CopyableCommand command={task.command} label={`${task.label} command`} compact /></li>{/each}</ul>
         {#if group.id === 'respond'}<p><a href={`${WHOISLEUTH_SOURCE_REPOSITORY_URL}/blob/main/docs/cli.md#local-case-files`}>Case file inputs and examples</a></p>{/if}
-      </section>
+      </details>
     {/each}
   </div>
 </section>
@@ -248,12 +262,12 @@
 <section class="cli-section browser-handoff" id="browser-handoff" aria-labelledby="browser-handoff-title">
   <div class="section-intro"><p class="eyebrow">Interoperability</p><h2 id="browser-handoff-title">Move reviewed work without uploading it</h2><p>Use existing versioned exports, check them locally, and preview browser imports before applying records.</p></div>
   <div class="handoff-recipes">
-    {#each PUBLIC_CLI_GUIDANCE.interchangeRecipes as recipe,index}
-      <article>
-        <header><span>{index + 1}</span><h3>{recipe.label}</h3></header>
+    {#each PUBLIC_CLI_GUIDANCE.interchangeRecipes as recipe}
+      <details class="compact-disclosure">
+        <summary><h3>{recipe.label}</h3></summary>
         <div class="recipe-commands">{#each recipe.commands as command,step}<CopyableCommand {command} label={recipe.commands.length > 1 ? `${recipe.label} step ${step + 1} of ${recipe.commands.length} command` : `${recipe.label} command`} compact />{/each}</div>
         <p>{recipe.result}</p>
-      </article>
+      </details>
     {/each}
   </div>
   <p class="handoff-boundary">These checks do not upload, submit or publish an artefact. Browser import remains a separate reviewed action.</p>
@@ -265,12 +279,14 @@
     {#each PUBLIC_CLI_GUIDANCE.operationModes as mode}
       <article aria-labelledby={`mode-${mode.id}`}>
         <header><p class="availability">{mode.availability}</p><h3 id={`mode-${mode.id}`}>{mode.title}</h3><p>{mode.task}</p></header>
+        <details class="compact-disclosure"><summary>Needs, requests and saved work<span class="sr-only"> for {mode.title}</span></summary>
         <dl>
           <dt>What you need</dt><dd>{#if mode.nodeRequirement}Node.js <code>{mode.nodeRequirement}</code>.{' '}{/if}{mode.prerequisites}</dd>
           <dt>Where requests run</dt><dd>{mode.requests}</dd>
           <dt>Where work is saved</dt><dd>{mode.storage}</dd>
           <dt>Working offline</dt><dd>{mode.offline}</dd>
         </dl>
+        </details>
         <a class="reference-link" href={mode.href}>{mode.linkLabel} <IntelligenceIcon name="arrow-right" size={16} /></a>
       </article>
     {/each}
@@ -374,8 +390,17 @@
   .start-steps>li:not(:last-child)>span::after{content:'';flex:1;min-height:1.5rem;border-inline-start:1px solid var(--border-strong)}
   .start-steps h3{margin:2px 0 12px;font:680 var(--text-md)/1.4 var(--font-sans)}.start-steps p{margin:0 0 13px;color:var(--muted);font-size:var(--text-sm);line-height:1.55}.start-steps :global(.copyable-command)+:global(.copyable-command){margin-top:7px}.update-instructions{margin-top:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}.update-instructions summary{padding:14px 16px;font:700 var(--text-xs) var(--mono)}.update-instructions>div{display:grid;gap:7px;padding:0 14px 14px}
   .start-notes{grid-template-columns:minmax(0,1fr) minmax(260px,.6fr);gap:10px;margin-top:14px}.start-notes>p{margin:0;padding:14px 16px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--text-xs);line-height:1.55}.start-notes>p code{color:var(--accent)}.update-instructions{margin:0}
-  .task-groups{display:grid;gap:10px}.task-groups>section{display:grid;grid-template-columns:minmax(160px,.35fr) minmax(0,.65fr);gap:22px;padding:20px 0;border-top:1px solid var(--border)}.task-groups header h3{margin:0;color:var(--accent);font:750 var(--text-md) var(--mono)}.task-groups header p{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}.task-groups ul{display:grid;gap:12px;margin:0;padding:0;list-style:none}.task-groups li{display:grid;gap:7px}.task-groups li strong{font:700 var(--text-xs) var(--mono)}
-  .handoff-recipes{display:grid;gap:24px}
+  .task-groups,.handoff-recipes{display:grid;gap:8px}
+  .task-groups>details>:not(summary),.handoff-recipes>details>:not(summary){margin-inline:12px}
+  .task-groups summary h3,.handoff-recipes summary h3{display:inline;margin:0;font:650 var(--text-md)/1.4 var(--font-sans)}
+  .task-groups summary span{display:block;margin:2px 0 0 1.1rem;color:var(--muted);font-size:var(--text-sm);font-weight:400;line-height:1.5}
+  .task-groups ul{display:grid;gap:16px;margin-block:4px 18px;padding:0;list-style:none}
+  .task-groups li{display:grid;gap:6px;min-width:0}
+  .task-groups li strong{font:650 var(--text-sm)/1.4 var(--font-sans)}
+  .task-routes{margin-top:24px;padding-top:16px;border-top:1px solid var(--border)}
+  .task-routes ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:0 28px;margin:4px 0 0;padding:0;list-style:none}
+  .quick-tasks .task-routes li{display:block;padding:0;border:0}
+  .task-routes a{display:flex;align-items:center;min-height:44px;font-size:var(--text-sm);text-decoration:underline;text-underline-offset:.2em}
   .walkthrough{border-top:1px solid var(--border)}
   .walkthrough summary{padding-block:15px;font-weight:650}
   .walkthrough dl{display:grid;gap:18px;margin:0 0 24px;font-size:var(--text-sm)}
@@ -385,19 +410,16 @@
   .walkthrough :global(.copyable-command){margin:8px 0}
   .walkthrough samp{display:block;margin:8px 0;font-family:var(--mono);white-space:pre-wrap}
   @media(max-width:640px){.walkthrough dl div{grid-template-columns:minmax(0,1fr)}}
-  .handoff-recipes article{display:flex;min-width:0;flex-direction:column;padding:20px 0;border-top:1px solid var(--border)}
-  .handoff-recipes header{display:grid;grid-template-columns:26px minmax(0,1fr);gap:9px;align-items:start}
-  .handoff-recipes header>span{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:50%;color:var(--interface-accent);font:700 var(--text-xs) var(--mono)}
-  .handoff-recipes h3{margin:2px 0 0;font:700 var(--text-md)/1.4 var(--font-sans)}
-  .recipe-commands{display:grid;gap:6px;margin-top:14px}
-  .handoff-recipes p{margin:13px 0 0;color:var(--muted);font-size:var(--type-supporting-size);line-height:1.55}
+  .recipe-commands{display:grid;gap:6px;margin-block:4px 0}
+  .handoff-recipes p{margin-block:13px 18px;color:var(--muted);font-size:var(--type-supporting-size);line-height:1.55}
   .handoff-boundary{margin:13px 0 0;padding:12px 14px;border-left:3px solid var(--interface-accent);background:var(--panel);color:var(--muted);font-size:var(--type-supporting-size);line-height:1.5}
   .operation-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 32px}
   .operation-modes article{min-width:0;padding:18px 0;border-top:1px solid var(--border)}
   .operation-modes h3{margin:6px 0 10px;font:700 var(--text-lg)/1.35 var(--font-sans)}
   .operation-modes p,.operation-modes dd{margin:0;line-height:1.6;overflow-wrap:anywhere}
   .operation-modes .availability{font-size:var(--text-xs);color:var(--muted)}
-  .operation-modes dl{margin:18px 0}
+  .operation-modes dl{margin:0 12px 18px}
+  .operation-modes details{margin-block:14px}
   .operation-modes dt{margin-top:14px;font-weight:700;font-size:var(--text-sm)}
   .operation-modes dd{margin-top:4px;color:var(--muted);font-size:var(--text-sm)}
   #choose-mode>p{max-width:85ch;line-height:1.6;color:var(--muted);font-size:var(--text-sm)}
@@ -427,7 +449,7 @@
   .package-verification nav{display:flex;flex:0 0 auto;align-items:flex-end;flex-direction:column;gap:6px}
   .package-verification a{color:var(--accent);font:700 var(--text-xs) var(--font-heading)}
   .package-verification nav a{display:inline-flex;align-items:center;min-height:32px;padding:4px 2px}
-  @media(max-width:900px){.task-groups>section{grid-template-columns:1fr}.start-notes{grid-template-columns:1fr}.operation-modes{grid-template-columns:1fr}}
+  @media(max-width:900px){.start-notes{grid-template-columns:1fr}.operation-modes{grid-template-columns:1fr}}
   @media(max-width:720px){.cli-section{padding:30px 0;scroll-margin-top:20px}.additional-behaviour,.more-links{grid-template-columns:1fr}.package-verification{align-items:flex-start;flex-direction:column;gap:12px}}
-  @media(max-width:440px){#start .section-intro{margin-bottom:16px}.start-steps>li{grid-template-columns:28px minmax(0,1fr);gap:10px;padding:14px 0}.task-groups>section{padding:15px 0}.exit-codes th{width:48px}.exit-codes th,.exit-codes td{padding:10px}}
+  @media(max-width:440px){#start .section-intro{margin-bottom:16px}.start-steps>li{grid-template-columns:28px minmax(0,1fr);gap:10px;padding:14px 0}.exit-codes th{width:48px}.exit-codes th,.exit-codes td{padding:10px}}
 </style>

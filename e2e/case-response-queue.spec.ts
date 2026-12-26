@@ -59,7 +59,7 @@ test('the response queue links receipts and questions without inferring removal 
   await queues.getByRole('button', { name: /^Waiting on/u }).click();
   const timedItem = await openInboxReview(inboxReviewControls(page, 'registrar report for queue.example'));
   await expect(timedItem.locator('.waiting-on')).toContainText('Reviewed time');
-  const source = timedItem.getByRole('link', { name: 'Review', exact: true });
+  const source = timedItem.getByRole('link', { name: 'Open Case', exact: true });
   await source.focus(); await page.keyboard.press('Enter');
   await expect(page).toHaveURL(url => url.pathname === '/cases' && url.searchParams.get('case') === record.id && url.searchParams.get('section') === 'response');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');

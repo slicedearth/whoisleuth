@@ -389,7 +389,7 @@
     if(typeof value==='object')return 'Structured evidence changed';
     return String(value).replaceAll('_',' ').slice(0,300);
   }
-  function reset(){independent=false;revealed=false;stepsOpen=false;coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Synthetic demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
+  function reset(){independent=false;revealed=false;stepsOpen=false;coverGeometry=null;clearWorkspaceRelease();stageTransitioning=false;demoState=createSyntheticDemoState();discoverPreviewReady=false;candidateFilter='all';relatedDomains=[];demoVisualView='evidence';lookupFamily=null;try{sessionStorage.removeItem(SYNTHETIC_DEMO_STORAGE_KEY);message='Fictional demo reset.';}catch{message='Demo reset in memory, but tab storage could not be cleared. Closing this tab will remove its demo state.';}void goToStage('dashboard');}
   function showLookupFamily(family:Exclude<LookupFamily,null>){lookupCueOrigin=null;lookupFamily=family;}
   function hideLookupFamily(family:Exclude<LookupFamily,null>){if(lookupFamily===family){lookupCueOrigin=null;lookupFamily=null;}}
   async function navigateLookupEvidence(href:string,origin:HTMLAnchorElement|null=null){
@@ -425,7 +425,7 @@
     lookupCueOrigin=null;
   }
   function exportCase(){
-    if(!buildSyntheticDemoExportView){message='The synthetic export workspace is unavailable.';return;}
+    if(!buildSyntheticDemoExportView){message='The fictional export workspace is unavailable.';return;}
     const payload=buildSyntheticDemoExportView(demoState,new Date().toISOString());
     downloadLocalFile(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}), 'whoisleuth-synthetic-demo-case.json');
     message='Demo report ready to download.';
@@ -441,7 +441,7 @@
 
 <PublicSeo
   title="Domain investigation demo | WHOISleuth"
-  description="Explore a representative WHOISleuth investigation with fixed synthetic evidence and no live target requests."
+  description="Explore a representative WHOISleuth investigation with fixed fictional evidence and no live target requests."
   path="/demo"
 />
 
@@ -465,7 +465,9 @@
   {/if}
 </section>
 
-<div class="walkthrough-mode">
+{#snippet walkthroughMode()}
+<div class={['walkthrough-mode', { before: !demoState.started }]}>
+  {#if !demoState.started}<h3 id="mode-heading">Choose how to work through it</h3>{/if}
   <div role="group" aria-label="Walkthrough mode" aria-describedby="mode-guidance">
     <button type="button" aria-pressed={!independent} onclick={() => chooseMode(false)}>Guided</button>
     <button type="button" aria-pressed={independent} onclick={() => chooseMode(true)}>Independent</button>
@@ -474,6 +476,9 @@
     ? 'Decide first, then compare your answer. Choices aren’t saved.'
     : 'See the suggested interpretation as you go, or choose Independent to decide first.'}</p>
 </div>
+{/snippet}
+
+{#if demoState.started}{@render walkthroughMode()}{/if}
 
 {#if example && !exampleHandled}
   {const candidate = $derived(example)}
@@ -494,7 +499,7 @@
     <strong>{stageName(SYNTHETIC_DEMO_STAGES[currentStageIndex]?.label ?? view)}</strong>
     <button class="btn" type="button" aria-expanded={stepsOpen} aria-controls="walkthrough-steps" onclick={()=>stepsOpen=!stepsOpen}>All steps</button>
   </div>
-  <nav class={['demo-steps card', { expanded: stepsOpen }]} id="walkthrough-steps" aria-label="Synthetic tool substeps">
+  <nav class={['demo-steps card', { expanded: stepsOpen }]} id="walkthrough-steps" aria-label="Walkthrough steps">
   {#each SYNTHETIC_DEMO_STAGES as item,index}
     <button
       type="button"
@@ -548,6 +553,7 @@
       <article><InvestigationSketch scene="compare" /><h3>Brand lookalike</h3><p>Start with a brand profile, compare three similar names and choose one to investigate.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('brands')} onfocus={()=>void ensureStage('brands')} onclick={()=>start('brand-lookalike')}>Begin with Brands</button></article>
       <article><InvestigationSketch scene="timeline" /><h3>Reported change</h3><p>Open an example Case and see what changed between checks.</p><button class="btn" type="button" disabled={stageTransitioning} onpointerenter={()=>void ensureStage('monitor')} onfocus={()=>void ensureStage('monitor')} onclick={()=>start('reported-change')}>Compare a reported change</button></article>
     </div>
+    {#if !demoState.started}{@render walkthroughMode()}{/if}
   </section>
 {:else if view==='brands'}
   <section class="demo-panel card" aria-labelledby="brand-heading">
@@ -589,7 +595,7 @@
 {:else if view==='lookup'&&selected&&lookupView}
   <section class="demo-panel" aria-labelledby="lookup-heading">
     <p class="eyebrow">Lookup</p><h2 id="lookup-heading" data-stage-heading tabindex="-1"><DomainReading name={selected.domain} compare={SYNTHETIC_DEMO_PROFILE.officialDomains[0]} /></h2>
-    <h3 class="sr-only">Synthetic lookup evidence</h3>
+    <h3 class="sr-only">Fictional lookup evidence</h3>
 
     {#if independent}
       {const login = $derived(selected.facts.hasPasswordField === true)}
@@ -656,7 +662,7 @@
     {#snippet returnToBrief()}
       {#if lookupCueOrigin}<button type="button" class="btn small return-to-brief" onclick={returnToDecisionBrief}>Back to decision brief</button>{/if}
     {/snippet}
-    <div class="lookup-family-stack" role="group" aria-label="Synthetic evidence families">
+    <div class="lookup-family-stack" role="group" aria-label="Fictional evidence families">
     <section class="lookup-family" id="demo-family-registration" aria-labelledby="demo-registration-title">
       <h3 id="demo-registration-title">Registration</h3>
       {#if LookupFamilySummaryView}<LookupFamilySummaryView
@@ -718,7 +724,7 @@
       />{/if}
       {#if lookupFamily==='relationships'}
       <div class="family-details card">
-      <div class="demo-visual-switcher card" role="tablist" aria-label="Synthetic relationship and history view">
+      <div class="demo-visual-switcher card" role="tablist" aria-label="Fictional relationship and history view">
         <button id="demo-visual-tab-evidence" type="button" role="tab" aria-selected={demoVisualView==='evidence'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='evidence'?0:-1} class={{ active: demoVisualView==='evidence' }} onclick={()=>demoVisualView='evidence'} onkeydown={demoVisualTabKeydown}>Evidence <span>{lookupTopologyNodes.length}</span></button>
         <button id="demo-visual-tab-relationships" type="button" role="tab" aria-selected={demoVisualView==='relationships'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='relationships'?0:-1} class={{ active: demoVisualView==='relationships' }} onclick={()=>demoVisualView='relationships'} onkeydown={demoVisualTabKeydown}>Relationships <span>{selected.relationship?1:0}</span></button>
         <button id="demo-visual-tab-timeline" type="button" role="tab" aria-selected={demoVisualView==='timeline'} aria-controls="demo-visual-panel" tabindex={demoVisualView==='timeline'?0:-1} class={{ active: demoVisualView==='timeline' }} onclick={()=>demoVisualView='timeline'} onkeydown={demoVisualTabKeydown}>Timeline <span>{lookupLifecycleEvents.length}</span></button>
@@ -841,6 +847,8 @@
 
 <style>
   .walkthrough-mode{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-block:14px}
+  .walkthrough-mode.before{margin-block:18px 0;padding-block:18px 0;border-top:1px solid var(--border)}
+  .walkthrough-mode h3{flex-basis:100%;margin:0;font:650 var(--text-md)/1.4 var(--font-sans)}
   .walkthrough-mode div{display:flex;align-items:stretch;gap:4px;max-width:100%}
   .walkthrough-mode button{min-width:0;min-height:44px;padding:8px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--panel);color:var(--text);font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
   .walkthrough-mode button[aria-pressed='true']{background:var(--selection-surface);border-color:var(--interface-accent)}
@@ -894,7 +902,7 @@
   .demo-hero>p:not(.eyebrow){max-width:78ch;margin:12px 0 0;color:var(--muted);line-height:1.6}
   .demo-scope{flex-basis:100%;margin-top:10px;color:var(--muted);font-size:var(--text-xs);line-height:1.6}.demo-scope summary{min-height:44px;align-content:center}.demo-scope p{max-width:78ch;margin:4px 0 0}.lookup-guide-link{margin-top:24px}.lookup-guide-link a{display:inline-flex;min-height:44px;align-items:center}
   .step-picker{display:none}
-  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:16px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .72rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:670 var(--text-xs) var(--font-heading)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}.active .stage-copy small{color:var(--accent)}
+  .demo-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;margin:16px 0 8px;padding:5px}.demo-steps button{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr);min-width:0;min-height:52px;align-items:center;gap:7px;padding:7px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);text-align:left}.demo-steps button:not(:last-child)::after{content:"";position:absolute;right:-4px;width:5px;height:1px;background:var(--border)}.demo-steps button.active{background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent);color:var(--text)}.stage-number{display:grid;width:23px;height:23px;place-items:center;border:1px solid var(--border);border-radius:50%;font:700 .72rem var(--mono)}.active .stage-number{border-color:var(--accent);color:var(--accent)}.stage-copy{min-width:0}.stage-copy strong,.stage-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.stage-copy strong{font:670 var(--text-xs) var(--font-heading)}.stage-copy small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}.active .stage-copy small{color:var(--accent)}
   .demo-steps button:disabled{opacity:1;color:color-mix(in srgb,var(--muted) 82%,var(--text));background:color-mix(in srgb,var(--panel-raised) 55%,transparent)}.demo-steps button:disabled .stage-number{border-color:color-mix(in srgb,var(--muted) 72%,var(--border))}.demo-steps button:disabled .stage-copy small{color:color-mix(in srgb,var(--muted) 90%,var(--text))}
   .demo-stage-summary{display:flex;min-width:0;align-items:baseline;gap:10px;margin:0 0 12px;padding:8px 10px;border-left:2px solid var(--accent);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.demo-stage-summary strong{flex:0 0 auto;color:var(--text);font:670 var(--text-xs) var(--font-heading)}
   .demo-actions{display:flex;min-height:40px;align-items:center;gap:14px;margin-bottom:18px}.demo-actions span{color:var(--muted);font-size:var(--text-xs)}
@@ -920,7 +928,7 @@
   .lookup-handoff button,.profile-handoff button{flex:0 0 auto}
   .demo-result-section{margin-top:30px;scroll-margin-top:92px}.demo-result-section>h3{margin:0;padding-bottom:9px;border-bottom:1px solid var(--border);font:700 var(--text-lg)/1.3 var(--font-heading)}
   .lookup-family-stack{display:grid;gap:12px;margin-top:30px}.lookup-family{min-width:0;scroll-margin-top:24px}.lookup-family>h3{margin:0 0 7px;font:700 var(--text-sm) var(--mono)}.family-details{padding:clamp(14px,2.5vw,22px);border-top:0;border-top-left-radius:0;border-top-right-radius:0}.family-intro{max-width:78ch;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.coverage-note{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-top:14px;padding:12px 13px;border:1px dashed var(--border);color:var(--muted);font-size:var(--text-xs);line-height:1.5}.coverage-note strong{color:var(--text);font-family:var(--mono)}.coverage-note span{text-align:right}
-  .demo-visual-switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:13px;padding:5px}.demo-visual-switcher button{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--mono)}.demo-visual-switcher button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--text);font-size:var(--text-2xs)}.demo-visual-switcher button.active{border-color:var(--accent);background:rgb(var(--accent-rgb) / .07);color:var(--accent)}.demo-visual-panel{min-width:0;margin-top:10px}
+  .demo-visual-switcher{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:13px;padding:0 5px}.demo-visual-switcher button{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:center;gap:8px;padding:7px 10px;border:0;border-radius:0;background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans)}.demo-visual-switcher button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel-raised);color:var(--text);font-size:var(--text-2xs)}.demo-visual-switcher button.active{box-shadow:inset 0 -3px var(--interface-accent);color:var(--interface-accent)}.demo-visual-panel{min-width:0;margin-top:10px}
   .filter-bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 12px}.filter-bar button.active{border-color:var(--interface-accent);color:var(--text);background:var(--selection-surface)}.candidate-grid{display:grid;min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.candidate{display:flex;min-width:0;flex-direction:column;padding:18px}.candidate>div{display:flex;align-items:flex-start;flex-direction:column;gap:8px}.candidate code{overflow-wrap:anywhere;font-size:.9rem}.candidate span{color:var(--muted);font:700 var(--text-xs) var(--mono)}.candidate span.review{color:var(--amber)}.candidate span.high{color:var(--danger)}.candidate ul{padding-left:19px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.candidate details{margin-bottom:12px}.candidate summary{color:var(--accent);cursor:pointer;font-size:var(--text-xs)}.candidate .provenance{padding:9px;border-left:2px solid var(--border);font-size:var(--text-2xs)}.candidate button{width:100%;margin-top:auto;color:var(--text)}
   .limitation{margin:20px 0;padding:14px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .04)}.limitation.info{border-left-color:var(--accent)}.limitation p{margin:5px 0 0;color:var(--muted)}
   .case-grid{display:grid;grid-template-columns:minmax(180px,.45fr) minmax(0,1fr);gap:12px;margin-top:22px}.demo-panel label{display:block;color:var(--muted);font-size:var(--text-xs)}.demo-panel select,.demo-panel textarea{display:block;margin-top:7px;padding-block:10px}.demo-panel textarea{min-height:110px;resize:vertical}.follow-up{margin-top:22px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised)}.follow-up p{margin:0 0 10px}.case-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}

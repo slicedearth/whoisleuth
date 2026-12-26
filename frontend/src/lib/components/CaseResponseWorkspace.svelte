@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { tick, type ComponentProps, type Snippet } from 'svelte';
   import { caseInvestigationContext } from '../../../../packages/cases/case-incident-context.mts';
   import { caseTypeSummary } from '../../../../packages/cases/case-type-presentation.mts';
@@ -98,6 +97,8 @@
   const progress = $derived(buildCaseResponseProgress(record, evidenceHandoffStage, reviewNow));
   const actionSummary = $derived(progress.actionSummary);
   const evidenceLinkedDecisionCount = $derived(progress.evidenceLinkedDecisionCount);
+  // Until a decision rests on saved evidence, closure guidance stays available but folded.
+  const caseInIntake = $derived(!evidenceLinkedDecisionCount && !record.actions.length && !record.closures.records.length);
   const currentResponseStage = $derived(progress.currentStage);
 
   function updateEvidenceHandoffStage(stage: CaseResponseStage): void {
@@ -225,12 +226,33 @@
       ?.querySelector<HTMLElement>('form[aria-label="Record response event"] :is(input,select,button):not(:disabled)')?.focus();
   }
 
+  /** Opens the existing correction form at the delivery that the analyst chose. */
+  async function prepareCorrection(actionId: string, eventId: string) {
+    // The response section is first rendered when it opens, so its form does not exist before that.
+    await openStage('response_decision');
+    if (activeSection !== 'response' || !actionStage) {
+      onmessage('Response could not be opened, so no correction was prepared. Nothing was changed.');
+      return;
+    }
+    if (!await actionStage.prepareCorrection(actionId, eventId)) {
+      onmessage('The correction form still holds entries that could not be kept for recovery. Review that form before preparing another correction.');
+    }
+    await tick();
+    if (activeSection === 'response') actionStage?.showCorrection();
+  }
+
   async function openQueuedRecheck(id: string, object = '') {
     if (!await outcomeStage?.selectQuestion(id, object)) return;
     presentationMode = 'quick';
     await openStage('outcome_tracking');
     if (activeSection === 'response') document.getElementById(`case-response-outcome-${record.id}`)
       ?.querySelector<HTMLElement>('form[data-recovery-form="observed-effect"] select')?.focus();
+  }
+
+  /** Follows a link to one saved question. The form keeps an unfinished entry instead of replacing it. */
+  export async function openRecheckQuestion(id: string) {
+    await openStage('outcome_tracking');
+    if (activeSection === 'response') await openQueuedRecheck(id);
   }
 
   async function openQueuedQuestion(id: string) {
@@ -316,7 +338,6 @@
     </dl>
   {/if}
   {#if caseHasWork}<CaseDecisionOverview {record} {selectSection} onrequest={openRequestedEvidence} />{/if}
-  {#if caseHasStarted}<CaseCompletionReview {record} {selectSection} visible={activeSection === 'summary'} />{/if}
   {#if actionSummary.total}
     <div class="action-summary" role="group" aria-label="Case action outcome summary">
       <span><strong>{actionSummary.active}</strong> active</span>
@@ -332,14 +353,6 @@
     </div>
   {/if}
 
-    {#if caseHasWork && currentResponseStage}
-      <div class="next-action-summary" data-status={currentResponseStage.status} role="status" aria-label="Next Case requirement">
-        <strong>{currentResponseStage.label}</strong>
-        <span>{tokenLabel(currentResponseStage.status)}</span>
-        <p>{currentResponseStage.nextRequirement}</p>
-        <button class="btn" type="button" onclick={() => void openStage(currentResponseStage!.id)}>Open {currentResponseStage.label.toLowerCase()}</button>
-      </div>
-    {/if}
     {#if caseHasWork}
     <div class="summary-links" role="group" aria-label="Retained Case records">
       {#each [
@@ -354,12 +367,15 @@
       {/each}
     </div>
     {/if}
+    <div class="summary-rows">
+    {#if caseHasStarted}<CaseCompletionReview {record} {selectSection} visible={activeSection === 'summary'} intake={caseInIntake} />{/if}
     <details class="summary-editor">
       <summary>Classification and incident links <span>{caseTypeSummary(record)}</span></summary>
       <CaseWorkflowDetails {record} {onsaved} {oncommitted} {onmessage} />
     </details>
     <CaseTitleForm {record} {mutationBusy} {persist} />
     {@render summary()}
+    </div>
   </div>
 
   <div class={['response-stages', { 'quick-workspace': presentationMode === 'quick' }]}>
@@ -378,7 +394,7 @@
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'assessment'} aria-label="Case assessment workspace">
         {#if activeSection === 'assessment' || visited.assessment}
-            <CaseAssessmentStage {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} />
+            <CaseAssessmentStage {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} onpreparecorrection={prepareCorrection} />
         {/if}
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">
@@ -439,6 +455,11 @@
       <div class="case-section" role="group" hidden={activeSection !== 'history'} aria-label="Case history">
         {#if activeSection === 'history' || visited.history}
             {@render history()}
+            <CaseToolDisclosure kind="fields" label="Explain a registration date, registrar or nameserver difference">
+              <DeferredSurface load={() => import('./RegistrationFieldHistory.svelte')}
+                loadingLabel="Opening field history…" unavailableLabel="The field history could not be opened. Your Case has not changed."
+                props={{ record }} />
+            </CaseToolDisclosure>
             <CaseHistoryStage {record} {mutationBusy} {persist} />
         {/if}
       </div>
@@ -472,15 +493,11 @@
   .summary-links a:is(:hover,:focus-visible) strong { text-decoration:underline; text-underline-offset:.18em; }
   .summary-links a:hover { background: var(--panel-raised); }
   .summary-links span { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-  .summary-editor { min-width: 0; border-block: 1px solid var(--border); }
-  .summary-editor > summary { padding-block: 14px; cursor: pointer; font-weight: 650; }
+  .summary-rows { display: grid; min-width: 0; border-top: 1px solid var(--border); }
+  .summary-rows > :global(details) { display: block; min-width: 0; margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--border); }
+  .summary-rows > :global(details > summary) { min-height: 44px; padding: 10px 0; align-content: center; cursor: pointer; font: 600 var(--text-sm)/1.5 var(--font-sans); overflow-wrap: anywhere; }
+  .summary-rows > :global(details[open]) { padding-bottom: 14px; }
   .summary-editor > summary > span { margin-left: 10px; color: var(--muted); font-size: var(--text-xs); font-weight: 400; }
-  .next-action-summary { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 10px 14px; border-left: 3px solid var(--accent); }
-  .next-action-summary[data-status='attention'] { border-color: var(--amber); }
-  .next-action-summary[data-status='complete'] { border-color: var(--success); }
-  .next-action-summary span { color: var(--muted); font-size: var(--text-xs); }
-  .next-action-summary p { grid-column: 1/-1; margin: 2px 0 0; color: var(--muted); font-size: var(--text-sm); line-height: 1.5; }
-  .next-action-summary .btn { justify-self: start; }
   .case-intro { display:grid; justify-items:start; gap:6px; padding-block:4px; min-width:0; }
   .case-intro h3,.case-intro p { margin:0; }
   .case-intro p { color:var(--muted); font-size:var(--text-sm); line-height:1.5; }
@@ -490,6 +507,5 @@
     .case-summary-actions,.case-summary-actions .btn { width:100%; }
     .case-context { grid-template-columns: minmax(0,1fr); }
     .summary-links { grid-template-columns: minmax(0,1fr); }
-    .next-action-summary { grid-template-columns: minmax(0,1fr); }
   }
 </style>

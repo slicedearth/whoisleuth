@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-import { inboxReviewControls, openConsoleView, openInboxReview } from './console-navigation';
+import { inboxReviewControls, openConsoleView, openInboxReview, openWatchlist, savedWatchlist } from './console-navigation';
 import { expect, test } from './fixtures';
 import {
   currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, migrateLegacyBrowserData,
@@ -64,7 +64,7 @@ test('a change found weeks ago leads the Dashboard and stays in its watchlist un
   await expect(attention.getByRole('listitem')).toHaveCount(1);
   await first.getByRole('link').first().click();
   await expect(inboxReviewControls(page)).toHaveCount(1);
-  await page.getByRole('region', { name: 'Review items', exact: true }).getByRole('link', { name: 'Review', exact: true }).click();
+  await page.getByRole('region', { name: 'Review items', exact: true }).getByRole('link', { name: 'Open Watchlist', exact: true }).click();
 
   await expect(page.getByRole('tab', { name: /^Watchlists/u })).toHaveAttribute('aria-selected', 'true');
   const panel = waitingPanel(page), heading = panel.getByRole('heading', { name: CHANGED, exact: true });
@@ -74,7 +74,7 @@ test('a change found weeks ago leads the Dashboard and stays in its watchlist un
   await expect(changes).toHaveCount(1);
   await expect(changes).toContainText(/MX\s*No\s*→\s*Yes/u);
   await expect(changes).toContainText('Still the same at the latest check.');
-  await expect(page.getByRole('row', { name: /^Review/u }).getByRole('cell').nth(3)).toHaveText('1');
+  await expect(savedWatchlist(page, 'Review')).toContainText('1 to review');
   expect((await new AxeBuilder({ page }).include('.outstanding').analyze()).violations).toEqual([]);
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
@@ -91,7 +91,8 @@ test('a change found weeks ago leads the Dashboard and stays in its watchlist un
   await expect(panel.getByRole('status').filter({ hasText: 'marked as reviewed' })).toBeVisible();
   await expect(changes).toHaveCount(0);
   await expect(panel.getByRole('heading', { name: 'Changes awaiting review' })).toBeFocused();
-  await expect(page.getByRole('row', { name: /^Review/u }).getByRole('cell').nth(3)).toHaveText('0');
+  await expect(savedWatchlist(page, 'Review')).toBeVisible();
+  await expect(savedWatchlist(page, 'Review')).not.toContainText('to review');
   const after = await savedEntry(page, before.manifest.revision + 1);
   expect(after.records[0]!.value.results).toEqual(before.records[0]!.value.results);
   expect(after.records[0]!.value.history).toEqual(before.records[0]!.value.history);
@@ -119,13 +120,40 @@ test('resolving a change in the inbox also marks exactly that change as reviewed
   await expect(inboxReviewControls(page)).toHaveCount(1);
   const queues = page.getByRole('group', { name: 'Review queue' });
   await queues.getByRole('button', { name: /^Reviewed/u }).click();
+  await expect(queues.getByRole('button', { name: /^Reviewed/u }), 'the first click after a decision opens the queue').toHaveAttribute('aria-pressed', 'true');
   await expect(inboxReviewControls(page)).toHaveCount(1);
   await expect(control).toHaveCount(1);
   await openConsoleView(page, 'watchlists');
-  await expect(page.getByRole('row', { name: /^Review/u }).getByRole('cell').nth(3)).toHaveText('1');
-  await page.getByRole('row', { name: /^Review/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await expect(savedWatchlist(page, 'Review')).toContainText('1 to review');
+  await openWatchlist(page, 'Review', 'Review changes');
   await expect(waitingPanel(page).locator('.waiting-row')).toHaveCount(1);
   await expect(waitingPanel(page)).toContainText(SHARED);
+});
+
+test('reviewing a change further down the list keeps the confirmation and the next domain in view', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  const names = NAMES.slice(0, 12);
+  const first = append(null, names.map(domain => row(domain, 0)), 0);
+  const entry = append(first, names.map(domain => row(domain, 1, { hasMx: true, hasSpf: true, hasDmarc: true })), 1);
+  await seed(page, { Review: entry }, '/monitor?view=watchlists');
+  await openWatchlist(page, 'Review', 'Review changes');
+  const panel = waitingPanel(page), headings = panel.locator('.waiting-row h4');
+  await expect(headings).toHaveCount(names.length);
+  for (const index of [5, 10]) {
+    const before = await headings.allTextContents();
+    const mark = panel.getByRole('button', { name: `Mark as reviewed: changes to ${before[index]}`, exact: true });
+    await mark.focus();
+    await page.keyboard.press('Enter');
+    const saved = panel.getByRole('status').filter({ hasText: `The changes to ${before[index]} are marked as reviewed.` });
+    const next = panel.getByRole('heading', { name: before[index + 1] ?? before[index - 1]!, exact: true });
+    await expect(saved).toBeInViewport({ ratio: 1 });
+    await expect(next).toBeFocused();
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => next.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 1));
+    })).toBe(true);
+  }
 });
 
 test('two Brands review one domain separately, and a stale or failed review changes nothing', async ({ page, context }) => {
@@ -490,6 +518,17 @@ test('a hosted review is shared, covers only the shown changes and reloads after
   for (const [domain, checked] of [[SHARED, 1.5], [CHANGED, 2]] as const) {
     await expect(rows.filter({ hasText: domain }).locator(`time[datetime="${at(checked)}"]`)).toHaveCount(1);
   }
+  // The hosted copy names the change that both domains share, but offers no decision for the pair.
+  const group = panel.getByRole('region', { name: 'Shared changes', exact: true }).getByRole('listitem');
+  await expect(group).toHaveCount(1);
+  await expect(group).toContainText('Second Registrar');
+  await group.getByRole('button', { name: /^Compare [\d,]+ domains:/u }).click();
+  const comparison = panel.locator('.comparison');
+  await expect(comparison).toContainText('First Registrar');
+  await expect(comparison.getByRole('button')).toHaveText(['Show all waiting changes']);
+  expect(commands).toEqual([]);
+  await comparison.getByRole('button').click();
+  await expect(rows).toHaveCount(2);
   await panel.getByRole('button', { name: `Mark as reviewed: changes to ${SHARED}` }).click();
   await expect(rows).toHaveCount(1);
   await expect(panel.getByRole('status').filter({ hasText: 'marked as reviewed' })).toBeVisible();
@@ -521,14 +560,15 @@ for (const supplied of [false, true]) test(`a Bulk answer ${supplied ? 'with' : 
     }) });
   });
   await page.goto('/bulk');
-  for (const next of ['registered', 'available', 'available']) {
+  for (const [index, next] of ['registered', 'available', 'available'].entries()) {
     state = next;
     await runBulkScan(page, [CHANGED]);
     await selectBulkResultView(page, 'Review');
     const inspector = page.getByRole('region', { name: 'Review one result' });
     await inspector.getByLabel('Monitor list for the current row').fill('Review');
     await inspector.getByRole('button', { name: 'Save current to Monitor' }).click();
-    await expect(inspector.getByRole('status')).toContainText(`Saved ${CHANGED} to Review`);
+    await expect(inspector.getByRole('status')).toHaveText(index === 1
+      ? `Updated Review with ${CHANGED} and recorded 1 material change.` : `Saved ${CHANGED} to Review.`);
   }
   await page.goto('/monitor?view=watchlists&watchlist=Review');
   const change = waitingPanel(page).locator('.waiting-row');

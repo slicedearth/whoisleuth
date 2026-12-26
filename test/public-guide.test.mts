@@ -5,6 +5,7 @@ import {
   glossaryTerms,
   guideFaqs,
   publicGuideGoals,
+  publicInputRoutes,
   resourceGuideGoals,
   referenceGuides,
   resultStates,
@@ -167,6 +168,15 @@ test('public guide separates domain, supplied-message, Brand and retained-Case s
   assert.match(retainedCase.requirements, /browser or local-application filesystem workspace/u);
   assert.match(retainedCase.requirements, /compatible backup/u);
   assert.match(retainedCase.requirements, /if the browser workspace is encrypted/u);
+});
+
+test('each kind of input opens a step that exists and says what it sends', () => {
+  const steps = new Set([...resourceGuideGoals.map(goal => `#${goal.id}`), ...toolGuides.map(tool => `#tool-${tool.id}`), '/link-inspector']);
+  assert.equal(unique(publicInputRoutes.map(input => input.id)), true);
+  assert.equal(unique(publicInputRoutes.map(input => input.href)), true);
+  for (const input of publicInputRoutes) assert.ok(steps.has(input.href), input.href);
+  for (const id of ['link', 'message', 'case']) assert.match(publicInputRoutes.find(input => input.id === id)!.boundary, /Nothing|nothing/u);
+  for (const id of ['domain', 'list']) assert.match(publicInputRoutes.find(input => input.id === id)!.boundary, /before any request|only when you start/u);
 });
 
 test('tool guide covers every public-facing investigation tool once', () => {
@@ -332,7 +342,7 @@ test('glossary, FAQ, state, and mistake content is bounded and deterministic', (
   assert.match(glossaryTerms.find((item) => item.term === 'Website profile snapshot')?.definition || '', /not proof of compromise/i);
   assert.doesNotMatch(guideFaqs.find((item) => item.question === 'How do I export or delete saved work?')?.answer || '', /local-storage controls/iu);
 
-  const strings = allStrings({ resourceGuideGoals, toolGuides, referenceGuides, resultStates, glossaryTerms, guideFaqs, commonMistakes });
+  const strings = allStrings({ publicInputRoutes, resourceGuideGoals, toolGuides, referenceGuides, resultStates, glossaryTerms, guideFaqs, commonMistakes });
   assert.equal(strings.every((value) => value.length > 0 && value.length <= 500), true);
   assert.equal(strings.every((value) => !/[\x00-\x1f\x7f]/u.test(value)), true);
   assert.equal(strings.every((value) => !value.includes('—')), true);

@@ -21,7 +21,7 @@ import { pathIsWithin } from './maintainer-tool-helpers.mts';
 
 /*
  * An opt-in local measurement of the Monitor page. It is not a test and no gate runs it: elapsed times describe one
- * computer at one moment. Each time runs from the click to the end of the rendering step that brings the result into
+ * computer at one moment. Each time runs from the input to the end of the rendering step that brings the result into
  * view. That is a proxy. The browser composites and displays the frame after it, which a page cannot observe.
  */
 
@@ -50,17 +50,16 @@ export type MonitorBenchmarkOptions = Readonly<{
 }>;
 /**
  * Milliseconds from the input. `acknowledged` is a statement that the work has started. It is never counted as the result.
- * `content` is the first saved content on screen, for a page whose result can be below the window. `result` is what the action
- * is for. If it stays outside the window, `offScreen` flags the first draw as a fallback. `saved` is durable completion.
+ * `result` is what the action is for. If it stays outside the window, `offScreen` flags the first draw as a fallback. `saved` is durable completion.
  * `settled` is when the page stopped changing.
  */
 type Measured = Readonly<{
-  acknowledged: number | null; content: number | null; result: number; offScreen: boolean; saved: number | null; settled: number; longestGap: number;
+  acknowledged: number | null; result: number; offScreen: boolean; saved: number | null; settled: number; longestGap: number;
 }>;
 export type MonitorBenchmarkSample = Measured & Readonly<{ action: string; cold: boolean }>;
 type Spread = Readonly<{ p50: number; p95: number; max: number }>;
 export type MonitorBenchmarkSummary = Readonly<{
-  action: string; samples: number; acknowledged: Spread | null; content: Spread | null; result: Spread; overTarget: number; offScreen: number;
+  action: string; samples: number; acknowledged: Spread | null; result: Spread; overTarget: number; offScreen: number;
   saved: Spread | null; settled: Spread; gap: Spread; cold: number | null;
 }>;
 
@@ -119,9 +118,9 @@ const spread = (values: readonly number[]): Spread | null =>
 export function summarizeMonitorBenchmark(samples: readonly MonitorBenchmarkSample[]): MonitorBenchmarkSummary[] {
   return [...new Set(samples.map(sample => sample.action))].map(action => {
     const all = samples.filter(sample => sample.action === action), warm = all.filter(sample => !sample.cold), used = warm.length ? warm : all;
-    const recorded = (part: 'acknowledged' | 'content' | 'saved') => used.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
+    const recorded = (part: 'acknowledged' | 'saved') => used.flatMap(sample => sample[part] === null ? [] : [sample[part]]);
     return {
-      action, samples: used.length, acknowledged: spread(recorded('acknowledged')), content: spread(recorded('content')), result: spread(used.map(sample => sample.result))!,
+      action, samples: used.length, acknowledged: spread(recorded('acknowledged')), result: spread(used.map(sample => sample.result))!,
       overTarget: used.filter(sample => sample.result > MONITOR_BENCHMARK_TARGET_MS).length, offScreen: used.filter(sample => sample.offScreen).length,
       saved: spread(recorded('saved')), settled: spread(used.map(sample => sample.settled))!, gap: spread(used.map(sample => sample.longestGap))!, cold: all.find(sample => sample.cold)?.result ?? null,
     };
@@ -144,8 +143,8 @@ export function monitorBenchmarkWatchlists(domains: number, checks: number): Wat
 
 /** Content that must be drawn. `not` is the text that the same place had before the input. */
 type Shown = Readonly<{ selector: string; text?: string; not?: string }>;
-type Watched = Readonly<{ acknowledged?: Shown; content?: Shown; result: Shown; saved?: Shown }>;
-type BenchmarkWindow = typeof globalThis & { monitorBenchmark: (watched: Watched) => Promise<Measured> };
+type Watched = Readonly<{ acknowledged?: Shown; result: Shown; saved?: Shown }>;
+type BenchmarkWindow = typeof globalThis & { monitorBenchmark: (watched: Watched, typed: boolean) => Promise<Measured> };
 
 /** Runs in the page. It reads the page once a frame and adds nothing to it. */
 function installMeasurement(): void {
@@ -159,8 +158,8 @@ function installMeasurement(): void {
     const boxes = matching(wanted).map(element => element.getBoundingClientRect()).filter(box => box.width > 0 && box.height > 0);
     return { any: boxes.length > 0, onScreen: boxes.some(box => box.bottom > 0 && box.top < innerHeight) };
   };
-  (globalThis as BenchmarkWindow).monitorBenchmark = watched => new Promise((resolve, reject) => {
-    const wanted = Object.entries(watched) as ['acknowledged' | 'content' | 'result' | 'saved', Shown][];
+  (globalThis as BenchmarkWindow).monitorBenchmark = (watched, typed) => new Promise((resolve, reject) => {
+    const wanted = Object.entries(watched) as ['acknowledged' | 'result' | 'saved', Shown][];
     const seen = new Map<string, number>(), found = new Set<string>();
     let input: number | null = null, last = performance.now(), busyUntil = last, longestGap = 0, offScreen = false, elements = 0, changed = 0, done = false;
     // A message sent from a frame callback arrives when the page has finished the style, layout and paint work of that frame.
@@ -169,10 +168,10 @@ function installMeasurement(): void {
       channel.port1.onmessage = () => { record(performance.now()); channel.port1.close(); };
       channel.port2.postMessage(null);
     };
-    addEventListener('click', event => {
+    addEventListener(typed ? 'keydown' : 'click', event => {
       // The page has not handled the click yet. Whatever matches now would not be a result of it, on screen or not.
       const early = wanted.find(([, value]) => matching(value).length > 0);
-      if (early || !event.isTrusted) { reject(new Error(early ? `The ${early[0]} content was there before the input: ${JSON.stringify(early[1])}` : 'The input was not a real click.')); return; }
+      if (early || !event.isTrusted) { reject(new Error(early ? `The ${early[0]} content was there before the input: ${JSON.stringify(early[1])}` : 'The input was not a real one.')); return; }
       input = event.timeStamp;
       last = Math.max(last, input);
       busyUntil = performance.now();
@@ -187,7 +186,7 @@ function installMeasurement(): void {
         if (complete() && now - settled > QUIET_MS) {
           const since = (name: string) => seen.has(name) ? seen.get(name)! - input! : null;
           done = true;
-          resolve({ acknowledged: since('acknowledged'), content: since('content'), result: since('result')!, offScreen, saved: since('saved'), settled: settled - input, longestGap });
+          resolve({ acknowledged: since('acknowledged'), result: since('result')!, offScreen, saved: since('saved'), settled: settled - input, longestGap });
           return;
         }
       }
@@ -218,8 +217,8 @@ function installMeasurement(): void {
 
 const PASSPHRASE = 'local synthetic benchmark only';
 
-async function measure(page: Page, watched: Watched, act: () => Promise<void>): Promise<Measured> {
-  const result = page.evaluate(value => (globalThis as BenchmarkWindow).monitorBenchmark(value), watched);
+async function measure(page: Page, watched: Watched, act: () => Promise<void>, typed = false): Promise<Measured> {
+  const result = page.evaluate(([value, key]) => (globalThis as BenchmarkWindow).monitorBenchmark(value, key), [watched, typed] as const);
   await act();
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Not shown in ${ACTION_TIMEOUT_MS} ms: ${JSON.stringify(watched)}`)), ACTION_TIMEOUT_MS); });
@@ -228,9 +227,8 @@ async function measure(page: Page, watched: Watched, act: () => Promise<void>): 
 
 const consoleLink = (page: Page, name: string) => page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name, exact: true });
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) });
-const LISTS: Shown = { selector: '.watchlists tbody tr', text: LIST_NAME };
-/** The number of saved changes, at the top of the page. The lists follow below it, which is outside a window of ordinary height. */
-const ACTIVITY: Shown = { selector: '#watchlist-activity .visual-metric', text: 'material changes' };
+/** The first useful row: a saved list with the number of domains that are waiting. */
+const LISTS: Shown = { selector: '.list.card', text: 'to review' };
 const FIRST_ROW = '.waiting-row:first-child h4';
 
 async function prepareWorkspace(page: Page, options: MonitorBenchmarkOptions, lists: WatchlistCollection): Promise<void> {
@@ -263,18 +261,19 @@ async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: nu
     await page.goto('/monitor?view=watchlists');
     await page.getByLabel('Workspace passphrase', { exact: true }).fill(PASSPHRASE);
     yield ['Reopen the encrypted workspace', await measure(page,
-      { acknowledged: { selector: '.workspace-unlock button', text: 'Unlocking' }, content: ACTIVITY, result: LISTS }, () => button(page, 'Unlock workspace').click())];
+      { acknowledged: { selector: '.workspace-unlock button', text: 'Unlocking' }, result: LISTS }, () => button(page, 'Unlock workspace').click())];
   } else {
     await page.goto('/dashboard');
     await page.waitForLoadState('networkidle');
-    yield ['Open the lists', await measure(page, { acknowledged: { selector: 'h1', text: 'Monitoring' }, content: ACTIVITY, result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
+    yield ['Open the lists', await measure(page, { acknowledged: { selector: 'h1', text: 'Monitoring' }, result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
   }
   // The reviews of the earlier visits were read back from storage by this new document.
-  const waitingDomains = await page.getByRole('row').filter({ hasText: LIST_NAME }).getByRole('cell').nth(3).textContent();
+  const list = page.getByRole('list', { name: 'Saved watchlists', exact: true }).getByRole('listitem').filter({ has: page.getByRole('heading', { name: LIST_NAME, exact: true }) });
+  const waitingDomains = (await list.getByText(/ to review$/u).textContent())?.replace(/\D/gu, '');
   if (Number(waitingDomains) !== MONITOR_BENCHMARK_SIZES[options.size].domains - reviewed) throw new Error(`Expected ${reviewed} saved reviews, but ${waitingDomains} domains are waiting.`);
-  await page.locator('.watchlists').evaluate(element => element.scrollIntoView({ block: 'start' }));
+  await list.evaluate(element => element.scrollIntoView({ block: 'start' }));
   yield ['Select the list', await measure(page, { result: { selector: FIRST_ROW } },
-    () => page.getByRole('row').filter({ hasText: LIST_NAME }).getByRole('button', { name: 'History', exact: true }).click())];
+    () => list.getByRole('button', { name: 'Review changes', exact: true }).click())];
 
   const first = await page.locator(FIRST_ROW).textContent() ?? '';
   const waiting = page.getByRole('navigation', { name: 'Pages of changes awaiting review', exact: true });
@@ -292,6 +291,17 @@ async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: nu
     const change = await check.locator('li').first().textContent() ?? '';
     yield [page2, await measure(page, { result: { selector: '.history .events article:first-child li:first-child', not: change } }, () => next.click())];
   } else yield [page2, null];
+  // Only a list with more domains than its choices can show has a search.
+  if (options.size === 'large') {
+    const search = page.getByLabel('Find a domain', { exact: true }), matches = '#watchlist-history-matches';
+    // Type the prefix to place the caret. End scrolls the page on some platforms.
+    await search.click();
+    await search.pressSequentially('d1');
+    const before = await page.locator(matches).textContent() ?? '';
+    yield ['Type one letter in the domain search', await measure(page, { result: { selector: matches, not: before.trim() } }, () => search.press('9'), true)];
+    if (await search.inputValue() !== 'd19') throw new Error('The domain search did not append the measured character.');
+    await search.fill('');
+  }
   const domain = await page.locator(FIRST_ROW).textContent() ?? '';
   yield ['Open the history of one domain', await measure(page, { result: { selector: '#domain-history-heading', text: domain } },
     () => button(page, `History of ${domain}`).click())];
@@ -303,16 +313,16 @@ async function* visit(page: Page, options: MonitorBenchmarkOptions, reviewed: nu
   }, () => button(page, /^Mark as reviewed: /u).first().click())];
 
   yield ['Open the review inbox', await measure(page, { result: { selector: '.review-inbox .items > li' } }, () => consoleLink(page, 'Review inbox').click())];
-  yield ['Return to the lists', await measure(page, { content: ACTIVITY, result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
+  yield ['Return to the lists', await measure(page, { result: LISTS }, () => consoleLink(page, 'Monitoring').click())];
 }
 
 const load = () => os.loadavg().map(value => value.toFixed(1)).join(' ');
 const ms = (value: number | null | undefined) => typeof value === 'number' ? value.toFixed(0) : '-';
 
 export function formatMonitorBenchmark(rows: readonly MonitorBenchmarkSummary[]): string {
-  const heading = ['Action', 'n', 'started p95', 'content p50', 'p95', 'result p50', 'p95', 'max', `>${MONITOR_BENCHMARK_TARGET_MS}`, 'off screen', 'cold', 'saved p50', 'p95', 'max', 'settled p50', 'p95', 'gap p50', 'p95', 'max'];
-  const lines = rows.map(({ action, samples, acknowledged, content, result, overTarget, offScreen, cold, saved, settled, gap }) => [action, String(samples), ms(acknowledged?.p95),
-    ms(content?.p50), ms(content?.p95), ms(result.p50), ms(result.p95), ms(result.max), String(overTarget), String(offScreen), ms(cold), ms(saved?.p50), ms(saved?.p95), ms(saved?.max),
+  const heading = ['Action', 'n', 'started p95', 'result p50', 'p95', 'max', `>${MONITOR_BENCHMARK_TARGET_MS}`, 'off screen', 'cold', 'saved p50', 'p95', 'max', 'settled p50', 'p95', 'gap p50', 'p95', 'max'];
+  const lines = rows.map(({ action, samples, acknowledged, result, overTarget, offScreen, cold, saved, settled, gap }) => [action, String(samples), ms(acknowledged?.p95),
+    ms(result.p50), ms(result.p95), ms(result.max), String(overTarget), String(offScreen), ms(cold), ms(saved?.p50), ms(saved?.p95), ms(saved?.max),
     ms(settled.p50), ms(settled.p95), ms(gap.p50), ms(gap.p95), ms(gap.max)]);
   const widths = heading.map((_, column) => Math.max(...[heading, ...lines].map(line => line[column]!.length)));
   return [heading, ...lines].map(line => line.map((cell, column) => column ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!)).join('  ')).join('\n');
@@ -362,8 +372,8 @@ async function run(options: MonitorBenchmarkOptions): Promise<number> {
       load: { before: loadBefore, after: load() }, targetMs: MONITOR_BENCHMARK_TARGET_MS, summary, missing: [...missing], errors, samples };
     process.stdout.write([
       `${options.browser} ${version ?? ''}, ${options.storage}, ${domains} domains, ${checks} checks, build ${build.slice(0, 12)}, load ${loadBefore} then ${load()}`,
-      `Milliseconds from the click to the rendering step that brings the result into view. Window ${WIDTH} by ${options.height}. ${errors.length} page errors.`,
-      '"Started" only says that the work has begun. "Content" is the first saved content on screen. "Off screen" counts results that stayed outside the window, timed at first draw.',
+      `Milliseconds from the input to the rendering step that brings the result into view. Window ${WIDTH} by ${options.height}. ${errors.length} page errors.`,
+      '"Started" only says that the work has begun. "Off screen" counts results that stayed outside the window, timed at first draw.',
       '"Cold" is the first visit, which the other columns leave out. "Saved" is durable completion. "Settled" is when the page stopped changing. "Gap" is the longest pause.',
       formatMonitorBenchmark(summary), ...(missing.size ? [`Not measured, because this build has no such control: ${[...missing].join(', ')}.`] : []), ''].join('\n'));
     if (report !== null) { writeFileSync(report, `${JSON.stringify(contents, null, 2)}\n`); closeSync(report); }

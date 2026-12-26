@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, openBrandProfileList, readBrowserLocalCollection, useTheme } from './helpers';
 import { normalizeBrandProfile } from '../packages/workspace/brand-profile-model.mts';
 import { scanDomainFeed, normalizeDomainFeedSelection } from '../packages/monitoring/domain-feed.mts';
-import { openConsoleView } from './console-navigation';
+import { openConsoleView, openWatchlist } from './console-navigation';
 
 const NOW = '2000-01-01T00:00:00.000Z';
 const profile = normalizeBrandProfile({ id: 'example-profile', name: 'Example profile', createdAt: NOW, updatedAt: NOW }, { nowIso: NOW })!;
@@ -71,7 +71,7 @@ test('manual streamed import stages selected exact nominations and retains prove
   expect(watched.records[0]!.value.history).toEqual([]);
   await page.goto('/monitor');
   await openConsoleView(page, 'watchlists');
-  await page.getByRole('row', { name: /Example review/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Example review');
   await expect(page.locator('.domain-metadata')).toContainText('login.product.example');
   expect(unexpected).toEqual([]);
 });

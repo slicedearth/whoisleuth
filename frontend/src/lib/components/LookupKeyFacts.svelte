@@ -1,10 +1,15 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { displayKeyFact } from '#lib/analysis/display-key-fact.ts';
   import LookupFactValue from './LookupFactValue.svelte';
+  import type { LookupKeyFactQuestion } from '#lib/analysis/lookup-key-fact-questions.ts';
+  import { DATE_ONLY_ORDER_UNKNOWN } from '../../../../packages/evidence/registry-dates.mts';
   import type { LookupKeyFact, LookupKeyFactSection } from '../../../../lib/lookup-key-facts.mts';
 
-  let { facts, selected, toggle, returnToShelf }: {
+  let { facts, questions, selected, toggle, returnToShelf }: {
     facts: readonly LookupKeyFact[];
+    /** Open questions by the fact each one concerns. */
+    questions: ReadonlyMap<string, readonly LookupKeyFactQuestion[]>;
     selected: readonly string[];
     toggle: (id: string) => void;
     returnToShelf: (id: string) => void;
@@ -15,7 +20,16 @@
     { section: 'web-evidence', label: 'Web and DNS facts', link: 'Web and DNS evidence' },
   ];
   const groups = $derived(GROUPS
-    .map((group) => ({ ...group, facts: facts.filter((item) => item.section === group.section) }))
+    .map((group) => {
+      const items = facts.filter((item) => item.section === group.section);
+      const untimed = items.filter((item) => !displayKeyFact(item).checked);
+      return {
+        ...group, facts: items,
+        dateOnly: items.filter((item) => item.dateOnlyOrderUnknown).map((item) => item.label),
+        // One statement covers every value without a check time. A single one keeps its own.
+        untimed: untimed.length > 1 ? untimed : [],
+      };
+    })
     .filter((group) => group.facts.length));
   let keyFacts = $state<HTMLElement>();
   let origin = $state.raw<LookupKeyFact | null>(null);
@@ -95,17 +109,27 @@
       {#each groups as group (group.section)}
         <div class="group">
           <div class="group-heading"><h5>{group.label}</h5><a href={`#${group.section}`}>{group.link}</a></div>
+          {#if group.dateOnly.length}<p class="group-note" id="lookup-date-only-{group.section}"><strong>{group.dateOnly.join(' and ')}:</strong> {DATE_ONLY_ORDER_UNKNOWN}</p>{/if}
+          {#if group.untimed.length}<p class="group-note"><strong>{group.untimed.length === group.facts.length ? 'All of these facts' : group.untimed.map((item) => item.label).join(', ')}:</strong> Check time not recorded.</p>{/if}
           <dl>
             {#each group.facts as item (item.id)}
               <div data-fact-id={item.id} class={{ origin: origin === item }}>
                 <dt>
                   <label>
-                    <input type="checkbox" checked={selected.includes(item.id)} onchange={() => toggle(item.id)}>
+                    <input type="checkbox" checked={selected.includes(item.id)} aria-describedby={item.dateOnlyOrderUnknown ? `lookup-date-only-${group.section}` : undefined} onchange={() => toggle(item.id)}>
                     <span><span class="sr-only">Keep on comparison shelf: </span>{item.label}</span>
                   </label>
                 </dt>
                 <dd>
-                  <LookupFactValue {item} />
+                  <LookupFactValue {item} explained untimed={group.untimed.includes(item)} />
+                  {#each questions.get(item.id) ?? [] as question (question.id)}
+                    <div class="fact-question" role="group" aria-label={`Open question for ${item.label}`}>
+                      <p>{question.question}</p>
+                      <ul>{#each question.sources as source (source.label)}
+                        <li><a href={source.href} data-lookup-question-source>{source.label}</a> <span>{source.state}</span></li>
+                      {/each}</ul>
+                    </div>
+                  {/each}
                   {#if origin === item}
                     <button type="button" class="text-link" onclick={() => { origin = null; returnToShelf(item.id); }}>Return to shelf</button>
                   {/if}
@@ -141,6 +165,13 @@
   [data-fact-id],input,button{scroll-margin-top:var(--local-nav-anchor-offset);scroll-margin-bottom:12px}
   .origin{box-shadow:inset 3px 0 var(--interface-accent)}
   button.text-link{min-height:44px;font-size:var(--text-xs)}
+  .group-note{margin:8px 0 2px;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
+  .group-note strong{color:var(--text);font-weight:600}
+  .fact-question{margin-top:6px;padding-inline-start:10px;border-inline-start:2px solid var(--amber);font-size:var(--text-xs);line-height:1.45;overflow-wrap:anywhere}
+  .fact-question p{margin:0;color:var(--text);font-weight:600}
+  .fact-question ul{display:flex;flex-wrap:wrap;gap:0 16px;margin:0;padding:0;list-style:none}
+  .fact-question li{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;min-width:0;min-height:44px;color:var(--muted)}
+  .fact-question a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent)}
   @media print{input,.facts-heading span,button.text-link{display:none}}
   dd{align-self:center;min-width:0;margin:0}
   @container (max-width:760px){.groups{grid-template-columns:minmax(0,1fr)}}

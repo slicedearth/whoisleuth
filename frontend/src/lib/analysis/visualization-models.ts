@@ -161,19 +161,6 @@ function utcDayKey(milliseconds: number) {
   return new Date(milliseconds).toISOString().slice(0, 10);
 }
 
-function utcWeekLabel(startMilliseconds: number, endMilliseconds: number) {
-  const start = new Date(startMilliseconds);
-  const end = new Date(endMilliseconds);
-  const startDay = start.getUTCDate();
-  const endDay = end.getUTCDate();
-  const startMonth = start.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
-  const endMonth = end.toLocaleDateString('en-AU', { month: 'short', timeZone: 'UTC' });
-  const endYear = end.getUTCFullYear();
-  return startMonth === endMonth
-    ? `${startDay}–${endDay} ${endMonth} ${endYear}`
-    : `${startDay} ${startMonth}–${endDay} ${endMonth} ${endYear}`;
-}
-
 export function projectWatchlistActivity(rawEvents: WatchlistActivityInput[]) {
   let undatedChecks = 0;
   const valid = (Array.isArray(rawEvents) ? rawEvents : [])
@@ -188,11 +175,7 @@ export function projectWatchlistActivity(rawEvents: WatchlistActivityInput[]) {
     .filter((event): event is NonNullable<typeof event> => Boolean(event));
   if (!valid.length) {
     return {
-      width: 660,
-      height: 235,
       days: [],
-      weekdayLabels: [],
-      weekLabels: [],
       timeBasis: 'UTC calendar days' as const,
       windowStart: null,
       windowEnd: null,
@@ -223,10 +206,6 @@ export function projectWatchlistActivity(rawEvents: WatchlistActivityInput[]) {
     current.conclusive += event.conclusiveCount;
     byDay.set(key, current);
   }
-  const weekScale = scaleBand<number>().domain([0, 1, 2, 3]).range([92, 638]).padding(0.12);
-  const dayScale = scaleBand<number>().domain([0, 1, 2, 3, 4, 5, 6]).range([42, 190]).padding(0.12);
-  const dayWidth = weekScale.bandwidth();
-  const dayHeight = dayScale.bandwidth();
   const days = Array.from({ length: WATCHLIST_ACTIVITY_DAYS }, (_, index) => {
     const milliseconds = start + index * 86_400_000;
     const key = utcDayKey(milliseconds);
@@ -234,37 +213,11 @@ export function projectWatchlistActivity(rawEvents: WatchlistActivityInput[]) {
     return {
       date: key,
       label: new Date(milliseconds).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' }),
-      week: Math.floor(index / 7),
-      weekday: index % 7,
-      x: weekScale(Math.floor(index / 7)) ?? 0,
-      y: dayScale(index % 7) ?? 0,
-      width: dayWidth,
-      height: dayHeight,
       ...activity,
     };
   });
-  const weekdayLabels = Array.from({ length: 7 }, (_, index) => ({
-    index,
-    label: new Date(start + index * 86_400_000).toLocaleDateString('en-AU', { weekday: 'short', timeZone: 'UTC' }),
-    y: (dayScale(index) ?? 0) + dayHeight / 2 + 3,
-  }));
-  const weekLabels = Array.from({ length: 4 }, (_, index) => {
-    const weekStart = start + index * 7 * 86_400_000;
-    const weekEnd = weekStart + 6 * 86_400_000;
-    return {
-      index,
-      label: utcWeekLabel(weekStart, weekEnd),
-      startDate: utcDayKey(weekStart),
-      endDate: utcDayKey(weekEnd),
-      x: (weekScale(index) ?? 0) + dayWidth / 2,
-    };
-  });
   return {
-    width: 660,
-    height: 235,
     days,
-    weekdayLabels,
-    weekLabels,
     timeBasis: 'UTC calendar days' as const,
     windowStart: utcDayKey(start),
     windowEnd: utcDayKey(latestDay),

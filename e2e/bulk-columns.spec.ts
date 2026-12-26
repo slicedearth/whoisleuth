@@ -15,12 +15,12 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await runBulkScan(page, ['columns.example']);
   await selectBulkResultView(page, 'List');
   const picker = page.locator('.column-picker');
-  await picker.locator('summary').click();
+  await picker.locator(':scope > summary').click();
   const empty = picker.getByRole('button', { name: /^Hide empty columns/u });
   await expect(empty).toHaveText('Hide empty columns (Registrar, Mutation)');
   await empty.click();
   await expect(empty).toBeDisabled();
-  await expect(picker.locator('summary')).toHaveText('List columns · 3 hidden');
+  await expect(picker.locator(':scope > summary')).toHaveText('Columns and terms · 3 hidden');
   await expect(page.locator('td[data-label="Registrar"], td[data-label="Mutation"]')).toHaveCount(0);
   await expect(page.locator('td[data-label="Website"]')).toBeVisible();
   await picker.getByRole('button', {name:'Show all columns'}).click();
@@ -58,7 +58,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
   await runBulkScan(page, ['columns.example']);
   await selectBulkResultView(page, 'List');
   await expect(row.locator('td[data-label="Registration"]')).toHaveCount(0);
-  await picker.locator('summary').click();
+  await picker.locator(':scope > summary').click();
   await expect(picker.getByRole('checkbox', { name: 'Registration', exact: true })).not.toBeChecked();
   for (const width of [320, 390, 1024, 1280, 2560, 3840]) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
@@ -67,7 +67,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
       await picker.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(page);
       if (width >= 1024) {
-        const labels = await page.locator('.results-table th,.results-table .row-primary-actions .open-lookup').evaluateAll(elements =>
+        const labels = await page.locator('.results-table th,.results-table .open-lookup').evaluateAll(elements =>
           elements.flatMap(element => {
             // Tablet cards retain a clipped table header for assistive technology.
             const header = element.closest('thead');
@@ -83,7 +83,7 @@ test('saved Bulk columns survive reload without collecting targets or dropping r
             }
             return [{ text: label.textContent.trim(), lines: tops.size }];
           }));
-        expect(labels).toContainEqual({ text: 'Open Lookup', lines: 1 });
+        expect(labels).toContainEqual({ text: 'columns.example', lines: 1 });
         if (width >= 2560) expect(labels).toContainEqual({ text: 'Risk', lines: 1 });
         expect(labels.filter(label => label.lines !== 1)).toEqual([]);
       }

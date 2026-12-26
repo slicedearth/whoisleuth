@@ -84,6 +84,19 @@ describe('Monitor route controller', () => {
       monitorRouteTarget(new URL('https://example.test/monitor?view=watchlists&watchlist=Daily&domain=changed.example')),
       { kind: 'watchlist', name: 'Daily', domain: 'changed.example' },
     );
+    const shared = 'a1b2c3d4e5f6a1b2c3d4e5f6';
+    assert.deepEqual(
+      monitorRouteTarget(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${shared}`)),
+      { kind: 'watchlist', name: 'Daily', shared },
+    );
+    for (const value of ['', 'short', shared.toUpperCase(), `${shared}0`, `${shared.slice(1)}/`]) assert.deepEqual(
+      monitorRouteTarget(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${encodeURIComponent(value)}`)),
+      { kind: 'watchlist', name: 'Daily' }, value,
+    );
+    assert.equal(
+      buildMonitorNavigationUrl(new URL(`https://example.test/monitor?view=watchlists&watchlist=Daily&shared=${shared}`), 'inbox'),
+      '/monitor?view=inbox',
+    );
     assert.equal(
       buildMonitorNavigationUrl(new URL('https://example.test/monitor?view=cases&domain=old.example'), 'watchlists', { parameter: 'watchlist', value: 'Daily' }),
       '/monitor?view=watchlists&watchlist=Daily',

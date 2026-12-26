@@ -115,7 +115,8 @@
 
 <details class="lifecycle-controls">
   <summary>
-    Review state: <strong>{lifecycle.state.replaceAll('_', ' ')}</strong>
+    Record a decision
+    <small>Review state: <strong>{lifecycle.state.replaceAll('_', ' ')}</strong></small>
     {#if lifecycle.recurred}<span>recurred</span>{/if}
   </summary>
   <p class="lifecycle-reason">{lifecycle.reason}</p>
@@ -178,6 +179,7 @@
 <style>
   .lifecycle-controls{min-width:0;margin-top:8px;padding-top:7px;border-top:1px solid var(--border);color:var(--muted);font-size:var(--text-xs)}
   summary{min-height:24px;align-content:center;cursor:pointer;color:var(--text);font:650 var(--text-xs) var(--font-heading);overflow-wrap:anywhere}
+  summary small{display:inline;margin:0 0 0 6px;color:var(--muted);font:400 var(--text-xs) var(--font-sans)}
   summary span{margin-left:6px;padding:1px 6px;border:1px solid var(--amber);border-radius:99px;color:var(--amber);font-size:var(--text-2xs)}
   .lifecycle-reason,.last-decision,.retained-rationale,.message{margin:7px 0 0;line-height:1.45;overflow-wrap:anywhere}
   .retained-rationale{padding:7px;border-left:2px solid var(--border);background:var(--panel)}

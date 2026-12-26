@@ -110,13 +110,15 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     else if(next==='campaigns')preloadModule(()=>import('#lib/components/CampaignManager.svelte'));
     else if(next==='relationships')preloadModule(()=>Promise.all([import('#lib/components/WebsiteProfileClusters.svelte'),import('#lib/components/RetainedRelationshipObservations.svelte'),import('#lib/components/CaseRelationshipClusters.svelte'),import('#lib/components/CaseRelationshipWorkspace.svelte')]));
     else if(next==='rules')preloadModule(()=>import('#lib/components/DetectionRuleManager.svelte'));
-    else if(next==='watchlists')preloadModule(()=>Promise.all([import('#lib/components/MonitorActivityHeatmap.svelte'),import('#lib/components/WatchlistWorkspace.svelte'),import('#lib/components/HostedWatchlistManager.svelte')]));
+    else if(next==='watchlists')preloadModule(()=>Promise.all([import('#lib/components/MonitorActivity.svelte'),import('#lib/components/WatchlistWorkspace.svelte'),import('#lib/components/HostedWatchlistManager.svelte')]));
   }
 
   // --- Watchlists ---
   let watchlists=$state.raw<Watchlists>({});let selected=$state('');let focusedDomain=$state('');let changedOnly=$state(false);let message=$state('');
   // A link opened the selected list to lead to one of its parts.
   let watchlistLinked=$state(false);
+  /** The shared change that a link opened, for the list that it named. */
+  let linkedComparison=$state('');
   let watchlistsSourceState=$state<'loading'|'ready'|'unavailable'>('loading');
   let watchlistsRefreshing=$state(false);
   // The sizes belong to exactly these lists, so both change together.
@@ -129,7 +131,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     resultCount:event.resultCount,
     conclusiveCount:event.conclusiveCount,
   }))));
-  function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; }
+  function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; linkedComparison = ''; }
   async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
   function date(value:string|null){return evidenceTime(value)?.readable ?? 'Time unknown';}
   async function reconcileCommittedWatchlists(committed:Watchlists,saved:string){
@@ -402,7 +404,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     if (domain && watchlistHistoryDomains(loadedWatchlists[name] ?? null).domains.includes(domain)) focusedDomain = domain;
     changedOnly = false;
     // A link from the review inbox opens the waiting change itself. Its history follows below.
-    watchlistFocusIds = [...(domain && !returnId ? [`watch-review-${domain}`] : []), ...(focusedDomain ? ['domain-history-heading'] : []), 'watchlist-history'];
+    if (target.kind === 'watchlist' && !returnId) linkedComparison = target.shared ?? '';
+    watchlistFocusIds = [...(linkedComparison ? ['watch-review-title'] : []), ...(domain && !returnId ? [`watch-review-${domain}`] : []), ...(focusedDomain ? ['domain-history-heading'] : []), 'watchlist-history'];
     await tick();
     if (monitorRouteKey(new URL(page.url.href)) !== routeKey) return;
     restoreWatchlistTarget();
@@ -596,8 +599,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 <div id="monitor-view-panel" role="tabpanel" aria-labelledby="tab-watchlists" aria-busy={watchlistsRefreshing}>
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
-    <DeferredSurface load={()=>import('#lib/components/MonitorActivityHeatmap.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
-    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,comparison:linkedComparison,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/MonitorActivity.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."
@@ -616,7 +619,6 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .review-controls .btn[aria-disabled='true']{cursor:not-allowed;opacity:.45}
   .monitor-reports{margin-top:20px;border-top:1px solid var(--border)}
   .monitor-reports>summary{padding:14px 0;cursor:pointer;font:650 var(--text-sm) var(--font-heading)}
-  :global(#watchlist-activity){margin-bottom:16px}
   .case-message{margin:12px 2px;color:var(--accent);font-size:var(--text-sm)}
   .refresh-status{margin:10px 2px;color:var(--muted);font-size:var(--text-xs)}
   .local-context-status{margin:12px 2px;color:var(--amber);font-size:var(--text-sm)}

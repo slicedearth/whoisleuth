@@ -2160,6 +2160,22 @@ const SHARED_OPTIONS = [
     "metaAction": null
   },
   {
+    "option": "--field",
+    "scope": "command",
+    "arity": 1,
+    "valueKind": "enum",
+    "values": [
+      "registrar",
+      "created",
+      "expires",
+      "nameservers"
+    ],
+    "integerRanges": [],
+    "occurrence": "once",
+    "acceptsOptionLikeValue": false,
+    "metaAction": null
+  },
+  {
     "option": "--ct-results",
     "scope": "command",
     "arity": 1,
@@ -5850,7 +5866,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "timeline": {
   "parserKey": "timeline",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[161], SHARED_OPTIONS[118], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "sources",
@@ -5883,6 +5899,13 @@ export const PUBLIC_CLI_GRAMMAR = {
       "excludedOptions": [
         "--json"
       ]
+    },
+    {
+      "kind": "requires_all",
+      "option": "--domain",
+      "requiredOptions": [
+        "--field"
+      ]
     }
   ],
   "metaActions": [
@@ -5892,7 +5915,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "prior-registration": {
   "parserKey": "prior-registration",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[161], SHARED_OPTIONS[162], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[162], SHARED_OPTIONS[163], SHARED_OPTIONS[7], SHARED_OPTIONS[9], SHARED_OPTIONS[10]],
   "positionals": [
     {
       "name": "source",
@@ -5934,7 +5957,7 @@ export const PUBLIC_CLI_GRAMMAR = {
 "export": {
   "parserKey": "export",
   "bootstrapProfile": "allowed",
-  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[25], SHARED_OPTIONS[26], SHARED_OPTIONS[163], SHARED_OPTIONS[27]],
+  "options": [SHARED_OPTIONS[0], SHARED_OPTIONS[1], SHARED_OPTIONS[2], SHARED_OPTIONS[3], SHARED_OPTIONS[4], SHARED_OPTIONS[5], SHARED_OPTIONS[25], SHARED_OPTIONS[26], SHARED_OPTIONS[164], SHARED_OPTIONS[27]],
   "positionals": [
     {
       "name": "source",

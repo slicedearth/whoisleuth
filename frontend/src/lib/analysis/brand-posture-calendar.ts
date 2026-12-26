@@ -55,6 +55,28 @@ function dated(value: string | null | undefined): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
+export type BrandChangeWindow = Readonly<{
+  key: string;
+  domain: string;
+  window: Readonly<{ id: string; startsAt: string; endsAt: string; summary: string }>;
+  state: 'active' | 'ended' | 'upcoming';
+}>;
+
+/** Every approved change window, with those in progress first and then the most recently ended. */
+export function brandChangeWindows(profile: Pick<BrandProfile, 'desiredPostureBaselines'>, now: string): readonly BrandChangeWindow[] {
+  const clock = Date.parse(now), order = ['active', 'ended', 'upcoming'];
+  return profile.desiredPostureBaselines.flatMap(baseline => baseline.approvedChangeWindows.flatMap((window): BrandChangeWindow[] => {
+    const start = dated(window.startsAt), end = dated(window.endsAt);
+    if (start === null || end === null || end < start) return [];
+    return [{ key: `${baseline.domain}:${window.id}`, domain: baseline.domain, window: { id: window.id, startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), summary: window.summary },
+      state: end < clock ? 'ended' : start <= clock ? 'active' : 'upcoming' }];
+  })).sort((left, right) => order.indexOf(left.state) - order.indexOf(right.state)
+    || (left.state === 'upcoming' ? left.window.startsAt.localeCompare(right.window.startsAt) : right.window.endsAt.localeCompare(left.window.endsAt)) || left.key.localeCompare(right.key));
+}
+
+/** The tool that puts one change window beside the changes in the saved lists. */
+export const brandChangeWindowHref = (key: string): string => `/brands?${new URLSearchParams({ workbench: 'planned', 'change-window': key })}`;
+
 export function buildBrandPostureCalendar(profile: Pick<BrandProfile, 'desiredPostureBaselines' | 'protectionAttestations'> & Partial<Pick<BrandProfile, 'officialDomains'>>, now: string): BrandPostureCalendar {
   const nowMs = Date.parse(now);
   if (!Number.isFinite(nowMs)) throw new TypeError('A valid calendar clock is required.');

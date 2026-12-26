@@ -170,7 +170,7 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   }, { clearStorage: true, destination: '/dashboard' });
   const attention = page.getByRole('region', { name: 'Attention needed', exact: true }).first();
   await expect(attention.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')).toHaveCount(3);
-  await expect(attention).toContainText('6 retained review items');
+  await expect(attention).toContainText('First 3 of 6.');
   const featured = attention.getByRole('link', { name: /^Open Case for /u });
   const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
   await expect(featured).toHaveCount(3);
@@ -695,7 +695,7 @@ test('a selected Dashboard review opens Case assessment and returns to the same 
   const inboxUrl = new URL(page.url());
   const returnHref = `${inboxUrl.pathname}${inboxUrl.search}${inboxUrl.hash}`;
   const selected = await openInboxReview(inboxReviewControls(page, title));
-  const review = selected.getByRole('link', { name: 'Review', exact: true });
+  const review = selected.getByRole('link', { name: /^Open /u });
   await expect(review).toHaveAttribute('href', '/cases?case=navigation-case&section=assessment');
   await review.click();
   await expect(page.getByRole('navigation', { name: 'Case sections', exact: true }).getByRole('link', { name: 'Assessment', exact: true })).toHaveAttribute('aria-current', 'page');

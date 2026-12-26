@@ -40,6 +40,7 @@
 
   let receipt = $state<ReturnType<typeof CaseActionReceipt>>();
   let requestedEvidence = $state<ReturnType<typeof CaseRequestedEvidence>>();
+  let correction = $state<ReturnType<typeof CasePacketCorrection>>();
   let metadataExpanded = $state(false);
 
   async function reviewRecipient(actionId: string) {
@@ -52,6 +53,12 @@
   export async function prepareDeliveryRecord(actionId: string, digestSha256: string, packetReceipt?: CaseDeliveryPacketReceipt, actionSignature?: string, responseContext?: string): Promise<boolean> {
     return await receipt?.prepareDeliveryRecord(actionId, digestSha256, packetReceipt, actionSignature, responseContext) ?? false;
   }
+
+  export function prepareCorrection(actionId: string, eventId: string): Promise<boolean> {
+    return correction?.prepareFor(actionId, eventId) ?? Promise.resolve(false);
+  }
+
+  export function showCorrection() { correction?.show(); }
 
   export async function selectReceipt(actionId: string): Promise<boolean> {
     return await receipt?.selectReceipt(actionId) ?? false;
@@ -351,7 +358,7 @@
     <div class="response-form">
       <CaseActionReceipt bind:this={receipt} {record} {mode} {mutationBusy} {persist} onreviewrecipient={reviewRecipient} metadata={receiptMetadata} />
       <CaseRequestedEvidence bind:this={requestedEvidence} {record} {mutationBusy} {persist} onamendment={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
-      <CasePacketCorrection {record} {mutationBusy} {persist} oncreated={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
+      <CasePacketCorrection bind:this={correction} {record} {mutationBusy} {persist} oncreated={async id => { await selectReceipt(id); await reviewRecipient(id); }} />
       {#if mode === 'advanced'}
         <CaseDraftRecovery draft={transitionDraft} />
         {#if record.actions.length}<label class="field">Action for transition<select value={transitionDraft.value.transitionActionId} onchange={(event) => void changeFormTarget(event.currentTarget, () => transitionDraft.value.transitionActionId, selectTransitionAction)}><option value="">Select an action</option>{#each record.actions as action}<option value={action.id}>{action.type.replaceAll('_', ' ')} · {action.recipient}</option>{/each}</select></label>{/if}

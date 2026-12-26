@@ -5,8 +5,9 @@
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
 import { domainTransitionReview } from '../investigation/domain-transition-review.mts';
 import type { WatchDomainContext } from '../workspace/brand-candidate-workflow.mts';
+import { checkCoverageGap, checkCoverageRows, omittedCheckDetails, watchlistCheckCoverage } from '../workspace/watchlist-check-coverage.mts';
 import {
-  classifyWatchlistChange, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry, type WatchlistHistoryEvent,
+  classifyWatchlistChange, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry,
 } from '../workspace/watchlist-history.mts';
 import {
   outstandingChangeSummaries, outstandingFieldLabels, outstandingHeadline, outstandingIsLimited, outstandingLimitNote, outstandingStatus, outstandingTone,
@@ -51,7 +52,7 @@ export interface WatchlistReviewOptions {
 
 export interface WatchlistReviewProjection {
   rows: WatchlistReviewRow[];
-  /** One item per list for what no domain can represent: checks that could not be confirmed, or changes without detail. */
+  /** One item per list for what no domain can represent: gaps in the latest check, or changes without detail. */
   lists: AnalystReviewItem[];
   /** Subjects whose watchlist still exists, so an earlier decision is not reported as having lost its evidence. */
   currentSubjectKeys: string[];
@@ -194,32 +195,31 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
   };
 }
 
-const omittedDetail = (event: WatchlistHistoryEvent) => Math.max(event.omittedChanges, event.changeCount - event.changes.length, 0);
 
 /** The latest check and an older list's lost detail are facts about the list, not about one of its domains. */
 function listItem(name: string, entry: WatchlistEntry, record: WatchlistOutstanding, now: string): AnalystReviewItem | null {
   const latest = entry.history.at(-1);
   if (!latest) return null;
-  const missed = Math.max(latest.resultCount - latest.conclusiveCount, latest.webComparisonLimitedCount ?? 0, 0);
+  const covered = watchlistCheckCoverage(latest), gap = checkCoverageGap(covered);
   const lost = record.earlier === 'unknown'
-    ? entry.history.filter(event => record.from === null || !event.checkedAt || event.checkedAt < record.from).reduce((sum, event) => sum + omittedDetail(event), 0) : 0;
-  if (!missed && !lost) return null;
-  const domains = (count: number) => `${count.toLocaleString('en-AU')} ${count === 1 ? 'domain' : 'domains'}`;
+    ? entry.history.filter(event => record.from === null || !event.checkedAt || event.checkedAt < record.from).reduce((sum, event) => sum + omittedCheckDetails(event), 0) : 0;
+  if (!gap && !lost) return null;
+  // Only the saved identity of this item combines the two counts, so that earlier decisions still apply. It is never shown.
+  const recorded = Math.max(latest.resultCount - latest.conclusiveCount, latest.webComparisonLimitedCount ?? 0, 0);
   const observedAt = normalizeExplicitIsoTimestamp(latest.checkedAt) ?? '';
+  const lostText = lost ? `An earlier version kept only part of a large check, so ${lost.toLocaleString('en-AU')} ${lost === 1 ? 'change' : 'changes'} cannot be matched to a domain. Compare the list with its current evidence.` : '';
   return {
     id: `watchlist:${name}`, kind: 'watchlist_change', evidenceFamily: 'comparison',
     subjectKey: watchlistSubjectKey(name),
     // A count that moves from check to check is the same limit. Losing every answer is not.
-    materialFingerprint: analystReviewMaterialFingerprint(['watchlist_limits', name, missed > 0, missed >= latest.resultCount, lost]),
+    materialFingerprint: analystReviewMaterialFingerprint(['watchlist_limits', name, recorded > 0, recorded >= latest.resultCount, lost]),
     requiresExpiry: true, priority: 'normal',
-    title: missed ? `${name}: the latest check could not confirm ${domains(missed)}` : `${name}: ${lost.toLocaleString('en-AU')} earlier ${lost === 1 ? 'change has' : 'changes have'} no detail`,
-    detail: [
-      missed ? `${latest.conclusiveCount.toLocaleString('en-AU')} of ${domains(latest.resultCount)} had a complete answer. A missing answer does not show that nothing changed.` : '',
-      lost ? `An earlier version kept only part of a large check, so ${lost.toLocaleString('en-AU')} ${lost === 1 ? 'change' : 'changes'} cannot be matched to a domain. Compare the list with its current evidence.` : '',
-    ].filter(Boolean).join(' '),
+    title: gap ? `${name}: ${gap.title}` : `${name}: ${lost.toLocaleString('en-AU')} earlier ${lost === 1 ? 'change has' : 'changes have'} no detail`,
+    detail: [gap?.detail, lostText].filter(Boolean).join(' '),
+    ...(gap ? { coverage: { rows: checkCoverageRows(covered), note: [gap.note, lostText].filter(Boolean).join(' ') } } : {}),
     source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: null, observedAt, dueAt: null, age: analystReviewAgeAt(observedAt, now),
-    completeness: 'partial', nextAction: missed ? 'refresh' : 'review',
-    rankingReason: 'Checks that could not be confirmed stay listed until a later check is complete.',
+    completeness: 'partial', nextAction: gap ? 'refresh' : 'review',
+    rankingReason: gap ? 'Gaps in the latest check stay listed until a later check closes them.' : 'Lost detail stays listed until you record a decision.',
     href: watchlistReviewHref(name), retryHref: null, caseId: null, campaignIds: [], dismissalTarget: null,
   };
 }

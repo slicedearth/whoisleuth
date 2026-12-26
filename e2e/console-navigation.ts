@@ -113,6 +113,33 @@ export async function openInboxReview(inspect: Locator) {
   await inspect.click();
   const item = workbench.locator(`[id=${JSON.stringify(id)}]`);
   await expect(item).toBeVisible();
-  await expect(item.locator(':scope > details')).toHaveAttribute('open', '');
   return item;
+}
+
+/** The card of one saved list on the Watchlists page. */
+export function savedWatchlist(page: Page, name: string) {
+  return page.getByRole('list', { name: 'Saved watchlists', exact: true }).getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name, exact: true }) });
+}
+
+/** Open a saved list at the changes that wait in it, or at its history. */
+export async function openWatchlist(page: Page, name: string, part: 'Review changes' | 'History' = 'History') {
+  await savedWatchlist(page, name).getByRole('button', { name: part, exact: true }).click();
+}
+
+/** Files, storage and deletion are kept apart from the lists themselves. */
+export async function manageWatchlists(page: Page) {
+  const toggle = page.getByRole('button', { name: 'Manage lists', exact: true });
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  const management = page.getByRole('region', { name: 'Manage lists', exact: true });
+  await expect(management).toBeVisible();
+  return management;
+}
+
+/** Choose one list in the management view and press its delete button. The caller answers the confirmation. */
+export async function deleteWatchlist(page: Page, name: string) {
+  const management = await manageWatchlists(page);
+  await management.getByRole('combobox', { name: 'List to delete', exact: true }).selectOption(name);
+  await management.getByRole('button', { name: 'Delete list', exact: true }).click();
 }

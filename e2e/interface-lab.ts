@@ -139,15 +139,15 @@ for (const [label, scale, width, theme, density] of [
       await capture(page.getByRole('group',{name:'Active result filters'}),'filter',true);
       await page.getByRole('button',{name:/^Remove filter: Coverage/u}).click();
       await expect(page.locator('#bulk-results-title')).toBeFocused();
-      await page.getByLabel('Compact reading').check();
+      if (await page.getByLabel('Compact reading').isVisible()) await page.getByLabel('Compact reading').check();
       await page.locator('.results-table .star').first().focus();
       if (label === 'ultrawide') {
         const other = page.locator('.results-table tbody tr').nth(1);
-        await expect(other.locator('.row-primary-actions')).toHaveCSS('opacity', '1');
+        await expect(other.locator('[data-open-lookup]')).toHaveCSS('opacity', '1');
         await expect(other.locator('.case-track')).toHaveCSS('opacity', '1');
       }
       await capture(page.locator('.results-table'),'table');
-      await page.locator('.results-table .row-primary-actions button').first().hover();
+      await page.locator('.results-table [data-open-lookup]').first().hover();
       await capture(page.locator('.results-table'), 'hover');
       await writeFile(info.outputPath('gallery.html'),'<!doctype html><meta charset="utf-8"><title>Control gallery</title>'+
         '<style>body{font:16px system-ui;background:#222;color:white;padding:18px}figure{margin:24px 0}img{display:block;max-width:100%;margin-top:10px}</style>'+

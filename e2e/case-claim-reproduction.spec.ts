@@ -266,7 +266,7 @@ test('the walkthrough recovers its example from filtered results and opens the s
   await page.keyboard.press('Enter');
   const card = page.locator('article[data-example="claim-check-package"]');
   await expect(card.getByRole('button', { name: 'Download example' })).toBeVisible();
-  await expect(card.getByRole('button', { name: /Close synthetic input/u })).toBeFocused();
+  await expect(card.getByRole('button', { name: /Close fictional input/u })).toBeFocused();
   await lesson.getByRole('link', { name: 'Open the package reviewer' }).click();
   await expect(page.getByLabel('Review evidence package', { exact: true })).toHaveValue('');
   await expect(page.locator('#investigation-package-title')).toBeInViewport();
@@ -277,7 +277,7 @@ test('the public claim example downloads as one package whose claim the recipien
   await page.route('**/api/lookup**', async route => { lookupRequests++; await route.abort(); });
   await page.goto('/examples');
   const card = page.locator('article[data-example="claim-check-package"]');
-  const open = card.getByRole('button', { name: /Open synthetic input for Evidence package with one claim to check/u });
+  const open = card.getByRole('button', { name: /Open fictional input for Evidence package with one claim to check/u });
   await expect(open).toBeEnabled();
   await open.focus();
   await expect(open).toBeFocused();

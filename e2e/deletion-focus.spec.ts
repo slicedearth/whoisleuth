@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openConsoleView } from './console-navigation';
+import { manageWatchlists, openConsoleView, savedWatchlist } from './console-navigation';
 import {
   currentBrowserLocalDocument,
   currentBulkSessionBrowserStore,
@@ -351,18 +351,22 @@ test('watchlist deletion advances and clear-all falls back to the primary empty 
     }),
   }, { clearStorage: true });
 
-  const firstDelete = page.getByRole('row', { name: /First focus watchlist/u }).getByRole('button', { name: 'Delete' });
-  await expect(firstDelete).toBeVisible();
-  await firstDelete.focus();
-  page.once('dialog', (dialog) => dialog.dismiss());
-  await firstDelete.click();
-  await expect(firstDelete).toBeFocused();
+  const management = await manageWatchlists(page), remove = management.getByRole('button', { name: 'Delete list', exact: true });
+  const chosen = management.getByRole('combobox', { name: 'List to delete', exact: true });
+  await chosen.selectOption('First focus watchlist');
+  await remove.focus();
+  let asked = '';
+  page.once('dialog', (dialog) => { asked = dialog.message(); return dialog.dismiss(); });
+  await remove.click();
+  expect(asked, 'the confirmation names the list').toContain('First focus watchlist');
+  await expect(remove).toBeFocused();
+  await expect(savedWatchlist(page, 'First focus watchlist')).toBeVisible();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await firstDelete.click();
-  const secondDelete = page.getByRole('row', { name: /Second focus watchlist/u }).getByRole('button', { name: 'Delete' });
-  await expect(secondDelete).toBeVisible();
-  await expect(secondDelete).toBeFocused();
+  await remove.click();
+  await expect(savedWatchlist(page, 'First focus watchlist')).toHaveCount(0);
+  await expect(chosen).toHaveValue('Second focus watchlist');
+  await expect(remove).toBeFocused();
 
   const clear = page.getByRole('button', { name: 'Clear all watchlists', exact: true });
   await clear.focus();

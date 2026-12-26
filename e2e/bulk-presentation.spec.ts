@@ -34,7 +34,7 @@ test('collapsed filters keep the meaning of each missing value and remove only t
   await page.getByRole('combobox', { name: 'Registration age', exact: true }).selectOption('unknown');
   await page.getByRole('combobox', { name: 'Mail posture', exact: true }).selectOption('unknown');
   await page.getByRole('button', { name: 'Password field', exact: true }).click();
-  await page.getByRole('button', { name: /^Filters and result actions\b/u }).click();
+  await page.getByRole('button', { name: /^Filters and actions\b/u }).click();
   const active = page.getByRole('group', { name: 'Active result filters' });
   const age = active.getByRole('button', { name: 'Remove filter: Registration age: Not observed' });
   const mail = active.getByRole('button', { name: 'Remove filter: Mail: Incomplete evidence' });
@@ -69,11 +69,13 @@ test('a reviewed rescan shows a changed registration and explains only the retai
   await expect(released).toContainText(/registered/i);
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched' }).click();
-  await page.getByRole('region', { name: '2 selected in the filtered set' })
-    .getByRole('button', { name: 'Actions', exact: true }).click();
+  const selection = page.getByRole('region', { name: '2 selected in the filtered set' });
+  await page.getByRole('button', { name: 'Selection actions', exact: true }).press('Enter');
+  await expect(selection).toBeFocused();
+  await expect(selection.getByRole('button', { name: 'Export selected CSV' })).toBeVisible();
   rescan = true;
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('button', { name: 'Deep rescan selected' }).click();
+  await selection.getByRole('button', { name: 'Deep rescan selected' }).click();
   const summary = page.locator('summary').filter({ hasText: 'Why results were kept (1)' });
   await summary.press('Enter');
   const details = page.locator('details').filter({ has: summary });
@@ -277,7 +279,7 @@ test('results become labelled stacked cards at mobile width, with compact and fu
   await expect(page.getByLabel('Desktop result sort').locator('option[value="opportunity"]')).toHaveCount(0);
   await expect(page.locator('.cockpit').getByText('Opportunity', { exact: true })).toHaveCount(0);
 
-  const collapsedLabels = ['Website', 'Registrar', 'Mutation'];
+  const collapsedLabels = ['Registrar', 'Mutation'];
   for (const label of collapsedLabels) {
     const collapsedCell = row.locator(`td[data-label="${label}"]`);
     await expect(collapsedCell).toHaveCount(1);
@@ -621,7 +623,7 @@ test('deep results present bounded relationship evidence including exact native 
   await expect(page.getByRole('status').filter({ hasText: 'Saved Partial relationship review.' })).toBeVisible();
 
   partialRelationships = false;
-  await page.getByRole('button', { name: 'Scan 3 domains' }).click();
+  await page.getByRole('button', { name: 'Scan again' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Completed 3 of 3 lookups.' })).toBeVisible();
   await page.getByLabel('Session name').fill('Complete relationship review');
   await page.getByRole('button', { name: 'Save current session' }).click();

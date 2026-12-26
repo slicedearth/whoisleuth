@@ -124,7 +124,7 @@
         <button class="primary" disabled={checking||busy}>{checking?'Checking session…':busy?'Signing in…':'Sign in'}</button>
       </form>
     {/if}
-    <a class="login-demo" href="/demo">Explore the synthetic demo first <IntelligenceIcon name="arrow-right" size={16} /></a>
+    <a class="login-demo" href="/demo">Explore a fictional example first <IntelligenceIcon name="arrow-right" size={16} /></a>
   </div>
 </section>
 

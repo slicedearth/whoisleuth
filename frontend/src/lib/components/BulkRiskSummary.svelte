@@ -2,7 +2,6 @@
   import BulkRiskBreakdown from './BulkRiskBreakdown.svelte';
   import type { BulkRiskPresentation } from '#lib/analysis/bulk-route-model.ts';
   import StatusMark from './StatusMark.svelte';
-  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
 
   let {
     risk,
@@ -22,18 +21,21 @@
 </script>
 
 <div class="bulk-risk" data-risk-state={risk.state} data-risk-band={risk.band}>
-  <span class="risk-band">
+  {#snippet band()}
     <StatusMark name={risk.band === 'elevated' || risk.band === 'review' ? 'warning' : risk.band === 'inconclusive' ? 'unknown' : 'dot'} size={13} circled className="risk-symbol" />
     <strong>{risk.label}</strong>
-    <span class="sr-only">Risk triage. {risk.summary}</span>
-  </span>
-  <small class={{ 'sr-only': sharedModel }}>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
+  {/snippet}
   {#if panelId}
-    <button class="risk-toggle" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
-      aria-label={`Risk factors for ${domain}`} onclick={() => onopenchange?.(!open)}>
-      <DisclosureToggleIcon expanded={open} /> Risk factors
+    <button class="risk-band risk-toggle utility-action" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
+      aria-label={`Risk factors for ${domain}: ${risk.label}`} onclick={() => onopenchange?.(!open)}>
+      {@render band()}
     </button>
   {:else}
+    <span class="risk-band">{@render band()}</span>
+  {/if}
+  <span class="sr-only">Risk triage. {risk.summary}</span>
+  <small class={{ 'sr-only': sharedModel }}>{risk.state === 'comparable' ? `${risk.modelLabel} · comparable cohort` : 'Excluded from Risk comparison'}</small>
+  {#if !panelId}
     <details class="risk-detail">
       <summary aria-label={`Risk factors for ${domain}`}>Risk factors</summary>
       <BulkRiskBreakdown {risk} {domain} />
@@ -51,7 +53,7 @@
   [data-risk-band='inconclusive'] .risk-band{border-style:dashed;color:var(--muted)}
   .bulk-risk>small{color:var(--muted);font-size:var(--text-2xs);line-height:1.35;overflow-wrap:anywhere}
   .risk-detail{min-width:0}
-  .risk-toggle,.risk-detail>summary {
+  .risk-detail>summary {
     min-height:32px;
     width:fit-content;
     max-width:100%;
@@ -60,11 +62,18 @@
     font:650 var(--text-2xs) var(--font-heading);
     cursor:pointer;
   }
-  .risk-toggle { display:flex; align-items:center; gap:6px; padding:0; background:none; border:0; text-align:left; }
-  .risk-toggle:hover { text-decoration:underline; text-underline-offset:.2em; }
+  .risk-toggle {
+    min-height:32px;
+    background:var(--panel);
+    cursor:pointer;
+    text-decoration:underline;
+    text-underline-offset:.18em;
+    text-decoration-color:var(--muted);
+  }
+  .risk-toggle:hover,.risk-toggle[aria-expanded='true'] { background:var(--control-hover);text-decoration-color:currentColor; }
   .risk-toggle:focus-visible,.risk-detail>summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   @container bulk-list (width < 56rem) {
     .bulk-risk{min-width:0;max-width:none}
-    .risk-toggle{min-height:44px}
+    .risk-toggle{min-height:40px}
   }
 </style>

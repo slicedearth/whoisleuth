@@ -58,6 +58,7 @@
   import { clockIssueSummary } from '#lib/analysis/lookup-source-clock.ts';
   import { projectLookupSources, projectLookupProfile, projectLookupDecision } from '#lib/analysis/lookup-route-analysis.ts';
   import { latestLookupTimestamp, lookupReviewTime } from '#lib/analysis/lookup-route-projections.ts';
+  import { lookupKeyFactQuestions } from '#lib/analysis/lookup-key-fact-questions.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimId } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
   import type {
@@ -340,6 +341,7 @@
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
+  const keyFactQuestions = $derived(lookupKeyFactQuestions(lookupClaimReadiness, keyFacts));
   let factShelf = $state<ReturnType<typeof LookupFactShelf>>();
   let factFields = $state<ReturnType<typeof LookupKeyFacts>>();
   let shelf = $state.raw<{ facts: typeof keyFacts; ids: string[] } | null>(null);
@@ -418,12 +420,14 @@
   // Tuck setup under the query when a result arrives, unless the analyst is
   // already working there. Read focus before the update can hide the control.
   let lookupSetupOpen = $state(false);
+  let requestedSource = $state('');
   let presentedResponse: unknown = null;
   const lookupResultShown = $derived(Boolean(session.observation.response));
   $effect.pre(() => {
     const response = session.observation.response;
     if (response === presentedResponse) return;
     presentedResponse = response;
+    requestedSource = '';
     lookupSetupOpen = Boolean(response && document.activeElement?.closest('[data-lookup-setup]'));
   });
   function invalidateLookupForInputChange() {
@@ -465,6 +469,10 @@
       moduleController.signal,
     );
   }
+  function replaceLookupHash(href: string) {
+    window.history.replaceState(window.history.state, '', href);
+    requestedSource = href;
+  }
   const sectionNavigation = new LookupSectionNavigation({
     expanded: () => session.observation.expandedSections,
     publish: (sections) => {
@@ -474,7 +482,7 @@
     preload: preloadLookupSection,
     anchor: () => pageLifecycle.anchor,
     hash: () => window.location.hash,
-    replaceHash: (href) => window.history.replaceState(window.history.state, '', href),
+    replaceHash: replaceLookupHash,
     rendered: tick,
   });
   let questionOrigin = $state.raw<Readonly<{
@@ -490,11 +498,18 @@
     if (questionOrigin && !currentQuestionOrigin) questionOrigin = null;
   });
   const missingObservation = $derived.by(() => {
-    const href = currentQuestionOrigin?.link.hash;
-    if (!(href === '#evidence-tls' && !webSurfaces.tls.visible)
-      && !(href === '#evidence-http' && !webSurfaces.http.visible)) return null;
-    return lookupQuestionsNeedingEvidence(lookupClaimReadiness)
+    const href = requestedSource;
+    if (!href.startsWith('#evidence-')) return null;
+    const source = [
+      { href: '#evidence-tls', label: 'TLS', visible: webSurfaces.tls.visible },
+      { href: '#evidence-http', label: 'HTTP', visible: webSurfaces.http.visible },
+      { href: '#evidence-dns', label: 'DNS', visible: webSurfaces.dns.visible },
+      { href: '#evidence-page', label: 'Page identity', visible: webSurfaces.page.visible },
+    ].find(item => item.href === href);
+    if (!source || source.visible) return null;
+    const requirement = lookupQuestionsNeedingEvidence(lookupClaimReadiness)
       .flatMap(question => question.requirements).find(requirement => requirement.href === href);
+    return { ...source, requirement };
   });
   function rememberQuestionSource(link: HTMLAnchorElement) {
     if (!link.hasAttribute('data-lookup-question-source')) return;
@@ -511,7 +526,7 @@
     if (!origin) return;
     questionOrigin = null;
     pageLifecycle.anchor?.stop();
-    window.history.replaceState(window.history.state, '', '#overview');
+    replaceLookupHash('#overview');
     const disclosure = origin.link.closest('details');
     if (disclosure) disclosure.open = true;
     await tick();
@@ -855,7 +870,7 @@
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
 
-        <LookupKeyFacts bind:this={factFields} facts={keyFacts} selected={selectedFacts} toggle={toggleShelfFact}
+        <LookupKeyFacts bind:this={factFields} facts={keyFacts} questions={keyFactQuestions} selected={selectedFacts} toggle={toggleShelfFact}
           returnToShelf={id => void factShelf?.reviewAt(id)} />
         <FieldGuide terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
 
@@ -1160,8 +1175,14 @@
     {#snippet missingSource()}
       {#if missingObservation}
         <section class="missing-source card" id={missingObservation.href.slice(1)} aria-labelledby="missing-observation-title">
-          <h4 id="missing-observation-title">{missingObservation.label} · {requirementStateLabel(missingObservation)}</h4>
-          <p>This Lookup has no detailed {missingObservation.href === '#evidence-tls' ? 'TLS' : 'HTTP'} observation to inspect. {#if lookupEvidenceDepth === 'deep'}The service state at that time remains unknown.{:else}For a new observation, choose Deep and check the intended host.{/if}</p>
+          <h4 id="missing-observation-title">
+            {#if missingObservation.requirement}
+              {missingObservation.requirement.label} · {requirementStateLabel(missingObservation.requirement)}
+            {:else}
+              {missingObservation.label} · Details unavailable
+            {/if}
+          </h4>
+          <p>This Lookup has no detailed observation to inspect for this source. {#if lookupEvidenceDepth !== 'deep'}For a new observation, choose Deep and check the intended host.{/if}</p>
         </section>
       {/if}
     {/snippet}

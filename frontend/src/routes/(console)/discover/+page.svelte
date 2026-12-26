@@ -8,7 +8,10 @@
   import DiscoverCalibration from '#lib/components/DiscoverCalibration.svelte';
   import DiscoverCtHistory from '#lib/components/DiscoverCtHistory.svelte';
   import DiscoverCertificateGroups from '#lib/components/DiscoverCertificateGroups.svelte';
+  import DiscoverFamilyPreview from '#lib/components/DiscoverFamilyPreview.svelte';
+  import type { KeyboardLayoutId } from '#lib/analysis/discovery-family-preview.ts';
   import DiscoverIdnPolicyReview from '#lib/components/DiscoverIdnPolicyReview.svelte';
+  import BrandScope from '#lib/components/BrandScope.svelte';
   import DiscoverGenerationOptions from '#lib/components/DiscoverGenerationOptions.svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
   import Pagination from '#lib/components/Pagination.svelte';
@@ -74,7 +77,6 @@
 
   type Mode = 'typosquat' | 'keyword' | 'certificate-transparency' | 'nameserver';
   type GenerationPresetId = 'common' | 'impersonation' | 'all' | 'custom';
-  type KeyboardLayoutId = 'qwerty' | 'azerty' | 'qwertz' | 'all';
   type CandidateScope = 'all' | 'review-cues' | 'unicode' | 'mixed' | 'reference' | 'selected';
   const DISCOVER_PAGE_SIZE = 100;
   let mode = $state<Mode>('typosquat');
@@ -855,7 +857,7 @@
 <section class="controls card">
   {#if mode==='certificate-transparency'&&ctDisabled}<p class="feature-disabled" role="note">{ctDisabled.reason||'Certificate Transparency search is disabled by deployment policy.'}</p>{/if}
   {#if mode==='nameserver'&&rdapSearchDisabled}<p class="feature-disabled" role="note">{rdapSearchDisabled.reason||'RDAP nameserver search is disabled by deployment policy.'}</p>{/if}
-  {#if profile&&mode!=='nameserver'}<div class="profile-context"><span>Active profile: <strong>{profile.name}</strong></span><button class="btn small" onclick={useProfile}>Use profile defaults</button></div>{/if}
+  {#if profile&&mode!=='nameserver'}<BrandScope {profile} note="Results leave out exact matches to its official, partner and allowlisted domains, and its current exceptions."><button class="btn small" onclick={useProfile}>Use profile defaults</button></BrandScope>{/if}
   <div class="modes" role="tablist" aria-label="Discovery method">
     {#each ['typosquat', 'keyword', 'certificate-transparency', 'nameserver'] as method}
       {const id = $derived(method as Mode)}
@@ -892,7 +894,9 @@
       maxTlds={MAX_GENERATION_TLDS}
       maxNameVariants={MAX_NAME_VARIANTS}
       maxCandidates={MAX_GENERATED_CANDIDATES}
-    />
+    >
+      {#snippet preview()}<DiscoverFamilyPreview families={effectiveMutationFamilies} {keyboardLayout} hasResults={candidates.length > 0} />{/snippet}
+    </DiscoverGenerationOptions>
   {/if}
   {#if mode==='certificate-transparency'}<p class="generation-limits" id="ct-query-guidance">Search public certificate names using a keyword of up to {MAX_CT_QUERY_LENGTH} characters.</p>{/if}
   {#if mode==='nameserver'}<p class="generation-limits" id="rdap-search-guidance">Search the official registry for domains using this nameserver. Results cover that domain ending only and may be incomplete.</p>{/if}
@@ -1007,12 +1011,10 @@
   .candidate-retention button{min-height:44px}
   .excluded-candidates{min-width:0;margin-top:16px;padding:var(--card-pad);font-size:var(--text-xs);line-height:1.55}.excluded-candidates summary{cursor:pointer;overflow-wrap:anywhere}.excluded-candidates p{color:var(--muted);overflow-wrap:anywhere}.excluded-candidates ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:10px}.excluded-candidates li{min-width:0;display:grid;gap:4px;border-top:1px solid var(--border);padding-top:10px;overflow-wrap:anywhere}.excluded-candidates span{color:var(--muted)}
   .controls{padding:var(--card-pad)}
-  .profile-context{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:9px 9px 9px 12px;border:1px solid rgb(var(--accent2-rgb) / .3);border-radius:var(--radius-md);background:rgb(var(--accent2-rgb) / .04);color:var(--muted);font-size:var(--text-xs)}
-  .profile-context strong{color:var(--text)}
-  .modes{display:flex;gap:4px;margin-bottom:18px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg)}
-  .modes button{flex:1 1 auto;min-height:40px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);background:transparent;font:650 var(--text-sm) var(--font-sans)}
-  .modes button:hover{color:var(--text)}
-  .modes button.active{color:var(--text);border-color:var(--interface-accent);background:var(--selection-surface)}
+  .modes{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--border)}
+  .modes button{flex:0 1 auto;min-height:44px;padding:8px 12px;border:0;border-radius:0;color:var(--muted);background:transparent;font:650 var(--text-sm) var(--font-sans)}
+  .modes button:hover{color:var(--text);box-shadow:inset 0 -3px var(--border-strong)}
+  .modes button.active{color:var(--interface-accent);box-shadow:inset 0 -3px var(--interface-accent)}
   .fields{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(160px,.7fr) auto;gap:10px;align-items:end}
   .generation-limits{margin:10px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .ct-history-notice{color:var(--amber);font-size:var(--text-xs)}
@@ -1026,6 +1028,5 @@
     .fields{grid-template-columns:1fr}
     .modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
     .modes button{min-width:0;min-height:44px;padding-inline:4px;font-size:var(--text-2xs);line-height:1.2;white-space:normal}
-    .profile-context{align-items:flex-start;flex-direction:column}
   }
 </style>

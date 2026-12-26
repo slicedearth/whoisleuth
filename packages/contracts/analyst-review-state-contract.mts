@@ -117,6 +117,8 @@ export type AnalystReviewItem = Readonly<{
   }>[];
   /** The exact watchlist changes this item shows, so a resolved decision can also mark them as reviewed. */
   watchlistReview?: Readonly<{ name: string; domain: string; brandProfileId: string | null; token: string }>;
+  /** What the latest check of a list covered, one row for each question. For display only: no decision or identity reads it. */
+  coverage?: Readonly<{ rows: readonly Readonly<{ label: string; value: string; limited: boolean }>[]; note: string }>;
 }>;
 
 export type AnalystReviewDecisionSnapshot = Readonly<{

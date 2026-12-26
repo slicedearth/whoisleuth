@@ -4,12 +4,13 @@
   import Pagination from '#lib/components/Pagination.svelte';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
 
-  let { profiles, activeId, activate, edit, remove, formatDate, readOnly = false, focusId = '', busy = false, activationDisabled }: {
+  let { profiles, activeId, activate, edit, remove, create, formatDate, readOnly = false, focusId = '', busy = false, activationDisabled }: {
     profiles: BrandProfile[];
     activeId: string;
     activate?: (id: string) => boolean | void | Promise<boolean | void>;
     edit?: (profile: BrandProfile) => void;
     remove?: (profile: BrandProfile) => boolean | Promise<boolean>;
+    create?: (() => void) | undefined;
     formatDate: (value: string) => string;
     readOnly?: boolean;
     focusId?: string;
@@ -59,7 +60,7 @@
           focused: Boolean(focusId) && profile.id === focusId,
         }]}>
           <header class="section-head">
-            <div><p class="eyebrow">{readOnly ? 'Synthetic profile' : profile.id === focusId ? 'Search result' : profile.id === activeId ? 'Active profile' : 'Saved profile'}</p><h2>{profile.name}</h2></div>
+            <div><p class="eyebrow">{readOnly ? 'Fictional example' : profile.id === focusId ? 'Search result' : profile.id === activeId ? 'Active profile' : 'Saved profile'}</p><h2>{profile.name}</h2></div>
             {#if !readOnly && activate}<input type="radio" name="active-profile" aria-label={`Set ${profile.name} active`} checked={profile.id === activeId} disabled={activationDisabled??busy} onchange={async (event) => { const input=event.currentTarget; if (await activate?.(profile.id) === false && input.isConnected) input.checked = false; }}>{/if}
           </header>
           <p>{profile.officialDomains.length} official domain{profile.officialDomains.length === 1 ? '' : 's'} · {profile.officialChannels.length} official channel{profile.officialChannels.length === 1 ? '' : 's'} · {profile.rightsReferences.length} rights reference{profile.rightsReferences.length === 1 ? '' : 's'} · {profile.allowlistedDomains.length} allowlisted domain{profile.allowlistedDomains.length === 1 ? '' : 's'}</p>
@@ -81,7 +82,15 @@
     </div>
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Brand profile pages" />
   </section>
-{:else}<section class="empty-state card"><InvestigationSketch scene="compare" /><h2>No brand profiles saved</h2><p>Choose New profile to record your official domains and compare similar names.</p><a href="/demo#demo-workspace">Try the fictional walkthrough</a></section>{/if}
+{:else}
+  <section class="empty-state card">
+    <InvestigationSketch scene="compare" />
+    <h2>No brand profiles saved</h2>
+    <p>Add an official domain to compare similar names, Cases and checks against it.</p>
+    {#if create}<button id="new-brand-profile" class="primary" type="button" disabled={busy} onclick={create}>New profile</button>{/if}
+    <a href="/demo#demo-workspace">See a fictional example</a>
+  </section>
+{/if}
 
 <style>
   .profiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));align-items:start;gap:12px}

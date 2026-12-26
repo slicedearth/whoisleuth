@@ -157,6 +157,7 @@ import {
   CLI_WORKFLOW_RECIPE_CATALOGUE_VERSION,
 } from '../cli/investigation-plan.mts';
 import { CLI_LOOKUP_TIMELINE_SCHEMA, CLI_LOOKUP_TIMELINE_VERSION } from '../cli/lookup-timeline.mts';
+import { CLI_FIELD_HISTORY_SCHEMA, CLI_FIELD_HISTORY_VERSION } from '../cli/field-history.mts';
 import { CLI_MAIL_REVIEW_SCHEMA, CLI_MAIL_REVIEW_VERSION } from '../cli/mail-review.mts';
 import { CLI_PAGE_COMPARE_SCHEMA, CLI_PAGE_COMPARE_VERSION } from '../cli/page-compare.mts';
 import {
@@ -342,6 +343,7 @@ describe('schema compatibility inventory', () => {
       ['cli.workflow-recipe-catalogue', CLI_WORKFLOW_RECIPE_CATALOGUE_SCHEMA, CLI_WORKFLOW_RECIPE_CATALOGUE_VERSION],
       ['cli.lookup-plan', CLI_LOOKUP_PLAN_SCHEMA, CLI_LOOKUP_PLAN_VERSION],
       ['cli.lookup-timeline', CLI_LOOKUP_TIMELINE_SCHEMA, CLI_LOOKUP_TIMELINE_VERSION],
+      ['cli.field-history', CLI_FIELD_HISTORY_SCHEMA, CLI_FIELD_HISTORY_VERSION],
       ['cli.mail-review', CLI_MAIL_REVIEW_SCHEMA, CLI_MAIL_REVIEW_VERSION],
       ['cli.mail-header-review', CLI_MAIL_HEADER_REVIEW_SCHEMA, CLI_MAIL_HEADER_REVIEW_VERSION],
       ['cli.page-compare', CLI_PAGE_COMPARE_SCHEMA, CLI_PAGE_COMPARE_VERSION],

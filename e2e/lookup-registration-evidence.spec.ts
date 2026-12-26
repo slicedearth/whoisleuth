@@ -118,6 +118,39 @@ test('long registration comparisons retain complete source values and a usable r
   expect(requests).toBe(1);
 });
 
+test('an open question sits under the fact it concerns and returns there after its evidence is read', async ({ page }) => {
+  const domain = 'question.invalid';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    query: domain, type: 'domain', registrableDomain: domain, observedAt: '2026-10-03T10:00:00.000Z',
+    rdap: { parsed: { domain, registrar: { name: 'Example Registrar One' }, createdDate: '2026-10-04', expiryDate: '2027-10-04', nameservers: ['ns1.example.test', 'ns2.example.test'] } },
+    whois: { parsed: { domainName: domain, registrar: 'Example Registrar Two', nameservers: ['ns1.example.test', 'ns2.example.test'], contactsByRole: {} }, chain: [] },
+    availability: { state: 'registered', domain },
+    diagnostics: { rdap: { status: 'success' }, whois: { status: 'complete' }, availability: { status: 'complete' } },
+  } }));
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/lookup');
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    const facts = page.getByRole('region', { name: 'Key facts', exact: true });
+    const registrar = facts.locator('[data-fact-id="registration.registrar"]');
+    const question = registrar.getByText('Why do Registry RDAP and WHOIS differ?');
+    await expect(question).toBeVisible();
+    // The nameservers agree, so that fact has nothing to ask.
+    await expect(facts.locator('[data-fact-id="registration.nameservers"]')).not.toContainText('differ?');
+    const link = registrar.getByRole('link', { name: 'Compare the sources', exact: true });
+    await link.focus();
+    await link.press('Enter');
+    await expect(page).toHaveURL(/#registry$/u);
+    await expect(page.locator('#registry')).toBeInViewport();
+    const back = page.getByRole('button', { name: 'Back to question', exact: true });
+    await back.click();
+    await expect(link).toBeFocused();
+    await expect(question).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test('lifecycle explanations preserve supplied values and missing provenance across lookup replacement', async ({ page }, testInfo) => {
   const requests: string[] = [];
   const parsed = parseRdap('domain', { objectClassName: 'domain', ldhName: 'example.test',

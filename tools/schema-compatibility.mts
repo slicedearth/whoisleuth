@@ -45,6 +45,7 @@ import {
   CLI_LOOKUP_TIMELINE_VERSION,
   MAX_LOOKUP_TIMELINE_INPUT_BYTES,
 } from '../cli/lookup-timeline.mts';
+import { CLI_FIELD_HISTORY_SCHEMA, CLI_FIELD_HISTORY_VERSION } from '../cli/field-history.mts';
 import {
   CLI_MAIL_REVIEW_SCHEMA,
   CLI_MAIL_REVIEW_VERSION,
@@ -600,6 +601,7 @@ const ENTRIES: SchemaCompatibilityEntry[] = [
   outputEntry({ id: 'cli.command-catalogue', schema: CLI_COMMAND_CATALOGUE_SCHEMA, currentVersion: CLI_COMMAND_CATALOGUE_VERSION, byteBudget: null, owner: 'packages/contracts/cli-command-catalogue.mts', note: 'Dependency-neutral identity for the installed command, usage, collection-mode, and boundary catalogue without target or evidence values.' }),
   outputEntry({ id: 'cli.lookup-plan', schema: CLI_LOOKUP_PLAN_SCHEMA, currentVersion: CLI_LOOKUP_PLAN_VERSION, byteBudget: null, owner: 'cli/lookup-plan.mts', note: 'Request-free preview of the sources and disclosures associated with an analyst-selected lookup mode.' }),
   entry({ ...outputEntry({ id: 'cli.lookup-timeline', schema: CLI_LOOKUP_TIMELINE_SCHEMA, currentVersion: CLI_LOOKUP_TIMELINE_VERSION, byteBudget: MAX_LOOKUP_TIMELINE_INPUT_BYTES, owner: 'cli/lookup-timeline.mts', note: 'Adjacent and same-scope comparisons of saved observations. Existing v1 workflow checkpoints retain their original adjacent-only report.' }), supportedVersions: [1, CLI_LOOKUP_TIMELINE_VERSION] }),
+  outputEntry({ id: 'cli.field-history', schema: CLI_FIELD_HISTORY_SCHEMA, currentVersion: CLI_FIELD_HISTORY_VERSION, byteBudget: MAX_LOOKUP_TIMELINE_INPUT_BYTES, owner: 'cli/field-history.mts', note: 'Offline comparison of one registration field across selected saved Lookups, Lookup evidence, Case and Bulk session exports. It states the publication used, the values passed over and what a format omits; filenames and raw payloads are not kept.' }),
   outputEntry({ id: 'cli.mail-review', schema: CLI_MAIL_REVIEW_SCHEMA, currentVersion: CLI_MAIL_REVIEW_VERSION, byteBudget: MAX_MAIL_REVIEW_INPUT_BYTES, owner: 'cli/mail-review.mts', note: 'The offline passive MX, SPF, and DMARC review retains failed input coverage and original collection provenance independently of report time and display omissions; it never makes a DNS or SMTP connection.' }),
   outputEntry({ id: 'cli.mail-header-review', schema: CLI_MAIL_HEADER_REVIEW_SCHEMA, currentVersion: CLI_MAIL_HEADER_REVIEW_VERSION, byteBudget: MAX_MAIL_HEADER_INPUT_BYTES, owner: 'cli/mail-header-review.mts', note: 'Bounded offline message-header review retains domain-only identity, reported authentication states, and Received routing without body, attachment, local-part, subject, or raw-header output.' }),
   outputEntry({ id: 'cli.dkim-verification', schema: DKIM_VERIFICATION_SCHEMA, currentVersion: DKIM_VERIFICATION_VERSION, byteBudget: MAX_DKIM_MESSAGE_BYTES, owner: 'packages/evidence/dkim-verification.mts', note: 'Reports selected signature and body checks against supplied, scope-bound public material. Does not retain original bytes or verify authority or expiry.' }),

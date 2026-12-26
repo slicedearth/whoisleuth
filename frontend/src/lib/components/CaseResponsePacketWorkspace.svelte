@@ -831,7 +831,7 @@
   .packet-wizard-nav ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
   .packet-wizard-nav button{display:grid;width:100%;min-height:58px;gap:3px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--muted);text-align:left;font:650 var(--text-xs) var(--font-sans);cursor:pointer;overflow-wrap:anywhere}
   .packet-wizard-nav button span{color:var(--accent)}
-  .packet-wizard-nav button[aria-current='step']{border-color:var(--accent);background:rgb(var(--accent-rgb) / .08);color:var(--text)}
+  .packet-wizard-nav button[aria-current='step']{background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent);color:var(--text)}
   .wizard-panel{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:16px;padding-block:24px 8px;border-top:1px solid var(--border);scroll-margin-top:20px}
   .wizard-panel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .wizard-panel header h4,.wizard-panel header p{margin:0}

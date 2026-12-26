@@ -9,7 +9,7 @@
   }: {
     eyebrow: string;
     title: string;
-    description?: string;
+    description?: string | undefined;
     children?: Snippet;
   } = $props();
 </script>

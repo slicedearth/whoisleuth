@@ -3,6 +3,7 @@
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import WatchlistCheckChanges from '#lib/components/WatchlistCheckChanges.svelte';
   import type { WatchlistEvent } from '#lib/watchlists.ts';
+  import { omittedCheckDetails, registrationCoverageText, watchlistCheckCoverage } from '../../../../packages/workspace/watchlist-check-coverage.mts';
 
   let { event, expanded, formatDate }: {
     event: WatchlistEvent;
@@ -14,22 +15,26 @@
   let open = $state(untrack(() => expanded));
   // Closing the changes takes them off the page, so their place is kept here.
   let page = $state(1);
+  const coverage = $derived(watchlistCheckCoverage(event));
+  const omitted = $derived(omittedCheckDetails(event));
   const check = $derived(event.checkedAt ? `check of ${formatDate(event.checkedAt)}` : 'check without a time');
 </script>
 
 <article>
   <div class="event-head">
-    <EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small>
+    <EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>Registration {registrationCoverageText(coverage)}</small>
   </div>
   {#if event.changes.length}
     <details bind:open>
       <summary>{event.changes.length.toLocaleString('en-AU')} change detail{event.changes.length === 1 ? '' : 's'}<span class="sr-only">, {check}</span></summary>
       {#if open}<WatchlistCheckChanges changes={event.changes} {check} bind:page />{/if}
     </details>
-  {:else if event.changeCount === 0 && event.omittedChanges === 0}<p>No comparable material changes recorded.</p>
+  {:else if event.changeCount === 0 && omitted === 0}<p>No comparable material changes recorded.</p>
   {:else}<p>Changes were reported, but no individual change details are retained.</p>{/if}
-  {#if event.webComparisonLimitedCount}<p>Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount === 1 ? '' : 's'} by incomplete or unknown page or favicon collection.</p>{/if}
-  {#if event.omittedChanges}<p>{event.omittedChanges} change detail{event.omittedChanges === 1 ? ' was' : 's were'} omitted from the retained history.</p>{/if}
+  {#if coverage.webInconsistent}<p>The web comparison count is inconsistent with this check.</p>
+  {:else if coverage.webLimited}<p>Web comparison was limited for {coverage.webLimited} domain{coverage.webLimited === 1 ? '' : 's'} by incomplete or unknown page or favicon collection.</p>
+  {:else if coverage.webCollected && coverage.webLimited === null}<p>This check did not record whether its web comparison was limited.</p>{/if}
+  {#if omitted}<p>{omitted} change detail{omitted === 1 ? ' was' : 's were'} omitted from the retained history.</p>{/if}
 </article>
 
 <style>

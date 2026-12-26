@@ -218,6 +218,7 @@ async function runTimelineCommand(
   context: CliCommandContext,
 ): Promise<number> {
   context.setFailureLabel('Lookup observation timeline');
+  if (args.field) context.setFailureLabel('Registration field history');
   const { MAX_LOOKUP_TIMELINE_INPUT_BYTES, buildCliLookupTimeline, formatCliLookupTimeline } = await import('./lookup-timeline.mts');
   const readTimelineInput = dependencies.readDiffInput
     || ((source: string) => context.readInput(source, MAX_SAVED_LOOKUP_INPUT_BYTES, 'Lookup timeline input'));
@@ -235,6 +236,12 @@ async function runTimelineCommand(
   } catch (error) {
     if (error instanceof CliUsageError) throw error;
     throw new CliUsageError(`Could not read Lookup timeline input: ${boundedCliErrorMessage(error, 'Input could not be read')}`);
+  }
+  if (args.field) {
+    const { buildCliFieldHistory, formatCliFieldHistory } = await import('./field-history.mts');
+    const history = await buildCliFieldHistory(inputs, { field: args.field, domain: args.domain ?? null, generatedAt: context.now() });
+    if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(history) : context.terminal(formatCliFieldHistory(history), args.color));
+    return EXIT_CODES.SUCCESS;
   }
   const document = buildCliLookupTimeline(inputs, context.now());
   if (!args.quiet) {

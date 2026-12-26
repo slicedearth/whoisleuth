@@ -11,6 +11,7 @@ import { IDENTITY_ACTIONS } from '../packages/contracts/message-intake.mts';
 import { MAX_DKIM_SIGNATURES } from '../packages/contracts/dkim-verification.mts';
 import { bulkQueryLimit, bulkConcurrencyLimit } from '../lib/bulk-limits.mts';
 import { RECON_JSONL_FORMATS } from '../packages/contracts/external-observation-interchange.mts';
+import { REGISTRATION_HISTORY_FIELDS } from '../packages/evidence/registration-history-fields.mts';
 
 const LEGACY_WORKSPACE_ARCHIVE_VERSIONS = SUPPORTED_WORKSPACE_ARCHIVE_VERSIONS
   .filter((version) => version !== WORKSPACE_ARCHIVE_VERSION);
@@ -365,6 +366,7 @@ const CLI_OPTION_DEFINITIONS = Object.freeze({
   '--claim-file': text('Select the Case original by attachment ID, not a path. For a leading hyphen use --claim-file=ID. Reports omit IDs.'),
   '--pick-claim': flag('Choose one eligible Case observation and one original it references from a local ZIP package at a terminal prompt on stderr.'),
   '--domain': text('Supply the case domain.'),
+  '--field': enumeration('Explain one registration field across the selected copies.', REGISTRATION_HISTORY_FIELDS),
   '--title': text('Supply the case title.'),
   '--new-incident': flag('Create a separate incident instead of updating a matching case.'),
   '--text': text('Supply the note text directly.'),

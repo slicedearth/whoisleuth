@@ -11,6 +11,8 @@
     mutation: string;
     availability: string;
     risk: number;
+    question: string;
+    observation: string;
     nextAction: string;
     compactAction: string;
     signals: readonly Readonly<{ label: string; kind: 'Observed' | 'Context' | 'Review' }>[];
@@ -24,7 +26,8 @@
 
   const previewCandidates: readonly PreviewCandidate[] = Object.freeze([
     Object.freeze({
-      id: 'credential-lure', domain: SYNTHETIC_BRAND.loginDomain, mutation: 'Brand + login term', availability: 'Registered', risk: 78,
+      id: 'credential-lure', domain: SYNTHETIC_BRAND.loginDomain, mutation: 'Adds “-login” to the name', availability: 'Registered', risk: 78,
+      question: 'What did the website show?', observation: 'The website check was limited, but it did find a password form.',
       nextAction: 'Review the limited website evidence', compactAction: 'Review website',
       signals: [{ label: 'Recent registration', kind: 'Observed' }, { label: 'Password form present', kind: 'Observed' }] as const,
       evidence: Object.freeze({
@@ -33,7 +36,8 @@
       }),
     }),
     Object.freeze({
-      id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Character substitution', availability: 'Registered', risk: 34,
+      id: 'character-edit', domain: SYNTHETIC_BRAND.lookalikeDomain, mutation: 'Replaces the letter o with a zero', availability: 'Registered', risk: 34,
+      question: 'Which certificate does it use?', observation: 'The page looked parked. Certificate details were unavailable.',
       nextAction: 'Repeat certificate collection', compactAction: 'Repeat certificate',
       signals: [{ label: 'Letter o replaced by zero', kind: 'Context' }, { label: 'Parked page pattern', kind: 'Review' }] as const,
       evidence: Object.freeze({
@@ -42,7 +46,8 @@
       }),
     }),
     Object.freeze({
-      id: 'alternate-tld', domain: SYNTHETIC_BRAND.alternateDomain, mutation: 'Alternate TLD', availability: 'Unknown', risk: 52,
+      id: 'alternate-tld', domain: SYNTHETIC_BRAND.alternateDomain, mutation: 'Uses a different domain ending', availability: 'Unknown', risk: 52,
+      question: 'Is this name registered?', observation: 'The registry gave no clear answer and DNS was unavailable. That does not mean the name is free.',
       nextAction: 'Repeat registration collection', compactAction: 'Repeat registration',
       signals: [{ label: 'Official label on alternate TLD', kind: 'Context' }, { label: 'Collection intentionally incomplete', kind: 'Review' }] as const,
       evidence: Object.freeze({
@@ -53,9 +58,17 @@
   ]);
 
   const initialCandidate = previewCandidates[0];
-  if (!initialCandidate) throw new Error('The synthetic homepage preview requires one candidate.');
+  if (!initialCandidate) throw new Error('The homepage example requires one candidate.');
   let selectedCandidateId = $state<string>(initialCandidate.id);
   const selected = $derived(previewCandidates.find((candidate) => candidate.id === selectedCandidateId) ?? initialCandidate);
+  const position = $derived(previewCandidates.indexOf(selected) + 1);
+  let choosing = $state(false);
+  let chooser = $state<HTMLButtonElement>();
+  function choose(id: string) {
+    selectedCandidateId = id;
+    choosing = false;
+    chooser?.focus();
+  }
   const timeline = $derived(previewTimeline(selected.id).toReversed());
   type PreviewView = 'overview' | 'sources' | 'timeline';
   let previewView = $state<PreviewView>('overview');
@@ -80,15 +93,10 @@
     const detail = selected.evidence[key].status;
     return { label, detail, status: sourceState(detail) };
   }));
-  const topologyNodes = $derived([
-    ...directSources,
-    { label: 'Review cues', detail: `${selected.signals.length} explainable cue${selected.signals.length === 1 ? '' : 's'}`, status: selected.signals.length ? 'warning' : 'success' },
-  ]);
+  const cueText = $derived(`${selected.signals.length} review cue${selected.signals.length === 1 ? '' : 's'}`);
   const directSourceCount = sourceLabels.length;
   const completeSourceCount = $derived(candidateCompleteSourceCount(selected));
   const materialChange = $derived(timeline.find((entry) => entry.changes.length > 0) ?? null);
-  const monitorAction = $derived(selected.nextAction);
-  const compactMonitorAction = $derived(selected.compactAction);
 
   function candidateCompleteSourceCount(candidate: PreviewCandidate): number {
     return sourceLabels.filter(({ key }) => candidate.evidence[key].status === 'Complete').length;
@@ -126,38 +134,31 @@
 </script>
 
 <div class="preview-frame">
-<div class="frame-bar"><span class="frame-path">Compare with <strong>{SYNTHETIC_BRAND.officialDomain}</strong></span><span class="frame-chip">Fictional data</span></div>
-<section class="product-preview" aria-label="Synthetic WHOISleuth console preview">
-  <article class="preview-panel discover-panel">
-    <header><span><IntelligenceIcon name="discover" size={16} />Choose a name</span><small>Complete sources</small></header>
-    <div class="candidate-list">
+<div class="frame-bar"><span><IntelligenceIcon name="lookup" size={18} />Compare names</span><span class="frame-chip">Fictional example</span></div>
+<section class="product-preview" aria-label="Fictional name comparison">
+  <div class="names">
+    <div class="name"><small>Reference</small><strong><DomainReading name={SYNTHETIC_BRAND.officialDomain} registration={SYNTHETIC_BRAND.officialDomain} /></strong></div>
+    <div class="name selected-name">
+      <small>Selected domain</small>
+      <strong><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={selected.id === 'alternate-tld'} /></strong>
+      <button bind:this={chooser} type="button" class="change" aria-expanded={choosing} aria-controls="homepage-preview-names" onclick={() => choosing = !choosing}><span>{position} of {previewCandidates.length}</span> <span>Change<span class="sr-only"> the selected domain</span></span></button>
+    </div>
+    <div id="homepage-preview-names" class="candidate-list" role="group" aria-label="Example domains" hidden={!choosing}>
       {#each previewCandidates as candidate}
         <button
           type="button"
           class={['candidate-row', { selected: candidate.id === selected.id }]}
           aria-pressed={candidate.id === selected.id}
-          aria-controls="homepage-preview-panel"
-          onclick={() => selectedCandidateId = candidate.id}
+          onclick={() => choose(candidate.id)}
         >
           <strong><DomainReading name={candidate.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={candidate.id === 'alternate-tld'} /></strong>
-          <small>{candidate.mutation}</small>
-          <b>{candidateCompleteSourceCount(candidate)}/{directSourceCount}<span class="sr-only"> direct evidence sources complete</span></b>
+          <small>{candidate.mutation} · {candidateCompleteSourceCount(candidate)} of {directSourceCount} sources complete</small>
         </button>
       {/each}
     </div>
-  </article>
-
-  <article class="preview-panel lookup-panel">
-    <header><span><IntelligenceIcon name="lookup" size={16} />Lookup</span><small class="subject"><DomainReading name={selected.domain} compare={SYNTHETIC_BRAND.officialDomain} highlightTld={selected.id === 'alternate-tld'} /></small><span class="mutation">{selected.mutation}</span></header>
-    <label class="mobile-domain-picker">
-      <span>Example domain</span>
-      <select bind:value={selectedCandidateId}>
-        {#each previewCandidates as candidate}
-          <option value={candidate.id}>{candidate.domain}</option>
-        {/each}
-      </select>
-    </label>
-    <div class="preview-tabs" role="tablist" aria-label="Lookup result layout preview">
+    <p>{selected.mutation}. The name alone doesn’t tell you who runs the site.</p>
+  </div>
+    <div class="preview-tabs workspace-view-nav" role="tablist" aria-label="Fictional example views">
       {#each previewTabs as tab}
         <button
           id={`homepage-preview-tab-${tab.id}`}
@@ -166,7 +167,6 @@
           aria-selected={previewView === tab.id}
           aria-controls="homepage-preview-panel"
           tabindex={previewView === tab.id ? 0 : -1}
-          class={{ active: previewView === tab.id }}
           onclick={() => previewView = tab.id}
           onkeydown={previewTabKeydown}
         >{tab.label}</button>
@@ -181,20 +181,14 @@
     >
       {#key selected.id}
       {#if previewView === 'overview'}
-        <div class="assessment">
-          <div><small>Registration</small><strong>{selected.availability}</strong></div>
-          <div><small>Direct evidence</small><strong>{completeSourceCount}/{directSourceCount} <span>sources complete</span></strong></div>
-          <ul class="source-segments" aria-label="Direct source status">
-            {#each directSources as source}
-              <li class={`state-${source.status}`}><span>{source.label}</span> <b>{source.detail}</b></li>
-            {/each}
-          </ul>
-          <div><small>Next review</small><strong>{compactMonitorAction}</strong><span class="triage-score">Risk triage <b>{selected.risk}</b>/100</span></div>
-        </div>
-        <div class="preview-findings" role="group" aria-label="Synthetic lookup summary">
-          {#each selected.signals as signal}
-            <p><span class="chip finding-state {evidenceStatusChipClass(signal.kind)}">{signal.kind}</span><strong>{signal.label}</strong></p>
-          {/each}
+        <dl class="facts">
+          <div><dt>Registration</dt><dd>{selected.availability}</dd></div>
+          <div><dt>Sources</dt><dd>{completeSourceCount} of {directSourceCount} complete</dd></div>
+        </dl>
+        <div class="open-question">
+          <h2>{selected.question}</h2>
+          <p>{selected.observation}</p>
+          <p><strong>Next</strong> {selected.nextAction}</p>
         </div>
       {:else if previewView === 'sources'}
         <div class="preview-evidence-map" role="region" aria-labelledby="homepage-evidence-map-title" aria-describedby="homepage-evidence-map-description">
@@ -205,22 +199,28 @@
             <desc id="homepage-evidence-svg-description">Registry, DNS, website, and certificate observations remain separate. They feed an assessment layer, which suggests review or another bounded collection step.</desc>
             <path class="evidence-edge" d={evidencePath} />
             <path class="evidence-flow chart-flow" aria-hidden="true" d={evidencePath} />
-            <g class={`map-node state-${topologyNodes[0]?.status}`} transform="translate(18 22)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Registry</text><text class="node-state" x="12" y="34">{topologyNodes[0]?.detail}</text></g>
-            <g class={`map-node state-${topologyNodes[1]?.status}`} transform="translate(18 80)"><rect width="124" height="44" rx="9"/><text x="12" y="18">DNS</text><text class="node-state" x="12" y="34">{topologyNodes[1]?.detail}</text></g>
-            <g class={`map-node state-${topologyNodes[2]?.status}`} transform="translate(18 138)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Website</text><text class="node-state" x="12" y="34">{topologyNodes[2]?.detail}</text></g>
-            <g class="map-node assessment-node" transform="translate(278 91)"><rect width="96" height="50" rx="12"/><text x="48" y="20" text-anchor="middle">Assessment</text><text class="node-state" x="48" y="37" text-anchor="middle">Explainable</text></g>
-            <g class={`map-node state-${topologyNodes[3]?.status}`} transform="translate(478 48)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Certificate</text><text class="node-state" x="12" y="34">{topologyNodes[3]?.detail}</text></g>
-            <g class="map-node action-node" transform="translate(478 128)"><rect width="124" height="48" rx="9"/><text x="62" y="19" text-anchor="middle">Next review action</text><text class="node-state" x="62" y="36" text-anchor="middle">{compactMonitorAction}</text></g>
+            <g class={`map-node state-${directSources[0]?.status}`} transform="translate(18 22)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Registry</text><text class="node-state" x="12" y="34">{directSources[0]?.detail}</text></g>
+            <g class={`map-node state-${directSources[1]?.status}`} transform="translate(18 80)"><rect width="124" height="44" rx="9"/><text x="12" y="18">DNS</text><text class="node-state" x="12" y="34">{directSources[1]?.detail}</text></g>
+            <g class={`map-node state-${directSources[2]?.status}`} transform="translate(18 138)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Website</text><text class="node-state" x="12" y="34">{directSources[2]?.detail}</text></g>
+            <g class="map-node assessment-node" transform="translate(278 91)"><rect width="96" height="50" rx="12"/><text x="48" y="20" text-anchor="middle">Assessment</text><text class="node-state" x="48" y="37" text-anchor="middle">{cueText}</text></g>
+            <g class={`map-node state-${directSources[3]?.status}`} transform="translate(478 48)"><rect width="124" height="44" rx="9"/><text x="12" y="18">Certificate</text><text class="node-state" x="12" y="34">{directSources[3]?.detail}</text></g>
+            <g class="map-node action-node" transform="translate(478 128)"><rect width="124" height="48" rx="9"/><text x="62" y="19" text-anchor="middle">Next review action</text><text class="node-state" x="62" y="36" text-anchor="middle">{selected.compactAction}</text></g>
           </svg>
         </div>
-        <ul class="mobile-source-summary" aria-label="Synthetic evidence item status">
-          {#each topologyNodes as node}
-            <li class={`state-${node.status}`}><span>{node.label}</span><strong>{node.detail}</strong></li>
+        <ul class="source-summary" aria-label="Fictional source status">
+          {#each directSources as source}
+            <li class={`state-${source.status}`}><span>{source.label}</span><strong>{source.detail}</strong></li>
           {/each}
         </ul>
-        <p class="mobile-next-action"><strong>Next review action</strong><span>{monitorAction}</span></p>
+        <div class="preview-findings" role="group" aria-label="Fictional review cues">
+          {#each selected.signals as signal}
+            <p><span class="chip finding-state {evidenceStatusChipClass(signal.kind)}">{signal.kind}</span><strong>{signal.label}</strong></p>
+          {/each}
+          <p class="triage-score">Risk triage <b>{selected.risk}</b>/100</p>
+        </div>
       {:else}
-        <ol class="lookup-timeline" aria-label="Synthetic lookup timeline">
+        <p class="retained">{timeline.length} retained checks · {materialChange?.changes.length ?? 0} changed fields</p>
+        <ol class="lookup-timeline" aria-label="Fictional example timeline">
           {#each timeline as entry,index}
             <li class={{ changed: entry.changes.length > 0 }}>
               <span aria-hidden="true"></span>
@@ -235,87 +235,57 @@
       {/if}
       {/key}
     </div>
-  </article>
-
-  <article class="preview-panel monitor-panel">
-    <header><span><IntelligenceIcon name="watchlist" size={16} />Monitor</span><small>{selected.domain}</small></header>
-    <div class="monitor-summary">
-      <div><small>Retained checks</small><strong>{timeline.length}</strong></div>
-      <div><small>Changed fields</small><strong>{materialChange?.changes.length ?? 0}</strong></div>
-      <p><span aria-hidden="true"></span><strong>{monitorAction}</strong></p>
-    </div>
-  </article>
 </section>
 <p class="preview-note">
-  <span class="sr-only" role="status">{selected.domain}: {completeSourceCount} of {directSourceCount} sources complete. {monitorAction}.</span>
-  <a href={`/demo?example=${selected.id}${previewView === 'overview' ? '' : `&view=${previewView}`}`}>Explore this example<span class="sr-only">: {selected.domain}</span><IntelligenceIcon name="arrow-right" size={16} /></a>
+  <span class="sr-only" role="status">{selected.domain}: {completeSourceCount} of {directSourceCount} sources complete. {selected.nextAction}.</span>
+  <a href={`/demo?example=${selected.id}${previewView === 'overview' ? '' : `&view=${previewView}`}`}><span>Explore this example<span class="sr-only"> for {selected.domain}</span></span><IntelligenceIcon name="arrow-right" size={16} /></a>
 </p>
 </div>
 
 <style>
-  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);clip-path:inset(50%);white-space:nowrap;border:0}
-  /* One framed surface carries the depth; panels inside stay quieter. */
-  .preview-frame{position:relative;isolation:isolate;min-width:0;padding:10px;border:1px solid color-mix(in srgb,var(--interface-accent) 26%,var(--border));border-radius:calc(var(--radius-md) + 8px);background:linear-gradient(180deg,rgb(var(--panel-rgb) / .55),rgb(var(--bg-rgb) / .4));box-shadow:var(--elevation-frame)}
-  .preview-frame::before{content:"";position:absolute;z-index:-1;inset:10% 8%;border-radius:inherit;background:radial-gradient(closest-side,rgb(var(--interface-accent-rgb) / var(--frame-glow-alpha)),transparent);filter:blur(40px);pointer-events:none}
-  .frame-bar{display:flex;min-width:0;align-items:center;justify-content:space-between;gap:10px;padding:0 4px 9px;color:var(--muted);font:650 var(--text-2xs) var(--mono)}
-  .frame-path{display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;font-family:var(--font-sans)}
-  .frame-path strong{color:var(--text);font-family:var(--mono);overflow-wrap:anywhere}
-  .frame-path::before{content:"";width:.6em;height:.6em;border:2px solid var(--brand-mark-secondary);border-radius:50%;margin-right:3px}
+  /* One framed surface carries the depth; the content inside stays flat. */
+  .preview-frame{container:preview-frame / inline-size;min-width:0;overflow:hidden;border:1px solid color-mix(in srgb,var(--interface-accent) 26%,var(--border));border-radius:calc(var(--radius-md) + 4px);background:var(--panel);box-shadow:var(--elevation-frame)}
+  .frame-bar{display:flex;min-width:0;min-height:54px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;padding:8px var(--frame-pad);border-bottom:1px solid var(--border);font:650 var(--text-md) var(--font-sans)}
+  .frame-bar>span:first-child{display:inline-flex;align-items:center;gap:10px}
+  .frame-chip{flex:0 0 auto;padding:4px 9px;border-radius:var(--radius-sm);background:var(--selection-surface);color:var(--interface-accent);font:650 var(--text-xs)/1.3 var(--font-sans)}
+  .preview-frame{--frame-pad:16px}
   @media(prefers-reduced-motion:no-preference){
-    :global(:root:not([data-effects='minimal'])) .candidate-row{transition:background-color .16s,border-color .16s}
     :global(:root:not([data-effects='minimal'])) .preview-tab-panel > *{animation:reveal-evidence .16s ease-out}
   }
   @keyframes reveal-evidence{from{transform:translateY(2px);opacity:.78}}
-  .frame-chip{color:var(--muted);flex:0 0 auto;padding:3px 9px;border:1px solid var(--rule-major);border-radius:999px;font:650 var(--text-2xs)/1.3 var(--font-sans);letter-spacing:.015em}
-  .product-preview{display:grid;grid-template-columns:minmax(17rem, .9fr) minmax(0,1.2fr);grid-template-rows:auto auto;gap:10px;align-items:start}
-  .discover-panel{grid-column:1;grid-row:1}.monitor-panel{grid-column:1;grid-row:2}.lookup-panel{grid-column:2;grid-row:1 / 3}
-  .preview-panel{min-width:0;overflow:hidden;border-radius:var(--radius-md);background:var(--panel)}
-  .preview-panel header{display:flex;min-width:0;min-height:44px;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);background:rgb(var(--overlay-rgb) / .025);font-family:var(--font-sans)}
-  .preview-panel header span{color:var(--accent);font-size:var(--text-xs);font-weight:750}
-  .preview-panel header > span:first-child{display:inline-flex;align-items:center;gap:6px;flex:none}
-  .preview-panel header small{min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--mono);text-align:end;overflow-wrap:anywhere}
-  .monitor-panel header{flex-wrap:wrap;gap:4px 12px}
-  .monitor-panel header small{font-size:var(--text-2xs);text-align:start}
-  .discover-panel header{padding-inline:12px 16px;gap:6px;flex-wrap:wrap}
-  .discover-panel header small{margin-inline-start:auto;color:var(--muted);font:600 var(--text-2xs)/1.25 var(--font-sans)}
-  .candidate-list{display:grid;gap:5px;padding:8px}
-  .candidate-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;min-width:0;align-items:baseline;gap:4px 6px;padding:8px 9px;border:1px solid transparent;border-block-end-color:var(--rule-minor);border-radius:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
-  .candidate-row:hover{background:color-mix(in srgb,var(--accent) 5%,var(--panel-raised))}.candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+  .product-preview{min-width:0;padding:18px var(--frame-pad) 20px}
+  .names{display:grid;gap:14px;min-width:0}
+  .names p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
+  .name{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;min-width:0}
+  .name small{color:var(--muted);font-size:var(--text-sm)}
+  .name strong{grid-column:1 / -1;min-width:0;font:600 clamp(1.05rem,5.3cqi,1.65rem)/1.35 var(--mono);letter-spacing:-.01em}
+  .selected-name small{grid-area:1 / 1}
+  .change{display:inline-flex;grid-area:1 / 2;align-items:center;gap:12px;min-height:44px;margin-block:-8px;padding:0;border:0;background:none;color:var(--interface-accent);font:600 var(--text-sm) var(--font-sans);cursor:pointer}
+  .change>span:last-child{text-decoration:underline;text-underline-offset:.2em}
+  .change>span:first-child{color:var(--muted);font-variant-numeric:tabular-nums;font-weight:500}
+  .change:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .candidate-list{display:grid;border-block:1px solid var(--border)}
+  .candidate-list[hidden]{display:none}
+  .candidate-row{display:grid;gap:2px;width:100%;min-width:0;min-height:52px;align-content:center;padding:8px 10px;border:0;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+  .candidate-row+.candidate-row{border-top:1px solid var(--border)}
   .candidate-row:is(:hover,:focus-visible) strong{color:var(--interface-accent)}
-  .candidate-row:last-child{border-block-end-color:transparent}
-  .candidate-row.selected{border-color:var(--interface-accent);border-radius:var(--radius-sm);background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent)}
-  .candidate-row strong,.candidate-row small{min-width:0;overflow-wrap:anywhere}
-  .candidate-row strong{grid-column:1/-1;font:650 var(--text-xs)/1.45 var(--mono)}
-  .candidate-row small{color:var(--muted);font:500 .75rem/1.4 var(--font-sans)}
-  .candidate-row b{color:var(--muted);font:700 .75rem var(--mono);font-variant-numeric:tabular-nums}
-  .candidate-row.selected b{color:var(--interface-accent)}
-  .preview-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:6px;border-bottom:1px solid var(--border);background:var(--panel-raised)}
-  .preview-tabs button{min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--muted);font:650 var(--text-xs) var(--font-sans);text-align:center;cursor:pointer}
-  .preview-tabs button:hover,.preview-tabs button.active{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:var(--panel);color:var(--accent)}
-  .preview-tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
-  .mobile-domain-picker{display:none}
+  .candidate-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+  .candidate-row.selected{background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent)}
+  .candidate-row :is(strong,small){min-width:0;overflow-wrap:anywhere}
+  .candidate-row strong{font:650 var(--text-sm)/1.45 var(--mono)}
+  .candidate-row small{color:var(--muted);font-size:var(--text-xs)}
+  .preview-tabs{margin:14px 0 0}
   .preview-tab-panel{min-width:0}
-  .preview-tab-panel:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .mutation{display:none}
-  .assessment{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0 14px}
-  .assessment div:last-child{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;border-top:1px solid var(--border)}
-  .assessment div:last-child small{grid-column:1/-1}
-  .assessment div:first-child{padding-right:8px}
-  .source-segments{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 8px;margin:0;padding:0 0 12px;list-style:none}
-  .source-segments li{display:grid;gap:2px;align-content:start;border-top:4px dashed var(--border-strong);padding-top:4px;overflow-wrap:anywhere;font:600 .75rem/1.35 var(--font-sans)}
-  @container homepage-preview (440px <= width <= 640px){.source-segments{grid-template-columns:repeat(4,minmax(0,1fr))}}
-  .source-segments b{font-weight:500;color:var(--muted)}
-  .source-segments .state-success{border-top:4px solid var(--interface-accent)}
-  .source-segments :is(.state-partial,.state-inconclusive){border-top-color:var(--amber)}
-  .assessment div{display:grid;align-content:start;min-width:0;gap:4px;padding-block:12px;overflow-wrap:anywhere}
-  .assessment small{color:var(--muted);font:550 var(--text-xs) var(--font-sans)}
-  .assessment strong{color:var(--text);font:700 1rem var(--font-sans)}.assessment strong span{color:var(--muted);font-size:.75rem}.assessment .triage-score{color:var(--muted);font:550 var(--text-2xs) var(--font-sans);font-variant-numeric:tabular-nums}
-  .triage-score b{color:var(--text);font-size:var(--text-sm)}
-  .preview-findings{display:grid;gap:2px;padding:6px 14px;border-top:1px solid var(--border)}
-  .preview-findings p{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:center;margin:0;padding:7px 0;background:var(--panel)}
-  .preview-findings strong{min-width:0;font:650 var(--text-xs) var(--font-sans);overflow-wrap:anywhere}
-  .finding-state{justify-self:start;padding:3px 7px}
-  .preview-evidence-map{min-width:0;padding:10px 12px 7px;background:linear-gradient(145deg,var(--panel),color-mix(in srgb,var(--panel-raised) 84%,var(--accent) 3%))}
+  .preview-tab-panel:focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+  .facts{margin:0}
+  .facts div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 16px;padding:12px 0;border-bottom:1px solid var(--border)}
+  .facts dt{font-weight:650}
+  .facts dd{margin:0;font-variant-numeric:tabular-nums}
+  .open-question{display:grid;gap:6px;margin-top:14px;padding:14px 16px;border-radius:var(--radius-sm);background:var(--panel-raised)}
+  .open-question h2{margin:0;font:680 var(--text-md)/1.4 var(--font-sans)}
+  .open-question p{margin:0;color:var(--muted);line-height:1.5}
+  .open-question p strong{margin-inline-end:6px;color:var(--text)}
+  .preview-evidence-map{min-width:0;padding:12px 0 8px}
   .preview-evidence-map svg{display:block;width:100%;height:auto;max-height:238px;overflow:visible}
   .evidence-edge{fill:none;stroke:var(--border-strong);stroke-width:1.6;stroke-linecap:round}
   .evidence-flow{stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;opacity:.8}
@@ -324,75 +294,28 @@
   .map-node.state-success rect{stroke:var(--accent2)}.map-node.state-partial rect,.map-node.state-inconclusive rect{stroke:var(--amber)}.map-node.state-unavailable rect{stroke:var(--muted);stroke-dasharray:4 3}
   .assessment-node rect{fill:rgb(var(--accent-rgb) / .08);stroke:var(--accent)}.assessment-node text{fill:var(--accent)}
   .action-node rect{fill:rgb(var(--amber-rgb) / .06);stroke:var(--amber)}.action-node text{fill:var(--text)}.action-node .node-state{fill:var(--amber);font-size:8px}
-  .lookup-timeline{display:grid;gap:0;margin:0;padding:16px 18px;list-style:none}.lookup-timeline li{display:grid;position:relative;grid-template-columns:12px minmax(0,1fr);gap:8px;min-height:68px}.lookup-timeline li::before{content:"";position:absolute;top:13px;bottom:-7px;left:4px;width:1px;background:var(--border)}.lookup-timeline li:last-child::before{display:none}.lookup-timeline li>span{z-index:1;width:9px;height:9px;margin-top:8px;border:2px solid var(--muted);border-radius:50%;background:var(--panel)}.lookup-timeline li.changed>span{border-color:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .32)}.lookup-timeline li strong,.lookup-timeline li small{display:block}.lookup-timeline li strong{font:650 var(--text-xs) var(--mono)}.lookup-timeline li small{margin-top:4px;color:var(--muted);font-size:.75rem;line-height:1.35}.lookup-timeline .change-summary{color:var(--accent)}
-  .monitor-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px; padding:1px; background:var(--border) }
-  /* Both totals follow the taller label, even at enlarged text sizes. */
-  .monitor-summary > div { display:grid; grid-row:span 2; grid-template-rows:subgrid; gap:5px; min-width:0; padding:10px 11px; background:var(--panel) }
-  .monitor-summary small { color:var(--muted); font:600 var(--text-2xs)/1.3 var(--font-sans); overflow-wrap:anywhere }
-  .monitor-summary > div strong { color:var(--text); font:750 1rem/1.2 var(--mono) }
-  .monitor-summary p{display:flex;grid-column:1 / -1;gap:8px;align-items:center;margin:0;padding:10px;background:var(--panel)}
-  .monitor-summary p span{width:7px;height:7px;flex:0 0 auto;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgb(var(--amber-rgb) / .35)}
-  .monitor-summary p strong{font:650 var(--text-xs)/1.45 var(--font-sans)}
-  .preview-note a{display:inline-flex;align-items:center;gap:6px;min-height:44px;font:650 var(--text-xs) var(--font-sans);text-decoration:underline;text-underline-offset:.22em}
-  .preview-note{display:flex;justify-content:flex-end;margin:4px 4px -4px}
-  @container homepage-preview (width > 640px){
-    .preview-frame{padding:14px}
-    .product-preview{gap:12px}
-    .frame-bar{padding-bottom:12px}
-    .candidate-list{padding:10px}
-    .discover-panel,.monitor-panel{display:flex;flex-direction:column;align-self:stretch}
-    .candidate-list,.monitor-summary{flex:1}
-    .candidate-row{align-content:center}
-    .lookup-panel{display:flex;flex-direction:column;align-self:stretch}
-    .preview-findings{gap:4px;padding-block:10px}
-    .assessment div{gap:5px;padding-block:12px}
-    .preview-tab-panel{flex:1 1 auto}
-    /* The summary narrows between the stacked and wide layouts;
-       scale its values and padding so single-word states are never clipped. */
-    .assessment{padding-inline:clamp(9px,1.65cqi,13px)}
-    .assessment strong{font-size:clamp(.88rem,2.2cqi,1.05rem)}
+  /* The diagram and the text list use the same source states. */
+  .source-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin:0;padding:0;list-style:none}
+  .source-summary li{display:flex;min-height:40px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;border-bottom:1px solid var(--border);font-size:var(--text-sm)}
+  .source-summary strong{color:var(--muted);font-weight:600}
+  .source-summary .state-success strong{color:var(--accent2)}
+  .source-summary :is(.state-partial,.state-inconclusive) strong{color:var(--amber)}
+  .source-summary .state-unavailable strong{color:var(--muted)}
+  .preview-findings{display:grid;gap:8px;padding-top:12px}
+  .preview-findings p{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin:0}
+  .preview-findings strong{min-width:0;font:600 var(--text-sm) var(--font-sans);overflow-wrap:anywhere}
+  .finding-state{padding:3px 7px}
+  .preview-findings .triage-score{gap:0;color:var(--muted);font-size:var(--text-sm);font-variant-numeric:tabular-nums}
+  .triage-score b{margin-inline-start:.4em;color:var(--text)}
+  .retained{margin:12px 0 0;font-size:var(--text-sm);font-weight:620;font-variant-numeric:tabular-nums}
+  .lookup-timeline{display:grid;gap:0;margin:0;padding:12px 0 0;list-style:none}.lookup-timeline li{display:grid;position:relative;grid-template-columns:12px minmax(0,1fr);gap:8px;min-height:62px}.lookup-timeline li::before{content:"";position:absolute;top:13px;bottom:-7px;left:4px;width:1px;background:var(--border)}.lookup-timeline li:last-child::before{display:none}.lookup-timeline li>span{z-index:1;width:9px;height:9px;margin-top:8px;border:2px solid var(--muted);border-radius:50%;background:var(--panel)}.lookup-timeline li.changed>span{border-color:var(--amber)}.lookup-timeline li strong,.lookup-timeline li small{display:block}.lookup-timeline li strong{font:650 var(--text-sm) var(--font-sans)}.lookup-timeline li small{margin-top:4px;color:var(--muted);font-size:var(--text-xs);line-height:1.4}.lookup-timeline .change-summary{color:var(--accent)}
+  .preview-note{margin:0;border-top:1px solid var(--border);background:var(--selection-surface)}
+  .preview-note a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px var(--frame-pad);color:var(--interface-accent);font:650 var(--text-md) var(--font-sans);text-decoration:none}
+  .preview-note a:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.22em}
+  .preview-note a:focus-visible{outline:2px solid var(--focus);outline-offset:-3px}
+  @container homepage-preview (width > 520px){
+    .preview-frame{--frame-pad:26px}
+    .product-preview{padding-block:22px 24px}
   }
-  @container homepage-preview (520px < width <= 640px){
-    .product-preview{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto}
-    .lookup-panel{grid-column:1 / -1;grid-row:1}
-    .monitor-panel{grid-column:2}
-    .discover-panel,.monitor-panel{display:grid;grid-row:2 / 4;grid-template-rows:subgrid;row-gap:0;align-self:stretch}
-    .discover-panel header,.monitor-panel header{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:5px}
-    .discover-panel header small{margin:0;text-align:start;line-height:1.45}
-    .candidate-list{gap:2px;padding:6px}
-    .candidate-row{padding-block:5px;row-gap:2px}
-    .monitor-summary{grid-template-rows:auto auto 1fr}
-    .monitor-summary>div{padding-block:14px;gap:6px}
-    .monitor-summary small{max-inline-size:10ch}
-    .monitor-summary>div strong{font-size:var(--text-lg)}
-    .monitor-summary p{min-height:64px}
-  }
-  @container homepage-preview (max-width:520px){
-    .preview-frame{padding:6px;border-radius:calc(var(--radius-md) + 6px)}.frame-bar{padding-bottom:6px}
-    .frame-bar{flex-wrap:wrap;row-gap:5px}
-    .frame-path{flex:1 1 19ch}
-    .preview-note{justify-content:center}
-    .product-preview{grid-template-columns:minmax(0,1fr)}
-    .lookup-panel{grid-column:auto;grid-row:auto}
-    .discover-panel,.monitor-panel{display:none}
-    .mobile-domain-picker{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:8px 9px;border-bottom:1px solid var(--border);color:var(--muted);font:650 var(--text-2xs) var(--mono)}
-    .mobile-domain-picker select{width:100%;min-width:0;min-height:44px;padding-block:5px;border:1px solid var(--border);border-radius:var(--radius-sm);background-color:var(--panel-raised);color:var(--text);font:650 .75rem var(--mono)}
-    .preview-evidence-map{display:none}
-    .lookup-panel .subject{display:none}
-    .lookup-panel header .mutation{display:block;min-width:0;color:var(--text);font:650 var(--text-xs)/1.45 var(--font-sans);text-align:end;overflow-wrap:anywhere}
-    .assessment div:last-child{display:flex;flex-wrap:wrap;justify-content:space-between}
-    .assessment div:last-child small{flex:1 0 100%}
-  }
-  /* The evidence diagram and the text key use the same source states. */
-  .mobile-source-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin:0;padding:1px;background:var(--border);list-style:none}
-  .mobile-source-summary li{display:flex;min-height:44px;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:8px 9px;background:var(--panel)}
-  .mobile-source-summary li:last-child{grid-column:1 / -1}
-  .mobile-source-summary span{min-width:0;overflow-wrap:anywhere;font:650 .75rem var(--font-sans)}
-  .mobile-source-summary strong{color:var(--muted);font:700 .68rem var(--mono);text-transform:uppercase}
-  .mobile-source-summary .state-success strong{color:var(--accent2)}
-  .mobile-source-summary .state-warning strong,.mobile-source-summary .state-partial strong,.mobile-source-summary .state-inconclusive strong{color:var(--amber)}
-  .mobile-source-summary .state-error strong{color:var(--danger)}
-  .mobile-source-summary .state-unavailable strong{color:var(--muted)}
-  .mobile-next-action{display:flex;min-width:0;align-items:flex-start;justify-content:space-between;gap:10px;margin:0;padding:10px;border-top:1px solid var(--border);background:rgb(var(--amber-rgb) / .04);font:650 .75rem var(--mono)}
-  .mobile-next-action strong{color:var(--amber);text-transform:uppercase}.mobile-next-action span{min-width:0;color:var(--text);text-align:right;overflow-wrap:anywhere}
+  @container homepage-preview (max-width:520px){ .preview-evidence-map{display:none} }
 </style>

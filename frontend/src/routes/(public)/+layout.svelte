@@ -112,7 +112,7 @@
         <a data-public-route={item.href} class={{ active: Boolean(current) }} aria-current={current} href={item.href}>{item.label}</a>
         {#if item.href === '/resources'}
           <details class="resource-menu" bind:this={resourcesMenu}>
-            <summary aria-label="Browse resources"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
+            <summary aria-label="Browse resources" title="Browse resource shortcuts"><span class="sr-only">Browse resources</span><IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></summary>
             <!-- A disclosure's links remain in the Tab sequence even when ordinary links are skipped. -->
             <div class="resource-panel" role="group" aria-label="Resource shortcuts">
               <div>
@@ -197,9 +197,15 @@
   .public-navigation-desktop a.console-link,.public-navigation-mobile>a.console-link{border-color:color-mix(in srgb,var(--accent) 45%,var(--border));color:var(--accent)}
   .console-label-short{display:none}
   .public-navigation-desktop button.sign-out{color:var(--muted)}
-  .public-navigation-desktop a[data-public-route="/resources"]{padding-inline-end:5px}
-  .resource-menu{position:static;margin-inline-start:-2px}
-  .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:28px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:var(--radius-sm);color:var(--muted);cursor:pointer}
+  .public-navigation-desktop a[data-public-route="/resources"]{padding-inline-end:6px;border-start-end-radius:0;border-end-end-radius:0}
+  .public-navigation-desktop a[data-public-route="/resources"][aria-current]::after{inset-inline-end:6px}
+  .resource-menu{position:static;margin-inline-start:-5px}
+  .public-navigation-desktop a[data-public-route="/resources"]:has(+ .resource-menu:is([open],:focus-within)),
+  .public-navigation-desktop a[data-public-route="/resources"]:is(:hover,:focus-visible) + .resource-menu summary{
+    background:var(--selection-surface);
+    border-color:var(--border)
+  }
+  .resource-menu summary{display:flex;align-items:center;justify-content:center;list-style:none;width:26px;min-height:var(--public-nav-control-h);border:1px solid transparent;border-radius:0 var(--radius-sm) var(--radius-sm) 0;color:var(--muted);cursor:pointer}
   .resource-menu summary::-webkit-details-marker{display:none}
   .resource-menu summary:is(:hover,:focus-visible),.resource-menu[open] summary{color:var(--interface-accent);border-color:currentColor;background:var(--selection-surface)}
   .resource-panel{position:absolute;z-index:30;top:calc(100% + 8px);right:0;display:grid;grid-template-columns:1.2fr 1fr;gap:16px;width:min(32rem,100cqi);max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--panel);box-shadow:var(--floating-shadow)}

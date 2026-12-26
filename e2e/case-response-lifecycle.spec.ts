@@ -822,10 +822,11 @@ test('append-only response review, exact authorisation, independent verification
   await expect(workspace).toContainText('Escalate for reviewed reporting');
 
   await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
-  const nextRequirement = workspace.getByRole('status', { name: 'Next Case requirement' });
+  const nextRequirement = page.getByRole('status', { name: 'Next unanswered question' });
   await openCaseSection(page, 'Summary');
   await expect(nextRequirement).toHaveAttribute('data-status', 'not_started');
-  await expect(nextRequirement).toContainText('Response decision');
+  await expect(nextRequirement).toContainText('Who needs to act, and by when?');
+  await expect(nextRequirement.getByRole('button', { name: 'Open response decision', exact: true })).toBeVisible();
   await openCaseSection(page, 'Response');
   await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
 

@@ -43,7 +43,6 @@
   --elevation-2: inset 0 1px 0 rgb(255 255 255 / .06), 0 2px 6px rgb(var(--shadow-rgb) / .3), 0 22px 44px -22px rgb(var(--shadow-rgb) / .85), 0 0 0 1px rgb(var(--interface-accent-rgb) / .14);
   --elevation-console: none;
   --elevation-frame: inset 0 1px 0 rgb(255 255 255 / .05), inset 0 -1px rgb(0 0 0 / .22), 0 8px 12px -8px rgb(var(--shadow-rgb) / .36), 0 36px 78px -38px rgb(var(--shadow-rgb) / .76);
-  --frame-glow-alpha: .2;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
   /* Shared chart language. Gridlines recede, axis text stays legible, and
      area fills fade to transparent so they never read as extra data. */
@@ -235,7 +234,6 @@
   --elevation-2: inset 0 1px 0 rgb(255 255 255 / .95), 0 2px 6px rgb(var(--shadow-rgb) / .08), 0 20px 40px -22px rgb(var(--shadow-rgb) / .3), 0 0 0 1px rgb(var(--interface-accent-rgb) / .14);
   --elevation-console: 0 1px 2px rgb(20 50 76 / .04), 0 8px 22px -15px rgb(20 50 76 / .16);
   --elevation-frame: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 -1px rgb(var(--shadow-rgb) / .07), 0 5px 15px -10px rgb(var(--shadow-rgb) / .18), 0 28px 60px -34px rgb(var(--shadow-rgb) / .34);
-  --frame-glow-alpha: .1;
   --chart-area-alpha: .16;
   --cursor-glow-alpha: .3;
   --semantic-fill-alpha: .11;
@@ -337,9 +335,8 @@
   --elevation-2: none;
   --elevation-console: none;
   --elevation-frame: none;
-  --frame-glow-alpha: 0;
 }
-:root[data-effects='minimal'] { --elevation-frame:none; --frame-glow-alpha:0; }
+:root[data-effects='minimal'] { --elevation-frame:none; }
 :root[data-effects='minimal'] :is(.cursor, .brand-mark, .prompt-sigil) { animation: none; text-shadow: none; filter: none; }
 :root[data-effects='minimal'] :is(.source-node, .loading-command i) { animation: none; box-shadow: none; }
 :root[data-effects='minimal'] .card { background: var(--panel); box-shadow: none; }
@@ -766,17 +763,40 @@ summary::marker { color: var(--interface-accent); }
    the rule low-specificity so bespoke summary controls still own their layout. */
 :where(details > summary) { list-style-type: "▶\2002\2009"; }
 :where(details[open] > summary) { list-style-type: "▼\2002\2009"; }
-summary::marker { font: .85em var(--font-sans); }
+summary::marker { font: .75em var(--font-sans); }
+
+/* Toolbars open controls; evidence headings disclose content. Only the
+   latter use a directional marker. The underline is also visible without hover. */
+.shell summary.utility-action {
+  list-style: none;
+  color: var(--interface-accent);
+  font-weight: 600;
+}
+.shell summary.utility-action::-webkit-details-marker { display: none; }
+.shell summary.utility-action,
+.shell button.utility-action:not(.btn) {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 44%, transparent);
+  text-underline-offset: .25em;
+}
+.shell .utility-action:is(:hover, :focus-visible, [aria-expanded="true"]),
+.shell details[open] > summary.utility-action {
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+.shell button.utility-action[aria-expanded="true"],
+.shell details[open] > summary.utility-action { text-decoration-thickness: 2px; }
+
 /* Shared disclosure headings keep a fixed marker slot regardless of font coverage. */
 :where(.shell details > summary:has(> .disclosure-heading)) { list-style-type: none; }
 :where(.shell details > summary:has(> .disclosure-heading))::-webkit-details-marker { display: none; }
 :where(.shell details > summary:has(> .disclosure-heading))::before {
   content: "";
   display: inline-block;
-  inline-size: .65em;
-  block-size: .65em;
-  margin-inline-end: .5em;
-  vertical-align: .05em;
+  inline-size: .56em;
+  block-size: .56em;
+  margin-inline-end: .62em;
+  vertical-align: .08em;
   background: var(--interface-accent);
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
@@ -891,7 +911,7 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .local-nav-select { display: none; }
 .local-nav a { position: relative; flex: 0 0 auto; margin: 0; padding: 7px 11px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font: 620 var(--text-xs) var(--font-sans); white-space: nowrap; }
 .local-nav a:hover, .local-nav a:focus-visible { color: var(--text); background: rgb(var(--accent-rgb) / var(--interactive-hover-alpha)); }
-.local-nav a.active { color: var(--text); background: var(--selection-surface); border-color: var(--interface-accent); }
+.local-nav a.active { color: var(--interface-accent); box-shadow: inset 0 -3px var(--interface-accent); }
 .result-section { --local-nav-anchor-offset: 72px; scroll-margin-top: var(--local-nav-anchor-offset); }
 .paged-results { scroll-margin-top: var(--local-nav-anchor-offset, 72px); }
 @media (max-width: 900px) {
@@ -917,10 +937,12 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
   .local-nav-shell::before, .local-nav-shell::after { transition: none; }
 }
 
-.workspace-view-nav { display: flex; flex-wrap: wrap; gap: 2px 6px; min-width: 0; margin: 16px 0; padding-block: 4px; border-bottom: 1px solid var(--border); }
-.workspace-view-nav :is(a, button) { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 8px 14px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: 650 var(--text-sm) var(--font-sans); text-decoration: none; }
-.workspace-view-nav :is(a, button):hover { color: var(--text); background: var(--panel-raised); }
-.workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { color: var(--text); border-color: var(--interface-accent); background: var(--selection-surface); }
+/* One selection treatment for each role: a tab has an underline, a selected row a solid edge, and only the primary action a full fill. */
+.workspace-view-nav { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; margin: 16px 0; border-bottom: 1px solid var(--border); }
+.workspace-view-nav :is(a, button) { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 650 var(--text-sm) var(--font-sans); text-decoration: none; }
+.workspace-view-nav :is(a, button):hover { color: var(--text); box-shadow: inset 0 -3px var(--border-strong); }
+.workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { color: var(--interface-accent); box-shadow: inset 0 -3px var(--interface-accent); }
+@media (forced-colors: active) { .workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { border-bottom: 3px solid Highlight; } }
 
 /* ---------- Application shell ---------- */
 .shell { --console-toolbar-height: 62px; --local-nav-anchor-offset: calc(var(--console-toolbar-height) + 12px); display: grid; grid-template: "header header" var(--console-toolbar-height) "sidebar main" minmax(0,1fr) / var(--rail-width,232px) minmax(0,1fr); min-height: 100vh; overflow-x: clip; }
@@ -1186,6 +1208,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
   .card, .compact-disclosure, .stat-grid > *, .shell > aside, .site-header { background: Canvas; box-shadow: none; }
   input:focus, select:focus, textarea:focus, summary:focus-visible { outline-width: 3px; }
   .shell > aside nav a.active, .local-nav a.active, nav a[aria-current]:not([aria-current='false']) { outline: 3px solid Highlight; outline-offset: -3px; }
+  :where(button[aria-current]:not([aria-current='false']), button[aria-pressed='true'], tr[aria-selected='true']) { outline: 2px solid Highlight; outline-offset: -2px; }
   .evidence-status, .chip, .badge { border: 1px solid ButtonText; background: Canvas; color: CanvasText; }
   .evidence-status.success, .evidence-status.partial, .evidence-status.error { border-style: solid; }
   summary::marker { color: LinkText; }

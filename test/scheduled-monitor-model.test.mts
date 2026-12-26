@@ -287,6 +287,21 @@ test('keeps only bounded recent history and discloses newly omitted relevant cha
   assert.equal(required(result.entry.history[0]).checkedAt, '2026-07-04T08:00:00.000Z');
 });
 
+test('compact history preserves a recorded web limit separately from zero and an unknown older count', () => {
+  const check = { mode: 'deep', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] };
+  const history = [
+    { ...check, checkedAt: '2026-07-16T04:00:00.000Z' },
+    { ...check, checkedAt: '2026-07-16T05:00:00.000Z', webComparisonLimitedCount: 0 },
+    { ...check, checkedAt: '2026-07-16T06:00:00.000Z', webComparisonLimitedCount: 1 },
+    { ...check, checkedAt: '2026-07-16T07:00:00.000Z', webComparisonLimitedCount: '0' },
+    { ...check, checkedAt: NOW, resultCount: MAX_SCHEDULED_DOMAINS + 1, webComparisonLimitedCount: 0 },
+  ];
+  const saved = watchlist({ entry: entry({ history }) });
+  const reopened = scheduledMonitorPublicState(JSON.parse(JSON.stringify(state([saved]))));
+  assert.deepEqual(required(reopened.watchlists[0]).entry.history.map(event => event.webComparisonLimitedCount),
+    [undefined, 0, 1, undefined, undefined]);
+});
+
 test('filters baseline and history evidence to the scheduled membership', () => {
   const result = watchlist({ entry: entry({
     results: [{ domain: 'alpha.example', availability: 'registered' }],

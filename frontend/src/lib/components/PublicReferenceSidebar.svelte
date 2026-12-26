@@ -324,7 +324,9 @@
     .reference-search{position:static;padding:0}
     .desktop-navigation,.active-label{display:none}
     .current-sections{position:static;margin:0}
-    summary{padding:12px 4px;border:0;color:var(--accent)}
+    summary{padding:12px 4px;list-style:none;border:0;color:var(--accent)}
+    summary::-webkit-details-marker{display:none}
+    details[open] summary{text-decoration:underline;text-underline-offset:.25em}
     details ul{inset-inline-start:auto;width:min(100%,21rem)}
     .reference-browser,.toolbar-trail{display:block}
     .reference-sidebar .reference-browser button{border-color:transparent;background:none;padding-inline:6px;color:var(--accent);font-size:var(--text-xs)}

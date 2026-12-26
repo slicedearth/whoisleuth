@@ -59,7 +59,9 @@ for (const authenticated of [false, true]) {
     await expect(results).toContainText('destination.example');
     await expect(results).toContainText('Different hostname');
     const parts = results.getByRole('group', { name: 'Address parts for link 1', exact: true });
-    await expect(parts.locator('summary code')).toHaveText(['https://', 'destination.example', 'destination.example', '1 non-empty segment']);
+    await expect(parts.locator('dt')).toHaveText(['Protocol', 'Hostname', 'Registrable domain']);
+    await expect(parts.locator('dd code')).toHaveText(['https://', 'destination.example', 'destination.example']);
+    await expect(parts.getByText('1 non-empty segment', { exact: true })).toBeVisible();
     await expect(results).not.toContainText(MARKER);
     await expect(parts).not.toContainText('/private');
     await parts.locator('summary').filter({ hasText: 'Path' }).press('Enter');
@@ -91,8 +93,11 @@ for (const authenticated of [false, true]) {
     const printed = page.getByRole('region', { name: 'Offline Link Inspector', exact: true, includeHidden: true });
     await expect(printed).toHaveCount(1); await expect(printed).not.toBeVisible();
     await page.emulateMedia({ media: 'screen' });
-    await inspector.getByRole('button', { name: 'Clear input and results', exact: true }).click();
+    const clear = inspector.getByRole('button', { name: 'Clear input and results', exact: true });
+    await clear.click();
     await expect(page.getByLabel('Link to inspect', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Link to inspect', { exact: true })).toBeFocused();
+    await expect(clear).toHaveCount(0);
     await expect(results).toHaveCount(0);
     await expect(page).toHaveURL('/link-inspector');
     expect(await storageSnapshot(page)).toEqual(before);
@@ -127,7 +132,8 @@ test('pasted markup and unsupported links stay inert; edits and navigation clear
   await review.click();
   const parent = results.getByRole('article', { name: 'Link 1', exact: true });
   await expect(parent).toContainText('signin.example');
-  await expect(parent.locator('summary').filter({ hasText: 'Embedded addresses' })).toContainText('accounts.example · link 2');
+  await expect(parent.getByText('Embedded addresses', { exact: true })).toBeVisible();
+  await expect(parent.getByText('accounts.example · link 2', { exact: true })).toBeVisible();
   await expect(parent).not.toContainText('?next=');
   await expect(parent).toContainText('portal.example');
   await expect(parent).toContainText('Different hostname');
@@ -251,12 +257,12 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   expect(insideLeft!).toBeGreaterThan(directLeft!);
   await expect(results.getByRole('article', { name: 'Link 2 · inside another link', exact: true })).toContainText('Found insideLink 1');
 
-  const toggle = inspector.getByRole('button', { name: 'Show a worked example', exact: true });
+  const toggle = inspector.getByRole('button', { name: 'Show a fictional example', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
-  const example = inspector.getByRole('region', { name: 'Worked example', exact: true });
-  await expect(inspector.getByRole('button', { name: 'Hide the worked example', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(inspector.getByRole('button', { name: 'Hide the worked example', exact: true })).toHaveAttribute('aria-controls', 'public-link-example');
+  const example = inspector.getByRole('region', { name: 'Fictional example', exact: true });
+  await expect(inspector.getByRole('button', { name: 'Hide the fictional example', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(inspector.getByRole('button', { name: 'Hide the fictional example', exact: true })).toHaveAttribute('aria-controls', 'public-link-example');
   const exampleSummary = example.getByRole('group', { name: 'Example summary', exact: true });
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Name shown to you' }).locator('dd')).toHaveText('portal.example');
   await expect(exampleSummary.locator('dl > div').filter({ hasText: 'Site named by the link' }).locator('dd')).toHaveText('signin.example');
@@ -270,7 +276,7 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   await expect(row('Site named by the link')).toHaveText('login.example');
   await expect(inspector.getByRole('button', { name: 'Copy hostname for link 1', exact: true })).toHaveCount(1);
   await expect(inspector.getByRole('button', { name: 'Copy hostname for example link 1', exact: true })).toHaveCount(1);
-  await inspector.getByRole('button', { name: 'Hide the worked example', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Hide the fictional example', exact: true }).click();
   await expect(example).toHaveCount(0);
   await expect(row('Site named by the link')).toHaveText('login.example');
 
@@ -308,13 +314,13 @@ test('pasted text gets one scoped summary and the worked example opens by its to
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
     await page.setViewportSize({ width, height: 760 });
     await useTheme(page, theme);
-    const show = inspector.getByRole('button', { name: 'Show a worked example', exact: true });
+    const show = inspector.getByRole('button', { name: 'Show a fictional example', exact: true });
     await show.focus();
     await page.keyboard.press('Enter');
-    const hide = inspector.getByRole('button', { name: 'Hide the worked example', exact: true });
-    const example = inspector.getByRole('region', { name: 'Worked example', exact: true });
+    const hide = inspector.getByRole('button', { name: 'Hide the fictional example', exact: true });
+    const example = inspector.getByRole('region', { name: 'Fictional example', exact: true });
     await expect(hide).toBeFocused();
-    await expect(example.getByRole('heading', { name: 'Worked example (fictional)', exact: true })).toBeInViewport();
+    await expect(example.getByRole('heading', { name: 'Fictional example', exact: true })).toBeInViewport();
     expect(await example.evaluate((node, other) => Boolean(node.compareDocumentPosition(other!) & Node.DOCUMENT_POSITION_FOLLOWING),
       await results.elementHandle())).toBe(true);
     await expect(input).toHaveValue(pasted);

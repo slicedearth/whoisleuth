@@ -221,7 +221,7 @@ async function installLookupFixture(page: Page) {
 test('public and dashboard support content exposes semantic labels and keyboard-accessible attribution', async ({ page }) => {
   await page.goto('/');
   await expect(
-    page.getByRole('region', { name: 'Synthetic WHOISleuth console preview' }),
+    page.getByRole('region', { name: 'Fictional name comparison' }),
   ).toBeVisible();
   const attribution = page.getByRole('link', { name: 'slicedearth' });
   await expect(attribution).toBeVisible();
@@ -460,6 +460,8 @@ test('scans populated Lookup, Bulk, and guided-investigation states', async ({ p
   await shortlist.press('Enter');
   await expect(shortlist).toHaveAccessibleName('Add portal.test to shortlist');
   await expect(shortlist).toHaveAttribute('aria-pressed', 'false');
+  await expect(shortlist).toBeFocused();
+  await expect(shortlist).toBeInViewport({ ratio: 1 });
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/dashboard');

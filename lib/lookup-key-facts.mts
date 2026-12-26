@@ -338,9 +338,12 @@ export function lookupKeyFactValueText(item: LookupKeyFact): string {
   return 'Unavailable';
 }
 
-/** Source and state, for example "Registry RDAP · success"; an uncollected source is named alone. */
-export function lookupKeyFactProvenance(item: LookupKeyFact): string {
-  const qualification = item.dateOnlyOrderUnknown ? ` · ${DATE_ONLY_ORDER_UNKNOWN}`
+/**
+ * Source and state, for example "Registry RDAP · success"; an uncollected source is named alone.
+ * A list that explains date-only values once can ask for the short form beside each of them.
+ */
+export function lookupKeyFactProvenance(item: LookupKeyFact, explained = false): string {
+  const qualification = item.dateOnlyOrderUnknown ? ` · ${explained ? 'date only' : DATE_ONLY_ORDER_UNKNOWN}`
     : item.dateUnusable ? ' · unusable date'
     : item.complete === false && !item.registrarAmbiguous && POSITIVE_STATES.has(item.sourceState) ? ' · incomplete field' : '';
   return item.sourceState === 'not_collected' ? item.source : `${item.source} · ${item.sourceState.replaceAll('_', ' ')}${qualification}`;

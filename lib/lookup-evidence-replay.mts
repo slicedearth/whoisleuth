@@ -49,6 +49,7 @@ import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
 import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
 import { MAX_TECHNOLOGY_FINDINGS } from './lookup-child-profile-fields.mts';
+import { registrationReadings, type RegistrationReadings } from '../packages/evidence/registration-field-candidates.mts';
 import { selectRegistrationCreation } from '../packages/evidence/prior-registration.mts';
 import { DATE_ONLY_ORDER_UNKNOWN, registrationDate, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import { replayRegistrationTime, validPortableRegistrationTimes } from './lookup-registration-times.mts';
@@ -59,7 +60,7 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import {
-  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationSourceState, whoisPublicationLeads,
+  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationPublications, registrationSourceState, whoisPublicationLeads,
 } from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -134,6 +135,8 @@ export type LookupEvidenceReplay = Readonly<{
   publishedNameservers?: readonly string[];
   /** Requested with the nameserver set: RDAP did not name this domain, so WHOIS supplied the registration facts. */
   rdapPassedOver?: true;
+  /** Requested by the field history: what each retained publication states for a field, and which one this export shows. */
+  registrationReadings?: RegistrationReadings;
   /** Local comparison only. Never return the unclipped text or put these keys in the CLI view. */
   comparisonKeys?: Readonly<Record<string, string>>;
   /** Requested by the browser Case handoff; contains only facts with the snapshot's source time. */
@@ -408,7 +411,7 @@ function validateDocumentShape(value: unknown): void {
 
 export async function parseLookupEvidenceReplay(
   input: string | Uint8Array,
-  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeRecovery?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includeDeployment?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true }> = {},
+  options: Readonly<{ expectedSha256?: string; includeRegistrationExpiry?: true; includeRecovery?: true; includeDnsChangeObservation?: true; includeMxObservation?: true; includeAddressObservations?: true; includeTlsLeafObservation?: true; includeDeployment?: true; includePageComparison?: true; includeCasePageContext?: true; includePublishedNameservers?: true; includeRegistrationReadings?: true }> = {},
 ): Promise<LookupEvidenceReplay> {
   if (input.length > LOOKUP_EVIDENCE_REPLAY_MAX_BYTES) throw new Error('Lookup evidence replay files are limited to 5 MB.');
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -773,6 +776,17 @@ export async function parseLookupEvidenceReplay(
     && query.type === 'domain' && nameserverPublication && nameserverHealth
     ? completePublishedNameservers(nameserverPublication, nameserverHealth, query.registrableDomain,
         nameserverSource === 'rdap' ? rdapParsed.domain : whoisParsed.domainName) : null;
+  const readingClock = (id: 'rdap' | 'whois') => {
+    const item = replaySourcesById.get(id);
+    return { state: item?.state ?? 'not_collected', complete: item?.complete ?? null, observedAt: item?.observedAt ?? null };
+  };
+  const readings = options.includeRegistrationReadings && query.type === 'domain' ? registrationReadings(
+    registrationPublications({ registrableDomain: query.registrableDomain, diagnostics, rdap: { ...replayRdap, parsed: rdapParsed }, whois: { ...replayWhois, parsed: whoisParsed } }),
+    { rdap: readingClock('rdap'), whois: readingClock('whois') },
+    field => {
+      const shown = facts.find(fact => fact.id === `registration.${field}`);
+      return shown && { source: shown.source, value: shown.value, sourceState: shown.sourceState, complete: shown.sourceComplete, observedAt: replaySourcesById.get(shown.sourceId)?.observedAt ?? null };
+    }, availability.nameservers) : null;
   if (registrarStanding && registrarAccreditation && registrarCompliance) {
     addFact('registration.registrar-accreditation', 'Registrar accreditation', ['registrar-accreditation', registrarAccreditation.state]);
     addFact('registration.registrar-compliance', 'Registrar compliance context', ['registrar-compliance', registrarStanding.assessment.label]);
@@ -940,6 +954,7 @@ export async function parseLookupEvidenceReplay(
     confidence: text(availability.confidence, 64).replaceAll('_', ' ') || 'not reported',
     ...(publishedNameservers ? { publishedNameservers } : {}),
     ...(rdapPassedOver ? { rdapPassedOver } : {}),
+    ...(readings ? { registrationReadings: readings } : {}),
     ...(fullValues.size ? { comparisonKeys } : {}),
     sources: replaySources,
     facts,

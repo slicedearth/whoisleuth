@@ -620,6 +620,32 @@ test('lookalike presets expose a live upper-bound estimate and clear stale resul
   await expect(page.locator('.candidate strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
 });
 
+test('one fictional example per family appears before a run, follows the chosen families and folds for results', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const preview = page.locator('details').filter({ has: page.getByText(/^One example from each family/u) });
+  const families = preview.locator('[data-family]');
+  await expect(preview).toHaveAttribute('open', '');
+  const all = await families.count();
+  await page.getByRole('button', { name: /^Common edits\b/u }).click();
+  await expect.poll(() => families.count()).toBeLessThan(all);
+  expect(await families.count()).toBeGreaterThan(0);
+  await expect(preview).toContainText('Fictional examples');
+  await expectNoHorizontalOverflow(page);
+  // The examples never become candidates.
+  await expect(page.locator('.candidate')).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme.test');
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await expect(page.locator('.candidate')).not.toHaveCount(0);
+  await expect(page.locator('.candidate strong', { hasText: 'example-shop' })).toHaveCount(0);
+  await expect(preview).not.toHaveAttribute('open', '');
+  // Opening it again is the reader's choice, and another run keeps it.
+  await preview.locator('summary').press('Enter');
+  await expect(families.first()).toBeVisible();
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await expect(page.locator('.candidate')).not.toHaveCount(0);
+  await expect(preview).toHaveAttribute('open', '');
+});
+
 test('Unicode lookalikes show both domain forms and support evidence-aware filtering', async ({ page }) => {
   const profile = {
     id: 'visual-references', name: 'Reference set',
@@ -1111,6 +1137,9 @@ test('an allowlisted canonical domain is excluded when a profile is active', asy
   await mockCtSearch(page, structuredResponse);
   await runCtSearch(page);
 
+  const scope = page.getByRole('region', { name: 'Active Brand Profile', exact: true });
+  await expect(scope).toContainText('Example');
+  await expect(scope).toContainText('example.invalid');
   await expect(page.locator('.candidate')).toHaveCount(1);
   await expect(page.locator('.candidate strong')).toHaveText(['other.invalid']);
   await expect(page.locator('.status')).toContainText('excluded 1 exact profile match');
@@ -1231,7 +1260,7 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await page.setViewportSize({ width: 390, height: 844 });
   const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
   const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
-  const risk = earlier.getByLabel('Risk factors for example.invalid', { exact: true });
+  const risk = earlier.getByRole('button', { name: 'Risk factors for example.invalid: Lower', exact: true });
   const riskDetails = page.getByRole('region', { name: 'Risk explanation for example.invalid' });
   const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
   await expect(openLookup).toBeVisible();

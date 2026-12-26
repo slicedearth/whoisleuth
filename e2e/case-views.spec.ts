@@ -53,7 +53,7 @@ test('filters follow the Case back to the list and the wide switcher keeps the c
   await expect(rail.locator('a[aria-current="page"]')).toContainText('first-view.example');
   await rail.getByRole('link', { name: /second-view.example/u }).press('Enter');
   await expect(rail.locator('a[aria-current="page"]')).toContainText('second-view.example');
-  await expect(page.locator('.case-return')).toContainText('second-view.example');
+  await expect(page.getByRole('heading', { level: 1, name: 'second-view.example', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

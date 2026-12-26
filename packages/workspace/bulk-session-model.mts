@@ -342,6 +342,7 @@ function nullableVersion(value: unknown): number | null {
 
 // Older compact results carry no marker when the nameserver list hits this bound.
 export const MAX_BULK_NAMESERVERS = 20;
+export const MAX_BULK_REGISTRAR_LENGTH = 300;
 
 function boundedStrings(value: unknown, maximum = MAX_BULK_SESSION_ARRAY_VALUES): string[] {
   if (!Array.isArray(value)) return [];
@@ -592,7 +593,7 @@ export function normalizeBulkSessionResult(
     status: status as BulkSessionResult['status'],
     availability: boundedText(item.availability, 40) || 'unknown',
     confidence: boundedText(item.confidence, 40) || 'unknown',
-    registrar: boundedText(item.registrar, 300) || '—',
+    registrar: boundedText(item.registrar, MAX_BULK_REGISTRAR_LENGTH) || '—',
     activity: boundedText(item.activity, 300) || '—',
     risk: profileClaimsUsable ? nullableScore(item.risk) : null,
     opportunity: nullableScore(item.opportunity),

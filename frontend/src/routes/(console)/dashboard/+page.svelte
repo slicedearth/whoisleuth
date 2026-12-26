@@ -13,6 +13,7 @@
   import PageHeading from '#lib/components/PageHeading.svelte';
   import CoverageTrack from '#lib/components/CoverageTrack.svelte';
   import DomainReading from '#lib/components/DomainReading.svelte';
+  import DashboardActivity from '#lib/components/DashboardActivity.svelte';
   import DashboardAttentionSummary from '#lib/components/DashboardAttentionSummary.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
@@ -224,15 +225,19 @@
   });
 
   // A returning analyst with items due starts from that work; otherwise investigation leads.
-  // The form itself never moves or unmounts: only the attention card changes position, and
-  // only while the form is idle, so a refresh can neither remove nor shift a form in use.
+  // The form itself never moves or unmounts: only the counts and the attention card change
+  // position, and only while the form is idle, so a refresh can neither remove nor shift a form in use.
   const wantsWorkAhead = $derived(workspaceState === 'returning' && Boolean(attentionSummary?.items.length));
+  const wantsCountsAhead = $derived(workspaceState === 'returning' && attentionSummary !== null);
   let workAhead = $state(false);
+  let countsAhead = $state(false);
   let investigateForm = $state<HTMLFormElement>();
   $effect(() => {
-    const desired = wantsWorkAhead;
+    const desired = wantsWorkAhead, desiredCounts = wantsCountsAhead;
     const editing = Boolean(lookupTarget.trim()) || Boolean(investigateForm?.contains(document.activeElement));
-    if (desired !== workAhead && !editing) workAhead = desired;
+    if (editing) return;
+    if (desired !== workAhead) workAhead = desired;
+    if (desiredCounts !== countsAhead) countsAhead = desiredCounts;
   });
 
   function countText(value: number | null): string {
@@ -292,6 +297,7 @@
       onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
   </div>
 </PageHeading>
+{#if countsAhead && attentionSummary}<DashboardActivity summary={attentionSummary} />{/if}
 <div class={['dashboard-start', { prioritised: workAhead && attentionSummary }]}>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <div class="investigation-column">
@@ -330,12 +336,13 @@
     <p>Choose a starting point.</p>
   </div>
   <div class="getting-started-grid">
-    <a class="getting-started-action card" href="/demo"><IntelligenceIcon name="analysis" size={22} /><span><strong>Try the synthetic demo</strong><small>Explore fixed fictional evidence.</small></span></a>
+    <a class="getting-started-action card" href="/demo"><IntelligenceIcon name="analysis" size={22} /><span><strong>Try the fictional example</strong><small>Explore fixed evidence without a request.</small></span></a>
     <button class="getting-started-action card" type="button" aria-expanded={firstUseTool === 'guide'} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={() => openFirstUseTool('guide')}><IntelligenceIcon name="case" size={22} /><span><strong>Start a guided investigation</strong><small>Review the suggested steps for a task.</small></span></button>
     <button class="getting-started-action card" type="button" aria-expanded={firstUseTool === 'import'} onpointerenter={preloadSecondaryWorkspaces} onfocus={preloadSecondaryWorkspaces} onclick={() => openFirstUseTool('import')}><IntelligenceIcon name="registry" size={22} /><span><strong>Import existing work</strong><small>Review a supported workspace backup before adding selected records.</small></span></button>
   </div>
 </section>
 {:else}
+{#if attentionSummary && !countsAhead}<DashboardActivity summary={attentionSummary} />{/if}
 {const attentionBeside = $derived((attentionSummary && !workAhead) || (!attentionSummary && attentionUnavailable))}
 <div class={['dashboard-work-grid', { single: !attentionBeside }]} aria-busy={summaryPending}>
 {#if attentionBeside}<div>

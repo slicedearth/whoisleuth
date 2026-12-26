@@ -44,6 +44,8 @@ export {
 
 const MAX_TEXT_LENGTH = 300;
 const MAX_TITLE_LENGTH = 200;
+const MAX_FAVICON_LENGTH = 128;
+const MAX_CONTENT_TYPE_LENGTH = 100;
 const MAX_MUTATION_TYPE_LENGTH = 60;
 const MAX_TIMESTAMP_LENGTH = 64;
 const CONTROL_RE = /[\x00-\x1f\x7f]/;
@@ -387,7 +389,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
     activityStatus: hasString(ACTIVITY_VALUES, record.activityStatus) ? record.activityStatus : null,
     pageTitle: boundedText(record.pageTitle, MAX_TITLE_LENGTH),
     ...httpSummary,
-    faviconHash: boundedText(record.faviconHash, 128),
+    faviconHash: boundedText(record.faviconHash, MAX_FAVICON_LENGTH),
     faviconMatch: typeof record.faviconMatch === 'boolean' ? record.faviconMatch : null,
     faviconNearMatch: typeof record.faviconNearMatch === 'boolean' ? record.faviconNearMatch : null,
     hasPasswordField: typeof record.hasPasswordField === 'boolean' ? record.hasPasswordField : null,
@@ -455,8 +457,32 @@ function valuesEqual(field: string, before: unknown, after: unknown): boolean {
   return before === after;
 }
 
+/** The longest text that a row keeps for these fields. A value of that length can have been cut, and so can one that lost its last space. */
+const TEXT_LIMITS: Readonly<Record<string, number>> = {
+  registrarName: MAX_TEXT_LENGTH, pageTitle: MAX_TITLE_LENGTH, phishingLanguageMatch: MAX_TITLE_LENGTH,
+  faviconHash: MAX_FAVICON_LENGTH, httpContentType: MAX_CONTENT_TYPE_LENGTH,
+};
+
+/**
+ * One key for every value of a field that a check would call unchanged, or null when two rows cannot be shown to agree:
+ * the value was not comparable, or its text or its set of names may have been cut when it was saved.
+ */
+export function sharedWatchlistValueKey(field: string, value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value === 'string' && value.length >= (TEXT_LIMITS[field] ?? Infinity) - 1) return null;
+  if (field === 'registrarName') return registrarComparisonKey(value) || null;
+  if (field === 'nameservers') { const names = normalizeWatchNameservers(value); return names.length && names.length < MAX_WATCHLIST_NAMESERVERS ? JSON.stringify(names) : null; }
+  if (field === 'createdDate' || field === 'expiryDate') return normalizeDate(value);
+  return JSON.stringify(value);
+}
+
 function isRegistrationField(field: string): field is CompactRegistrationField {
   return (COMPACT_REGISTRATION_FIELDS as readonly string[]).includes(field);
+}
+
+/** Compare registration fields only within a known publication. Other fields do not carry a supplier. */
+export function hasComparableSupplier(field: string, source: string | null | undefined, row?: WatchlistComparableRecord): boolean {
+  return !isRegistrationField(field) || Boolean(source && (!row || registrationFieldSource(row, field) === source));
 }
 
 export type WaitingValueCheck = 'found' | 'confirmed' | 'different' | 'unconfirmed' | 'unordered';
@@ -469,7 +495,7 @@ export function checkWaitingValue(change: OutstandingChange, row: WatchlistCompa
   const step = latestOutstandingStep(change), observedAt = memberObservedAt(row), changedBy = step.at ?? step.recordedBy ?? null;
   if (!row || !observedAt || !changedBy || observedAt < changedBy || observedAt === changedBy && step.at === null) return 'unordered';
   const value = comparableWatchlistValue(change.field, row);
-  const comparable = value !== undefined && (!isRegistrationField(change.field) || change.source !== null && registrationFieldSource(row, change.field) === change.source);
+  const comparable = value !== undefined && hasComparableSupplier(change.field, change.source, row);
   const equal = comparable && valuesEqual(change.field, step.value, value);
   if (observedAt === changedBy) return equal ? 'found' : 'unordered';
   return equal ? 'confirmed' : comparable ? 'different' : 'unconfirmed';
@@ -702,13 +728,13 @@ function normalizeStoredFieldValue(field: string, value: unknown): unknown {
   if (field === 'riskScore') return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100 ? Math.round(value) : undefined;
   if (field === 'httpTransportSecurity') return value === 'http' || value === 'https' ? value : undefined;
   if (field === 'httpContentType') {
-    const type = boundedText(value, 100);
+    const type = boundedText(value, MAX_CONTENT_TYPE_LENGTH);
     return type && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(type) ? type.toLowerCase() : undefined;
   }
   if (field === 'registrarName') return boundedText(value) ?? undefined;
   if (['pageTitle', 'faviconHash', 'phishingLanguageMatch'].includes(field)) {
     if (value === null) return null;
-    return boundedText(value, field === 'pageTitle' || field === 'phishingLanguageMatch' ? MAX_TITLE_LENGTH : 128) ?? undefined;
+    return boundedText(value, field === 'pageTitle' || field === 'phishingLanguageMatch' ? MAX_TITLE_LENGTH : MAX_FAVICON_LENGTH) ?? undefined;
   }
   return typeof value === 'boolean' ? value : undefined;
 }
@@ -766,8 +792,8 @@ export function normalizeWatchlistEntry(entry: unknown, options: { recoverLegacy
         conclusiveCount: boundedInteger(event.conclusiveCount, MAX_WATCHLIST_DOMAINS),
         changeCount: boundedInteger(event.changeCount, MAX_CHANGE_COUNT, changes.length),
         omittedChanges: boundedInteger(event.omittedChanges, MAX_CHANGE_COUNT),
-        ...(event.webComparisonLimitedCount !== undefined
-          ? { webComparisonLimitedCount: boundedInteger(event.webComparisonLimitedCount, MAX_WATCHLIST_DOMAINS) } : {}),
+        ...(boundedInteger(event.webComparisonLimitedCount, MAX_WATCHLIST_DOMAINS, -1) >= 0
+          ? { webComparisonLimitedCount: Number(event.webComparisonLimitedCount) } : {}),
         changes,
       };
     }).slice(-MAX_WATCHLIST_HISTORY_EVENTS)

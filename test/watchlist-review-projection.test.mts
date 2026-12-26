@@ -303,7 +303,7 @@ test('a list whose latest check was not complete says so once and never calls th
   const value = inbox({ watchlists: { Review: entry } }, at(1));
   assert.equal(value.items.length, 1);
   assert.deepEqual([value.items[0]!.completeness, value.items[0]!.nextAction, value.items[0]!.href], ['partial', 'refresh', '/monitor?view=watchlists&watchlist=Review']);
-  assert.match(value.items[0]!.title, /could not confirm 1 domain$/u);
+  assert.match(value.items[0]!.detail, /1 of 2 conclusive/u);
   assert.equal(watchlistOutstanding(entry).members.length, 0);
 });
 

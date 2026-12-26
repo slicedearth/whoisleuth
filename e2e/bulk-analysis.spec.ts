@@ -305,14 +305,14 @@ test('keeps the Bulk queue available when browser-local context cannot be loaded
   await expect(page.getByLabel('Session name')).toHaveCount(0);
   await openBulkWorkspaceTools(page, 'review');
   await expect(page.getByText(/Saved views and review state could not be read/u)).toBeVisible();
-  // Bulk panel disclosures share the circled toggle icon used across the console.
   const shortlistToggle = page.locator('button.mobile-disclosure-toggle', { hasText: 'Shortlist' });
   await expect(shortlistToggle.locator('.toggle-icon')).not.toHaveClass(/expanded/u);
   await expectCentredStatusMarks(shortlistToggle);
   await shortlistToggle.click();
   await expect(shortlistToggle.locator('.toggle-icon')).toHaveClass(/expanded/u);
   await expectCentredStatusMarks(shortlistToggle);
-  await expect(page.locator('button.mobile-workspace-toggle .toggle-icon')).toHaveClass(/expanded/u);
+  await expect(page.locator('button.workspace-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#bulk-workspace-content')).toBeVisible();
   await expect(page.getByText(/The shortlist could not be read/u)).toBeVisible();
   await expect(page.getByText(/No shortlisted domains/u)).toHaveCount(0);
 });
@@ -513,7 +513,7 @@ test('a small scan completes and reports the correct error count', async ({ page
 
 test('a completed scan leads with results and keeps its inputs one step away', async ({ page }) => {
   await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-    availability: { applicable: true, domain: 'leading.example', state: 'registered', confidence: 'high' },
+    availability: { applicable: true, domain: new URL(route.request().url()).searchParams.get('q'), state: 'registered', confidence: 'high' },
     diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
   }) }));
   await page.setViewportSize({ width: 390, height: 844 });
@@ -525,8 +525,9 @@ test('a completed scan leads with results and keeps its inputs one step away', a
   const summary = page.getByRole('region', { name: /^Completed scan: 2 domains · Fast$/u });
   await expect(summary).toBeFocused();
   await expect(queue).toHaveCount(0);
-  await expect(summary.locator('dl[aria-label="Settled scan outcomes"]')).toContainText('Complete');
-  await expect(summary.getByRole('button', { name: 'Scan 2 domains', exact: true })).toBeEnabled();
+  await expect(summary).toContainText('2 of 2 complete');
+  await expect(summary.getByText('Completed 2 of 2 lookups.', { exact: true })).toHaveClass(/sr-only/u);
+  await expect(summary.getByRole('button', { name: 'Scan again', exact: true })).toBeEnabled();
   await expect(page.locator('#results')).toBeVisible();
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
@@ -726,13 +727,13 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   await expect(page.getByRole('combobox', { name: 'Source coverage', exact: true })).toHaveCount(0);
   await openBulkFilters(page);
   const firstRow = page.locator('.results-table tbody tr').first();
-  const websiteCell = firstRow.locator('td[data-label="Website"]');
-  await expect(websiteCell).toHaveCount(1);
-  await expect(websiteCell).toBeHidden();
-  await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
+  const websiteCell = firstRow.locator('td[data-label="Website"]'), registrarCell = firstRow.locator('td[data-label="Registrar"]');
   await expect(websiteCell).toBeVisible();
+  await expect(registrarCell).toBeHidden();
+  await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
+  await expect(registrarCell).toBeVisible();
   await expect(websiteCell).toHaveText('Not collected · MX+SPF');
-  const riskToggle = firstRow.getByLabel(`Risk factors for ${domains[0]}`, { exact: true });
+  const riskToggle = firstRow.getByLabel(`Risk factors for ${domains[0]}:`);
   await riskToggle.click();
   const explanation = page.getByRole('region', { name: `Risk explanation for ${domains[0]}`, exact: true });
   await expect(explanation).toBeVisible();
@@ -810,7 +811,7 @@ test('keeps an expected missing registry protocol out of limited Bulk outcomes',
   await openBulkFilters(page);
 
   const outcomes = page.locator('.outcomes');
-  await expect(outcomes.locator('div', { hasText: 'Complete' })).toContainText('2');
+  await expect(page.getByRole('region', { name: /^Completed scan:/u })).toContainText('2 of 3 complete');
   await expect(outcomes.locator('div', { hasText: 'Limited' })).toContainText('1');
   const sourceCoverage = page.getByRole('combobox', { name: 'Source coverage', exact: true });
   await sourceCoverage.selectOption('complete');
@@ -1278,7 +1279,7 @@ test('keeps the current queue, results, filters, sort, and page during console n
   await openBulkFilters(page);
   await runBulkScan(page, domains, { failed: domains.length });
   await openBulkFilters(page);
-  await page.locator('.filters').getByRole('button', { name: /^errors / }).click();
+  await page.locator('.filters').getByRole('button', { name: /^Errors / }).click();
   await page.getByLabel('Desktop result sort').selectOption('domain');
   await page.getByLabel('Order').selectOption('-1');
   await page.getByRole('navigation', { name: 'Bulk result pages' }).getByRole('button', { name: 'Next' }).click();
@@ -1295,7 +1296,7 @@ test('keeps the current queue, results, filters, sort, and page during console n
   await expect(page.getByLabel('Order')).toHaveValue('-1');
   await expect(page.getByRole('navigation', { name: 'Bulk result pages' })).toContainText('Page 2 of 2');
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
-  await expect(page.locator('.filters').getByRole('button', { name: /^errors / })).toHaveClass(/active/);
+  await expect(page.locator('.filters').getByRole('button', { name: /^Errors / })).toHaveClass(/active/);
 
   await page.reload();
   // A hard reload deliberately discards the in-memory session. Under the

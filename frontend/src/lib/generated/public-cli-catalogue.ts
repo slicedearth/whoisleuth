@@ -2078,6 +2078,31 @@ const SHARED_COMMAND_OPTIONS = [
     "defaultDescription": null
   },
   {
+    "option": "--field",
+    "scope": "command",
+    "usage": "--field \u003cregistrar|created|expires|nameservers>",
+    "description": "Explain one registration field across the selected copies.",
+    "values": [
+      "registrar",
+      "created",
+      "expires",
+      "nameservers"
+    ],
+    "repeatable": false,
+    "ranges": [],
+    "defaultDescription": null
+  },
+  {
+    "option": "--domain",
+    "scope": "command",
+    "usage": "--domain \u003cvalue>",
+    "description": "Choose the domain when the selected copies share more than one.",
+    "values": [],
+    "repeatable": false,
+    "ranges": [],
+    "defaultDescription": null
+  },
+  {
     "option": "--ct-results",
     "scope": "command",
     "usage": "--ct-results \u003cfile>",
@@ -7562,12 +7587,12 @@ export const PUBLIC_CLI_CATALOGUE = {
       "description": "Build an ordered same-domain history from saved Lookup observations.",
       "group": "assure",
       "common": false,
-      "usage": "whoisleuth timeline \u003csources...> [--json] [--quiet] [--no-color]",
+      "usage": "whoisleuth timeline \u003csources...> [--field \u003cregistrar|created|expires|nameservers>] [--domain \u003cvalue>] [--json] [--quiet] [--no-color]",
       "example": "whoisleuth timeline first.json second.json latest.json --json",
-      "boundary": "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change.",
+      "boundary": "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change. With --field it compares one registration field across saved Lookups, Lookup evidence, Case exports and Bulk session exports: the publication each copy used, the values it passed over, and when each was observed or only received. It says when a format does not record the reason for a difference.",
       "collection": {
         "mode": "offline",
-        "scope": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total."
+        "scope": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total. --field also reads Lookup evidence, Case and Bulk session exports, up to 60 copies."
       },
       "inputs": [
         {
@@ -7581,21 +7606,24 @@ export const PUBLIC_CLI_CATALOGUE = {
         }
       ],
       "importantOptions": [
+        "--field",
+        "--domain",
         "--json",
         "--quiet",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[169], SHARED_COMMAND_OPTIONS[170], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
       "planSupport": false,
       "failurePolicySupport": false,
       "supportedSchemaIdentifiers": [
-        "whoisleuth\u002ecli.lookup-timeline"
+        "whoisleuth\u002ecli.lookup-timeline",
+        "whoisleuth\u002ecli.field-history"
       ],
       "inputLimits": [
-        "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total.",
+        "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total. --field also reads Lookup evidence, Case and Bulk session exports, up to 60 copies.",
         "sources: 2-20 file values"
       ],
       "outputLimits": [
@@ -7667,7 +7695,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--quiet",
         "--no-color"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[169], SHARED_COMMAND_OPTIONS[170], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[171], SHARED_COMMAND_OPTIONS[172], SHARED_COMMAND_OPTIONS[7], SHARED_COMMAND_OPTIONS[9], SHARED_COMMAND_OPTIONS[10]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,
@@ -7748,7 +7776,7 @@ export const PUBLIC_CLI_CATALOGUE = {
         "--compact",
         "--no-attribution"
       ],
-      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[25], SHARED_COMMAND_OPTIONS[26], SHARED_COMMAND_OPTIONS[171], SHARED_COMMAND_OPTIONS[27]],
+      "options": [SHARED_COMMAND_OPTIONS[0], SHARED_COMMAND_OPTIONS[1], SHARED_COMMAND_OPTIONS[2], SHARED_COMMAND_OPTIONS[3], SHARED_COMMAND_OPTIONS[4], SHARED_COMMAND_OPTIONS[5], SHARED_COMMAND_OPTIONS[25], SHARED_COMMAND_OPTIONS[26], SHARED_COMMAND_OPTIONS[173], SHARED_COMMAND_OPTIONS[27]],
       "networkEffect": "offline",
       "disclosureClass": "none",
       "explicitAuthorisationRequired": false,

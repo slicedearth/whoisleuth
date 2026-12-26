@@ -95,10 +95,12 @@
     </div>
     {#if !selected.references.length}<p>No evidence is linked to this assessment.</p>{/if}
   {:else}<p>No open assessment recorded.</p>{/if}
-  <details bind:open={showGaps}><summary>Incomplete or undated pinned evidence · {overview.evidenceGaps.length}</summary>
-    {#if showGaps}<ul>{#each overview.evidenceGaps as pin (pin.id)}<li><strong>{pin.label}</strong> · {pin.source} · {caseRecheckEvidence(pin).completeness}{#if pin.truncated} · truncated{/if} · {evidenceTime(pin.observedAt)?.readable ?? 'Observation time unavailable'}{#if pin.sourceState} · source {pin.sourceState}{/if}
-      {#if pin.limitations.length}<p>{pin.limitations.join(' ')}</p>{/if}</li>{/each}</ul>{/if}
-  </details>
+  {#if overview.evidenceGaps.length}
+    <details bind:open={showGaps}><summary>Incomplete or undated pinned evidence · {overview.evidenceGaps.length}</summary>
+      {#if showGaps}<ul>{#each overview.evidenceGaps as pin (pin.id)}<li><strong>{pin.label}</strong> · {pin.source} · {caseRecheckEvidence(pin).completeness}{#if pin.truncated} · truncated{/if} · {evidenceTime(pin.observedAt)?.readable ?? 'Observation time unavailable'}{#if pin.sourceState} · source {pin.sourceState}{/if}
+        {#if pin.limitations.length}<p>{pin.limitations.join(' ')}</p>{/if}</li>{/each}</ul>{/if}
+    </details>
+  {/if}
 </section>
 
 <style>

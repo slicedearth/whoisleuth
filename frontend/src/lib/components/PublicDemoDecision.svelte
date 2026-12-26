@@ -40,7 +40,7 @@
   fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:8px;min-width:0;border:none;padding:0;margin:0 0 14px}
   label{display:flex;align-items:flex-start;gap:10px;min-width:0;min-height:44px;padding:12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);cursor:pointer;font:600 var(--text-sm)/1.5 var(--font-sans)}
   fieldset[disabled] label{cursor:default}
-  label.selected{border-color:var(--interface-accent);background:var(--selection-surface)}
+  label.selected{background:var(--selection-surface);box-shadow:inset 3px 0 var(--interface-accent)}
   input{flex:none;margin:3px 0;width:1rem;height:1rem;accent-color:var(--interface-accent)}
   small{display:block;margin-top:6px;font:400 var(--text-xs)/1.6 var(--font-sans);color:var(--muted)}
   button{max-width:100%;white-space:normal;min-height:44px}

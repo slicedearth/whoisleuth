@@ -395,6 +395,29 @@ test('supports keyboard view selection and returns focus to the register heading
   await expect(register.getByRole('status').filter({ hasText: 'Showing 1–50' })).toBeVisible();
 });
 
+test('each empty Brand state leads to its first useful action, and the active scope stays in view', async ({ page }) => {
+  await page.goto('/brands');
+  await migrateLegacyBrowserData(page, { [PROFILES_KEY]: null, [ACTIVE_KEY]: null }, { clearStorage: true, destination: '/brands' });
+  const scope = page.getByRole('region', { name: 'Active Brand Profile', exact: true });
+  await expect(page.getByRole('heading', { name: 'No brand profiles saved' })).toBeVisible();
+  await expect(scope).toHaveCount(0);
+  await page.getByRole('button', { name: 'New profile', exact: true }).press('Enter');
+  await expect(page.getByLabel('Brand name')).toBeVisible();
+
+  await seedRegister(page, '/brands?view=assets', { activeId: null });
+  await page.getByRole('button', { name: 'Choose a profile', exact: true }).click();
+  await page.getByRole('radio', { name: 'Set Asset fixture profile active' }).check();
+  await expect(scope).toContainText('Asset fixture profile');
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const name of ['official.example', 'partner.example', 'allowlisted.example', '.example']) await expect(scope).toContainText(name);
+    await expect(scope).toBeInViewport();
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(scope).toBeVisible();
+});
+
 test('keeps no-active and unresolved-active states distinct without clearing the saved reference', async ({ page }) => {
   await seedRegister(page, '/brands?view=assets', { activeId: null });
   await expect(page.getByRole('heading', { name: 'No active Brand Profile' })).toBeVisible();

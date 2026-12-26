@@ -426,7 +426,7 @@ export async function openBulkWorkspaceTools(
 }
 
 export async function openBulkFilters(page: Page): Promise<void> {
-  const disclosure = page.getByRole('button', { name: /^Filters and result actions\b/u });
+  const disclosure = page.getByRole('button', { name: /^Filters and actions\b/u });
   await expect(disclosure).toBeVisible();
   if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
   await expect(disclosure).toHaveAttribute('aria-expanded', 'true');

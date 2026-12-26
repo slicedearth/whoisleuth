@@ -1,4 +1,4 @@
-import { openConsoleView } from './console-navigation';
+import { deleteWatchlist, manageWatchlists, openConsoleView, openWatchlist, savedWatchlist } from './console-navigation';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
@@ -35,14 +35,16 @@ async function seed(page: import('@playwright/test').Page, value: unknown) {
 test('a maximum historical watchlist imports into paused recovery and downloads a re-importable export', async ({ page }) => {
   const historical = watchlistV5Boundary(readFileSync('test/fixtures/workspace-lifecycle/watchlist-v5-membership-overflow.json', 'utf8'), 2097152, 2);
   await page.goto('/monitor'); await openConsoleView(page, 'watchlists');
+  // Without a saved list, the file can be chosen at once.
   await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'historical-watchlists.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(historical)) });
-  const row = page.getByRole('row', { name: /^Retained Paused/ });
+  const row = savedWatchlist(page, 'Retained').filter({ hasText: 'Paused' });
   await expect(row).toHaveCount(1);
   await expect(row.getByRole('button', { name: 'Rescan in Bulk', exact: true })).toBeDisabled();
   await row.getByRole('button', { name: 'History', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Watchlist membership recovery', exact: true })).toBeVisible();
   const stored = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 3 });
   expect(stored.manifest.serializedBytes).toBeLessThanOrEqual(2097152);
+  await manageWatchlists(page);
   const event = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
   const stream = await (await event).createReadStream();
   if (!stream) throw new Error('Watchlist export stream is unavailable.');
@@ -67,7 +69,7 @@ test('incomplete web collection is visible while a usable Watchlist baseline sur
   const latest = appendWatchlistScan(first, [{ ...complete, hasPasswordField: false, riskScore: 10,
     webCollectionQuality: { version: 1, page: 'unavailable', favicon: 'unknown', combined: 'partial' } }], { checkedAt: NOW, mode: 'deep' }).entry;
   await seed(page, { Quality: latest });
-  await page.getByRole('row', { name: /Quality/ }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Quality');
   await expect(page.locator('.events article').first()).toContainText('Web comparison was limited for 1 domain');
   await expect(page.locator('.events article').first().locator('li')).toHaveCount(0);
   await page.getByLabel('History focus', { exact: true }).selectOption('quality.invalid');
@@ -85,7 +87,7 @@ test('watchlist workload preview separates purpose and cadence without collectin
   await page.route('**/api/lookup?*', () => { requests++; throw new Error('Planning must not collect'); });
   await seed(page, { Example: entry('example.test') });
   const original = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
-  await page.getByRole('row', { name: /Example/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Example');
   const plan = page.locator('.monitoring-plan');
   await plan.locator(':scope > summary').click();
   await expect(plan.locator('dd').nth(0)).toHaveText('1');
@@ -135,8 +137,8 @@ test('a list of 2,000 changing domains opens with its monitoring plan, and a sma
   for (let hour = 0; hour < 13; hour++) lists = saveWatchlistRows(saveWatchlistRows(lists, 'Large', mailWatchlistRows('l', 2_000, hour), hour), 'Small', mailWatchlistRows('s', 100, hour), hour);
   await seed(page, packWatchlistStore(lists));
   const open = async (name: string) => {
-    await page.getByRole('row', { name: new RegExp(`^${name}`, 'u') }).getByRole('button', { name: 'History', exact: true }).click();
-    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await openWatchlist(page, name);
+    await expect(page.getByRole('heading', { name: `History of ${name}`, exact: true })).toBeVisible();
     const plan = page.locator('.monitoring-plan');
     if (!await plan.evaluate(element => (element as HTMLDetailsElement).open)) await plan.locator(':scope > summary').click();
     return plan;
@@ -162,7 +164,7 @@ test('unknown Watchlist times remain visible and portable without invented dates
     changes: [{ domain: 'undated.invalid', field: 'nameservers', before: ['ns1.example.test'],
       after: ['ns2.example.test'], kind: 'infrastructure_changed', tone: 'warn' }],
   }] } });
-  const row = page.getByRole('row', { name: /Undated/ });
+  const row = savedWatchlist(page, 'Undated');
   await expect(row).toContainText('Time unknown');
   await row.getByRole('button', { name: 'History', exact: true }).click();
   await page.getByLabel('History focus', { exact: true }).selectOption('undated.invalid');
@@ -172,6 +174,7 @@ test('unknown Watchlist times remain visible and portable without invented dates
   const stored = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
   expect(stored.records[0]!.value.updatedAt).toBeNull();
   expect(stored.records[0]!.value.history[0]!.checkedAt).toBeNull();
+  await manageWatchlists(page);
   const downloadEvent = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
   const download = await downloadEvent;
@@ -189,13 +192,8 @@ test('unknown Watchlist times remain visible and portable without invented dates
     await expect(page.locator('.history-summary')).toContainText('Times unknown');
     await expectNoHorizontalOverflow(page);
     if (width === 320) {
-      const table = page.getByRole('region', { name: 'Saved watchlists', exact: true });
-      await table.focus();
-      await page.keyboard.press('ArrowRight');
-      await expect.poll(() => table.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
       await row.getByRole('button', { name: 'History', exact: true }).focus();
-      await expect(row.getByRole('button', { name: 'History', exact: true })).toBeInViewport();
-      await table.evaluate(element => element.scrollLeft = 0);
+      await expect(row.getByRole('button', { name: 'History', exact: true })).toBeInViewport({ ratio: 1 });
     }
     if (process.env.WHOISLEUTH_E2E_VISUAL_EVIDENCE === '1') {
       await test.info().attach(`watchlist-unknown-${theme}-${width}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
@@ -208,10 +206,11 @@ for (const all of [false, true]) test(`a committed watchlist ${all ? 'clear' : '
   const before = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 2 });
   await failNextBrowserLocalCollectionReadAfterWrite(page, 'watchlists');
   page.once('dialog', dialog => dialog.accept());
-  await (all ? page.getByRole('button', { name: 'Clear all watchlists', exact: true }) : page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'Delete', exact: true })).click();
+  if (all) await (await manageWatchlists(page)).getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
+  else await deleteWatchlist(page, 'Priority');
   const result = page.getByRole('status').filter({ hasText: all ? 'Cleared all watchlists.' : 'Deleted "Priority".' });
   await expect(result).toContainText('committed');
-  await expect(page.getByRole('row', { name: /Priority/ })).toHaveCount(0);
+  await expect(savedWatchlist(page, 'Priority')).toHaveCount(0);
   await expect(result).not.toContainText('Could not');
   const after = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: before.manifest.revision + 1 });
   expect(after.records.map(record => record.id)).toEqual(all ? [] : ['Other']);
@@ -222,7 +221,7 @@ test('history distinguishes omitted changes from a completed check with no chang
     { checkedAt: NOW, mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 3, changes: [] },
     { checkedAt: '2026-07-13T08:00:00.000Z', mode: 'fast', resultCount: 1, conclusiveCount: 1, changeCount: 0, omittedChanges: 0, changes: [] },
   ] } });
-  await page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Priority');
   const events = page.locator('.history .events article');
   await expect(events).toHaveCount(2);
   const omitted = events.filter({ hasText: '3 change details were omitted' });
@@ -234,6 +233,9 @@ test('history distinguishes omitted changes from a completed check with no chang
 test('Watchlist storage warns before waiting changes are shortened, and an import says what it shortened', async ({ page }) => {
   const lists = nearlyShortenedWatchlists();
   await seed(page, packWatchlistStore(lists));
+  // The warning stays above the lists, and opens the storage detail that explains it.
+  await expect(savedWatchlist(page, 'Busy')).toBeVisible();
+  await page.getByRole('button', { name: /^Changes awaiting review use/u }).click();
   const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true });
   await expect(storage.getByRole('status')).toContainText('Changes awaiting review use');
   await expect(storage.getByRole('status')).toContainText('review changes');
@@ -287,19 +289,20 @@ test('the sizes of removed lists disappear with them, while the open size list k
   for (const hour of [0, 1, 2, 3]) lists = saveWatchlistRows(lists, 'Large', mailWatchlistRows('large', 900, hour), hour);
   await seed(page, packWatchlistStore(lists));
   const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true }), summary = storage.getByText('Size of each list', { exact: true });
+  await manageWatchlists(page);
   await summary.focus();
   await page.keyboard.press('Enter');
   await expect(storage.getByRole('term')).toHaveText(['Large', 'Small']);
   const [before] = await storage.getByRole('progressbar').evaluateAll(bars => bars.map(bar => (bar as HTMLProgressElement).value));
 
   const stop = await everyFrame(page, () => () => ({
-    lists: [...document.querySelectorAll('tbody tr')].map(row => row.querySelector('th, td')?.textContent?.trim() ?? ''),
+    lists: [...document.querySelectorAll('[aria-label="Saved watchlists"] > li')].map(card => card.querySelector('h2')?.textContent?.trim() ?? ''),
     sizes: [...document.querySelectorAll('.storage dt')].map(term => term.textContent),
     busy: document.querySelector('.storage')?.getAttribute('aria-busy') ?? null,
     open: document.querySelector<HTMLDetailsElement>('.storage details')?.open ?? null,
   }));
   page.once('dialog', dialog => dialog.accept());
-  await page.getByRole('row', { name: /^Large/u }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await deleteWatchlist(page, 'Large');
   await expect(page.getByRole('status').filter({ hasText: 'Deleted "Large".' })).toBeVisible();
   await expect(storage.getByRole('term')).toHaveText(['Small']);
   const frames = await stop();
@@ -322,9 +325,10 @@ test('the sizes are measured again after a review, with or without a worker', as
   const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true }), size = storage.getByRole('definition');
   const review = async (left: number) => {
     await page.getByRole('button', { name: /^Mark as reviewed: changes to large/u }).first().click();
-    await expect(page.getByRole('row', { name: /^Large/u }).getByRole('cell').nth(3)).toHaveText(String(left));
+    await expect(savedWatchlist(page, 'Large')).toContainText(`${left} to review`);
   };
-  await page.getByRole('row', { name: /^Large/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Large', 'Review changes');
+  await manageWatchlists(page);
   await storage.getByText('Size of each list', { exact: true }).click();
   await expect(size).toContainText('changes awaiting review');
   await expect(size, 'nothing is reviewed yet').not.toContainText('reviewed changes');
@@ -357,8 +361,8 @@ test('History always describes the list and the version that the page shows', as
   const lists = { ...checks(50, 13), ...saveWatchlistRows({}, 'Other', mailWatchlistRows('other', 3, 0), 0) };
   const next = saveWatchlistRows({ Mail: lists.Mail! }, 'Mail', mailWatchlistRows('mail', 65, 13), 13);
   await seed(page, packWatchlistStore(lists));
-  const history = page.getByRole('region', { name: 'Mail', exact: true }), focus = page.getByLabel('History focus', { exact: true });
-  await page.getByRole('row', { name: /^Mail/u }).getByRole('button', { name: 'History', exact: true }).click();
+  const history = page.getByRole('region', { name: 'History of Mail', exact: true }), focus = page.getByLabel('History focus', { exact: true });
+  await openWatchlist(page, 'Mail');
   await expect(focus.locator('option')).toHaveCount(51);
   await focus.selectOption('mail7.example');
   await expect(history.getByRole('heading', { name: 'mail7.example', exact: true })).toBeVisible();
@@ -366,7 +370,7 @@ test('History always describes the list and the version that the page shows', as
   const look = () => () => {
     const section = document.querySelector('#watchlist-history');
     return section && {
-      name: section.querySelector('h2')!.textContent, busy: section.getAttribute('aria-busy'),
+      name: section.querySelector('h2')!.textContent!.replace(/^History of /u, ''), busy: section.getAttribute('aria-busy'),
       domains: Number(/(\d+) current domain/u.exec(section.textContent!)?.[1]), options: [...section.querySelectorAll('option')].slice(1).map(option => option.value.replace(/\d+/u, '')),
       latest: section.querySelector('.events article .event-head small')?.textContent ?? null,
     };
@@ -376,10 +380,11 @@ test('History always describes the list and the version that the page shows', as
       expect(counts[state.name!]).toContain(state.domains);
       if (state.busy === 'true') expect(state.latest).toBeNull();
       else expect(state.options).toEqual(Array.from({ length: state.domains }, () => `${state.name!.toLowerCase()}.example`));
-      if (state.latest) expect(state.latest).toContain(`/${state.domains} `);
+      if (state.latest) expect(state.latest).toContain(` of ${state.domains} `);
     }
   };
   let stop = await everyFrame(page, look);
+  await manageWatchlists(page);
   await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'mail.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildWatchlistExport(next, NOW))) });
   await expect(page.getByRole('status').filter({ hasText: 'Imported 0 new and 1 updated' })).toBeVisible();
   await expect(history).toContainText('65 current domains');
@@ -392,7 +397,7 @@ test('History always describes the list and the version that the page shows', as
   await focus.selectOption('');
   await expect(history.locator('.events article')).toHaveCount(12);
   stop = await everyFrame(page, look);
-  await page.getByRole('row', { name: /^Other/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Other');
   await expect(focus.locator('option')).toHaveCount(4);
   frames = await stop();
   expect(new Set(frames.map(state => state?.name))).toEqual(new Set(['Mail', 'Other']));
@@ -403,7 +408,7 @@ test('a check with many changes shows them a page at a time, with every one of t
   let lists: WatchlistCollection = {};
   for (const hour of [0, 1, 2]) lists = saveWatchlistRows(lists, 'Titles', noisyWatchlistRows('t', hour === 2 ? 20 : 60, hour), hour);
   await seed(page, packWatchlistStore(lists));
-  await page.getByRole('row', { name: /^Titles/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await openWatchlist(page, 'Titles');
   const checks = page.locator('.history .events article');
   await expect(checks).toHaveCount(3);
   for (const check of [checks.nth(0), checks.nth(1)]) await check.locator('summary').press('Enter');
@@ -448,8 +453,8 @@ test('a watchlist quota failure reports a stable message and preserves the previ
   await failBrowserLocalManifestWrites(page, 'watchlists');
 
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('out of storage space');
+  await (await manageWatchlists(page)).getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'out of storage space' })).toBeVisible();
   const stored = await readBrowserLocalCollection(page, 'watchlists');
   expect(stored.records.map((entry) => entry.id)).toEqual(['Priority']);
 });
@@ -476,17 +481,18 @@ test('watchlist history filters material changes and hands retained domains back
 
   const activity = page.getByRole('region', { name: 'Watchlist activity' });
   await expect(activity).toBeVisible();
-  await expect(activity.getByRole('img', { name: /2 retained watchlist checks with 1 material change from 2026-06-17 through 2026-07-14, grouped by UTC calendar day/u })).toBeVisible();
-  await expect(activity).toContainText('Each column covers seven days; dates use UTC.');
-  await expect(activity.locator('.day-label')).toHaveCount(7);
-  await expect(activity.locator('.week-label')).toHaveCount(4);
-  await expect(activity.locator('g[data-state="changed"]')).toHaveCount(1);
-  await expect(activity.locator('g[data-state="checked"]')).toHaveCount(1);
-  await expect(activity.getByRole('list', { name: 'Retained watchlist activity by UTC day' }).locator('time[datetime="2026-07-14"]')).toHaveText(/^14 Jul(?:y)? UTC$/u);
+  await expect(activity).toContainText('2 saved checks on 2 days, with 1 material change');
+  await expect(activity.locator('[data-state="changed"]')).toHaveCount(1);
+  await expect(activity.locator('[data-state="checked"]')).toHaveCount(1);
+  await activity.getByText('Exact activity by day', { exact: true }).click();
+  for (const [date, changes] of [['2026-07-13', '0'], ['2026-07-14', '1']] as const) {
+    const day = activity.getByRole('row').filter({ has: page.locator(`time[datetime="${date}"]`) });
+    await expect(day.getByRole('cell')).toHaveText(['1', changes]);
+  }
 
-  await page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'History' }).click();
+  await openWatchlist(page, 'Priority');
   const history = page.locator('.history');
-  await expect(history.getByRole('heading', { name: 'Priority' })).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'History of Priority', exact: true })).toBeVisible();
   await expect(history.locator('.events article')).toHaveCount(2);
   await expect(history).toContainText('Availability');
   await history.getByRole('button', { name: 'Material changes only' }).click();
@@ -498,7 +504,7 @@ test('watchlist history filters material changes and hands retained domains back
   await history.getByRole('button', { name: 'Close' }).click();
   await expect(history).toHaveCount(0);
 
-  await page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'Rescan in Bulk' }).click();
+  await savedWatchlist(page, 'Priority').getByRole('button', { name: 'Rescan in Bulk', exact: true }).click();
   await expect(page).toHaveURL(/\/bulk\?source=watchlist&handoff=[0-9a-f]{32}$/u);
   await expect(page.getByLabel('Domains')).toHaveValue('priority.invalid');
 });
@@ -546,7 +552,7 @@ test('watchlist history focuses one domain without implying complete coverage', 
   };
   await seed(page, { Priority: retained });
 
-  await page.getByRole('row', { name: /Priority/ }).getByRole('button', { name: 'History' }).click();
+  await openWatchlist(page, 'Priority');
   const history = page.locator('.history');
   await history.getByLabel('History focus').selectOption('priority.invalid');
 

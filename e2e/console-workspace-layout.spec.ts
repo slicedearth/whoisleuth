@@ -311,9 +311,8 @@ for (const theme of ['light', 'dark'] as const) {
     const watchlists = tabs.getByRole('tab', { name: /^Watchlists/u });
     const empty = page.locator('.empty-state').filter({ has: page.getByRole('heading', { name: 'No watchlists saved' }) });
     await expect(empty).toBeVisible();
-    const actions = page.locator('.wl-toolbar');
-    await expect(actions).toBeVisible();
-    expect((await empty.boundingBox())!.y).toBeGreaterThan(await actions.evaluate(node => node.getBoundingClientRect().bottom));
+    await expect(empty.getByRole('link', { name: 'Open Bulk' })).toBeInViewport();
+    await expect(empty.getByLabel('Import JSON')).toBeEnabled();
     await watchlists.focus();
     await watchlists.press('End');
     const selected = tabs.getByRole('tab', { name: /^Custom rules/u });
@@ -384,7 +383,11 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
           expect(rect.left).toBeGreaterThanOrEqual(geometry.left - 1);
           expect(rect.right).toBeLessThanOrEqual(Math.min(geometry.right, viewport.width) + 1);
         }
-        await expect(risk.getByLabel(`Risk factors for ${targets[0]}`, { exact: true })).toBeVisible();
+        // A closed row on a phone is a row of facts. Its controls belong to its open details.
+        const details = page.getByRole('button', { name: new RegExp(`^(?:Show|Hide) details for ${targets[0]}$`, 'u') });
+        if (await details.getAttribute('aria-expanded') === 'false') await details.click();
+        await expect(details).toHaveAttribute('aria-expanded', 'true');
+        await expect(risk.getByLabel(`Risk factors for ${targets[0]}:`)).toBeVisible();
       }
       for (const field of [page.locator('#domains'), page.getByLabel('Scan mode'), page.getByLabel('Request pacing')]) {
         const box = await field.boundingBox();

@@ -30,8 +30,6 @@
 </details>
 
 <style>
-  .title-editor { min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--border); }
-  summary { cursor: pointer; font-weight: 650; }
   form { display: grid; gap: 8px; margin-block: 12px; }
   input { min-width: 0; width: 100%; min-height: 44px; }
   button { justify-self: start; }

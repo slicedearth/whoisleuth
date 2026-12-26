@@ -527,7 +527,7 @@ test('measures request-free local filtering of the public CLI catalogue', async 
 test('measures a deferred large synthetic public example without collection', async ({ page }, testInfo) => {
   const example = page.locator('article[data-example="case-handoff"]');
   const disclosure = example.locator(':scope > button');
-  const output = example.getByRole('textbox', { name: 'Importable public Case handoff synthetic output' });
+  const output = example.getByRole('textbox', { name: 'Importable public Case handoff fictional output' });
 
   await measureDeferredInteraction({
     page,
@@ -546,7 +546,7 @@ test('measures a deferred large synthetic public example without collection', as
     browserReadiness: {
       start: { event: 'click', selector: 'article[data-example="case-handoff"] > button' },
       targets: [
-        { selector: '[aria-label="Importable public Case handoff synthetic output"]' },
+        { selector: '[aria-label="Importable public Case handoff fictional output"]' },
         { selector: 'article[data-example="case-handoff"] .output-actions button', requireEnabled: true },
       ],
     },

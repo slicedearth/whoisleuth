@@ -403,7 +403,7 @@ test('a scheduled run counts and dates only the members it accepted', async () =
 
   const inbox = (saved: typeof watchlists) => required(buildAnalystReviewInbox({ watchlists: watched(saved) }, at(0)).items.find(item => item.kind === 'watchlist_change'));
   assert.deepEqual([inbox(watchlists).completeness, inbox(watchlists).observedAt], ['partial', at(-4)]);
-  assert.match(inbox(watchlists).detail, /^1 of 2 /u);
+  assert.match(inbox(watchlists).detail, /^Registration: 1 of 2 conclusive/u);
 
   // An identical answer is a repeat, not a retained member. It adds no event and leaves the clock alone.
   const repeated = await run(['First', -2], ['Second', -4]);
@@ -463,8 +463,18 @@ test('a run and its history tell an exact repeat from a conflict at the same tim
     const event = required(record.entry.history.at(-1));
     assert.deepEqual([event.conclusiveCount, event.resultCount, event.changes.map(change => change.domain === tied)], [kept ? 1 : 2, 2, [false]], label);
     const watchlists = applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', record.entry));
-    assert.equal(required(buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.find(item => item.kind === 'watchlist_change')).completeness, status, label);
-    assert.equal(required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt)).completeness, status, label);
+    const changes = buildAnalystReviewInbox({ watchlists: watched(watchlists) }, at(0)).items.filter(item => item.kind === 'watchlist_change');
+    const member = required(changes.find(item => item.watchlistReview));
+    assert.equal(member.caseDomain, domains.find(domain => domain !== tied), label);
+    assert.equal(member.completeness, 'complete', label);
+    assert.equal(changes.find(item => !item.caseDomain)?.completeness, kept || mode === 'deep' ? 'partial' : undefined, label);
+    const check = required(buildComparisonLedgerIndex({ watchlists }).items.find(item => item.later.observedAt === event.checkedAt));
+    // The missing favicon limits each accepted Deep comparison, independently of a successful run.
+    assert.equal(check.completeness, mode === 'deep' ? 'partial' : status, label);
+    if (mode === 'deep') {
+      assert.equal(event.webComparisonLimitedCount, kept ? 1 : 2, label);
+      assert.match(check.limitations.join(' '), /Web comparison: [12] limited/u, label);
+    }
   }
 });
 
@@ -474,7 +484,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
   type Page = 'complete' | 'partial';
   type Answer = readonly [registrar: string, minutes: number, page: Page] | null;
   const response = ([name, minutes, page]: NonNullable<Answer>) => ({ observedAt: at(minutes), availability: { state: 'registered', source: 'rdap', registrar: { name },
-    webCollectionQuality: capturedWebCollectionQuality(page, 'not_collected'), hasMx: true, hasPasswordField: false },
+    webCollectionQuality: capturedWebCollectionQuality(page, 'complete'), hasMx: true, hasPasswordField: false },
     diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } } });
   const domains = ['alpha.example', 'beta.example'] as const;
   const answers = new Map<string, Answer>();
@@ -509,8 +519,9 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
   assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 1, 2]);
   assert.deepEqual(mixed.event.changes.map(change => [change.domain, change.field, change.after]), domains.map(domain => [domain, 'registrarName', 'Second']));
   assert.deepEqual(mixed.entry.results.map(row => [row.availability, row.registrarName]), domains.map(() => ['registered', 'Second']));
+  assert.equal(mixed.event.webComparisonLimitedCount, 1);
   assert.deepEqual(mixed.readers, ['partial', 'partial', 'partial']);
-  assert.match(mixed.detail, /^1 of 2 /u);
+  assert.match(mixed.detail, /^Registration: 1 of 2 conclusive/u);
 
   // Repeating the same limited answers adds no event and leaves the earlier one as it was.
   const repeated = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
@@ -524,6 +535,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
 
   const complete = await run(['Fifth', 4 * day, 'complete'], ['Fifth', 4 * day, 'complete']);
   assert.deepEqual([complete.status, complete.limited, complete.event.conclusiveCount, complete.event.resultCount], ['complete', 0, 2, 2]);
+  assert.equal(complete.event.webComparisonLimitedCount, 0);
   assert.deepEqual(complete.readers, ['complete', 'complete', 'complete']);
   assert.deepEqual(complete.entry.history.slice(0, mixed.entry.history.length), mixed.entry.history);
 

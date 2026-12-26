@@ -16,12 +16,12 @@
     { href: '#mail-claim', label: 'Does the saved DNS answer list both mail servers?' },
     { href: '#worked-outcomes-title', label: 'Start with the investigation outcome' },
     { href: '#client-versions', label: 'Can the team retire its old sign-in host?' },
-    { href: '#example-gallery-title', label: 'Open a synthetic format' },
+    { href: '#example-gallery-title', label: 'Open a fictional example' },
     { href: '#interpretation-title', label: 'How to read the examples' },
   ] as const;
 </script>
 
-<PublicSeo title="Synthetic input and output examples | WHOISleuth" description="Open validated command inputs, reserved-domain Lookup plans, offline reviews and case handoff previews." path="/examples" />
+<PublicSeo title="Fictional input and output examples | WHOISleuth" description="Open validated command inputs, reserved-domain Lookup plans, offline reviews and case handoff previews." path="/examples" />
 
 <PublicReferenceDocument
   currentHref="/examples"
@@ -32,7 +32,7 @@
 >
   {#snippet actions()}
     <a class="primary" href="/cli">Open the CLI reference</a>
-    <a class="btn" href="/demo">Try the synthetic demo</a>
+    <a class="btn" href="/demo">Try the fictional example</a>
   {/snippet}
 
   <p class="example-boundary">All examples use fixed fictional data. Opening or downloading them runs no command.</p>

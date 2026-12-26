@@ -103,6 +103,16 @@ export function caseNoticeIntakeRequest(hash: string, caseId: string) {
   return { anchorId, selection: match ? { actionId: match[1]!, eventId: match[2]! } : null };
 }
 
+/** Opens the recheck form with one saved question chosen. It records nothing. */
+export function caseRecheckQuestionHref(caseId: string, questionId: string): string {
+  return `${caseWorkspaceHref(caseId, 'response')}#case-response-outcome-${caseId}:${encodeURIComponent(questionId)}`;
+}
+
+export function caseRecheckQuestionRequest(hash: string, caseId: string): string | null {
+  const prefix = `#case-response-outcome-${caseId}:`;
+  return hash.startsWith(prefix) ? /^[A-Za-z0-9_-]{1,64}$/u.exec(hash.slice(prefix.length, prefix.length + 65))?.[0] ?? null : null;
+}
+
 export function caseRecordedDeliveryPrefix(caseId: string): string {
   return `case-response-delivery-${caseId}:`;
 }

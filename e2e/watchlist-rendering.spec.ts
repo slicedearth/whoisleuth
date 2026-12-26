@@ -4,6 +4,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import type { WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { expect, test } from './fixtures';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, useTheme } from './helpers';
+import { savedWatchlist, openWatchlist } from './console-navigation';
 import { mailWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 
 // A long list opens with what a reader needs first. The rest is drawn in later frames or when it is asked for, so these tests
@@ -19,9 +20,9 @@ const LISTS = checkedList('Short', 's', 8, 3, checkedList('Long', 'n', DOMAINS, 
 async function openLists(page: Page, destination = '/monitor?view=watchlists') {
   await page.goto('/dashboard');
   await migrateLegacyBrowserData(page, { 'whois-rdap-watchlist-v1': currentBrowserLocalDocument('watchlists', { watchlists: LISTS }) }, { clearStorage: true, destination });
-  await expect(page.getByRole('row', { name: /^Long/u })).toBeVisible();
+  await expect(savedWatchlist(page, 'Long')).toBeVisible();
 }
-const openList = (page: Page, name: string) => page.getByRole('row', { name: new RegExp(`^${name}`, 'u') }).getByRole('button', { name: 'History', exact: true }).click();
+const openList = (page: Page, name: string) => openWatchlist(page, name, 'Review changes');
 const history = (page: Page) => page.locator('#watchlist-history');
 const checks = (page: Page) => history(page).locator('.events > article');
 const waiting = (page: Page) => page.getByRole('region', { name: 'Changes awaiting review' });
@@ -71,7 +72,7 @@ test('a long history opens with the summary of every check, and builds its chang
   expect(seen.size).toBe(CHANGES);
 
   await openList(page, 'Short');
-  await expect(history(page).getByRole('heading', { name: 'Short', exact: true })).toBeVisible();
+  await expect(history(page).getByRole('heading', { name: 'History of Short', exact: true })).toBeVisible();
   await expect(checks(page).locator('details[open]'), 'a short history needs no extra step').toHaveCount(2);
   await expect(checks(page).locator('li')).toHaveCount(2 * 8 * 3);
 });
@@ -88,6 +89,7 @@ for (const theme of ['light', 'dark'] as const) test(`any domain of a long list 
   await search(page).focus();
   await page.keyboard.type('n14');
   await expect(status).toHaveText(`11 of ${DOMAINS} domains match.`);
+  await expect(status).toBeInViewport({ ratio: 1 });
   await expect(options).toHaveCount(12);
   await page.keyboard.press('Enter');
   await expect(choices(page), 'several matches lead to the choices').toBeFocused();
@@ -142,7 +144,7 @@ test('a link into a long list has everything above its target in place when the 
 
 test('changing to another list before the first one is complete leaves nothing of it behind', { tag: '@cross-browser-critical' }, async ({ page }) => {
   await openLists(page);
-  const historyButton = (name: string) => page.getByRole('row', { name: new RegExp(`^${name}`, 'u') }).getByRole('button', { name: 'History', exact: true }).elementHandle();
+  const historyButton = (name: string) => savedWatchlist(page, name).getByRole('button', { name: 'Review changes', exact: true }).elementHandle();
   const [long, short] = [await historyButton('Long'), await historyButton('Short')];
   // Each round changes the list in the frame after the one that opened it, while later rows are still to come.
   for (const order of [[long, short], [short, long], [long, short, long, short]]) {
@@ -153,7 +155,7 @@ test('changing to another list before the first one is complete leaves nothing o
       }
     }, order);
     const [name, prefix, domains, events] = order.at(-1) === short ? ['Short', 's', 8, 3] as const : ['Long', 'n', DOMAINS, CHECKS] as const;
-    await expect(history(page).getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(history(page).getByRole('heading', { name: `History of ${name}`, exact: true })).toBeVisible();
     await expect(checks(page)).toHaveCount(events);
     await expect(waiting(page).locator('.waiting-rows[aria-busy="false"] .waiting-row')).toHaveCount(Math.min(domains, 25));
     await expect(page.locator('.metadata-grid[aria-busy="false"] > *')).toHaveCount(domains);
@@ -164,6 +166,6 @@ test('changing to another list before the first one is complete leaves nothing o
   // Everything on the page can be reviewed at once, and only that is saved.
   await waiting(page).getByRole('button', { name: 'Mark the 8 shown here as reviewed', exact: true }).click();
   await expect(waiting(page).getByText('8 domains are marked as reviewed.')).toBeVisible();
-  await expect(page.getByRole('row', { name: /^Short/u }).getByRole('cell').nth(3)).toHaveText('0');
-  await expect(page.getByRole('row', { name: /^Long/u }).getByRole('cell').nth(3)).toHaveText(String(DOMAINS));
+  await expect(savedWatchlist(page, 'Short')).not.toContainText('to review');
+  await expect(savedWatchlist(page, 'Long')).toContainText(`${DOMAINS} to review`);
 });

@@ -100,11 +100,11 @@
           >Response history · {row.responseObject.kind.replaceAll('_', ' ')} · {row.target
             .url}</summary
         >
-        {#if !row.responseContexts.length}<p
-            >No action or recipient context retained for this exact object.</p
-          >{/if}
-        {#if row.responseContexts.length}<details
-            ><summary>Action and recipient context · {row.responseContexts.length}</summary>
+        {#if !row.responseContexts.length}
+          <p>No action or recipient context retained for this exact object.</p>
+        {:else}
+          <div class="record-set">
+            <p>Action and recipient context · {row.responseContexts.length}</p>
             <ul class="records" aria-label="Action and recipient records">
               {#each row.responseContexts as context (context.actionId)}<li
                   aria-label={`${context.recipient} · action ${context.actionId}`}
@@ -226,17 +226,16 @@
                         not changed.</small
                       >
                     </details>{/if}
-                  {#if context.historyOmitted || context.historyLimitations.length}<details
-                      ><summary
-                        >History limitations{context.historyOmitted
-                          ? ` · ${context.historyOmitted} omitted events`
-                          : ''}</summary
-                      >{#each context.historyLimitations as limitation}<small>{limitation}</small
-                        >{/each}</details
-                    >{/if}
+                  {#if context.historyOmitted || context.historyLimitations.length}
+                    <p class="history-limit">
+                      History limitations{context.historyOmitted ? ` · ${context.historyOmitted} omitted events` : ''}
+                      {#each context.historyLimitations as limitation}<small>{limitation}</small>{/each}
+                    </p>
+                  {/if}
                 </li>{/each}
             </ul>
-          </details>{/if}
+          </div>
+        {/if}
         {#if row.providerEvents.length}<details
             ><summary>Source-attributed response events · {row.providerEvents.length}</summary
             >{#each row.providerEvents as event}<small
@@ -388,6 +387,15 @@
   }
   .response-detail details {
     margin-top: 8px;
+  }
+  .record-set > p {
+    margin: 8px 0;
+    font-weight: 600;
+  }
+  .history-limit {
+    margin: 8px 0;
+    padding-inline-start: 10px;
+    border-inline-start: 2px solid var(--amber);
   }
   .records {
     list-style: none;

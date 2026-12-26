@@ -33,7 +33,7 @@ test('the Review inbox opens the exact evidence window for a return without a du
   const inbox = page.getByRole('region', { name: 'Review inbox', exact: true });
   await inbox.getByRole('button', { name: `Inspect review: Possible return for ${returned.domain}` }).click();
   await expect(inbox).toContainText('1 intervening check');
-  const review = inbox.getByRole('link', { name: 'Review', exact: true });
+  const review = inbox.getByRole('link', { name: 'Open Case', exact: true });
   await review.press('Enter');
   const row = page.getByRole('list', { name: 'Exact objects previously not reproduced' }).locator(':scope > li')
     .filter({ hasText: responseObject.identifier });
@@ -276,7 +276,11 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   };
   const one = await inspect(fixture.objects[0]!.identifier);
   const two = await inspect(fixture.objects[1]!.identifier);
-  for (const row of [one, two]) await row.getByText('Action and recipient context · 2', { exact: true }).click();
+  for (const row of [one, two]) {
+    const actions = row.getByRole('list', { name: 'Action and recipient records' });
+    await expect(actions).toBeVisible();
+    await expect(actions.locator(':scope > li')).toHaveCount(2);
+  }
   const original = one.getByRole('listitem', { name: `Example review desk · action ${fixture.originalId}`, exact: true });
   await original.getByText('Current recipient route', { exact: true }).click();
   await original.getByText('Review and authorisation events · 2', { exact: true }).click();

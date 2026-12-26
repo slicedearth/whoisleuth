@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import { getContext, onDestroy, onMount, tick } from 'svelte';
   import PageHeading from '#lib/components/PageHeading.svelte';
+  import BrandScope from '#lib/components/BrandScope.svelte';
   import BrandProfileList from '#lib/components/BrandProfileList.svelte';
   import BrandProfileEditor from '#lib/components/BrandProfileEditor.svelte';
   import BrandAllowlistManager from '#lib/components/BrandAllowlistManager.svelte';
@@ -133,6 +134,11 @@
     migration: {
       label: 'Plan a DNS migration',
       load: () => import('#lib/components/BrandDnsMigrationAssurance.svelte'),
+      retainDraft: false,
+    },
+    planned: {
+      label: 'Compare a planned change',
+      load: () => import('#lib/components/BrandPlannedChange.svelte'),
       retainDraft: false,
     },
     passport: {
@@ -305,6 +311,8 @@
       .filter(Boolean)
       .join(' '),
   );
+  const startsEmpty = $derived(profileSourceState === 'ready' && !profiles.length && !showForm);
+  const chooseAvailable = $derived(profileSourceState === 'ready' && profiles.length ? chooseProfile : undefined);
   const hasBrandWorkspace = $derived(
     Boolean(
       profiles.length ||
@@ -471,6 +479,7 @@
     if (selected) url.searchParams.set('workbench', selected);
     else url.searchParams.delete('workbench');
     if (selected !== 'baselines') url.searchParams.delete('baseline');
+    if (selected !== 'planned') url.searchParams.delete('change-window');
     if (selected) url.searchParams.delete('view');
     else url.searchParams.set('view', 'tools');
     for (const parameter of ['assetClass', 'assetSource', 'assetEvidence', 'assetPage'])
@@ -1153,10 +1162,21 @@
 </script>
 
 <svelte:head><title>Brands · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Assure" title="Brands" description={active ? `Active profile: ${active.name}` : 'Choose a profile to review official domains and trusted services.'}><div class="top-actions toolbar" role="group" aria-label="Profile management"><button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>{#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}<label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label></div></PageHeading>
+<PageHeading eyebrow="Assure" title="Brands" description={!active && profiles.length ? 'Choose a profile to review official domains and trusted services.' : ''}>
+  <div class="top-actions toolbar" role="group" aria-label="Profile management">
+    {#if !startsEmpty}
+      <button id="new-brand-profile" class="primary" onclick={()=>clearForm()} disabled={profileWriteDisabled}>New profile</button>
+    {/if}
+    {#if profiles.length}<button class="btn" onclick={download} disabled={profileSourceState!=='ready'}>Export JSON</button>{/if}
+    <label class="btn file-btn">Import JSON<input type="file" accept="application/json,.json" onchange={importFile} disabled={profileWriteDisabled}></label>
+  </div>
+</PageHeading>
 {#if localContextStatus}<p class="local-context-status" role="status">{localContextStatus}</p>{/if}
 {#if message}<p class="message" role="status" aria-label="Brand Profile action status" aria-live="polite" aria-atomic="true">{message}</p>{/if}
 {#if profileRefreshRequired}<button id="refresh-brand-profiles" class="btn" type="button" onclick={retryProfiles} disabled={profileMutationPending||refreshingProfiles}>Refresh saved profiles</button>{/if}
+{#if active}
+  <BrandScope profile={active} note="The reviews and tools on this page use only this profile.">{#if profiles.length>1}<button class="btn small" type="button" onclick={chooseProfile}>Change profile</button>{/if}</BrandScope>
+{/if}
 {#if hasBrandWorkspace}
 <div class="brand-views workspace-view-nav" role="tablist" aria-label="Brands views">
   {#each BRAND_VIEWS as view}
@@ -1164,7 +1184,7 @@
   {/each}
 </div>
 {/if}
-{#snippet profilesList()}<BrandProfileList {profiles} {activeId} busy={profileWriteDisabled} activationDisabled={profileMutationPending||profileSourceState!=='ready'} focusId={page.url.searchParams.get('profile') || ''} {activate} {edit} {remove} formatDate={baselineDate} />{/snippet}
+{#snippet profilesList()}<BrandProfileList {profiles} {activeId} busy={profileWriteDisabled} activationDisabled={profileMutationPending||profileSourceState!=='ready'} focusId={page.url.searchParams.get('profile') || ''} {activate} {edit} {remove} create={() => clearForm()} formatDate={baselineDate} />{/snippet}
 {#if profileSourceState === 'loading'}
   <section class="profile-source-state card" role="status" aria-busy="true">Loading saved Brand Profiles…</section>
 {:else if profileSourceState === 'unavailable'}
@@ -1178,8 +1198,8 @@
 <div id="brands-view-panel" role="tabpanel" aria-labelledby={`brands-tab-${brandsView}`}>
   <div hidden={brandsView==='assets'}>
     <div class="profile-overview" hidden={brandsView!=='overview'}>
-      <BrandReviewInbox inbox={brandReviewInbox} />
-      <BrandAssetRegisterSummary projection={brandAssetRegister} />
+      <BrandReviewInbox inbox={brandReviewInbox} onchoose={chooseAvailable} />
+      {#if brandAssetRegister.state!=='no_active_profile'}<BrandAssetRegisterSummary projection={brandAssetRegister} />{/if}
     </div>
     {#if draftProfile}
       {#if !active || active.id!==draftProfile.id}
@@ -1209,6 +1229,8 @@
         {#key active.id}<DeferredSurface load={brandWorkbenches.referrers.load} props={{}} loadingLabel="Loading review referring origins." unavailableLabel="This review could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='migration'&&active}
         {#key active.id}<DeferredSurface load={brandWorkbenches.migration.load} props={{active,register:brandAssetRegister}} loadingLabel="Loading the DNS migration review." unavailableLabel="The DNS migration review could not be loaded." placeholder="workspace" />{/key}
+      {:else if brandWorkbench==='planned'&&active}
+        {#key active.id}<DeferredSurface load={brandWorkbenches.planned.load} props={{active,now:new Date($reviewClock).toISOString(),requested:page.url.searchParams.get('change-window')||''}} loadingLabel="Loading the planned change comparison." unavailableLabel="The planned change comparison could not be loaded." placeholder="workspace" />{/key}
       {:else if brandWorkbench==='certificates'&&active}
         <DeferredSurface load={brandWorkbenches.certificates.load} props={{active,cases,unavailable:certificateReplayUnavailable}} loadingLabel="Loading certificate events." unavailableLabel="Certificate events could not be loaded." placeholder="workspace" />
       {:else if brandWorkbench==='applications'&&brandsView==='tools'}
@@ -1241,7 +1263,7 @@
     </div>
   </div>
   {#if brandsView==='assets'}
-    <DeferredSurface load={()=>import('#lib/components/BrandAssetRegister.svelte')} props={{projection:brandAssetRegister}} loadingLabel="Loading the selected Brand asset register." unavailableLabel="The Brand asset register could not be loaded. The profile list remains available." onready={deferredBrandReady} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/BrandAssetRegister.svelte')} props={{projection:brandAssetRegister,onchoose:chooseAvailable}} loadingLabel="Loading the selected Brand asset register." unavailableLabel="The Brand asset register could not be loaded. The profile list remains available." onready={deferredBrandReady} placeholder="workspace" />
   {/if}
 </div>
 {/if}

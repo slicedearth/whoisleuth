@@ -85,32 +85,24 @@
   <article class={{ embedded: Boolean(link.parentId) }} aria-labelledby={`${idPrefix}-${link.id}`}>
     <svelte:element this={nested ? 'h4' : 'h3'} id={`${idPrefix}-${link.id}`} class="link-heading">{heading(index + 1)}{link.parentId ? ' · inside another link' : ''}</svelte:element>
     <div class="parts" role="group" aria-label={`Address parts for ${named(index + 1)}`}>
-      <details>
-        <summary>Protocol<code>{parts ? `${parts.protocol}//` : 'Unavailable'}</code></summary>
-        <p>The link requests this protocol. No connection was made or checked.</p>
-      </details>
-      <details class="host">
-        <summary>Hostname<code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code></summary>
-        <p>The full site name, including any subdomains. It may differ from the name in the message.</p>
-      </details>
-      <details>
-        <summary>Registrable domain<code>{link.registrationDomain ?? 'Unavailable'}</code></summary>
-        <p>The part of the hostname that can be registered. This doesn’t identify the operator or confirm registration.</p>
-      </details>
+      <dl>
+        <div><dt>Protocol</dt><dd><code>{parts ? `${parts.protocol}//` : 'Unavailable'}</code></dd></div>
+        <div><dt>Hostname</dt><dd><code><DomainReading name={link.hostname} registration={link.registrationDomain} /></code></dd></div>
+        <div><dt>Registrable domain</dt><dd><code>{link.registrationDomain ?? 'Unavailable'}</code></dd></div>
+      </dl>
       <details bind:open={pathOpen[link.id]}>
         <summary>Path<code>{parts?.pathLabel ?? 'Unavailable'}</code></summary>
         <p>The location on the site, without the query or fragment. It may contain private details.</p>
         {#if pathOpen[link.id] && parts}<code dir="ltr">{parts.path}</code>{/if}
       </details>
       {#if children.length}
-        <details class="inside">
-          <summary>Embedded addresses
-            {#each children as child (child.id)}
-              <code>{child.hostname} · {named(position.get(child.id) ?? 0)}</code>
-            {/each}
-          </summary>
-          <p>These names came from addresses written in parameters of this link. They don’t establish where a visit would lead.</p>
-        </details>
+        <div class="inside">
+          <strong>Embedded addresses</strong>
+          {#each children as child (child.id)}
+            <code>{child.hostname} · {named(position.get(child.id) ?? 0)}</code>
+          {/each}
+          <p>These addresses are written into this link. They don’t establish where a visit would lead.</p>
+        </div>
       {/if}
     </div>
     {#if link.parentId || topLevel.length > 1}{@render boundaryNote(link.hostname)}{/if}
@@ -151,14 +143,19 @@
   article.embedded{margin-block:0 18px;border-top:none;padding-block:8px}
   .link-heading{margin:0 0 12px}dl{display:grid;gap:8px;margin:0}dl>div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:8px}
   dt{color:var(--muted)}dd{margin:0;min-width:0}
-  .parts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:6px;margin-block:10px;align-items:start}
-  .parts details{min-width:0;margin:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  .parts .host{background:var(--selection-surface)}
-  .parts summary{padding:10px 12px;color:var(--interface-accent);font:650 var(--text-sm)/1.4 var(--font-sans)}
-  .parts code{display:block;margin-top:6px;color:var(--text);font:650 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
-  .parts details>code{margin:0 12px 10px}
-  .parts p{margin:0 12px 12px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
-  .parts .inside{grid-column:1/-1;margin-inline-start:14px;border-inline-start:3px solid var(--border-strong)}
+  .parts{margin-block:10px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius-sm);overflow-wrap:anywhere}
+  .parts dl{gap:0}
+  .parts dl>div,.parts summary,.inside{padding:10px 14px}
+  .parts dl>div{align-items:baseline}
+  .parts dl>div+div,.parts details,.inside{margin:0;border-top:1px solid var(--border)}
+  .parts dt,.parts summary,.inside strong{margin:0;font:600 var(--text-sm)/1.4 var(--font-sans)}
+  .parts summary{color:var(--interface-accent)}
+  .parts code{color:var(--text);font:600 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .parts summary code{margin-inline-start:10px;color:var(--muted);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  .parts details>code{display:block;margin:0 14px 10px}
+  .inside code{display:block;margin-top:4px}
+  .parts p{margin:0 14px 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
+  .inside p{margin:6px 0 0}
   article>dl{margin-top:12px}
   details{margin-top:14px}summary{cursor:pointer;min-height:44px;align-content:center}pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
   @media(max-width:700px){dl>div{grid-template-columns:1fr;gap:3px}}

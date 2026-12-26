@@ -138,6 +138,9 @@ using a page as evidence about the submitted name.
 | Conflicting results | Compare the sources and their observation times before drawing a conclusion. |
 | Review the website destination | Follow the recorded redirect steps. A different destination by itself is not a disagreement between sources. |
 
+A caveat that covers several facts is stated once for their group, and an
+unresolved question appears under the fact it affects.
+
 **Key facts** shows the registrar, registration dates, statuses
 and nameservers, then the IP addresses, final website origin, HTTP status and TLS
 certificate. Each value names its source and state. The registry runs the

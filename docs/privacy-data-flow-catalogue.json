@@ -8189,7 +8189,7 @@
       "command": "timeline",
       "capabilityFamilyId": "offline_review",
       "title": "Build same-domain history from saved lookups",
-      "requestPurpose": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total.",
+      "requestPurpose": "Reads 2 to 20 saved observations for one domain, capped at 32 MiB in total. --field also reads Lookup evidence, Case and Bulk session exports, up to 60 copies.",
       "collectionMode": "offline",
       "executionPlanes": [
         "local_cli_offline"
@@ -8250,7 +8250,7 @@
       "scoringEffect": "none",
       "nonInferences": [
         "Missing, unavailable, unsupported, stale, blocked, partial or unobserved evidence never establishes absence, safety, ownership, control, activity or maliciousness.",
-        "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change.",
+        "The command is offline, accepts 2 to 20 bounded inputs for one domain, retains no filenames or raw registry payloads, and does not treat changed collection conditions as a domain change. With --field it compares one registration field across saved Lookups, Lookup evidence, Case exports and Bulk session exports: the publication each copy used, the values it passed over, and when each was observed or only received. It says when a format does not record the reason for a difference.",
         "The command reads only selected bounded local input and makes no network request.",
         "Output remains under the operator's local retention and deletion control."
       ],

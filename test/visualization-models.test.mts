@@ -99,13 +99,7 @@ describe('bounded visualization models', () => {
     assert.equal(projected.timeBasis, 'UTC calendar days');
     assert.equal(projected.windowStart, '2026-06-07');
     assert.equal(projected.windowEnd, '2026-07-04');
-    assert.deepEqual(projected.weekdayLabels.map((item) => item.label), ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
-    assert.deepEqual(projected.weekLabels.map((item) => [item.startDate, item.endDate]), [
-      ['2026-06-07', '2026-06-13'],
-      ['2026-06-14', '2026-06-20'],
-      ['2026-06-21', '2026-06-27'],
-      ['2026-06-28', '2026-07-04'],
-    ]);
+    assert.deepEqual([projected.days[0]?.date, projected.days.at(-1)?.date], ['2026-06-07', '2026-07-04']);
     const firstDay = projected.days.find((day) => day.date === '2026-07-01');
     assert.ok(firstDay);
     assert.equal(firstDay?.checks, 2);

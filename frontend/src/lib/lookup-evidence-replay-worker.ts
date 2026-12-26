@@ -1,4 +1,6 @@
 import type { RetainedDeployment, EndpointSightings } from './lookup-evidence-replay-worker-model.ts';
+import type { RetainedRecheckRead } from './analysis/case-recheck-retained-evidence.ts';
+import type { RetainedRegistrationCopy } from '../../../lib/registration-field-history.mts';
 import type { RecoveryPublication } from '../../../lib/registration-recovery.mts';
 import type { LookupEvidenceReplay } from './analysis/lookup-evidence-replay.ts';
 import type { DnsExposureReplay, ZeekDnsPreview } from '../../../packages/interchange/zeek-dns-preview.mts';
@@ -14,6 +16,8 @@ export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceRep
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'recovery' }>, signal: AbortSignal): Promise<RecoveryPublication>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'read' }>, signal: AbortSignal): Promise<LookupEvidenceReplay>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'compare' }>, signal: AbortSignal): Promise<LookupEvidenceReplayComparison>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'recheck_facts' }>, signal: AbortSignal): Promise<RetainedRecheckRead[]>;
+export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'registration_copies' }>, signal: AbortSignal): Promise<RetainedRegistrationCopy[]>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'renewal' }>, signal: AbortSignal): Promise<LookupEvidenceRenewalBatch>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'zeek' }>, signal: AbortSignal): Promise<ZeekDnsPreview>;
 export function runLookupEvidenceReplayWorker(request: Extract<LookupEvidenceReplayRequest, { kind: 'zeek_cohort' }>, signal: AbortSignal): Promise<DnsExposureReplay>;

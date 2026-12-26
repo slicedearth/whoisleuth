@@ -420,6 +420,16 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await observation.getByRole('button', { name: 'Pin evidence', exact: true }).click();
   await expect(observation.locator('ol.records').first().locator('li')).toHaveCount(1);
 
+  // Closure guidance stays folded until a decision or response gives the Case something to close.
+  await openCaseSection(page, 'Summary');
+  const closing = page.getByRole('region', { name: 'Next reviews before pausing or closing this Case', exact: true });
+  const completionReview = page.locator('.completion-review > summary');
+  await expect(completionReview).toBeVisible();
+  await expect(closing).toHaveCount(0);
+  await completionReview.click();
+  await expect(closing).toBeVisible();
+  await completionReview.click();
+
   await openCaseSection(page, 'Assessment');
   const assessment = workspace.getByRole('region', { name: 'Case assessment', exact: true });
   await assessment.getByRole('combobox', { name: 'Disposition', exact: true }).selectOption('suspicious');
@@ -596,6 +606,8 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   expect(stored.actions[0]!.history.at(-1)).toMatchObject({ occurredAt: '2026-09-10T10:30:20.678Z', sourceClass: 'provider', evidencePinId: stored.evidencePins[0]!.id, limitations: ['Receipt confirms review only, not removal.'] });
   expect(collectionRequests).toBe(0);
   await expectNoHorizontalOverflow(page);
+  await openCaseSection(page, 'Summary');
+  await expect(closing).toBeVisible();
 });
 
 test('Quick recipient refresh invalidates approval and stale manual previews cannot be copied', async ({ page }) => {

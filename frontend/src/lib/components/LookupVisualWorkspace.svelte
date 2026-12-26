@@ -212,7 +212,8 @@
   .visual-tabs{display:flex;flex:0 0 auto;gap:6px;border-bottom:1px solid var(--border)}
   .visual-tabs button{display:flex;align-items:center;gap:7px;min-height:44px;padding:7px 9px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);font:650 var(--text-xs) var(--font-sans);cursor:pointer}
   .visual-tabs button span{display:grid;min-width:21px;height:21px;place-items:center;padding:0 5px;border:1px solid var(--border);border-radius:999px;background:var(--panel);color:var(--text)}
-  .visual-tabs button:hover,.visual-tabs button.active{border-color:var(--interface-accent);color:var(--text)}
+  .visual-tabs button:hover{border-color:var(--border-strong);color:var(--text)}
+  .visual-tabs button.active{border-color:var(--interface-accent);color:var(--interface-accent)}
   .visual-tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .visual-panel{min-width:0;margin-top:10px}
   .visual-panel>:global(*+*){margin-top:10px}

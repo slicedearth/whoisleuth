@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: 25 December 2026.
+Last updated: 27 December 2026.
 
 This notice describes the public WHOISleuth deployment. A self-hosted operator
 must adapt it when hosting, authentication, enabled providers, retention or
@@ -14,6 +14,23 @@ deliberate actions.
 The generated [privacy/data-flow catalogue](docs/privacy-data-flow-catalogue.md)
 and [JSON reference](docs/privacy-data-flow-catalogue.json) list the recipients,
 retention classes and export boundaries for each capability.
+
+## Find your task
+
+This table is a way into the notice. The sections below cover the limits and
+exceptions.
+
+| Task | Sent | Kept |
+| --- | --- | --- |
+| Run a Lookup or Bulk scan | The name or IP address, to this service and the sources in the plan. Some checks contact the site. | Results can stay in the tab. Saved work stays local. Temporary caches and hosting logs can also apply. |
+| Review a link, message or file | Nothing. Links are not opened. | Nothing, until you save a review or its original. |
+| Save Cases, Brands or watchlists | Nothing. | In this browser until you delete it, or in the folder you chose for the local application. |
+| Schedule monitoring | The list to this deployment for scheduled checks. Configured alerts can notify an external service. | Encrypted at rest but shared with everyone signed in to this deployment. Backups can outlast deletion. |
+| Use optional Lookup intelligence | The registrable domain, to each selected provider. | By the provider, under its own terms. |
+| Prepare a report or evidence package | Nothing. You choose whether to send it. | In the files you download. |
+| Use the CLI | Networked commands contact their sources from your machine. Offline commands send nothing. | In the files you choose to write. |
+| Back up or restore | Nothing. | In the backup file, and in the workspace you restore into. |
+| Contact the project | A verification token and contact category. Your message goes only in the email you send. | Not kept by WHOISleuth. |
 
 ## Practical summary
 
@@ -64,7 +81,7 @@ Many registration sources redact personal contact fields. WHOISleuth relays or
 normalises what the selected source publishes; it does not build a separate
 registrant database.
 
-The public synthetic demo uses fixed fictional evidence on reserved domains and
+The public demo is a fictional example. It uses fixed evidence on reserved domains and
 does not query a live target or write protected workspace data.
 Its Case-form practice keeps edits and unfinished forms only in page memory.
 Restarting, reloading or leaving discards them; it does not open the saved-work
@@ -748,9 +765,11 @@ worker retains only the bounded application-encrypted compact watchlist
 projection, including each member's check time, source-labelled registration
 baselines, the changes that still await a review, the number of reviewed ones
 and short codes for them, when they were last reviewed, and ordinary storage
-metadata needed to operate it. The configured
-store (the hosting platform's Blob store or a private SQLite file on a
-self-hosted Node installation) receives ciphertext, not the browser workspace
+metadata needed to operate it. The encrypted history can also keep the number
+of domains with a limited page or favicon comparison for each check. Missing
+counts are not inferred. This adds no website requests. The configured store
+(the hosting platform's Blob store or a private SQLite file on a self-hosted
+Node installation) receives ciphertext, not the browser workspace
 or an embedded key. The configured worker runtime receives the encryption key
 through its deployment environment, so an operator or hosting runtime with
 environment access can decrypt the state while configured. Anyone signed in
@@ -929,6 +948,13 @@ account aliases. Local command output includes the supplied aliases;
 handle it
 privately.
 
+The planned change comparison reads a rehearsal you choose beside changes
+already retained in this browser. The field history comparison reads the copies
+kept in a Case and the Lookup, Bulk or evidence files you choose, in the
+browser or with `timeline --field`. Both run locally and make no request. The plan for due
+questions checks originals already kept in the workspace first; opening it
+sends nothing, and any later check starts from its own page.
+
 DNS change verification compares a selected rehearsal with an admitted later
 Lookup locally. It shows only the domain, NS/DS values, comparison states and
 their times. When the intended MX check is selected, it also shows the
@@ -1059,6 +1085,13 @@ The optional sightings check compares one chosen destination hostname or the
 selected file's whole-file digest with retained Case metadata in the open
 workspace. It does not read saved original bytes, open the destination, upload,
 link, or save a match, or add it to the review download.
+
+The comparison of reported messages reads two to twelve selected files locally,
+each in its own worker. It lists displayed names, addresses in extracted text, link hosts,
+addresses inside links and QR hosts with their file and page or message part.
+File names and hosts stay in the current view. Nothing is opened, uploaded,
+saved or added to a Case, and clearing the comparison, leaving the page or
+switching workspace removes it.
 
 The forwarded-email comparison reads selected EML files locally, returns only
 file-position and digest matches and review coverage, and does not store or

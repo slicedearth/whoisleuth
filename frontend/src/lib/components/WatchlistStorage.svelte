@@ -2,12 +2,14 @@
   import { measureWatchlists, type Watchlists } from '#lib/watchlists.ts';
   import { reviewWatchlistStorage, share, storageDetailText, storageSize, type WatchlistStorageReview } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
-  let { watchlists, known, refreshing }: {
+  let { watchlists, known, refreshing, shownReview = $bindable(null) }: {
     watchlists: Watchlists;
     /** The review of exactly these lists. Larger lists are measured where they are read or saved. */
     known: WatchlistStorageReview | null;
     /** The lists are being read again, and larger ones come back measured. */
     refreshing: boolean;
+    /** The review on screen, for the parts of the page around this section. */
+    shownReview?: WatchlistStorageReview | null;
   } = $props();
   const current = $derived(watchlists);
   let measured = $state.raw<Readonly<{ watchlists: Watchlists; review: WatchlistStorageReview }> | null>(null);
@@ -16,7 +18,7 @@
   const lists = $derived([...(review?.lists ?? [])].sort((left, right) => right.bytes - left.bytes));
   // Once shown, the section keeps its place, its focus and an open disclosure while other lists are measured.
   let shown = $state(false), open = $state(false);
-  $effect(() => { if (review) shown = true; });
+  $effect(() => { if (review) shown = true; shownReview = review; });
 
   // Sizing packs every list, so it waits until the page has been drawn. Larger lists are sized away from the page.
   $effect(() => {
@@ -31,7 +33,7 @@
 </script>
 
 {#if review || shown}
-  <section class="storage card" aria-labelledby="watchlist-storage-title" aria-busy={!review}>
+  <section class="storage" aria-labelledby="watchlist-storage-title" aria-busy={!review}>
     <h2 id="watchlist-storage-title">Watchlist storage</h2>
     <div class="uses">
       <label>All lists <span>{review ? `${storageSize(review.bytes)} of ${storageSize(review.maximumBytes)}` : 'Measuring…'}</span>
@@ -62,7 +64,7 @@
 {/if}
 
 <style>
-  .storage{display:grid;gap:12px;margin-top:16px;padding:var(--card-pad);min-width:0}
+  .storage{display:grid;gap:12px;min-width:0}
   h2,p,dl,dd{margin:0}
   h2{font-size:var(--text-md)}
   .uses{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}

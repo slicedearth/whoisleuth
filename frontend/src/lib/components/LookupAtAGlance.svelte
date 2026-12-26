@@ -9,7 +9,6 @@
   import type { LookupSummarySignal } from '#lib/analysis/lookup-summary-model.ts';
   import { lookupQuestionsNeedingEvidence, type LookupClaimReadiness } from '#lib/analysis/lookup-claim-readiness.ts';
   import { requirementStateLabel } from '#lib/analysis/lookup-requirement-display.ts';
-  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import StatusMark from './StatusMark.svelte';
 
   let {
@@ -40,8 +39,20 @@
   const factsById = $derived(new Map(glance.items.map((item) => [item.factId, item])));
   let selectedMetricId = $state<LookupAtAGlanceGroupId | null>(null);
   const selectedMetric = $derived(
-    metricGroups.find((metric) => metric.id === selectedMetricId) ?? null,
+    metricGroups.find((metric) => metric.id === selectedMetricId && metric.count > 0) ?? null,
   );
+  // A limitation that several listed facts share is stated once, above them.
+  const sharedLimitations = $derived.by(() => {
+    const labels = new Map<string, string[]>();
+    for (const item of selectedMetric?.displayedItems ?? []) {
+      for (const text of new Set([...item.limitations, ...item.contributors.flatMap((source) => source.limitations)])) {
+        const known = labels.get(text);
+        if (known) known.push(item.label); else labels.set(text, [item.label]);
+      }
+    }
+    return new Map([...labels].filter(([, names]) => names.length > 1));
+  });
+  const NOTHING_SHARED: ReadonlyMap<string, readonly string[]> = new Map();
   const descriptionId = $props.id();
 
   // One existing unresolved question to check first: the existing ranking's
@@ -110,7 +121,8 @@
   }
 </script>
 
-{#snippet factDetail(item: LookupAtAGlanceItem)}
+{#snippet factDetail(item: LookupAtAGlanceItem, shared: ReadonlyMap<string, readonly string[]>)}
+  {const sourceLimitations = $derived(new Set(item.contributors.flatMap((source) => source.limitations)))}
   <a class="metric-item-link" href={item.destination}>
     <strong>{item.label}</strong>
     <small><span class="state-label">{item.statePresentation.label}</span> · {item.detail}</small>
@@ -124,7 +136,7 @@
             <small>{contributor.provenancePresentation.label} · {contributor.evidencePresentation.label}</small>
           </span>
           <p class="source-time">Observed {#if contributor.observedAt}<time datetime={contributor.observedAt}>{formatDate(contributor.observedAt)}</time>{:else}time unavailable{/if}</p>
-          {#each contributor.limitations as limitation}
+          {#each contributor.limitations.filter((text) => !shared.has(text)) as limitation}
             <p class="limitation"><strong>Limitation:</strong> {limitation}</p>
           {/each}
           {#if contributor.references.length}
@@ -139,7 +151,7 @@
   {#each item.contradictions as contradiction}
     <p class="limitation"><strong>Disagreement:</strong> {contradiction}</p>
   {/each}
-  {#each item.limitations as limitation}
+  {#each item.limitations.filter((text) => !shared.has(text) && !sourceLimitations.has(text)) as limitation}
     <p class="limitation fact-limitation"><strong>Limitation:</strong> {limitation}</p>
   {/each}
   <p class="action-facts">Technical reference: <code>{item.factId}</code></p>
@@ -170,7 +182,7 @@
           {#each nextAction.contributingFactIds as factId (factId)}
             {const item = $derived(factsById.get(factId))}
             <li class="metric-item" data-fact-id={factId}>
-              {#if item}{@render factDetail(item)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
+              {#if item}{@render factDetail(item, NOTHING_SHARED)}{:else}<p>Source details unavailable for <code>{factId}</code>.</p>{/if}
             </li>
           {/each}
         </ul>
@@ -203,27 +215,38 @@
     {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
       {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
-        <button
-          type="button"
-          class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
-          data-metric-id={metric.id}
-          data-tone={metric.presentation.tone}
-          data-count={metric.count}
-          data-displayed-count={metric.displayedItems.length}
-          data-omitted-count={metric.omittedCount}
-          aria-describedby={`${descriptionId}-${metric.id}`}
-          aria-expanded={selectedMetricId === metric.id}
-          aria-controls={selectedMetric ? 'lookup-metric-detail' : undefined}
-          onclick={() => toggleMetric(metric.id)}
-        >
+        {const countProps = $derived({
+          'data-metric-id': metric.id,
+          'data-tone': metric.presentation.tone,
+          'data-count': metric.count,
+          'data-displayed-count': metric.displayedItems.length,
+          'data-omitted-count': metric.omittedCount,
+          'aria-describedby': `${descriptionId}-${metric.id}`,
+        })}
+        {#snippet countLabel()}
           <span class="metric-value">
             <StatusMark name={metric.presentation.icon} size={18} className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
           <span class="metric-label">{metric.presentation.label}</span>
-          <span class="metric-action" aria-hidden="true"><DisclosureToggleIcon expanded={selectedMetricId === metric.id} /></span>
+        {/snippet}
+        {#if metric.count}
+          <button
+            type="button"
+            class={[`metric-trigger tone-${metric.presentation.tone}`, { selected: selectedMetricId === metric.id }]}
+            {...countProps}
+            aria-expanded={selectedMetricId === metric.id}
+            aria-controls={selectedMetric ? 'lookup-metric-detail' : undefined}
+            onclick={() => toggleMetric(metric.id)}
+          >
+            {@render countLabel()}
             <span class="sr-only">{selectedMetricId === metric.id ? 'Close' : 'Details'}</span>
-        </button>
+          </button>
+        {:else}
+          <span class="metric-trigger" role="group" aria-label={`0 ${metric.presentation.label}`} title={metric.emptyMessage} {...countProps}>
+            {@render countLabel()}
+          </span>
+        {/if}
         <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
       {/each}
       <p class="metric-note">{findings ? 'Showing findings first. Restore overview to see all coverage counts.' : 'Complete and limited describe evidence coverage; neither state establishes safety.'}</p>
@@ -244,12 +267,15 @@
       <header>
         <strong>{selectedMetric.count} {selectedMetric.presentation.label}</strong>
         <p>{selectedMetric.presentation.explanation}</p>
+        {#each sharedLimitations as [limitation, labels] (limitation)}
+          <p class="limitation"><strong>Limitation for {labels.length === selectedMetric.displayedItems.length ? 'every fact below' : labels.join(', ')}:</strong> {limitation}</p>
+        {/each}
       </header>
       {#if selectedMetric.displayedItems.length}
         <ul class="metric-items">
           {#each selectedMetric.displayedItems as item (item.factId)}
             <li class="metric-item" data-fact-id={item.factId}>
-              {@render factDetail(item)}
+              {@render factDetail(item, sharedLimitations)}
             </li>
           {/each}
         </ul>
@@ -380,12 +406,13 @@
   .glance-header:has(.check-first) .metrics{padding-left:20px;border-left:1px solid var(--border)}
   h4{margin:0;min-width:0;font:700 var(--text-lg) var(--font-heading)}
   .metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;width:100%}
-  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
-  .metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
+  .metric-trigger{display:grid;grid-template-columns:auto minmax(0,1fr);min-width:0;min-height:44px;align-items:center;gap:7px;padding:7px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel-raised);color:var(--muted);font:var(--text-xs) var(--font-sans);text-align:left;cursor:pointer}
+  span.metric-trigger{cursor:default;border-color:transparent;background:none}
+  button.metric-trigger .metric-label{color:var(--interface-accent);font-weight:650}
+  button.metric-trigger:hover{border-color:var(--border-strong);background:var(--control-hover)}
   .metric-trigger.selected{border-color:var(--accent);background:var(--selection-surface)}
   .metric-trigger:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-  .metric-action{display:grid;place-items:center;justify-self:center;color:var(--muted)}
-  .metric-trigger:is(:hover,:focus-visible,.selected) .metric-action{color:var(--interface-accent)}
+
   .metric-value{display:inline-flex;align-items:center;gap:6px;min-width:0}
   .metric-label{font-weight:560;min-width:0;overflow-wrap:break-word}
   .metric-value>strong{color:var(--text);font:700 var(--text-md) var(--font-heading);font-variant-numeric:tabular-nums}
@@ -448,11 +475,10 @@
   @container(max-width:420px){
     .glance-header{gap:var(--space-2);margin-bottom:var(--space-2)}
     .check-first{padding-bottom:var(--space-2)}
-    .metric-trigger{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"value action" "label label";gap:2px 6px;padding-block:4px}
+    .metric-trigger{grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "label";gap:2px 6px;padding-block:4px}
     .metric-trigger,.metric-value>strong{line-height:1.2}
     .metric-value{grid-area:value}
     .metric-label{grid-area:label}
-    .metric-action{grid-area:action}
   }
   @container(max-width:280px){
     .metric-trigger{padding-inline:5px}

@@ -179,7 +179,7 @@ test('the preview and later checks agree on repeatable sequences, and the previe
     'brief change': { steps: [row(1, { hasMx: true }), row(2), row(3)], prompts: ['No mail server (MX)'], others: [], queue: true },
     'source switch': { steps: [row(1, { registrationSource: 'whois', registrarName: 'EXAMPLE REGISTRAR PTY LTD' }), row(2)], prompts: [], others: [], queue: false },
     'partial capture': { steps: [partial(1), partial(2)], prompts: [], others: [], queue: false },
-    'failed check': { steps: [failed(1), row(2)], prompts: [], others: [], queue: false, limits: /1 check had at least one domain without a complete answer/u },
+    'failed check': { steps: [failed(1), row(2)], prompts: [], others: [], queue: false, limits: /1 check had at least one domain without a conclusive registration answer/u },
     'Fast checks only': { steps: [fast(1), fast(2)], prompts: [], others: [], queue: false, limits: /2 checks were Fast checks and could not test website or mail/u },
   };
   for (const [label, { steps, prompts, others, queue, limits }] of Object.entries(sequences)) {

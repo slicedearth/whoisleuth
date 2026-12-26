@@ -244,7 +244,7 @@ export function previewWatchConditions(entry: WatchlistEntry, domain: string, id
   const limits = [
     entry.history.length ? `This uses the last ${plural(entry.history.length, 'check')} and any older change that still awaits review. Earlier reviewed changes are not kept.` : 'No check of this list is saved.',
     fast && ids.some(id => watchConditionDefinition(id).needs === 'deep') ? `${plural(fast, 'check was a Fast check', 'checks were Fast checks')} and could not test website or mail conditions.` : '',
-    partial ? `${plural(partial, 'check')} had at least one domain without a complete answer. The history does not say which.` : '',
+    partial ? `${plural(partial, 'check')} had at least one domain without a conclusive registration answer. The history does not say which.` : '',
     undetailed ? `${plural(undetailed, 'change')} in this list ${undetailed === 1 ? 'was' : 'were'} counted without a domain.` : '',
     unsourced ? `${plural(unsourced, 'change was', 'changes were')} saved without ${unsourced === 1 ? 'its' : 'their'} publisher, so this cannot show whether the earlier value came back.` : '',
     unordered ? `${plural(unordered, 'change was', 'changes were')} saved without a check time for this domain, so this cannot show whether the earlier value came back.` : '',

@@ -4,6 +4,7 @@
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import PublicConsoleCta from '#lib/components/PublicConsoleCta.svelte';
+  import PublicInputDoorway from '#lib/components/PublicInputDoorway.svelte';
   import PublicGoalPaths from '#lib/components/PublicGoalPaths.svelte';
   import PublicReferenceDocument from '#lib/components/PublicReferenceDocument.svelte';
   import PublicResourceCards from '#lib/components/PublicResourceCards.svelte';
@@ -13,6 +14,7 @@
     commonMistakes,
     glossaryTerms,
     guideFaqs,
+    publicInputRoutes,
     referenceGuides,
     resourceGuideGoals,
     resultStates,
@@ -62,10 +64,11 @@
     };
   });
   const resourceSections = [
-    { href: '#directory', label: 'Product references' },
-    { href: '#start', label: 'Choose a task' },
-    { href: '#topics', label: 'Evidence guides' },
+    { href: '#start', label: 'Choose an input' },
+    { href: '#tasks', label: 'Follow a task step by step' },
     { href: '#practice', label: 'Practise with fictional evidence' },
+    { href: '#directory', label: 'Reference library' },
+    { href: '#topics', label: 'Evidence guides' },
     { href: '#tools', label: 'Choose the right tool' },
     { href: '#files', label: 'File compatibility' },
     { href: '#try-evidence', label: 'What does the evidence tell you?' },
@@ -89,30 +92,40 @@
 <PublicReferenceDocument
   currentHref="/resources"
   eyebrow="Resources"
-  title="Guides for common investigation tasks"
-  summary={['Choose a task, read a focused evidence guide, or practise with fictional examples.']}
+  title="What are you working with?"
+  summary={['Choose an input for its first useful step.']}
   sections={resourceSections}
 >
-  {#snippet actions()}
-    <a class="primary" href="/demo">Try the synthetic demo</a><PublicConsoleCta />
-  {/snippet}
+<section id="start" aria-label="Choose an input">
+  <PublicInputDoorway inputs={publicInputRoutes} />
+  <div class="start-links reference-actions"><a class="text-link" href="/demo">Try the fictional example</a><PublicConsoleCta /></div>
+</section>
 
-<nav id="directory" class="reference-pages" aria-label="Product references">
+<section id="tasks" class="resource-section" aria-labelledby="tasks-title">
+  <div class="section-intro"><h2 id="tasks-title">Follow a task step by step</h2><p>Each guide lists what you need and includes a fictional example.</p></div>
+  <PublicGoalPaths goals={resourceGuideGoals} linkSteps ariaLabel="Common WHOISleuth tasks" />
+</section>
+
+<section id="practice" class="resource-section" aria-labelledby="practice-title">
+  <div class="section-intro"><h2 id="practice-title">Practise with fictional evidence</h2><p>Try three short exercises or <a href="/demo#case-practice">work through a Case from evidence review to recheck</a>. Case scenarios include exact-page scope, shared platforms, conflicting captures, account actions and source reuse.</p></div>
+  {#if !practiceOpen}<button class="primary" type="button" onpointerenter={preloadPractice} onfocus={preloadPractice} onclick={() => practiceOpen = true}>Open offline practice</button>{/if}
+  {#if practiceOpen}<DeferredSurface load={() => import('#lib/components/OfflineInvestigationScenarios.svelte')} props={{}} loadingLabel="Loading offline practice." unavailableLabel="Offline practice could not be loaded." />{/if}
+</section>
+
+<section id="directory" class="resource-section" aria-labelledby="directory-title">
+  <div class="section-intro"><h2 id="directory-title">Reference library</h2></div>
+<nav class="reference-pages" aria-label="Product references">
   {#each PUBLIC_RESOURCE_HUB_GROUPS as group}
     <div>
-      <h2>{group.label}</h2>
+      <h3>{group.label}</h3>
       <ul>
         {#each group.items as item}
-          <li><a href={item.href}>{item.label}<IntelligenceIcon name="arrow-right" size={15} /></a></li>
+          <li><a href={item.href}>{item.label}</a></li>
         {/each}
       </ul>
     </div>
   {/each}
 </nav>
-
-<section id="start" class="resource-section" aria-labelledby="start-title">
-  <div class="section-intro"><h2 id="start-title">Choose a task</h2></div>
-  <PublicGoalPaths goals={resourceGuideGoals} linkSteps ariaLabel="Common WHOISleuth tasks" />
 </section>
 
 <section id="topics" class="resource-section" aria-labelledby="topics-title">
@@ -135,12 +148,6 @@
   {:else}
     <p>No matching guide. Try a shorter term or clear the filter.</p>
   {/if}
-</section>
-
-<section id="practice" class="resource-section" aria-labelledby="practice-title">
-  <div class="section-intro"><h2 id="practice-title">Practise with fictional evidence</h2><p>Try three short exercises or <a href="/demo#case-practice">work through a Case from evidence review to recheck</a>. Case scenarios include exact-page scope, shared platforms, conflicting captures, account actions and source reuse.</p></div>
-  {#if !practiceOpen}<button class="primary" type="button" onpointerenter={preloadPractice} onfocus={preloadPractice} onclick={() => practiceOpen = true}>Open offline practice</button>{/if}
-  {#if practiceOpen}<DeferredSurface load={() => import('#lib/components/OfflineInvestigationScenarios.svelte')} props={{}} loadingLabel="Loading offline practice." unavailableLabel="Offline practice could not be loaded." />{/if}
 </section>
 
 <section id="tools" class="resource-section" aria-labelledby="tools-title">
@@ -166,14 +173,15 @@
   <div class="section-intro"><h2 id="reference-title">Product and source references</h2><p>Check how a domain ending is handled, or <a href="/cli#task-examples">follow a browser task through the terminal</a>.</p></div>
   <div class="tool-guide">
     {#each referenceGuides as resource}
-      <details class="tool-entry compact-disclosure" id={`reference-${resource.id}`}>
-        <summary><span><strong>{resource.name}</strong><span>{resource.useWhen}</span></span></summary>
+      <article class="tool-entry direct-reference" id={`reference-${resource.id}`}>
+        <h3><a href={resource.href}>{resource.name}</a></h3>
+        <p>{resource.useWhen}</p>
         <dl>
           <div><dt>What you provide</dt><dd>{resource.input}</dd></div>
           <div><dt>What you receive</dt><dd>{resource.result}</dd></div>
-          <div><dt>What to do next</dt><dd>{resource.next} <a href={resource.href}>Open {resource.name.toLowerCase()}</a></dd></div>
+          <div><dt>What to do next</dt><dd>{resource.next}</dd></div>
         </dl>
-      </details>
+      </article>
     {/each}
   </div>
 </section>
@@ -262,18 +270,24 @@
   .source-story p{margin:0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   @container(max-width:32rem){.source-story ul{grid-template-columns:minmax(0,1fr)}}
   .tool-guide{display:grid;gap:8px}.tool-entry{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
-  .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px}
+  .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px;background:var(--panel)}
   .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}
   .resource-section{padding:var(--section-gap) 0;border-top:1px solid var(--border)}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:0 0 .65rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.25 var(--font-sans);letter-spacing:-.025em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
-  .reference-pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,3vw,44px);margin-bottom:var(--section-gap)}
-  .reference-pages h2{padding-top:14px;margin:0 0 8px;border-top:1px solid var(--border-strong);color:var(--muted);font:var(--nav-caption);letter-spacing:.07em;text-transform:uppercase}
+  #start{padding-bottom:var(--section-gap)}
+  .start-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px;margin-top:12px}
+  .start-links :global(a){display:inline-flex;align-items:center;min-height:44px}
+  .reference-pages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,3vw,44px)}
+  .reference-pages h3{padding-top:14px;margin:0 0 8px;border-top:1px solid var(--border-strong);color:var(--muted);font:var(--nav-caption);letter-spacing:.07em;text-transform:uppercase}
   .reference-pages ul{margin:0;padding:0;list-style:none}
-  .reference-pages a{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;color:var(--text);font:600 var(--text-sm)/1.45 var(--font-sans);overflow-wrap:anywhere;text-decoration:none}
-  .reference-pages a :global(svg){flex:none;color:var(--interface-accent)}
-  .reference-pages a:is(:hover,:focus-visible){color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
+  .reference-pages a{display:flex;align-items:center;min-height:44px;font:600 var(--text-sm)/1.45 var(--font-sans);overflow-wrap:anywhere}
+  .reference-pages a,.direct-reference a{color:var(--interface-accent);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 44%,transparent);text-underline-offset:.2em}
+  .reference-pages a:is(:hover,:focus-visible),.direct-reference a:is(:hover,:focus-visible){text-decoration-color:currentColor}
+  .direct-reference h3{margin:12px 18px 0;font:680 var(--text-md)/1.4 var(--font-heading)}
+  .direct-reference a{display:inline-flex;align-items:center;min-height:44px}
+  .direct-reference p{margin:0 18px 14px;color:var(--muted);font-size:var(--text-sm)}
   @media(max-width:700px){
     .reference-pages{grid-template-columns:minmax(0,1fr);gap:8px}
-    .reference-pages h2{margin-bottom:0}
+    .reference-pages h3{margin-bottom:0}
     .reference-pages ul{display:flex;flex-wrap:wrap;gap:0 20px}
     .reference-pages a{font-size:var(--text-xs)}
   }

@@ -1,7 +1,6 @@
 <script lang="ts">
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { tick } from 'svelte';
-  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import Pagination from '#lib/components/Pagination.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
@@ -10,7 +9,8 @@
   import WatchlistDomainMetadata from '#lib/components/WatchlistDomainMetadata.svelte';
   import WatchlistCheck from '#lib/components/WatchlistCheck.svelte';
   import WatchlistDomainChooser from '#lib/components/WatchlistDomainChooser.svelte';
-  import WatchlistStorage from '#lib/components/WatchlistStorage.svelte';
+  import WatchlistManagement from '#lib/components/WatchlistManagement.svelte';
+  import WatchlistSummary from '#lib/components/WatchlistSummary.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
   import type { WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import type { WaitingWatchlistRow, WaitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
@@ -22,7 +22,6 @@
     saveWatchlistReviews,
     updateWatchContexts,
     watchlistHistoryDomains,
-    watchlistActiveDomains,
     type WatchlistEntry,
     type MeasuredWatchlists,
     type Watchlists,
@@ -53,6 +52,7 @@
     review,
     onreviewed,
     linked,
+    comparison = '',
   }: {
     watchlists: Watchlists;
     /** The storage review of exactly these lists, once there is one. */
@@ -81,11 +81,12 @@
     onreviewed: (saved: MeasuredWatchlists) => void;
     /** A link opened this list and leads to one of its parts, so the whole list is drawn before that part gets the focus. */
     linked: boolean;
+    /** The shared change that the link names. */
+    comparison?: string;
   } = $props();
 
   const PAGE_SIZE=25;
   let page=$state(1);
-  let componentRoot=$state<HTMLElement>();
   let reasons=$state<WatchlistDomainMetadata>();
   const pageCount=$derived(Math.max(1,Math.ceil(names.length/PAGE_SIZE)));
   const currentPage=$derived(Math.min(page,pageCount));
@@ -129,7 +130,24 @@
   const currentDomainEvidence=$derived(entry?.results.find(record=>record.domain===focusedDomain));
   // The page passes all of its values again when any one of them changes.
   const savedEntry=$derived(entry);
-  const waitingCount=(name:string)=>new Set(review.lists.get(name)?.filter(row=>!row.setAside).map(row=>row.domain)).size;
+  let managing=$state(false),storageReview=$state.raw<WatchlistStorageReview|null>(null);
+  // What the reader asked to see of the open list. Its history leads when that was asked for, and the waiting changes then take one line.
+  let asked=$state.raw<Readonly<{name:string;part:'changes'|'history'}>>({name:'',part:'changes'});
+  const waiting=$derived(review.lists.get(selected)??[]);
+  const short=$derived(!linked&&asked.name===selected&&asked.part==='history'&&waiting.length>0);
+  async function openList(name:string,part:'changes'|'history'){
+    setSelected(name);
+    setChangedOnly(false);
+    asked={name,part};
+    await tick();
+    document.getElementById(part==='changes'?'watch-review-title':'watchlist-history')?.focus();
+  }
+  async function closeList(){
+    const place=pagedNames.indexOf(selected);
+    setSelected('');
+    await tick();
+    document.getElementById(`watchlist-${place}-history`)?.focus();
+  }
   const checked=$derived(new Map(entry?.results.map(row=>[row.domain,row])));
   async function reschedule(row:WaitingWatchlistRow,reviewDueAt:string|null){
     if(!row.context)throw new Error('This domain has no saved watch context. Nothing was changed.');
@@ -155,78 +173,22 @@
     await reasons?.edit(row.domain,row.brandProfileId);
   }
   function setPage(value:number){page=Math.min(pageCount,Math.max(1,Math.trunc(value)));}
-  async function removeAndFocus(name:string){
-    const origin=document.activeElement;
-    const owner=componentRoot;
-    const previousIndex=names.indexOf(name);
-    await remove(name);
-    await tick();
-    const active=document.activeElement;
-    if(!owner?.isConnected||(active instanceof HTMLElement&&active!==origin&&active!==document.body&&active.isConnected))return;
-    if(names.includes(name)){if(origin instanceof HTMLElement&&origin.isConnected)origin.focus();return;}
-    const next=names[Math.min(Math.max(0,previousIndex),names.length-1)];
-    if(next)page=Math.floor(names.indexOf(next)/PAGE_SIZE)+1;
-    await tick();
-    const activeAfterPageChange=document.activeElement;
-    if(!owner.isConnected||(activeAfterPageChange instanceof HTMLElement&&activeAfterPageChange!==origin&&activeAfterPageChange!==document.body&&activeAfterPageChange.isConnected))return;
-    const target=(next?document.getElementById(`watchlist-delete-${next}`):null)
-      ??document.getElementById('empty-watchlist-open-bulk')
-      ??document.getElementById('watchlist-import');
-    if(target instanceof HTMLElement)target.focus();
-  }
-  async function clearAllAndFocus(){
-    const origin=document.activeElement;
-    const owner=componentRoot;
-    const previousCount=names.length;
-    await clearAll();
-    await tick();
-    const active=document.activeElement;
-    if(!owner?.isConnected||(active instanceof HTMLElement&&active!==origin&&active!==document.body&&active.isConnected))return;
-    if(names.length===previousCount){if(origin instanceof HTMLElement&&origin.isConnected)origin.focus();return;}
-    const target=document.getElementById('empty-watchlist-open-bulk')??document.getElementById('watchlist-import');
-    if(target instanceof HTMLElement)target.focus();
-  }
   $effect(()=>{if(page>pageCount)page=pageCount;});
 </script>
 
-<section class="wl-toolbar" bind:this={componentRoot} aria-label="Watchlist files">
-  <div class="top-actions toolbar">
-    <label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label>
-    {#if names.length}
-      <button class="btn" onclick={downloadWatchlists}>Export JSON</button>
-      <button class="btn danger" onclick={() => void clearAllAndFocus()}>Clear all watchlists</button>
-    {/if}
-  </div>
-</section>
-{#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
-
 {#if names.length}
-  <section class="watchlists card">
-    <p class="scroll-hint">Scroll across for all watchlist columns and actions.</p>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every watchlist column -->
-    <div class="table-wrap" role="region" aria-label="Saved watchlists" tabindex="0" {@attach horizontalKeyboardScroll}>
-      <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Domains</th><th scope="col">Checks</th><th scope="col">Latest changes</th><th scope="col">Awaiting review</th><th scope="col">Updated</th><th scope="col">Actions</th></tr></thead>
-        <tbody>{#each pagedNames as name}{const item = $derived(watchlists[name])}{#if item}{const latest = $derived(item.history.at(-1))}
-          <tr>
-            <th scope="row">{name}</th><td>{#if item.membershipRecovery}Paused — recovery required{:else}{watchlistActiveDomains(item).length}{/if}</td><td>{item.history.length}</td>
-            <td><span class={{ changed: (latest?.changeCount || 0) > 0 }}>{latest?.changeCount || 0}</span></td>
-            <td>{const waiting = $derived(waitingCount(name))}<span class={{ changed: waiting > 0 }}>{waiting}{review.truncated ? ' or more' : ''}</span></td>
-            <td>{formatDate(item.updatedAt)}</td>
-            <td><div class="actions toolbar">
-              <button class="btn small" onclick={() => rescan(name)} disabled={Boolean(item.membershipRecovery)}>Rescan in Bulk</button>
-              <button class="btn small" onclick={() => { setSelected(name); setChangedOnly(false); }}>History</button>
-              <button id={`watchlist-delete-${name}`} class="btn small danger" onclick={() => void removeAndFocus(name)}>Delete</button>
-            </div></td>
-          </tr>
-        {/if}{/each}</tbody>
-      </table>
-    </div>
-    <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
-  </section>
-  <WatchlistStorage {watchlists} known={storage} {refreshing} />
+  <WatchlistManagement {watchlists} {names} {storage} {refreshing} {message} bind:open={managing} bind:review={storageReview} {downloadWatchlists} {importFile} {clearAll} {remove} />
+  <ul class="lists" aria-label="Saved watchlists">
+    {#each pagedNames as name, index (name)}
+      {const item = $derived(watchlists[name])}
+      {#if item}<WatchlistSummary id="watchlist-{index}" {name} entry={item} rows={review.lists.get(name) ?? []} truncated={review.truncated} detail={storageReview?.detail.get(name)}
+        current={name === selected} only={names.length === 1} {formatDate} open={part => void openList(name, part)} rescan={() => rescan(name)} />{/if}
+    {/each}
+  </ul>
+  <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
 {:else}
-  <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
+  {#if message}<p class="message" role="status" aria-live="polite">{message}</p>{/if}
+  <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}
 
 {#if entry}
@@ -240,21 +202,18 @@
     </section>
   {/if}
   <div class="awaiting card">
-    <OutstandingChanges id="watch-review" name={selected} rows={review.lists.get(selected) ?? []} record={watchlistOutstanding(entry)} truncated={review.truncated} {checked} {brandNames} {focusedDomain} {whole}
+    <OutstandingChanges id="watch-review" name={selected} rows={waiting} {entry} {comparison} {short} onopen={() => void openList(selected, 'changes')} record={watchlistOutstanding(entry)} truncated={review.truncated} {checked} {brandNames} {focusedDomain} {whole}
       disabled={Boolean(entry.membershipRecovery)} onreview={async shown => onreviewed(await saveWatchlistReviews(watchlists, selected, shown))} onreschedule={reschedule} onreason={row => void editReason(row)} onhistory={domain => void showHistory(domain)} />
   </div>
-  {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} {watchlists} name={selected} {entry} {brandNames} onsaved={onreviewed} {whole} />{/if}
-  <MonitoringPlan name={selected} {entry} />
   <section id="watchlist-history" class="history card" aria-labelledby="watchlist-history-title" aria-busy={!historyEntry} tabindex="-1">
     <header class="section-head">
       <div>
-        <p class="eyebrow">History</p>
-        <h2 id="watchlist-history-title">{selected}</h2>
+        <h2 id="watchlist-history-title">History of {selected}</h2>
         <p>{entry.history.length} retained watchlist check{entry.history.length === 1 ? '' : 's'} · {entry.results.length} current domain{entry.results.length === 1 ? '' : 's'}</p>
       </div>
       <div class="toolbar">
         {#if !focusedDomain}<button class={['btn', { active: changedOnly }]} aria-pressed={changedOnly} onclick={() => setChangedOnly(!changedOnly)}>Material changes only</button>{/if}
-        <button class="btn" onclick={() => setSelected('')}>Close</button>
+        <button class="btn" onclick={() => void closeList()}>Close</button>
       </div>
     </header>
 
@@ -304,24 +263,20 @@
       <div class="events">{#each shownChecks as { event, key } (key)}<WatchlistCheck {event} expanded={shortHistory} {formatDate} />{/each}</div>
     {/if}
   </section>
+  {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} {watchlists} name={selected} {entry} {brandNames} onsaved={onreviewed} {whole} />{/if}
+  <MonitoringPlan name={selected} {entry} />
 {/if}
 
 <style>
   .message{color:var(--accent);font-size:var(--text-sm)}
-  .wl-toolbar{margin:0 0 var(--space-3)}
-  .top-actions .danger{margin-inline-start:auto}
-  .watchlists,.history,.recovery,.awaiting{padding:var(--card-pad)}
-  .awaiting{margin-top:16px}
-  .watchlists table{min-width:50rem;table-layout:fixed}
-  .watchlists th,.watchlists td{overflow-wrap:anywhere}
-  .watchlists th:last-child{width:30%}
-  .scroll-hint{display:none;color:var(--muted);font-size:var(--text-xs);margin:0 0 10px}
-  .changed{color:var(--danger);font-weight:700}
+  .lists{display:grid;gap:12px;margin:12px 0 0;padding:0;list-style:none}
+  .history,.recovery,.awaiting{padding:var(--card-pad)}
+  .recovery,.awaiting{margin-top:16px}
   .history{margin-top:16px;scroll-margin-top:76px}
   #domain-history-heading{scroll-margin-top:76px}
   .history h2{margin:0}
   .history h3,.history h4{margin:0}
-  .history .section-head p:not(.eyebrow){margin:5px 0 0;color:var(--muted);font-size:var(--text-xs)}
+  .history .section-head p{margin:5px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .events{display:grid;gap:10px;margin-top:18px}
   .event-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .event-head span{padding:4px 9px;border:1px solid var(--border);border-radius:99px;font:600 var(--text-2xs) var(--mono);text-transform:capitalize}
@@ -350,10 +305,8 @@
   .domain-empty{margin-top:16px;padding:16px;border:1px dashed var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .domain-empty p{margin:7px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   @media(max-width:800px){
-    .scroll-hint{display:block}
     .history .section-head{display:block}
     .history .section-head .toolbar{margin-top:12px}
-    .table-wrap{margin-inline:calc(-1 * var(--card-pad));padding-inline:var(--card-pad)}
     .event-head small{width:100%;margin:0}
     .domain-head{align-items:flex-start;flex-direction:column}
     .history-summary{grid-template-columns:repeat(2,minmax(0,1fr))}

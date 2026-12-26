@@ -537,14 +537,14 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
   await expect(inbox.getByRole('form', { name: /^Review decision for /u, includeHidden: true })).toHaveCount(1);
   const first = await openInboxReview(firstControl);
   await expect(inbox.getByRole('form', { name: /^Review decision for /u, includeHidden: true })).toHaveCount(2);
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
   const form = first.getByRole('form', { name: 'Review decision for registrar report for first.inbox.example', exact: true });
   await first.locator('details.lifecycle-controls > summary').click();
   await form.getByRole('combobox', { name: 'Review outcome', exact: true }).selectOption('open');
   await form.getByLabel('Rationale', { exact: true }).fill('Retained draft for the first independent review.');
   await openInboxReview(secondControl);
-  await expect(first.locator(':scope > details')).not.toHaveAttribute('open', '');
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
+  await expect(first).toBeHidden();
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
   await openInboxReview(firstControl);
   await expect(form.getByLabel('Rationale', { exact: true })).toHaveValue('Retained draft for the first independent review.');
   await expect(form.getByRole('combobox', { name: 'Review outcome', exact: true })).toHaveValue('open');
@@ -587,10 +587,10 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
   expect(firstIndex).toBeGreaterThan(0);
   const previousItem = inbox.locator(`[id=${JSON.stringify(detailIds[firstIndex - 1])}]`);
   await previous.focus(); await page.keyboard.press('Enter');
-  await expect(previousItem.locator(':scope > details > summary')).toBeFocused();
-  await expect(inbox.locator('.items > li > details[open]')).toHaveCount(1);
+  await expect(previousItem.locator(':scope > article > header > h4')).toBeFocused();
+  await expect(inbox.locator('.items > li:not([hidden])')).toHaveCount(1);
   await previousItem.getByRole('button', { name: 'Next item', exact: true }).press('Enter');
-  await expect(first.locator(':scope > details > summary')).toBeFocused();
+  await expect(first.locator(':scope > article > header > h4')).toBeFocused();
 
   // An undecided item has another one after it, so its form also offers to continue.
   const second = await openInboxReview(secondControl);
@@ -600,8 +600,8 @@ test('focused inbox reviews keep separate drafts, exact times and keyboard-safe 
     for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width, height: width <= 390 ? 844 : 900 });
       await useTheme(page, theme);
-      await second.locator(':scope > details > summary').focus();
-      await expect(second.locator(':scope > details > summary')).toBeInViewport({ ratio: 1 });
+      await second.locator(':scope > article > header > h4').focus();
+      await expect(second.locator(':scope > article > header > h4')).toBeInViewport({ ratio: 1 });
       await expectNoHorizontalOverflow(page);
       const geometry = await secondForm.evaluate(element => ({
         width: element.getBoundingClientRect().width, scrollWidth: element.scrollWidth,

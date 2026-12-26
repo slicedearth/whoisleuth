@@ -11,6 +11,9 @@
   import type { DetectionRule } from '#lib/detection-rules.ts';
   import type { WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
   import type { Watchlists } from '#lib/watchlists.ts';
+  import { afterPaint } from '#lib/after-paint.ts';
+  import { sharedChangeLink } from '#lib/analysis/shared-change-text.ts';
+  import { reviewSharedChanges, type SharedChangeReview } from '../../../../packages/monitoring/shared-change-review.mts';
   import type { WatchlistReviewProjection } from '../../../../packages/monitoring/watchlist-context-review.mts';
 
   let {
@@ -57,6 +60,21 @@
   const inbox = $derived(review.inbox);
 
   $effect(() => { oncount?.(inbox.counts.all); });
+
+  // What several domains of a list share is found once one of them is open, and only for that list.
+  let shared = $state.raw<Readonly<{ name: string; watchlists: Watchlists; reviews: WatchlistReviewProjection; review: SharedChangeReview }> | null>(null);
+  let wanted = $state('');
+  $effect(() => {
+    const name = wanted, lists = watchlists, reviews = watchlistReviews, entry = lists[name];
+    if (!entry || shared?.name === name && shared.watchlists === lists && shared.reviews === reviews) return;
+    return afterPaint(() => { shared = { name, watchlists: lists, reviews, review: reviewSharedChanges(name, entry, reviews.rows.filter(row => row.name === name)) }; });
+  });
+  function related(item: AnalystReviewItem) {
+    const target = item.watchlistReview;
+    if (!target) return null;
+    if (shared?.name === target.name && shared.watchlists === watchlists && shared.reviews === watchlistReviews) return sharedChangeLink(shared.review, target.name, target);
+    return null;
+  }
 </script>
 
 <AnalystReviewInbox
@@ -64,6 +82,8 @@
   sourcesAvailable={true}
   {selectedSubjectKey}
   now={review.now}
+  {related}
+  oninspect={item => { wanted = item?.watchlistReview?.name ?? ''; }}
   {...(ondismiss ? { ondismiss } : {})}
   {...(onreview ? { onreview } : {})}
 />

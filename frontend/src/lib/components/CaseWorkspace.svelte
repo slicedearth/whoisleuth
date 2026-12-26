@@ -15,6 +15,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
   import { readCaseNavigationContext, selectConsoleCase, recordVisitedConsoleCase } from '#lib/console-workflow-state.ts';
   import { monitorRouteKey, monitorRouteTarget } from '#lib/controllers/monitor-route-controller.ts';
+  import { recheckPlanQuestions } from '#lib/analysis/case-recheck-questions.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
   import { caseSavedNotesAnchor, caseSavedNotesHref, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { casesForDomain } from '../../../../packages/cases/case-selection.mts';
   import type { CaseIncidentInput } from '../analysis/case-model.ts';
@@ -48,6 +50,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import {
     CASE_DISPOSITIONS,
     CASE_STATUSES,
+    caseStatusIsClosed,
     dispositionLabel,
     statusLabel,
   } from '../../../../packages/cases/case-record-decisions.mts';
@@ -161,7 +164,12 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   });
   const existingCaseDomains = $derived(new Set(cases.map((record) => record.domain)));
   const currentFilters = $derived({ status: statusFilter, disposition: dispositionFilter, search: caseSearch, sort: caseSort });
-  const filteredCases = $derived(filterCaseList(cases, currentFilters));
+  // The Dashboard count of open Cases opens this list, so the list must hold those Cases only.
+  let openOnly = $state(false);
+  const listedCases = $derived(openOnly ? cases.filter(record => !caseStatusIsClosed(record.status)) : cases);
+  const filteredCases = $derived(filterCaseList(listedCases, currentFilters));
+  const recheckQuestions = $derived(recheckPlanQuestions(filteredCases, new Date($reviewClock).toISOString()));
+  let recheckPlanOpen = $state(false);
   const casePageCount = $derived(Math.max(1, Math.ceil(filteredCases.length / CASE_PAGE_SIZE)));
   const currentCasePage = $derived(Math.min(casePage, casePageCount));
   const pagedCases = $derived(filteredCases.slice((currentCasePage - 1) * CASE_PAGE_SIZE, currentCasePage * CASE_PAGE_SIZE));
@@ -661,6 +669,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     expandedId = '';
     selectConsoleCase(null);
     listHref = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`;
+    openOnly = currentUrl.searchParams.get('status') === 'open';
     guidedDomains = [];
     guidedDomainsTruncated = false;
     if (target.kind === 'investigation') {
@@ -725,7 +734,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if casesSourceState === 'ready'}
     {#snippet drafts()}
       <details class="draft-inventory-disclosure" bind:open={() => draftInventoryOpen, setInventoryOpen}>
-        <summary>Draft inventory</summary>
+        <summary class="utility-action">Draft inventory</summary>
         {#if draftInventoryOpen}<DeferredSurface load={() => import('#lib/components/CaseDraftInventory.svelte')} props={{ requestInventory, resumeInventory }}
           loadingLabel="Opening draft inventory…" unavailableLabel="The draft inventory could not be opened. Saved drafts have not changed." />{/if}
       </details>
@@ -798,12 +807,21 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
           sort={caseSort} setSort={(value) => changeCaseView(() => caseSort = value)}
           statusOptions={CASE_STATUSES} dispositionOptions={CASE_DISPOSITIONS}
           clear={() => changeCaseView(clearCaseFilters)} matchedCount={filteredCases.length} totalCount={cases.length} />
+        {#if openOnly}<p class="open-only"><span>Open Cases only. {cases.length - listedCases.length} closed {cases.length - listedCases.length === 1 ? 'Case is' : 'Cases are'} left out.</span> <a class="text-link" href="/cases">Show all Cases</a></p>{/if}
         <div class="list-tools">
           <CaseSavedViews filters={currentFilters} onapply={(view) => changeCaseView(() => {
             statusFilter = view.status; dispositionFilter = view.disposition; caseSearch = view.search; caseSort = view.sort;
           })} />
+          {#if recheckQuestions.some(question => question.state === 'due' || question.state === 'unanswered')}
+            {const dueRechecks = $derived(recheckQuestions.filter(question => question.state === 'due').length)}
+            <details class="advanced-case-tools" id="recheck-plan" bind:open={recheckPlanOpen}>
+              <summary>Plan missing rechecks · {dueRechecks} due</summary>
+              {#if recheckPlanOpen}<DeferredSurface load={() => import('#lib/components/CaseRecheckPlan.svelte')} props={{ records: filteredCases, questions: recheckQuestions, filtered: filteredCases.length !== cases.length }}
+                loadingLabel="Opening the recheck plan…" unavailableLabel="The recheck plan could not be opened. Your Cases have not changed." />{/if}
+            </details>
+          {/if}
           <details class="advanced-case-tools" bind:open={tagMode}>
-            <summary>Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
+            <summary class="utility-action">Organise Case tags{tagCaseIds.length ? ` · ${tagCaseIds.length} selected` : ''}</summary>
             <CaseTagBatch selectedIds={tagCaseIds} disabled={casesRefreshing} onclear={clearTagSelection} captureSelection={tagSelectionRevision.capture} onpreview={previewTagBatch} onapply={applyTagBatch} />
           </details>
         </div>
@@ -897,6 +915,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .case-start,.list-tools{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
   .case-start button,.return-to-filter{min-height:44px;font-size:var(--text-sm);font-weight:620}
   .return-to-filter{margin-top:10px}
+  .open-only{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin:4px 0 0;color:var(--muted);font-size:var(--text-sm)}.open-only a{display:inline-flex;min-height:44px;align-items:center}
   .list-tools{font-size:var(--text-xs);border-bottom:1px solid var(--border);margin-bottom:6px}
   .list-tools .advanced-case-tools{border:0;margin:0;padding:0;min-width:0}
   .list-tools .advanced-case-tools[open]{flex-basis:100%}

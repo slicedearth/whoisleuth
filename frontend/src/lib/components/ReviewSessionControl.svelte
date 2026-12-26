@@ -71,7 +71,7 @@
 </script>
 
 <details class="review-session" bind:open={expanded}>
-  <summary>Pause and resume review <span class="checkpoint-state">{#if ready}{#if saved}Saved <time datetime={saved.updatedAt}>{formatEvidenceDate(saved.updatedAt)}</time>{:else}No saved checkpoint{/if}{:else}{busy ? 'Loading saved checkpoint…' : 'Saved checkpoint unavailable'}{/if}</span></summary>
+  <summary class="utility-action">Pause and resume review <span class="checkpoint-state">{#if ready}{#if saved}Saved <time datetime={saved.updatedAt}>{formatEvidenceDate(saved.updatedAt)}</time>{:else}No saved checkpoint{/if}{:else}{busy ? 'Loading saved checkpoint…' : 'Saved checkpoint unavailable'}{/if}</span></summary>
   <p class="notice">Save your place before leaving. This keeps your question, current filters, selected item, a small comparison baseline and copies of unfinished review forms in this workspace. It does not submit those forms. Case drafts recover separately.</p>
   <label class="question">Question for your next review (optional)<input type="text" bind:value={question} oninput={() => { questionRevision++; }} maxlength={MAX_ANALYST_REVIEW_RATIONALE_LENGTH} autocomplete="off" aria-describedby="review-question-retention"></label>
   <p id="review-question-retention" class="notice">Saved only when you save the current position, protected by this workspace's encryption when enabled, and excluded from backups and exports. Discarding the checkpoint removes its saved question and baseline.</p>

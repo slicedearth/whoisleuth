@@ -20,6 +20,16 @@ export type PublicGuideGoal = {
   steps: readonly PublicGuideStep[];
 };
 
+/** One kind of material that a reader can start with, and its first useful step. */
+export type PublicInputRoute = Readonly<{
+  id: string;
+  icon: 'lookup' | 'http' | 'inbox' | 'brand' | 'bulk' | 'case';
+  name: string;
+  /** What the step does with the input, and whether anything is sent. */
+  boundary: string;
+  href: string;
+}>;
+
 export type GuideEntry = {
   id: string;
   name: string;
@@ -93,6 +103,27 @@ export const publicGuideGoals: readonly PublicGuideGoal[] = Object.freeze([
       Object.freeze({ id: 'follow-up', label: 'Choose a follow-up', href: '#tool-monitor-next' }),
     ]),
   }),
+]);
+
+export const publicInputRoutes: readonly PublicInputRoute[] = Object.freeze([
+  Object.freeze({ id: 'domain', icon: 'lookup', name: 'A domain name',
+    boundary: 'Check registration and DNS. Review the plan before any request.',
+    href: '#inspect-one-domain' }),
+  Object.freeze({ id: 'link', icon: 'http', name: 'A suspicious link',
+    boundary: 'Identify the destination without opening it. Nothing is sent.',
+    href: '/link-inspector' }),
+  Object.freeze({ id: 'message', icon: 'inbox', name: 'A message or file',
+    boundary: 'Compare link text with destinations. Nothing is sent or opened.',
+    href: '#review-a-message' }),
+  Object.freeze({ id: 'brand', icon: 'brand', name: 'A brand lookalike',
+    boundary: 'Compare with the official name. A similar name alone proves nothing.',
+    href: '#find-brand-lookalikes' }),
+  Object.freeze({ id: 'list', icon: 'bulk', name: 'A list of domains',
+    boundary: 'Check limits and compare results. Requests begin only when you start the scan.',
+    href: '#tool-bulk' }),
+  Object.freeze({ id: 'case', icon: 'case', name: 'A saved Case',
+    boundary: 'Continue from saved evidence. Opening a Case sends nothing.',
+    href: '#track-important-findings' }),
 ]);
 
 /** The Resources page also routes to saved changes and to a report that the reader submits. */
@@ -177,6 +208,12 @@ export const guideFaqs: readonly GuideFaq[] = Object.freeze([
   Object.freeze({ question: 'When do monitoring checks run?', answer: 'Browser watchlists are checked while the console is open. Local monitoring from the CLI runs a cycle each time you start it. Hosted monitoring runs only where the deployment has set it up, and uses Fast checks, so it cannot report website or mail changes. A failed or missed check is shown as a gap, not as no change.' }),
   Object.freeze({ question: 'How much monitoring history is kept?', answer: 'A browser watchlist is limited to its last 12 checks, and hosted and local monitoring to the last 6. A change that still needs review is kept separately until you mark it as reviewed or remove its domain or list. When space runs short, a change can lose its detail but keeps its domain, fields, times and count, and says so. Changes that left the history of an older version cannot be recovered.' }),
   Object.freeze({ question: 'What does Mark as reviewed cover?', answer: 'Only the changes on screen, for that domain and Brand. A later change comes back for review, even if it returns to an earlier value. A hosted watchlist has one shared review for everyone signed in to that deployment. Exporting a list or receiving a notification does not mark anything as reviewed.' }),
+  Object.freeze({ question: 'Can I review the same change on several domains together?', answer: 'Yes. When domains in a watchlist changed in the same way at the same check, Shared changes opens them in one comparison with the domains that differ and those that could not be compared. You still record a decision for each domain and Brand. Domains that share only a changed field are shown as a lead, not a shared value.' }),
+  Object.freeze({ question: 'How do I check that a planned DNS change happened as intended?', answer: 'Add an approved change window to the Brand Profile, then open Compare a planned change in Brands and choose the rehearsal for that domain. Changes that match the plan, differ from it or fall outside it stay separate, as do checks that cannot be compared. A date inside the window approves nothing, and every waiting change stays in Monitor.' }),
+  Object.freeze({ question: 'Can I compare several reported messages?', answer: 'Yes. In Lookup, open Review supplied material and choose Compare a set of reported messages. It lines up displayed names, addresses in extracted text, links and QR codes across 2 to 12 files on your device. Identical files count once as support. No address is opened and nothing is saved.' }),
+  Object.freeze({ question: 'Which deliveries does a mistake affect?', answer: 'In a case’s Assessment section, open Trace the impact of a correction and choose the claim. It shows the linked evidence, decisions that cite the same evidence, and each recorded delivery. Select the packet you kept to check whether it contained that evidence; without it, the answer stays unknown. The correction form selects the delivery. Enter the original wording from that packet. Nothing is sent or closed.' }),
+  Object.freeze({ question: 'Why does a Case show a different date from Bulk?', answer: 'In the Case’s History section, open Explain a registration date, registrar or nameserver difference. It shows which publication supplied each copy’s value, what it passed over, and whether the time is an observation or a receipt. When a format did not record the reason, the comparison says so. The CLI does the same with timeline --field.' }),
+  Object.freeze({ question: 'Can I plan rechecks without repeating Lookups?', answer: 'Yes. In Cases, open Plan missing rechecks. Saved originals that can answer a due question are matched first. The rest become a short list of Lookups without duplicates, each with its scope, limits and the questions it could inform. Opening the plan sends nothing.' }),
   Object.freeze({ question: 'How do I check whether a site is still live?', answer: 'Run a new Deep lookup, or a new check of its watchlist. Saved evidence shows only what was seen at its recorded time. One failed request can be blocking, location or a short outage, so it does not show that a page was removed.' }),
   Object.freeze({ question: 'How do I keep track of a renewal?', answer: 'Add the domain to a watchlist to see a change in its expiry date, and record a planned renewal review on its Brand. WHOISleuth does not renew a domain or certificate. Confirm the renewal with the registrar or certificate provider.' }),
   Object.freeze({ question: 'Where are cases and watchlists saved?', answer: 'By default, cases and watchlists are plaintext records in this browser profile. Encrypted browser workspaces are optional. The local application instead uses a selected filesystem folder. Workspace archives provide backup and transfer; hosted monitoring is separate.' }),

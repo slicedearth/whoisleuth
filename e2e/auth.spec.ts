@@ -260,7 +260,7 @@ test('signs in through the login form and back out again', async ({ page }) => {
   const publicResourcesPage = await resourcesPromise;
   await expect(page).toHaveURL('/dashboard');
   await expect(publicResourcesPage).toHaveURL('/resources');
-  await expect(publicResourcesPage.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(publicResourcesPage.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
   await expect(publicResourcesPage.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
   await publicResourcesPage.close();
   const publicSignOutButton = desktopPublicNavigation.getByRole('button', { name: 'Sign out', exact: true });

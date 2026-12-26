@@ -2,13 +2,14 @@
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
   import { onMount, tick, untrack, type Snippet } from 'svelte';
-  import PageHeading from '#lib/components/PageHeading.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import CaseRelationships from '#lib/components/CaseRelationships.svelte';
   import CaseActivity from './CaseActivity.svelte';
   import CaseBenchSubjects from './CaseBenchSubjects.svelte';
   import CaseBenchWorkpad from './CaseBenchWorkpad.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
+  import { caseNextQuestion } from '#lib/analysis/case-next-question.ts';
+  import { reviewClock } from '#lib/review-clock.ts';
   import { caseWorkspaceRelationships } from '#lib/analysis/case-workspace-relationships.ts';
   import EvidenceTimeline from '#lib/components/EvidenceTimeline.svelte';
   import CaseReportExport from '#lib/components/CaseReportExport.svelte';
@@ -21,7 +22,7 @@
   import { handlesLocalLink } from '#lib/link-activation.ts';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
   import { restoreSubmittedFocus } from '#lib/controllers/submitted-draft.ts';
-  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseSavedNotesAnchor,
+  import { CASE_WORKSPACE_SECTIONS, caseNoticeIntakeRequest, caseRecheckQuestionRequest, caseRecordedDeliveryAnchor, caseRecordedDeliveryPrefix, caseSavedNotesAnchor,
     caseSourcePinAnchor, caseSourcePinNavigationId, caseWorkspaceHref, caseWorkspaceSection, retainedCaseSourcePinId, type CaseWorkspaceSection } from '#lib/analysis/case-response-stage.ts';
   import { caseRecordedDeliveries } from '../../../../packages/cases/case-delivery-comparison.mts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
@@ -73,6 +74,13 @@
   const relationships = $derived(caseWorkspaceRelationships(allRecords, record.id));
   let response = $state<ReturnType<typeof CaseResponseWorkspace>>();
   let timeline = $state<ReturnType<typeof EvidenceTimeline>>();
+  // The Bench workpad already shows the next step beside its editor.
+  const next = $derived(caseNextQuestion(record, response?.nextStage(), new Date($reviewClock).toISOString()));
+  async function openNext() {
+    const target = next?.open;
+    if (target?.kind === 'question') await response?.openRecheckQuestion(target.id);
+    else if (target) await response?.openStage(target.id);
+  }
   let comparisonOpened = $state(false);
   // The parent keys this detail by Case ID. Replacing a snapshot (e.g.
   // after adding a note) must not restart the checkpoint selection.
@@ -131,7 +139,8 @@
   });
   const notesAnchor = $derived(caseSavedNotesAnchor(record.id));
   const savedNotesTarget = $derived(activeSection === 'history' && record.notes.length && page.url.hash === `#${notesAnchor}` ? notesAnchor : null);
-  const deepLinkTargetId = $derived(savedNotesTarget ?? (page.url.searchParams.get('response') === '1'
+  const requestedQuestion = $derived(activeSection === 'response' ? caseRecheckQuestionRequest(page.url.hash, record.id) : null);
+  const deepLinkTargetId = $derived(requestedQuestion ? null : savedNotesTarget ?? (page.url.searchParams.get('response') === '1'
     ? `case-response-preflight-${record.id}`
     : caseNoticeIntakeRequest(page.url.hash, record.id)?.anchorId ?? (page.url.hash.startsWith('#case-response-') ? page.url.hash.slice(1) : null)));
   const deliveryUnavailable = $derived(activeSection === 'response'
@@ -277,6 +286,13 @@
     };
   }
   $effect(() => {
+    const question = requestedQuestion, workspace = response;
+    if (!question || !workspace) return;
+    let current = true;
+    void tick().then(() => { if (current) void workspace.openRecheckQuestion(question); });
+    return () => { current = false; };
+  });
+  $effect(() => {
     const targetId = sourceAnchor ?? deepLinkTargetId;
     const navigation = deepLinkNavigation;
     const origin = navigation?.href === page.url.href && navigation.caseId === record.id ? navigation.origin : null;
@@ -310,7 +326,6 @@
 <article class={['case-detail', { bench, workpadCollapsed }]} data-case-detail={record.id} data-pane={pane}>
   <div class="case-return">
     <a href="/cases" onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void returnToList(); } }}>All Cases</a>
-    <span title={record.domain}>{record.domain}</span>
     {#if returnContext && returnContext.href !== '/cases'}<a href={returnContext.href}>Return to {returnContext.label}</a>
     {:else if hasSavedReviewReturn}<a href="/monitor?view=inbox&resume=1">Return to saved review</a>{/if}
     {@render switchList()}
@@ -323,18 +338,28 @@
   </div>
   <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
-    <PageHeading eyebrow="Case" title={record.title || record.domain} description={record.title ? record.domain : ''} />
+    <h1>{record.domain}</h1>
+    {#if record.title}<h2>{record.title}</h2>{/if}
     <div class="case-identity">
+      <span class="case-number" title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span>
       <span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span>
       <span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span>
     </div>
   </div>
+  {#if next && !bench}
+    <div class="case-next" data-status={next.status} role="status" aria-label="Next unanswered question">
+      <span class="caption">Next unanswered question</span>
+      <strong>{next.question}</strong>
+      <p>{next.detail}</p>
+      <button class="btn small" type="button" onclick={() => void openNext()}>{next.openLabel}</button>
+    </div>
+  {/if}
   <div class="case-actions">
     <a class="btn" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Look up {caseLookupTarget(record) === record.domain ? 'domain' : 'latest hostname'}</a>
     <a class="btn" href={`/monitor?view=inbox&queue=all&case-review=${encodeURIComponent(record.id)}`}>Review follow-up</a>
     <details class="case-more">
-      <summary>Case details and options</summary>
-      <div><span title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
+      <summary class="utility-action">Case details and options</summary>
+      <div><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
     </details>
     {@render drafts()}
   </div>
@@ -472,26 +497,29 @@
   .case-return { width:100%; min-width:0; gap:4px var(--space-3); padding:0 2px; font-size:var(--text-xs); }
   .case-return a { min-height:32px; display:inline-flex; align-items:center; font-weight:650; text-decoration:underline; text-underline-offset:.2em; }
   .case-return a:first-child { color:var(--interface-accent); }
-  .case-return span { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:600 var(--text-xs) var(--mono); }
   .note-edit { margin-top:var(--space-4); }
   @media(max-width:720px){ .case-return a { min-height:40px; } }
   @media(max-height:480px){ .case-detail .case-sections { position:static; } }
   .case-subject { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3); padding:var(--card-pad); margin:6px 0 var(--space-2); }
-  .case-subject .case-actions { margin:0; gap:var(--space-2); }
-  .case-subject .case-actions:has(:global(details[open])) { flex-basis:100%; }
-  .case-heading { min-width:0; flex:1 1 22rem; scroll-margin-top: 90px; }
-  .case-heading :global(.heading) { margin:0 0 8px; }
-  .case-heading :global(.heading h1) { font-size:clamp(1.35rem,3vw,2.125rem); letter-spacing:-.025em; overflow-wrap:anywhere; }
-  .case-identity { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .case-subject .case-actions { flex-basis:100%; margin:0; gap:var(--space-2); }
+  .case-heading { min-width:0; flex:1 1 20rem; align-self:start; scroll-margin-top: 90px; }
+  .case-heading h1 { margin:0; font:680 clamp(1.25rem,2.6vw,1.75rem)/1.25 var(--mono); letter-spacing:-.03em; overflow-wrap:anywhere; }
+  .case-heading h2 { margin:4px 0 0; font:600 var(--text-md)/1.4 var(--font-heading); overflow-wrap:anywhere; }
+  .case-identity { gap:6px 12px; margin-top:8px; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+  .case-number { font-variant-numeric:tabular-nums; }
+  .case-next { display:grid; flex:1 1 20rem; gap:4px; min-width:0; max-width:34rem; padding-inline-start:var(--space-3); border-inline-start:3px solid var(--interface-accent); overflow-wrap:anywhere; }
+  .case-next[data-status='attention'] { border-inline-start-color:var(--amber); }
+  .case-next .caption { color:var(--muted); font-size:var(--text-xs); }
+  .case-next strong { font:650 var(--text-md)/1.35 var(--font-heading); }
+  .case-next p { margin:0; color:var(--muted); font-size:var(--text-sm); line-height:1.45; }
+  .case-next .btn { justify-self:start; min-height:44px; margin-top:4px; }
   .case-actions { min-width:0; align-items: start; }
   .case-more { min-width: 0; }
-  .case-more summary { min-height: 44px; padding: 10px 12px; cursor: pointer; }
+  .case-actions > :global(details > summary) { min-height: 44px; padding: 10px 0; align-content: center; cursor: pointer; font: 600 var(--text-sm)/1.5 var(--font-sans); }
   .case-more > div { display: grid; gap: 8px; max-width: 32rem; padding: 12px; border: 1px solid var(--border); background: var(--panel); color: var(--muted); font-size: var(--text-xs); }
   .complete-id { overflow-wrap: anywhere; }
   .case-more .btn { justify-self: start; }
   .field-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .metadata-editor { min-width: 0; border-bottom: 1px solid var(--border); }
-  .metadata-editor > summary { padding-block: 14px; cursor: pointer; font-weight: 650; }
   .metadata-fields { display: grid; gap: 16px; padding-bottom: 16px; }
   .tags-edit > div { display: flex; gap: 8px; margin-top: 6px; }
   .tags-edit input { min-width: 0; flex: 1; }

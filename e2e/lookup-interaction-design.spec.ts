@@ -208,10 +208,10 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
   await page.keyboard.press('Control+k');
   const palette = page.locator('.command-palette');
   await palette.getByRole('button', { name:'Focus on findings', exact:true }).press('Enter');
-  await expect(coverage.getByRole('button')).toHaveCount(2);
+  await expect(coverage.locator('[data-metric-id]')).toHaveCount(2);
   await expect(nextReview).toBeVisible();
   await overview.locator('button[data-console-action="findings"]').press('Enter');
-  await expect(coverage.getByRole('button')).toHaveCount(4);
+  await expect(coverage.locator('[data-metric-id]')).toHaveCount(4);
   await expect(nextReview).toBeHidden();
   const wide = result.getByRole('button', { name:/^Read wide:/u }).first();
   await wide.press('Enter');
@@ -233,7 +233,7 @@ test('Lookup leads with scoped evidence and keeps a long subject readable across
       await expect(keepCase).toBeVisible();
       await expect(exportControl).toBeVisible();
       for (const name of [/complete checks?/u, /limited checks?/u, /disagreements?/u, /unresolved items?/u]) {
-        await expect(coverage.getByRole('button', { name })).toBeVisible();
+        await expect(coverage.locator('[data-metric-id]').filter({ hasText: name })).toBeVisible();
       }
       await expect.poll(async () => {
         const [titleBox, depthBox, overviewBox, factsBox, keepBox, exportBox] = await Promise.all([
@@ -505,11 +505,18 @@ test('Lookup analyst question and disclosure controls change presentation withou
   for (const metric of await glanceMetrics.all()) {
     const count = Number(await metric.getAttribute('data-count'));
     const label = await metric.locator('.metric-label').innerText();
-    await expect(metric).toHaveAccessibleName(`${count} ${label} Details`);
     await expect(metric).toHaveAccessibleDescription(/.+/u);
     const displayedCount = Number(await metric.getAttribute('data-displayed-count'));
     const omittedCount = Number(await metric.getAttribute('data-omitted-count'));
     expect(count).toBe(displayedCount + omittedCount);
+    if (count === 0) {
+      await expect(metric).toHaveRole('group');
+      await expect(metric).toHaveAccessibleName(`0 ${label}`);
+      await expect(metric).not.toHaveAttribute('aria-expanded');
+      continue;
+    }
+    await expect(metric).toHaveRole('button');
+    await expect(metric).toHaveAccessibleName(`${count} ${label} Details`);
     await metric.focus();
     await expect(metric).toBeFocused();
     await page.keyboard.press('Enter');

@@ -45,8 +45,41 @@ history, and displayed counts do not cover omitted items.
 Each view names the saved records it opens. If a collection cannot be read, its
 counts show as unavailable rather than zero; reload to try again. Use **Search**
 (Ctrl/⌘ K) anywhere in the console to find a page or a saved record. **Storage and
-display**, above each page heading, shows where saved records are kept, which
-backend reported the console's capabilities, and a link to the public homepage.
+display** shows where saved records are kept. The backend label and the public
+homepage link sit beside it above the page heading.
+
+### Watchlists
+
+A watchlist opens with its name, when it was last checked and what is waiting for
+a decision. **Changes awaiting review** comes first, followed by its history. The
+activity chart, saved conditions and list management follow, so routine review
+stays near the top on a phone. A check that covered only some of its fields says
+which ones, and counts registration answers separately from web comparisons.
+A scheduled run can finish successfully even if some page or favicon comparisons
+are limited. **Not recorded** means the saved check lacks the count, as with
+older scheduled histories. **Not collected** means a Fast check did not collect
+website evidence.
+
+### Review a change that several domains share
+
+When two or more domains in a list changed in the same way at the same check,
+**Shared changes** shows them as one row with their common earlier and later
+values. Choose **Compare** to open all of them together:
+
+- **Common values** lists the fields that match, and the number of domains that
+  share all of them.
+- Domains that differ are named with their own values.
+- Domains without a comparable value are listed separately. That does not show
+  that nothing changed.
+
+A group whose domains share only the changed field is labelled **Same field
+only**. That is a lead, not a shared value. Values that may have been shortened
+are never treated as equal.
+
+A group never records a decision. Mark each domain, for each Brand that watches
+it, from the list below. If its evidence changed after you opened the group, the
+review is refused and the current changes are shown. The Review inbox links a
+domain to its group.
 
 ### Changes awaiting review
 

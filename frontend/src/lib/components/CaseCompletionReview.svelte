@@ -12,10 +12,13 @@
   let {
     record,
     visible,
+    intake = false,
     selectSection,
   }: {
     record: CaseRecord;
     visible: boolean;
+    /** The Case is still gathering evidence, so its suggestions wait inside the review. */
+    intake?: boolean;
     selectSection: (section: CaseWorkspaceSection) => void | Promise<void>;
   } = $props();
   const review = $derived(buildCaseCompletionReview(record, new Date($reviewClock).toISOString()));
@@ -111,6 +114,7 @@
   </li>
 {/snippet}
 
+{#snippet suggestions()}
 <section class="next-reviews" aria-label="Next reviews before pausing or closing this Case">
   <h3>Before pausing or closing this Case</h3>
   {#if nextReviews.actions.length}
@@ -121,6 +125,9 @@
     </details>{/if}
   {:else}<p>No matching completion items are recorded. This is not confirmation that the investigation is complete or ready to close.</p>{/if}
 </section>
+{/snippet}
+
+{#if !intake}{@render suggestions()}{/if}
 
 <details
   class="completion-review"
@@ -136,6 +143,7 @@
         >Review what remains before pausing or closing this Case. This summary does not change its
         status or replace your closure decision.</p
       >
+      {#if intake}{@render suggestions()}{/if}
       <section aria-label="Open incident objects">
         <h4 tabindex="-1" data-completion-section="objects">Open incident objects · {review.openObjects.length}</h4>
         {#if review.openObjects.length}<ul
@@ -295,9 +303,6 @@
   section,
   li {
     min-width: 0;
-  }
-  .completion-review {
-    border-block: 1px solid var(--border);
   }
   .next-reviews { padding-bottom: 14px; }
   .next-reviews h3 { margin: 0; font-size: var(--text-sm); }

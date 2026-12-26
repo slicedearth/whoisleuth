@@ -41,7 +41,7 @@ For bundled registry, threat-intelligence and Unicode data, use the separate
 ### Public pages and demo
 
 Run `npm run dev` and open the URL it prints. This starts the frontend only.
-Public pages and the fixed synthetic demo need no API server and make no live
+Public pages and the fixed fictional example need no API server and make no live
 investigation requests.
 
 ### Authenticated Console
@@ -420,10 +420,11 @@ the repository. Every visit reviews one domain, so a count that would leave a
 later visit without a second page is refused.
 
 The report separates the time to a visible result, the time to save a review,
-the time until the page stops changing and the longest pause.
-A message that work has started is never counted as a result. The lists begin
-below a window of ordinary height, so opening them also lists the first saved
-content on screen. If a result stays outside the window, the report counts it
+the time until the page stops changing and the longest pause. Opening the lists
+is timed to the first useful row, which names a list and how many domains are
+waiting. Typing in the domain search of a large list is timed from the key press.
+A message that work has started is never counted as a result. If a result stays
+outside the window, the report counts it
 as off screen and uses its first draw time instead. The end of the rendering
 step stands in for the moment the screen changes, which a page cannot observe.
 The first visit is listed apart from the others. The times

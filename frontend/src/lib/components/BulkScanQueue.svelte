@@ -141,6 +141,8 @@
     && !inputTooLarge && !inputError && !rejectedCount && entryCount <= queryLimit && !lookupDisabledReason);
   const scanLabel = $derived(entryCount ? `Scan ${entryCount} domain${entryCount === 1 ? '' : 's'}` : 'Scan domains');
   const summary = $derived(`${total} domain${total === 1 ? '' : 's'} · ${mode === 'deep' ? 'Deep' : 'Fast'}`);
+  // The counts beside it already say this, so it is announced but not shown twice.
+  const repeatsCounts = $derived(summaryKind === 'completed' && status === `Completed ${completed} of ${total} lookups.`);
   const preflight = $derived(buildBulkCollectionPreflight({
     mode,
     targetCount: entryCount,
@@ -149,6 +151,15 @@
     disabledSourceIds: scanLimitations.map((item) => item.replaceAll(' ', '_')),
   }));
 </script>
+
+{#snippet outcomeCounts()}
+  <dl class="outcomes" aria-label="Settled scan outcomes">
+    {#if summaryKind !== 'completed'}<div><dt>Complete</dt><dd>{outcomes.complete}</dd></div>{/if}
+    <div class={{ attention: outcomes.limited > 0 }}><dt>Limited</dt><dd>{outcomes.limited}</dd></div>
+    <div class={{ error: outcomes.failed > 0 }}><dt>Failed</dt><dd>{outcomes.failed}</dd></div>
+    <div><dt>Pending</dt><dd>{outcomes.pending}</dd></div>
+  </dl>
+{/snippet}
 
 <section class={['queue card', { collapsed }]} bind:this={queue} tabindex="-1" aria-label={collapsed ? `${summaryKind === 'saved' ? 'Saved session' : 'Completed scan'}: ${summary}` : undefined}>
   {#if lookupDisabledReason}<p class="feature-disabled" role="note">{lookupDisabledReason}</p>{/if}
@@ -159,10 +170,11 @@
   {/if}
   {#if collapsed}
     <div class="run-summary">
-      <p>{#if summaryKind === 'saved'}<strong>Saved session</strong> · {completed} of {total} recorded · {mode === 'deep' ? 'Deep' : 'Fast'}{:else}<strong>Scan complete</strong> · {summary}{/if}</p>
+      <p>{#if summaryKind === 'saved'}<strong>Saved session</strong> · {completed} of {total} recorded · {mode === 'deep' ? 'Deep' : 'Fast'}{:else}<strong>{outcomes.complete} of {total} complete</strong> · {mode === 'deep' ? 'Deep' : 'Fast'}{/if}</p>
+      {@render outcomeCounts()}
       <div class="summary-actions">
         <button class="btn" type="button" onclick={editInputs}>Edit inputs</button>
-        {#if summaryKind === 'completed'}<button class="primary" type="button" onclick={start} disabled={!canStart}>{scanLabel}</button>{/if}
+        {#if summaryKind === 'completed'}<button class="btn again" type="button" onclick={start} disabled={!canStart}>Scan again</button>{/if}
       </div>
     </div>
   {:else}
@@ -185,24 +197,26 @@
   {#if running || total}<div class="progress" role="progressbar" aria-label="Bulk scan progress" aria-valuemin="0" aria-valuemax={total} aria-valuenow={completed}><span style:width={`${total ? completed / total * 100 : 0}%`}></span></div>{/if}
   {#if running || total}<p class="progress-detail">{progress.completed} of {progress.total} processed · {progress.percent}% · {progress.label}</p>{/if}
   {/if}
-  {#if running || total}
-    <dl class="outcomes" aria-label="Settled scan outcomes">
-      <div><dt>Complete</dt><dd>{outcomes.complete}</dd></div>
-      <div class={{ attention: outcomes.limited > 0 }}><dt>Limited</dt><dd>{outcomes.limited}</dd></div>
-      <div class={{ error: outcomes.failed > 0 }}><dt>Failed</dt><dd>{outcomes.failed}</dd></div>
-      <div><dt>Pending</dt><dd>{outcomes.pending}</dd></div>
-    </dl>
-  {/if}
-  <p class="status" role="status" aria-live="polite">{status}</p>
+  {#if !collapsed && (running || total)}{@render outcomeCounts()}{/if}
+  <p class={['status', { 'sr-only': repeatsCounts }]} role="status" aria-live="polite">{status}</p>
 </section>
 
 <style>
   .queue{padding:var(--card-pad)}
   .queue:focus{outline:none}
   .queue:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .run-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-  .run-summary p{margin:0;min-width:0;overflow-wrap:anywhere;font-size:var(--text-sm)}
-  .summary-actions{display:flex;flex-wrap:wrap;gap:8px}.summary-actions button{min-height:44px}
+  .run-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 16px}
+  .run-summary p{margin:0;min-width:0;overflow-wrap:anywhere;color:var(--muted);font-size:var(--text-md)}
+  .run-summary strong{color:var(--text)}
+  .summary-actions{display:flex;flex-wrap:wrap;gap:4px 8px;grid-area:1 / 2 / span 2}.summary-actions button{min-height:44px}
+  .again{border-color:transparent;background:none;color:var(--interface-accent)}
+  .run-summary .outcomes{gap:0;margin:0;font-size:var(--text-sm)}
+  .run-summary .outcomes div{flex-direction:row-reverse;gap:.3em;padding:0;border:0;background:none}
+  .run-summary .outcomes div+div::before{content:"·";order:1;margin-inline:.4em .1em;color:var(--muted)}
+  .run-summary .outcomes :is(dt,dd){font:inherit;color:var(--muted)}
+  .run-summary .outcomes dt{text-transform:lowercase}
+  .run-summary .outcomes div:is(.attention,.error) dd{font-weight:700}
+  @media(max-width:520px){.run-summary{grid-template-columns:minmax(0,1fr)}.summary-actions{grid-area:auto;margin-top:6px}}
   .collapsed .status{margin-top:6px;color:var(--muted);font-size:var(--text-xs)}
   .profile-context{margin:0 0 12px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .profile-context strong{color:var(--text)}

@@ -10,9 +10,9 @@ links**, a summary puts the name shown to you, the site named by the link and
 any addresses written inside it side by side. An address inside a link was read
 from its text, not followed, and comparing names isn't a safety or ownership
 check. Pasted text gets a short count of the links reviewed, with each link
-and the link it was found in listed below. **Show a worked example** opens a
-separate fictional review beside the button without changing your input or
-result. The inspector does not open those addresses or
+and the link it was found in listed below. **Show a fictional example** opens a
+separate review beside the field without changing your input or result. The
+inspector does not open those addresses or
 use saved work. Oversized input is refused, not shortened and reviewed. Editing
 clears the old result and keeps your edited text.
 
@@ -91,6 +91,30 @@ OCR. For an advert or search result, you can compare the displayed destination
 with separately supplied destination evidence. See
 [selected-input review](offline-intake-context.md) for supported formats and
 disclosure controls.
+
+#### Compare a set of reported messages
+
+When several people report the same campaign, open **Lookup → Review supplied
+material → Compare a set of reported messages** and add 2 to 12 emails, texts,
+calendar files, QR code images, PDFs or Word documents. You can paste a message
+as text.
+
+Each address appears once, with the files that contain it and how it appeared: a
+displayed name, a match in extracted text, a link in the file, an address inside another
+link or a QR code. Each entry gives the file and its page or message part.
+**Only where a displayed name and its link differ** narrows the list to names
+that do not match their link.
+
+- Extracted text may include the destination of a link even if the reader saw
+  only its label. The comparison does not open links.
+- Identical files, and the same attachment in several messages, count once as
+  support. Every supplied file stays listed.
+- A file that could not be read completely is marked. An address missing from it
+  is not evidence of absence.
+
+Files are read in this tab and nothing is saved. Leaving the page, locking or
+switching workspace clears the comparison. **Use in Lookup** fills the form
+without starting it. To keep a message, review that file on its own.
 
 #### Compare a reported sign-in
 

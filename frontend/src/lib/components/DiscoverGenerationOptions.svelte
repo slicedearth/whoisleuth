@@ -1,4 +1,6 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
+
   type Preset = { id: string; label: string; description: string };
   type KeyboardLayout = { id: string; label: string };
   type MutationFamily = { id: string; label: string; advanced?: boolean };
@@ -25,6 +27,7 @@
     maxTlds,
     maxNameVariants,
     maxCandidates,
+    preview,
   }: {
     presets: Preset[];
     selectedPreset: string;
@@ -47,6 +50,7 @@
     maxTlds: number;
     maxNameVariants: number;
     maxCandidates: number;
+    preview?: Snippet;
   } = $props();
 
   let dictionaryFileStatus = $state('');
@@ -151,6 +155,7 @@
   {#if dictionarySummary.truncated}<p class="dictionary-note">The dictionary limit was reached. Narrow the list for complete coverage.</p>{/if}
   {#if dictionaryFileStatus}<p class="dictionary-note" role="status">{dictionaryFileStatus}</p>{/if}
 </details>
+{@render preview?.()}
 {#if estimate?.inputValid && estimate.tldCount > 0}
   <p class="generation-estimate">
     Estimated maximum before validation and deduplication: up to {estimate.estimatedMaximum.toLocaleString()} candidates across {estimate.tldCount} TLD{estimate.tldCount === 1 ? '' : 's'}.

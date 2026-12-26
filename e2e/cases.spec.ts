@@ -455,11 +455,10 @@ test('a Case keeps its stable reference, controlled types, exact incident links 
   const initial = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   const stored = requiredValue(initial.records[0], 'The created Case is missing.').value;
   const expectedNumber = caseNumber(stored.id);
-  // The stable reference sits with the Case's other details, one disclosure away.
+  // The short reference stands beside the heading. The complete one is a disclosure away.
+  await expect(page.locator('.case-heading')).toContainText(`Case …${expectedNumber.slice(-8)}`);
   await page.getByText('Case details and options', { exact: true }).click();
-  const details = page.locator('details.case-more');
-  await expect(details).toContainText(`Case …${expectedNumber.slice(-8)}`);
-  await expect(details).toContainText(expectedNumber);
+  await expect(page.locator('details.case-more')).toContainText(expectedNumber);
 
   const workspace = await openCaseResponseWorkspace(page);
   await openCaseClassification(page);
@@ -631,7 +630,7 @@ test('the mobile review inbox reveals and focuses a saved Bulk session', async (
   });
 
   const item = await openInboxReview(inboxReviewControls(page, 'Continue Incomplete review'));
-  await item.getByRole('link', { name: 'Review' }).click();
+  await item.getByRole('link', { name: 'Open Bulk', exact: true }).click();
 
   await expect(page).toHaveURL(/\/bulk#bulk-sessions-title$/u);
   await expect(page.getByRole('button', { name: /Workspace tools/u })).toHaveAttribute('aria-expanded', 'true');
@@ -991,7 +990,7 @@ test('projects retained evidence into a filterable source-attributed timeline', 
   await expect(workspace).toContainText('watchlist change');
   await workspace.getByRole('link', { name: /Open Watchlist · Timeline watchlist/u }).click();
   await expect(page).toHaveURL('/monitor?view=watchlists&watchlist=Timeline%20watchlist');
-  await expect(page.getByRole('heading', { name: 'Timeline watchlist' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'History of Timeline watchlist', exact: true })).toBeVisible();
   await expect(page.locator('#watchlist-history')).toBeFocused();
   await openConsoleView(page, 'timeline');
   await page.getByRole('searchbox', { name: 'Entity', exact: true }).fill('timeline-related.invalid');
@@ -1375,5 +1374,9 @@ test('a new Case starts with its first step and shows closure checks once it has
   await expect(page.getByRole('heading', { name: 'Decision overview', exact: true })).toHaveCount(0);
   const metadata = await openCaseMetadata(page);
   await metadata.getByRole('combobox', { name: /^Status/u }).selectOption('reviewing');
-  await expect(page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' })).toBeVisible();
+  // Closure checks stay within reach while the Case is still gathering evidence, but they do not lead.
+  const closing = page.getByRole('region', { name: 'Next reviews before pausing or closing this Case' });
+  await expect(closing).toHaveCount(0);
+  await page.locator('.completion-review > summary').click();
+  await expect(closing).toBeVisible();
 });

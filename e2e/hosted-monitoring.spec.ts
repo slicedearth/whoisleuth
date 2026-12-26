@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, holdBrowserLocalReads, readBrowserLocalCollection, requiredValue, migrateLegacyBrowserData, useTheme } from './helpers';
+import { savedWatchlist, manageWatchlists, deleteWatchlist } from './console-navigation';
 import type { Page, Route } from '@playwright/test';
 import type { ScheduledMonitoringRecoveryReport } from '../frontend/src/lib/scheduled-monitoring.ts';
 import { scheduledWatchlistContentPrecondition } from '../packages/monitoring/scheduled-watchlist-replacement.mts';
@@ -240,7 +241,7 @@ test('disabled hosted monitoring stays read-only and makes no management request
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   await expect(hosted).toContainText('Disabled');
   await expect(hosted).toContainText('Ordinary watchlists stay in this workspace');
-  await expect(page.locator('.watchlists', { hasText: 'Priority domains' })).toBeVisible();
+  await expect(savedWatchlist(page, 'Priority domains')).toBeVisible();
   expect(managementRequests).toBe(0);
 });
 
@@ -284,7 +285,7 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   expect(mock.commands.at(-1)?.entry).toBeTruthy();
   expect(mock.commands.at(-1)?.expectedContent).toMatch(/^watchlist-content-v1:[0-9a-f]{64}$/u);
 
-  await page.getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
+  await (await manageWatchlists(page)).getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
   const cleared = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: 2 });
   expect(cleared.records).toEqual([]);
 
@@ -404,9 +405,8 @@ test('announces a hosted restore only after browser-local persistence succeeds',
   await expect(hosted.getByRole('status')).toContainText('Restored evidence', { timeout: 8_000 });
   await expect(restore).toBeEnabled();
 
-  const localTable = page.locator('table').filter({ hasText: 'Latest changes' });
-  await localTable.getByRole('button', { name: 'Delete' }).click();
-  await expect(localTable.getByText('Priority domains', { exact: true })).toHaveCount(0);
+  await deleteWatchlist(page, 'Priority domains');
+  await expect(savedWatchlist(page, 'Priority domains')).toHaveCount(0);
   await failBrowserLocalManifestWrites(page, 'watchlists');
   await restore.click();
   await hosted.getByRole('button', { name: 'Restore reviewed evidence' }).click();
@@ -441,8 +441,8 @@ test('hosted restore consent, reloaded membership and the next Bulk queue agree'
   expect(retained.domainMetadata.map(row=>row.domain).sort()).toEqual(['a.example','b.example','c.example','candidate.example']);
   expect(saved.find(row=>row.id==='Other')!.value.results[0]!.domain).toBe('other.example');
   await page.reload();
-  const row=page.getByRole('row',{name:/Priority domains/});
-  await expect(row.getByRole('cell').first()).toHaveText('4');
+  const row=savedWatchlist(page,'Priority domains');
+  await expect(row).toContainText(/4\s*domains/u);
   await row.getByRole('button',{name:'Rescan in Bulk'}).click();
   await expect(page).toHaveURL(/\/bulk\?source=watchlist&handoff=/);
   await expect(page.getByLabel('Domains',{exact:true})).toHaveValue(retained.domainMetadata.map(row=>row.domain).join('\n'));
@@ -454,10 +454,10 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   await mockCapability(page,'disabled');
   await page.goto('/monitor?view=watchlists');
   await migrateLegacyBrowserData(page,{[WATCHLIST_KEY]:bytes});
-  const affected=page.getByRole('row',{name:/Retained/});
-  await expect(affected).toContainText('Paused — recovery required');
+  const affected=savedWatchlist(page,'Retained');
+  await expect(affected).toContainText('Paused: recovery required');
   await expect(affected.getByRole('button',{name:'Rescan in Bulk'})).toBeDisabled();
-  const healthy=page.getByRole('row',{name:/Unaffected/});
+  const healthy=savedWatchlist(page,'Unaffected');
   await expect(healthy.getByRole('button',{name:'Rescan in Bulk'})).toBeEnabled();
   await affected.getByRole('button',{name:'History',exact:true}).click();
   const recovery=page.getByRole('region',{name:'Watchlist membership recovery'});
@@ -471,7 +471,7 @@ test('older overflow watchlists remain reviewable and exportable without blockin
   expect(preserved.domainMetadata).toEqual(original.watchlists.Retained.domainMetadata);
   expect(preserved.results).toEqual(original.watchlists.Retained.results);
   expect(preserved.membershipRecovery).toBe('legacy_overflow');
-  await page.reload(); await expect(affected).toContainText('Paused — recovery required');
+  await page.reload(); await expect(affected).toContainText('Paused: recovery required');
   await affected.getByRole('button',{name:'History',exact:true}).click();
   for(const width of [320,1280])for(const theme of ['light','dark'] as const){
     await page.setViewportSize({width,height:844});await useTheme(page,theme);await expectNoHorizontalOverflow(page);

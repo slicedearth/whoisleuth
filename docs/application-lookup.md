@@ -28,7 +28,9 @@ into Lookup. No collection starts until you choose **Run lookup**.
 ### Read the result
 
 Check the host roles before comparing the registration, observations and
-final website. **Focus on findings** brings disagreements and unresolved
+final website. When a fact has an open question, the question appears under
+that fact with links to its sources. Follow one to read the evidence in place,
+then choose **Back to question** to return to it. **Focus on findings** brings disagreements and unresolved
 items forward. Step through questions or choose **Show all**. Turn the
 filter off to restore the previous overview. The evidence itself does not
 change. **Export** describes what each download contains and who can

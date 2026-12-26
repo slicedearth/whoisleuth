@@ -171,6 +171,17 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   await expect(page.getByRole('button', { name: 'Collapse details: Source quality evidence' })).toBeVisible();
   await expectLookupTargetAligned(page, '#evidence-quality');
 
+  const sources = page.getByRole('article').filter({ has: delegatedQualityLink }).locator('.action-evidence');
+  await sources.locator('summary').click();
+  const pageSource = sources.getByRole('link', { name: /^Page identity/u });
+  await pageSource.press('Enter');
+  await expect(page.locator('#evidence-page')).toContainText('Page identity');
+  await expect(page.locator('#evidence-page')).toContainText('no detailed observation');
+  await expectLookupTargetAligned(page, '#evidence-page');
+  await dnsSource.click();
+  await expect(page.locator('#evidence-page')).toHaveCount(0);
+  await expectLookupTargetAligned(page, '#evidence-dns');
+
   for (const eventName of ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const) {
     const cancellation = await page.evaluate((name) => {
       const button = document.querySelector<HTMLButtonElement>('.family-web .family-summary > button');

@@ -46,7 +46,10 @@
     observed_relationship_lead: 'Observed lead',
   };
 
-  let { projection }: { projection: BrandAssetRegisterProjection } = $props();
+  let { projection, onchoose }: {
+    projection: BrandAssetRegisterProjection;
+    onchoose?: (() => void) | undefined;
+  } = $props();
   let domainFilter = $state('');
 
   const rawClass = $derived(page.url.searchParams.get('assetClass') ?? 'all');
@@ -144,7 +147,7 @@
   {#if projection.state === 'unavailable'}
     <p class="source-alert" role="alert">The register could not be loaded because saved brand profiles or your selected profile are unavailable.</p>
   {:else if projection.state === 'no_active_profile'}
-    <div class="empty-state"><h3>No active Brand Profile</h3><p>Set a profile active above to build a transient asset register.</p></div>
+    <div class="empty-state"><h3>No active Brand Profile</h3><p>{onchoose ? 'Choose a profile to see its saved domains, Cases and connections.' : 'Save a profile first. Its domains, Cases and connections then appear here.'}</p>{#if onchoose}<button class="btn" type="button" onclick={onchoose}>Choose a profile</button>{/if}</div>
   {:else if projection.state === 'unresolved_active_profile'}
     <div class="empty-state"><h3>Active profile unresolved</h3><p>The saved active-profile reference does not match a readable local brand profile. It has not been cleared or reassigned.</p></div>
   {:else}
@@ -242,7 +245,8 @@
   .filters label{display:grid;min-width:0;gap:5px;color:var(--muted);font-size:var(--text-xs)}
   .filters select,.filters input{min-width:0;width:100%}
   .count-status{margin:0;color:var(--muted);font-size:var(--text-sm)}
-  .table-wrap{max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md)}
+  /* Hidden link text is positioned, so without this it would widen the page instead of the table's own scroll area. */
+  .table-wrap{position:relative;max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md)}
   table{width:100%;min-width:1220px;border-collapse:collapse;background:var(--panel)}
   th,td{min-width:0;padding:10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);text-align:left;vertical-align:top;font-size:var(--text-2xs)}
   th:last-child,td:last-child{border-right:0}tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}

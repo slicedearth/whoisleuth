@@ -17,8 +17,11 @@ the list with your filters. A direct Case link
 opens that record in your own browser workspace. If saved Cases cannot be read,
 the page says so and suggests reloading rather than showing an empty list.
 
-The Case header shows its title, status and disposition with the main actions;
-the Case number, record time and source are in **Case details and options**.
+The Case header leads with the domain, then the Case number, status and
+disposition on one line. **Next unanswered question** names the first thing the
+record cannot answer yet and opens the place to answer it. It reads only this
+Case, and it disappears when nothing is open. The complete number, record time
+and source are in **Case details and options**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
 the exact stored value. Start an empty Case with a note or evidence.
 **Record a note without collecting** opens the note field in **History** without
@@ -27,8 +30,45 @@ selection. **Record an observation** opens the form for describing a fact
 and where you saw it. You don't need to run a lookup to use these actions.
 A note-only Case shows the note count on **Summary**. **Review saved notes**
 opens those notes in History from either Summary or the Case list.
-The checks before pausing or closing appear once the Case has evidence,
-conclusions or actions, or its status changes.
+**Case completion review** holds the checks before pausing or closing. It
+appears once the Case has evidence, conclusions or actions, or its status
+changes, and stays folded until a conclusion, action or closure is recorded.
+
+### Plan rechecks that are still missing
+
+When a saved question is due or has no answer, **Plan missing rechecks** appears
+above the Case list. Tick the questions to include.
+
+1. Originals already saved with a Case are matched first. One original can
+   inform several questions, and each question still needs its own answer. To
+   count, it must hold a completed observation of the same hostname, made in
+   the time the question asks about. A receipt time, another scope or a source
+   that failed cannot answer it. The plan gives the reason for each saved item
+   it passed over.
+2. The rest become a short list of Lookups without duplicates. Each names its
+   source, scope, limits and the questions it could inform.
+3. Open the original to record an answer, or choose **Prepare in Lookup** to fill
+   the form without starting it. The equivalent CLI command is shown with `--plan`, which previews the
+   requests without sending them.
+
+Opening or changing the plan sends nothing and saves nothing.
+
+### Explain why two copies show different dates
+
+In a Case, open **History** and choose **Explain a registration date, registrar
+or nameserver difference**. Pick a field and the retained copies to compare:
+Case checkpoints and evidence pins, saved Bulk results, or files you add.
+The comparison fits 60 copies, keeping the reference first and reserving a
+place for each file with the selected field. Each row shows the name
+the values describe, the publication that supplied the value, the values it
+passed over and why, and whether its time is an observation or only a receipt. A
+date saved without a time is marked as less precise. Two values that might
+have been shortened do not establish a match.
+
+A difference is explained only where the copies record the reason. Otherwise the
+comparison says that the format left it out. Added files are read locally and
+are not saved. The [CLI](cli-workflows.md) runs the same comparison with
+`timeline --field`.
 
 **Saved Case views** keep a status, disposition, search and sort combination.
 Name a view and choose **Save as new view**; **Apply view** filters the current
@@ -255,9 +295,9 @@ paused. A draft whose evidence changed must be reviewed before it can be
 submitted. Saved positions are not included in backups or exports. Review dates
 and evidence times use UTC, and **Copy** keeps the exact stored value.
 
-Bulk saved views apply filters, List columns, grouping and sort order to the loaded
-results without collecting anything. In **List columns**, choose **Hide empty
-columns** to hide Registrar, Created or Mutation when blank across the filtered results, including
+Bulk saved views apply filters, list columns, grouping and sort order to the loaded
+results without collecting anything. **Columns and terms** explains each column
+beside its setting. Choose **Hide empty columns** there to hide Registrar, Created or Mutation when blank across the filtered results, including
 other pages. **Not collected** counts as information, not a blank. Choose
 **Show all columns** to reset or save the view to reuse your choices.
 **Created** is hidden until you choose it or sort by **Creation date**. It shows

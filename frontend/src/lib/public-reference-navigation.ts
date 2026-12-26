@@ -48,7 +48,7 @@ export const PUBLIC_REFERENCE_DESTINATIONS: readonly PublicReferenceDestination[
  * the hub link or the complete, filterable topic list. */
 export const PUBLIC_RESOURCE_HUB_GROUPS = PUBLIC_REFERENCE_GROUPS.map(({ label, items }) => {
   if (label === 'Start') return { label, items: [
-    { href: '#start', label: 'Choose a task' },
+    { href: '#start', label: 'Choose an input' },
     ...items.filter(item => item.href !== '/resources'),
   ] };
   if (label === 'Learn') return { label, items: [

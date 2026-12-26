@@ -7,7 +7,7 @@ import { PUBLIC_EXAMPLE as preflight } from '../frontend/src/lib/generated/publi
 import { PUBLIC_EXAMPLES_INDEX } from '../frontend/src/lib/generated/public-examples-index';
 import { publicExampleReadings } from '../frontend/src/lib/analysis/public-example-readings';
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation';
-import { glossaryTerms, guideFaqs, publicGuideGoals, resourceGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
+import { glossaryTerms, guideFaqs, publicGuideGoals, publicInputRoutes, resourceGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
 
 test('CLI guide previews actual terminal panels and generated command output without collection', async ({ page }, testInfo) => {
   const collectionRequests: string[] = [];
@@ -66,7 +66,7 @@ test('CLI guide previews actual terminal panels and generated command output wit
   await page.goto('/cli/commands#command-lookup');
   const command = page.locator('[data-command-detail="lookup"]');
   const preview = command.getByTestId('public-example-gallery');
-  await preview.getByRole('button', { name: /^Open synthetic output for / }).click();
+  await preview.getByRole('button', { name: /^Open fictional output for / }).click();
   await expect(preview.getByRole('textbox')).toHaveValue(/lookup preflight/iu);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -314,8 +314,10 @@ test('browser tasks point to catalogue commands, exact example output and next s
 
 test('the homepage carries only a selected fictional example into the walkthrough', async ({ page }) => {
   await page.goto('/');
-  await page.locator('.discover-panel .candidate-row').nth(1).click();
-  const example = page.getByRole('link', { name: /^Explore this example\s*:\s*examplesh0p\.example$/u });
+  const preview = page.getByRole('region', { name: 'Fictional name comparison', exact: true });
+  await preview.getByRole('button', { name: /Change the selected domain$/u }).click();
+  await preview.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
+  const example = page.getByRole('link', { name: /^Explore this example\s*for examplesh0p\.example$/u });
   await expect(example).toHaveAttribute('href', '/demo?example=character-edit');
   await example.press('Enter');
   await expect(page.locator('.example-entry')).toContainText('examplesh0p.example');
@@ -346,7 +348,8 @@ test('homepage preview keeps the selected evidence view or retained timeline beh
     ['Timeline', 'timeline', '#demo-checks-title'],
   ] as const) {
     await page.goto('/');
-    await page.locator('.discover-panel .candidate-row').nth(1).click();
+    await page.getByRole('button', { name: /Change the selected domain$/u }).click();
+    await page.getByRole('group', { name: 'Example domains' }).getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
     await page.getByRole('tab', { name: label, exact: true }).click();
     const link = page.getByRole('link', { name: /^Explore this example/u });
     await expect(link).toHaveAttribute('href', `/demo?example=character-edit&view=${view}`);
@@ -368,7 +371,7 @@ test('gallery interpretation keeps data position and exposes only a summary of b
   } }));
   await page.goto('/examples');
   const card = page.locator('article[data-example="case-handoff"]');
-  await card.getByRole('button', { name: /^Open synthetic output/u }).click();
+  await card.getByRole('button', { name: /^Open fictional output/u }).click();
   const data = card.getByRole('textbox');
   const initial = await data.evaluate(field => { field.scrollTop = 150; return field.scrollTop; });
   expect(initial).toBeGreaterThan(0);
@@ -395,7 +398,7 @@ test('gallery interpretation keeps data position and exposes only a summary of b
     field.selectionStart === 0 && field.selectionEnd === field.value.length)).toBe(true);
   await page.setViewportSize({ width: 320, height: 700 });
   const archive = page.locator('article[data-example="claim-check-package"]');
-  await archive.getByRole('button', { name: /^Open synthetic input/u }).click();
+  await archive.getByRole('button', { name: /^Open fictional input/u }).click();
   await expect(archive.getByRole('button', { name: 'ZIP summary' })).toHaveAttribute('aria-pressed', 'true');
   await expect(archive.getByRole('textbox')).toHaveValue(/Expected outcome: Reproduced from this copy/u);
   await archive.getByRole('button', { name: 'Interpretation', exact: true }).click();
@@ -443,7 +446,7 @@ test('each page outline uses the name at its destination', async ({ page }) => {
     const pairs = await links.evaluateAll(items => items.map(item => {
       const target = document.getElementById((item as HTMLAnchorElement).hash.slice(1));
       const heading = target?.matches('h2') ? target : target?.querySelector(':scope > summary, h2');
-      const label = target?.matches('nav') ? target.getAttribute('aria-label') : heading?.textContent;
+      const label = target?.matches('nav, section[aria-label]') ? target.getAttribute('aria-label') : heading?.textContent;
       return [item.textContent?.trim(), label?.trim().replace(/^\d+\. /u, '')];
     }));
     expect(pairs.length, path).toBeGreaterThan(1);
@@ -533,13 +536,16 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
     await expect(card.getByRole('link', { name: goal.example.label })).toHaveAttribute('href', goal.example.href);
   }
   await expect(page.getByRole('link', { name: /Browse the topic library/u })).toHaveAttribute('href', '/resources');
-  await expect(page.locator('.product-preview .preview-panel')).toHaveCount(3);
-  const candidateButtons = page.locator('.discover-panel .candidate-row');
-  await expect(candidateButtons).toHaveCount(3);
-  await expect(page.locator('.discover-panel header')).toContainText('Choose a name');
-  await expect(candidateButtons.first()).toHaveAttribute('aria-controls', 'homepage-preview-panel');
-  await expect(page.getByRole('button', { name: /^exampleshop-login\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
-  const previewTabs = page.getByRole('tablist', { name: 'Lookup result layout preview' });
+  const preview = page.getByRole('region', { name: 'Fictional name comparison' });
+  const names = preview.locator('.name strong');
+  await expect(names).toHaveText(['exampleshop.example', 'exampleshop-login.example']);
+  await expect(names.nth(1).locator('mark')).toHaveText('-login');
+  await expect(preview).toContainText('Adds “-login” to the name.');
+  await expect(preview).toContainText('The name alone doesn’t tell you who runs the site.');
+  const change = preview.getByRole('button', { name: /Change the selected domain$/u });
+  const choices = preview.getByRole('group', { name: 'Example domains' });
+  await expect(choices).toBeHidden();
+  const previewTabs = page.getByRole('tablist', { name: 'Fictional example views' });
   await expect(previewTabs.getByRole('tab', { name: 'At a glance' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'At a glance' })).toBeVisible();
   await previewTabs.getByRole('tab', { name: 'Evidence' }).click();
@@ -548,34 +554,40 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(topology).toBeVisible();
   const topologyGraphic = topology.getByRole('img', { name: 'Separately attributed evidence flow' });
   await expect(topologyGraphic).toBeVisible();
-  await expect(page.locator('.mobile-source-summary > li')).toHaveCount(5);
-  await page.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
-  await expect(page.getByRole('button', { name: /^examplesh0p\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
+  const sources = page.getByRole('list', { name: 'Fictional source status' });
+  await change.click();
+  await expect(change).toHaveAttribute('aria-expanded', 'true');
+  await expect(choices.getByRole('button')).toHaveCount(3);
+  await expect(choices.getByRole('button', { name: /^exampleshop-login\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
+  await choices.getByRole('button', { name: /^examplesh0p\.example\b/u }).press('Enter');
+  await expect(choices).toBeHidden();
+  await expect(change).toBeFocused();
+  await expect(names.nth(1)).toHaveText('examplesh0p.example');
+  await expect(names.nth(1).locator('mark')).toHaveText('0');
   await expect(page.locator('.preview-note').getByRole('status')).toContainText('examplesh0p.example: 2 of 4 sources complete');
-  await expect(page.locator('.lookup-panel > header small')).toHaveText('examplesh0p.example');
   await expect(topology).toContainText('Unavailable');
   await expect(topology).toContainText('Repeat certificate');
-  await expect(page.locator('.monitor-panel')).toContainText('Repeat certificate collection');
+  await expect(sources.getByRole('listitem')).toHaveText([/Registry\s*Complete/u, /DNS\s*Complete/u, /Website\s*Limited/u, /Certificate\s*Unavailable/u]);
+  const cues = page.getByRole('group', { name: 'Fictional review cues' });
+  await expect(cues.getByText('Letter o replaced by zero', { exact: true }).locator('..')).toContainText('Context');
+  await expect(cues.getByText('Parked page pattern', { exact: true })).toBeVisible();
+  await expect(cues.getByText('Risk triage 34/100', { exact: true })).toBeVisible();
   await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
   const previewOverview = page.getByRole('tabpanel', { name: 'At a glance' });
-  await expect(previewOverview.getByText('2/4 sources complete', { exact: true })).toBeVisible();
-  await expect(previewOverview.getByRole('list', { name: 'Direct source status' }).getByRole('listitem'))
-    .toHaveText([/Registry\s*Complete/u, /DNS\s*Complete/u, /Website\s*Limited/u, /Certificate\s*Unavailable/u]);
-  const riskTriage = previewOverview.getByText('Risk triage 34/100', { exact: true });
-  await expect(riskTriage).toBeVisible();
-  await expect(previewOverview.getByText('Letter o replaced by zero', { exact: true }).locator('..')).toContainText('Context');
-  await expect(previewOverview.getByText('Parked page pattern', { exact: true })).toBeVisible();
+  await expect(previewOverview.getByText('2 of 4 complete', { exact: true })).toBeVisible();
+  await expect(previewOverview.getByRole('heading', { name: 'Which certificate does it use?' })).toBeVisible();
+  await expect(previewOverview).toContainText('Repeat certificate collection');
   await expect(topology).toHaveCount(0);
   const overviewTab = previewTabs.getByRole('tab', { name: 'At a glance' });
   await overviewTab.focus();
   await overviewTab.press('End');
   await expect(previewTabs.getByRole('tab', { name: 'Timeline' })).toBeFocused();
   await expect(previewTabs.getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true');
-  const lookupTimeline = page.getByRole('list', { name: 'Synthetic lookup timeline' });
+  const lookupTimeline = page.getByRole('list', { name: 'Fictional example timeline' });
   await expect(lookupTimeline).toBeVisible();
   await expect(lookupTimeline.getByText('Material change', { exact: true })).toBeVisible();
   await expect(lookupTimeline.getByText(/changed fields · Website activity/)).toBeVisible();
-  await expect(page.locator('.monitor-panel ol')).toHaveCount(0);
+  await expect(page.getByRole('tabpanel', { name: 'Timeline' })).toContainText(/3 retained checks · 3 changed fields/u);
   await previewTabs.getByRole('tab', { name: 'Timeline' }).press('ArrowLeft');
   await expect(previewTabs.getByRole('tab', { name: 'Evidence' })).toBeFocused();
   await expect(previewTabs.getByRole('tab', { name: 'Evidence' })).toHaveAttribute('aria-selected', 'true');
@@ -589,24 +601,20 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(page.getByRole('link', { name: 'Browse the topic library' })).toHaveAttribute('href', '/resources');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const mobileDomainPicker = page.getByLabel('Example domain');
-  await expect(mobileDomainPicker).toBeVisible();
-  await mobileDomainPicker.selectOption('alternate-tld');
-  await expect(page.locator('.lookup-panel > header small')).toHaveText('exampleshop.invalid');
-  await expect(page.locator('.lookup-panel > header mark')).toHaveText('invalid');
+  await change.click();
+  await choices.getByRole('button', { name: /^exampleshop\.invalid\b/u }).click();
+  await expect(names.nth(1)).toHaveText('exampleshop.invalid');
+  await expect(names.nth(1).locator('mark')).toHaveText('invalid');
   await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
-  await expect(previewOverview.getByText('Official label on alternate TLD', { exact: true }).locator('..')).toContainText('Context');
-  await expect(previewOverview.getByRole('list', { name: 'Direct source status' }).getByRole('listitem'))
-    .toHaveText([/Registry\s*Inconclusive/u, /DNS\s*Unavailable/u, /Website\s*Limited/u, /Certificate\s*Unavailable/u]);
+  await expect(previewOverview).toContainText('That does not mean the name is free.');
   await previewTabs.getByRole('tab', { name: 'Evidence' }).click();
-  const sourceSummary = page.locator('.mobile-source-summary');
-  await expect(sourceSummary).toBeVisible();
-  await expect(sourceSummary.locator('.state-inconclusive', { hasText: 'Registry' })).toBeVisible();
-  await expect(sourceSummary.locator('.state-unavailable')).toHaveCount(2);
-  await expect(sourceSummary.locator('.state-partial', { hasText: 'Website' })).toContainText('Limited');
-  const sourceStateColors = await sourceSummary.evaluate((summary) => {
-    const warning = summary.querySelector('.state-warning strong');
-    const success = summary.querySelector('.state-success strong');
+  await expect(cues.getByText('Official label on alternate TLD', { exact: true }).locator('..')).toContainText('Context');
+  await expect(sources).toBeVisible();
+  await expect(sources.locator('.state-inconclusive', { hasText: 'Registry' })).toBeVisible();
+  await expect(sources.locator('.state-unavailable')).toHaveCount(2);
+  await expect(sources.locator('.state-partial', { hasText: 'Website' })).toContainText('Limited');
+  const sourceStateColors = await sources.evaluate((summary) => {
+    const warning = summary.querySelector('.state-inconclusive strong');
     const unavailable = summary.querySelector('.state-unavailable strong');
     const reference = document.createElement('span');
     reference.style.color = 'var(--amber)';
@@ -616,7 +624,6 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
     document.body.append(mutedReference);
     const colors = {
       warning: warning ? getComputedStyle(warning).color : '',
-      success: success ? getComputedStyle(success).color : '',
       unavailable: unavailable ? getComputedStyle(unavailable).color : '',
       amber: getComputedStyle(reference).color,
       muted: getComputedStyle(mutedReference).color,
@@ -626,100 +633,65 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
     return colors;
   });
   expect(sourceStateColors.warning).toBe(sourceStateColors.amber);
-  expect(sourceStateColors.warning).not.toBe(sourceStateColors.success);
   expect(sourceStateColors.unavailable).toBe(sourceStateColors.muted);
   expect(sourceStateColors.unavailable).not.toBe(sourceStateColors.warning);
   await expectNoHorizontalOverflow(page);
 });
 
-test('homepage preview follows its column width and preserves the chosen evidence example', async ({ page }, testInfo) => {
+test('homepage preview keeps both names readable and the chosen example at every column width', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  const preview = page.getByRole('region', { name: 'Synthetic WHOISleuth console preview', exact: true });
-  const lookup = preview.locator('.lookup-panel');
-  const candidates = preview.locator('.discover-panel');
-  const monitor = preview.locator('.monitor-panel');
-  const candidate = candidates.getByRole('button', { name: /^examplesh0p\.example\b/u });
-  const longName = candidates.locator('strong').filter({ hasText: 'exampleshop-login.example' });
-  await candidate.click();
-  await expect(candidate).toHaveAttribute('aria-pressed', 'true');
-  await expect(lookup.locator('header mark')).toHaveText('0');
-  await expect(lookup.locator('header small')).toHaveText('examplesh0p.example');
-
+  const preview = page.getByRole('region', { name: 'Fictional name comparison', exact: true });
+  const names = preview.locator('.name strong');
+  const change = preview.getByRole('button', { name: /Change the selected domain$/u });
+  const choices = preview.getByRole('group', { name: 'Example domains' });
+  await page.evaluate(() => document.fonts.ready);
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     // The page stacks below 981px, so at 960px the preview has more room
     // than it does in its side-by-side column at 1040px.
-    for (const width of [1680, 1440, 1040, 960]) {
+    for (const width of [1680, 1440, 1040, 960, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(lookup).toBeVisible();
-      await expect(candidates).toBeVisible();
-      await expect(monitor).toBeVisible();
-      if (width === 1040) {
-        const left = await candidates.boundingBox();
-        const right = await monitor.boundingBox();
-        expect(left!.x + left!.width).toBeLessThan(right!.x);
-        expect(Math.abs(left!.height - right!.height)).toBeLessThanOrEqual(1);
-        const [names, review] = await Promise.all([candidates.locator('header').boundingBox(), monitor.locator('header').boundingBox()]);
-        expect(Math.abs(names!.height - review!.height)).toBeLessThanOrEqual(1);
-      } else {
-        const label = candidates.locator('header small');
-        await expect(label).toHaveText('Complete sources');
-        expect(await label.evaluate(node => node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight)))).toBe(true);
+      await expect(names).toHaveText(['exampleshop.example', 'exampleshop-login.example']);
+      // Each name stays on one line, so the reader can compare them character by character.
+      for (const name of await names.all()) {
+        expect(await name.evaluate(node => node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight) * 1.5), `name at ${width}`).toBe(true);
       }
-      const totals = monitor.locator('.monitor-summary > div');
-      await expect(totals.locator('small')).toHaveText(['Retained checks', 'Changed fields']);
-      await expect(totals.locator('strong')).toHaveText([/^\d+$/u, /^\d+$/u]);
-      await page.evaluate(() => document.fonts.ready);
-      if (width === 1040) {
-        const labelLines = await totals.locator('small').evaluateAll(labels => labels.map(label => {
-          const range = document.createRange();
-          range.selectNodeContents(label);
-          return range.getClientRects().length;
-        }));
-        expect(labelLines[0]).toBe(labelLines[1]);
-      }
-      for (const part of ['small', 'strong']) {
-        const [first, second] = await totals.locator(part).evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
-        expect(Math.abs(first! - second!), part + ' in Monitor at ' + width).toBeLessThanOrEqual(1);
-      }
-      await expect(candidate).toHaveAttribute('aria-pressed', 'true');
-      await expect(longName).toBeVisible();
-      await expect.poll(() => longName.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-      await expect.poll(async () => {
-        const [lookupBox, candidatesBox] = await Promise.all([lookup.boundingBox(), candidates.boundingBox()]);
-        if (!lookupBox || !candidatesBox) return false;
-        return width === 1040
-          ? lookupBox.y + lookupBox.height <= candidatesBox.y + 1
-          : candidatesBox.x + candidatesBox.width <= lookupBox.x + 1;
-      }).toBe(true);
-      await expect(preview.getByText('Context', { exact: true })).toBeVisible();
-      await expect(preview.getByText('Review', { exact: true })).toHaveClass(/\bwarn\b/u);
+      const [reference, selected] = await Promise.all([names.nth(0).boundingBox(), names.nth(1).boundingBox()]);
+      expect(Math.abs(reference!.x - selected!.x)).toBeLessThanOrEqual(1);
+      expect(reference!.y + reference!.height).toBeLessThan(selected!.y);
       await expectNoHorizontalOverflow(page);
-      if (captureVisualEvidenceEnabled() && width !== 960) {
+      if (captureVisualEvidenceEnabled()) {
         await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-${width}.png`) });
       }
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(candidates).toHaveCount(1);
-    await expect(candidates).toBeHidden();
-    await expect(monitor).toHaveCount(1);
-    await expect(monitor).toBeHidden();
-    const picker = preview.getByRole('combobox', { name: 'Example domain' });
-    await expect(picker).toBeVisible();
-    await expect(picker.locator('option:checked')).toHaveText('examplesh0p.example');
-    await expectNoHorizontalOverflow(page);
-    if (captureVisualEvidenceEnabled()) {
-      await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-390.png`) });
-    }
   }
+  await change.click();
+  await choices.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
+  for (const width of [320, 1040, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(names.nth(1)).toHaveText('examplesh0p.example');
+    await expect(names.nth(1).locator('mark')).toHaveText('0');
+  }
+  await expectNoHorizontalOverflow(page);
 });
 
 test('public resources offer task-specific source boundaries on desktop and mobile', async ({ page }, testInfo) => {
   await page.goto('/resources');
 
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  const inputs = page.getByRole('region', { name: 'Choose an input' });
+  await expect(inputs.getByRole('heading')).toHaveText(publicInputRoutes.map(input => input.name));
+  for (const input of publicInputRoutes) {
+    const link = inputs.getByRole('link', { name: `${input.name} ${input.boundary}`, exact: true });
+    await expect(link).toHaveAttribute('href', input.href);
+  }
+  await inputs.getByRole('link', { name: 'A message or file' }).press('Enter');
+  await expect(page.locator('#review-a-message')).toHaveAttribute('open', '');
+  await expect(page.locator('#review-a-message')).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL('/resources');
   const filter = page.getByRole('searchbox', { name: 'Filter guides' });
   await filter.fill('unmatched term');
   await expect(page.getByText(/No matching guide/u)).toBeVisible();
@@ -737,7 +709,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
   await expect(references.getByRole('heading', { name: 'Further reading' })).toBeVisible();
   await expect(references.getByRole('link')).toHaveCount(publicResource('rdap-vs-whois')!.references.length);
   await expect(references.getByRole('link', { name: /IETF RFC 3912: WHOIS protocol/u })).toHaveAttribute('href', 'https://www.rfc-editor.org/rfc/rfc3912');
-  await expect(page.getByRole('link', { name: 'Inspect synthetic registration evidence', exact: true })).toHaveAttribute('href', '/demo');
+  await expect(page.getByRole('link', { name: 'Inspect fictional registration evidence', exact: true })).toHaveAttribute('href', '/demo');
   await expect(page.getByRole('link', { name: 'Read the technical guide' })).toHaveAttribute(
     'href',
     'https://github.com/slicedearth/whoisleuth/blob/main/docs/registry-data-contract.md',
@@ -751,7 +723,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
 
   await page.setViewportSize({ width: 320, height: 700 });
   await page.reload();
-  const action = page.getByRole('link', { name: 'Inspect synthetic registration evidence', exact: true });
+  const action = page.getByRole('link', { name: 'Inspect fictional registration evidence', exact: true });
   await expect(action).toBeVisible();
   const lines = await action.evaluate(async element => {
     await document.fonts.ready;
@@ -831,7 +803,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await page.goto('/resources');
   await expect(page.getByRole('region', { name: 'Source health is part of the evidence' })).toBeVisible();
 
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
   const taskPaths = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
   await expect(taskPaths).toBeVisible();
@@ -865,7 +837,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(practice.getByText('Defensible choice')).toBeVisible();
   await expect(practice.getByRole('button', { name: 'Next decision' })).toBeEnabled();
   const toolCards = page.locator('#tools .tool-guide details');
-  const referenceCards = page.locator('#reference details');
+  const referenceCards = page.locator('#reference article');
   await expect(toolCards).toHaveCount(toolGuides.length);
   const cases = page.locator('#tool-cases');
   await cases.locator('summary').focus();
@@ -873,6 +845,11 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await expect(cases).toHaveAttribute('open', '');
   await expect(cases.locator('dl')).toContainText('Each case holds evidence');
   await expect(referenceCards).toHaveCount(referenceGuides.length);
+  for (const guide of referenceGuides) {
+    const link = referenceCards.getByRole('link', { name: guide.name, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', guide.href);
+  }
   await expect(page.locator('#tool-monitor')).toHaveAttribute('open', '');
   const monitorGuide = toolGuides.find(guide => guide.id === 'monitor');
   expect(monitorGuide).toBeDefined();
@@ -899,7 +876,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   const [firstFaq] = guideFaqs;
   await page.getByText(firstFaq!.question, { exact: true }).click();
   await expect(page.getByText(firstFaq!.answer, { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Try the synthetic demo' })).toHaveAttribute('href', '/demo');
+  await expect(page.getByRole('link', { name: 'Try the fictional example' })).toHaveAttribute('href', '/demo');
   await expect(page.locator('.reference-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
@@ -942,6 +919,50 @@ test('privacy policy offers concise section navigation at desktop and mobile wid
   await expectNoHorizontalOverflow(page);
 });
 
+test('the policy opens with an index by task that leads to the governing section', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/privacy');
+  const index = page.getByRole('region', { name: 'Find your task', exact: true });
+  const rows = index.getByRole('listitem');
+  await expect(index.getByRole('heading', { level: 3 })).toHaveCount(await rows.count());
+  for (const row of await rows.all()) {
+    await expect(row.getByRole('term')).toHaveText(['Sent', 'Kept']);
+    const target = await row.getByRole('link').getAttribute('href');
+    await expect(page.locator(`.policy ${target}`)).toHaveCount(1);
+  }
+  await expect(rows.filter({ hasText: 'Review a link, message or file' })).toContainText('Links are not opened');
+  await rows.filter({ hasText: 'Back up or restore' }).getByRole('link').press('Enter');
+  await expect(page).toHaveURL(/#privacy-backups$/u);
+  await expect(page.locator('#privacy-backups')).toBeInViewport();
+  await expectNoHorizontalOverflow(page);
+});
+
+test('CLI task routes open folded detail in place, and printing includes all of it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cli');
+  const routes = page.getByRole('navigation', { name: 'Other tasks', exact: true });
+  for (const link of await routes.getByRole('link').all()) {
+    const href = (await link.getAttribute('href'))!;
+    if (href.startsWith('#')) await expect(page.locator(href)).toHaveCount(1);
+  }
+  const caseTasks = page.locator('#task-group-respond');
+  const command = page.locator('details').filter({ has: caseTasks }).locator('code').first();
+  await expect(caseTasks).toBeVisible();
+  await expect(command).toBeHidden();
+  await routes.getByRole('link', { name: 'Update a local Case file', exact: true }).press('Enter');
+  await expect(command).toBeVisible();
+  await expect(caseTasks).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/cli$/u);
+  // Every folded section opens for paper and returns to how the reader left it.
+  const folded = page.locator('.reference-document details:not([open])'), closed = await folded.count();
+  expect(closed).toBeGreaterThan(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(folded).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await expect(folded).toHaveCount(closed);
+});
+
 test('homepage and guide remain usable on a narrow mobile viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
 
@@ -951,7 +972,7 @@ test('homepage and guide remain usable on a narrow mobile viewport', async ({ pa
   await expect(page.locator('.public-brand small')).toHaveCount(1);
   await expect(page.locator('.public-brand small')).toBeHidden();
   await expect(page.locator('.hero .mark')).toHaveCount(0);
-  await expect(page.locator('.product-preview .preview-panel')).toHaveCount(3);
+  await expect(page.getByRole('region', { name: 'Fictional name comparison' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.goto('/resources');
@@ -1022,12 +1043,12 @@ test('public starting points keep guide and fictional practice navigation separa
           await page.setViewportSize({ width, height });
           await expectNoHorizontalOverflow(page);
           if (pathname === '/') {
-            const comparison = page.locator('.frame-path strong');
+            const comparison = page.locator('.name strong').first();
             await expect(comparison).toHaveText('exampleshop.example');
             const lines = await comparison.evaluate(el => {
               const range = document.createRange();
               range.selectNodeContents(el);
-              return range.getClientRects().length;
+              return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
             });
             expect(lines).toBe(1);
           }
@@ -1095,7 +1116,7 @@ test('a returning reader reaches each monitoring answer and the reporting guide 
   await tasks.getByRole('link', { name: 'Follow the reporting guide', exact: true }).press('Enter');
   await expect(page).toHaveURL('/resources/reporting-and-takedown-guidance');
   await page.goto('/resources#reference-registry-support');
-  await page.locator('#reference-registry-support').getByRole('link', { name: 'Open registry support', exact: true }).click();
+  await page.locator('#reference-registry-support').getByRole('link', { name: 'Registry support', exact: true }).click();
   await expect(page).toHaveURL('/coverage');
 });
 
@@ -1156,5 +1177,5 @@ test('authenticated console groups its public reference without duplicating Ctrl
 test('legacy guide links redirect to the consolidated Resources hub', async ({ page }) => {
   await page.goto('/guide');
   await expect(page).toHaveURL('/resources');
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
 });

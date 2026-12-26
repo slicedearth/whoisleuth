@@ -90,8 +90,8 @@ In the Review inbox, **Record decision** saves without requesting a move.
 **Save and review next** asks to open the following row after a successful
 save. **Skip to next unresolved** moves forward without recording anything.
 In Bulk, remove individual active filters above the results even with the
-tools panel closed. **Compact reading** shortens rows on a wide desktop
-without hiding the Lookup or Case actions.
+tools panel closed. **Compact reading** turns each row into one line of facts
+on a wide desktop, and the domain still opens its details and actions.
 
 ### Check for earlier sightings
 

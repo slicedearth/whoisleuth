@@ -5,7 +5,7 @@
   import type { BrandReviewInbox } from '../analysis/brand-review-inbox.ts';
 
   const PAGE_SIZE = 25;
-  let { inbox }: { inbox: BrandReviewInbox } = $props();
+  let { inbox, onchoose }: { inbox: BrandReviewInbox; onchoose?: (() => void) | undefined } = $props();
   let page = $state(1);
   let pageScope = $state('');
   const sourceEntries = $derived([
@@ -52,11 +52,12 @@
       <p class="eyebrow">Outstanding work</p>
       <h2 id="brand-review-title">Brand review inbox</h2>
       {#if inbox.activeProfile}
-        <p class="active-name">Active profile <strong>{inbox.activeProfile.name}</strong></p>
+        <p>Reviews and Cases linked to this profile.</p>
       {:else if inbox.sources.activePreference === 'unavailable'}
         <p>The active-profile preference is unavailable, so profile-scoped review work is suppressed until it can be reread.</p>
       {:else}
-        <p>Select an active profile to see its linked Cases.</p>
+        <p>{onchoose ? 'Choose an active profile to see its linked Cases.' : 'Linked Cases appear here once a profile is active.'}</p>
+        {#if onchoose}<button class="btn" type="button" onclick={onchoose}>Choose a profile</button>{/if}
       {/if}
     </div>
     <strong class={{ numeric: numericMetric }}>{metricText}{#if numericMetric}{' '}<span class="sr-only">{inbox.items.length === 1 ? 'review item' : 'review items'}</span>{/if}</strong>
@@ -114,8 +115,6 @@
 </section>
 
 <style>
-  .active-name { display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;overflow-wrap:anywhere }
-  .active-name strong { color:var(--text);font:650 var(--text-lg)/1.3 var(--font-heading) }
   .association-row details { min-width:0;overflow-wrap:anywhere;font-size:var(--text-xs);color:var(--muted) }
   .association-row summary { cursor:pointer;min-height:40px;align-content:center }
   .brand-review{min-width:0;margin-top:16px;padding:var(--card-pad)}
@@ -123,7 +122,8 @@
   .review-heading>div{min-width:0}
   .review-heading h2,.review-heading p{margin:0;overflow-wrap:anywhere}
   .review-heading h2{margin-top:3px;font:700 var(--text-lg) var(--font-heading)}
-  .review-heading>div>p:last-child{margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
+  .review-heading>div>button{margin-top:12px}
+  .review-heading>div>p:not(.eyebrow){margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
   .review-heading>strong.numeric{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
   .association-count,.display-bound,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}

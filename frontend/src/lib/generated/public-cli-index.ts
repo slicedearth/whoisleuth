@@ -672,7 +672,7 @@ export const PUBLIC_CLI_INDEX = {
       "common": false,
       "networkEffect": "offline",
       "networkDefault": null,
-      "options": "--help --output --force --config --profile --palette --json --quiet --no-color"
+      "options": "--help --output --force --config --profile --palette --field --domain --json --quiet --no-color"
     },
     {
       "id": "prior-registration",

@@ -434,7 +434,7 @@
         </div>
         <div class="context-details">
           <details class="context-storage context-settings">
-            <summary>Storage and display{#if localApplication} <span class="context-storage-mode">Filesystem · plaintext</span>{/if}</summary>
+            <summary class="utility-action">Storage and display{#if localApplication} <span class="context-storage-mode">Filesystem · plaintext</span>{/if}</summary>
             <div class="context-settings-body">
               <div class="context-settings-group">
                 <p class="context-settings-label">{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</p>
@@ -461,7 +461,7 @@
       <div class={['presentation-workspace', { 'references-open': tabReferencesOpen && referenceContent === 'checkpoints' }]}>
         <aside class="tab-references" aria-label="Tab reference bench">
           <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
-            <summary>Tab references</summary>
+            <summary class="utility-action">Tab references</summary>
             {#if tabReferencesOpen}
               {#if referenceContent !== 'empty'}
                 <DeferredSurface load={() => import('#lib/components/ConsoleReferenceView.svelte')} props={{}} loadingLabel="Opening tab reference view…" unavailableLabel="Tab references could not be displayed. Saved evidence has not changed." />
@@ -559,7 +559,7 @@
   .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
   .context-details>details[open]{flex:1 1 100%}
   .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:36px;color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
-  .context-storage>summary{min-height:44px;display:list-item;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
+  .context-storage>summary{min-height:44px;display:block;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
   @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
   /* Keep the workspace and Tab references aligned. */
   @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}

@@ -101,6 +101,24 @@ Source-health changes and persistent registration conflicts
 remain visible, but a conflict alone is not a changed transition. Candidate and
 domain-control intent inputs remain analyst selections. No external file is inferred
 or extracted automatically.
+
+To see why two copies show a different registrar, date or set of nameservers,
+add `--field`:
+
+```sh
+whoisleuth timeline first.json bulk-session.json case.json \
+  --field expires --domain example.test
+```
+
+It accepts saved Lookups, Lookup evidence, Case exports and Bulk session
+exports. Use a domain name, not a URL, with `--domain`. If there are more than
+60 copies, the first stays the reference and each file gets a place before the
+remaining copies are taken in order. The result counts the copies left out of
+each file. Each copy shows its publication, the
+values it passed over, whether its time is an observation or a receipt, and any
+precision that was lost. The comparison says when a format did not record the
+reason for a difference.
+
 `reconcile` lists each observation time and declared observer/vantage. It
 compares eligible observations within one hostname or registration publication
 when there is a single comparable group. Other observations remain visible;

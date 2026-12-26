@@ -489,7 +489,7 @@
               <details class="hosted-review" bind:open={() => openReviews[item.id] ?? false, value => { openReviews[item.id] = value; }}>
                 <summary>{waiting ? `Changes awaiting review: ${waiting} ${waiting === 1 ? 'domain' : 'domains'}` : 'No recorded change awaits review'}</summary>
                 {#if openReviews[item.id]}
-                  <OutstandingChanges id={`hosted-review-${item.id}`} name={item.name} rows={review.rows} record={review.record} checked={review.checked} shared
+                  <OutstandingChanges id={`hosted-review-${item.id}`} name={item.name} rows={review.rows} entry={item.entry} record={review.record} checked={review.checked} shared
                     disabled={loading || busy} onreview={shown => reviewChanges(item, shown)} />
                 {/if}
               </details>

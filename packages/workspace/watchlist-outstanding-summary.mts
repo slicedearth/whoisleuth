@@ -9,7 +9,7 @@ import {
 import { outstandingForReview, outstandingSequence, type OutstandingMode, type OutstandingView, type OutstandingViewChange } from './watchlist-outstanding.mts';
 
 const MAX_VALUE_LENGTH = 120;
-const SOURCE_LABELS = { rdap: 'RDAP', whois: 'WHOIS', dns: 'DNS' } as const;
+export const REGISTRATION_SOURCE_LABELS = Object.freeze({ rdap: 'RDAP', whois: 'WHOIS', dns: 'DNS' } as const);
 export const OUTSTANDING_MODE_LABELS: Readonly<Record<OutstandingMode, string>> = Object.freeze({ fast: 'Fast check', deep: 'Deep check', saved: 'Saved check' });
 const TONES: readonly WatchlistChange['tone'][] = ['danger', 'warn', 'good', 'neutral'];
 
@@ -42,7 +42,7 @@ export function describeOutstandingChange(change: OutstandingViewChange): Outsta
   const before = sequence.before === undefined ? null : shown(change.field, sequence.before);
   const steps = sequence.steps.map(({ step, gap }) => ({ at: step.at, mode: OUTSTANDING_MODE_LABELS[step.mode], value: shown(change.field, step.value), gap }));
   return {
-    field: change.field, label: watchlistFieldLabel(change.field), source: change.source ? SOURCE_LABELS[change.source] : null, before, steps,
+    field: change.field, label: watchlistFieldLabel(change.field), source: change.source ? REGISTRATION_SOURCE_LABELS[change.source] : null, before, steps,
     values: [before ?? '…', ...steps.flatMap(step => step.gap ? ['…', step.value] : [step.value])].join(' → '),
     reversed: sequence.before !== undefined && JSON.stringify(sequence.steps.at(-1)!.step.value) === JSON.stringify(sequence.before),
     omitted: change.omitted ?? 0, unconfirmed: change.unconfirmed ?? 0, tone: TONES[toneRank(change)]!,

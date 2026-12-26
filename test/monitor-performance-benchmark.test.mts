@@ -24,7 +24,7 @@ import {
 
 const parse = (...args: string[]) => parseMonitorBenchmarkArguments(args);
 const sample = (action: string, result: number, others: Partial<MonitorBenchmarkSample> = {}): MonitorBenchmarkSample =>
-  ({ action, cold: false, acknowledged: null, content: null, result, offScreen: false, saved: null, settled: result, longestGap: 0, ...others });
+  ({ action, cold: false, acknowledged: null, result, offScreen: false, saved: null, settled: result, longestGap: 0, ...others });
 
 describe('Monitor benchmark', () => {
   test('needs one browser, and has large encrypted lists as its default', () => {
@@ -96,17 +96,17 @@ describe('Monitor benchmark', () => {
     assert.throws(() => nearestRank([], 0.5), TypeError);
 
     const warm = [80, 120, 90, 100].map(result => sample('Review', result, { acknowledged: 10, saved: result + 50, settled: result + 60, longestGap: 30 }));
-    const [review, open] = summarizeMonitorBenchmark([sample('Review', 900, { cold: true, acknowledged: 700, saved: 950, longestGap: 800 }), sample('Open', 40, { cold: true, content: 20, offScreen: true }), ...warm]);
+    const [review, open] = summarizeMonitorBenchmark([sample('Review', 900, { cold: true, acknowledged: 700, saved: 950, longestGap: 800 }), sample('Open', 40, { cold: true, offScreen: true }), ...warm]);
     assert.deepEqual(review, {
-      action: 'Review', samples: 4, acknowledged: { p50: 10, p95: 10, max: 10 }, content: null, result: { p50: 90, p95: 120, max: 120 }, overTarget: 1, offScreen: 0,
+      action: 'Review', samples: 4, acknowledged: { p50: 10, p95: 10, max: 10 }, result: { p50: 90, p95: 120, max: 120 }, overTarget: 1, offScreen: 0,
       saved: { p50: 140, p95: 170, max: 170 }, settled: { p50: 150, p95: 180, max: 180 }, gap: { p50: 30, p95: 30, max: 30 }, cold: 900,
     });
-    assert.deepEqual([open!.samples, open!.content!.p50, open!.result.p50, open!.offScreen, open!.saved, open!.acknowledged, open!.cold], [1, 20, 40, 1, null, null, 40]);
+    assert.deepEqual([open!.samples, open!.result.p50, open!.offScreen, open!.saved, open!.acknowledged, open!.cold], [1, 40, 1, null, null, 40]);
     const lines = formatMonitorBenchmark([review!, open!]).split('\n');
     assert.equal(lines.length, 3);
     assert.equal(new Set(lines.map(line => line.length)).size, 1);
-    assert.deepEqual(lines[1]!.trim().split(/\s{2,}/u), ['Review', '4', '10', '-', '-', '90', '120', '120', '1', '0', '900', '140', '170', '170', '150', '180', '30', '30', '30']);
-    assert.deepEqual(lines[2]!.trim().split(/\s{2,}/u), ['Open', '1', '-', '20', '20', '40', '40', '40', '0', '1', '40', '-', '-', '-', '40', '40', '0', '0', '0']);
+    assert.deepEqual(lines[1]!.trim().split(/\s{2,}/u), ['Review', '4', '10', '90', '120', '120', '1', '0', '900', '140', '170', '170', '150', '180', '30', '30', '30']);
+    assert.deepEqual(lines[2]!.trim().split(/\s{2,}/u), ['Open', '1', '-', '40', '40', '40', '0', '1', '40', '-', '-', '-', '40', '40', '0', '0', '0']);
   });
 
   test('describes lists in which every domain changes at every check', () => {

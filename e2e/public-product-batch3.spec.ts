@@ -503,7 +503,7 @@ test('preserves CLI filter and router state across public Back and Forward navig
   await page.getByRole('navigation', { name: 'Public navigation' })
     .getByRole('link', { name: 'Resources', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
 
   await page.goBack();
   await expect(page).toHaveURL(/\/cli\/commands\?q=lookup$/u);
@@ -512,7 +512,7 @@ test('preserves CLI filter and router state across public Back and Forward navig
 
   await page.goForward();
   await expect(page).toHaveURL('/resources');
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
 });
 
 test('a full public navigation wins over an overlapping shallow CLI filter update', async ({ page }) => {
@@ -530,7 +530,7 @@ test('a full public navigation wins over an overlapping shallow CLI filter updat
     (link as HTMLAnchorElement).click();
   });
   await expect(page).toHaveURL('/resources');
-  await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
   await expect(page.getByTestId('public-cli-catalogue')).toHaveCount(0);
   await page.goBack();
   await expect(page.getByTestId('public-cli-catalogue')).toHaveAttribute('data-client-ready', 'true');
@@ -965,27 +965,27 @@ test('opens, filters and downloads a large synthetic example without workspace a
   await gallery.getByLabel('Example type').selectOption('output');
   const exampleCards = gallery.locator('article[data-example]');
   await expect(exampleCards).toHaveCount(4);
-  await expect(exampleCards.getByRole('button', { name: 'Open synthetic output' })).toHaveCount(4);
-  for (const button of await exampleCards.getByRole('button', { name: 'Open synthetic output' }).all()) {
+  await expect(exampleCards.getByRole('button', { name: 'Open fictional output' })).toHaveCount(4);
+  for (const button of await exampleCards.getByRole('button', { name: 'Open fictional output' }).all()) {
     await expect(button).not.toHaveAttribute('aria-controls');
     await expect(button).toHaveAttribute('aria-expanded', 'false');
   }
   const unchangedPeerHeight = (await exampleCards.nth(1).boundingBox())?.height ?? 0;
-  await exampleCards.nth(0).getByRole('button', { name: 'Open synthetic output' }).click();
+  await exampleCards.nth(0).getByRole('button', { name: 'Open fictional output' }).click();
   await expect(exampleCards.nth(0).getByRole('textbox')).toBeVisible();
   expect([...requestedExamples]).toEqual(['lookup-preflight']);
   expect((await exampleCards.nth(1).boundingBox())?.height ?? 0).toBeCloseTo(unchangedPeerHeight, 0);
   await gallery.getByLabel('Format').selectOption('JSON');
   await expect(gallery.locator('article[data-example]')).toHaveCount(1);
   const example = gallery.locator('article[data-example="case-handoff"]');
-  const disclosure = example.getByRole('button', { name: 'Open synthetic output' });
+  const disclosure = example.getByRole('button', { name: 'Open fictional output' });
   await disclosure.focus();
   await page.keyboard.press('Enter');
-  const output = example.getByRole('textbox', { name: 'Importable public Case handoff synthetic output' });
+  const output = example.getByRole('textbox', { name: 'Importable public Case handoff fictional output' });
   await expect(output).toHaveValue(/"schema": "whoisleuth\.cli\.case-pack"/u);
   await expect(output).toHaveValue(/"domain": "example\.test"/u);
   await expect(output).toHaveValue(/"digestSha256": "sha256:[a-f0-9]{64}"/u);
-  await expect(example.getByRole('button', { name: 'Close synthetic output' })).toHaveAttribute('aria-controls', 'example-output-case-handoff');
+  await expect(example.getByRole('button', { name: 'Close fictional output' })).toHaveAttribute('aria-controls', 'example-output-case-handoff');
   await expect(example.locator('#example-output-case-handoff')).toBeVisible();
   expect([...requestedExamples].sort()).toEqual(['case-handoff', 'lookup-preflight']);
 
@@ -993,18 +993,18 @@ test('opens, filters and downloads a large synthetic example without workspace a
   await example.getByRole('button', { name: 'Download example' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('synthetic-reviewed-case-handoff.json');
-  await example.getByRole('button', { name: 'Close synthetic output' }).click();
+  await example.getByRole('button', { name: 'Close fictional output' }).click();
   await expect(example.locator('#example-output-case-handoff')).toHaveCount(0);
-  await expect(example.getByRole('button', { name: 'Open synthetic output' })).not.toHaveAttribute('aria-controls');
+  await expect(example.getByRole('button', { name: 'Open fictional output' })).not.toHaveAttribute('aria-controls');
 
   await gallery.getByLabel('Example type').selectOption('input');
   for (const id of ['case-pin-input', 'case-assess-input', 'case-recheck-input']) {
     const input = gallery.locator(`article[data-example="${id}"]`);
-    await input.getByRole('button', { name: 'Open synthetic input' }).click();
+    await input.getByRole('button', { name: 'Open fictional input' }).click();
     const document = JSON.parse(await input.getByRole('textbox').inputValue());
     expect(document).not.toHaveProperty('id');
     await expect(input).toContainText('--input');
-    await input.getByRole('button', { name: 'Close synthetic input' }).click();
+    await input.getByRole('button', { name: 'Close fictional input' }).click();
   }
 
   const after = await page.evaluate(async () => ({

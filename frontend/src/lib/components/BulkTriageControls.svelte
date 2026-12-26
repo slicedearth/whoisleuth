@@ -66,6 +66,7 @@
     setGroupBy,
     advancedFilterOptions,
     selectedCount,
+    hiddenSelectedCount = 0,
     monitorAllBlockedCount,
     monitorSelectedBlockedCount,
     selectFiltered,
@@ -136,6 +137,8 @@
     setGroupBy: (value: BulkGroupBy) => void;
     advancedFilterOptions: { lifecycle: BulkLifecycleFilter[]; registrars: string[]; caseDispositions: string[] };
     selectedCount: number;
+    /** Selected results that the filters hide, which selection actions leave out. */
+    hiddenSelectedCount?: number;
     monitorAllBlockedCount: number;
     monitorSelectedBlockedCount: number;
     selectFiltered: () => void | Promise<void>;
@@ -154,7 +157,6 @@
 
   let filterPanelOpen = $state(false);
   let outputPanelOpen = $state(false);
-  let selectionPanelOpen = $state(false);
   const activeFilterCount = $derived(
     (filter === 'all' ? 0 : 1)
     + (mutationFilter ? 1 : 0)
@@ -171,7 +173,7 @@
 </script>
 
 <div class="triage-head">
-  <div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class={['btn', { active: filter === key }]} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key.replace('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>
+  <div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class={['btn', { active: filter === key }]} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key[0]!.toUpperCase()}{key.slice(1).replaceAll('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>
   <div id="bulk-output-tools" class={['triage-actions', { 'mobile-collapsed': !outputPanelOpen }]}>
     {#if counts.errors}<button class="btn" onclick={retryErrors} disabled={running || profileContextState === 'loading'}>Retry errors</button>{/if}
     <button class="btn" onclick={exportCsv}>Export CSV</button>
@@ -221,10 +223,14 @@
   <p>{matchedCount} of {resultCount} result{resultCount === 1 ? '' : 's'} matched · showing {visibleCount} on page {currentPage} of {pageCount}</p>
   <button class="btn" onclick={selectFiltered} disabled={!matchedCount || !shortlistAvailable}>Select matched</button>
 </div>
+{#if resultCount > matchedCount}<p class="hidden-scope" role="note">Filters hide {resultCount - matchedCount} of {resultCount} results. Export CSV, Save to Monitor and Retry errors still use every result.</p>{/if}
 {#if shortlistAvailable&&selectedCount}
-<section class="selection-actions" aria-labelledby="selection-actions-title">
-  <div class="selection-summary"><div><strong id="selection-actions-title">{selectedCount} selected in the filtered set</strong><span>Only selected rows are included in these actions.</span></div><button class="btn mobile-selection-toggle" type="button" aria-controls="bulk-selection-actions" aria-expanded={selectionPanelOpen} onclick={() => selectionPanelOpen = !selectionPanelOpen}>Actions</button></div>
-  <div id="bulk-selection-actions" class={['action-row', { 'mobile-collapsed': !selectionPanelOpen }]}>
+<section id="bulk-selection-summary" tabindex="-1" class="selection-actions" aria-labelledby="selection-actions-title">
+  <div>
+    <strong id="selection-actions-title">{selectedCount} selected in the filtered set</strong>
+    <span>Only selected rows are included in these actions.{hiddenSelectedCount ? ` ${hiddenSelectedCount} selected ${hiddenSelectedCount === 1 ? 'row that filters hide is' : 'rows that filters hide are'} left out.` : ''}</span>
+  </div>
+  <div class="action-row">
     <button class="btn" onclick={clearFilteredSelection} disabled={!selectedCount || !shortlistAvailable}>Clear filtered selection</button>
     <button class="btn" onclick={exportSelectedCsv} disabled={!selectedCount}>Export selected CSV</button>
     <button class="btn" onclick={deepRescanSelected} disabled={!selectedCount || running || profileContextState === 'loading'}>Deep rescan selected</button>
@@ -240,8 +246,8 @@
   .rule-scope p,.rule-scope ul{margin-block:.3rem}
   .triage-head{display:flex;min-width:0;justify-content:space-between;gap:14px}
   .filters,.triage-head>div{display:flex;min-width:0;flex-wrap:wrap;gap:6px}
-  .mobile-review-bar,.mobile-selection-toggle{display:none}
-  .filters button{text-transform:capitalize;overflow-wrap:normal;word-break:normal}
+  .mobile-review-bar{display:none}
+  .filters button{overflow-wrap:normal;word-break:normal}
   .filters span{color:var(--muted);font-weight:400}
   .filters .active span{color:inherit}
   .indicator-format{display:flex;min-width:0;align-items:center;gap:6px;padding:0 4px 0 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--muted);font:600 var(--text-2xs) var(--mono)}
@@ -258,12 +264,13 @@
   .selection-actions{display:grid;gap:10px;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .selection-actions strong,.selection-actions span{display:block}
   .selection-actions span{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}
-  .selection-summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
   .action-row{display:flex;flex-wrap:wrap;gap:7px;align-items:end}
   .disposition select{min-width:160px}
   p{color:var(--muted);font-size:var(--text-xs)}
   .results-status{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
-  .results-status p{margin:0}
+  .results-status p,.hidden-scope{margin:0}
+  .hidden-scope{margin-top:8px}
+  .selection-actions:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .save-watchlist{display:grid;grid-template-columns:minmax(180px,280px) auto auto 1fr;gap:8px;align-items:center;margin:12px 0}
   .save-watchlist input{min-height:var(--control-h)}
   .save-watchlist span{color:var(--muted);font-size:var(--text-xs)}
@@ -287,9 +294,7 @@
     .mobile-collapsed{display:none!important}
     .results-status{align-items:stretch;flex-direction:column;gap:7px}
     .results-status .btn{width:100%}
-    .selection-actions{position:sticky;z-index:5;bottom:8px;padding:10px;box-shadow:0 12px 30px rgb(var(--shadow-rgb) / .2)}
-    .selection-summary{align-items:center}
-    .mobile-selection-toggle{display:block;flex:0 0 auto}
+    .selection-actions{padding:10px}
     .action-row{display:grid;grid-template-columns:1fr}
     .action-row>*{width:100%;min-width:0}
     .save-watchlist{grid-template-columns:1fr}

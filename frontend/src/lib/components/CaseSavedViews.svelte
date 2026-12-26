@@ -82,7 +82,7 @@
 </script>
 
 <details class="saved-views" bind:this={section}>
-  <summary>Saved Case views</summary>
+  <summary class="utility-action">Saved Case views</summary>
   <p>Save the filters above for this workspace. Backups include view names and search text.</p>
   <div class="toolbar">
     <label class="field">Saved view

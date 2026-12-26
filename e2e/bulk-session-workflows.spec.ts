@@ -9,6 +9,7 @@ import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { fullWatchlists } from './watchlist-storage-fixtures';
 import { packWatchlistStore } from '../packages/workspace/watchlist-store.mts';
 import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { deleteWatchlist, savedWatchlist } from './console-navigation';
 
 // Saved Bulk sessions, provenance, resumption and cancellation coverage.
 
@@ -193,7 +194,7 @@ test('Monitor review conserves scoped membership and rejects stale replacement c
   try {
     await peer.goto('/monitor?view=watchlists');
     peer.once('dialog', dialog => dialog.accept());
-    await peer.getByRole('row', { name: /Review/u }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await deleteWatchlist(peer, 'Review');
     await expect.poll(async () => (await readBrowserLocalCollection(peer, 'watchlists')).records.length).toBe(0);
     await review.getByRole('button', { name: 'Confirm snapshot replacement', exact: true }).click();
     await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('changed after review');
@@ -247,8 +248,8 @@ test('confirmed Monitor replacement survives reload and prepares only the review
   expect(saved.results.map(row => row.domain)).toEqual(session.domains);
   await page.goto('/monitor?view=watchlists');
   await page.reload();
-  const row = page.getByRole('row', { name: /Review/ });
-  await expect(row.getByRole('cell').first()).toHaveText('1');
+  const row = savedWatchlist(page, 'Review');
+  await expect(row).toContainText(/1\s*domain/u);
   await row.getByRole('button', { name: 'Rescan in Bulk' }).click();
   await expect(page).toHaveURL(/\/bulk\?source=watchlist&handoff=[0-9a-f]{32}$/u);
   await expect(page.getByLabel('Domains', { exact: true })).toHaveValue(session.domains.join('\n'));
@@ -351,7 +352,7 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await expect(page.getByRole('status').filter({ hasText: 'Saved Baseline review.' })).toBeVisible();
 
   availability = 'available';
-  await page.getByRole('button', { name: 'Scan 1 domain' }).click();
+  await page.getByRole('button', { name: 'Scan again', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Completed 1 of 1 lookups.' })).toBeVisible();
   await page.getByLabel('Session name').fill('Later review');
   await page.getByRole('button', { name: 'Save current session' }).click();
@@ -406,7 +407,10 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await page.getByRole('group', { name: 'Bulk result view' }).getByRole('button', { name: 'List', exact: true }).click();
   const restoredRisk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
   await expect(restoredRisk).toContainText('Lower');
-  await restoredRisk.getByRole('button', { name: /Risk factors/u }).click();
+  const factors = restoredRisk.getByRole('button', { name: 'Risk factors for priority.invalid: Lower', exact: true });
+  await expect(factors).toHaveAttribute('aria-expanded', 'false');
+  await factors.press('Enter');
+  await expect(factors).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('region', { name: /Risk explanation for/u })).toContainText('6/100');
   await expect(page.getByRole('status').filter({ hasText: /Loaded Baseline review/ })).toBeVisible();
 });

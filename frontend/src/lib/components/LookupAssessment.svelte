@@ -157,7 +157,7 @@
             <p class="eyebrow">Secondary triage</p>
             <h5 id="risk-band-title">Risk · {band.label}</h5>
           </div>
-          <span class="model-label">{isSynthetic(risk) ? 'Synthetic fixture' : `Risk model v${risk.modelVersion}`}</span>
+          <span class="model-label">{isSynthetic(risk) ? 'Fictional example' : `Risk model v${risk.modelVersion}`}</span>
         </header>
         <p class="band-summary">{band.summary}</p>
         {#if isSynthetic(risk)}
@@ -177,7 +177,7 @@
           <div class="score-detail-body">
             <dl class="exact-score">
               <div><dt>Exact model result</dt><dd><strong>{risk.score}</strong><span class="score-scale">/100</span></dd></div>
-              <div><dt>Model</dt><dd>{isSynthetic(risk) ? 'Synthetic fixture' : `Risk v${risk.modelVersion}`}</dd></div>
+              <div><dt>Model</dt><dd>{isSynthetic(risk) ? 'Fictional example' : `Risk v${risk.modelVersion}`}</dd></div>
               {#if !isSynthetic(risk)}
                 <div><dt>Coverage state</dt><dd>{evidenceStateLabel(risk.evidenceQuality.state)}</dd></div>
                 <div><dt>Observation time</dt><dd>{risk.evidenceQuality.freshness === 'observed' ? 'Recorded' : 'Unavailable'}</dd></div>

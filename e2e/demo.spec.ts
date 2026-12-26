@@ -686,7 +686,7 @@ test('real Case forms practise evidence, conclusions and inconclusive rechecks w
   const pageHistory = pageHistoryHeading.locator('..');
   const adHistory = practice.getByText('Response history · advertisement · https://distribution.example/ad/7', { exact: true }).locator('..');
   await expect(pageHistoryHeading).toBeFocused();
-  await pageHistory.getByText('Action and recipient context · 1', { exact: true }).click();
+  await expect(pageHistory.getByRole('list', { name: 'Action and recipient records' }).getByRole('listitem')).toHaveCount(1);
   await expect(pageHistory).toContainText('Current action: drafting');
   await expect(pageHistory).toContainText('No exact-object delivery event retained.');
   for (const copy of [pageCopy, adCopy]) {
@@ -878,6 +878,22 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
   await verifyIsolation();
 });
 
+test('the demo asks for a task before how to work through it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/demo');
+  const start = page.getByRole('button', { name: 'Inspect suspicious domain', exact: true });
+  const mode = page.getByRole('group', { name: 'Walkthrough mode', exact: true });
+  await expect(start).toBeInViewport();
+  const top = async (item: typeof start) => (await item.boundingBox())!.y;
+  expect(await top(mode)).toBeGreaterThan(await top(page.getByRole('button', { name: 'Compare a reported change', exact: true })));
+  // A choice made there applies to the walkthrough that starts next, and stays within reach.
+  await mode.getByRole('button', { name: 'Independent', exact: true }).click();
+  await start.click();
+  await expect(start).toHaveCount(0);
+  await expect(mode).toHaveCount(1);
+  await expect(mode.getByRole('button', { name: 'Independent', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('independent walkthrough reveals interpretations only after a choice and keeps answers out of saved progress', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -933,7 +949,7 @@ test('the suspicious-domain and change-review scenarios can start directly', asy
   page.on('request', request => { if (new URL(request.url()).pathname.startsWith('/api/')) apiRequests.push(request.url()); });
   await page.goto('/demo');
   await expect(page.locator('.demo-hero')).toContainText('fictional evidence');
-  const tools = page.getByRole('navigation', { name: 'Synthetic tool substeps', exact: true });
+  const tools = page.getByRole('navigation', { name: 'Walkthrough steps', exact: true });
   await expect(tools).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reset demo', exact: true })).toHaveCount(0);
   for (const theme of ['light', 'dark'] as const) {
@@ -1055,7 +1071,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   await expect(page.locator('.demo-hero').getByRole('heading', { level: 1 })).toBeVisible();
   await expect(page.locator('.demo-hero')).toContainText('fictional evidence');
   await expect(page.locator('.demo-hero')).toContainText(/walkthrough progress.*this tab/iu);
-  await expect(page.getByRole('navigation', { name: 'Synthetic tool substeps', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Walkthrough steps', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Begin with Brands' }).click();
   await expect(page.getByRole('heading', { name: 'Define the official identity' })).toBeFocused();
   await expect(page.locator('.demo-stage-summary')).toContainText('Step 2 of 6');
@@ -1161,7 +1177,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   await expect(page.getByRole('button', { name: 'Collapse details: Registration evidence' })).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#demo-family-web .family-details')).toHaveCount(0);
   await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
-  const relationshipTabs = page.getByRole('tablist', { name: 'Synthetic relationship and history view' });
+  const relationshipTabs = page.getByRole('tablist', { name: 'Fictional relationship and history view' });
   const evidenceTab = relationshipTabs.getByRole('tab', { name: /^Evidence/ });
   await evidenceTab.focus();
   await evidenceTab.press('End');
@@ -1270,7 +1286,7 @@ test('completes the guided synthetic workflow without investigation requests or 
   const restoredHeading = page.getByRole('heading', { name: 'Document and revisit exampleshop-login.example' });
   await expect(restoredHeading).toBeVisible();
   await expect(restoredHeading).not.toBeFocused();
-  await page.getByRole('navigation', { name: 'Synthetic tool substeps' }).getByRole('button', { name: /^Bulk/ }).click();
+  await page.getByRole('navigation', { name: 'Walkthrough steps' }).getByRole('button', { name: /^Bulk/ }).click();
   await page.getByRole('button', { name: 'All candidates · 3' }).click();
   await page.getByRole('button', { name: 'Inspect exampleshop.invalid', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'exampleshop.invalid', exact: true })).toBeFocused();

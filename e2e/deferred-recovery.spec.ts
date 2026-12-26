@@ -462,7 +462,7 @@ for (const navigation of ['back', 'back-forward', 'back-forward-back', 'another 
       } else {
         await page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Resources', exact: true }).click();
         await expect(page).toHaveURL('/resources');
-        await expect(page.getByRole('heading', { name: 'Guides for common investigation tasks' })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
       }
       const focusBeforeRelease = await page.evaluateHandle(() => document.activeElement);
       release();
@@ -527,7 +527,7 @@ test('public examples and demo stages terminate failed module activation with re
   try {
     await page.goto('/examples', { waitUntil: 'commit' });
     await expect.poll(() => heldScripts).toBeGreaterThan(0);
-    await expect(gallery.getByRole('heading', { name: 'Open a synthetic format' })).toBeVisible();
+    await expect(gallery.getByRole('heading', { name: 'Open a fictional example' })).toBeVisible();
     await expect(gallery.getByRole('combobox', { name: 'Example type', exact: true })).toBeDisabled();
     await expect(gallery.getByRole('combobox', { name: 'Format', exact: true })).toBeDisabled();
     await expect(exampleButton).toBeDisabled();
@@ -541,7 +541,7 @@ test('public examples and demo stages terminate failed module activation with re
   await exampleButton.focus();
   await expect(exampleButton).toBeFocused();
   await page.keyboard.press('Enter');
-  const examplesAlert = page.getByRole('alert').filter({ hasText: 'The synthetic example is unavailable.' });
+  const examplesAlert = page.getByRole('alert').filter({ hasText: 'The fictional example is unavailable.' });
   await expect(examplesAlert).toBeVisible();
   await expect(examplesAlert.getByRole('button', { name: 'Reload page' })).toBeVisible();
   await expect(exampleButton).toBeDisabled();

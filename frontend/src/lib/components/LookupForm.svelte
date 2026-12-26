@@ -12,7 +12,6 @@
   import { MAX_HANDOFF_CANDIDATES } from '#lib/candidate-handoff-core.ts';
   import { prepareSelectedLookupUrl } from '../../../../packages/evidence/lookup-target.mts';
   import DeferredSurface from './DeferredSurface.svelte';
-  import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
 
   let {
@@ -212,11 +211,10 @@
   {/if}
   <!-- The analyst question and depth shape the next run or how a result is presented, so they stay outside the collapsible setup. -->
   {@render guidance?.()}
-
-
+  <div class="collection-controls">
   {#if collapsible}
-    <button class="setup-toggle" type="button" aria-expanded={setupOpen} aria-controls={setupControlIds} onclick={() => setupOpen = !setupOpen}>
-      <DisclosureToggleIcon expanded={setupOpen} /> Lookup options
+    <button class="btn setup-toggle utility-action" type="button" aria-expanded={setupOpen} aria-controls={setupControlIds} onclick={() => setupOpen = !setupOpen}>
+      Lookup options
     </button>
   {/if}
   <div id="lookup-setup" class="setup" data-lookup-setup hidden={setupHidden}>
@@ -264,6 +262,7 @@
 
   </div>
   <CollectionPreflight {preflight} />
+  </div>
 </form>
 
 <div id="lookup-setup-more" data-lookup-setup hidden={setupHidden}>
@@ -283,9 +282,11 @@
   .query-field{position:relative;min-width:0}
   .query-field textarea{padding:13px 48px 13px 12px}
   .clear{position:absolute;right:7px;top:9px;display:grid;place-items:center;width:34px;height:34px;border:0;background:none;color:inherit}
-  .setup-toggle{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:4px;padding:0;border:0;background:none;color:var(--text);font:650 var(--text-xs) var(--font-heading);cursor:pointer}
-  .setup-toggle:hover{color:var(--accent)}
-  .setup-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-sm)}
+  .collection-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;min-width:0}
+  .setup-toggle{font-size:var(--text-xs)}
+  .collection-controls .setup{min-width:0;flex:1 0 100%}
+  .collection-controls :global(.collection-preflight){min-width:0;flex:1 1 15rem;margin-top:0}
+  .collection-controls :global(.collection-preflight[open]){flex-basis:100%}
   .setup[hidden],#lookup-setup-more[hidden]{display:none}
   .input-help{margin:8px 0 0;color:var(--muted);font-size:var(--text-xs)}
   .input-help span{display:inline-block;margin-left:6px;color:var(--muted)}
