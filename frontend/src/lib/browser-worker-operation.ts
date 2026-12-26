@@ -1,5 +1,8 @@
 export const BROWSER_WORKER_OPERATION_TIMEOUT_MS = 60_000;
 
+/** The worker could not be constructed, so nothing was sent to it. An error that a worker reports later does not prove this. */
+export class BrowserWorkerUnavailableError extends Error {}
+
 /** One local operation with shared cancellation, deadline and teardown. */
 export function runBrowserWorkerOperation<Request, Result>(request: Request, options: Readonly<{
   createWorker: () => Worker;
@@ -20,7 +23,7 @@ export function runBrowserWorkerOperation<Request, Result>(request: Request, opt
   return new Promise((resolve, reject) => {
     let worker: Worker;
     try { worker = options.createWorker(); }
-    catch { reject(new Error(messages.unavailable)); return; }
+    catch { reject(new BrowserWorkerUnavailableError(messages.unavailable)); return; }
     let settled = false;
     const timeoutMs = Number.isSafeInteger(options.timeoutMs) && options.timeoutMs! > 0 && options.timeoutMs! <= 600_000
       ? options.timeoutMs! : BROWSER_WORKER_OPERATION_TIMEOUT_MS;

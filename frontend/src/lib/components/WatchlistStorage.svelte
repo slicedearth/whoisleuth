@@ -2,32 +2,46 @@
   import type { Watchlists } from '#lib/watchlists.ts';
   import { reviewWatchlistStorage, share, storageDetailText, storageSize, type WatchlistStorageReview } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
-  let { watchlists }: { watchlists: Watchlists } = $props();
-  let review = $state.raw<WatchlistStorageReview | null>(null);
+  let { watchlists, known, refreshing }: {
+    watchlists: Watchlists;
+    /** The review of exactly these lists. Larger lists are measured where they are read or saved. */
+    known: WatchlistStorageReview | null;
+    /** The lists are being read again, and larger ones come back measured. */
+    refreshing: boolean;
+  } = $props();
+  const current = $derived(watchlists);
+  let measured = $state.raw<Readonly<{ watchlists: Watchlists; review: WatchlistStorageReview }> | null>(null);
+  // Sizes are never shown for other lists than the ones they were measured from.
+  const review = $derived(known ?? (measured?.watchlists === current ? measured.review : null));
   const lists = $derived([...(review?.lists ?? [])].sort((left, right) => right.bytes - left.bytes));
+  // Once shown, the section keeps its place, its focus and an open disclosure while other lists are measured.
+  let shown = $state(false), open = $state(false);
+  $effect(() => { if (review) shown = true; });
 
   // Sizing packs every list, so it waits until the page has been drawn.
   $effect(() => {
-    const measured = watchlists;
-    const timer = setTimeout(() => { review = reviewWatchlistStorage(measured); }, 50);
+    if (known) { measured = null; return; }
+    if (review || refreshing) return;
+    const lists = current, timer = setTimeout(() => { measured = { watchlists: lists, review: reviewWatchlistStorage(lists) }; }, 50);
     return () => clearTimeout(timer);
   });
 </script>
 
-{#if review}
-  <section class="storage card" aria-labelledby="watchlist-storage-title">
+{#if review || shown}
+  <section class="storage card" aria-labelledby="watchlist-storage-title" aria-busy={!review}>
     <h2 id="watchlist-storage-title">Watchlist storage</h2>
     <div class="uses">
-      <label>All lists <span>{storageSize(review.bytes)} of {storageSize(review.maximumBytes)}</span>
-        <progress max={review.maximumBytes} value={Math.min(review.bytes, review.maximumBytes)}></progress></label>
-      <label>Changes awaiting review <span>{storageSize(review.openWaitingBytes)} of {storageSize(review.maximumWaitingBytes)}</span>
-        <progress max={Math.max(1, review.maximumWaitingBytes)} value={Math.min(review.openWaitingBytes, review.maximumWaitingBytes)}></progress></label>
+      <label>All lists <span>{review ? `${storageSize(review.bytes)} of ${storageSize(review.maximumBytes)}` : 'Measuring…'}</span>
+        <progress max={review?.maximumBytes} value={review ? Math.min(review.bytes, review.maximumBytes) : undefined}></progress></label>
+      <label>Changes awaiting review <span>{review ? `${storageSize(review.openWaitingBytes)} of ${storageSize(review.maximumWaitingBytes)}` : 'Measuring…'}</span>
+        <progress max={review ? Math.max(1, review.maximumWaitingBytes) : undefined} value={review ? Math.min(review.openWaitingBytes, review.maximumWaitingBytes) : undefined}></progress></label>
     </div>
     <div class="notices" role="status">
-      {#each review.notices as notice (notice.id)}<p class={notice.id}><strong>{notice.title}</strong> {notice.text}</p>{/each}
+      {#each review?.notices ?? [] as notice (notice.id)}<p class={notice.id}><strong>{notice.title}</strong> {notice.text}</p>{/each}
     </div>
-    <details>
+    <details bind:open>
       <summary>Size of each list</summary>
+      {#if review}
       <dl>
         {#each lists as list (list.name)}
           {const reviewed = $derived(review.reviewedBytes.get(list.name) ?? 0)}
@@ -38,6 +52,7 @@
           </div>
         {/each}
       </dl>
+      {/if}
       <p>The saved sizes decide when detail is shortened. A save is refused when the lists would pass the limit for their saved size, or the limit for opened lists.</p>
     </details>
   </section>

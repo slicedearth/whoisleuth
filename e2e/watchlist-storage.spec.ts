@@ -256,6 +256,137 @@ test('Watchlist storage warns before waiting changes are shortened, and an impor
   await expect(storage.getByRole('term').filter({ hasText: 'Other' })).toBeVisible();
 });
 
+/** Read something from the page at every animation frame until `stop`. */
+async function everyFrame<Seen>(page: import('@playwright/test').Page, reader: () => () => Seen) {
+  const read = await page.evaluateHandle(reader);
+  const frames = await page.evaluateHandle(look => {
+    const seen: string[] = [];
+    let running = true, count = 0;
+    const next = () => {
+      if (!running) return;
+      count++;
+      const now = JSON.stringify(look());
+      if (seen.at(-1) !== now) seen.push(now);
+      requestAnimationFrame(next);
+    };
+    next();
+    return { stop: () => { running = false; return { count, seen }; } };
+  }, read as import('@playwright/test').JSHandle<() => unknown>);
+  return async () => {
+    const { count, seen } = await frames.evaluate(value => value.stop());
+    await Promise.all([frames.dispose(), read.dispose()]);
+    expect(count).toBeGreaterThan(1);
+    return seen.map(state => JSON.parse(state) as Seen);
+  };
+}
+
+test('the sizes of removed lists disappear with them, while the open size list keeps its place', async ({ page }) => {
+  let lists = saveWatchlistRows({}, 'Small', mailWatchlistRows('small', 2, 0), 0);
+  for (const hour of [0, 1, 2, 3]) lists = saveWatchlistRows(lists, 'Large', mailWatchlistRows('large', 900, hour), hour);
+  await seed(page, packWatchlistStore(lists));
+  const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true }), summary = storage.getByText('Size of each list', { exact: true });
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await expect(storage.getByRole('term')).toHaveText(['Large', 'Small']);
+  const [before] = await storage.getByRole('progressbar').evaluateAll(bars => bars.map(bar => (bar as HTMLProgressElement).value));
+
+  const stop = await everyFrame(page, () => () => ({
+    lists: [...document.querySelectorAll('tbody tr')].map(row => row.querySelector('th, td')?.textContent?.trim() ?? ''),
+    sizes: [...document.querySelectorAll('.storage dt')].map(term => term.textContent),
+    busy: document.querySelector('.storage')?.getAttribute('aria-busy') ?? null,
+    open: document.querySelector<HTMLDetailsElement>('.storage details')?.open ?? null,
+  }));
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('row', { name: /^Large/u }).getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Deleted "Large".' })).toBeVisible();
+  await expect(storage.getByRole('term')).toHaveText(['Small']);
+  const frames = await stop();
+  const shown = (state: (typeof frames)[number], name: string) => state.lists.some(text => text.startsWith(name));
+  expect(frames.some(state => shown(state, 'Large'))).toBe(true);
+  expect(frames.filter(state => state.sizes.includes('Large') && !shown(state, 'Large'))).toEqual([]);
+  expect(frames.filter(state => state.open !== true)).toEqual([]);
+  expect(frames.filter(state => state.busy === 'true' && state.sizes.length)).toEqual([]);
+  await expect(storage).toHaveAttribute('aria-busy', 'false');
+  expect(await storage.getByRole('progressbar').first().evaluate(bar => (bar as HTMLProgressElement).value)).toBeLessThan(before!);
+});
+
+test('History always describes the list and the version that the page shows', async ({ page }) => {
+  const checks = (count: number, hours: number) => Array.from({ length: hours }, (_, hour) => hour).reduce((lists, hour) => saveWatchlistRows(lists, 'Mail', mailWatchlistRows('mail', count, hour), hour), {} as WatchlistCollection);
+  const lists = { ...checks(50, 13), ...saveWatchlistRows({}, 'Other', mailWatchlistRows('other', 3, 0), 0) };
+  const next = saveWatchlistRows({ Mail: lists.Mail! }, 'Mail', mailWatchlistRows('mail', 65, 13), 13);
+  await seed(page, packWatchlistStore(lists));
+  const history = page.getByRole('region', { name: 'Mail', exact: true }), focus = page.getByLabel('History focus', { exact: true });
+  await page.getByRole('row', { name: /^Mail/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await expect(focus.locator('option')).toHaveCount(51);
+  await focus.selectOption('mail7.example');
+  await expect(history.getByRole('heading', { name: 'mail7.example', exact: true })).toBeVisible();
+
+  const look = () => () => {
+    const section = document.querySelector('#watchlist-history');
+    return section && {
+      name: section.querySelector('h2')!.textContent, busy: section.getAttribute('aria-busy'),
+      domains: Number(/(\d+) current domain/u.exec(section.textContent!)?.[1]), options: [...section.querySelectorAll('option')].slice(1).map(option => option.value.replace(/\d+/u, '')),
+      latest: section.querySelector('.events article .event-head small')?.textContent ?? null,
+    };
+  };
+  const coherent = (states: ReturnType<ReturnType<typeof look>>[], counts: Readonly<Record<string, number[]>>) => {
+    for (const state of states) if (state) {
+      expect(counts[state.name!]).toContain(state.domains);
+      if (state.busy === 'true') expect(state.latest).toBeNull();
+      else expect(state.options).toEqual(Array.from({ length: state.domains }, () => `${state.name!.toLowerCase()}.example`));
+      if (state.latest) expect(state.latest).toContain(`/${state.domains} `);
+    }
+  };
+  let stop = await everyFrame(page, look);
+  await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'mail.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(buildWatchlistExport(next, NOW))) });
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 0 new and 1 updated' })).toBeVisible();
+  await expect(history).toContainText('65 current domains');
+  await expect(focus.locator('option')).toHaveCount(66);
+  await expect(focus, 'the chosen domain stays chosen').toHaveValue('mail7.example');
+  let frames = await stop();
+  expect(new Set(frames.map(state => state?.domains))).toEqual(new Set([50, 65]));
+  coherent(frames, { Mail: [50, 65] });
+
+  await focus.selectOption('');
+  await expect(history.locator('.events article')).toHaveCount(12);
+  stop = await everyFrame(page, look);
+  await page.getByRole('row', { name: /^Other/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await expect(focus.locator('option')).toHaveCount(4);
+  frames = await stop();
+  expect(new Set(frames.map(state => state?.name))).toEqual(new Set(['Mail', 'Other']));
+  coherent(frames, { Mail: [65], Other: [3] });
+});
+
+test('a check with many changes shows them a page at a time, with every one of them within reach', async ({ page }) => {
+  let lists: WatchlistCollection = {};
+  for (const hour of [0, 1, 2]) lists = saveWatchlistRows(lists, 'Titles', noisyWatchlistRows('t', hour === 2 ? 20 : 60, hour), hour);
+  await seed(page, packWatchlistStore(lists));
+  await page.getByRole('row', { name: /^Titles/u }).getByRole('button', { name: 'History', exact: true }).click();
+  const checks = page.locator('.history .events article');
+  await expect(checks).toHaveCount(3);
+  await expect(checks.nth(0).getByRole('navigation'), 'a short check has no pages').toHaveCount(0);
+  await expect(checks.nth(0).getByRole('listitem')).toHaveCount(20);
+  const long = checks.nth(1), pages = long.getByRole('navigation', { name: /^Pages of changes, check of/u });
+  await expect(long).toContainText('Changes 1 to 25 of 60 retained in this check');
+  const seen: string[] = [];
+  for (const [index, position] of ['1 to 25', '26 to 50', '51 to 60'].entries()) {
+    if (index) {
+      await pages.getByRole('button', { name: 'Next', exact: true }).press('Enter');
+      await expect(long.getByText(`Changes ${position} of 60`)).toBeFocused();
+    }
+    seen.push(...await long.getByRole('listitem').locator('strong').allTextContents());
+  }
+  expect(new Set(seen).size).toBe(60);
+  await expect(pages.getByRole('button', { name: 'Next', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  for (const theme of ['light', 'dark'] as const) for (const width of [320, 1280]) {
+    await useTheme(page, theme);
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoHorizontalOverflow(page);
+    expect((await new AxeBuilder({ page }).include('.history').analyze()).violations).toEqual([]);
+    if (captureVisualEvidenceEnabled()) await long.screenshot({ path: test.info().outputPath(`check-${theme}-${width}.png`) });
+  }
+});
+
 test('a future watchlist schema is never overwritten by an older app', async ({ page }) => {
   const future = { schema: 'whoisleuth.watchlists', version: 99, watchlists: { Future: entry('future.invalid') }, futureMetadata: { retain: true } };
   await page.addInitScript(({ key, stored }) => localStorage.setItem(key, JSON.stringify(stored)), { key: WATCHLIST_KEY, stored: future });

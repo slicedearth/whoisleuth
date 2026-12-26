@@ -380,10 +380,11 @@ transaction. IndexedDB counts all rows in each collection against the manifest
 before fetching that collection in pages of at most 16 records. The separate
 order index must yield every expected ordinal. Each page passes the existing
 record and cumulative byte checks before another is requested. Larger
-standard plaintext collections are then decoded,
-digest-checked and reconstructed in a one-shot same-origin worker using the
-same collection definitions as the local decoder. Small collections, custom
-codecs and contexts without workers use that decoder locally. Verification
+standard collections are then decoded, digest-checked and reconstructed in a
+one-shot same-origin worker using the same collection definitions as the local
+decoder. Compact Watchlists count as larger by the space that they take when
+opened. Small collections, custom codecs and contexts without workers use the
+local decoder. Verification
 failure leaves the collection unavailable; it does not produce an empty store
 or bypass integrity checks. Brand file imports use the same worker for bounded
 file parsing, profile merge and collection preparation. The provider awaits the
@@ -391,12 +392,30 @@ prepared result, rechecks the collection revision and owns the transaction and
 commit recovery. Cancellation before committing leaves the saved collection
 unchanged; cancellation after committing starts cannot turn a successful write
 into a failed-save retry. Workers do not access storage or make collection
-requests. Updates to larger verified plaintext collections use the same worker
+requests. Updates to larger verified collections use the same worker
 for preparation, including atomic multi-collection updates. Smaller updates stay
 local; imports can request background preparation explicitly. Scheduling uses the
 retained snapshot's verified size, not a new admission limit. Updated documents
-still pass all normalisation, byte, record and integrity checks. Custom and
-encrypted codecs remain local, and encryption keys are never sent to a worker.
+still pass all normalisation, byte, record and integrity checks. A larger
+Watchlist update is bounded on the page, normalised and packed by the worker,
+and returned as it is stored; the document from the updater is never treated as
+saved. Custom codecs remain local.
+
+For an encrypted workspace the page opens and authenticates every record, sends
+the worker only the opened records, and confirms that the worker rebuilt exactly
+those records. For a save the worker packs the records and the page seals them.
+Encryption keys and passphrases are never sent to a worker. Locking, signing out
+or switching workspace ends the worker, and its late answer is not used. The
+page does the work itself only when a worker cannot be constructed. After
+anything was sent, a worker error, an unreadable or incomplete answer, a
+deadline or a cancellation fails the operation without a write.
+
+Opening a workspace verifies every collection. The first reader of the
+Watchlists receives that verified document, once and within 30 seconds, after
+the stored bytes were read and checked again and are the same. Locking, closing
+or any difference discards it. A size review belongs to the document that it was
+measured from and travels with it; lists that may have changed are measured
+again.
 
 Dashboard and Lookup search use a disposable same-origin browser worker. The
 worker builds the shared investigation projection and search index, matches
@@ -418,7 +437,9 @@ terminates outstanding work. Replay does not read or write a workspace until
 the page performs a separate Case operation.
 
 Monitor prepares evidence gaps and timelines in one-shot same-origin workers
-using the existing source-review models. Immutable collection snapshots are
+using the existing source-review models. A small workspace's evidence gaps,
+counted with every pin, row and source, are reviewed on the page instead, where
+they take less time than starting a worker. Immutable collection snapshots are
 replaced by their storage owners, not deeply reactive form state, and shared
 between the two views. Each controller retains only its current input and
 result; collection changes invalidate it, inactive views do not start

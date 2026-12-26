@@ -12,7 +12,7 @@ import {
   normalizeWatchlistName,
   assertWatchlistStoreBudget,
   resolveWatchlistMutationTarget,
-  reviewWatchlistChanges,
+  applyWatchlistReviews,
   assertWatchlistCheckOrder,
   planHostedWatchlistRestore,
   applyReviewedHostedWatchlistRestore,
@@ -23,7 +23,7 @@ import {
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
 import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
-import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate } from '../../../packages/workspace/watchlist-storage-review.mts';
+import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate, type WatchlistStorageReview } from '../../../packages/workspace/watchlist-storage-review.mts';
 import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
   WatchlistCollection,
@@ -35,7 +35,7 @@ import type {
   WatchlistHistoryEvent,
   WatchlistHistoryGroup,
 } from './analysis/watchlist-history.ts';
-import { readBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
+import { readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { LEGACY_WATCHLIST_KEY } from './browser-local-data-contract.ts';
 export { MAX_WATCHLIST_PORTABLE_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 export { parseWatchlistExport } from './analysis/watchlist-store.ts';
@@ -56,6 +56,16 @@ export async function loadWatchlists(): Promise<Watchlists> {
   return readBrowserLocalData('watchlists');
 }
 
+/** Lists as they were just read or saved, with their storage review when one was made then. Other lists still have to be measured. */
+export type MeasuredWatchlists = Readonly<{ watchlists: Watchlists; storage: WatchlistStorageReview | null }>;
+const measuredWatchlists = (watchlists: Watchlists, measurement?: unknown): MeasuredWatchlists =>
+  ({ watchlists, storage: measurement as WatchlistStorageReview | undefined ?? null });
+
+export async function loadMeasuredWatchlists(): Promise<MeasuredWatchlists> {
+  const { document, measurement } = await readMeasuredBrowserLocalData('watchlists');
+  return measuredWatchlists(document, measurement);
+}
+
 export async function addCandidateWatchlist(input: CandidateWatchInput, expectedPlan: CandidateWatchPlan) {
   const now = new Date().toISOString();
   return updateBrowserLocalData('watchlists', current => {
@@ -70,18 +80,15 @@ export async function updateWatchContexts(name: string, edits: readonly WatchDom
   const captured = structuredClone(edits);
   return updateBrowserLocalData('watchlists', current => {
     const document = setWatchDomainContexts(current, name, captured.map(edit => ({ ...edit, input: { ...edit.input, changedAt } })));
-    return { document, result: document };
+    return { document, resultFrom: measuredWatchlists };
   });
 }
 
 /** Mark exactly the changes that were shown as reviewed. A change saved after that refuses the whole request. */
-export async function saveWatchlistReviews(name: string, shown: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<Watchlists> {
+export async function saveWatchlistReviews(name: string, shown: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<MeasuredWatchlists> {
   const reviewedAt = new Date().toISOString();
   const requests = shown.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt }));
-  return updateBrowserLocalData('watchlists', current => {
-    const document = reviewWatchlistChanges(current, name, requests);
-    return { document, result: document };
-  });
+  return updateBrowserLocalData('watchlists', current => ({ document: applyWatchlistReviews(current, name, requests), resultFrom: measuredWatchlists }));
 }
 
 function boundedWatchlists(all: Watchlists): Watchlists {

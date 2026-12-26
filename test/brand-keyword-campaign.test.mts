@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { BrowserLocalDataProvider, type BrowserLocalDataUpdater, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { BrowserLocalDataProvider, localDataUpdateResult, type BrowserLocalDataUpdater, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { saveBrandKeywordCampaign } from '../frontend/src/lib/brand-profiles.ts';
 import { LocalRecordConflictError } from '../frontend/src/lib/local-mutation-outcome.ts';
 import {
@@ -618,7 +618,7 @@ test('campaign writes check the reviewed corpus on every persistence attempt whi
       result = await updater(structuredClone(records) as T);
     }
     records = result.document as typeof records; writes++;
-    return result.result;
+    return localDataUpdateResult(result, result.document);
   });
   const expected = keywordCampaignCorpusRevision(profile);
   const peer = { ...structuredClone(profile), allowlistedDomains: ['peer.example'] };

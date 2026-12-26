@@ -17,11 +17,14 @@ import {
 import type { BrandProfile } from '../../../packages/workspace/brand-profile-model.mts';
 import {
   WATCHLIST_SCHEMA,
+  assertWatchlistInput,
   normalizeWatchlistCollection,
-  packWatchlistStore,
+  openWatchlistStore,
+  packNormalizedWatchlists,
   serializeWatchlistStore,
   watchlistStoreVersion,
 } from '../../../packages/workspace/watchlist-store.mts';
+import { reviewWatchlistStorage } from '../../../packages/workspace/watchlist-storage-review.mts';
 import type { WatchlistCollection } from '../../../packages/workspace/watchlist-store.mts';
 import {
   SHORTLIST_SCHEMA,
@@ -223,7 +226,17 @@ export const WATCHLISTS_COLLECTION = Object.freeze({
   version: watchlistStoreVersion,
   serialize: serializeWatchlistStore,
   split: (watchlists) => Object.entries(watchlists).map(([id, value]) => ({ id, value })),
-  storageRecords: (watchlists) => Object.entries(packWatchlistStore(watchlists).watchlists).map(([id, value]) => ({ id, value })),
+  open: (raw) => {
+    const { watchlists, savedBytes, storageUse } = openWatchlistStore(raw);
+    return { document: watchlists, serializedBytes: savedBytes, measure: () => reviewWatchlistStorage(watchlists, storageUse()) };
+  },
+  admit: assertWatchlistInput,
+  pack: (watchlists) => {
+    const { document, bytes, watchlists: saved, storageUse } = packNormalizedWatchlists(watchlists);
+    return { serializedBytes: bytes, records: Object.entries(document.watchlists).map(([id, value]) => ({ id, value })), document: saved, measure: () => reviewWatchlistStorage(saved, storageUse()) };
+  },
+  // Packed lists open to many more values than their size suggests.
+  openedSizeFactor: 8,
   join: (records, schemaVersion) => ({
     schema: WATCHLIST_SCHEMA,
     version: schemaVersion,

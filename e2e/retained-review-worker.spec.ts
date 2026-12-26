@@ -266,7 +266,8 @@ async function workerProbe(page: Page) {
 }
 
 test('held preparation is not an empty result and switching views cancels it without accepting late evidence', async ({ page }) => {
-  await seed(page);
+  // Enough evidence that the timeline and the evidence gaps are both prepared by a worker.
+  await seed(page, { 'whois-rdap-cases-v1': caseStore(6, 40) });
   const probe = await workerProbe(page);
   const held = await holdNextWorker(page);
   try {
@@ -276,14 +277,14 @@ test('held preparation is not an empty result and switching views cancels it wit
     await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toHaveCount(0);
     await expect(page.getByRole('tab', { name: /^Timeline/u })).toHaveAccessibleName('Timeline count loading');
     await openConsoleView(page, 'inbox');
-    await expect(page.getByRole('region', { name: 'Evidence gaps', exact: true })).toContainText('2 evidence gaps to review');
+    await expect(page.getByRole('region', { name: 'Evidence gaps', exact: true })).toContainText('240 evidence gaps to review');
     await expect.poll(async () => (await probe.evaluate((value) => value.read())).operations[0]?.terminatedAt ?? 0).toBeGreaterThan(0);
     held.release();
     await openConsoleView(page, 'watchlists');
     await expect(page.getByRole('tab', { name: /^Watchlists/u })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toHaveCount(0);
     await openConsoleView(page, 'timeline');
-    await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toContainText('2 retained events');
+    await expect(page.getByRole('region', { name: 'Investigation timeline', exact: true })).toContainText('240 retained events');
     const operations = (await probe.evaluate((value) => value.read())).operations;
     expect(operations.map((operation) => operation.kind)).toEqual(['timeline', 'debt', 'timeline']);
     expect(operations[0]?.repliedAt).toBe(0);

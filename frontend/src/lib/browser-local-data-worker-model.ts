@@ -2,40 +2,97 @@ import { BROWSER_LOCAL_COLLECTIONS } from './browser-local-data-definitions.ts';
 import {
   BrowserLocalDataError,
   MAX_LOCAL_DATA_COLLECTIONS,
-  decodeLocalDataSnapshots,
+  assertLocalDataManifest,
+  decodeLocalDataJsonRecord,
+  openLocalDataSnapshots,
+  packLocalDataDocument,
   plaintextJsonCodec,
+  packLocalDataUpdate,
   prepareLocalDataContent,
+  readLocalDataRecords,
+  reconstructLocalDataDocument,
   type AnyLocalDataCollectionDefinition,
+  type BrowserLocalCollectionManifest,
   type CapturedLocalDataCollection,
   type PreparedLocalDataContent,
+  type SavedLocalDataDocument,
 } from './browser-local-data-content.ts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from './bounded-json.ts';
 import { createBrandProfileId, MAX_PROFILE_STORE_BYTES, mergeBrandProfiles, type BrandProfile } from './analysis/brand-profile-model.ts';
 import { MAX_PROFILE_IMPORT_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 
 export type LocalDataDecodeRequest = Readonly<{ captured: readonly CapturedLocalDataCollection[] }>;
+export type OpenedLocalDataDocument = Readonly<{ collection: string; document: unknown; measurement?: unknown }>;
 export type LocalDataDecodeResponse =
-  | Readonly<{ kind: 'decoded'; documents: readonly Readonly<{ collection: string; document: unknown }>[] }>
+  | Readonly<{ kind: 'decoded'; documents: readonly OpenedLocalDataDocument[] }>
   | Readonly<{ kind: 'error'; code: string; detail: string }>;
+
+/** Records that the page authenticated and opened with its own keys, as JSON bytes. The page still confirms each identifier. */
+export type OpenedLocalDataCollection = Readonly<{ manifest: BrowserLocalCollectionManifest; records: readonly Uint8Array[] }>;
+export type ReadLocalDataCollection = OpenedLocalDataDocument & Readonly<{ ids: readonly string[] }>;
+/** Records that the page still has to seal. */
+export type PackedLocalDataCollection = Readonly<{ serializedBytes: number; records: readonly Readonly<{ id: string; bytes: Uint8Array<ArrayBuffer> }>[] }> & SavedLocalDataDocument;
 
 export type BrandProfileFileMerge = ReturnType<typeof mergeBrandProfiles>;
 export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'decode'; input: LocalDataDecodeRequest }>
-  | Readonly<{ kind: 'prepare'; collection: string; input: unknown }>
+  | Readonly<{ kind: 'read'; collections: readonly OpenedLocalDataCollection[] }>
+  | Readonly<{ kind: 'pack' | 'prepare'; collection: string; input: unknown; update?: boolean }>
   | Readonly<{ kind: 'import-profiles'; current: readonly BrandProfile[]; file: Blob; nowIso: string }>;
 export type LocalDataWorkerResponse = LocalDataDecodeResponse
+  | Readonly<{ kind: 'read'; collections: readonly ReadLocalDataCollection[] }>
+  | Readonly<{ kind: 'packed'; collection: string; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; collection: string; content: PreparedLocalDataContent }>
   | Readonly<{ kind: 'profiles-merged'; result: BrandProfileFileMerge }>;
+
+function requestedDefinition(collection: unknown): AnyLocalDataCollectionDefinition {
+  const definition: AnyLocalDataCollectionDefinition | undefined = BROWSER_LOCAL_COLLECTIONS.find((candidate) => candidate.id === collection);
+  if (!definition) throw new BrowserLocalDataError('INVALID_LOCAL_DATA_DEFINITION', 'The workspace collection is unavailable.');
+  return definition;
+}
+
+async function readOpenedCollections(collections: readonly OpenedLocalDataCollection[]): Promise<ReadLocalDataCollection[]> {
+  if (!Array.isArray(collections) || !collections.length || collections.length > MAX_LOCAL_DATA_COLLECTIONS
+    || new Set(collections.map((entry) => entry?.manifest?.collection)).size !== collections.length) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
+  }
+  const decoder = new TextDecoder('utf-8', { fatal: true }), output: ReadLocalDataCollection[] = [];
+  for (const { manifest, records } of collections) {
+    const definition = requestedDefinition(manifest.collection);
+    assertLocalDataManifest(definition, manifest);
+    if (!Array.isArray(records) || records.length !== manifest.recordCount) {
+      throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} record count does not match its manifest.`);
+    }
+    const decoded = await readLocalDataRecords(definition, records, bytes => decodeLocalDataJsonRecord(decoder.decode(bytes), definition.maximumBytes));
+    output.push({ ids: decoded.map(({ id }) => id), collection: definition.id, ...reconstructLocalDataDocument(definition, manifest, decoded, true) });
+  }
+  return output;
+}
+
+async function packCollection(definition: AnyLocalDataCollectionDefinition, input: unknown, update = false): Promise<PackedLocalDataCollection> {
+  const { content: { records, serializedBytes }, saved } = update ? packLocalDataUpdate(definition, input) : { content: packLocalDataDocument(definition, input), saved: {} };
+  const encoder = new TextEncoder();
+  if (!Array.isArray(records) || records.length > definition.maximumRecords) throw new BrowserLocalDataError('LOCAL_DATA_RECORD_LIMIT', `${definition.label} exceeds its record limit.`);
+  // The JSON text, its bounds and its identifier rules are those of the ordinary codec.
+  return { ...saved, serializedBytes, records: await Promise.all(records.map(async ({ id, value }) => {
+    const { payload } = await plaintextJsonCodec.encode({ collection: definition.id, id, value, maximumBytes: definition.maximumBytes });
+    return { id, bytes: encoder.encode(payload) };
+  })) };
+}
 
 /** One bounded operation; no storage, network or commit access. */
 export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest): Promise<LocalDataWorkerResponse> {
   try {
     switch (request?.kind) {
       case 'decode': return await decodeLocalDataWorkerRequest(request.input);
+      case 'read': return { kind: 'read', collections: await readOpenedCollections(request.collections) };
+      case 'pack': {
+        const definition = requestedDefinition(request.collection);
+        return { kind: 'packed', collection: definition.id, content: await packCollection(definition, request.input, request.update) };
+      }
       case 'prepare': {
-        const definition: AnyLocalDataCollectionDefinition | undefined = BROWSER_LOCAL_COLLECTIONS.find((candidate) => candidate.id === request.collection);
-        if (!definition) throw new BrowserLocalDataError('INVALID_LOCAL_DATA_DEFINITION', 'The workspace collection is unavailable.');
-        return { kind: 'prepared', collection: definition.id, content: await prepareLocalDataContent(definition, request.input, plaintextJsonCodec) };
+        const definition = requestedDefinition(request.collection);
+        return { kind: 'prepared', collection: definition.id, content: await prepareLocalDataContent(definition, request.input, plaintextJsonCodec, { update: request.update ?? false }) };
       }
       case 'import-profiles': {
         if (!(request.file instanceof Blob)) throw new Error('Choose a Brand Profile JSON file.');
@@ -73,8 +130,8 @@ export async function decodeLocalDataWorkerRequest(request: LocalDataDecodeReque
       }
       return definition;
     });
-    const documents = await decodeLocalDataSnapshots(definitions, request.captured, plaintextJsonCodec);
-    return { kind: 'decoded', documents: documents.map((document, index) => ({ collection: definitions[index]!.id, document })) };
+    const documents = await openLocalDataSnapshots(definitions, request.captured, plaintextJsonCodec, true);
+    return { kind: 'decoded', documents: documents.map((opened, index) => ({ collection: definitions[index]!.id, ...opened })) };
   } catch (cause) {
     return {
       kind: 'error',

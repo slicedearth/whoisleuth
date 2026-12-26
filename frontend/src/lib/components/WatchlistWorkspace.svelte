@@ -8,10 +8,12 @@
   import MonitorDomainTimeline from '#lib/components/MonitorDomainTimeline.svelte';
   import OutstandingChanges from '#lib/components/OutstandingChanges.svelte';
   import WatchlistDomainMetadata from '#lib/components/WatchlistDomainMetadata.svelte';
+  import WatchlistCheckChanges from '#lib/components/WatchlistCheckChanges.svelte';
   import WatchlistStorage from '#lib/components/WatchlistStorage.svelte';
   import MonitoringPlan from '#lib/components/MonitoringPlan.svelte';
   import type { WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import { waitingWatchlistRows, type WaitingWatchlistRow } from '#lib/analysis/watchlist-review-rows.ts';
+  import { sameData } from '#lib/same-data.ts';
   import type { AnalystReviewStateStore } from '#lib/analysis/analyst-review-state.ts';
   import { reviewClock } from '#lib/review-clock.ts';
   import { formatWatchlistValue, watchlistFieldLabel, watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
@@ -22,19 +24,21 @@
     watchlistHistoryDomains,
     watchlistActiveDomains,
     type WatchlistEntry,
-    type WatchlistEvent,
+    type MeasuredWatchlists,
     type Watchlists,
   } from '#lib/watchlists.ts';
+  import type { WatchlistStorageReview } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
   let {
     watchlists,
+    storage,
+    refreshing,
     names,
     entry,
     selected,
     setSelected,
     focusedDomain,
     setFocusedDomain,
-    history,
     changedOnly,
     setChangedOnly,
     message,
@@ -51,13 +55,16 @@
     onreviewed,
   }: {
     watchlists: Watchlists;
+    /** The storage review of exactly these lists, once there is one. */
+    storage: WatchlistStorageReview | null;
+    /** The saved lists are being read again, which also measures larger ones. */
+    refreshing: boolean;
     names: string[];
     entry: WatchlistEntry | null;
     selected: string;
     setSelected: (value: string) => void;
     focusedDomain: string;
     setFocusedDomain: (value: string) => void;
-    history: WatchlistEvent[];
     changedOnly: boolean;
     setChangedOnly: (value: boolean) => void;
     message: string;
@@ -72,7 +79,7 @@
     brandNames: WatchBrandNames;
     /** Decisions saved in the review inbox, once they could be read. */
     reviewState?: AnalystReviewStateStore | undefined;
-    onreviewed: (saved: Watchlists) => void;
+    onreviewed: (saved: MeasuredWatchlists) => void;
   } = $props();
 
   const PAGE_SIZE=25;
@@ -82,12 +89,40 @@
   const pageCount=$derived(Math.max(1,Math.ceil(names.length/PAGE_SIZE)));
   const currentPage=$derived(Math.min(page,pageCount));
   const pagedNames=$derived(names.slice((currentPage-1)*PAGE_SIZE,currentPage*PAGE_SIZE));
-  const domainOptions=$derived(watchlistHistoryDomains(entry));
+  // The waiting changes of a list are drawn first, and its history in the next task. After that the history always shows the same
+  // entry as the rest of the page. A save that leaves its rows and checks as they were does not draw them again.
+  const HISTORY_PARTS=['results','baseline','history','domainMetadata','membershipRecovery'] as const;
+  let kept:Readonly<{name:string;entry:WatchlistEntry}>|null=null;
+  const saved=$derived.by(()=>{
+    const previous=kept,next=savedEntry;
+    if(!next)return kept=null;
+    return previous?.name===selected&&HISTORY_PARTS.every(part=>sameData(previous.entry[part],next[part]))?previous:kept={name:selected,entry:next};
+  });
+  let openedName=$state('');
+  $effect(()=>{
+    const name=saved?.name??'';
+    if(name===openedName)return;
+    const timer=setTimeout(()=>{openedName=name;});
+    return()=>clearTimeout(timer);
+  });
+  const historyEntry=$derived(saved?.name===openedName?saved.entry:null);
+  const domainOptions=$derived(historyEntry?watchlistHistoryDomains(historyEntry):{domains:focusedDomain?[focusedDomain]:[],omittedDomains:0});
+  const checks=$derived.by(()=>{
+    const times=new Map<string,number>();
+    return(historyEntry?.history??[]).map(event=>{
+      const time=event.checkedAt??'',place=(times.get(time)??0)+1;
+      times.set(time,place);
+      return{event,key:JSON.stringify([selected,time,place])};
+    }).reverse();
+  });
+  const shownChecks=$derived(checks.filter(({event})=>!changedOnly||event.changeCount>0));
   const domainHistory=$derived(focusedDomain?projectWatchlistDomainHistory(entry,focusedDomain):null);
   const currentDomainEvidence=$derived(entry?.results.find(record=>record.domain===focusedDomain));
   // A saved date can bring a domain back while this page stays open.
   let passed=$state(0);
-  const review=$derived.by(()=>{passed;return waitingWatchlistRows(watchlists,new Date().toISOString(),{reviewState,brandName:id=>brandNames.get(id)??null});});
+  // The page passes all of its values again when any one of them changes. Only other lists, decisions or names need another review.
+  const savedLists=$derived(watchlists),savedDecisions=$derived(reviewState),savedNames=$derived(brandNames),savedEntry=$derived(entry);
+  const review=$derived.by(()=>{passed;const names=savedNames;return waitingWatchlistRows(savedLists,new Date().toISOString(),{reviewState:savedDecisions,brandName:id=>names.get(id)??null});});
   $effect(()=>{if(review.next!==null&&$reviewClock>=review.next)passed=$reviewClock;});
   const waitingCount=(name:string)=>new Set(review.lists.get(name)?.filter(row=>!row.setAside).map(row=>row.domain)).size;
   const checked=$derived(new Map(entry?.results.map(row=>[row.domain,row])));
@@ -170,7 +205,7 @@
     </div>
     <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Watchlist pages" />
   </section>
-  <WatchlistStorage {watchlists} />
+  <WatchlistStorage {watchlists} known={storage} {refreshing} />
 {:else}
   <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}
@@ -191,7 +226,7 @@
   </div>
   <WatchlistDomainMetadata bind:this={reasons} name={selected} {entry} {brandNames} onrefresh={refresh} />
   <MonitoringPlan name={selected} {entry} />
-  <section id="watchlist-history" class="history card" aria-labelledby="watchlist-history-title" tabindex="-1">
+  <section id="watchlist-history" class="history card" aria-labelledby="watchlist-history-title" aria-busy={!historyEntry} tabindex="-1">
     <header class="section-head">
       <div>
         <p class="eyebrow">History</p>
@@ -255,7 +290,7 @@
         {/if}
       </section>
     {:else}
-      <div class="events">{#each [...history].reverse() as event}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<ul>{#each event.changes as change}<li class={change.tone}><strong>{change.domain}</strong><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small></li>{/each}</ul>{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
+      <div class="events">{#each shownChecks as { event, key } (key)}<article><div class="event-head"><EvidenceTimestamp value={event.checkedAt} unavailable="Time unknown" copyable={false} /><span>{event.mode} scan</span><strong class={{ changed: event.changeCount > 0 }}>{event.changeCount} change{event.changeCount === 1 ? '' : 's'}</strong><small>{event.conclusiveCount}/{event.resultCount} conclusive</small></div>{#if event.changes.length}<WatchlistCheckChanges changes={event.changes} check={event.checkedAt ? `check of ${formatDate(event.checkedAt)}` : 'check without a time'} />{:else if event.changeCount===0&&event.omittedChanges===0}<p class="no-change">No comparable material changes recorded.</p>{:else}<p class="no-change">Changes were reported, but no individual change details are retained.</p>{/if}{#if event.webComparisonLimitedCount}<p class="no-change">Web comparison was limited for {event.webComparisonLimitedCount} domain{event.webComparisonLimitedCount===1?'':'s'} by incomplete or unknown page or favicon collection.</p>{/if}{#if event.omittedChanges}<p class="no-change">{event.omittedChanges} change detail{event.omittedChanges===1?' was':'s were'} omitted from the retained history.</p>{/if}</article>{/each}</div>
     {/if}
   </section>
 {/if}
@@ -282,19 +317,12 @@
   .history-focus p{grid-column:2;grid-row:2;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .history-focus .partial{grid-column:1/-1;grid-row:auto}
   .events{display:grid;gap:10px;margin-top:18px}
-  .events article{padding:15px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .events article{min-width:0;padding:15px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .event-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .event-head span,.event-head strong{padding:4px 9px;border:1px solid var(--border);border-radius:99px;font:600 var(--text-2xs) var(--mono);text-transform:capitalize}
   .event-head strong.changed{border-color:rgb(var(--danger-rgb) / .4)}
   .event-head :global(.evidence-timestamp){font-size:var(--text-xs)}
   .event-head small{margin-left:auto;color:var(--muted);font-size:var(--text-2xs)}
-  .events ul{display:grid;gap:6px;margin:14px 0 0;padding:0;list-style:none}
-  .events li{display:grid;grid-template-columns:minmax(150px,1fr) 130px minmax(180px,1fr);gap:10px;padding:8px 10px;border-left:3px solid var(--border);font-size:var(--text-xs)}
-  .events li.danger{border-color:var(--danger)}
-  .events li.warn{border-color:var(--amber)}
-  .events li.good{border-color:var(--accent2)}
-  .events li strong{overflow-wrap:anywhere}
-  .events li span,.events li small{color:var(--muted);font-size:var(--text-xs);overflow-wrap:anywhere}
   .no-change{color:var(--muted);font-size:var(--text-xs)}
   .domain-history{min-width:0;margin-top:14px}
   .domain-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0}
@@ -323,7 +351,6 @@
     .history .section-head{display:block}
     .history .section-head .toolbar{margin-top:12px}
     .table-wrap{margin-inline:calc(-1 * var(--card-pad));padding-inline:var(--card-pad)}
-    .events li{grid-template-columns:1fr}
     .event-head small{width:100%;margin:0}
     .history-focus{grid-template-columns:1fr}
     .history-focus select,.history-focus p{grid-column:1;grid-row:auto}

@@ -50,8 +50,9 @@ backend reported the console's capabilities, and a link to the public homepage.
 
 ### Changes awaiting review
 
-Watchlist history keeps the last 12 checks, so an older change leaves it. The
-change itself does not: **Changes awaiting review** keeps each one until you
+Watchlist history keeps the last 12 checks, so an older change leaves it. A
+check with more than 25 retained changes shows them in pages. An older change is
+not lost: **Changes awaiting review** keeps each one until you
 mark it as reviewed or remove its domain or list. It shows the first value and
 up to four later values. An ellipsis marks a place where a value was left out or
 not recorded. A change that went back to its earlier value stays listed. A check

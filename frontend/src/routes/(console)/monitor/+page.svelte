@@ -35,7 +35,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   } from '#lib/controllers/monitor-route-controller.ts';
   import { buildInvestigationProjection } from '#lib/analysis/investigation-projection.ts';
   import type { ParentDomainCampaignSourceState } from '#lib/analysis/parent-domain-campaign-review.ts';
-  import { deleteWatchlist, exportWatchlists, importWatchlists, loadWatchlists, MAX_WATCHLIST_PORTABLE_BYTES, parseWatchlistExport, restoreHostedWatchlist as restoreHostedWatchlistAtomically, watchlistHistoryDomains, clearWatchlists, type WatchlistEntry, type Watchlists } from '#lib/watchlists.ts';
+  import { deleteWatchlist, exportWatchlists, importWatchlists, loadMeasuredWatchlists, MAX_WATCHLIST_PORTABLE_BYTES, parseWatchlistExport, restoreHostedWatchlist as restoreHostedWatchlistAtomically, watchlistHistoryDomains, clearWatchlists, type MeasuredWatchlists, type WatchlistEntry, type Watchlists } from '#lib/watchlists.ts';
   import { editCase, loadCases, openCase, type CaseRecord } from '#lib/cases.ts';
   import { casesForDomain } from '../../../../../packages/cases/case-selection.mts';
   import { loadCampaigns, type CampaignRecord } from '#lib/campaigns.ts';
@@ -50,6 +50,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { loadAnalystReviewState, saveAnalystReviewDecision } from '#lib/analyst-review-state.ts';
   import type { BulkSession } from '#lib/analysis/bulk-session-model.ts';
   import { createRetainedReviewController, type RetainedReviewPreparation } from '#lib/controllers/retained-review-controller.ts';
+  import { runEvidenceDebtReview } from '#lib/evidence-debt-preparation.ts';
   import { analystReviewRequiredSourceState } from '#lib/analysis/analyst-review-source-state.ts';
   import {
     analystReviewDismissalReasonLabel,
@@ -106,7 +107,10 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let watchlists=$state.raw<Watchlists>({});let selected=$state('');let focusedDomain=$state('');let changedOnly=$state(false);let message=$state('');
   let watchlistsSourceState=$state<'loading'|'ready'|'unavailable'>('loading');
   let watchlistsRefreshing=$state(false);
-  const names=$derived(Object.keys(watchlists).sort());const entry=$derived(selected?watchlists[selected]||null:null);const history=$derived(entry?(changedOnly?entry.history.filter(e=>e.changeCount>0):entry.history):[]);
+  // The sizes belong to exactly these lists, so both change together.
+  let watchlistStorage=$state.raw<MeasuredWatchlists['storage']>(null);
+  function showWatchlists(next:MeasuredWatchlists){watchlists=next.watchlists;watchlistStorage=next.storage;}
+  const names=$derived(Object.keys(watchlists).sort());const entry=$derived(selected?watchlists[selected]||null:null);
   const watchlistActivity=$derived(Object.values(watchlists).flatMap((record)=>record.history.map((event)=>({
     checkedAt:event.checkedAt,
     changeCount:event.changeCount,
@@ -114,10 +118,10 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     conclusiveCount:event.conclusiveCount,
   }))));
   function selectWatchlist(name: string) { selected = name; focusedDomain = ''; }
-  async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{watchlists=await loadWatchlists();watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
+  async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
   function date(value:string|null){return evidenceTime(value)?.readable ?? 'Time unknown';}
   async function reconcileCommittedWatchlists(committed:Watchlists,saved:string){
-    watchlists=committed;
+    showWatchlists({watchlists:committed,storage:null});
     if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');
     message=saved;
     try{await refresh();}catch{message=`${saved} Refreshing the saved list failed. The committed result is shown; reload to retry the read, not the deletion.`;}
@@ -142,7 +146,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   async function importFile(event:Event){const input=event.currentTarget as HTMLInputElement;const file=input.files?.[0];if(!file)return;try{if(file.size>MAX_WATCHLIST_PORTABLE_BYTES)throw new Error('This watchlist file exceeds the supported import size.');const result=await importWatchlists(parseWatchlistExport(await file.text()));const skipped=result.skipped?`; skipped ${result.skipped} older, same-time, invalid or over-limit watchlist${result.skipped===1?'':'s'}; local watchlists were retained`:'';const text=shortenedText(result.shortened);const shortened=text&&`${text} An export or backup from before the import still has the values.`;const saved=`Imported ${result.added} new and ${result.updated} updated watchlists${skipped}.${shortened}`;try{await refresh();message=saved;}catch{message=`${saved} Refreshing the saved list failed. Reload before another import.`;}}catch(cause){message=cause instanceof Error?cause.message:'Import failed';}finally{input.value='';}}
   async function restoreHostedWatchlist(reviewed:import('#lib/watchlists.ts').HostedWatchlistRestorePreview){
     const committed=await restoreHostedWatchlistAtomically(reviewed);
-    watchlists=committed;
+    showWatchlists({watchlists:committed,storage:null});
     const saved=`Restored evidence for "${reviewed.name}"; ${reviewed.retained.length+reviewed.added.length} active domains retained.`;
     try{await refresh();return saved;}catch{return `${saved} Refreshing the view failed. Reload to retry the read, not the restore.`;}
   }
@@ -168,7 +172,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const websiteProfileClusters=$derived(buildWebsiteProfileClusters(websiteSnapshots));
   const debtInput=$derived({cases,bulkSessions,sourceStates:{cases:casesSourceState,bulk:bulkSessionsSourceState}});
   let debtPreparation=$state.raw<RetainedReviewPreparation<'debt'>|null>(null);
-  const debtController=createRetainedReviewController('debt',(next)=>debtPreparation=next);
+  const debtController=createRetainedReviewController('debt',(next)=>debtPreparation=next,{run:runEvidenceDebtReview});
   const evidenceDebtReview=$derived(debtPreparation?.result??null);
   const debtRefreshDisabled=$derived(casesSourceState==='loading'||bulkSessionsSourceState==='loading'||debtPreparation?.state==='loading');
   let caseReportsOpened=$state(false);
@@ -562,7 +566,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/MonitorActivityHeatmap.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
-    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,history,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,reviewState:analystReviewStateSourceState==='ready'?analystReviewState:undefined,onreviewed:(saved:Watchlists)=>{watchlists=saved;},openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,reviewState:analystReviewStateSourceState==='ready'?analystReviewState:undefined,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."

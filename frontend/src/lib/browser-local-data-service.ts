@@ -10,6 +10,7 @@ import {
   type BrowserLocalDataUpdater,
   type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdateOptions,
+  type MeasuredLocalDataDocument,
 } from './browser-local-data.ts';
 import type {
   BrowserLocalCollectionDocumentMap,
@@ -32,6 +33,7 @@ export type BrowserLocalDataProviderBoundary = Readonly<{
   initialize: BrowserLocalDataProvider['initialize'];
   restoreLegacyCopies: BrowserLocalDataProvider['restoreLegacyCopies'];
   read: BrowserLocalDataProvider['read'];
+  readMeasured?: BrowserLocalDataProvider['readMeasured'];
   readMany: BrowserLocalDataProvider['readMany'];
   readManySnapshot: BrowserLocalDataProvider['readManySnapshot'];
   readManySnapshotIdentity: BrowserLocalDataProvider['readManySnapshotIdentity'];
@@ -173,6 +175,13 @@ export function createBrowserLocalDataService(
     return provider.read(definition);
   }
 
+  async function readMeasured<Collection extends BrowserLocalCollectionId>(
+    id: Collection,
+  ): Promise<MeasuredLocalDataDocument<BrowserLocalCollectionDocumentMap[Collection]>> {
+    const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
+    return provider.readMeasured ? provider.readMeasured(definition) : { document: await provider.read(definition) };
+  }
+
   async function readMany<Collection extends BrowserLocalCollectionId>(
     ids: readonly Collection[],
   ): Promise<Pick<BrowserLocalCollectionDocumentMap, Collection>> {
@@ -224,6 +233,7 @@ export function createBrowserLocalDataService(
     initialize,
     restoreLegacyCopies,
     read,
+    readMeasured,
     readMany,
     readManySnapshot,
     readManySnapshotIdentity,
@@ -256,6 +266,11 @@ export async function readBrowserLocalData<Collection extends BrowserLocalCollec
   collection: Collection,
 ): Promise<BrowserLocalCollectionDocumentMap[Collection]> {
   return defaultService.read(collection);
+}
+
+/** The document with what was measured of it while it was opened. */
+export async function readMeasuredBrowserLocalData<Collection extends BrowserLocalCollectionId>(collection: Collection) {
+  return defaultService.readMeasured(collection);
 }
 
 export async function readBrowserLocalDataCollections<Collection extends BrowserLocalCollectionId>(

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createHash } from 'node:crypto';
-import { BrowserLocalDataError, BrowserLocalDataProvider, type BrowserLocalDataUpdater, type BrowserLocalDataUpdateOptions, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { BrowserLocalDataError, BrowserLocalDataProvider, localDataUpdateResult, type BrowserLocalDataUpdater, type BrowserLocalDataUpdateOptions, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { prepareCaseAttachmentFiles, readRetainedCaseFile, readRetainedCaseFiles, removeRetainedCaseAttachment, retainCaseAttachments } from '../frontend/src/lib/case-attachments.ts';
 import { restoreRetainedCaseFile } from '../frontend/src/lib/case-attachment-recovery.ts';
 import { deleteCaseView, loadCaseViews, saveCaseView } from '../frontend/src/lib/case-views.ts';
@@ -50,7 +50,7 @@ function localStore(t: TestContext, initial: readonly [string, unknown][]) {
       updated = await updater(state.documents.get(definition.id) as T);
     }
     state.documents.set(definition.id, updated.document); state.options = options; state.writes++;
-    return updated.result;
+    return localDataUpdateResult(updated, updated.document);
   });
   t.mock.method(BrowserLocalDataProvider.prototype, 'readFiles', async (definition: LocalDataCollectionDefinition<unknown>, references: readonly { digestSha256: string; byteLength: number }[]) => {
     assert.equal(definition.id, 'cases');

@@ -1,9 +1,10 @@
-import { runBrowserWorkerOperation } from './browser-worker-operation.ts';
+import { BrowserWorkerUnavailableError, runBrowserWorkerOperation } from './browser-worker-operation.ts';
 import {
-  BrowserLocalDataError, prepareLocalDataContent, plaintextJsonCodec, assertPreparedLocalDataContent,
+  BrowserLocalDataError, prepareLocalDataContent, plaintextJsonCodec, assertPreparedLocalDataContent, encodeLocalDataRecords,
+  requireUsableCodec, workerSignal,
   type AnyLocalDataCollectionDefinition, type BrowserLocalDataCodec, type PreparedLocalDataContent,
 } from './browser-local-data-content.ts';
-import type { BrandProfileFileMerge, LocalDataWorkerRequest, LocalDataWorkerResponse } from './browser-local-data-worker-model.ts';
+import type { BrandProfileFileMerge, LocalDataWorkerRequest, LocalDataWorkerResponse, PackedLocalDataCollection } from './browser-local-data-worker-model.ts';
 import type { BrandProfile } from './analysis/brand-profile-model.ts';
 import { MAX_PROFILE_IMPORT_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 
@@ -51,26 +52,59 @@ async function runPreparation<Result>(
   }
 }
 
-/** Explicit imports and larger verified plaintext collections share preparation. */
+function readPackedCollection(definition: AnyLocalDataCollectionDefinition, reply: LocalDataWorkerResponse | null): PackedLocalDataCollection {
+  const content = reply?.kind === 'packed' && reply.collection === definition.id ? reply.content : null;
+  if (!content || !Number.isSafeInteger(content.serializedBytes) || content.serializedBytes < 0 || content.serializedBytes > definition.maximumBytes
+    || !Array.isArray(content.records) || content.records.length > definition.maximumRecords
+    || content.records.some(record => !(record?.bytes instanceof Uint8Array) || !record.bytes.length || record.bytes.length > definition.maximumBytes)) {
+    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local preparation returned an incomplete or unexpected collection.');
+  }
+  return content;
+}
+
+/** Explicit imports and larger verified collections share preparation. */
 export async function prepareBrowserLocalDataContent(
   definition: AnyLocalDataCollectionDefinition, input: unknown, codec: BrowserLocalDataCodec,
-  options: LocalWorkerOptions = {},
+  { update = false, ...options }: LocalWorkerOptions & Readonly<{ update?: boolean }> = {},
 ): Promise<PreparedLocalDataContent> {
-  if (options.signal?.aborted) throw new DOMException('Browser-local preparation was cancelled.', 'AbortError');
-  if (codec !== plaintextJsonCodec || (!options.createWorker && typeof Worker === 'undefined')) {
-    return prepareLocalDataContent(definition, input, codec, options).catch(preparationFailure);
-  }
+  const requirePending = () => { if (options.signal?.aborted) throw new DOMException('Browser-local preparation was cancelled.', 'AbortError'); };
+  requirePending();
+  const work = { collection: definition.id, input, ...(update ? { update } : {}) };
+  const { sealed } = codec, local = () => prepareLocalDataContent(definition, input, codec, { ...options, update }).catch(preparationFailure);
+  if (codec !== plaintextJsonCodec && !sealed || (!options.createWorker && typeof Worker === 'undefined')) return local();
   const { BROWSER_LOCAL_COLLECTIONS } = await import('./browser-local-data-definitions.ts');
-  if (!BROWSER_LOCAL_COLLECTIONS.some((canonical: object) => canonical === definition)) {
-    return prepareLocalDataContent(definition, input, codec, options).catch(preparationFailure);
+  if (!BROWSER_LOCAL_COLLECTIONS.some((canonical: object) => canonical === definition)) return local();
+  // Without a worker, work that did not need one before continues here, by the same code. Any failure after that is reported.
+  const withoutWorker = async (cause: unknown) => {
+    if (!(cause instanceof BrowserLocalDataError && cause.cause instanceof BrowserWorkerUnavailableError)) throw cause;
+    requirePending();
+    const content = await local().catch(failure => { requireUsableCodec(codec); throw failure; });
+    requirePending();
+    requireUsableCodec(codec);
+    return content;
+  };
+  if (sealed) {
+    try {
+      // The worker packs and bounds the records. Sealing them stays here with the keys.
+      const packed = await runPreparation({ kind: 'pack', ...work },
+        reply => readPackedCollection(definition, reply), { ...options, ...workerSignal(codec, options.signal) });
+      const content = await encodeLocalDataRecords(definition, packed, codec, ({ id, bytes }) => sealed.seal({ collection: definition.id, id, bytes }), options.signal);
+      requireUsableCodec(codec);
+      const { records: _records, serializedBytes: _bytes, ...saved } = packed;
+      return Object.freeze({ ...content, ...saved });
+    } catch (cause) {
+      requireUsableCodec(codec);
+      if (cause instanceof BrowserLocalDataError) return withoutWorker(cause);
+      return preparationFailure(cause);
+    }
   }
-  return runPreparation({ kind: 'prepare', collection: definition.id, input }, (reply) => {
+  return runPreparation({ kind: 'prepare', ...work }, (reply) => {
     if (reply?.kind !== 'prepared' || reply.collection !== definition.id) {
       throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local preparation returned an incomplete or unexpected collection.');
     }
     assertPreparedLocalDataContent(definition, reply.content, codec.id);
     return reply.content;
-  }, options);
+  }, options).catch(cause => { if (definition.openedSizeFactor) return withoutWorker(cause); throw cause; });
 }
 
 export async function mergeBrowserBrandProfileFile(

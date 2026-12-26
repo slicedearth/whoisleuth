@@ -126,8 +126,9 @@ test('old byte-ceiling stores remain readable and exportable through plaintext a
       assert.equal(createHash('sha256').update(historicalBytes).digest('hex'), vector.sha256);
       // Encoding the independently verified old bytes is not a current-model
       // migration. The real current reader below owns that migration.
+      const { open: _open, pack: _pack, ...ownership } = WATCHLISTS_COLLECTION;
       const oldDefinition: LocalDataCollectionDefinition<WatchlistCollection> = {
-        ...WATCHLISTS_COLLECTION, schemaVersion: 5, maximumBytes: 2097152,
+        ...ownership, schemaVersion: 5, maximumBytes: 2097152,
         normalize: raw => raw as WatchlistCollection,
         serialize: watchlists => JSON.stringify({ schema: 'whoisleuth.watchlists', version: 5, watchlists }), storageRecords: WATCHLISTS_COLLECTION.split,
       };

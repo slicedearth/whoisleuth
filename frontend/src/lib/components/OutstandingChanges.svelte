@@ -185,16 +185,19 @@
   .message{color:var(--accent);font-size:var(--text-xs)}
   .message:empty{display:none}
   .error{color:var(--danger);font-size:var(--text-xs)}
-  .waiting-rows{display:grid;gap:10px;margin:0;padding:0;list-style:none}
-  .waiting-row{min-width:0;display:grid;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  /* Columns and rows of flex boxes: some browsers measure every row again at each level of nested grids, which takes seconds here. */
+  .waiting-rows{display:flex;flex-direction:column;gap:10px;margin:0;padding:0;list-style:none}
+  .waiting-row{min-width:0;display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
   .waiting-row header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
   .waiting-row header span{color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
-  .changes{display:grid;gap:6px;margin:0;padding:0;list-style:none}
-  .changes li{display:grid;grid-template-columns:minmax(120px,170px) minmax(0,1fr) auto;gap:4px 12px;padding:8px 10px;border-left:3px solid var(--border);font-size:var(--text-xs)}
+  .changes{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none}
+  .changes li{display:flex;gap:4px 12px;padding:8px 10px;border-left:3px solid var(--border);font-size:var(--text-xs)}
   .changes li.danger{border-color:var(--danger)}
   .changes li.warn{border-color:var(--amber)}
   .changes li.good{border-color:var(--accent2)}
-  .changes strong,.values{overflow-wrap:anywhere}
+  .changes strong,.values{min-width:0;overflow-wrap:anywhere}
+  .changes strong{flex:0 0 170px}
+  .values{flex:1 1 0}
   .changes small{color:var(--muted);font-size:var(--text-2xs)}
   details .changes{margin-top:8px}
   summary{cursor:pointer;font-size:var(--text-xs)}
@@ -202,5 +205,5 @@
   .actions a{align-self:center;color:var(--accent);font-size:var(--text-xs);text-decoration:underline;text-underline-offset:.2em}
   .actions label{display:grid;gap:4px;font-size:var(--text-2xs)}
   .footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-  @media(max-width:700px){.changes li{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:700px){.changes li{flex-direction:column}.changes strong,.values{flex:none}}
 </style>
