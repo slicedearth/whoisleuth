@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from 'svelte';
   import { handlesLocalLink } from '#lib/link-activation.ts';
+  import { borderSize } from '#lib/resize-entry.ts';
 
   let {
     label,
@@ -131,7 +132,7 @@
   'with-action': Boolean(action),
   'show-start-fade': showStartFade,
   'show-end-fade': showEndFade && !action,
-}]} bind:this={shell} bind:offsetHeight={height}>
+}]} bind:this={shell} bind:borderBoxSize={null, boxes => { ({ height } = borderSize(boxes)); }}>
   {#if subject}
     <a class={['reading-subject', { condensed }]} href="#overview" onclick={event => activateLink(event, '#overview')}>
       <bdi dir="ltr">{subject}</bdi>

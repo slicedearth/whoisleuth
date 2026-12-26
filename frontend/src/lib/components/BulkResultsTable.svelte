@@ -1,6 +1,7 @@
 <script lang="ts">
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
+  import { borderSize, contentSize, UNMEASURED } from '#lib/resize-entry.ts';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import { onDestroy, tick } from 'svelte';
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
@@ -83,11 +84,9 @@
 
   let compactReading = $state(false);
   let tableRoot: HTMLDivElement;
-  let frameWidth = $state(0);
-  let frameHeight = $state(0);
-  let tableWidth = $state(0);
-  let tableHeight = $state(0);
-  const scrollable = $derived(tableWidth > frameWidth || tableHeight > frameHeight);
+  let frame = $state.raw(UNMEASURED);
+  let table = $state.raw(UNMEASURED);
+  const scrollable = $derived(table.width > frame.width || table.height > frame.height);
 
   // Only the server's own invalid-query rejection removes Case creation; a
   // valid target whose collection failed keeps the action.
@@ -207,8 +206,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
 <div class={['table-wrap results-table', { 'compact-reading': compactReading }]} bind:this={tableRoot}
   role="region" aria-label="Scrollable result columns" tabindex={scrollable ? 0 : undefined} {@attach horizontalKeyboardScroll}
-  bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
-  <table bind:offsetWidth={tableWidth} bind:offsetHeight={tableHeight}>
+  bind:contentRect={null, rect => { frame = contentSize(rect); }}>
+  <table bind:borderBoxSize={null, boxes => { table = borderSize(boxes); }}>
     <thead><tr>
       <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><span class="sort-label" aria-hidden="true">Sort by</span><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
       {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {#if sortKey === 'availability'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}

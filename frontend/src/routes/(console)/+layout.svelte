@@ -24,6 +24,7 @@
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentation, type ConsolePresentationContext } from '#lib/appearance.ts';
   import AnalystUndo from '#lib/components/AnalystUndo.svelte';
   import { keepFocusBelow } from '#lib/visible-focus.ts';
+  import { borderSize } from '#lib/resize-entry.ts';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import { reloadDeferredModulePage } from '#lib/deferred-module.ts';
   import { initializeBrowserLocalData, type BrowserLocalDataServiceState } from '#lib/browser-local-data-service.ts';
@@ -416,7 +417,7 @@
       <div class="session"><ThemeSelector /></div>
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
-    <div class={{ 'triage-notice': triageUndo }} bind:this={noticeDock} bind:clientHeight={noticeDockHeight} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
+    <div class={{ 'triage-notice': triageUndo }} bind:this={noticeDock} bind:borderBoxSize={null, boxes => { noticeDockHeight = borderSize(boxes).height; }} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
     <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} {@attach node => keepFocusBelow(node, () => triageUndo && noticeDockHeight ? noticeDock : consoleHeader).destroy} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
       <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
       <div class={['console-top', { 'with-selection': showCaseContext }]}>
