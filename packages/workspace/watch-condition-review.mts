@@ -11,7 +11,7 @@ import {
   comparableWatchlistValue, formatWatchlistValue, memberObservedAt, watchlistFieldLabel, watchlistOutstanding, type WatchlistComparableRecord, type WatchlistEntry,
 } from './watchlist-history.mts';
 import {
-  outstandingChangeName, outstandingSequence, type OutstandingChange, type OutstandingMode, type OutstandingReviewed, type OutstandingSource, type OutstandingView,
+  outstandingChangeName, outstandingSequence, outstandingStepName, type OutstandingChange, type OutstandingMode, type OutstandingReviewed, type OutstandingSource, type OutstandingView,
 } from './watchlist-outstanding.mts';
 
 export interface ConditionEvidence {
@@ -198,8 +198,8 @@ interface PastChange { field: string; source: OutstandingSource; at: string | nu
 function pastChanges(entry: WatchlistEntry, domain: string): PastChange[] {
   const found = new Map<string, PastChange>();
   for (const change of watchlistOutstanding(entry).members.find(member => member.domain === domain)?.changes ?? []) {
-    for (const { step, previous, name } of outstandingSequence(change).steps) {
-      found.set(name, { field: change.field, source: change.source, at: step.at, mode: step.mode, value: step.value, before: previous });
+    for (const { step, previous } of outstandingSequence(change).steps) {
+      found.set(outstandingStepName(change, step), { field: change.field, source: change.source, at: step.at, mode: step.mode, value: step.value, before: previous });
     }
   }
   for (const event of entry.history) for (const { domain: changed, field, before, after, source = null, observedAt = null } of event.changes) if (changed === domain) {

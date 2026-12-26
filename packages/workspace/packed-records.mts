@@ -37,25 +37,30 @@ export const takeCells = (budget: UnpackedBudget, count: number): void => {
 const invalid = (): never => { throw new TypeError('The packed records are invalid. Nothing was changed.'); };
 
 const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
-const DIGIT_VALUES = new Map([...DIGITS].map((digit, index) => [digit, index]));
+const DIGIT_CODES = [...DIGITS].map(digit => digit.charCodeAt(0));
+const DIGIT_VALUES = Array.from({ length: 128 }, (_, code) => { const value = DIGIT_CODES.indexOf(code); return value < 0 ? NaN : value; });
 /** Sums and differences of two such numbers stay exact. */
 const MAX_NUMBER = 2 ** 48;
 const MAX_WIDTH = 9;
 
-function digits(values: readonly number[], width: number): string {
-  const output: string[] = [];
-  for (let value of values) {
-    let text = '';
-    for (let place = 0; place < width; place += 1) { text = DIGITS[value % 64]! + text; value = Math.floor(value / 64); }
-    output.push(text);
-  }
-  return output.join('');
+function digits(values: readonly number[], base: number, unit: number, width: number): string {
+  const codes = new Uint8Array(values.length * width);
+  values.forEach((value, index) => {
+    let rest = (value - base) / unit;
+    for (let at = (index + 1) * width - 1; at >= index * width; at -= 1) { codes[at] = DIGIT_CODES[rest % 64]!; rest = Math.floor(rest / 64); }
+  });
+  return new TextDecoder().decode(codes);
 }
+
+/** A text whose length is known before it is written, so that only the shortest one is. */
+interface Written { length: number; text: () => string }
+const joined = (head: string, ...parts: readonly Written[]): Written =>
+  ({ length: parts.reduce((length, part) => length + part.length, head.length), text: () => head + parts.map(part => part.text()).join('') });
 
 const commonDivisor = (left: number, right: number): number => { while (right) [left, right] = [right, left % right]; return left; };
 
 /** Every number as a fixed count of digits above the smallest one, in steps of their common divisor. */
-function fixed(values: readonly number[]): { base: number; unit: number; width: number; text: () => string } {
+function fixed(values: readonly number[]): { base: number; unit: number; width: number; written: Written } {
   let base = values[0]!, top = base;
   for (const value of values) { if (value < base) base = value; if (value > top) top = value; }
   let unit = 0;
@@ -63,39 +68,39 @@ function fixed(values: readonly number[]): { base: number; unit: number; width: 
   unit ||= 1;
   let width = 0;
   for (let range = (top - base) / unit; range >= 1; range /= 64) width += 1;
-  return { base, unit, width, text: () => digits(values.map(value => (value - base) / unit), width) };
+  return { base, unit, width, written: { length: values.length * width, text: () => digits(values, base, unit, width) } };
 }
 
 /**
  * The shorter of the numbers themselves and the steps between them:
  * `<width><base>,<unit>;<digits>` or `+<width><first>,<base>,<unit>;<digits>`. A width of 0 needs no digits.
  */
-function plain(values: readonly number[]): string {
-  if (!values.length) return '';
+function plain(values: readonly number[]): Written {
+  if (!values.length) return joined('');
   const whole = fixed(values);
-  if (!whole.width) return `0${whole.base},1;`;
+  if (!whole.width) return joined(`0${whole.base},1;`);
   const steps = fixed(values.slice(1).map((value, index) => value - values[index]!));
   return steps.width < whole.width && steps.width <= MAX_WIDTH
-    ? `+${steps.width}${values[0]},${steps.base},${steps.unit};${steps.text()}`
-    : `${whole.width}${whole.base},${whole.unit};${whole.text()}`;
+    ? joined(`+${steps.width}${values[0]},${steps.base},${steps.unit};`, steps.written)
+    : joined(`${whole.width}${whole.base},${whole.unit};`, whole.written);
 }
 
 /** Numbers, also as `*` runs of equal ones or as `#` positions in a short list of different ones when that is shorter. */
 function encodeNumbers(values: readonly number[]): string {
   let best = plain(values);
-  if (best.length < 24) return best;
+  if (best.length < 24) return best.text();
   const starts = values.flatMap((value, index) => index && value === values[index - 1] ? [] : [index]);
   if (starts.length * 2 < values.length) {
-    const runs = `*${starts.length};${plain(starts.map(index => values[index]!))}${plain(starts.map((index, place) => (starts[place + 1] ?? values.length) - index))}`;
+    const runs = joined(`*${starts.length};`, plain(starts.map(index => values[index]!)), plain(starts.map((index, place) => (starts[place + 1] ?? values.length) - index)));
     if (runs.length < best.length) best = runs;
   }
   const distinct = [...new Set(values)].sort((left, right) => left - right);
   if (distinct.length * 2 < values.length) {
     const places = new Map(distinct.map((value, index) => [value, index]));
-    const listed = `#${distinct.length};${plain(distinct)}${plain(values.map(value => places.get(value)!))}`;
+    const listed = joined(`#${distinct.length};`, plain(distinct), plain(values.map(value => places.get(value)!)));
     if (listed.length < best.length) best = listed;
   }
-  return best;
+  return best.text();
 }
 
 class NumberReader {
@@ -123,7 +128,7 @@ class NumberReader {
     const output: number[] = stepped ? [first] : [];
     for (let index = 0; index < written; index += 1) {
       let value = 0;
-      for (let place = 0; place < width; place += 1) value = value * 64 + (DIGIT_VALUES.get(this.#text[this.#at++]!) ?? NaN);
+      for (let place = 0; place < width; place += 1) value = value * 64 + (DIGIT_VALUES[this.#text.charCodeAt(this.#at++)] ?? NaN);
       value = value * unit + base + (stepped ? output[index]! : 0);
       if (!Number.isSafeInteger(value)) invalid();
       output.push(value);

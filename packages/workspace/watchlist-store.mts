@@ -129,8 +129,12 @@ export function applyReviewedHostedWatchlistRestore(current: WatchlistCollection
 
 /** Record reviews of changes exactly as they were shown. Any stale request leaves the whole collection as it was. */
 export function reviewWatchlistChanges(current: WatchlistCollection, name: string, requests: readonly OutstandingReviewRequest[]): WatchlistCollection {
+  return fitProducedWatchlists(applyWatchlistReviews(normalizeWatchlistCollection(current), name, requests)).watchlists;
+}
+
+/** The same review for lists that storage just opened, and that it normalises and fits again when it saves them. */
+export function applyWatchlistReviews(watchlists: WatchlistCollection, name: string, requests: readonly OutstandingReviewRequest[]): WatchlistCollection {
   if (!requests.length || requests.length > MAX_WATCHLIST_DOMAINS) throw new RangeError('Select at least one reviewed change and at most 2,000.');
-  const watchlists = normalizeWatchlistCollection(current);
   const entry = Object.hasOwn(watchlists, name) ? watchlists[name] : undefined;
   if (!entry) throw new Error('The selected watchlist was removed. No review was recorded.');
   assertWatchlistEditable(entry);
@@ -140,7 +144,7 @@ export function reviewWatchlistChanges(current: WatchlistCollection, name: strin
     if (!contexts(request.domain).includes(request.brandProfileId)) throw new Error('A selected Brand context was removed from this domain. Reopen the changes; no review was recorded.');
     outstanding = reviewOutstandingChanges(outstanding, request);
   }
-  return fitProducedWatchlists({ ...watchlists, [name]: { ...entry, outstanding } }).watchlists;
+  return { ...watchlists, [name]: { ...entry, outstanding } };
 }
 
 export function matchingWatchlistName(current: WatchlistCollection, name: string): string | undefined {
@@ -334,8 +338,15 @@ export function normalizeWatchlistStore(raw: unknown, membership: 'recover' | 'e
 export function normalizeWatchlistCollection(current: unknown): WatchlistCollection {
   const root = plainRecord(current);
   if (root && isEnvelope(root)) return normalizeWatchlistStore(current).watchlists;
-  assertWorkspaceInputGraph(current, 'Watchlists', { maximumBytes: MAX_WATCHLIST_OPEN_BYTES });
+  assertWatchlistInput(current);
   return readWatchlists(current, 'recover').watchlists;
+}
+
+/** The bounds and plain data that `normalizeWatchlistCollection` asks for before it reads anything. */
+export function assertWatchlistInput(current: unknown): void {
+  const root = plainRecord(current);
+  if (root && isEnvelope(root)) assertWorkspaceInputGraph(current, 'Watchlist store');
+  else assertWorkspaceInputGraph(current, 'Watchlists', { maximumBytes: MAX_WATCHLIST_OPEN_BYTES });
 }
 
 function readWatchlists(raw: unknown, membership: 'recover' | 'exact'): WatchlistStore {
@@ -447,7 +458,12 @@ const measureOpenWatchlists = (watchlists: WatchlistCollection) =>
 const unlimited = (): UnpackedBudget => ({ remaining: Number.MAX_SAFE_INTEGER, cells: Number.MAX_SAFE_INTEGER });
 const jsonBytes = (value: unknown) => byteLength(JSON.stringify(value));
 
-interface PackedWatchlists { document: PackedWatchlistStore; use: WatchlistStorageUse }
+interface PackedWatchlists {
+  document: PackedWatchlistStore;
+  /** The size of `document` as JSON. */
+  documentBytes: number;
+  use: WatchlistStorageUse;
+}
 
 function packWatchlists(watchlists: WatchlistCollection): PackedWatchlists {
   const document: PackedWatchlistStore = { schema: WATCHLIST_SCHEMA, version: WATCHLIST_SCHEMA_VERSION, watchlists: {} };
@@ -458,7 +474,9 @@ function packWatchlists(watchlists: WatchlistCollection): PackedWatchlists {
     return { name, bytes: jsonBytes(packed), historyBytes: jsonBytes(packed.history), waitingBytes: packed.waiting ? jsonBytes(packed.waiting) : 0, open };
   });
   const recovering = Object.values(watchlists).filter(entry => entry.membershipRecovery).length;
-  return { document, use: { bytes: jsonBytes(document) - recovering * WATCHLIST_RECOVERY_METADATA_BYTES, waitingBytes: lists.reduce((sum, list) => sum + list.waitingBytes, 0), open: joinOpenSizes(lists), lists } };
+  // The lists are most of the document and were just measured, so they are not written out again: "name":list, with commas between.
+  const documentBytes = jsonBytes({ ...document, watchlists: {} }) + lists.reduce((sum, list) => sum + jsonBytes(list.name) + 1 + list.bytes, 0) + Math.max(0, lists.length - 1);
+  return { document, documentBytes, use: { bytes: documentBytes - recovering * WATCHLIST_RECOVERY_METADATA_BYTES, waitingBytes: lists.reduce((sum, list) => sum + list.waitingBytes, 0), open: joinOpenSizes(lists), lists } };
 }
 
 /**
@@ -478,9 +496,9 @@ interface FittedWatchlists extends PackedWatchlists {
   shortened: WatchlistShortening;
 }
 
-/** Shorten waiting changes until the packed store fits its limits. Null when that is not enough. */
-function fitWaitingChanges(watchlists: WatchlistCollection): FittedWatchlists | null {
-  const packed = packWatchlists(watchlists), { bytes, waitingBytes } = packed.use, rest = bytes - waitingBytes;
+/** Shorten waiting changes until the packed store fits its limits. Null when that is not enough. `packed` is the packed form of exactly these lists. */
+function fitWaitingChanges(watchlists: WatchlistCollection, packed = packWatchlists(watchlists)): FittedWatchlists | null {
+  const { bytes, waitingBytes } = packed.use, rest = bytes - waitingBytes;
   if (rest > MAX_WATCHLIST_STORE_BYTES) throw new WatchlistStorageError('Watchlist storage is full. Export and remove a watchlist before saving more. Nothing was changed.');
   const allowed = Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - rest);
   if (waitingBytes <= allowed) return assertOpens({ ...packed, watchlists, shortened: [] });
@@ -508,8 +526,8 @@ function assertOpens(fitted: FittedWatchlists): FittedWatchlists {
   return fitted;
 }
 
-function fittedWatchlists(watchlists: WatchlistCollection): FittedWatchlists {
-  const fitted = fitWaitingChanges(watchlists);
+function fittedWatchlists(watchlists: WatchlistCollection, packed?: PackedWatchlists): FittedWatchlists {
+  const fitted = fitWaitingChanges(watchlists, packed);
   if (!fitted) throw new WatchlistStorageError('Watchlist storage is full. Export and remove a watchlist, or review its waiting changes, before saving more. Nothing was changed.');
   return fitted;
 }
@@ -532,9 +550,34 @@ export function packWatchlistStore(watchlists: unknown): PackedWatchlistStore {
   return fittedWatchlists(normalizeWatchlistCollection(watchlists)).document;
 }
 
+type ReviewedStorageUse = WatchlistStorageUse & { reviewedBytes: ReadonlyMap<string, number> };
+
+/**
+ * Open a stored document as `normalizeWatchlistStore` does. `savedBytes` gives the size that `serializeWatchlistStore` would
+ * write. One packed form answers this, the limits for opened lists and `storageUse`, so the lists are neither read nor packed
+ * again. Both answers are about the lists as they were opened, so ask before the lists are handed on.
+ */
+export function openWatchlistStore(raw: unknown): { watchlists: WatchlistCollection; savedBytes: () => number; storageUse: () => ReviewedStorageUse } {
+  assertWorkspaceInputGraph(raw, 'Watchlist store');
+  const { watchlists } = readWatchlists(raw, 'recover'), packed = packWatchlists(watchlists);
+  if (!canOpen(packed.use.open)) throw new UnpackedSizeError();
+  return { watchlists, savedBytes: () => fittedWatchlists(watchlists, packed).documentBytes, storageUse: () => reviewedStorageUse(watchlists, packed) };
+}
+
+/**
+ * Pack lists that `normalizeWatchlistCollection` just returned, with the size as JSON and the lists that the document holds.
+ * Everything else is saved with `packWatchlistStore`. Ask for `storageUse` before the lists are handed on.
+ */
+export function packNormalizedWatchlists(watchlists: WatchlistCollection): { document: PackedWatchlistStore; bytes: number; watchlists: WatchlistCollection; storageUse: () => ReviewedStorageUse } {
+  const fitted = fittedWatchlists(watchlists);
+  return { document: fitted.document, bytes: fitted.documentBytes, watchlists: fitted.watchlists, storageUse: () => reviewedStorageUse(fitted.watchlists, fitted) };
+}
+
+/** The use of the lists as they are now. */
+export const watchlistStorageUse = (watchlists: WatchlistCollection): ReviewedStorageUse => reviewedStorageUse(watchlists, packWatchlists(watchlists));
+
 /** The use of the lists, with the part of each list's waiting changes for domains where every change is reviewed. That part goes first. */
-export function watchlistStorageUse(watchlists: WatchlistCollection): WatchlistStorageUse & { reviewedBytes: ReadonlyMap<string, number> } {
-  const { document, use } = packWatchlists(watchlists);
+function reviewedStorageUse(watchlists: WatchlistCollection, { document, use }: PackedWatchlists): ReviewedStorageUse {
   const reviewedBytes = new Map(use.lists.map(({ name, waitingBytes }): [string, number] => {
     const entry = watchlists[name]!, contexts = watchlistReviewContexts(entry), members = entry.outstanding?.members ?? [];
     const open = members.filter(member => outstandingDetail(member, contexts).waits);

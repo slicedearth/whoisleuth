@@ -6,7 +6,7 @@ import {
 import { sha256IdentityHex } from '../../../../packages/evidence/record-identity.mts';
 import { domainTransitionReview } from '../../../../packages/investigation/domain-transition-review.mts';
 import {
-  normalizeWatchlistEntry,
+  normalizeWatchlistHistory,
   watchlistFieldLabel,
   watchlistHistoryCategory,
   type WatchlistChange,
@@ -154,7 +154,7 @@ export function buildWatchlistComparisonCandidates(
       continue;
     }
     seenNames.add(name.toLowerCase());
-    const entry = normalizeWatchlistEntry(rawEntry);
+    const entry = normalizeWatchlistHistory(rawEntry);
     for (let index = 0; index < entry.history.length; index += 1) {
       const event = entry.history[index];
       if (!event || (index === 0 && emptyInitialWatchlistEvent(event))) continue;

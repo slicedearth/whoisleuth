@@ -9,14 +9,15 @@ import {
   classifyWatchlistChange, memberObservedAt, watchlistOutstanding, watchlistReviewContexts, type CompactWatchlistRecord, type WatchlistEntry, type WatchlistHistoryEvent,
 } from '../workspace/watchlist-history.mts';
 import {
-  outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, outstandingStatus, outstandingTone, reviewableOutstanding,
+  outstandingChangeSummaries, outstandingFieldLabels, outstandingHeadline, outstandingIsLimited, outstandingLimitNote, outstandingStatus, outstandingTone,
+  reviewableOutstanding,
 } from '../workspace/watchlist-outstanding-summary.mts';
 import {
   outstandingEvidence, outstandingForReview, outstandingOccurrence, outstandingReviewToken, outstandingSequence, reviewedOutstanding,
   type OutstandingMember, type OutstandingView, type WatchlistOutstanding,
 } from '../workspace/watchlist-outstanding.mts';
 import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
-import { reviewWatchlistChanges, type WatchlistCollection } from '../workspace/watchlist-store.mts';
+import { applyWatchlistReviews, type WatchlistCollection } from '../workspace/watchlist-store.mts';
 import {
   analystReviewAgeAt, analystReviewMaterialFingerprint, analystReviewSubjectKey, prepareAnalystReviewLifecycle, setAnalystReviewDecision, watchlistSubjectKey,
   type AnalystReviewItem, type AnalystReviewLifecycle, type AnalystReviewStateRecord, type AnalystReviewStateStore,
@@ -91,48 +92,63 @@ function earlierDecisionCovers(view: OutstandingView, reason: string, decision: 
     && [...checks].every(([at, rows]) => at === latest || covers(at, rows, [decision, ...decision.history]));
 }
 
+/** Calculated when it is first read, and then kept. */
+function lazily<T>(calculate: () => T): () => T {
+  let held: { value: T } | undefined;
+  return () => (held ??= { value: calculate() }).value;
+}
+
+/**
+ * The parts that order, count and date an item are ready at once. Its text, evidence identity and review token are
+ * calculated when they are read, because most of the items that are ranked are not on screen.
+ */
 function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, member: OutstandingMember | undefined, row: CompactWatchlistRecord | undefined,
   decision: AnalystReviewStateRecord | undefined, now: string, brandName: WatchlistReviewOptions['brandName']): AnalystReviewItem {
   const { name, domain, brandProfileId, context, view, due } = input;
   const broken = brokenConditionText(input.conditions), checkedAt = memberObservedAt(row);
   const review = member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null;
   // After a review, the item still names the evidence that was reviewed.
-  const occurrence = outstandingOccurrence(view ?? { domain, brandProfileId, evidence: review?.mark ?? (member ? outstandingEvidence(member) : '') });
-  const status = view ? outstandingStatus(view, row) : null, limit = view ? outstandingLimitNote(view) : null;
+  const occurrence = () => outstandingOccurrence(view ?? { domain, brandProfileId, evidence: review?.mark ?? (member ? outstandingEvidence(member) : '') });
+  const status = view ? outstandingStatus(view, row) : null, limited = view ? outstandingIsLimited(view) : false;
   const priority = context?.priority ?? 'unassigned', tone = view ? outstandingTone(view) : null;
   const brand = brandProfileId ? brandName?.(brandProfileId) ?? 'another Brand' : null;
   // A value that the latest check found or confirmed is as old as that check. Otherwise it is as old as its own observation.
   const holds = !status || status.state === 'confirmed' || status.state === 'latest';
   const confirmedAt = holds ? checkedAt ?? view?.lastAt ?? null : view!.lastAt;
-  const detail = [
+  const summaries = lazily(() => view ? outstandingChangeSummaries(view) : []);
+  const detail = lazily(() => [
     broken,
-    view ? `${outstandingHeadline(view)}.` : due ? 'The review date set for this domain has arrived.' : broken ? '' : 'No change has been recorded since this was reviewed.',
-    status?.text, limit,
+    view ? `${outstandingHeadline(view, undefined, summaries())}.` : due ? 'The review date set for this domain has arrived.' : broken ? '' : 'No change has been recorded since this was reviewed.',
+    status?.text, view && outstandingLimitNote(view),
     view && due ? 'The review date set for this domain has also arrived.' : '',
     due && !row ? 'No check of this domain is saved, so there is nothing to compare.' : '',
     brand ? `Watched for ${brand}.` : '',
     context?.reason ? `Watch reason: ${context.reason}` : '',
-  ].filter(Boolean).join(' ');
+  ].filter(Boolean).join(' '));
+  const title = lazily(() => `${domain}: ${view ? `${outstandingFieldLabels(view, undefined, summaries())} changed` : due ? 'review date reached' : broken ? 'watch condition no longer holds' : 'reviewed changes'}${brand ? ` (${brand})` : ''}`);
+  const materialFingerprint = lazily(() => view && !due && decision && earlierDecisionCovers(view, context?.reason ?? '', decision)
+    ? decision.reviewedFingerprint : analystReviewMaterialFingerprint(['watch_outstanding', ...occurrence(), due,
+      // Without a recorded change, the broken conditions themselves are what was decided on.
+      ...(broken && !view ? [input.conditions.filter(item => item.waiting).map(item => [item.condition, item.fact])] : [])]));
+  const token = lazily(() => outstandingReviewToken(view!));
   return {
     id: `watch-context:${name}:${domain}:${brandProfileId ?? 'local'}`,
     kind: 'watchlist_change', evidenceFamily: 'comparison',
     subjectKey: watchDomainSubjectKey(name, domain, brandProfileId),
-    materialFingerprint: view && !due && decision && earlierDecisionCovers(view, context?.reason ?? '', decision)
-      ? decision.reviewedFingerprint : analystReviewMaterialFingerprint(['watch_outstanding', ...occurrence, due,
-        // Without a recorded change, the broken conditions themselves are what was decided on.
-        ...(broken && !view ? [input.conditions.filter(item => item.waiting).map(item => [item.condition, item.fact])] : [])]),
+    get materialFingerprint() { return materialFingerprint(); },
     requiresExpiry: true,
     priority: priority === 'p1' ? 'urgent' : priority === 'p2' || due || broken || tone === 'danger' ? 'high' : 'normal',
-    title: `${domain}: ${view ? `${outstandingFieldLabels(view)} changed` : due ? 'review date reached' : broken ? 'watch condition no longer holds' : 'reviewed changes'}${brand ? ` (${brand})` : ''}`,
-    detail, source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
+    get title() { return title(); },
+    get detail() { return detail(); },
+    source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
     observedAt: (view ? view.undated ? null : normalizeExplicitIsoTimestamp(view.lastAt) : checkedAt) ?? '',
     dueAt: due, age: view?.undated ? 'unknown' : analystReviewAgeAt(confirmedAt, now),
-    completeness: view ? !holds || view.undated || limit ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
+    completeness: view ? !holds || view.undated || limited ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
     nextAction: view || !due ? 'review' : 'follow_up',
     rankingReason: due ? 'Its review date has arrived.' : broken ? 'A condition behind its watch reason stopped holding.' : priority === 'p1' || priority === 'p2' ? 'You gave this domain a high watch priority.'
       : tone === 'danger' ? 'One of these changes can put visitors or mail at risk.' : 'Listed by the time of its latest change.',
     href: watchlistReviewHref(name, domain), retryHref: null, caseId: null, campaignIds: [], dismissalTarget: null,
-    ...(view ? { watchlistReview: { name, domain, brandProfileId, token: outstandingReviewToken(view) } } : {}),
+    ...(view ? { watchlistReview: { name, domain, brandProfileId, get token() { return token(); } } } : {}),
   };
 }
 
@@ -185,7 +201,7 @@ export function applyWatchlistReviewDecision(documents: { watchlists: WatchlistC
   const reviewState = setAnalystReviewDecision(documents.reviewState, item, input), shown = item.watchlistReview;
   if (input.disposition !== 'resolved' || !shown) return { ...documents, reviewState };
   const request = { domain: shown.domain, brandProfileId: shown.brandProfileId, token: shown.token, reviewedAt: input.reviewedAt };
-  return { watchlists: reviewWatchlistChanges(documents.watchlists, shown.name, [request]), reviewState };
+  return { watchlists: applyWatchlistReviews(documents.watchlists, shown.name, [request]), reviewState };
 }
 
 /** A decision keeps its place while its own evidence or reminder still applies, even when nothing new is waiting. */

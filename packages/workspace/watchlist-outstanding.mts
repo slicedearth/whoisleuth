@@ -214,26 +214,46 @@ const reviewEdges = (reviews: readonly OutstandingReview[]) => reviews.map(revie
 
 /** By their own times when every one is known. Otherwise the order of arrival is all that is known. */
 function inTimeOrder(steps: readonly OutstandingStep[]): readonly OutstandingStep[] {
-  return steps.every(step => step.at !== null) ? [...steps].sort((left, right) => left.at!.localeCompare(right.at!) || left.n - right.n) : steps;
+  if (steps.some(step => step.at === null)) return steps;
+  const follows = (left: OutstandingStep, right: OutstandingStep) => left.at! < right.at! || left.at === right.at && left.n <= right.n;
+  return steps.every((step, index) => !index || follows(steps[index - 1]!, step)) ? steps
+    : [...steps].sort((left, right) => left.at!.localeCompare(right.at!) || left.n - right.n);
 }
 
 export interface OutstandingSequence {
   /** The value before the first change, or undefined when it was not kept. */
   before: unknown;
   /** Each kept change with the value that came before it, when that is known, and whether something is missing in between. */
-  steps: readonly { step: OutstandingStep; name: string; previous: unknown; gap: boolean }[];
+  steps: readonly { step: OutstandingStep; previous: unknown; gap: boolean }[];
 }
 
-/** The kept values as they can be read in order. Two of them follow each other only when the later change names the earlier value. */
+const sequences = new WeakMap<OutstandingChange, OutstandingSequence>();
+
+/** The kept values as they can be read in order. A recorded change is never altered in place, so each is read once. */
 export function outstandingSequence(value: OutstandingChange): OutstandingSequence {
-  const ordered = inTimeOrder(value.steps), priors = new Map(value.steps.map((step, index) => [step, priorOf(value, index)]));
+  let sequence = sequences.get(value);
+  if (!sequence) { sequence = readSequence(value); sequences.set(value, sequence); }
+  return sequence;
+}
+
+/** The name of one kept change of this sequence, as `outstandingChangeName` gives it. */
+export const outstandingStepName = (value: OutstandingChange, step: OutstandingStep): string => stepRun(value, value.steps.indexOf(step)).ids![0]!;
+
+/** Two values follow each other only when the later change names the earlier value. */
+function readSequence(value: OutstandingChange): OutstandingSequence {
+  const ordered = inTimeOrder(value.steps);
+  // A change that names no value follows the one that arrived before it. In time order, nothing is then missing or moved.
+  if (ordered === value.steps && ordered.every(step => step.prior === undefined)) {
+    return { before: value.before, steps: ordered.map((step, index) => ({ step, previous: index ? ordered[index - 1]!.value : value.before, gap: false })) };
+  }
+  const priors = new Map(value.steps.map((step, index) => [step, priorOf(value, index)]));
   const known = new Map([value.before, ...value.steps.map(step => step.value)].map(item => [digest(item), item]));
   const before = ordered[0] === value.steps[0] ? value.before : known.get(priors.get(ordered[0]!)!);
   return { before, steps: ordered.map((step, index) => {
     const prior = priors.get(step)!;
     // A yes or no answer can only have changed from the other one.
     const previous = known.has(prior) ? known.get(prior) : typeof step.value === 'boolean' ? !step.value : undefined;
-    return { step, name: stepName(value, prior, step), previous, gap: index || before !== undefined ? prior !== digest(index ? ordered[index - 1]!.value : before) : false };
+    return { step, previous, gap: index || before !== undefined ? prior !== digest(index ? ordered[index - 1]!.value : before) : false };
   }) };
 }
 
@@ -364,29 +384,41 @@ export interface OutstandingView {
   mayRepeat: number;
   through: number;
   /** Identifies the evidence that this record holds for the domain. */
-  evidence: string;
+  readonly evidence: string;
   review: OutstandingReview | null;
 }
 
 /** What one review context has not yet covered, or null when nothing is waiting. */
 export function outstandingForReview(member: OutstandingMember, brandProfileId: string | null): OutstandingView | null {
   const review = member.reviews.find(item => item.brandProfileId === brandProfileId) ?? null;
-  const waiting = after(member, review?.through ?? 0), entries = entriesOf(waiting);
-  if (!entries.length) return null;
-  const dated = times(entries.flatMap(({ run }) => [run.firstAt, run.lastAt]));
+  const waiting = after(member, review?.through ?? 0);
+  let total = 0, through = 0, mayRepeat = 0, undated = false, firstAt: string | null = null, lastAt: string | null = null;
+  const include = (item: Pick<OutstandingRun, 'n' | 'count' | 'firstAt' | 'lastAt' | 'undated'>, repeats: number) => {
+    total += item.count; mayRepeat += repeats; undated ||= Boolean(item.undated);
+    if (item.n > through) through = item.n;
+    for (const at of [item.firstAt, item.lastAt]) if (at !== null) {
+      if (firstAt === null || at < firstAt) firstAt = at;
+      if (lastAt === null || at > lastAt) lastAt = at;
+    }
+  };
+  for (const { steps, skipped = [] } of waiting.changes) {
+    for (const { n, at, mayRepeat: repeats } of steps) include({ n, count: 1, firstAt: at, lastAt: at, ...(at === null ? { undated: true } : {}) }, repeats ? 1 : 0);
+    for (const run of skipped) include(run, run.mayRepeat ?? 0);
+  }
+  for (const run of waiting.shortened ?? []) include(run, run.mayRepeat ?? 0);
+  if (!through) return null;
   return {
     domain: member.domain, brandProfileId, review,
     changes: waiting.changes.map(value => {
-      const omitted = (value.skipped ?? []).reduce((total, run) => total + run.count, 0);
+      const omitted = (value.skipped ?? []).reduce((sum, run) => sum + run.count, 0);
       return omitted ? { ...value, omitted } : value;
     }),
     shortened: waiting.shortened?.reduce(joinSummaries) ?? null,
-    count: entries.reduce((total, entry) => total + entry.run.count, 0),
+    count: total,
     fields: [...new Set([...waiting.changes.map(value => value.field), ...waiting.shortened?.flatMap(run => run.fields) ?? []])],
-    firstAt: dated[0] ?? null, lastAt: dated.at(-1) ?? null,
-    undated: entries.some(entry => entry.run.undated),
-    mayRepeat: entries.reduce((total, entry) => total + (entry.run.mayRepeat ?? 0), 0),
-    through: entries.at(-1)!.n, evidence: outstandingEvidence(member),
+    firstAt, lastAt, undated, mayRepeat, through,
+    // It names every change of the domain, which only a decision or a review needs.
+    get evidence() { return outstandingEvidence(member); },
   };
 }
 

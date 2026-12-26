@@ -84,11 +84,12 @@ export function analystReviewQueueMembership(
 
 export type AdmissionComparableItem = AnalystReviewItem & Readonly<{ lifecycle?: AnalystReviewLifecycle }>;
 /** "Changed since review" means that the evidence moved on after a decision. A date that passed is due work instead. */
-const changedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.invalidated;
-const returnedLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.expired || item.lifecycle?.reviewDue;
-const deferredLifecycle = (item: AdmissionComparableItem) => item.lifecycle?.state === 'expected' || item.lifecycle?.state === 'suppressed';
+type ItemLifecycle = Pick<AdmissionComparableItem, 'lifecycle'>;
+const changedLifecycle = (item: ItemLifecycle) => item.lifecycle?.invalidated;
+const returnedLifecycle = (item: ItemLifecycle) => item.lifecycle?.expired || item.lifecycle?.reviewDue;
+const deferredLifecycle = (item: ItemLifecycle) => item.lifecycle?.state === 'expected' || item.lifecycle?.state === 'suppressed';
 
-function primaryReviewQueue(item: AdmissionComparableItem, future: boolean): Exclude<AnalystReviewQueue, 'all'> {
+function primaryReviewQueue(item: ItemLifecycle, future: boolean): Exclude<AnalystReviewQueue, 'all'> {
   if (changedLifecycle(item)) return 'changed';
   if (item.lifecycle?.state === 'resolved') return 'reviewed';
   if (returnedLifecycle(item)) return 'needs_action';
@@ -96,7 +97,7 @@ function primaryReviewQueue(item: AdmissionComparableItem, future: boolean): Exc
   return 'needs_action';
 }
 
-function lifecycleAdmissionRank(item: AdmissionComparableItem): number {
+function lifecycleAdmissionRank(item: ItemLifecycle): number {
   if (item.lifecycle?.invalidated || item.lifecycle?.recurred) return 0;
   if (item.lifecycle?.expired || item.lifecycle?.reviewDue) return 1;
   if (item.lifecycle?.state === 'orphaned') return 2;
@@ -112,13 +113,17 @@ export function compareAnalystReviewAdmission(
   return compareAdmissionKeys(admissionKey(left, nowMs), admissionKey(right, nowMs));
 }
 
-export function admissionKey(item: AdmissionComparableItem, nowMs: number) {
+/** Work for now comes first, then what waits, then what is reviewed. */
+export const ADMISSION_WORK = { needs_action: 0, changed: 0, waiting: 1, reviewed: 2 } as const;
+
+/** What ranks one item. Calculate it once for each item, not for each comparison. It reads no text of the item. */
+export function admissionKey(item: AdmissionComparableItem, nowMs: number, lifecycle = item.lifecycle) {
   const due = Date.parse(timestamp(item.dueAt) ?? '');
-  const queue = primaryReviewQueue(item, due > nowMs);
+  const judged: ItemLifecycle = lifecycle ? { lifecycle } : {}, queue = primaryReviewQueue(judged, due > nowMs);
   return {
-    work: queue === 'reviewed' ? 2 : queue === 'waiting' ? 1 : 0,
+    work: ADMISSION_WORK[queue],
     priority: PRIORITY_RANK[item.priority], overdue: due <= nowMs ? 0 : 1,
-    lifecycle: lifecycleAdmissionRank(item), due: Number.isFinite(due) ? due : Number.POSITIVE_INFINITY,
+    lifecycle: lifecycleAdmissionRank(judged), due: Number.isFinite(due) ? due : Number.POSITIVE_INFINITY,
     completeness: COMPLETENESS_RANK[item.completeness], observed: Date.parse(timestamp(item.observedAt) ?? ''),
     subjectKey: item.subjectKey, id: item.id,
   };

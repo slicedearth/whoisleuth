@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
-import { MAX_IDENTITY_DIGEST_BYTES, sha256IdentityHex } from '../packages/evidence/record-identity.mts';
+import { createIncrementalSha256, MAX_IDENTITY_DIGEST_BYTES, sha256IdentityHex } from '../packages/evidence/record-identity.mts';
 
 import {
   ANALYST_REVIEW_STATE_SCHEMA,
@@ -105,10 +105,14 @@ describe('canonical analyst Review Item lifecycle', () => {
   test('shared bounded record digests match independent vectors and the platform implementation', () => {
     assert.equal(sha256IdentityHex(new Uint8Array()), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
     assert.equal(sha256IdentityHex(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    for (const length of [55, 56, 63, 64, 65, 1_023, MAX_IDENTITY_DIGEST_BYTES]) {
-      const bytes = Uint8Array.from({ length }, (_, index) => (index * 71 + 29) % 256);
-      assert.equal(sha256IdentityHex(bytes), createHash('sha256').update(bytes).digest('hex'));
-    }
+    const platform = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+    const sample = (length: number, seed = 29) => Uint8Array.from({ length }, (_, index) => (index * 71 + seed) % 256);
+    for (const length of [...Array.from({ length: 200 }, (_, index) => index), 1_023, MAX_IDENTITY_DIGEST_BYTES]) assert.equal(sha256IdentityHex(sample(length)), platform(sample(length)), `${length} bytes`);
+    for (const value of [0x00, 0x7f, 0x80, 0xff]) assert.equal(sha256IdentityHex(new Uint8Array(4_096).fill(value)), platform(new Uint8Array(4_096).fill(value)));
+    // Two digests that are written in turn, in uneven parts, do not affect each other.
+    const inputs = [sample(5_000, 3), sample(5_000, 101)], digests = inputs.map(() => createIncrementalSha256());
+    for (let from = 0, size = 1; from < 5_000; from += size, size = size * 2 % 211) digests.forEach((digest, index) => { digest.update(inputs[index]!.subarray(from, from + size)); });
+    assert.deepEqual(digests.map(digest => digest.digestHex()), inputs.map(platform));
     assert.throws(() => sha256IdentityHex(new Uint8Array(MAX_IDENTITY_DIGEST_BYTES + 1)), /byte limit/u);
   });
   test('keeps stable subject identity separate from material evidence identity', () => {

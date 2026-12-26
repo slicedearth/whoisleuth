@@ -1066,7 +1066,7 @@ export function watchlistHistoryCategory(field: string): string | null {
  * @param {object | null | undefined} entry
  */
 export function watchlistHistoryDomains(entry: unknown) {
-  const normalized = normalizeWatchlistEntry(entry || {});
+  const normalized = normalizeWatchlistHistory(entry);
   const current = new Set<string>();
   const historical = new Set<string>();
   for (const record of [...normalized.results, ...normalized.baseline]) {
@@ -1085,6 +1085,10 @@ export function watchlistHistoryDomains(entry: unknown) {
   };
 }
 
+/** The rows and history of an entry. These views never show its waiting changes, which can be by far the largest part. */
+export const normalizeWatchlistHistory = (entry: unknown): WatchlistEntry =>
+  normalizeWatchlistEntry({ ...plainRecord(entry), outstanding: undefined });
+
 /**
  * Builds a read-only view over one domain's retained watchlist changes. The
  * coverage window and scan modes describe the watchlist, not proof that the
@@ -1096,7 +1100,7 @@ export function watchlistHistoryDomains(entry: unknown) {
 export function projectWatchlistDomainHistory(entry: unknown, domain: unknown) {
   const normalizedDomain = normalizeDomain(domain);
   if (!normalizedDomain) return null;
-  const normalized = normalizeWatchlistEntry(entry || {});
+  const normalized = normalizeWatchlistHistory(entry);
   const events: WatchlistDomainHistoryEvent[] = [];
   const checkTimes = normalized.history.map(event => event.checkedAt).filter(time => time !== null).sort();
   let materialChangeCount = 0;

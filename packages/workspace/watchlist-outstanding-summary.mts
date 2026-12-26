@@ -41,14 +41,17 @@ export function describeOutstandingChange(change: OutstandingViewChange): Outsta
   const sequence = outstandingSequence(change);
   const before = sequence.before === undefined ? null : shown(change.field, sequence.before);
   const steps = sequence.steps.map(({ step, gap }) => ({ at: step.at, mode: OUTSTANDING_MODE_LABELS[step.mode], value: shown(change.field, step.value), gap }));
-  const tones = sequence.steps.map(({ step, previous }) => classifyWatchlistChange(change.field, previous, step.value).tone);
   return {
     field: change.field, label: watchlistFieldLabel(change.field), source: change.source ? SOURCE_LABELS[change.source] : null, before, steps,
     values: [before ?? '…', ...steps.flatMap(step => step.gap ? ['…', step.value] : [step.value])].join(' → '),
     reversed: sequence.before !== undefined && JSON.stringify(sequence.steps.at(-1)!.step.value) === JSON.stringify(sequence.before),
-    omitted: change.omitted ?? 0, unconfirmed: change.unconfirmed ?? 0, tone: TONES.find(tone => tones.includes(tone))!,
+    omitted: change.omitted ?? 0, unconfirmed: change.unconfirmed ?? 0, tone: TONES[toneRank(change)]!,
   };
 }
+
+/** The place of the most significant tone among the kept values of one change. */
+const toneRank = (change: OutstandingViewChange) => Math.min(...outstandingSequence(change).steps
+  .map(({ step, previous }) => TONES.indexOf(classifyWatchlistChange(change.field, previous, step.value).tone)));
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString('en-AU')} ${count === 1 ? one : many}`;
 
@@ -58,12 +61,20 @@ export function outstandingChangeSummaries(view: Pick<OutstandingView, 'changes'
     .sort((left, right) => TONES.indexOf(left.tone) - TONES.indexOf(right.tone));
 }
 
+const missesValue = (change: OutstandingViewChange) =>
+  !change.omitted && change.before !== undefined && outstandingSequence(change).steps.some(step => step.gap);
+
+/** Whether `outstandingLimitNote` has something to say. */
+export function outstandingIsLimited(view: Pick<OutstandingView, 'changes' | 'shortened' | 'mayRepeat'>): boolean {
+  return Boolean(view.shortened || view.mayRepeat) || view.changes.some(change => change.omitted || change.before === undefined || missesValue(change));
+}
+
 /** What the record cannot show, or null when every value is here. */
 export function outstandingLimitNote(view: Pick<OutstandingView, 'changes' | 'shortened' | 'count' | 'mayRepeat'>): string | null {
   const omitted = view.changes.reduce((total, change) => total + (change.omitted ?? 0), 0);
   const labels = (changes: readonly OutstandingViewChange[]) => [...new Set(changes.map(change => watchlistFieldLabel(change.field)))].join(', ');
   const unknown = view.changes.filter(change => change.before === undefined);
-  const unrecorded = view.changes.filter(change => !change.omitted && change.before !== undefined && outstandingSequence(change).steps.some(step => step.gap));
+  const unrecorded = view.changes.filter(missesValue);
   return [
     view.shortened ? `Detail was shortened to save space: ${plural(view.shortened.count, 'change')} to ${view.shortened.fields.map(watchlistFieldLabel).join(', ')}.` : '',
     omitted ? `${plural(omitted, 'other change')} to ${labels(view.changes.filter(change => change.omitted))} ${omitted === 1 ? 'is' : 'are'} counted without ${omitted === 1 ? 'its value' : 'their values'}.` : '',
@@ -88,7 +99,7 @@ export function domainsAwaitingReview(entry: Parameters<typeof watchlistOutstand
 }
 
 export function outstandingTone(view: Pick<OutstandingView, 'changes'>): WatchlistChange['tone'] {
-  return outstandingChangeSummaries(view)[0]?.tone ?? 'neutral';
+  return TONES[Math.min(...view.changes.map(toneRank))] ?? 'neutral';
 }
 
 export interface OutstandingStatus {
@@ -117,16 +128,15 @@ export function outstandingStatus(view: Pick<OutstandingView, 'changes' | 'short
 }
 
 /** The changed fields by name, most significant first: "MX, Password form and 2 more". */
-export function outstandingFieldLabels(view: Pick<OutstandingView, 'changes' | 'shortened'>, maximum = 3): string {
-  const labels = [...new Set([...outstandingChangeSummaries(view).map(item => item.label), ...(view.shortened?.fields ?? []).map(watchlistFieldLabel)])];
+export function outstandingFieldLabels(view: Pick<OutstandingView, 'changes' | 'shortened'>, maximum = 3, summaries = outstandingChangeSummaries(view)): string {
+  const labels = [...new Set([...summaries.map(item => item.label), ...(view.shortened?.fields ?? []).map(watchlistFieldLabel)])];
   const shownLabels = labels.length > maximum + 1 ? labels.slice(0, maximum) : labels;
   const last = labels.length > shownLabels.length ? `${labels.length - shownLabels.length} more` : shownLabels.pop()!;
   return shownLabels.length ? `${shownLabels.join(', ')} and ${last}` : last;
 }
 
 /** One line that names the domain's concrete changes, for example "MX: No → Yes; Page title: Parked → Sign in; 2 more fields". */
-export function outstandingHeadline(view: Pick<OutstandingView, 'changes' | 'shortened'>, maximum = 3): string {
-  const summaries = outstandingChangeSummaries(view);
+export function outstandingHeadline(view: Pick<OutstandingView, 'changes' | 'shortened'>, maximum = 3, summaries = outstandingChangeSummaries(view)): string {
   const named = summaries.slice(0, maximum).map(item => `${item.label}: ${item.values}${item.reversed ? ' (back to the earlier value)' : ''}`);
   const labels = new Set(summaries.map(item => item.label));
   const others = view.shortened?.fields.map(watchlistFieldLabel).filter(label => !labels.has(label)) ?? [];

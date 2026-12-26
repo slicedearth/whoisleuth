@@ -9,6 +9,7 @@ import { analystReviewMaterialFingerprint, emptyAnalystReviewStateStore, setAnal
 import { buildWorkspaceReviewInbox } from '../frontend/src/lib/analysis/workspace-review-inbox.ts';
 import { analystReviewItemNeedsAttention, analystReviewQueues, type AnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { buildDashboardAttentionSummary } from '../frontend/src/lib/analysis/dashboard-workspace-state.ts';
+import { waitingWatchlistRows, type WaitingWatchlistRow } from '../frontend/src/lib/analysis/watchlist-review-rows.ts';
 
 const START = Date.UTC(2026, 8, 1);
 const at = (check: number) => new Date(START + check * 3_600_000).toISOString();
@@ -69,6 +70,30 @@ test('a due domain is said to have no saved check only when it has no saved row'
     assert.match(detail(entry as WatchlistEntry), /No check of this domain is saved/u);
     assert.doesNotMatch(detail(entry as WatchlistEntry), /has no recorded observation time/u);
   }
+});
+
+test('ranking many changed domains calculates no text or token for them, and reading one gives what a copy of it holds', context => {
+  const names = Array.from({ length: 60 }, (_, index) => name(index)), scan = (check: number, title: string) => names.map(domain => quiet(domain, check, { pageTitle: title, hasMx: check % 2 === 1 }));
+  let entry = append(null, scan(0, 'Parked'), 0);
+  for (let check = 1; check <= 4; check++) entry = append(entry, scan(check, `Title ${check}`), check);
+  const encode = context.mock.method(TextEncoder.prototype, 'encode');
+  const digests = (work: () => void) => { const before = encode.mock.callCount(); work(); return encode.mock.callCount() - before; };
+  let rows: readonly WaitingWatchlistRow[] = [];
+  const ranking = digests(() => { rows = waitingWatchlistRows({ Review: entry }, at(4)).lists.get('Review')!; });
+  assert.equal(rows.length, names.length);
+  assert.ok(ranking <= 2 * names.length, `each domain needs only its own identity, not ${ranking} digests`);
+  const [row] = rows, read = () => [row!.item.title, row!.item.detail, row!.item.materialFingerprint, row!.item.watchlistReview!.token];
+  assert.ok(digests(read) > 0);
+  const known = read();
+  assert.equal(digests(read), 0, 'what was calculated once is kept');
+  const copy = structuredClone({ ...row!.item, watchlistReview: { ...row!.item.watchlistReview! } });
+  assert.deepEqual([copy.title, copy.detail, copy.materialFingerprint, copy.watchlistReview.token], known);
+  // The order in which the parts are read does not change them, and the inbox shows the same ones.
+  const again = waitingWatchlistRows({ Review: entry }, at(4)).lists.get('Review')![0]!.item, reversed = [again.watchlistReview!.token, again.materialFingerprint, again.detail, again.title];
+  assert.deepEqual(reversed.reverse(), known);
+  const shown = inbox({ watchlists: { Review: entry } }, at(4)).items;
+  assert.deepEqual(shown.map(item => item.subjectKey), rows.map(item => item.item.subjectKey));
+  assert.deepEqual([shown[0]!.title, shown[0]!.detail, shown[0]!.materialFingerprint, shown[0]!.watchlistReview!.token], known);
 });
 
 test('one changed domain among forty leads both views until it is reviewed, and quiet names create no work', () => {

@@ -48,8 +48,9 @@ export const storageSize = (bytes: number) => bytes >= 1024 * 1024 * 0.95
 export const share = (part: number, whole = 1) => `${Math.min(100, Math.floor(part / Math.max(1, whole) * 100))}%`;
 const domainCount = (count: number) => `${count.toLocaleString('en-AU')} ${count === 1 ? 'domain' : 'domains'}`;
 
-export function reviewWatchlistStorage(watchlists: WatchlistCollection): WatchlistStorageReview {
-  const use = watchlistStorageUse(watchlists), rest = use.bytes - use.waitingBytes;
+/** `use` is only for lists that were packed a moment ago and that nothing could change since. */
+export function reviewWatchlistStorage(watchlists: WatchlistCollection, use = watchlistStorageUse(watchlists)): WatchlistStorageReview {
+  const rest = use.bytes - use.waitingBytes;
   const openWaitingBytes = use.waitingBytes - [...use.reviewedBytes.values()].reduce((sum, size) => sum + size, 0);
   const maximumWaitingBytes = Math.max(0, Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - rest));
   const detail = new Map(Object.entries(watchlists).map(([name, entry]): [string, WatchlistDetailCounts] => {

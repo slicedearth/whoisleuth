@@ -13,7 +13,8 @@ import { prepareDetectionRuleEvaluator } from './detection-rule-model.ts';
 import type { WebsiteProfileSnapshot } from './website-snapshot-model.ts';
 import type { WatchlistCollection } from './watchlist-store.ts';
 import { analystReviewDecisionApplies } from '../../../../packages/monitoring/watchlist-context-review.mts';
-import { buildComparisonLedgerReview, type ComparisonLedgerOwnerType } from './comparison-ledger.ts';
+import { buildComparisonLedgerReview, MAX_COMPARISON_LEDGER_INDEX_ITEMS, type ComparisonLedgerOwnerType } from './comparison-ledger.ts';
+import { MAX_WATCHLISTS } from '../../../../packages/contracts/workspace-portability.mts';
 import { formatEvidenceDate } from './evidence-time.ts';
 import {
   analystReviewMaterialFingerprint,
@@ -245,6 +246,19 @@ function fieldList(fields: readonly string[], maximum = 3): string {
 
 const COMPARISON_SUBJECTS: Partial<Record<ComparisonLedgerOwnerType, string>> = { case: 'Case snapshots', website_snapshot: 'website profiles' };
 
+/**
+ * A list's check is only listed here for a saved decision about it, because each changed domain has its own review. Without
+ * such a decision the checks are read only when they could take a place that another comparison needs.
+ */
+function reviewedComparisons(input: Parameters<typeof buildComparisonLedgerReview>[0] & Readonly<{ watchlists: WatchlistCollection }>, decided: boolean) {
+  const lists = Object.values(input.watchlists), checks = lists.reduce((total, entry) => total + entry.history.length + 1, 0);
+  if (!decided && lists.length <= MAX_WATCHLISTS) {
+    const others = buildComparisonLedgerReview({ ...input, watchlists: {} });
+    if (others.entries.length + checks <= MAX_COMPARISON_LEDGER_INDEX_ITEMS) return others;
+  }
+  return buildComparisonLedgerReview(input);
+}
+
 function comparisonItems(input: Readonly<{
   cases: readonly CaseRecord[];
   websiteSnapshots: readonly WebsiteProfileSnapshot[];
@@ -252,8 +266,8 @@ function comparisonItems(input: Readonly<{
   bulkSessions: readonly BulkSession[];
   reviewState?: AnalystReviewStateStore | undefined;
 }>, now: string): { items: AnalystReviewItem[]; currentSubjectKeys: string[]; omittedAtLeast: number; totalIsLowerBound: boolean } {
-  const { entries, omittedItems, totalIsLowerBound } = buildComparisonLedgerReview(input);
   const decisions = prepareAnalystReviewLifecycle(input.reviewState, now), seen = new Set<string>();
+  const { entries, omittedItems, totalIsLowerBound } = reviewedComparisons(input, decisions.records.some(record => record.evidenceFamily === 'comparison'));
   const items: AnalystReviewItem[] = [], currentSubjectKeys: string[] = [];
   for (const { item: entry, changed, limited, omittedRows } of entries) {
     const owner = `${entry.ownerType}\0${entry.ownerType === 'website_snapshot' ? '' : entry.ownerId}\0${entry.entityId}`, latest = !seen.has(owner);

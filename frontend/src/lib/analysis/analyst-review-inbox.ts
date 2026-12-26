@@ -12,7 +12,7 @@ import { caseObjectReturnReview, caseRecheckEvidenceWindow } from '../../../../p
 import { formatEvidenceDate } from './evidence-time.ts';
 import {
   admissionKey, compareAdmissionKeys, compareCodeUnits,
-  type AdmissionComparableItem, type AdmissionKey, type AnalystReviewInboxItem,
+  type AdmissionKey, type AnalystReviewInboxItem,
 } from './analyst-review-queues.ts';
 import {
   ANALYST_REVIEW_EVIDENCE_FAMILIES,
@@ -29,6 +29,7 @@ import type {
   AnalystReviewEvidenceFamily,
   AnalystReviewItem,
   AnalystReviewKind,
+  AnalystReviewLifecycle,
   AnalystReviewLifecycleState,
   AnalystReviewNextAction,
   AnalystReviewPriority,
@@ -188,6 +189,8 @@ export function retainTopAnalystReviewItems<T extends AnalystReviewItem>(
   options: Readonly<{
     now: unknown;
     reviewState?: AnalystReviewStateStore;
+    /** The lifecycle of an item that does not carry its own. */
+    lifecycleOf?: (item: T) => AnalystReviewLifecycle | undefined;
     limit?: number;
   }>,
 ): RetainedReviewItems<T> {
@@ -195,15 +198,13 @@ export function retainTopAnalystReviewItems<T extends AnalystReviewItem>(
   const nowMs = Date.parse(nowIso);
   const limit = Math.max(0, Math.min(MAX_ANALYST_REVIEW_ITEMS, Math.trunc(options.limit ?? MAX_ANALYST_REVIEW_ITEMS)));
   const candidateCounts = emptyFamilyCounts();
-  const lifecycle = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, nowIso) : null;
+  const saved = options.reviewState ? prepareAnalystReviewLifecycle(options.reviewState, nowIso) : null;
   const heap: Array<Readonly<{ item: T; key: AdmissionKey }>> = [];
   for (const item of candidates) {
     candidateCounts[item.evidenceFamily] += 1;
-    const comparable: AdmissionComparableItem = lifecycle
-      ? { ...item, lifecycle: lifecycle.evaluate(item) }
-      : item;
     if (limit === 0) continue;
-    const entry = { item, key: admissionKey(comparable, nowMs) };
+    const lifecycle = saved?.evaluate(item) ?? options.lifecycleOf?.(item);
+    const entry = { item, key: lifecycle ? admissionKey(item, nowMs, lifecycle) : admissionKey(item, nowMs) };
     if (heap.length < limit) {
       heap.push(entry);
       heapSiftUp(heap, heap.length - 1);
@@ -642,8 +643,8 @@ function projectionAdmission(
 }
 
 function buildAdmission(
-  candidates: readonly AnalystReviewInboxItem[],
-  displayed: readonly AnalystReviewInboxItem[],
+  candidates: readonly AnalystReviewItem[],
+  displayed: readonly AnalystReviewItem[],
   projected: ReturnType<typeof projectionAdmission>,
 ): AnalystReviewAdmission {
   const candidateCounts = emptyFamilyCounts();
@@ -697,17 +698,16 @@ export function buildAnalystReviewInbox(
   const all = [
     ...caseItems(cases, nowIso, projected.currentSubjectKeys),
     ...watched?.lists ?? [],
-    ...(watched?.rows ?? []).map(row => withRelatedCase(row.item, related)),
+    ...(watched?.rows ?? []).map(row => row.item),
     ...bulkItems(Array.isArray(input.bulkSessions) ? input.bulkSessions : [], nowIso),
     ...(Array.isArray(input.projectedItems) ? input.projectedItems : []),
   ];
   const review = prepareAnalystReviewLifecycle(input.reviewState, nowIso);
-  const currentItems = all.map((item) => ({
-    ...item,
-    lifecycle: review.evaluate(item),
-  }));
+  // Copying a watchlist item would calculate its text and review token, so the items are ranked first. A related Case only adds to the text.
+  const lifecycles = new Map(all.map((item) => [item, review.evaluate(item)] as const));
+  const watchedItems = new Set((watched?.rows ?? []).map(row => row.item));
   const currentSubjects = new Set([
-    ...currentItems.map((item) => item.subjectKey),
+    ...all.map((item) => item.subjectKey),
     ...projected.currentSubjectKeys,
   ]);
   const missing = review.records.filter((decision) => !currentSubjects.has(decision.subjectKey));
@@ -718,8 +718,10 @@ export function buildAnalystReviewInbox(
   const orphanedItems = missing
     .filter((decision) => !earlierLists.has(decision.subjectKey))
     .map((decision) => orphanedReviewItem(decision, nowIso));
-  const combinedItems = [...currentItems, ...orphanedItems];
-  const items = retainTopAnalystReviewItems(combinedItems, { now: nowIso }).items as AnalystReviewInboxItem[];
+  for (const item of orphanedItems) lifecycles.set(item, item.lifecycle);
+  const combinedItems: AnalystReviewItem[] = [...all, ...orphanedItems];
+  const items = retainTopAnalystReviewItems(combinedItems, { now: nowIso, lifecycleOf: (item) => lifecycles.get(item) }).items
+    .map((item): AnalystReviewInboxItem => ({ ...(watchedItems.has(item) ? withRelatedCase(item, related) : item), lifecycle: lifecycles.get(item)! }));
   const admission = buildAdmission(combinedItems, items, projected);
   const counts = Object.fromEntries([
     ...ANALYST_REVIEW_KINDS.map((kind) => [kind, 0]), ['all', items.length], ['overdue', 0],

@@ -9,8 +9,8 @@ import { packRecords, unpackRecords, UnpackedSizeError } from '../packages/works
 import { packWatchlistEntry, unpackWatchlistEntry } from '../packages/workspace/watchlist-packed.mts';
 import { watchlistOutstanding, type WatchlistComparableRecord } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview } from '../packages/workspace/watchlist-outstanding.mts';
-import { applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistStore, planWatchlistUpdate, serializeWatchlistStore,
-  type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { applyReviewedWatchlistUpdate, buildWatchlistExport, mergeWatchlistStores, normalizeWatchlistCollection, normalizeWatchlistStore, openWatchlistStore, packNormalizedWatchlists, planWatchlistUpdate,
+  serializeWatchlistStore, watchlistStorageUse, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { MAX_WATCHLIST_OPEN_BYTES, MAX_WATCHLIST_OPEN_VALUES, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 
 type Json = Record<string, any>;
@@ -149,6 +149,14 @@ test('packed lists keep every record through storage, an export and another impo
     const stored = serializeWatchlistStore(lists), opened = normalizeWatchlistStore(JSON.parse(stored)).watchlists;
     assert.deepEqual(opened, lists);
     assert.equal(serializeWatchlistStore(opened), stored, 'writing it again gives the same text');
+    // Opening and packing in one pass give the same lists, text and sizes as the separate steps.
+    const once = openWatchlistStore(JSON.parse(stored)), again = packNormalizedWatchlists(normalizeWatchlistCollection(lists));
+    assert.deepEqual(once.watchlists, lists);
+    assert.equal(once.savedBytes(), Buffer.byteLength(stored));
+    assert.deepEqual([JSON.stringify(again.document), again.bytes], [stored, Buffer.byteLength(stored)]);
+    assert.deepEqual(again.watchlists, lists);
+    const use = watchlistStorageUse(structuredClone(lists));
+    for (const known of [once.storageUse(), again.storageUse(), watchlistStorageUse(once.watchlists)]) assert.deepEqual(known, use, 'one pass gives the sizes that a separate measurement gives');
     const exported = JSON.parse(JSON.stringify(buildWatchlistExport(lists, at(99))));
     assert.deepEqual(mergeWatchlistStores({}, exported).watchlists, lists);
     assert.deepEqual(mergeWatchlistStores(lists, exported).watchlists, lists, 'an own copy adds nothing');

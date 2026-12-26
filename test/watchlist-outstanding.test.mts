@@ -10,7 +10,7 @@ import {
   normalizeWatchlistStore, planHostedWatchlistRestore, planWatchlistUpdate, reviewWatchlistChanges, serializeWatchlistStore, watchlistStorageUse, type WatchlistCollection,
 } from '../packages/workspace/watchlist-store.mts';
 import {
-  describeOutstandingChange, outstandingFieldLabels, outstandingHeadline, outstandingLimitNote, reviewableOutstanding,
+  describeOutstandingChange, outstandingChangeSummaries, outstandingFieldLabels, outstandingHeadline, outstandingIsLimited, outstandingLimitNote, outstandingTone, reviewableOutstanding,
 } from '../packages/workspace/watchlist-outstanding-summary.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
 import { decryptWorkspaceArchive, encryptWorkspaceArchive } from '../packages/workspace/workspace-archive-crypto.mts';
@@ -285,6 +285,29 @@ test('the plain-language summary names values, limits and what later checks foun
   assert.match(outstandingHeadline(shortened), /^MX changed; detail was shortened/u);
   assert.match(outstandingLimitNote(shortened)!, /2 changes to MX/u);
   assert.equal(reviewableOutstanding({ fields: ['riskScore'] }), false, 'a score that moves alone asks for nothing');
+});
+
+test('what ranks a change agrees with the text that describes it', () => {
+  // Each limit is rare, so that records with and without any both occur often.
+  const either = <T,>(value: fc.Arbitrary<T>, weight: number, missing: number) => fc.oneof({ weight, arbitrary: value }, { weight: missing, arbitrary: fc.constant(undefined) });
+  const rarely = <T,>(value: fc.Arbitrary<T>) => either(value, 1, 14), prior = rarely(fc.constantFrom('a'.repeat(12), 'b'.repeat(12)));
+  const value = fc.constantFrom<unknown>(null, true, false, 'registered', 'available', 'Parked', 'Sign in', 40, 90);
+  const change = fc.record({
+    field: fc.constantFrom('hasMx', 'hasPasswordField', 'pageTitle', 'availability', 'registrarName', 'riskScore'), source: fc.constant(null), before: either(value, 14, 1),
+    steps: fc.array(fc.record({ at: fc.constantFrom(at(0), at(1), at(2), null), mode: fc.constant('deep' as const), value, prior }), { minLength: 1, maxLength: 4 })
+      .map(steps => steps.map((step, index) => ({ n: index + 1, ...step }))),
+    omitted: rarely(fc.constantFrom(0, 2)), unconfirmed: rarely(fc.constantFrom(0, 1)),
+  });
+  const view = fc.record({ changes: fc.array(change, { maxLength: 4 }), count: fc.constant(9), mayRepeat: fc.nat(14).map(value => value ? 0 : 1),
+    shortened: rarely(fc.constant({ n: 9, count: 2, fields: ['hasMx'], firstAt: at(0), lastAt: at(1) })) });
+  const seen = { limited: 0, complete: 0 };
+  fc.assert(fc.property(view, input => {
+    const shown = JSON.parse(JSON.stringify(input)) as Parameters<typeof outstandingLimitNote>[0], limited = outstandingIsLimited(shown);
+    assert.equal(limited, outstandingLimitNote(shown) !== null);
+    assert.equal(outstandingTone(shown), outstandingChangeSummaries(shown)[0]?.tone ?? 'neutral');
+    seen[limited ? 'limited' : 'complete'] += 1;
+  }), fastCheckParameters(1_500, 90_911));
+  assert.ok(seen.limited > 100 && seen.complete > 100, JSON.stringify(seen));
 });
 
 test('any order of checks, reviews, rereads and repeated files keeps exactly the changes since the last review', async () => {
