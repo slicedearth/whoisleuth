@@ -84,6 +84,14 @@ function riskScore(record: Record<string, unknown>): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** A row can be flat or carry its check under saved. Neither copy can override a conflicting or unusable clock. */
+function indicatorTime(source: Record<string, unknown>, saved: Record<string, unknown>) {
+  const hasClock = (row: Record<string, unknown>) => row.observedAt !== undefined || row.observedAtBasis !== undefined;
+  if (!hasClock(source)) return suppliedObservationTime(saved);
+  const observedAt = suppliedObservationTime(source);
+  return hasClock(saved) && suppliedObservationTime(saved) !== observedAt ? null : observedAt;
+}
+
 /** Source metadata shared by interchange writers; neither the export time nor a response receipt is evidence time. */
 export function defensiveIndicatorProvenance(value: unknown) {
   const source = plainRecord(value) ?? {};
@@ -95,7 +103,7 @@ export function defensiveIndicatorProvenance(value: unknown) {
     riskScore: score === null ? null : Math.max(0, Math.min(100, Math.round(score))),
     riskModelVersion: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 && version <= 1_000 ? version : null,
     scanDepth: depth === 'fast' || depth === 'deep' ? depth : 'unknown',
-    observedAt: suppliedObservationTime(source) || suppliedObservationTime(saved),
+    observedAt: indicatorTime(source, saved),
   });
 }
 

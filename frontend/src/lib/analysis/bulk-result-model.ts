@@ -7,7 +7,7 @@ import type { BulkDnsQueryStates } from './bulk-domain-comparison.ts';
 import { recordOrNull } from '../../../../lib/json-record.mts';
 import { compactDnsLimited } from '../../../../packages/evidence/dns-query-outcome.mts';
 import { readRegistrationProvenance } from '../../../../packages/evidence/registration-nameservers.mts';
-import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION } from '../../../../packages/evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, OBSERVATION_VERSION, retainedCheckTime } from '../../../../packages/evidence/observation.mts';
 import {
   BULK_PROFILE_CONTEXT_MISMATCH_LIMITATION,
   bulkProfileContextsMatch,
@@ -206,8 +206,7 @@ export function toBulkSessionResult(row: ScanResult): BulkSessionResult {
     error: row.error,
     scanDepth: row.saved.scanDepth,
     ...(row.saved.webCollectionQuality ? { webCollectionQuality: row.saved.webCollectionQuality } : {}),
-    observedAt: normalizeExplicitIsoTimestamp(row.saved.observedAt),
-    ...(row.saved.observedAtBasis ? { observedAtBasis: row.saved.observedAtBasis } : {}),
+    ...retainedCheckTime(row.saved),
     createdDate: row.saved.createdDate ?? null,
     expiryDate: row.saved.expiryDate ?? null,
     privacyProtected: row.saved.privacyProtected ?? null,
@@ -251,8 +250,7 @@ export function fromBulkSessionResult(
     domain: row.domain,
     scanDepth: row.scanDepth,
     ...(row.webCollectionQuality ? { webCollectionQuality: row.webCollectionQuality } : {}),
-    observedAt: row.observedAt,
-    ...(row.observedAtBasis ? { observedAtBasis: row.observedAtBasis } : {}),
+    ...retainedCheckTime(row),
     availability: row.availability,
     registrarName: row.registrar,
     nameservers: row.nameservers,

@@ -68,6 +68,9 @@ A live Bulk response normally has no overall observation time, so each new row
 takes the time this browser received its response, by this device's clock. The
 saved session marks that time as a receipt time. A time in the response is kept
 as given, and one that is invalid or marked unavailable leaves the row undated.
+An unrecognised time marker also leaves a saved Bulk or Monitor row undated.
+If an indicator export has two copies of a row's time, both must identify the
+same observation before the export can use it.
 Scores, registration dates and source times do not use the receipt time, and
 Case evidence still uses the time its sources answered. Review manifests,
 indicator files and saved-session comparisons show the observation time as

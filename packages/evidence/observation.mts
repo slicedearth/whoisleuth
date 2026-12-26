@@ -471,9 +471,20 @@ function readObservationEnvelope(value: unknown): ObservationReadResult {
   return { state: 'supported', observation: createObservationFromSnapshot(record) };
 }
 
-/** The observation time of a saved row. A receipt time shows when a response arrived, not when anything was observed. */
-function suppliedObservationTime(row: Readonly<{ observedAt?: unknown; observedAtBasis?: unknown }>): string | null {
-  return row.observedAtBasis === 'receipt' ? null : normalizeExplicitIsoTimestamp(row.observedAt);
+type CheckTimeInput = Readonly<{ observedAt?: unknown; observedAtBasis?: unknown }>;
+
+/** Only an unmarked time denotes an observation. An unrecognised basis is not a legacy omission. */
+function suppliedObservationTime(row: CheckTimeInput): string | null {
+  return row.observedAtBasis === undefined ? normalizeExplicitIsoTimestamp(row.observedAt) : null;
+}
+
+/** Local checks can also be ordered by receipt. Keep that time and its basis together. */
+function retainedCheckTime(row: CheckTimeInput) {
+  if (row.observedAtBasis === 'receipt') {
+    const observedAt = normalizeExplicitIsoTimestamp(row.observedAt);
+    if (observedAt) return { observedAt, observedAtBasis: 'receipt' as const };
+  }
+  return { observedAt: suppliedObservationTime(row) };
 }
 
 export {
@@ -487,6 +498,7 @@ export {
   normalizeLegacyIsoTimestamp,
   readObservationEnvelope,
   readObservationTime,
+  retainedCheckTime,
   suppliedObservationTime,
 };
 

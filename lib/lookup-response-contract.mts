@@ -972,6 +972,8 @@ function parseCompactLookupHttpResponse(
     !expectedHostname
     || !expectedRegistrableDomain
     || !validCompactLookupAvailability(availability, expectedRegistrableDomain)
+    // Only the receiving client can mark its local check time as a receipt.
+    || Object.hasOwn(value, 'observedAtBasis')
     || (value.query !== undefined && normalizedDomain(value.query) !== expectedHostname)
     || (value.type !== undefined && value.type !== 'domain')
     || (value.inputHostname !== undefined && normalizedDomain(value.inputHostname) !== expectedHostname)

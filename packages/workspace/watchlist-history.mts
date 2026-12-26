@@ -7,7 +7,7 @@ import { explainRiskScore, normalizeRiskModelVersion } from '../analysis/risk-sc
 import { HTTP_SECURITY_HEADER_TOKENS, httpSecurityHeaderLabel, normalizeHttpSummary } from '../cases/http-summary.mts';
 import { normalizeDomain } from '../evidence/domain-name.mts';
 import { registrarComparisonKey } from '../evidence/registration-object-scope.mts';
-import { normalizeExplicitIsoTimestamp, suppliedObservationTime } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, retainedCheckTime, suppliedObservationTime } from '../evidence/observation.mts';
 import {
   COMPACT_REGISTRATION_FIELDS, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, retainedRegistrationProvenance,
   type CompactRegistrationField, type RegistrationProvenance, type RegistrationSupplier,
@@ -50,7 +50,7 @@ const CONTROL_RE = /[\x00-\x1f\x7f]/;
 
 /** When a member was observed. A receipt time only orders its checks, so it is not such a time. */
 export const memberObservedAt = (row: Readonly<Record<string, unknown>> | undefined): string | null =>
-  row ? suppliedObservationTime({ observedAt: row.observedAt, observedAtBasis: row.observedAtBasis }) : null;
+  row ? suppliedObservationTime(row) : null;
 
 export type WatchlistScanDepth = 'fast' | 'deep';
 export type WatchlistScanMode = WatchlistScanDepth | 'saved';
@@ -355,7 +355,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   const mail = !coverage || coverage.find(item => item.source === 'dns')?.state === 'complete';
   const registrar = boundedText(record.registrarName);
   const nameservers = normalizeWatchNameservers(record.nameservers);
-  const observedAt = normalizeExplicitIsoTimestamp(record.observedAt);
+  const clock = retainedCheckTime(record);
   const providedRiskScore = typeof record.riskScore === 'number' && Number.isFinite(record.riskScore)
     ? Math.max(0, Math.min(100, Math.round(record.riskScore)))
     : null;
@@ -371,8 +371,7 @@ function compactRecord(value: unknown): CompactWatchlistRecord | null {
   return {
     domain,
     scanDepth,
-    ...(observedAt ? { observedAt } : {}),
-    ...(observedAt && record.observedAtBasis === 'receipt' ? { observedAtBasis: 'receipt' as const } : {}),
+    ...(clock.observedAt ? clock : {}),
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
     availability: hasString(AVAILABILITY_VALUES, record.availability) ? record.availability : null,
     registrarName: supplied('registrarName', registrar === '—' ? null : registrar),

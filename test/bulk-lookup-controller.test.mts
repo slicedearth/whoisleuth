@@ -329,6 +329,15 @@ describe('Live Bulk check times', () => {
     }
   });
 
+  async function checkIndicatorTimes(candidate: { domain: string }, expected: string | null) {
+    const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
+    assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
+    const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
+    assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
+    const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [candidate.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
+    assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+  }
+
   it('presents a receipt as an observation nowhere outside this session, and keeps every supplied time', async () => {
     const view: Parameters<typeof buildBulkReviewManifest>[0]['view'] = { primaryFilter: 'all', mutationFilter: '', signalFilters: [], sourceFilter: '', lifecycleFilter: '', ageFilter: '', mailFilter: '',
       registrarFilter: '', caseDispositionFilter: '', reviewStateFilter: '', groupBy: '', sortKey: 'risk', sortDirection: -1 };
@@ -356,12 +365,44 @@ describe('Live Bulk check times', () => {
       assert.deepEqual(times('Availability'), [T1, T1, T3], 'a source keeps its own time');
 
       const candidate = { ...row, analystDisposition: 'suspicious' };
-      const misp = JSON.parse(buildMispIndicatorExport([candidate], { generatedAt: T4 }).content).Event.Attribute[0];
-      assert.deepEqual([misp.first_seen ?? null, misp.last_seen ?? null], [expected, expected]);
-      const stix = JSON.parse(buildStixIndicatorExport([candidate], { generatedAt: T4 }).content).objects as Array<Record<string, unknown>>;
-      assert.deepEqual(stix.filter(item => item.type === 'observed-data').map(item => item.first_observed), expected ? [expected] : []);
-      const { manifest } = await buildManagedIndicatorRevision({ name: 'Reviewed', basis: 'Reviewed fixture', rows: [candidate], selectedDomains: [row.domain], expiresAt: '2026-08-18T08:00:00.000Z' }, T4);
-      assert.equal(manifest.entries[0]!.observation.observedAt, expected);
+      await checkIndicatorTimes(candidate, expected);
+    }
+  });
+
+  it('withholds an unknown clock basis through Bulk, Monitor and their handoffs without discarding source times', async () => {
+    const scan = await live('a.example', 'First', T3, { diagnostics: { rdap: { status: 'success', fetchedAt: T1 } } });
+    const result = toBulkSessionResult(scan);
+    const original = save({}, [scan]).watchlists;
+    const entry = original.Review!;
+    for (const observedAtBasis of ['server', false, null]) {
+      const raw = { ...result, observedAtBasis };
+      assert.equal(suppliedObservationTime(raw), null);
+      const reopened = fromBulkSessionResult(normalizeBulkSessionResult(raw)!);
+      assert.equal(reopened.saved.observedAt, null);
+      assert.equal(reopened.sourceCoverage.find(item => item.source === 'rdap')?.observedAt, T1);
+      assert.equal(buildBulkRetryPlan([raw], 'fast', Date.parse(T4)).freshness.unknown, 1);
+      assert.equal(save({}, [reopened]).watchlists.Review!.results[0]!.observedAt, undefined);
+      assert.throws(() => save(original, [reopened]), /observation time is unavailable/u);
+
+      const copy = { ...entry, results: [{ ...entry.results[0], observedAtBasis }] };
+      const file = { ...buildWatchlistExport(original, T4), watchlists: { Review: copy } };
+      const imported = mergeWatchlistStores({}, file).watchlists.Review!;
+      assert.equal(imported.results[0]!.observedAt, undefined);
+      assert.equal(imported.results[0]!.registrarName, 'First');
+      assert.equal(createScheduledWatchlist({ name: 'Review', entry: imported, now: T4 }).entry.results[0]!.observedAt, undefined);
+    }
+  });
+
+  it('only dates indicator exports when flat and nested copies of the check agree', async () => {
+    const found = await live('a.example', 'First', T3, { observedAt: T2 });
+    const candidate = { ...found, risk: 85, analystDisposition: 'suspicious' };
+    const observation = { observedAt: T2 };
+    await checkIndicatorTimes({ ...candidate, ...observation }, T2);
+    for (const other of [{ ...observation, observedAtBasis: 'other' }, { ...observation, observedAtBasis: 'receipt' }, { observedAt: T1 }]) {
+      for (const [outer, inner] of [[observation, other], [other, observation]] as const) {
+        const mixed = { ...candidate, ...outer, saved: { ...candidate.saved, ...inner } };
+        await checkIndicatorTimes(mixed, null);
+      }
     }
   });
 

@@ -6,7 +6,7 @@ import { normalizeDomain } from '../evidence/domain-name.mts';
 import { isValidAsciiHostname, MAX_DOMAIN_NAME_LENGTH } from '../contracts/domain-name.mts';
 import { canonicalIpAddress } from '../contracts/ip-address.mts';
 import { normalizeCaaCritical } from './dns-record-normalization.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, retainedCheckTime } from '../evidence/observation.mts';
 import { canonicalNameservers, compactRegistrationState, readRegistrationProvenance, registrationFieldSource, type RegistrationProvenance } from '../evidence/registration-nameservers.mts';
 import { registryDateIso } from '../evidence/registry-dates.mts';
 import { bulkTechnologyAllowsComparison, normalizeWebCollectionQuality, webCollectionAllowsComparison, type WebCollectionQuality } from '../evidence/collection-quality.mts';
@@ -578,7 +578,6 @@ export function normalizeBulkSessionResult(
   if (!profileClaimsUsable || readyWithoutActiveProfile) relationship.officialAssetHosts = [];
   const webCollectionQuality = normalizeWebCollectionQuality(item.webCollectionQuality, scanDepth);
   const sourceCoverage = normalizeSourceCoverage(item.sourceCoverage, legacy);
-  const observedAt = normalizeExplicitIsoTimestamp(item.observedAt);
   const dns = normalizeBulkDnsEvidence(item.dns, sourceCoverage.truncated ? undefined : onDnsRetention);
   const comparisonEvidence = normalizeBulkComparisonEvidence(item.comparisonEvidence);
   // An omitted source could contradict a successful embedded summary. Carry
@@ -602,8 +601,7 @@ export function normalizeBulkSessionResult(
     error: boundedText(item.error),
     scanDepth: scanDepth as BulkSessionMode,
     ...(webCollectionQuality ? { webCollectionQuality } : {}),
-    observedAt,
-    ...(observedAt && item.observedAtBasis === 'receipt' ? { observedAtBasis: 'receipt' as const } : {}),
+    ...retainedCheckTime(item),
     createdDate: boundedText(item.createdDate, 64) || null,
     expiryDate: boundedText(item.expiryDate, 64) || null,
     privacyProtected: nullableBoolean(item.privacyProtected),

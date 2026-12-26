@@ -18,7 +18,7 @@ type WatchlistEntry = Omit<LocalWatchlistEntry, 'domainMetadata'>;
 import {
   emptyWatchlistOutstanding, fitOutstanding, retainOutstandingMembers, reviewOutstandingChanges, type WatchlistOutstanding,
 } from '../workspace/watchlist-outstanding.mts';
-import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
+import { normalizeExplicitIsoTimestamp, suppliedObservationTime } from '../evidence/observation.mts';
 import {
   MAX_SCHEDULED_MONITOR_OUTSTANDING_BYTES,
   MAX_SCHEDULED_MONITOR_STORE_BYTES,
@@ -225,8 +225,8 @@ export function projectHostedCompactRecord<T extends Record<string, unknown>>(re
   for (const field of HOSTED_RECORD_FIELDS) {
     if (Object.hasOwn(record, field)) result[field] = record[field];
   }
-  // The time at which a browser received an answer is not an observation, so it stays in that workspace.
-  if (record.observedAtBasis === 'receipt') delete result.observedAt;
+  // Local receipt times and unrecognised clocks stay out of hosted monitoring.
+  if (Object.hasOwn(result, 'observedAt') && !suppliedObservationTime(record)) delete result.observedAt;
   return result as T;
 }
 

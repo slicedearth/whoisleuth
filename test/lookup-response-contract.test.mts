@@ -1747,6 +1747,8 @@ describe('compact Bulk Lookup HTTP response contract', () => {
       compactResponse({ inputHostname: 'other.test' }),
       compactResponse({ registrableDomain: 'other.test' }),
       compactResponse({ isSubdomain: 'yes' }),
+      compactResponse({ observedAt: '2026-07-01T09:30:00.000Z', observedAtBasis: 'receipt' }),
+      compactResponse({ observedAt: '2026-07-01T09:30:00.000Z', observedAtBasis: 'unknown' }),
     ];
 
     for (const value of invalid) {
