@@ -49,12 +49,14 @@ export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'read'; collections: readonly OpenedLocalDataCollection[] }>
   | Readonly<{ kind: 'pack' | 'prepare'; collection: string; input: unknown; update?: boolean }>
   | Readonly<{ kind: 'edit'; collection: string; change: unknown; captured: CapturedLocalDataCollection } | { kind: 'edit'; collection: string; change: unknown; opened: OpenedLocalDataCollection }>
+  | Readonly<{ kind: 'measure'; collection: string; captured: CapturedLocalDataCollection } | { kind: 'measure'; collection: string; opened: OpenedLocalDataCollection }>
   | Readonly<{ kind: 'import-profiles'; current: readonly BrandProfile[]; file: Blob; nowIso: string }>;
 export type LocalDataWorkerResponse = LocalDataDecodeResponse
   | Readonly<{ kind: 'read'; collections: readonly ReadLocalDataCollection[] }>
   | Readonly<{ kind: 'packed'; collection: string; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; collection: string; content: PreparedLocalDataContent }>
   | Readonly<{ kind: 'edited'; collection: string; ids: readonly string[]; document: unknown; measurement?: unknown; outcome: LocalDataEditOutcome }>
+  | Readonly<{ kind: 'measured'; collection: string; measurement?: unknown }>
   | Readonly<{ kind: 'profiles-merged'; result: BrandProfileFileMerge }>;
 
 function requestedDefinition(collection: unknown): AnyLocalDataCollectionDefinition {
@@ -118,6 +120,14 @@ async function editCollection(request: Extract<LocalDataWorkerRequest, { kind: '
   return { ...output, outcome: unchanged ? { kind: 'unchanged' } : { kind: 'packed', content: packed } };
 }
 
+/** Open one collection as for a read, and tell only what it takes. */
+async function measureCollection(request: Extract<LocalDataWorkerRequest, { kind: 'measure' }>): Promise<LocalDataWorkerResponse> {
+  const definition = requestedDefinition(request.collection), { manifest } = 'opened' in request ? request.opened : request.captured;
+  if (manifest?.collection !== definition.id) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
+  const { measurement } = 'opened' in request ? (await readOpenedCollections([request.opened]))[0]! : (await openLocalDataSnapshots([definition], [request.captured], plaintextJsonCodec, true))[0]!;
+  return { kind: 'measured', collection: definition.id, measurement };
+}
+
 /** One bounded operation; no storage, network or commit access. */
 export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest): Promise<LocalDataWorkerResponse> {
   try {
@@ -129,6 +139,7 @@ export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest)
         return { kind: 'packed', collection: definition.id, content: await packCollection(definition, request.input, request.update) };
       }
       case 'edit': return await editCollection(request);
+      case 'measure': return await measureCollection(request);
       case 'prepare': {
         const definition = requestedDefinition(request.collection);
         return { kind: 'prepared', collection: definition.id, content: await prepareLocalDataContent(definition, request.input, plaintextJsonCodec, { update: request.update ?? false }) };

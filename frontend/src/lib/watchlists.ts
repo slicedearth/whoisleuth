@@ -35,7 +35,7 @@ import type {
   WatchlistHistoryEvent,
   WatchlistHistoryGroup,
 } from './analysis/watchlist-history.ts';
-import { editBrowserLocalData, readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
+import { editBrowserLocalData, measureBrowserLocalData, readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { LEGACY_WATCHLIST_KEY } from './browser-local-data-contract.ts';
 export { MAX_WATCHLIST_PORTABLE_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 export { parseWatchlistExport } from './analysis/watchlist-store.ts';
@@ -65,6 +65,10 @@ export async function loadMeasuredWatchlists(): Promise<MeasuredWatchlists> {
   return measuredWatchlists(document, measurement);
 }
 
+/** The storage review of lists that this page received and that are still stored, made in a worker. Null when it has to be made here. */
+export const measureWatchlists = async (shown: Watchlists, signal: AbortSignal): Promise<WatchlistStorageReview | null> =>
+  await measureBrowserLocalData('watchlists', shown, { signal }) as WatchlistStorageReview | undefined ?? null;
+
 export async function addCandidateWatchlist(input: CandidateWatchInput, expectedPlan: CandidateWatchPlan) {
   const now = new Date().toISOString();
   return updateBrowserLocalData('watchlists', current => {
@@ -74,18 +78,19 @@ export async function addCandidateWatchlist(input: CandidateWatchInput, expected
   });
 }
 
-const editWatchlists = (change: WatchlistEdit): Promise<MeasuredWatchlists> =>
-  editBrowserLocalData('watchlists', { change, apply: current => applyWatchlistEdit(current, change), resultFrom: measuredWatchlists });
+/** `shown` is what the page has from its last read or save. A change to a few domains of exactly that version takes much less work. */
+const editWatchlists = (shown: Watchlists, change: WatchlistEdit): Promise<MeasuredWatchlists> => editBrowserLocalData('watchlists',
+  { change, shown, apply: current => applyWatchlistEdit(current, change), resultFrom: measuredWatchlists });
 
-export async function updateWatchContexts(name: string, edits: readonly WatchDomainContextEdit[]) {
+export async function updateWatchContexts(shown: Watchlists, name: string, edits: readonly WatchDomainContextEdit[]) {
   const changedAt = new Date().toISOString();
-  return editWatchlists({ kind: 'contexts', name, edits: structuredClone(edits).map(edit => ({ ...edit, input: { ...edit.input, changedAt } })) });
+  return editWatchlists(shown, { kind: 'contexts', name, edits: structuredClone(edits).map(edit => ({ ...edit, input: { ...edit.input, changedAt } })) });
 }
 
 /** Mark exactly the changes that were shown as reviewed. A change saved after that refuses the whole request. */
-export async function saveWatchlistReviews(name: string, shown: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<MeasuredWatchlists> {
+export async function saveWatchlistReviews(shown: Watchlists, name: string, reviewed: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<MeasuredWatchlists> {
   const reviewedAt = new Date().toISOString();
-  return editWatchlists({ kind: 'review', name, requests: shown.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt })) });
+  return editWatchlists(shown, { kind: 'review', name, requests: reviewed.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt })) });
 }
 
 function boundedWatchlists(all: Watchlists): Watchlists {

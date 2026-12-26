@@ -41,6 +41,7 @@ export type BrowserLocalDataProviderBoundary = Readonly<{
   readManySnapshotIdentity: BrowserLocalDataProvider['readManySnapshotIdentity'];
   update: BrowserLocalDataProvider['update'];
   edit: BrowserLocalDataProvider['edit'];
+  measure?: BrowserLocalDataProvider['measure'];
   updateMany: BrowserLocalDataProvider['updateMany'];
   close?: BrowserLocalDataProvider['close'];
 }>;
@@ -75,6 +76,10 @@ export function createBrowserLocalDataService(
       editInBackground: async (...args) => {
         const { editBrowserLocalDataContent } = await loadBrowserLocalDataPreparation(args[4] ?? {});
         return editBrowserLocalDataContent(...args);
+      },
+      measureInBackground: async (...args) => {
+        const { measureBrowserLocalDataContent } = await loadBrowserLocalDataPreparation(args[3] ?? {});
+        return measureBrowserLocalDataContent(...args);
       },
     };
     if (isLocalApplication()) {
@@ -226,17 +231,24 @@ export function createBrowserLocalDataService(
     return provider.edit(definition, change);
   }
 
+  async function measure<Collection extends BrowserLocalCollectionId>(
+    id: Collection, document: BrowserLocalCollectionDocumentMap[Collection], options: Readonly<{ signal?: AbortSignal }> = {},
+  ): Promise<unknown> {
+    const [provider, definition] = await Promise.all([activeProvider(), collection(id)]);
+    return provider.measure?.(definition, document, options);
+  }
+
   async function updateMany<Collection extends BrowserLocalCollectionId, Result>(
     ids: readonly Collection[],
-    updater: (documents: Pick<BrowserLocalCollectionDocumentMap, Collection>) => BrowserLocalDataBatchUpdate<Pick<BrowserLocalCollectionDocumentMap, Collection>,
+    updater: (documents: Pick<BrowserLocalCollectionDocumentMap, Collection>, amended?: ReadonlySet<string>) => BrowserLocalDataBatchUpdate<Pick<BrowserLocalCollectionDocumentMap, Collection>,
       Readonly<{ [Saved in Collection]: MeasuredLocalDataDocument<BrowserLocalCollectionDocumentMap[Saved]> }>, Result>,
     options: BrowserLocalDataBatchUpdateOptions = {},
   ): Promise<Result> {
     const [provider, definitions] = await Promise.all([activeProvider(), Promise.all(ids.map(collection))]);
     // The provider owns snapshot consistency, retries, validation and commit
     // recovery. This adapter supplies known collection types, not another write path.
-    return provider.updateMany(definitions, current => {
-      const change = updater(Object.fromEntries(current) as Pick<BrowserLocalCollectionDocumentMap, Collection>);
+    return provider.updateMany(definitions, (current, amended) => {
+      const change = updater(Object.fromEntries(current) as Pick<BrowserLocalCollectionDocumentMap, Collection>, amended);
       const documents = new Map(definitions.map(definition => [definition.id, change.documents[definition.id as Collection]]));
       if (!('resultFrom' in change)) return { documents, result: change.result };
       return { documents, resultFrom: saved => change.resultFrom(Object.fromEntries(saved) as Parameters<typeof change.resultFrom>[0]) };
@@ -255,6 +267,7 @@ export function createBrowserLocalDataService(
     readManySnapshotIdentity,
     update,
     edit,
+    measure,
     updateMany,
     collection,
     subscribe,
@@ -302,6 +315,7 @@ export function readBrowserLocalDataSnapshot<Collection extends BrowserLocalColl
 
 export const readBrowserLocalDataSnapshotIdentity = defaultService.readManySnapshotIdentity;
 export const editBrowserLocalData = defaultService.edit;
+export const measureBrowserLocalData = defaultService.measure;
 
 export async function updateBrowserLocalData<Collection extends BrowserLocalCollectionId, Result>(
   collection: Collection,

@@ -6,7 +6,7 @@
   import { watchContextBrandDisplay, type WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
   import { afterPaint } from '#lib/after-paint.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import type { WatchlistEntry } from '#lib/watchlists.ts';
+  import type { MeasuredWatchlists, WatchlistEntry, Watchlists } from '#lib/watchlists.ts';
   import { updateWatchContexts } from '#lib/watchlists.ts';
   import {
     WATCH_PRIORITIES,
@@ -17,13 +17,16 @@
   import { watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
   import { outstandingForReview, reviewedOutstanding } from '../../../../packages/workspace/watchlist-outstanding.mts';
   let {
+    watchlists,
     name,
     entry,
-    onrefresh,
+    onsaved,
     brandNames,
     whole = false,
   }: {
-    name: string; entry: WatchlistEntry; onrefresh: () => Promise<unknown>; brandNames: WatchBrandNames;
+    watchlists: Watchlists; name: string; entry: WatchlistEntry; brandNames: WatchBrandNames;
+    /** Receives the lists as they were just saved. */
+    onsaved: (saved: MeasuredWatchlists) => void;
     /** Draw a page of contexts at once, for a link to something below them. */
     whole?: boolean;
   } = $props();
@@ -166,7 +169,8 @@
     };
     busy = true;
     try {
-      await updateWatchContexts(
+      const saved = await updateWatchContexts(
+        watchlists,
         selectedName,
         submitted.map((row) => ({
           domain: row.domain,
@@ -177,15 +181,10 @@
           },
         })),
       );
+      onsaved(saved);
       if (name !== selectedName) return;
       message = `${submitted.length} exact domain contexts changed. Collection mode, cadence, evidence and other Brand contexts were not changed.`;
       preview = '';
-      try {
-        await onrefresh();
-      } catch {
-        message +=
-          ' The write committed, but refreshing the visible watchlist failed. Reload before another edit.';
-      }
     } catch (cause) {
       message =
         cause instanceof Error

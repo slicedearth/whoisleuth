@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import * as fc from 'fast-check';
 import { fastCheckParameters } from './helpers/fast-check-config.mts';
-import { packRecords, unpackRecords, UnpackedSizeError } from '../packages/workspace/packed-records.mts';
+import { OpenedPackedRecords, packRecords, unpackRecords, UnpackedSizeError } from '../packages/workspace/packed-records.mts';
 import { packWatchlistEntry, unpackWatchlistEntry } from '../packages/workspace/watchlist-packed.mts';
 import { watchlistOutstanding, type WatchlistComparableRecord } from '../packages/workspace/watchlist-history.mts';
 import { outstandingForReview } from '../packages/workspace/watchlist-outstanding.mts';
@@ -46,6 +46,29 @@ test('packed records read back as the JSON that was written, and both sides coun
   await fc.assert(fc.property(fc.array(fc.oneof(fc.integer({ min: -4, max: 4 }), fc.integer(), fc.integer({ min: 1 - 2 ** 48, max: 2 ** 48 - 1 }))), rows => {
     assert.deepEqual(unpackRecords(packRecords({ rows }, budget()), budget()), { rows });
   }), fastCheckParameters(1_500, 90_902));
+});
+
+test('one field of packed records can be written again, and the result is what packing all of them gives', () => {
+  const made = { written: 0, moved: 0 }, plain = (value: unknown) => JSON.parse(JSON.stringify(value)) as Json;
+  const row = fc.record({ name: json, part: json, next: fc.option(json, { nil: undefined, freq: 2 }), after: json }, { noNullPrototype: true });
+  fc.assert(fc.property(fc.record({ first: json, rows: fc.array(row, { minLength: 1, maxLength: 12 }), last: json }, { noNullPrototype: true }), json, (value, other) => {
+    const records = plain({ ...value, rows: value.rows.map(({ next: _next, ...rest }) => rest) }), changed = structuredClone(records) as Json;
+    value.rows.forEach(({ next }, index) => { if (next !== undefined) changed.rows[index].part = plain(next); });
+    const was = budget(), is = budget(), packed = packRecords(records, was), expected = packRecords(changed, is), kept = structuredClone(packed), opened = new OpenedPackedRecords(packed);
+    const cells = (from: Json) => from.rows.map((item: Json) => item.part);
+    assert.deepEqual(opened.read('rows[].part'), cells(unpackRecords(packed, budget()) as Json));
+    const result = opened.replace('rows[].part', cells(records), cells(changed));
+    assert.ok(result);
+    assert.equal(JSON.stringify(result.packed), JSON.stringify(expected));
+    assert.deepEqual(result.spent, { remaining: was.remaining - is.remaining, cells: was.cells - is.cells });
+    assert.deepEqual(packed, kept, 'the stored records stay as they are');
+    // Cells that are not the stored ones change nothing, whatever should replace them.
+    const wrong = [plain([other, 'not stored']), ...cells(records).slice(1)];
+    if (JSON.stringify(wrong) !== JSON.stringify(cells(records))) assert.equal(opened.replace('rows[].part', wrong, cells(changed)), null);
+    made.written += 1;
+    if (JSON.stringify(packed.values) !== JSON.stringify(expected.values)) made.moved += 1;
+  }), fastCheckParameters(800, 90_903));
+  assert.ok(made.moved > 100, JSON.stringify(made));
 });
 
 test('packed records refuse what no writer produces', () => {

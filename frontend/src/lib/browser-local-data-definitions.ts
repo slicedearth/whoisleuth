@@ -130,6 +130,7 @@ import { CASE_VIEWS_SCHEMA, type CaseViewsStore } from '../../../packages/contra
 import { caseViewsStoreVersion, emptyCaseViewsStore, normalizeCaseViewsStore, serializeCaseViewsStore } from '../../../packages/workspace/case-views.mts';
 import { REVIEW_SESSION_SCHEMA, type ReviewSessionStore } from '../../../packages/contracts/review-session-contract.mts';
 import { emptyReviewSessionStore, normalizeReviewSessionStore, reviewSessionStoreVersion, serializeReviewSessionStore } from '../../../packages/workspace/review-session.mts';
+import { amendStoredWatchlists } from './watchlist-amendment.ts';
 
 export type BrowserLocalCollectionId = keyof typeof BROWSER_LOCAL_COLLECTION_MANIFEST_BY_ID;
 export type BrowserLocalDecodedCollectionRecord<Collection extends BrowserLocalCollectionId> = Readonly<{
@@ -235,6 +236,7 @@ export const WATCHLISTS_COLLECTION = Object.freeze({
     const { document, bytes, watchlists: saved, storageUse } = packNormalizedWatchlists(watchlists);
     return { serializedBytes: bytes, records: Object.entries(document.watchlists).map(([id, value]) => ({ id, value })), document: saved, measure: () => reviewWatchlistStorage(saved, storageUse()) };
   },
+  amend: amendStoredWatchlists,
   // Packed lists open to many more values than their size suggests.
   openedSizeFactor: 8,
   join: (records, schemaVersion) => ({

@@ -364,7 +364,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   }
   async function recordAnalystReviewDecision(item:AnalystReviewItem,input:{disposition:AnalystReviewDisposition;rationale:string;expiresAt:string|null;reviewDueAt:string|null}){
     // Both records were saved together, so both are shown together, exactly as they were saved.
-    const{reviewState,watchlists:reviewedChanges}=await saveAnalystReviewDecision(item,input);
+    const{reviewState,watchlists:reviewedChanges}=await saveAnalystReviewDecision(item,input,watchlists);
     if(reviewedChanges)showWatchlists(reviewedChanges);
     analystReviewState=reviewState;
     analystReviewStateSourceState='ready';
@@ -597,7 +597,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/MonitorActivityHeatmap.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
-    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."

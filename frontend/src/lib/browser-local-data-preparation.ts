@@ -160,6 +160,19 @@ export async function editBrowserLocalDataContent(
   }
 }
 
+/** Measure captured records in a worker that receives no key and saves nothing. Nothing is returned when no worker can be used. */
+export async function measureBrowserLocalDataContent(
+  definition: AnyLocalDataCollectionDefinition, capture: CapturedLocalDataCollection, codec: BrowserLocalDataCodec, options: LocalWorkerOptions = {},
+): Promise<unknown> {
+  const { sealed } = codec;
+  if (codec !== plaintextJsonCodec && !sealed || (!options.createWorker && typeof Worker === 'undefined')) return undefined;
+  const opened = sealed ? await openSealedLocalData(definition, capture, codec, sealed) : null, work = { kind: 'measure' as const, collection: definition.id };
+  return runPreparation(opened ? { ...work, opened } : { ...work, captured: capture }, reply => {
+    if (reply?.kind !== 'measured' || reply.collection !== definition.id) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local preparation returned an incomplete or unexpected collection.');
+    return reply.measurement;
+  }, { ...options, createWorker: options.createWorker ?? (() => new Worker(new URL('./workers/browser-local-data.worker.ts', import.meta.url), { type: 'module', name: 'browser-local-data-measurement' })), ...workerSignal(codec, options.signal), ...(opened ? { transfer: opened.records.map(({ buffer }) => buffer) } : {}) });
+}
+
 export async function mergeBrowserBrandProfileFile(
   current: readonly BrandProfile[], file: Blob, options: LocalWorkerOptions = {},
 ): Promise<BrandProfileFileMerge> {

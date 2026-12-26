@@ -75,6 +75,12 @@ export type LocalDataCollectionDefinition<T> = LocalDataCollectionMetadata & Rea
   pack?: (document: T) => Readonly<{ serializedBytes: number; records: LocalDataRecord[]; document: T; measure?: () => unknown }>;
   /** The bounds and plain data that `normalize` asks for first. Only a document that passed them is sent to a worker as it came. */
   admit?: (raw: unknown) => void;
+  /**
+   * Make a change to one record of a document that is locked and is exactly what is stored. `sizes` is what `measure` or an earlier
+   * call gave for it, and `record` reads one stored record. Everything else stays as it is stored. Null leaves the change, and
+   * the reason for a refusal, to the ordinary update.
+   */
+  amend?: (change: unknown, document: T, sizes: unknown, record: (id: string) => unknown) => AmendedLocalDataDocument<T> | null;
   /** Immutable content referenced by this collection, separately from provenance. */
   binaryReferences?: (document: T) => readonly RetainedFileReference[];
   join: (records: LocalDataRecord[], schemaVersion: number) => unknown;
@@ -95,6 +101,7 @@ export type AnyLocalDataCollectionDefinition = LocalDataCollectionMetadata & Rea
   open?(raw: unknown): Readonly<{ document: unknown; serializedBytes: () => number; measure?: () => unknown }>;
   pack?(document: unknown): Readonly<{ serializedBytes: number; records: LocalDataRecord[]; document: unknown; measure?: () => unknown }>;
   admit?(raw: unknown): void;
+  amend?(change: unknown, document: unknown, sizes: unknown, record: (id: string) => unknown): AmendedLocalDataDocument<unknown> | null;
   binaryReferences?(document: unknown): readonly RetainedFileReference[];
   join(records: LocalDataRecord[], schemaVersion: number): unknown;
 }>;
@@ -181,9 +188,16 @@ export type BrowserLocalDataUpdater<T, R> = (current: T) => BrowserLocalDataUpda
 
 /**
  * An update that is described by plain data. Larger records are read, changed and packed for it in one worker, so they are not
- * copied to the page and back. `apply` makes the same change here.
+ * copied to the page and back. `apply` makes the same change here. With `shown`, the document that this page received last, only
+ * the changed part is written again as long as that document is still what is stored. The registered collection makes that
+ * part from the same `change`, see `amend`.
  */
-export type BrowserLocalDataEdit<T, R> = Readonly<{ change: unknown; apply: (current: T) => T; resultFrom: (saved: T, measurement?: unknown) => R }>;
+export type BrowserLocalDataEdit<T, R> = Readonly<{ change: unknown; apply: (current: T) => T; resultFrom: (saved: T, measurement?: unknown) => R; shown?: T | undefined }>;
+/**
+ * `value` is the changed record, or null when the stored one already holds the edit. `growth` is how much longer the document is
+ * as `serialize` writes it, and `sizes` is what the next amendment needs to know. A `measurement` is only given when it is complete.
+ */
+export type AmendedLocalDataDocument<T> = Readonly<{ document: T; id: string; value: unknown; growth: number; sizes: unknown; measurement?: unknown }>;
 /** The document after an edit, and either its records to save or the statement that the saved ones already hold it. */
 export type EditedLocalDataContent = Readonly<{ document: unknown; measurement?: unknown }>
   & (Readonly<{ outcome: 'unchanged' }> | Readonly<{ outcome: 'prepared'; content: PreparedLocalDataContent }>);
@@ -192,6 +206,11 @@ export type BrowserLocalDataEditor = (
   definition: AnyLocalDataCollectionDefinition, capture: CapturedLocalDataCollection, codec: BrowserLocalDataCodec, change: unknown,
   options?: Readonly<{ signal?: AbortSignal }>,
 ) => Promise<EditedLocalDataContent | null>;
+
+/** Measures stored records in a worker. Undefined when none could be started. */
+export type BrowserLocalDataMeasurer = (
+  definition: AnyLocalDataCollectionDefinition, capture: CapturedLocalDataCollection, codec: BrowserLocalDataCodec, options?: Readonly<{ signal?: AbortSignal }>,
+) => Promise<unknown>;
 
 export type BrowserLocalDataUpdateOptions = Readonly<{
   preparation?: 'background';
@@ -204,7 +223,14 @@ export function captureBrowserLocalDataUpdateOptions(options: BrowserLocalDataUp
 }
 
 export type PreparedBinaryFiles = ReadonlyMap<string, Readonly<{ reference: RetainedFileReference; record: BrowserLocalStoredBinary }>>;
-export type BrowserLocalDataBatchUpdateOptions = Readonly<{ files?: ReadonlyMap<string, readonly RetainedFileInput[]> }>;
+export type BrowserLocalDataBatchUpdateOptions = Readonly<{
+  files?: ReadonlyMap<string, readonly RetainedFileInput[]>;
+  /**
+   * Edits of collections in this batch that may be made to a part of the document that the page was shown. The updater is told
+   * which of them were made. It receives those documents with the edit in them, and has to give them back as they are.
+   */
+  edits?: ReadonlyMap<string, Readonly<{ shown: unknown; change: unknown }>>;
+}>;
 
 export function collectionBinaryReferences(definition: AnyLocalDataCollectionDefinition, document: unknown): Map<string, RetainedFileReference> {
   const references = definition.binaryReferences?.(document) ?? [];

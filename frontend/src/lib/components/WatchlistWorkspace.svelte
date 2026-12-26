@@ -49,7 +49,6 @@
     remove,
     openCase,
     formatDate,
-    refresh,
     brandNames,
     review,
     onreviewed,
@@ -76,7 +75,6 @@
     remove: (name: string) => void | Promise<void>;
     openCase: (domain: string) => void;
     formatDate: (value: string | null) => string;
-    refresh: () => Promise<unknown>;
     brandNames: WatchBrandNames;
     /** What waits in exactly these lists, with the decisions of the review inbox once they could be read. */
     review: WaitingWatchlistRows;
@@ -135,7 +133,7 @@
   const checked=$derived(new Map(entry?.results.map(row=>[row.domain,row])));
   async function reschedule(row:WaitingWatchlistRow,reviewDueAt:string|null){
     if(!row.context)throw new Error('This domain has no saved watch context. Nothing was changed.');
-    onreviewed(await updateWatchContexts(row.name,[{domain:row.domain,expected:row.context,input:{...row.context,reviewDueAt}}]));
+    onreviewed(await updateWatchContexts(watchlists,row.name,[{domain:row.domain,expected:row.context,input:{...row.context,reviewDueAt}}]));
   }
   // Everything above the history is drawn in full before a domain's history is shown there, so nothing moves it afterwards.
   let placing=$state(false);
@@ -243,9 +241,9 @@
   {/if}
   <div class="awaiting card">
     <OutstandingChanges id="watch-review" name={selected} rows={review.lists.get(selected) ?? []} record={watchlistOutstanding(entry)} truncated={review.truncated} {checked} {brandNames} {focusedDomain} {whole}
-      disabled={Boolean(entry.membershipRecovery)} onreview={async shown => onreviewed(await saveWatchlistReviews(selected, shown))} onreschedule={reschedule} onreason={row => void editReason(row)} onhistory={domain => void showHistory(domain)} />
+      disabled={Boolean(entry.membershipRecovery)} onreview={async shown => onreviewed(await saveWatchlistReviews(watchlists, selected, shown))} onreschedule={reschedule} onreason={row => void editReason(row)} onhistory={domain => void showHistory(domain)} />
   </div>
-  {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} name={selected} {entry} {brandNames} onrefresh={refresh} {whole} />{/if}
+  {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} {watchlists} name={selected} {entry} {brandNames} onsaved={onreviewed} {whole} />{/if}
   <MonitoringPlan name={selected} {entry} />
   <section id="watchlist-history" class="history card" aria-labelledby="watchlist-history-title" aria-busy={!historyEntry} tabindex="-1">
     <header class="section-head">

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { DEFAULT_DATABASE, directoryRows, indicator, namedDatabase, openArchive, openManager, SELECTION, switchWorkspace } from './browser-workspace-fixtures';
@@ -13,7 +13,7 @@ import { createCase as createCaseThroughForm, openCaseResponseWorkspace } from '
 import { openCaseSection, openConsoleView, openInboxReview, inboxReviewControls } from './console-navigation';
 import { FILE_BYTES, FILE_NAME, openRetainedFiles, selectOriginal, storedFiles } from './case-attachment-fixtures';
 import { mailWatchlistRows, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
-import { LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
+import { holdPageSave, LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
 import { normalizeWatchlistStore, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 
@@ -136,7 +136,7 @@ test('saved inbox positions protect review drafts and stay outside encrypted por
   await expect(item.getByLabel('Rationale', { exact: true })).toHaveValue('This unfinished review must remain in the encrypted working workspace.');
 });
 
-/** An unlocked workspace with one list that is large enough for the local worker, and what is stored for it. */
+/** An unlocked workspace with one list that is large enough for the local worker, and a reader of what is stored. */
 async function largeEncryptedList(page: Page) {
   let saved: WatchlistCollection = {};
   for (let hour = 0; hour < 4; hour++) saved = saveWatchlistRows(saved, 'Large', mailWatchlistRows('large', 900, hour), hour);
@@ -147,26 +147,45 @@ async function largeEncryptedList(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
   const list = page.getByRole('row', { name: /^Large/u });
   const storedList = async () => { const { records, manifests } = await storedBytes(page, namedDatabase(row.id)); return { records, manifests }; };
-  return { row, list, storedList, stored: await storedList() };
+  return { row, list, storedList };
+}
+
+/**
+ * The same workspace, unlocked in another tab. A tab changes only the version of the lists that it shows, so once they were
+ * saved elsewhere, its next review takes the local worker.
+ */
+async function otherTab(context: BrowserContext, row: { id: string; name: string }) {
+  const tab = await context.newPage();
+  await tab.addInitScript(({ key, id }) => sessionStorage.setItem(key, id), { key: SELECTION, id: row.id });
+  await tab.goto('/monitor?view=watchlists');
+  await unlock(tab, row.name);
+  let saves = 0;
+  return { save: async () => {
+    const name = `Elsewhere ${++saves}`;
+    await tab.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'elsewhere.json', mimeType: 'application/json', buffer: Buffer.from(serializeWatchlistExport(saveWatchlistRows({}, name, mailWatchlistRows('elsewhere', 2, 0), 0))) });
+    await expect(tab.getByRole('row', { name: new RegExp(`^${name}`, 'u') })).toBeVisible();
+  } };
 }
 
 const reviewLarge = (page: Page) => page.getByRole('button', { name: /^Mark as reviewed: changes to large/u }).first();
 const SMALL_LIST = Buffer.from(serializeWatchlistExport(saveWatchlistRows({}, 'Small', mailWatchlistRows('small', 2, 0), 0)));
-/** A review reads, changes and prepares the lists in one worker. An import reads them in one worker and prepares them in the next. */
+/** A review of lists that another tab saved reads, changes and prepares them in one worker. An import reads them in one worker and prepares them in the next. */
 const LARGE_SAVES = [
   { workers: ['preparation'], start: (page: Page) => reviewLarge(page).click() },
   { workers: LARGE_SAVE_WORKERS, start: (page: Page) => page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'small.json', mimeType: 'application/json', buffer: SMALL_LIST }) },
 ] as const satisfies readonly { workers: readonly LargeSaveWorker[]; start: (page: Page) => Promise<void> }[];
 
-test('a large encrypted save whose worker cannot start says that nothing was saved, and works when it is tried again', async ({ page }) => {
+test('a large encrypted save whose worker cannot start says that nothing was saved, and works when it is tried again', async ({ page, context }) => {
   let failing: LargeSaveWorker | null = null;
   const requested: LargeSaveWorker[] = [];
   await routeLargeSaveWorkers(page, async (worker, route) => {
     requested.push(worker);
     await (worker === failing ? route.abort('failed') : route.continue());
   });
-  const { list, storedList, stored } = await largeEncryptedList(page);
+  const { row, list, storedList } = await largeEncryptedList(page), elsewhere = await otherTab(context, row);
   await list.getByRole('button', { name: 'History', exact: true }).click();
+  await elsewhere.save();
+  const stored = await storedList();
   const failure = page.getByRole('alert').or(page.getByRole('status')).filter({ hasText: 'worker is unavailable' });
   for (const { workers, start } of LARGE_SAVES) for (const [place, worker] of workers.entries()) {
     failing = worker;
@@ -183,17 +202,31 @@ test('a large encrypted save whose worker cannot start says that nothing was sav
   await expect(list.getByRole('cell').nth(3)).toHaveText('899');
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(requested, 'one worker does all of a review').toEqual(['preparation']);
-  expect(await storedList()).not.toEqual(stored);
+  const again = await storedList();
+  expect(again).not.toEqual(stored);
+
+  // This tab has the stored version now, and changes it without a worker.
+  requested.length = 0;
+  failing = 'preparation';
+  await reviewLarge(page).click();
+  await expect(list.getByRole('cell').nth(3)).toHaveText('898');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requested).toEqual([]);
+  // Both lists are encrypted again, so the stored data does not show which of them was reviewed.
+  const sealed = ({ records }: Awaited<ReturnType<typeof storedList>>) => records.filter(({ collection }) => collection === 'watchlists').map(({ payload }) => payload), previous = sealed(again), current = sealed(await storedList());
+  expect(current).toHaveLength(2);
+  expect(current.filter(payload => previous.includes(payload))).toEqual([]);
 });
 
-test('leaving a large encrypted list while its worker is loading keeps the workspace locked and complete', async ({ page }) => {
+test('leaving a large encrypted list while its worker is loading keeps the workspace locked and complete', async ({ page, context }) => {
   const held: (() => void)[] = [];
   let slow: LargeSaveWorker | null = null;
   await routeLargeSaveWorkers(page, async (worker, route) => {
     if (worker === slow) await new Promise<void>(resolve => { held.push(resolve); });
     await route.continue().catch(() => {});
   });
-  const { row, list, storedList, stored } = await largeEncryptedList(page);
+  const { row, list, storedList } = await largeEncryptedList(page), elsewhere = await otherTab(context, row);
+  let stored = await storedList();
   const lockedAgain = () => expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
   const arrive = () => { for (const release of held.splice(0)) release(); };
   const workerRequested = () => expect.poll(() => held.length).toBeGreaterThan(0);
@@ -216,6 +249,8 @@ test('leaving a large encrypted list while its worker is loading keeps the works
     await unlock(page, row.name);
     await expect(list.getByRole('cell').nth(3)).toHaveText('900');
     await list.getByRole('button', { name: 'History', exact: true }).click();
+    await elsewhere.save();
+    stored = await storedList();
     slow = heldWorker;
     await start(page);
     await workerRequested();
@@ -234,6 +269,28 @@ test('leaving a large encrypted list while its worker is loading keeps the works
   arrive();
   await expect(list).toHaveCount(0);
   expect(await storedList()).toEqual(stored);
+});
+
+test('leaving a large encrypted list while the page encrypts a review keeps the workspace locked and complete', async ({ page }) => {
+  const started: LargeSaveWorker[] = [];
+  await routeLargeSaveWorkers(page, async (worker, route) => { started.push(worker); await route.continue(); });
+  const { row, list, storedList } = await largeEncryptedList(page), stored = await storedList();
+  for (const leave of ['Lock workspace', 'Sign out']) {
+    if (leave === 'Sign out') await unlock(page, row.name);
+    await expect(list.getByRole('cell').nth(3)).toHaveText('900');
+    await list.getByRole('button', { name: 'History', exact: true }).click();
+    const save = await holdPageSave(page, 'encrypt');
+    started.length = 0;
+    await reviewLarge(page).click();
+    // The lists were read and changed, and nothing has been written.
+    await save.reached();
+    expect(started).toEqual([]);
+    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: leave, exact: true }).click()]);
+    if (leave === 'Lock workspace') await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
+    else await expect(page).toHaveURL(/\/login/u);
+    await expect(list).toHaveCount(0);
+    expect(await storedList()).toEqual(stored);
+  }
 });
 
 test('retained original bytes use encrypted keys and locking cancels an in-flight original export', async ({ page }) => {
@@ -329,7 +386,7 @@ async function storedBytes(page: Page, databaseName: string) {
       const records = tx.objectStore('records').getAll();
       const manifests = tx.objectStore('manifests').getAll();
       await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
-      return { records: records.result as { payload: string; lookupKey: string; codec: string }[], manifests: manifests.result as { codec: string; collection: string; recordCount: number; revision: number }[], session: { ...sessionStorage }, local: { ...localStorage } };
+      return { records: records.result as { collection: string; payload: string; lookupKey: string; codec: string }[], manifests: manifests.result as { codec: string; collection: string; recordCount: number; revision: number }[], session: { ...sessionStorage }, local: { ...localStorage } };
     } finally { db.close(); }
   }, databaseName);
 }
@@ -371,7 +428,7 @@ const EXPECTED_MEMBERS = [
 ];
 const EXPECTED_CHECKS = ['2026-09-01T01:10:01.001Z', '2026-09-01T02:05:02.002Z', '2026-09-01T03:10:03.003Z', '2026-09-01T04:05:04.004Z', '2026-09-01T05:10:05.005Z', '2026-09-01T06:05:06.006Z'];
 
-test('source, receipt, list and review times survive a save, a review, a lock and an export unchanged', async ({ page }) => {
+for (const place of ['page', 'worker'] as const) test(`source, receipt, list and review times survive a save, a review by the ${place}, a lock and an export unchanged`, async ({ page, context }) => {
   let lookup: typeof CHECKS[number] = CHECKS[0];
   await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     ...('supplied' in lookup ? { observedAt: lookup.supplied } : {}),
@@ -381,7 +438,7 @@ test('source, receipt, list and review times survive a save, a review, a lock an
   const workers: LargeSaveWorker[] = [];
   await routeLargeSaveWorkers(page, async (worker, route) => { workers.push(worker); await route.continue(); });
   await page.goto('/dashboard');
-  const { name } = await createEncrypted(page, 'Original times'); await unlock(page, name);
+  const workspace = await createEncrypted(page, 'Original times'), { name } = workspace; await unlock(page, name);
 
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Bulk', exact: true }).click();
   for (lookup of CHECKS) {
@@ -438,11 +495,12 @@ test('source, receipt, list and review times survive a save, a review, a lock an
   const before = await exported(EXPORTED_AT[0]);
   expectTimes(before, []);
 
+  if (place === 'worker') await (await otherTab(context, workspace)).save();
   workers.length = 0;
   await page.clock.setFixedTime(REVIEWED_AT);
   await waiting.getByRole('button', { name: 'Mark as reviewed: changes to received-a.example', exact: true }).click();
   await expect(waiting.locator('.waiting-row')).toHaveCount(1);
-  expect(workers, 'the review ran in the local worker').toEqual(['preparation']);
+  expect(workers, `the review ran in the ${place}`).toEqual(place === 'worker' ? ['preparation'] : []);
 
   await page.clock.setFixedTime(REOPENED_AT);
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);

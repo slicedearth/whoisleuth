@@ -90,7 +90,10 @@ for (const [label, codecOf] of [['plain', async () => plaintextJsonCodec], ['enc
       decodeSnapshots: (definitions, captured, used) => decodeBrowserLocalDataSnapshots(definitions, captured, used, { createWorker }),
       prepareInBackground: (definition, input, used, options) => prepareBrowserLocalDataContent(definition, input, used, { ...options, createWorker }) });
     await provider.initialize([WATCHLISTS_COLLECTION]);
-    const agrees = (lists: WatchlistCollection, measurement: unknown) => {
+    const agrees = (saved: WatchlistCollection, measurement: unknown, locked = false) => {
+      // Lists that come with their sizes to be edited later are locked, so only a copy of them can change.
+      if (locked) assert.throws(() => { delete saved.Large; }, TypeError);
+      const lists = locked ? { ...saved } : saved;
       assert.deepEqual(measurement, reviewWatchlistStorage(structuredClone(lists)), 'the sizes that come with a document are its own');
       assert.deepEqual(reviewWatchlistStorage(lists), measurement);
       const small = structuredClone(lists.Small!);
@@ -102,10 +105,10 @@ for (const [label, codecOf] of [['plain', async () => plaintextJsonCodec], ['enc
     for (const reading of ['first', 'later']) {
       const { document, measurement } = await provider.readMeasured(WATCHLISTS_COLLECTION);
       assert.ok(measurement, reading);
-      agrees(document, measurement);
+      agrees(document, measurement, true);
     }
     const started = LocalWorker.started;
-    await provider.update(WATCHLISTS_COLLECTION, current => ({ document: { ...current, Large: CHANGED.Titles! }, resultFrom: agrees }));
+    await provider.update(WATCHLISTS_COLLECTION, current => ({ document: { ...current, Large: CHANGED.Titles! }, resultFrom: (saved, measurement) => agrees(saved, measurement) }));
     assert.equal(LocalWorker.started, started + 2, 'one worker reads the lists and one prepares them');
     assert.deepEqual((await provider.read<WatchlistCollection>(WATCHLISTS_COLLECTION)).Large, CHANGED.Titles);
   });

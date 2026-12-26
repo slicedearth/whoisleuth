@@ -908,7 +908,8 @@ function readSummary(value: unknown, rules: OutstandingRules): OutstandingSummar
   return fields.length ? { ...run, fields } : null;
 }
 
-function readReviews(value: unknown): OutstandingReview[] {
+/** The reviews of one member as a reader keeps them. */
+export function readReviews(value: unknown): OutstandingReview[] {
   const output = new Map<string | null, OutstandingReview>();
   for (const raw of Array.isArray(value) ? value.slice(0, MAX_WATCH_CONTEXTS * 4) : []) {
     const input = record(raw), through = ordinal(input?.through), reviewedAt = normalizeExplicitIsoTimestamp(input?.reviewedAt);

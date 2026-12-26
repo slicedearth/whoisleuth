@@ -473,6 +473,24 @@ in the same transaction. Encryption, migration and other reordering still
 replace the full collection. Normalisation and storage-pressure reporting
 perform no network operation.
 
+In larger watchlists, a review, a watch context edit or a resolved Inbox item
+rewrites only its own part of the list. The page can do this while the stored
+records are the exact version that it opened or saved last. It reads and
+verifies every stored byte again, and compares the whole manifest. The lists in
+memory are locked, so they cannot differ from that version. Every other record
+and column then stays as it is stored, and the result is the same as a full
+update writes. The registered collection makes the change; a caller supplies only
+the lists that it was shown and the edit.
+
+The full update still opens, checks and packs the whole collection, in a local
+worker when it is large. It is used after a change in another tab, for an earlier
+format, for more than 200 domains at once, for lists that await recovery, and
+when the edit does not fit without shortening detail, which can change several
+lists. It also gives the reason when an edit is refused. An edit that changes
+nothing writes nothing. Every other save of an encrypted workspace encrypts all
+lists again with new nonces, including lists that did not change, so two copies
+of the stored data do not show which lists stayed the same.
+
 ## Separate storage boundaries
 
 Optional hosted monitoring is not part of the ordinary browser workspace. It

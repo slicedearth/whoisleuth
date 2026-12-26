@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Watchlists } from '#lib/watchlists.ts';
+  import { measureWatchlists, type Watchlists } from '#lib/watchlists.ts';
   import { reviewWatchlistStorage, share, storageDetailText, storageSize, type WatchlistStorageReview } from '../../../../packages/workspace/watchlist-storage-review.mts';
 
   let { watchlists, known, refreshing }: {
@@ -18,12 +18,15 @@
   let shown = $state(false), open = $state(false);
   $effect(() => { if (review) shown = true; });
 
-  // Sizing packs every list, so it waits until the page has been drawn.
+  // Sizing packs every list, so it waits until the page has been drawn. Larger lists are sized away from the page.
   $effect(() => {
     if (known) { measured = null; return; }
     if (review || refreshing) return;
-    const lists = current, timer = setTimeout(() => { measured = { watchlists: lists, review: reviewWatchlistStorage(lists) }; }, 50);
-    return () => clearTimeout(timer);
+    const lists = current, stop = new AbortController(), timer = setTimeout(async () => {
+      const stored = await measureWatchlists(lists, stop.signal).catch(() => null);
+      if (!stop.signal.aborted) measured = { watchlists: lists, review: stored ?? reviewWatchlistStorage(lists) };
+    }, 50);
+    return () => { clearTimeout(timer); stop.abort(); };
   });
 </script>
 

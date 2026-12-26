@@ -3,7 +3,7 @@ import { IndexedDbLocalDataStorage, UnacknowledgedIndexedDbCommit, LOCAL_DATA_DA
 import {
   assertPreparedLocalDataContent,
   BrowserLocalDataError, plaintextJsonCodec, boundedIdentifier, normalizeDefinition,
-  decodeLocalDataSnapshots, prepareLocalDataContent, assertLocalDataManifest,
+  decodeLocalDataSnapshots, prepareLocalDataContent, encodeLocalDataRecords, assertLocalDataManifest,
   openedLocalDataSize, requireUsableCodec, verifyLocalDataCapture, assertSerializedBound, byteLength, sha256, collectionBinaryReferences,
   captureBrowserLocalDataUpdateOptions, requirePendingLocalDataUpdate,
   collectionContentMatches, proposedManifest,
@@ -15,11 +15,13 @@ import {
   type BrowserLocalDataSnapshotDecoder, type BrowserLocalDataPreparer,
   type BrowserLocalDataInitializationOptions, type BrowserLocalDataInitialization,
   type AnyLocalDataCollectionDefinition, type LocalDataCollectionDefinition,
-  type BrowserLocalDataUpdater, type BrowserLocalDataEdit, type BrowserLocalDataEditor, type BrowserLocalDataUpdateOptions,
+  type BrowserLocalDataUpdater, type BrowserLocalDataEdit, type BrowserLocalDataEditor, type BrowserLocalDataMeasurer, type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdate, type BrowserLocalDataBatchUpdateOptions, type LegacyRollbackCopyResult,
   type PreparedCollection, type PreparedBinaryFiles, type CollectionSnapshot,
   type BrowserLocalCommitState, type ExpectedManifest, type CapturedLocalDataCollection, type MeasuredLocalDataDocument,
 } from './browser-local-data-content.ts';
+import { confirmSealedLocalData, openSealedLocalData } from './browser-local-data-sealed.ts';
+import { lockPlainData } from '../../../packages/workspace/locked-plain-data.mts';
 import type { BrowserLocalBinaryCodec, BrowserLocalStoredBinary } from './browser-local-binaries.ts';
 import { captureRetainedFiles, readRetainedFileReference, type RetainedFileInput, type RetainedFileReference } from '../../../packages/evidence/retained-file.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../../../packages/contracts/selected-file-limits.mts';
@@ -50,6 +52,7 @@ export {
   type EncodedLocalDataRecord, type DecodedLocalDataRecord, type BrowserLocalDataCodec,
   type PreparedLocalDataContent, type BrowserLocalDataUpdater, type BrowserLocalDataEdit, type BrowserLocalDataEditor, type BrowserLocalDataUpdateOptions,
   type BrowserLocalDataBatchUpdate, type BrowserLocalDataBatchUpdateOptions, type BrowserLocalDataPreparer, type BrowserLocalDataSnapshotDecoder,
+  type AmendedLocalDataDocument,
   type BrowserLocalDataInitialization, type LegacyRollbackCopyResult, type BrowserLocalDataCommitListener, type MeasuredLocalDataDocument,
 } from './browser-local-data-content.ts';
 
@@ -102,10 +105,13 @@ export class BrowserLocalDataProvider {
   #decodeSnapshots: BrowserLocalDataSnapshotDecoder;
   #prepareInBackground: BrowserLocalDataPreparer;
   #editInBackground: BrowserLocalDataEditor | undefined;
+  #measureInBackground: BrowserLocalDataMeasurer | undefined;
   #requireExistingCollections: boolean;
   /** Larger packed documents that opened with the workspace and that nobody received yet. */
   #unread = new Map<string, CollectionSnapshot<unknown>>();
   #unreadTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The stored version, and its sizes, of each locked document that a caller received and still holds. */
+  #given = new WeakMap<object, Readonly<{ manifest: BrowserLocalCollectionManifest; sizes: unknown }>>();
 
   /** Only initial provisioning may clean up a database created by this provider. */
   get createdDatabase(): boolean { return this.#indexedDb?.createdDatabase ?? false; }
@@ -124,6 +130,7 @@ export class BrowserLocalDataProvider {
     decodeSnapshots?: BrowserLocalDataSnapshotDecoder;
     prepareInBackground?: BrowserLocalDataPreparer;
     editInBackground?: BrowserLocalDataEditor;
+    measureInBackground?: BrowserLocalDataMeasurer;
   }> = {}) {
     let factory: IDBFactory | undefined;
     let storage: BrowserStorage | undefined;
@@ -164,8 +171,9 @@ export class BrowserLocalDataProvider {
     this.#decodeSnapshots = options.decodeSnapshots ?? decodeLocalDataSnapshots;
     this.#prepareInBackground = options.prepareInBackground ?? prepareLocalDataContent;
     this.#editInBackground = options.editInBackground;
+    this.#measureInBackground = options.measureInBackground;
     this.#requireExistingCollections = options.requireExistingCollections ?? false;
-    this.codec.signal?.addEventListener('abort', () => this.#forgetUnread(), { once: true });
+    this.codec.signal?.addEventListener('abort', () => { this.#forgetUnread(); this.#given = new WeakMap(); }, { once: true });
   }
 
   async initialize(definitions: readonly AnyLocalDataCollectionDefinition[], options: BrowserLocalDataInitializationOptions = {}): Promise<BrowserLocalDataInitialization> {
@@ -199,8 +207,21 @@ export class BrowserLocalDataProvider {
   /** The same read, with what was measured of exactly this document while it was opened. Small documents are not measured. */
   async readMeasured<T>(definition: LocalDataCollectionDefinition<T>): Promise<MeasuredLocalDataDocument<T>> {
     await this.#requireDefinition(definition);
-    const { capture: _capture, manifest: _manifest, ...opened } = await this.#readSnapshot(definition);
+    const { capture: _capture, manifest, ...opened } = await this.#readSnapshot(definition);
+    this.#remember(opened.document, manifest, this.#hold(opened.document, opened.measurement));
     return opened;
+  }
+
+  /**
+   * Measure a document that a caller received, from its stored records and away from the page. Undefined once other records are
+   * stored, or when no worker can do it.
+   */
+  async measure<T>(definition: LocalDataCollectionDefinition<T>, document: T, options: Readonly<{ signal?: AbortSignal }> = {}): Promise<unknown> {
+    await this.#requireDefinition(definition);
+    const given = document && typeof document === 'object' ? this.#given.get(document) : undefined;
+    if (!given || !this.#measureInBackground) return undefined;
+    const capture = (await this.#capture([definition]))[0]!;
+    return manifestMatchesExpected(capture.manifest, given.manifest) ? this.#measureInBackground(definition, capture, this.codec, options) : undefined;
   }
 
   /** All requested collections are captured by one readonly transaction. */
@@ -355,16 +376,18 @@ export class BrowserLocalDataProvider {
       this.#requireConfirmedCommitState();
       const captured = await this.#capture([definition]);
       const edited = edit && !files.size ? await this.#editCaptured(definition, edit, captured[0]!, options) : null;
-      const { snapshot, result, prepared, binaries } = edited ?? await this.#updateCaptured(definition, updater, captured, files, options);
-      if (!prepared) return result;
+      const { snapshot, saved, sizes, result, prepared, binaries } = edited ?? await this.#updateCaptured(definition, updater, captured, files, options, Boolean(edit));
+      const unchanged = () => { this.#remember(saved, snapshot.manifest, sizes); return result; };
+      if (!prepared) return unchanged();
       requirePendingLocalDataUpdate(options.signal);
       this.#requireConfirmedCommitState();
-      if (!files.size && collectionContentMatches(prepared, snapshot.manifest, this.codec.id)) return result;
+      if (!files.size && collectionContentMatches(prepared, snapshot.manifest, this.codec.id)) return unchanged();
       try {
         // Once a commit starts, its acknowledgement/recovery owns the outcome.
         // Cancellation must not turn a successful write into a retryable failure.
         this.#requireConfirmedCommitState();
-        await this.#commit([prepared], new Map([[definition.id, snapshot.manifest]]), binaries, undefined, [snapshot]);
+        const manifests = await this.#commit([prepared], new Map([[definition.id, snapshot.manifest]]), binaries, undefined, [snapshot]);
+        this.#remember(saved, manifests.get(definition.id)!, sizes);
         this.#notifyCommitted([definition.id]);
         return result;
       } catch (cause) {
@@ -375,7 +398,7 @@ export class BrowserLocalDataProvider {
   }
 
   async #updateCaptured<T, R>(definition: LocalDataCollectionDefinition<T>, updater: BrowserLocalDataUpdater<T, R>, captured: readonly CapturedLocalDataCollection[],
-    files: PreparedBinaryFiles, options: BrowserLocalDataUpdateOptions) {
+    files: PreparedBinaryFiles, options: BrowserLocalDataUpdateOptions, hold: boolean) {
     const snapshot = (await this.#openCaptured([definition], captured))[0]!;
     const before = snapshot.manifest.schemaVersion === definition.schemaVersion
       ? documentText(definition, snapshot.document) : null;
@@ -383,16 +406,76 @@ export class BrowserLocalDataProvider {
     this.#requireConfirmedCommitState();
     const updated = await updater(snapshot.document);
     const { document, measurement, prepared } = await this.#prepareUpdate(definition, updated.document, snapshot.manifest, files.size ? null : before, options);
-    const result = localDataUpdateResult(updated, document, measurement);
-    return { snapshot, result, prepared, binaries: prepared ? [await this.#binaryChanges(definition, snapshot.document, document, files)] : [] };
+    const sizes = hold ? this.#hold(document, measurement) : undefined, result = localDataUpdateResult(updated, document, measurement);
+    return { snapshot, saved: document as unknown, sizes, result, prepared, binaries: prepared ? [await this.#binaryChanges(definition, snapshot.document, document, files)] : [] };
   }
 
   /**
-   * Read, change and pack larger records in one worker, so the page neither rebuilds them nor sends them back. Null when these
-   * records take the ordinary path. The same revision check and commit follow either one.
+   * Lock a document before a caller receives it, so that it stays exactly what is stored, and take a copy of its sizes that no
+   * caller has. A document that was made from a locked one only needs its new parts locked. Undefined when there are no sizes or
+   * the document is not plain data, and then every later edit takes the ordinary path.
    */
-  async #editCaptured<T, R>(definition: LocalDataCollectionDefinition<T>, { change, resultFrom }: BrowserLocalDataEdit<T, R>, capture: CapturedLocalDataCollection, options: BrowserLocalDataUpdateOptions) {
-    const { manifest } = capture, { signal } = options;
+  #hold(document: unknown, sizes: unknown, from?: unknown): unknown {
+    return sizes !== undefined && document && typeof document === 'object' && !this.codec.signal?.aborted && lockPlainData(document, from) ? structuredClone(sizes) : undefined;
+  }
+
+  /** The stored version of a locked document, for a later edit of it. */
+  #remember(document: unknown, manifest: BrowserLocalCollectionManifest, held: unknown): void {
+    if (held !== undefined && !this.codec.signal?.aborted) this.#given.set(document as object, { manifest: { ...manifest }, sizes: held });
+  }
+
+  /**
+   * Change one record of the version that a caller was given, without opening that version again. As for every update, all stored
+   * bytes are read and authenticated first. They have to be the ones that this document was opened from or saved as, so what
+   * they hold was verified then. Encrypted records are all sealed again. Null leaves the change, and the reason for a refusal,
+   * to the ordinary path. The same revision check and commit follow either one, and null content means that nothing changed.
+   */
+  async #amend<T>(definition: LocalDataCollectionDefinition<T>, shown: unknown, change: unknown, capture: CapturedLocalDataCollection, signal?: AbortSignal):
+    Promise<MeasuredLocalDataDocument<T> & { held: unknown; prepared: PreparedCollection | null } | null> {
+    const { codec } = this, { sealed } = codec, { manifest } = capture;
+    const given = shown && typeof shown === 'object' ? this.#given.get(shown) : undefined;
+    if (!definition.amend || !given || !manifestMatchesExpected(manifest, given.manifest) || manifest.schemaVersion !== definition.schemaVersion || definition.binaryReferences || codec !== plaintextJsonCodec && !sealed) return null;
+    try {
+      let texts: string[], opened: readonly Uint8Array<ArrayBuffer>[] = [];
+      if (sealed) {
+        opened = (await openSealedLocalData(definition, capture, codec, sealed)).records;
+        texts = opened.map(bytes => new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      } else {
+        await verifyLocalDataCapture(definition, capture, codec);
+        texts = capture.records.map(({ payload }) => payload);
+      }
+      // Every codec writes a record as {"id":…,"value":…}. Only the changed one is parsed in full.
+      const ids = texts.map(text => JSON.parse(/^\{"id":("(?:[^"\\]|\\.)*"),"value":/u.exec(text)?.[1] ?? '""') as string);
+      if (ids.some((id, place) => !id || !sealed && id !== capture.records[place]!.lookupKey)) return null;
+      if (sealed) await confirmSealedLocalData(definition, capture, ids, sealed);
+      requireUsableCodec(codec);
+      const amended = definition.amend(change, shown as T, given.sizes, id => (JSON.parse(texts[ids.indexOf(id)] ?? '{}') as { value?: unknown }).value);
+      if (!amended) return null;
+      const { document, id, value, growth, sizes, measurement } = amended, held = this.#hold(document, sizes, shown), stored = { document, held, ...(measurement === undefined ? {} : { measurement }) };
+      if (value === null) return { ...stored, prepared: null };
+      const changed = ids.indexOf(id), serializedBytes = manifest.serializedBytes + growth;
+      if (changed < 0 || serializedBytes > definition.maximumBytes) return null;
+      const { payload } = await plaintextJsonCodec.encode({ collection: definition.id, id, value, maximumBytes: definition.maximumBytes });
+      const content = await encodeLocalDataRecords(definition, { serializedBytes, records: ids.map((id, place) => ({ id, place })) }, codec, async ({ id, place }) =>
+        !sealed ? { lookupKey: id, payload: place === changed ? payload : texts[place]! }
+          : sealed.seal({ collection: definition.id, id, bytes: place === changed ? new TextEncoder().encode(payload) : opened[place]! }), signal);
+      requireUsableCodec(codec);
+      return { ...stored, prepared: Object.freeze({ ...content, definition, source: 'application' as const, legacyDigest: manifest.legacyDigest }) };
+    } catch {
+      requireUsableCodec(codec);
+      requirePendingLocalDataUpdate(signal);
+      return null;
+    }
+  }
+
+  /**
+   * Change only a part of the version that the caller has, or else read, change and pack larger records in one worker, so the page
+   * neither rebuilds them nor sends them back. Null when these records take the ordinary path. The same revision check and
+   * commit follow each of them.
+   */
+  async #editCaptured<T, R>(definition: LocalDataCollectionDefinition<T>, { change, resultFrom, shown }: BrowserLocalDataEdit<T, R>, capture: CapturedLocalDataCollection, options: BrowserLocalDataUpdateOptions) {
+    const { manifest } = capture, { signal } = options, amended = await this.#amend(definition, shown, change, capture, signal);
+    if (amended) return { snapshot: { capture, manifest }, saved: amended.document as unknown, sizes: amended.held, result: resultFrom(amended.document, amended.measurement), binaries: [], prepared: amended.prepared };
     if (!this.#editInBackground || definition.binaryReferences || !this.#runsInBackground(definition, options, manifest.serializedBytes)) return null;
     const edited = await this.#editInBackground(definition, capture, this.codec, change, signal ? { signal } : {});
     requirePendingLocalDataUpdate(signal);
@@ -400,15 +483,16 @@ export class BrowserLocalDataProvider {
     // Only an explicit statement ends an edit without a save.
     const prepared = edited.outcome === 'unchanged' ? null : edited.content;
     if (edited.outcome !== 'unchanged') assertPreparedLocalDataContent(definition, prepared, this.codec.id);
+    const sizes = this.#hold(edited.document, edited.measurement);
     return {
-      snapshot: { capture, manifest }, result: resultFrom(edited.document as T, edited.measurement), binaries: [],
+      snapshot: { capture, manifest }, saved: edited.document, sizes, result: resultFrom(edited.document as T, edited.measurement), binaries: [],
       prepared: prepared && Object.freeze({ ...prepared, definition, source: 'application' as const, legacyDigest: manifest.legacyDigest }),
     };
   }
 
   async updateMany<R>(
     definitions: readonly AnyLocalDataCollectionDefinition[],
-    updater: (documents: ReadonlyMap<string, unknown>) => BrowserLocalDataBatchUpdate<ReadonlyMap<string, unknown>, ReadonlyMap<string, MeasuredLocalDataDocument<unknown>>, R>,
+    updater: (documents: ReadonlyMap<string, unknown>, amended?: ReadonlySet<string>) => BrowserLocalDataBatchUpdate<ReadonlyMap<string, unknown>, ReadonlyMap<string, MeasuredLocalDataDocument<unknown>>, R>,
     options: BrowserLocalDataBatchUpdateOptions = {},
   ): Promise<R> {
     this.#assertDefinitionBatch(definitions);
@@ -425,14 +509,24 @@ export class BrowserLocalDataProvider {
         throw new BrowserLocalDataError('LOCAL_DATA_QUOTA', 'The selected file batch exceeds its count or combined byte limit.');
       }
     }
+    for (const id of options.edits?.keys() ?? []) {
+      if (!definitions.some(definition => definition.id === id) || selected.get(id)?.length) throw new BrowserLocalDataError('INVALID_LOCAL_DATA_UPDATE', 'An edit refers to a collection that this batch cannot make it in.');
+    }
     for (const definition of definitions) await this.#requireDefinition(definition);
     this.#requireConfirmedCommitState();
     const filesByCollection = new Map<string, PreparedBinaryFiles>();
     for (const definition of definitions) filesByCollection.set(definition.id, await this.#encodeBinaryFiles(definition, selected.get(definition.id) ?? []));
     for (let attempt = 1; attempt <= MAX_LOCAL_DATA_UPDATE_ATTEMPTS; attempt++) {
       this.#requireConfirmedCommitState();
-      const snapshots = await this.#readSnapshots(definitions);
-      const before = snapshots.map((snapshot, index) => snapshot.manifest.schemaVersion === definitions[index]!.schemaVersion
+      const captured = await this.#capture(definitions);
+      const amended = await Promise.all(definitions.map((definition, index) => {
+        const edit = options.edits?.get(definition.id);
+        return edit ? this.#amend(definition, edit.shown, edit.change, captured[index]!) : null;
+      }));
+      const rest = definitions.flatMap((_definition, index) => amended[index] ? [] : [index]);
+      const opened = rest.length ? await this.#openCaptured(rest.map(index => definitions[index]!), rest.map(index => captured[index]!)) : [];
+      const snapshots: CollectionSnapshot<unknown>[] = captured.map((capture, index) => amended[index] ? { document: amended[index].document, manifest: capture.manifest, capture } : opened[rest.indexOf(index)]!);
+      const before = snapshots.map((snapshot, index) => !amended[index] && snapshot.manifest.schemaVersion === definitions[index]!.schemaVersion
         ? documentText(definitions[index]!, snapshot.document) : null);
       this.#requireConfirmedCommitState();
       const current = new Map<string, unknown>();
@@ -444,8 +538,8 @@ export class BrowserLocalDataProvider {
         }
         current.set(definition.id, snapshot.document);
       }
-      const updated = updater(current);
-      const prepared: (PreparedCollection | null)[] = [], saved = new Map<string, MeasuredLocalDataDocument<unknown>>();
+      const updated = updater(current, new Set(definitions.flatMap(({ id }, index) => amended[index] ? [id] : [])));
+      const prepared: (PreparedCollection | null)[] = [], saved = new Map<string, MeasuredLocalDataDocument<unknown>>(), held: unknown[] = [];
       const binaries: PreparedBinaryChanges[] = [];
       for (let index = 0; index < definitions.length; index++) {
         const definition = definitions[index];
@@ -456,11 +550,17 @@ export class BrowserLocalDataProvider {
         if (!updated.documents.has(definition.id)) {
           throw new BrowserLocalDataError('INVALID_LOCAL_DATA_UPDATE', `The ${definition.label} batch update did not return a document.`);
         }
+        const part = amended[index];
+        if (part && updated.documents.get(definition.id) !== part.document) {
+          throw new BrowserLocalDataError('INVALID_LOCAL_DATA_UPDATE', `The ${definition.label} batch update changed a document that already holds its edit. Nothing was saved.`);
+        }
         const files = filesByCollection.get(definition.id)!;
-        const { prepared: content, ...stored } = await this.#prepareUpdate(definition, updated.documents.get(definition.id), snapshot.manifest, files.size ? null : before[index]!);
+        const { prepared: content, document, measurement } = part
+          ?? await this.#prepareUpdate(definition, updated.documents.get(definition.id), snapshot.manifest, files.size ? null : before[index]!);
+        held.push(part ? part.held : options.edits?.has(definition.id) ? this.#hold(document, measurement) : undefined);
         prepared.push(content);
-        saved.set(definition.id, stored);
-        binaries.push(await this.#binaryChanges(definition, snapshot.document, stored.document, files));
+        saved.set(definition.id, { document, ...(measurement === undefined ? {} : { measurement }) });
+        binaries.push(await this.#binaryChanges(definition, snapshot.document, document, files));
       }
       const expectedManifests = new Map<string, ExpectedManifest>();
       for (let index = 0; index < definitions.length; index++) {
@@ -477,10 +577,12 @@ export class BrowserLocalDataProvider {
         return Boolean(filesByCollection.get(item.definition.id)?.size) || !snapshot || !collectionContentMatches(item, snapshot.manifest, this.codec.id);
       });
       const result = 'resultFrom' in updated ? updated.resultFrom(saved) : updated.result;
-      if (!changed.length) return result;
+      const remember = (manifests: ReadonlyMap<string, BrowserLocalCollectionManifest>) => definitions.forEach(({ id }, index) =>
+        this.#remember(saved.get(id)!.document, manifests.get(id) ?? snapshots[index]!.manifest, held[index]));
+      if (!changed.length) { remember(new Map()); return result; }
       try {
         this.#requireConfirmedCommitState();
-        await this.#commit(changed, expectedManifests, binaries, undefined, snapshots);
+        remember(await this.#commit(changed, expectedManifests, binaries, undefined, snapshots));
         this.#notifyCommitted(changed.map((item) => item.definition.id));
         return result;
       } catch (cause) {
@@ -801,7 +903,7 @@ export class BrowserLocalDataProvider {
     binaries: readonly PreparedBinaryChanges[] = [],
     createEmpty: ReadonlySet<string> = new Set(),
     verified: readonly Pick<CollectionSnapshot<unknown>, 'capture'>[] = [],
-  ): Promise<void> {
+  ): Promise<ReadonlyMap<string, BrowserLocalCollectionManifest>> {
     this.#requireConfirmedCommitState();
     const now = this.#now();
     const updatedAt = Number.isFinite(now.getTime()) ? now.toISOString() : new Date().toISOString();
@@ -821,17 +923,18 @@ export class BrowserLocalDataProvider {
       manifest: proposedManifest(item, expected.get(item.definition.id)?.revision ?? 0, this.codec.id, updatedAt),
       records: item.records,
     }));
+    const manifests = new Map(collections.map(item => [item.manifest.collection, item.manifest]));
     try {
       const change = { expected, collections, binaries, createEmpty };
       if (this.#indexedDb) await this.#indexedDb.commit(change, verified.map(item => item.capture));
       else await this.#storageAdapter.commit(change);
+      return manifests;
     } catch (cause) {
       if (cause instanceof UnacknowledgedIndexedDbCommit) {
         this.#commitState = 'recovering';
-        const outcome = await this.#classifyTimedOutCommit(prepared, expected,
-          new Map(collections.map(item => [item.manifest.collection, item.manifest])));
+        const outcome = await this.#classifyTimedOutCommit(prepared, expected, manifests);
         this.#commitState = outcome === 'unknown' ? 'unknown' : 'confirmed';
-        if (outcome === 'committed') return;
+        if (outcome === 'committed') return manifests;
         if (outcome === 'not_committed') throw cause;
       }
       if (!(cause instanceof BrowserLocalDataError) || ['LOCAL_DATA_TIMEOUT', 'LOCAL_DATA_COMMIT_UNKNOWN'].includes(cause.code)) {

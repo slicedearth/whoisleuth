@@ -2,8 +2,10 @@ import { openConsoleView } from './console-navigation';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
+import type { Route } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, failBrowserLocalManifestWrites, failNextBrowserLocalCollectionReadAfterWrite, readBrowserLocalCollection, useTheme } from './helpers';
+import { MEASURING_WORKER, routeLargeSaveWorkers } from './local-worker-fixtures';
 import { mailWatchlistRows, nearlyShortenedWatchlists, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
 import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
 import { buildWatchlistExport, normalizeWatchlistStore, packWatchlistStore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
@@ -308,6 +310,46 @@ test('the sizes of removed lists disappear with them, while the open size list k
   expect(frames.filter(state => state.busy === 'true' && state.sizes.length)).toEqual([]);
   await expect(storage).toHaveAttribute('aria-busy', 'false');
   expect(await storage.getByRole('progressbar').first().evaluate(bar => (bar as HTMLProgressElement).value)).toBeLessThan(before!);
+});
+
+test('the sizes are measured again after a review, with or without a worker', async ({ page }) => {
+  let lists: WatchlistCollection = {}, answer = async (route: Route) => route.continue();
+  // Only lists that are large enough for a worker can be saved without one.
+  for (const hour of [0, 1, 2]) lists = saveWatchlistRows(lists, 'Large', noisyWatchlistRows('large', 400, hour), hour);
+  const measured: string[] = [];
+  await routeLargeSaveWorkers<typeof MEASURING_WORKER>(page, async (worker, route) => { measured.push(worker); await answer(route); }, [MEASURING_WORKER]);
+  await seed(page, packWatchlistStore(lists));
+  const storage = page.getByRole('region', { name: 'Watchlist storage', exact: true }), size = storage.getByRole('definition');
+  const review = async (left: number) => {
+    await page.getByRole('button', { name: /^Mark as reviewed: changes to large/u }).first().click();
+    await expect(page.getByRole('row', { name: /^Large/u }).getByRole('cell').nth(3)).toHaveText(String(left));
+  };
+  await page.getByRole('row', { name: /^Large/u }).getByRole('button', { name: 'History', exact: true }).click();
+  await storage.getByText('Size of each list', { exact: true }).click();
+  await expect(size).toContainText('changes awaiting review');
+  await expect(size, 'nothing is reviewed yet').not.toContainText('reviewed changes');
+  expect(measured, 'opening the lists already sized them').toEqual([]);
+
+  // The review is saved and shown while its worker still loads.
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  answer = async route => { await held; await route.continue(); };
+  await review(399);
+  await expect.poll(() => measured.length).toBe(1);
+  await expect(storage).toHaveAttribute('aria-busy', 'true');
+  await expect(storage.getByText('Measuring…', { exact: true })).toHaveCount(2);
+  await expect(size).toHaveCount(0);
+  release();
+  await expect(size).toContainText('reviewed changes');
+  const reviewedSize = await size.textContent();
+
+  answer = async route => route.abort('failed');
+  await review(398);
+  await expect.poll(() => measured.length).toBe(2);
+  await expect(size).toContainText('reviewed changes');
+  expect(await size.textContent()).not.toBe(reviewedSize);
+  await expect(storage).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('History always describes the list and the version that the page shows', async ({ page }) => {

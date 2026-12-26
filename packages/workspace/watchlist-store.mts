@@ -430,6 +430,11 @@ const OPEN_LIMITS: Readonly<WatchlistOpenSize> = {
 const OPEN_COUNTS = Object.keys(OPEN_LIMITS) as (keyof WatchlistOpenSize)[];
 const canOpen = (size: WatchlistOpenSize) => OPEN_COUNTS.every(count => size[count] <= OPEN_LIMITS[count]);
 
+/** The room for waiting changes. It is smaller than its own limit once the other data needs that space. */
+const waitingRoom = ({ bytes, waitingBytes }: WatchlistStorageUse) => Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - (bytes - waitingBytes));
+/** Whether a save keeps lists of this size as they are. Otherwise it shortens the waiting changes of any list, or it is refused. */
+export const savesUnshortened = (use: WatchlistStorageUse): boolean => use.waitingBytes <= waitingRoom(use) && canOpen(use.open);
+
 /** The part of the nearest limit for opened lists that these lists take, all together and each. */
 export function openLimitShare({ open, lists }: WatchlistStorageUse): { share: number; lists: ReadonlyMap<string, number> } {
   const share = (size: WatchlistOpenSize, count: keyof WatchlistOpenSize) => size[count] / OPEN_LIMITS[count];
@@ -500,7 +505,7 @@ interface FittedWatchlists extends PackedWatchlists {
 function fitWaitingChanges(watchlists: WatchlistCollection, packed = packWatchlists(watchlists)): FittedWatchlists | null {
   const { bytes, waitingBytes } = packed.use, rest = bytes - waitingBytes;
   if (rest > MAX_WATCHLIST_STORE_BYTES) throw new WatchlistStorageError('Watchlist storage is full. Export and remove a watchlist before saving more. Nothing was changed.');
-  const allowed = Math.min(MAX_WATCHLIST_OUTSTANDING_BYTES, MAX_WATCHLIST_STORE_BYTES - rest);
+  const allowed = waitingRoom(packed.use);
   if (waitingBytes <= allowed) return assertOpens({ ...packed, watchlists, shortened: [] });
   const names = Object.keys(watchlists).filter(name => watchlists[name]!.outstanding);
   const domains = names.map(name => new WatchlistDomains(packed.document.watchlists[name]!.domains));

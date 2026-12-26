@@ -10,12 +10,13 @@ import {
 } from '../workspace/watchlist-history.mts';
 import {
   outstandingChangeSummaries, outstandingFieldLabels, outstandingHeadline, outstandingIsLimited, outstandingLimitNote, outstandingStatus, outstandingTone,
-  reviewableOutstanding,
+  reviewableOutstanding, type OutstandingStatus,
 } from '../workspace/watchlist-outstanding-summary.mts';
 import {
   outstandingEvidence, outstandingForReview, outstandingOccurrence, outstandingReviewToken, outstandingSequence, reviewedOutstanding,
   type OutstandingMember, type OutstandingView, type WatchlistOutstanding,
 } from '../workspace/watchlist-outstanding.mts';
+import { isLockedData, lockPlainData } from '../workspace/locked-plain-data.mts';
 import { brokenConditionText, conditionEvidence, reviewWatchConditions, type WatchConditionReview } from '../workspace/watch-condition-review.mts';
 import { applyWatchlistReviews, type WatchlistCollection } from '../workspace/watchlist-store.mts';
 import {
@@ -98,24 +99,66 @@ function lazily<T>(calculate: () => T): () => T {
   return () => (held ??= { value: calculate() }).value;
 }
 
+/** What the saved changes and the latest check of a domain say to one Brand context. Time and saved decisions have no part in it. */
+interface MemberEvidence {
+  subjectKey: () => string;
+  view: OutstandingView | null;
+  status: OutstandingStatus | null;
+  limited: boolean;
+  tone: ReturnType<typeof outstandingTone> | null;
+  /** Whether the latest check found or confirmed these values. */
+  holds: boolean;
+  confirmedAt: string | null;
+  observedAt: string | null;
+  summaries: () => ReturnType<typeof outstandingChangeSummaries>;
+  token: () => string;
+}
+function memberEvidence(name: string, domain: string, member: OutstandingMember | undefined, brandProfileId: string | null, row: CompactWatchlistRecord | undefined): MemberEvidence {
+  const found = member ? outstandingForReview(member, brandProfileId) : null, view = found && reviewableOutstanding(found) ? found : null;
+  const status = view ? outstandingStatus(view, row) : null, checkedAt = memberObservedAt(row);
+  // A value that the latest check found or confirmed is as old as that check. Otherwise it is as old as its own observation.
+  const holds = !status || status.state === 'confirmed' || status.state === 'latest';
+  return { subjectKey: lazily(() => watchDomainSubjectKey(name, domain, brandProfileId)), view, status, holds, limited: view ? outstandingIsLimited(view) : false, tone: view ? outstandingTone(view) : null,
+    confirmedAt: holds ? checkedAt ?? view?.lastAt ?? null : view!.lastAt,
+    observedAt: view ? view.undated ? null : normalizeExplicitIsoTimestamp(view.lastAt) : checkedAt,
+    summaries: lazily(() => view ? outstandingChangeSummaries(view) : []), token: lazily(() => outstandingReviewToken(view!)) };
+}
+
+/** Every later projection hands out a kept view again, so nothing in it may change. Its evidence is still only read when it is asked for. */
+function lockView(view: OutstandingView): void {
+  for (const { value } of Object.values(Object.getOwnPropertyDescriptors(view))) if (value !== null && typeof value === 'object') lockPlainData(value);
+  Object.freeze(view);
+}
+
+const keptEvidence = new WeakMap<OutstandingMember, Readonly<{ name: string; row: CompactWatchlistRecord | undefined; contexts: Map<string | null, MemberEvidence> }>>();
+/** The same for a domain of locked lists, where a save keeps every part that it did not change. Only changed domains are read again. */
+function lockedMemberEvidence(name: string, domain: string, member: OutstandingMember | undefined, brandProfileId: string | null, row: CompactWatchlistRecord | undefined): MemberEvidence {
+  if (!member) return memberEvidence(name, domain, member, brandProfileId, row);
+  let kept = keptEvidence.get(member);
+  if (kept?.name !== name || kept.row !== row) keptEvidence.set(member, kept = { name, row, contexts: new Map() });
+  let evidence = kept.contexts.get(brandProfileId);
+  if (!evidence) {
+    const found = memberEvidence(name, domain, member, brandProfileId, row);
+    if (found.view) lockView(found.view);
+    evidence = { ...found, summaries: lazily(() => { const summaries = found.summaries(); lockPlainData(summaries); return summaries; }) };
+    kept.contexts.set(brandProfileId, evidence);
+  }
+  return evidence;
+}
+
 /**
  * The parts that order, count and date an item are ready at once. Its text, evidence identity and review token are
  * calculated when they are read, because most of the items that are ranked are not on screen.
  */
 function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, member: OutstandingMember | undefined, row: CompactWatchlistRecord | undefined,
-  decision: AnalystReviewStateRecord | undefined, now: string, brandName: WatchlistReviewOptions['brandName']): AnalystReviewItem {
-  const { name, domain, brandProfileId, context, view, due } = input;
-  const broken = brokenConditionText(input.conditions), checkedAt = memberObservedAt(row);
+  { subjectKey, status, limited, tone, holds, confirmedAt, observedAt, summaries, token }: MemberEvidence,
+  decision: AnalystReviewStateRecord | undefined, ageOf: (at: string | null) => AnalystReviewItem['age'], brandName: WatchlistReviewOptions['brandName']): AnalystReviewItem {
+  const { name, domain, brandProfileId, context, view, due } = input, broken = brokenConditionText(input.conditions);
   const review = member?.reviews.find(value => value.brandProfileId === brandProfileId) ?? null;
   // After a review, the item still names the evidence that was reviewed.
   const occurrence = () => outstandingOccurrence(view ?? { domain, brandProfileId, evidence: review?.mark ?? (member ? outstandingEvidence(member) : '') });
-  const status = view ? outstandingStatus(view, row) : null, limited = view ? outstandingIsLimited(view) : false;
-  const priority = context?.priority ?? 'unassigned', tone = view ? outstandingTone(view) : null;
+  const priority = context?.priority ?? 'unassigned';
   const brand = brandProfileId ? brandName?.(brandProfileId) ?? 'another Brand' : null;
-  // A value that the latest check found or confirmed is as old as that check. Otherwise it is as old as its own observation.
-  const holds = !status || status.state === 'confirmed' || status.state === 'latest';
-  const confirmedAt = holds ? checkedAt ?? view?.lastAt ?? null : view!.lastAt;
-  const summaries = lazily(() => view ? outstandingChangeSummaries(view) : []);
   const detail = lazily(() => [
     broken,
     view ? `${outstandingHeadline(view, undefined, summaries())}.` : due ? 'The review date set for this domain has arrived.' : broken ? '' : 'No change has been recorded since this was reviewed.',
@@ -130,20 +173,19 @@ function watchlistItem(input: Omit<WatchlistReviewRow, 'item' | 'lifecycle'>, me
     ? decision.reviewedFingerprint : analystReviewMaterialFingerprint(['watch_outstanding', ...occurrence(), due,
       // Without a recorded change, the broken conditions themselves are what was decided on.
       ...(broken && !view ? [input.conditions.filter(item => item.waiting).map(item => [item.condition, item.fact])] : [])]));
-  const token = lazily(() => outstandingReviewToken(view!));
   return {
     id: `watch-context:${name}:${domain}:${brandProfileId ?? 'local'}`,
     kind: 'watchlist_change', evidenceFamily: 'comparison',
-    subjectKey: watchDomainSubjectKey(name, domain, brandProfileId),
+    subjectKey: subjectKey(),
     get materialFingerprint() { return materialFingerprint(); },
     requiresExpiry: true,
     priority: priority === 'p1' ? 'urgent' : priority === 'p2' || due || broken || tone === 'danger' ? 'high' : 'normal',
     get title() { return title(); },
     get detail() { return detail(); },
     source: `Watchlist: ${name}`, sourceIds: ['watchlist'], caseDomain: domain,
-    observedAt: (view ? view.undated ? null : normalizeExplicitIsoTimestamp(view.lastAt) : checkedAt) ?? '',
-    dueAt: due, age: view?.undated ? 'unknown' : analystReviewAgeAt(confirmedAt, now),
-    completeness: view ? !holds || view.undated || limited ? 'partial' : 'complete' : checkedAt ? 'complete' : 'inconclusive',
+    observedAt: observedAt ?? '',
+    dueAt: due, age: view?.undated ? 'unknown' : ageOf(confirmedAt),
+    completeness: view ? !holds || view.undated || limited ? 'partial' : 'complete' : observedAt ? 'complete' : 'inconclusive',
     nextAction: view || !due ? 'review' : 'follow_up',
     rankingReason: due ? 'Its review date has arrived.' : broken ? 'A condition behind its watch reason stopped holding.' : priority === 'p1' || priority === 'p2' ? 'You gave this domain a high watch priority.'
       : tone === 'danger' ? 'One of these changes can put visitors or mail at risk.' : 'Listed by the time of its latest change.',
@@ -212,7 +254,10 @@ export function analystReviewDecisionApplies(lifecycle: AnalystReviewLifecycle):
 export function projectWatchlistReviews(watchlists: WatchlistCollection, now: string, options: WatchlistReviewOptions = {}): WatchlistReviewProjection {
   const decisions = prepareAnalystReviewLifecycle(options.reviewState, now);
   const saved = new Map(decisions.records.map(record => [record.subjectKey, record] as const));
-  const nowMs = Date.parse(now), entries = Object.entries(watchlists);
+  const nowMs = Date.parse(now), entries = Object.entries(watchlists), readEvidence = isLockedData(watchlists) ? lockedMemberEvidence : memberEvidence;
+  // Many domains were last confirmed by the same check.
+  const ages = new Map<string | null, AnalystReviewItem['age']>();
+  const ageOf = (at: string | null) => { let age = ages.get(at); if (!age) ages.set(at, age = analystReviewAgeAt(at, now)); return age; };
   const output: WatchlistReviewProjection = { rows: [], lists: [], currentSubjectKeys: [], truncated: entries.length > MAX_REVIEW_LISTS };
   for (const [name, entry] of entries.slice(0, MAX_REVIEW_LISTS)) {
     const outstanding = watchlistOutstanding(entry), contexts = watchlistReviewContexts(entry);
@@ -228,17 +273,16 @@ export function projectWatchlistReviews(watchlists: WatchlistCollection, now: st
       const member = members.get(domain), ids = contexts(domain);
       for (const brandProfileId of ids.length ? ids : [null]) {
         // Hashing every watched domain is only useful when a saved decision could match it.
-        const decision = saved.size ? saved.get(watchDomainSubjectKey(name, domain, brandProfileId)) : undefined;
+        const saysNow = readEvidence(name, domain, member, brandProfileId, checked.get(domain)), { view } = saysNow;
+        const decision = saved.size ? saved.get(saysNow.subjectKey()) : undefined;
         const context = metadata.get(domain)?.find(value => value.brandProfileId === brandProfileId) ?? null;
-        const found = member ? outstandingForReview(member, brandProfileId) : null;
-        const view = found && reviewableOutstanding(found) ? found : null;
         const dueAt = normalizeExplicitIsoTimestamp(context?.reviewDueAt), due = dueAt && Date.parse(dueAt) <= nowMs ? dueAt : null;
         const conditions = context?.conditions
           ? reviewWatchConditions(context, evidence(domain), view, reviewedOutstanding(member, brandProfileId)) : [];
         const waiting = conditions.some(item => item.waiting);
         if (!view && !due && !waiting && !decision) continue;
         const base = { name, domain, brandProfileId, context, view, due, conditions };
-        const item = watchlistItem(base, member, checked.get(domain), decision, now, options.brandName);
+        const item = watchlistItem(base, member, checked.get(domain), saysNow, decision, ageOf, options.brandName);
         const lifecycle = decisions.evaluate(item);
         if (decision) output.currentSubjectKeys.push(item.subjectKey);
         // Reviewed evidence that has only grown old does not become new work.

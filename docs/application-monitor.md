@@ -107,7 +107,9 @@ that they are uncertain instead of guessing.
 all lists is used and how much of the room for changes awaiting review. Open
 **Size of each list** to see how much of each list is current evidence, check
 history and changes awaiting review. Reviewed changes keep some space until it
-is needed, and are the first to make room.
+is needed, and are the first to make room. After a save, larger lists are
+measured again in the background, and the panel says **Measuring…** until their
+sizes are known.
 
 - From 80 per cent of the room for changes, a notice says that the next checks
   can keep fewer values, and which list has the most waiting. Review changes, or

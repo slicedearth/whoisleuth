@@ -10,6 +10,7 @@ import { buildWorkspaceReviewInbox } from '../frontend/src/lib/analysis/workspac
 import { analystReviewItemNeedsAttention, analystReviewQueues, type AnalystReviewInbox } from '../frontend/src/lib/analysis/analyst-review-inbox.ts';
 import { buildDashboardAttentionSummary } from '../frontend/src/lib/analysis/dashboard-workspace-state.ts';
 import { waitingWatchlistRows, type WaitingWatchlistRow } from '../frontend/src/lib/analysis/watchlist-review-rows.ts';
+import { lockPlainData } from '../packages/workspace/locked-plain-data.mts';
 
 const START = Date.UTC(2026, 8, 1);
 const at = (check: number) => new Date(START + check * 3_600_000).toISOString();
@@ -101,6 +102,37 @@ test('ranking many changed domains calculates no text or token for them, and rea
   assert.deepEqual([beside.caseId, beside.detail], [cases[0]!.id, `${alone.detail} Related Case: ${names[1]}.`]);
   assert.deepEqual(Object.keys({ ...shown[0]! }).sort(), [...Object.keys(rows[0]!.item), 'lifecycle'].sort());
   assert.deepEqual([shown[0]!.title, shown[0]!.detail, shown[0]!.materialFingerprint, shown[0]!.watchlistReview!.token], known);
+});
+
+test('writing to a projected change cannot reach a later projection of the same locked lists', context => {
+  const scan = (check: number) => [A, B].map(domain => quiet(domain, check, { pageTitle: `Title ${check}`, hasMx: check % 2 === 1 }));
+  let entry = append(null, scan(0), 0);
+  for (let check = 1; check <= 3; check++) entry = append(entry, scan(check), check);
+  // One domain has a review, so its view holds only the changes after that, in new lists.
+  const [item] = find(inbox({ watchlists: { Review: entry } }, at(3)), A);
+  entry = decide({ watchlists: { Review: entry }, reviewState: emptyAnalystReviewStateStore() }, item!, at(3)).watchlists.Review!;
+  for (let check = 4; check <= 6; check++) entry = append(entry, scan(check), check);
+  const lists = reread({ Review: entry }), apart = structuredClone(lists), saved = structuredClone(lists);
+  assert.ok(lockPlainData(lists));
+
+  const encode = context.mock.method(TextEncoder.prototype, 'encode');
+  const project = (from: WatchlistCollection) => { const before = encode.mock.callCount(), { rows } = projectWatchlistReviews(from, at(7)); return { rows, digests: encode.mock.callCount() - before }; };
+  const expected = project(apart), first = project(lists);
+  assert.ok(first.digests <= expected.digests, 'keeping a view reads none of its evidence');
+  assert.deepEqual(first.rows.map(row => [row.domain, Boolean(row.view!.review)]).sort(), [[A, true], [B, false]]);
+  type Writable<T> = T extends object ? { -readonly [Key in keyof T]: Writable<T[Key]> } : T;
+  for (const { view } of first.rows as Writable<typeof first.rows>) {
+    const [change] = view!.changes;
+    for (const write of [
+      () => { view!.count = 99; }, () => { view!.domain = 'other.example'; }, () => { view!.lastAt = at(90); }, () => { view!.changes = []; },
+      () => { view!.changes.pop(); }, () => { view!.fields.push('riskScore'); }, () => { change!.field = 'riskScore'; }, () => { change!.steps[0]!.at = at(90); }, () => { change!.steps.pop(); },
+    ]) assert.throws(write, TypeError);
+  }
+  const { rows } = project(lists);
+  assert.deepEqual(rows.map(row => row.view!.domain), rows.map(row => row.item.caseDomain));
+  assert.deepEqual(rows, expected.rows);
+  assert.deepEqual(lists, saved);
+  rows.forEach((row, index) => assert.equal(row.view, first.rows[index]!.view, 'an unchanged domain is not read again'));
 });
 
 test('one changed domain among forty leads both views until it is reviewed, and quiet names create no work', () => {

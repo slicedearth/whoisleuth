@@ -11,7 +11,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
 import { noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
-import { routeLargeSaveWorkers } from './local-worker-fixtures';
+import { holdPageSave, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
 import { reviewScheduledWatchlistChanges, createScheduledWatchlist, emptyScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 
 const START = Date.UTC(2026, 8, 1);
@@ -168,13 +168,14 @@ test('two Brands review one domain separately, and a stale or failed review chan
   await expect(waitingPanel(page)).toContainText('No recorded change is waiting for a review.');
 });
 
-test('reviews that overlap in two tabs are both kept, and one that comes too late records nothing', async ({ page, context }) => {
+for (const place of ['page', 'worker'] as const) test(`reviews that overlap in two tabs are both kept, and one that comes too late records nothing, when the ${place} makes the change`, async ({ page, context }) => {
   let lists: WatchlistCollection = {};
   // Large enough for the local worker, whose script this tab waits for while the other tab saves.
   for (let hour = 0; hour < 3; hour++) lists = saveWatchlistRows(lists, 'Large', noisyWatchlistRows('large', 400, hour), hour);
-  const held: (() => void)[] = [];
+  const held: (() => void)[] = [], started: LargeSaveWorker[] = [];
   let slow = false;
-  await routeLargeSaveWorkers(page, async (_worker, route) => {
+  await routeLargeSaveWorkers(page, async (worker, route) => {
+    started.push(worker);
     if (slow) await new Promise<void>(resolve => { held.push(resolve); });
     await route.continue();
   });
@@ -183,40 +184,60 @@ test('reviews that overlap in two tabs are both kept, and one that comes too lat
   await expect(waitingPanel(page).locator('.waiting-row')).toHaveCount(25);
   await peer.goto(link);
   await expect(waitingPanel(peer).locator('.waiting-row')).toHaveCount(25);
-  const [first, second, third] = await waitingPanel(page).locator('.waiting-row h4').allTextContents() as [string, string, string];
+  const [first, second, third, ...others] = await waitingPanel(page).locator('.waiting-row h4').allTextContents() as [string, string, string, ...string[]];
   const row = (target: Page, domain: string) => waitingPanel(target).getByRole('heading', { name: domain, exact: true });
   const review = (target: Page, domain: string) => waitingPanel(target).getByRole('button', { name: `Mark as reviewed: changes to ${domain}`, exact: true }).click();
+  const reviewElsewhere = async (domain: string) => { await review(peer, domain); await expect(row(peer, domain)).toHaveCount(0); };
   const status = (hasText: string) => waitingPanel(page).getByRole('status').filter({ hasText });
+  const done: string[] = [];
+  /** Start a review and hold it after it read the lists, or before its worker can change them. */
   const reviewSlowly = async (domain: string) => {
-    slow = true;
-    await review(page, domain);
-    await expect.poll(() => held.length).toBe(1);
-    slow = false;
+    let release: () => unknown;
+    started.length = 0;
+    if (place === 'page') {
+      const save = await holdPageSave(page, 'digest');
+      await review(page, domain);
+      await save.reached();
+      expect(started, 'nothing waits for a worker').toEqual([]);
+      release = save.release;
+    } else {
+      // The page changes only the version that it shows. The lists are different after another tab saved them.
+      const other = others.shift()!;
+      await reviewElsewhere(other);
+      done.push(other);
+      slow = true;
+      await review(page, domain);
+      await expect.poll(() => held.length).toBe(1);
+      expect(started).toEqual(['preparation']);
+      slow = false;
+      release = held.pop()!;
+    }
     await expect(status('Saving…')).toBeVisible();
     const saving = waitingPanel(page).getByRole('button', { name: `Saving… review for ${domain}`, exact: true });
     await expect(saving).toBeDisabled();
     await expect(saving).toHaveText('Saving…');
     await expect(row(page, domain), 'nothing is said to be reviewed before it is saved').toBeVisible();
+    return release;
   };
   const reviewed = async () => watchlistOutstanding((await savedEntry(page)).records[0]!.value).members
     .filter(member => member.reviews.length).map(member => member.domain).sort();
 
-  await reviewSlowly(first);
-  await review(peer, second);
-  await expect(row(peer, second)).toHaveCount(0);
-  held.pop()!();
+  let release = await reviewSlowly(first);
+  await reviewElsewhere(second);
+  await release();
   await expect(status(`The changes to ${first} are marked as reviewed.`)).toBeVisible();
-  for (const domain of [first, second]) await expect(row(page, domain)).toHaveCount(0);
-  expect(await reviewed()).toEqual([first, second].sort());
+  expect(started, 'the lists had changed, so the review was made again from what is stored').toEqual(place === 'page' ? ['preparation'] : ['preparation', 'preparation']);
+  done.push(first, second);
+  for (const domain of done) await expect(row(page, domain)).toHaveCount(0);
+  expect(await reviewed()).toEqual([...done].sort());
 
-  await reviewSlowly(third);
-  await review(peer, third);
-  await expect(row(peer, third)).toHaveCount(0);
+  release = await reviewSlowly(third);
+  await reviewElsewhere(third);
   const revision = (await savedEntry(page)).manifest.revision;
-  held.pop()!();
+  await release();
   await expect(waitingPanel(page).getByRole('alert')).toContainText('no review was recorded');
   expect((await savedEntry(page)).manifest.revision).toBe(revision);
-  expect(await reviewed()).toEqual([first, second, third].sort());
+  expect(await reviewed()).toEqual([...done, third].sort());
   await peer.close();
 });
 
