@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { createBrowserWorkspaceEncryption, unlockBrowserWorkspaceEncryption } from '../frontend/src/lib/browser-workspace-encryption.ts';
 import {
@@ -8,55 +7,18 @@ import {
 import { BULK_SESSIONS_COLLECTION, CASES_COLLECTION, WATCHLISTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { prepareBrowserLocalDataContent } from '../frontend/src/lib/browser-local-data-preparation.ts';
 import { decodeBrowserLocalDataSnapshots } from '../frontend/src/lib/browser-local-data-worker.ts';
-import { runLocalDataWorkerRequest, type LocalDataWorkerRequest } from '../frontend/src/lib/browser-local-data-worker-model.ts';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { richBulkSessionStore } from './bulk-session-fixture.mts';
-import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
 import { reviewWatchlistStorage } from '../packages/workspace/watchlist-storage-review.mts';
-import { applyReviewedWatchlistUpdate, planWatchlistUpdate, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import type { WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import type { LocalDataCapture } from '../packages/workspace/local-data-storage.mts';
+import { checked, createWorker, LocalWorker, MemoryStorage } from './local-data-fixture.mts';
 
 const ID = '00000000-0000-4000-8000-000000000001', PASSPHRASE = 'synthetic workspace fixture phrase';
 const encryption = await createBrowserWorkspaceEncryption(ID, PASSPHRASE);
 const unlock = () => unlockBrowserWorkspaceEncryption(ID, encryption, PASSPHRASE);
-/** Titles that differ everywhere, so that a list of a few domains takes as much space as a large one. */
-const title = (...parts: readonly unknown[]) => [1, 2, 3].map(part => createHash('sha512').update(JSON.stringify([part, ...parts])).digest('base64')).join('');
-const checked = (domains: number, checks: number) => Array.from({ length: checks }, (_, hour) => new Date(Date.UTC(2026, 5, 1, hour)).toISOString())
-  .reduce<WatchlistCollection>((lists, checkedAt, hour) => applyReviewedWatchlistUpdate(lists, planWatchlistUpdate(lists, 'Titles', Array.from({ length: domains }, (_, index) => ({
-    domain: `title-${index}.example`, scanDepth: 'deep' as const, observedAt: checkedAt, availability: 'registered' as const, activityStatus: 'parked' as const, pageTitle: title(index, hour),
-    webCollectionQuality: { version: 1 as const, page: 'complete' as const, favicon: 'complete' as const, combined: 'complete' as const }, mutationTypes: [],
-  })), 'deep', 'merge'), checkedAt).watchlists, {});
 /** Large enough to be kept for the first reader. */
 const LISTS = checked(120, 2), CHANGED = checked(120, 3), OTHER = checked(119, 2), BUSY = checked(480, 3).Titles!;
-
-class MemoryStorage implements LocalDataStorage {
-  held = new Map<string, LocalDataCapture>();
-  commits = 0;
-  async manifests(ids: readonly string[]) { return ids.map(id => this.held.get(id)?.manifest); }
-  async capture(ids: readonly string[]) { return ids.map(id => structuredClone(this.held.get(id)!)); }
-  async files(_collection: string, keys: readonly string[]) { return keys.map(() => undefined); }
-  async commit(change: LocalDataStorageCommit) {
-    for (const [id, expected] of change.expected) if (!localDataManifestMatches(this.held.get(id)?.manifest, expected)) {
-      throw new BrowserLocalDataError('LOCAL_DATA_CONFLICT', 'The saved records changed.');
-    }
-    for (const collection of change.collections) this.held.set(collection.manifest.collection, structuredClone(collection));
-    this.commits++;
-  }
-  async close() {}
-  edit(change: (capture: LocalDataCapture) => LocalDataCapture) { this.held.set('watchlists', change(structuredClone(this.held.get('watchlists')!))); }
-}
-
-/** Does what the local worker does, with the same copying on the way in and out. */
-class LocalWorker {
-  static started = 0;
-  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
-  constructor() { LocalWorker.started++; }
-  postMessage(value: LocalDataWorkerRequest) {
-    const request = structuredClone(value);
-    void runLocalDataWorkerRequest(request).then(reply => this.onmessage?.(new MessageEvent('message', { data: structuredClone(reply) })));
-  }
-  terminate() { this.onmessage = null; }
-}
-const createWorker = () => new LocalWorker() as unknown as Worker;
 
 /** One saved workspace, opened again as a new page would. `decoded` counts how often the stored lists were rebuilt. */
 async function opened(codec: BrowserLocalDataCodec, lists = LISTS) {

@@ -364,6 +364,7 @@ test('a check with many changes shows them a page at a time, with every one of t
   await page.getByRole('row', { name: /^Titles/u }).getByRole('button', { name: 'History', exact: true }).click();
   const checks = page.locator('.history .events article');
   await expect(checks).toHaveCount(3);
+  for (const check of [checks.nth(0), checks.nth(1)]) await check.locator('summary').press('Enter');
   await expect(checks.nth(0).getByRole('navigation'), 'a short check has no pages').toHaveCount(0);
   await expect(checks.nth(0).getByRole('listitem')).toHaveCount(20);
   const long = checks.nth(1), pages = long.getByRole('navigation', { name: /^Pages of changes, check of/u });

@@ -9,6 +9,7 @@ import { SHORTLIST_COLLECTION } from '../frontend/src/lib/browser-local-data-def
 import {
   localDataUpdateResult,
   BrowserLocalDataError,
+  type BrowserLocalDataBatchUpdate,
   type BrowserLocalDataInitialization,
   type BrowserLocalDataUpdater,
 } from '../frontend/src/lib/browser-local-data.ts';
@@ -20,6 +21,9 @@ const READY: BrowserLocalDataInitialization = Object.freeze({
   retainedLegacyKeys: Object.freeze([]),
   codec: 'json-v1',
 });
+
+/** These updaters do not ask for the documents as they were saved. */
+const batchResult = <R,>(update: BrowserLocalDataBatchUpdate<unknown, never, R>): R => 'result' in update ? update.result : assert.fail('unexpected update');
 
 function readyProvider(overrides: Partial<BrowserLocalDataProviderBoundary> = {}): BrowserLocalDataProviderBoundary {
   return {
@@ -33,7 +37,7 @@ function readyProvider(overrides: Partial<BrowserLocalDataProviderBoundary> = {}
       _definition: unknown,
       updater: BrowserLocalDataUpdater<Document, Result>,
     ) => { const updated = await updater([] as Document); return localDataUpdateResult(updated, updated.document); },
-    updateMany: async (definitions, updater) => updater(new Map(definitions.map(definition => [definition.id, definition.empty()]))).result,
+    updateMany: async (definitions, updater) => batchResult(updater(new Map(definitions.map(definition => [definition.id, definition.empty()])))),
     ...overrides,
   } as BrowserLocalDataProviderBoundary;
 }
@@ -49,7 +53,7 @@ describe('browser-local data service', () => {
         const current = SHORTLIST_COLLECTION.normalize([{ domain: 'example.test', status: 'unreviewed' }]);
         const second = updater(new Map([['shortlist', current]]));
         assert.deepEqual(second.documents.get('shortlist'), current);
-        return second.result;
+        return batchResult(second);
       } }),
     });
     const count = await service.updateMany(['shortlist'], documents => ({ documents, result: documents.shortlist.length }));

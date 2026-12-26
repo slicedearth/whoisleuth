@@ -13,9 +13,9 @@ export type WaitingWatchlistRows = Readonly<{
   next: number | null;
 }>;
 
-/** The rows that wait in each list, in the order and with the decisions of the review inbox. */
-export function waitingWatchlistRows(watchlists: WatchlistCollection, now: string, options: WatchlistReviewOptions = {}): WaitingWatchlistRows {
-  const projection = projectWatchlistReviews(watchlists, now, options), lists = new Map<string, WaitingWatchlistRow[]>();
+/** The rows that wait in each list, in the order and with the decisions of the review inbox. `projection` is one of the same lists at the same time. */
+export function waitingWatchlistRows(watchlists: WatchlistCollection, now: string, options: WatchlistReviewOptions = {}, projection = projectWatchlistReviews(watchlists, now, options)): WaitingWatchlistRows {
+  const lists = new Map<string, WaitingWatchlistRow[]>();
   const nowMs = Date.parse(normalizeExplicitIsoTimestamp(now) ?? '');
   // A row's title, detail and token are calculated when a view reads them, so an item is ranked without being copied.
   const ranked = projection.rows.filter(row => row.view || row.due || row.conditions.some(item => item.waiting))

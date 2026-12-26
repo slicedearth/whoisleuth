@@ -3,8 +3,8 @@ import { singleWatchlistDestination } from './analysis/lookup-watchlist-handoff.
 import { downloadLocalFile } from './download-local-file.ts';
 import {
   appendWatchlistScan,
-  projectWatchlistDomainHistory as projectDomainHistory,
-  watchlistHistoryDomains as historyDomains,
+  openedHistoryDomains,
+  projectOpenedDomainHistory,
 } from './analysis/watchlist-history.ts';
 import {
   serializeWatchlistExport,
@@ -12,7 +12,6 @@ import {
   normalizeWatchlistName,
   assertWatchlistStoreBudget,
   resolveWatchlistMutationTarget,
-  applyWatchlistReviews,
   assertWatchlistCheckOrder,
   planHostedWatchlistRestore,
   applyReviewedHostedWatchlistRestore,
@@ -22,7 +21,8 @@ import {
 } from './analysis/watchlist-store.ts';
 import { normalizeDomain } from '../../../packages/evidence/domain-name.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../packages/evidence/observation.mts';
-import { applyCandidateWatchHandoff, planCandidateWatchHandoff, setWatchDomainContexts, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
+import { applyWatchlistEdit, type WatchlistEdit } from './local-data-edits.ts';
+import { applyCandidateWatchHandoff, planCandidateWatchHandoff, type CandidateWatchInput, type CandidateWatchPlan, type WatchDomainContextEdit } from '../../../packages/workspace/candidate-watch-handoff.mts';
 import { applyConfirmedWatchlistUpdate, reviewWatchlistUpdate, type ReviewedWatchlistUpdate, type WatchlistStorageReview } from '../../../packages/workspace/watchlist-storage-review.mts';
 import type { OutstandingReviewRequest } from '../../../packages/workspace/watchlist-outstanding.mts';
 import type {
@@ -35,13 +35,12 @@ import type {
   WatchlistHistoryEvent,
   WatchlistHistoryGroup,
 } from './analysis/watchlist-history.ts';
-import { readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
+import { editBrowserLocalData, readBrowserLocalData, readMeasuredBrowserLocalData, updateBrowserLocalData } from './browser-local-data-service.ts';
 import { LEGACY_WATCHLIST_KEY } from './browser-local-data-contract.ts';
 export { MAX_WATCHLIST_PORTABLE_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 export { parseWatchlistExport } from './analysis/watchlist-store.ts';
 
 export const WATCHLIST_KEY = LEGACY_WATCHLIST_KEY;
-export { watchlistActiveDomains } from './analysis/watchlist-history.ts';
 
 export type {
   WatchlistChange,
@@ -50,7 +49,7 @@ export type {
   WatchlistHistoryGroup,
 };
 export type Watchlists = WatchlistCollection;
-export type WatchlistDomainHistory = NonNullable<ReturnType<typeof projectDomainHistory>>;
+export type WatchlistDomainHistory = NonNullable<ReturnType<typeof projectOpenedDomainHistory>>;
 
 export async function loadWatchlists(): Promise<Watchlists> {
   return readBrowserLocalData('watchlists');
@@ -58,7 +57,7 @@ export async function loadWatchlists(): Promise<Watchlists> {
 
 /** Lists as they were just read or saved, with their storage review when one was made then. Other lists still have to be measured. */
 export type MeasuredWatchlists = Readonly<{ watchlists: Watchlists; storage: WatchlistStorageReview | null }>;
-const measuredWatchlists = (watchlists: Watchlists, measurement?: unknown): MeasuredWatchlists =>
+export const measuredWatchlists = (watchlists: Watchlists, measurement?: unknown): MeasuredWatchlists =>
   ({ watchlists, storage: measurement as WatchlistStorageReview | undefined ?? null });
 
 export async function loadMeasuredWatchlists(): Promise<MeasuredWatchlists> {
@@ -75,20 +74,18 @@ export async function addCandidateWatchlist(input: CandidateWatchInput, expected
   });
 }
 
+const editWatchlists = (change: WatchlistEdit): Promise<MeasuredWatchlists> =>
+  editBrowserLocalData('watchlists', { change, apply: current => applyWatchlistEdit(current, change), resultFrom: measuredWatchlists });
+
 export async function updateWatchContexts(name: string, edits: readonly WatchDomainContextEdit[]) {
   const changedAt = new Date().toISOString();
-  const captured = structuredClone(edits);
-  return updateBrowserLocalData('watchlists', current => {
-    const document = setWatchDomainContexts(current, name, captured.map(edit => ({ ...edit, input: { ...edit.input, changedAt } })));
-    return { document, resultFrom: measuredWatchlists };
-  });
+  return editWatchlists({ kind: 'contexts', name, edits: structuredClone(edits).map(edit => ({ ...edit, input: { ...edit.input, changedAt } })) });
 }
 
 /** Mark exactly the changes that were shown as reviewed. A change saved after that refuses the whole request. */
 export async function saveWatchlistReviews(name: string, shown: readonly Omit<OutstandingReviewRequest, 'reviewedAt'>[]): Promise<MeasuredWatchlists> {
   const reviewedAt = new Date().toISOString();
-  const requests = shown.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt }));
-  return updateBrowserLocalData('watchlists', current => ({ document: applyWatchlistReviews(current, name, requests), resultFrom: measuredWatchlists }));
+  return editWatchlists({ kind: 'review', name, requests: shown.map(({ domain, brandProfileId, token }) => ({ domain, brandProfileId, token, reviewedAt })) });
 }
 
 function boundedWatchlists(all: Watchlists): Watchlists {
@@ -184,5 +181,7 @@ export async function importWatchlists(value:unknown){return updateBrowserLocalD
 
 export async function exportWatchlists(){const blob=new Blob([serializeWatchlistExport(await loadWatchlists())],{type:'application/json'});downloadLocalFile(blob, `whoisleuth-watchlists-${new Date().toISOString().slice(0,10)}.json`);}
 
-export function watchlistHistoryDomains(entry:WatchlistEntry|null){return historyDomains(entry);}
-export function projectWatchlistDomainHistory(entry:WatchlistEntry|null,domain:string):WatchlistDomainHistory|null{return projectDomainHistory(entry,domain);}
+// Every entry here came from storage, whose reader and writer already normalised all of it.
+export const watchlistActiveDomains = ({ membershipRecovery, domainMetadata }: WatchlistEntry): string[] => membershipRecovery ? [] : domainMetadata.map(({ domain }) => domain);
+export const watchlistHistoryDomains = (entry: WatchlistEntry | null) => entry ? openedHistoryDomains(entry) : { domains: [], omittedDomains: 0 };
+export const projectWatchlistDomainHistory = (entry: WatchlistEntry | null, domain: string): WatchlistDomainHistory | null => entry ? projectOpenedDomainHistory(entry, domain) : null;

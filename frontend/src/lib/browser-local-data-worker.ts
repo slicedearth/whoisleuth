@@ -7,14 +7,13 @@ import {
   decodeLocalDataSnapshots,
   openedLocalDataSize,
   plaintextJsonCodec,
-  readLocalDataRecords,
   requireUsableCodec,
-  verifyLocalDataCapture,
   workerSignal,
   type BrowserLocalDataCodec,
   type CapturedLocalDataCollection,
   type LocalDataCollectionDefinition,
 } from './browser-local-data-content.ts';
+import { confirmSealedLocalData, openSealedLocalData } from './browser-local-data-sealed.ts';
 import type { LocalDataWorkerRequest, LocalDataWorkerResponse, OpenedLocalDataDocument } from './browser-local-data-worker-model.ts';
 
 type LocalWorkerOptions = Readonly<{ createWorker?: () => Worker; signal?: AbortSignal }>;
@@ -77,23 +76,14 @@ export async function decodeBrowserLocalDataSnapshots<T>(
   };
   try {
     if (!sealed) return await run({ kind: 'decode', input: { captured } }, [], reply => readDocuments(reply?.kind === 'decoded' ? reply.documents : undefined));
-    const collections = await Promise.all(captured.map(async (capture, index) => {
-      const definition = definitions[index]!;
-      await verifyLocalDataCapture(definition, capture, codec);
-      return { manifest: capture.manifest, records: await readLocalDataRecords(definition, capture.records,
-        record => sealed.open({ collection: definition.id, lookupKey: record.lookupKey, payload: record.payload, maximumBytes: definition.maximumBytes })) };
-    }));
+    const collections = await Promise.all(captured.map((capture, index) => openSealedLocalData(definitions[index]!, capture, codec, sealed)));
     // The opened bytes move to the worker, so the page keeps no second copy of them.
     const { entries, documents } = await run({ kind: 'read', collections }, collections.flatMap(({ records }) => records.map(({ buffer }) => buffer)), reply => {
       const entries = reply?.kind === 'read' ? reply.collections : undefined, documents = readDocuments(entries);
       if (entries!.some(({ ids }, index) => !Array.isArray(ids) || ids.length !== captured[index]!.records.length)) throw incomplete();
       return { entries: entries!, documents };
     });
-    for (const [index, { ids }] of entries.entries()) {
-      const definition = definitions[index]!, { records } = captured[index]!;
-      await readLocalDataRecords(definition, ids.map((id, place) => ({ id, lookupKey: records[place]!.lookupKey })),
-        record => sealed.confirm({ collection: definition.id, ...record }));
-    }
+    for (const [index, { ids }] of entries.entries()) await confirmSealedLocalData(definitions[index]!, captured[index]!, ids, sealed);
     requireUsableCodec(codec);
     return documents;
   } catch (cause) {

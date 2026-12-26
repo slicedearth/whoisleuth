@@ -391,7 +391,8 @@ export interface OutstandingView {
 /** What one review context has not yet covered, or null when nothing is waiting. */
 export function outstandingForReview(member: OutstandingMember, brandProfileId: string | null): OutstandingView | null {
   const review = member.reviews.find(item => item.brandProfileId === brandProfileId) ?? null;
-  const waiting = after(member, review?.through ?? 0);
+  // Without a review, everything that has its values is still waiting.
+  const waiting = review || member.shortened ? after(member, review?.through ?? 0) : member;
   let total = 0, through = 0, mayRepeat = 0, undated = false, firstAt: string | null = null, lastAt: string | null = null;
   const include = (item: Pick<OutstandingRun, 'n' | 'count' | 'firstAt' | 'lastAt' | 'undated'>, repeats: number) => {
     total += item.count; mayRepeat += repeats; undated ||= Boolean(item.undated);

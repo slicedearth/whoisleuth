@@ -6,6 +6,7 @@ import {
   decodeLocalDataJsonRecord,
   openLocalDataSnapshots,
   packLocalDataDocument,
+  encodeLocalDataRecords,
   plaintextJsonCodec,
   packLocalDataUpdate,
   prepareLocalDataContent,
@@ -17,6 +18,7 @@ import {
   type PreparedLocalDataContent,
   type SavedLocalDataDocument,
 } from './browser-local-data-content.ts';
+import { LOCAL_DATA_EDITS } from './local-data-edits.ts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from './bounded-json.ts';
 import { createBrandProfileId, MAX_PROFILE_STORE_BYTES, mergeBrandProfiles, type BrandProfile } from './analysis/brand-profile-model.ts';
 import { MAX_PROFILE_IMPORT_BYTES } from '../../../packages/contracts/workspace-portability.mts';
@@ -34,15 +36,25 @@ export type ReadLocalDataCollection = OpenedLocalDataDocument & Readonly<{ ids: 
 export type PackedLocalDataCollection = Readonly<{ serializedBytes: number; records: readonly Readonly<{ id: string; bytes: Uint8Array<ArrayBuffer> }>[] }> & SavedLocalDataDocument;
 
 export type BrandProfileFileMerge = ReturnType<typeof mergeBrandProfiles>;
+/**
+ * What an edit leaves to do: nothing, sealing these records, or saving these ones. It is always stated, so a reply that lost
+ * its records can never pass for an edit that changed nothing.
+ */
+export type LocalDataEditOutcome =
+  | Readonly<{ kind: 'unchanged' }>
+  | Readonly<{ kind: 'packed'; content: PackedLocalDataCollection }>
+  | Readonly<{ kind: 'prepared'; content: PreparedLocalDataContent }>;
 export type LocalDataWorkerRequest =
   | Readonly<{ kind: 'decode'; input: LocalDataDecodeRequest }>
   | Readonly<{ kind: 'read'; collections: readonly OpenedLocalDataCollection[] }>
   | Readonly<{ kind: 'pack' | 'prepare'; collection: string; input: unknown; update?: boolean }>
+  | Readonly<{ kind: 'edit'; collection: string; change: unknown; captured: CapturedLocalDataCollection } | { kind: 'edit'; collection: string; change: unknown; opened: OpenedLocalDataCollection }>
   | Readonly<{ kind: 'import-profiles'; current: readonly BrandProfile[]; file: Blob; nowIso: string }>;
 export type LocalDataWorkerResponse = LocalDataDecodeResponse
   | Readonly<{ kind: 'read'; collections: readonly ReadLocalDataCollection[] }>
   | Readonly<{ kind: 'packed'; collection: string; content: PackedLocalDataCollection }>
   | Readonly<{ kind: 'prepared'; collection: string; content: PreparedLocalDataContent }>
+  | Readonly<{ kind: 'edited'; collection: string; ids: readonly string[]; document: unknown; measurement?: unknown; outcome: LocalDataEditOutcome }>
   | Readonly<{ kind: 'profiles-merged'; result: BrandProfileFileMerge }>;
 
 function requestedDefinition(collection: unknown): AnyLocalDataCollectionDefinition {
@@ -51,7 +63,7 @@ function requestedDefinition(collection: unknown): AnyLocalDataCollectionDefinit
   return definition;
 }
 
-async function readOpenedCollections(collections: readonly OpenedLocalDataCollection[]): Promise<ReadLocalDataCollection[]> {
+async function readOpenedCollections(collections: readonly OpenedLocalDataCollection[], measured = true): Promise<ReadLocalDataCollection[]> {
   if (!Array.isArray(collections) || !collections.length || collections.length > MAX_LOCAL_DATA_COLLECTIONS
     || new Set(collections.map((entry) => entry?.manifest?.collection)).size !== collections.length) {
     throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
@@ -64,20 +76,46 @@ async function readOpenedCollections(collections: readonly OpenedLocalDataCollec
       throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} record count does not match its manifest.`);
     }
     const decoded = await readLocalDataRecords(definition, records, bytes => decodeLocalDataJsonRecord(decoder.decode(bytes), definition.maximumBytes));
-    output.push({ ids: decoded.map(({ id }) => id), collection: definition.id, ...reconstructLocalDataDocument(definition, manifest, decoded, true) });
+    output.push({ ids: decoded.map(({ id }) => id), collection: definition.id, ...reconstructLocalDataDocument(definition, manifest, decoded, measured) });
   }
   return output;
 }
 
 async function packCollection(definition: AnyLocalDataCollectionDefinition, input: unknown, update = false): Promise<PackedLocalDataCollection> {
-  const { content: { records, serializedBytes }, saved } = update ? packLocalDataUpdate(definition, input) : { content: packLocalDataDocument(definition, input), saved: {} };
+  const { content, saved } = update ? packLocalDataUpdate(definition, input) : { content: packLocalDataDocument(definition, input), saved: {} };
+  return { ...saved, ...await packedRecords(definition, content) };
+}
+
+async function packedRecords(definition: AnyLocalDataCollectionDefinition, { records, serializedBytes }: ReturnType<typeof packLocalDataUpdate>['content']): Promise<PackedLocalDataCollection> {
   const encoder = new TextEncoder();
   if (!Array.isArray(records) || records.length > definition.maximumRecords) throw new BrowserLocalDataError('LOCAL_DATA_RECORD_LIMIT', `${definition.label} exceeds its record limit.`);
   // The JSON text, its bounds and its identifier rules are those of the ordinary codec.
-  return { ...saved, serializedBytes, records: await Promise.all(records.map(async ({ id, value }) => {
+  return { serializedBytes, records: await Promise.all(records.map(async ({ id, value }) => {
     const { payload } = await plaintextJsonCodec.encode({ collection: definition.id, id, value, maximumBytes: definition.maximumBytes });
     return { id, bytes: encoder.encode(payload) };
   })) };
+}
+
+const sameBytes = (left: Uint8Array, right: Uint8Array) => left.length === right.length && left.every((byte, index) => byte === right[index]);
+
+/** Read one collection, make one known change and pack the result, with every check that reading and saving it apart would make. */
+async function editCollection(request: Extract<LocalDataWorkerRequest, { kind: 'edit' }>): Promise<Extract<LocalDataWorkerResponse, { kind: 'edited' }>> {
+  const definition = requestedDefinition(request.collection), apply = Object.hasOwn(LOCAL_DATA_EDITS, definition.id) ? LOCAL_DATA_EDITS[definition.id] : undefined;
+  if (!apply) throw new BrowserLocalDataError('INVALID_LOCAL_DATA_UPDATE', 'This change to browser-local data is unsupported.');
+  const sealed = 'opened' in request, { manifest } = sealed ? request.opened : request.captured;
+  if (manifest?.collection !== definition.id) throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'A browser-local snapshot is incomplete.');
+  const { document: current, ids } = sealed ? (await readOpenedCollections([request.opened], false))[0]!
+    : { ...(await openLocalDataSnapshots([definition], [request.captured], plaintextJsonCodec))[0]!, ids: [] };
+  const edited = apply(current as never, request.change as never);
+  const { content, saved: { saved: document = edited, ...measured } } = packLocalDataUpdate(definition, edited);
+  const output = { kind: 'edited' as const, collection: definition.id, ids, document, ...measured };
+  if (!sealed) return { ...output, outcome: { kind: 'prepared', content: await encodeLocalDataRecords(definition, content, plaintextJsonCodec,
+    ({ id, value }) => plaintextJsonCodec.encode({ collection: definition.id, id, value, maximumBytes: definition.maximumBytes })) } };
+  const packed = await packedRecords(definition, content), { records } = request.opened;
+  // Sealing gives equal records other bytes, so an edit that changed nothing is recognised here.
+  const unchanged = manifest.schemaVersion === definition.schemaVersion && packed.records.length === records.length
+    && packed.records.every(({ bytes }, index) => sameBytes(bytes, records[index]!));
+  return { ...output, outcome: unchanged ? { kind: 'unchanged' } : { kind: 'packed', content: packed } };
 }
 
 /** One bounded operation; no storage, network or commit access. */
@@ -90,6 +128,7 @@ export async function runLocalDataWorkerRequest(request: LocalDataWorkerRequest)
         const definition = requestedDefinition(request.collection);
         return { kind: 'packed', collection: definition.id, content: await packCollection(definition, request.input, request.update) };
       }
+      case 'edit': return await editCollection(request);
       case 'prepare': {
         const definition = requestedDefinition(request.collection);
         return { kind: 'prepared', collection: definition.id, content: await prepareLocalDataContent(definition, request.input, plaintextJsonCodec, { update: request.update ?? false }) };

@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import WatchConditionList from '#lib/components/WatchConditionList.svelte';
   import WatchConditionPreview from '#lib/components/WatchConditionPreview.svelte';
   import { watchContextBrandDisplay, type WatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
+  import { afterPaint } from '#lib/after-paint.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
   import type { WatchlistEntry } from '#lib/watchlists.ts';
   import { updateWatchContexts } from '#lib/watchlists.ts';
@@ -20,7 +21,12 @@
     entry,
     onrefresh,
     brandNames,
-  }: { name: string; entry: WatchlistEntry; onrefresh: () => Promise<unknown>; brandNames: WatchBrandNames } = $props();
+    whole = false,
+  }: {
+    name: string; entry: WatchlistEntry; onrefresh: () => Promise<unknown>; brandNames: WatchBrandNames;
+    /** Draw a page of contexts at once, for a link to something below them. */
+    whole?: boolean;
+  } = $props();
   const contextControlsId = $props.id();
   let filter = $state('all'),
     search = $state(''),
@@ -51,6 +57,9 @@
     ),
   );
   const PAGE_SIZE = 200;
+  /** The contexts that come with each frame of a page. */
+  const FRAME_ROWS = 25;
+  let drawn = $state(FRAME_ROWS);
   let contextsHeading = $state<HTMLHeadingElement>();
   const filteredRows = $derived(
     all
@@ -66,7 +75,15 @@
   const pageCount = $derived(Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE)));
   const currentPage = $derived(Math.min(page, pageCount));
   const rows = $derived(filteredRows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
+  const complete = $derived(whole || drawn >= rows.length);
+  const drawnRows = $derived(complete ? rows : rows.slice(0, drawn));
   $effect(() => { filter; search; sort; page = 1; });
+  $effect.pre(() => { name; filter; search; sort; currentPage; untrack(() => { drawn = FRAME_ROWS; }); });
+  $effect(() => {
+    if (complete) { drawn = PAGE_SIZE; return; }
+    drawn;
+    return afterPaint(() => { drawn += FRAME_ROWS; });
+  });
   const chosen = $derived(all.filter((row) => selected.has(row.key)));
   type ContextRow = (typeof all)[number];
   function conditionReviews({ domain, context }: ContextRow) {
@@ -209,8 +226,8 @@
     >{rows.length} contexts shown on this page · {filteredRows.length} matching · {all.length} retained; {chosen.length} selected across pages and filters. Every bulk edit
     lists its exact selected contexts before saving.</p
   >
-  <div class="metadata-grid"
-    >{#each rows as row, index (row.key)}<article>
+  <div class="metadata-grid" aria-busy={!complete}
+    >{#each drawnRows as row, index (row.key)}<article>
         <label
           ><input
             type="checkbox"

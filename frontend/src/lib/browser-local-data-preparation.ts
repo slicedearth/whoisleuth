@@ -2,13 +2,14 @@ import { BrowserWorkerUnavailableError, runBrowserWorkerOperation } from './brow
 import {
   BrowserLocalDataError, prepareLocalDataContent, plaintextJsonCodec, assertPreparedLocalDataContent, encodeLocalDataRecords,
   requireUsableCodec, workerSignal,
-  type AnyLocalDataCollectionDefinition, type BrowserLocalDataCodec, type PreparedLocalDataContent,
+  type AnyLocalDataCollectionDefinition, type BrowserLocalDataCodec, type CapturedLocalDataCollection, type EditedLocalDataContent, type PreparedLocalDataContent,
 } from './browser-local-data-content.ts';
+import { confirmSealedLocalData, openSealedLocalData } from './browser-local-data-sealed.ts';
 import type { BrandProfileFileMerge, LocalDataWorkerRequest, LocalDataWorkerResponse, PackedLocalDataCollection } from './browser-local-data-worker-model.ts';
 import type { BrandProfile } from './analysis/brand-profile-model.ts';
 import { MAX_PROFILE_IMPORT_BYTES } from '../../../packages/contracts/workspace-portability.mts';
 
-type LocalWorkerOptions = Readonly<{ createWorker?: () => Worker; signal?: AbortSignal }>;
+type LocalWorkerOptions = Readonly<{ createWorker?: () => Worker; signal?: AbortSignal; transfer?: readonly Transferable[] }>;
 
 function preparationFailure(cause: unknown): never {
   if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
@@ -52,8 +53,10 @@ async function runPreparation<Result>(
   }
 }
 
-function readPackedCollection(definition: AnyLocalDataCollectionDefinition, reply: LocalDataWorkerResponse | null): PackedLocalDataCollection {
-  const content = reply?.kind === 'packed' && reply.collection === definition.id ? reply.content : null;
+const readPackedCollection = (definition: AnyLocalDataCollectionDefinition, reply: LocalDataWorkerResponse | null) =>
+  readPackedRecords(definition, reply?.kind === 'packed' && reply.collection === definition.id ? reply.content : null);
+
+function readPackedRecords(definition: AnyLocalDataCollectionDefinition, content: PackedLocalDataCollection | null | undefined): PackedLocalDataCollection {
   if (!content || !Number.isSafeInteger(content.serializedBytes) || content.serializedBytes < 0 || content.serializedBytes > definition.maximumBytes
     || !Array.isArray(content.records) || content.records.length > definition.maximumRecords
     || content.records.some(record => !(record?.bytes instanceof Uint8Array) || !record.bytes.length || record.bytes.length > definition.maximumBytes)) {
@@ -105,6 +108,56 @@ export async function prepareBrowserLocalDataContent(
     assertPreparedLocalDataContent(definition, reply.content, codec.id);
     return reply.content;
   }, options).catch(cause => { if (definition.openedSizeFactor) return withoutWorker(cause); throw cause; });
+}
+
+/**
+ * Make one known change to a captured collection in a single worker: it reads the records, changes them and packs them again by
+ * the same code that reads and saves them apart. Keys stay here, as they do for a read and a save. Null means that no worker
+ * could be started and that nothing was sent to one. Every later failure is reported.
+ */
+export async function editBrowserLocalDataContent(
+  definition: AnyLocalDataCollectionDefinition, capture: CapturedLocalDataCollection, codec: BrowserLocalDataCodec, change: unknown, options: LocalWorkerOptions = {},
+): Promise<EditedLocalDataContent | null> {
+  const { sealed } = codec;
+  if (codec !== plaintextJsonCodec && !sealed || (!options.createWorker && typeof Worker === 'undefined')) return null;
+  const { BROWSER_LOCAL_COLLECTIONS } = await import('./browser-local-data-definitions.ts');
+  if (!BROWSER_LOCAL_COLLECTIONS.some((canonical: object) => canonical === definition)) return null;
+  const incomplete = () => new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', 'Browser-local preparation returned an incomplete or unexpected collection.');
+  const readEdited = (reply: LocalDataWorkerResponse | null) => {
+    if (reply?.kind !== 'edited' || reply.collection !== definition.id || !reply.document || typeof reply.document !== 'object') throw incomplete();
+    if (sealed && (!Array.isArray(reply.ids) || reply.ids.length !== capture.records.length)) throw incomplete();
+    const { outcome } = reply;
+    // Equal plain records are recognised by their digest when they are saved, so only sealed ones may be reported as unchanged.
+    // Records of an earlier format are never up to date.
+    if (outcome?.kind === 'unchanged' && sealed && !('content' in outcome) && capture.manifest.schemaVersion === definition.schemaVersion) return reply;
+    if (outcome?.kind === 'packed' && sealed) readPackedRecords(definition, outcome.content);
+    else if (outcome?.kind === 'prepared' && !sealed) assertPreparedLocalDataContent(definition, outcome.content, codec.id);
+    else throw incomplete();
+    return reply;
+  };
+  try {
+    const opened = sealed ? await openSealedLocalData(definition, capture, codec, sealed) : null;
+    const work = { kind: 'edit' as const, collection: definition.id, change };
+    const { document, measurement, ids, outcome } = await runPreparation(opened ? { ...work, opened } : { ...work, captured: capture }, readEdited,
+      { ...options, ...workerSignal(codec, options.signal), ...(opened ? { transfer: opened.records.map(({ buffer }) => buffer) } : {}) });
+    const edited = { document, ...(measurement === undefined ? {} : { measurement }) };
+    if (outcome.kind === 'prepared') return { ...edited, outcome: 'prepared', content: outcome.content };
+    if (!sealed) throw incomplete();
+    await confirmSealedLocalData(definition, capture, ids, sealed);
+    const saved = outcome.kind === 'unchanged' ? { outcome: outcome.kind } : { outcome: 'prepared' as const,
+      content: await encodeLocalDataRecords(definition, outcome.content, codec, ({ id, bytes }) => sealed.seal({ collection: definition.id, id, bytes }), options.signal) };
+    requireUsableCodec(codec);
+    return { ...edited, ...saved };
+  } catch (cause) {
+    requireUsableCodec(codec);
+    if (cause instanceof BrowserLocalDataError && cause.cause instanceof BrowserWorkerUnavailableError) {
+      if (options.signal?.aborted) throw new DOMException('Browser-local preparation was cancelled.', 'AbortError');
+      return null;
+    }
+    // A record that cannot be read and a change that is refused keep their own reasons.
+    if (cause instanceof BrowserLocalDataError) throw cause.cause instanceof BrowserLocalDataError ? cause.cause : cause;
+    return preparationFailure(cause);
+  }
 }
 
 export async function mergeBrowserBrandProfileFile(

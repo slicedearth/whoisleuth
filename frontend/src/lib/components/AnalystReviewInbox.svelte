@@ -105,7 +105,9 @@
   const currentItem = $derived(filtered.find(item => item.id === expanded));
   const currentBaseline = $derived(createReviewSessionBaseline(filtered, { sourcesAvailable, truncated: inbox.truncated }));
   const position = $derived<ReviewSessionPosition>({
-    question: null, baseline: currentBaseline,
+    question: null,
+    // The evidence of every matching item. Only saving or comparing a position needs it.
+    get baseline() { return currentBaseline; },
     filters: { queue, attentionOnly, focusedCaseId, kind: kindFilter, source: sourceFilter, age: ageFilter, caseQuery: caseFilter,
       priority: priorityFilter, nextAction: nextActionFilter, evidenceFamily: evidenceFamilyFilter, lifecycle: lifecycleFilter },
     selected: currentItem ? { id: currentItem.id, subjectKey: currentItem.subjectKey, materialFingerprint: currentItem.materialFingerprint, caseId: currentItem.caseId } : null,

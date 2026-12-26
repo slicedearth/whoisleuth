@@ -3,6 +3,7 @@
   import EvidenceTimestamp from './EvidenceTimestamp.svelte';
   import Pagination from './Pagination.svelte';
   import WatchConditionList from './WatchConditionList.svelte';
+  import { afterPaint } from '../after-paint.ts';
   import { watchContextBrandDisplay, type WatchBrandNames } from '../analysis/watchlist-context-labels.ts';
   import type { WaitingWatchlistRow } from '../analysis/watchlist-review-rows.ts';
   import { restoreSubmittedFocus } from '../controllers/submitted-draft.ts';
@@ -15,7 +16,7 @@
 
   type ShownChange = Readonly<{ domain: string; brandProfileId: string | null; token: string }>;
   let {
-    id, name, rows, record, shared = false, truncated = false, checked, brandNames = new Map(), focusedDomain = '', disabled = false,
+    id, name, rows, record, shared = false, truncated = false, checked, brandNames = new Map(), focusedDomain = '', whole = false, disabled = false,
     onreview, onreschedule, onreason, onhistory,
   }: {
     id: string;
@@ -29,6 +30,8 @@
     checked: ReadonlyMap<string, WatchlistComparableRecord>;
     brandNames?: WatchBrandNames;
     focusedDomain?: string;
+    /** Draw a page of rows at once, because something below them is about to get the focus. */
+    whole?: boolean;
     disabled?: boolean;
     /** Both resolve once the saved result is on screen and reject without changing anything. */
     onreview: (shown: readonly ShownChange[]) => Promise<void>;
@@ -39,12 +42,16 @@
   } = $props();
 
   const PAGE_SIZE = 25, SHOWN_FIELDS = 4;
-  let page = $state(1), busy = $state(false), message = $state(''), error = $state('');
+  /** The rows that come with the first frame of a page, and with each frame after it. */
+  const FIRST_ROWS = 5, MORE_ROWS = 10;
+  let page = $state(1), drawn = $state(FIRST_ROWS), busy = $state(false), saving = $state(''), message = $state(''), error = $state('');
   let dates = $state<Record<string, string>>({});
   let section = $state<HTMLElement>(), heading = $state<HTMLHeadingElement>();
   const pageCount = $derived(Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
   const currentPage = $derived(Math.min(page, pageCount));
   const shown = $derived(rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
+  const complete = $derived(whole || drawn >= shown.length);
+  const drawnRows = $derived(complete ? shown : shown.slice(0, drawn));
   const reviewable = $derived(shown.filter(row => row.item.watchlistReview));
   const active = $derived(rows.filter(row => !row.setAside));
   const domains = $derived(new Set(active.map(row => row.domain)).size);
@@ -55,13 +62,19 @@
   });
   const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
-  $effect.pre(() => { name; untrack(() => { page = 1; message = ''; error = ''; dates = {}; }); });
+  $effect.pre(() => { name; untrack(() => { page = 1; message = ''; error = ''; saving = ''; dates = {}; }); });
   $effect.pre(() => {
     const domain = focusedDomain;
     untrack(() => {
       const index = domain ? rows.findIndex(row => row.domain === domain) : -1;
       if (index >= 0) page = Math.floor(index / PAGE_SIZE) + 1;
     });
+  });
+  $effect.pre(() => { name; currentPage; untrack(() => { drawn = FIRST_ROWS; }); });
+  $effect(() => {
+    if (complete) { drawn = PAGE_SIZE; return; }
+    drawn;
+    return afterPaint(() => { drawn += MORE_ROWS; });
   });
 
   const rowId = (row: WaitingWatchlistRow, index: number) =>
@@ -76,18 +89,24 @@
     heading?.focus();
   }
 
-  async function save(position: number, work: () => Promise<void>, saved: string) {
+  async function save(position: number, target: string, work: () => Promise<void>, saved: string) {
     if (busy || disabled) return;
     const origin = document.activeElement, selectedName = name;
     busy = true;
-    message = error = '';
+    saving = target;
+    message = 'Saving…';
+    error = '';
     try {
       await work();
       if (name === selectedName) message = saved;
     } catch (cause) {
-      if (name === selectedName) error = cause instanceof Error ? cause.message : 'The review could not be saved. Nothing was changed.';
+      if (name === selectedName) {
+        message = '';
+        error = cause instanceof Error ? cause.message : 'The review could not be saved. Nothing was changed.';
+      }
     } finally {
       busy = false;
+      saving = '';
       await tick();
       const stayed = error && origin instanceof HTMLElement && origin.isConnected ? origin : null;
       const next = section?.querySelectorAll<HTMLElement>('.waiting-row h4').item(Math.min(position, shown.length - 1));
@@ -95,12 +114,13 @@
     }
   }
 
-  const review = (selected: readonly WaitingWatchlistRow[], position: number) => {
+  const EVERY_ROW = 'page';
+  const review = (selected: readonly WaitingWatchlistRow[], position: number, target = selected[0]!.key) => {
     const requests = selected.flatMap(({ domain, brandProfileId, item }) => item.watchlistReview ? [{ domain, brandProfileId, token: item.watchlistReview.token }] : []);
-    return save(position, () => onreview(requests), requests.length === 1
+    return save(position, target, () => onreview(requests), requests.length === 1
       ? `The changes to ${label(selected[0]!)} are marked as reviewed.` : `${requests.length} domains are marked as reviewed.`);
   };
-  const reschedule = (row: WaitingWatchlistRow, position: number, date: string) => save(position,
+  const reschedule = (row: WaitingWatchlistRow, position: number, date: string) => save(position, '',
     () => onreschedule!(row, date ? `${date}T00:00:00.000Z` : null), date ? `The next review date for ${label(row)} is saved.` : `The review date for ${label(row)} is cleared.`);
 </script>
 
@@ -127,8 +147,8 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   {#if rows.length}
-    <ol class="waiting-rows">
-      {#each shown as row, index (row.key)}
+    <ol class="waiting-rows" aria-busy={!complete}>
+      {#each drawnRows as row, index (row.key)}
         {const changes = $derived(row.view ? outstandingChangeSummaries(row.view) : [])}
         {const limit = $derived(row.view ? outstandingLimitNote(row.view) : null)}
         {const brand = $derived(brandLabel(row))}
@@ -161,7 +181,13 @@
             {/if}
           {/if}
           <div class="actions toolbar">
-            {#if row.item.watchlistReview}<button class="btn small" disabled={busy || disabled} aria-label="Mark as reviewed: changes to {label(row)}" onclick={() => void review([row], index)}>Mark as reviewed</button>{/if}
+            {#if row.item.watchlistReview}
+              <button class="btn small" disabled={busy || disabled}
+                aria-label={saving === row.key ? `Saving… review for ${label(row)}` : `Mark as reviewed: changes to ${label(row)}`}
+                onclick={() => void review([row], index)}>
+                {saving === row.key ? 'Saving…' : 'Mark as reviewed'}
+              </button>
+            {/if}
             {#if onreason && row.conditions.length}<button class="btn small" disabled={busy || disabled} aria-label="Change watch reason for {label(row)}" onclick={() => onreason(row)}>Change watch reason</button>{/if}
             {#if onhistory}<button class="btn small" aria-label="History of {row.domain}" onclick={() => onhistory(row.domain)}>History</button>{/if}
             <a href={`/cases?domain=${encodeURIComponent(row.domain)}`} aria-label="Cases for {row.domain}">Cases</a>
@@ -170,7 +196,7 @@
       {/each}
     </ol>
     <div class="footer">
-      {#if reviewable.length > 1}<button class="btn" disabled={busy || disabled} onclick={() => void review(reviewable, 0)}>Mark the {reviewable.length} shown here as reviewed</button>{/if}
+      {#if complete && reviewable.length > 1}<button class="btn" disabled={busy || disabled} onclick={() => void review(reviewable, 0, EVERY_ROW)}>{saving === EVERY_ROW ? 'Saving…' : `Mark the ${reviewable.length} shown here as reviewed`}</button>{/if}
       <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Pages of changes awaiting review" />
     </div>
   {/if}

@@ -497,12 +497,17 @@ function caseItems(records: readonly CaseRecord[], nowIso: string, settledSubjec
   return items;
 }
 
+/** Preserve lazy detail and review-token getters when adding Case context or lifecycle information. */
+function copyWith<T extends object, U extends object>(item: T, parts: U): Omit<T, keyof U> & U {
+  return Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(item), ...Object.getOwnPropertyDescriptors(parts) }) as Omit<T, keyof U> & U;
+}
+
 /** Name the one Case that covers a changed hostname. Several matches are counted, never chosen between. */
 function withRelatedCase(item: AnalystReviewItem, cases: ReadonlyMap<string, readonly CaseRecord[]>): AnalystReviewItem {
   const related = item.caseDomain ? cases.get(item.caseDomain) ?? [] : [];
   if (!related.length) return item;
-  return related.length === 1 ? { ...item, caseId: related[0]!.id, detail: `${item.detail} Related Case: ${related[0]!.domain}.` }
-    : { ...item, detail: `${item.detail} ${related.length} Cases match this hostname.` };
+  return related.length === 1 ? copyWith(item, { caseId: related[0]!.id, get detail() { return `${item.detail} Related Case: ${related[0]!.domain}.`; } })
+    : copyWith(item, { get detail() { return `${item.detail} ${related.length} Cases match this hostname.`; } });
 }
 
 function casesByHostname(records: readonly CaseRecord[]): Map<string, CaseRecord[]> {
@@ -703,7 +708,7 @@ export function buildAnalystReviewInbox(
     ...(Array.isArray(input.projectedItems) ? input.projectedItems : []),
   ];
   const review = prepareAnalystReviewLifecycle(input.reviewState, nowIso);
-  // Copying a watchlist item would calculate its text and review token, so the items are ranked first. A related Case only adds to the text.
+  // The text and the review token of a watchlist item are calculated when they are read, which ranking does not do. A related Case only adds to the text.
   const lifecycles = new Map(all.map((item) => [item, review.evaluate(item)] as const));
   const watchedItems = new Set((watched?.rows ?? []).map(row => row.item));
   const currentSubjects = new Set([
@@ -721,7 +726,7 @@ export function buildAnalystReviewInbox(
   for (const item of orphanedItems) lifecycles.set(item, item.lifecycle);
   const combinedItems: AnalystReviewItem[] = [...all, ...orphanedItems];
   const items = retainTopAnalystReviewItems(combinedItems, { now: nowIso, lifecycleOf: (item) => lifecycles.get(item) }).items
-    .map((item): AnalystReviewInboxItem => ({ ...(watchedItems.has(item) ? withRelatedCase(item, related) : item), lifecycle: lifecycles.get(item)! }));
+    .map((item): AnalystReviewInboxItem => copyWith(watchedItems.has(item) ? withRelatedCase(item, related) : item, { lifecycle: lifecycles.get(item)! }));
   const admission = buildAdmission(combinedItems, items, projected);
   const counts = Object.fromEntries([
     ...ANALYST_REVIEW_KINDS.map((kind) => [kind, 0]), ['all', items.length], ['overdue', 0],

@@ -1065,8 +1065,10 @@ export function watchlistHistoryCategory(field: string): string | null {
  *
  * @param {object | null | undefined} entry
  */
-export function watchlistHistoryDomains(entry: unknown) {
-  const normalized = normalizeWatchlistHistory(entry);
+export const watchlistHistoryDomains = (entry: unknown) => openedHistoryDomains(normalizeWatchlistHistory(entry));
+
+/** The same choices for an entry that storage opened, which is already normalised. */
+export function openedHistoryDomains(normalized: WatchlistEntry) {
   const current = new Set<string>();
   const historical = new Set<string>();
   for (const record of [...normalized.results, ...normalized.baseline]) {
@@ -1097,10 +1099,13 @@ export const normalizeWatchlistHistory = (entry: unknown): WatchlistEntry =>
  * @param {object | null | undefined} entry
  * @param {unknown} domain
  */
-export function projectWatchlistDomainHistory(entry: unknown, domain: unknown) {
+export const projectWatchlistDomainHistory = (entry: unknown, domain: unknown) =>
+  normalizeDomain(domain) ? projectOpenedDomainHistory(normalizeWatchlistHistory(entry), domain) : null;
+
+/** The same view of an entry that storage opened, which is already normalised. */
+export function projectOpenedDomainHistory(normalized: WatchlistEntry, domain: unknown) {
   const normalizedDomain = normalizeDomain(domain);
   if (!normalizedDomain) return null;
-  const normalized = normalizeWatchlistHistory(entry);
   const events: WatchlistDomainHistoryEvent[] = [];
   const checkTimes = normalized.history.map(event => event.checkedAt).filter(time => time !== null).sort();
   let materialChangeCount = 0;

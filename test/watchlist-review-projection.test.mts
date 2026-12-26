@@ -91,8 +91,15 @@ test('ranking many changed domains calculates no text or token for them, and rea
   // The order in which the parts are read does not change them, and the inbox shows the same ones.
   const again = waitingWatchlistRows({ Review: entry }, at(4)).lists.get('Review')![0]!.item, reversed = [again.watchlistReview!.token, again.materialFingerprint, again.detail, again.title];
   assert.deepEqual(reversed.reverse(), known);
-  const shown = inbox({ watchlists: { Review: entry } }, at(4)).items;
+  // Listing them in the inbox, also beside a Case, calculates no more than ranking them did.
+  const cases = [createCase({ domain: names[1]! })];
+  let shown: AnalystReviewInbox['items'] = [];
+  const listing = digests(() => { shown = inbox({ watchlists: { Review: entry }, cases }, at(4)).items.filter(item => item.kind === 'watchlist_change'); });
+  assert.ok(listing <= 2 * names.length + 10, `the inbox calculates what is read, not ${listing} digests`);
   assert.deepEqual(shown.map(item => item.subjectKey), rows.map(item => item.item.subjectKey));
+  const beside = shown.find(item => item.caseDomain === names[1])!, alone = rows.find(item => item.domain === names[1])!.item;
+  assert.deepEqual([beside.caseId, beside.detail], [cases[0]!.id, `${alone.detail} Related Case: ${names[1]}.`]);
+  assert.deepEqual(Object.keys({ ...shown[0]! }).sort(), [...Object.keys(rows[0]!.item), 'lifecycle'].sort());
   assert.deepEqual([shown[0]!.title, shown[0]!.detail, shown[0]!.materialFingerprint, shown[0]!.watchlistReview!.token], known);
 });
 

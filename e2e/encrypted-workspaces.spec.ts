@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
-import type { Page, Route } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { DEFAULT_DATABASE, directoryRows, indicator, namedDatabase, openArchive, openManager, SELECTION, switchWorkspace } from './browser-workspace-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, openDashboardSecondaryWorkspaces, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, openBulkFilters, openDashboardSecondaryWorkspaces, runBulkScan, useTheme } from './helpers';
 import { downloadEncryptedWorkspaceArchive } from './workspace-backup';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildWorkspaceArchive, readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -11,8 +12,10 @@ import { decryptWorkspaceArchive, encryptWorkspaceArchive } from '../packages/wo
 import { createCase as createCaseThroughForm, openCaseResponseWorkspace } from './case-test-fixtures';
 import { openCaseSection, openConsoleView, openInboxReview, inboxReviewControls } from './console-navigation';
 import { FILE_BYTES, FILE_NAME, openRetainedFiles, selectOriginal, storedFiles } from './case-attachment-fixtures';
-import { mailWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
-import { serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { mailWatchlistRows, noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
+import { LARGE_SAVE_WORKERS, routeLargeSaveWorkers, type LargeSaveWorker } from './local-worker-fixtures';
+import { normalizeWatchlistStore, serializeWatchlistExport, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION } from '../packages/contracts/workspace-portability.mts';
 
 const cancelledLockDiagnostics = new WeakMap<Page, { events: unknown[]; omitted: number }>();
 test.afterEach(async ({ page }, testInfo) => {
@@ -133,29 +136,6 @@ test('saved inbox positions protect review drafts and stay outside encrypted por
   await expect(item.getByLabel('Rationale', { exact: true })).toHaveValue('This unfinished review must remain in the encrypted working workspace.');
 });
 
-/** A save of a large list first reads it again and then prepares it, each in a worker of its own from the same script. */
-const LARGE_SAVE_WORKERS = ['verification', 'preparation'] as const;
-type LargeSaveWorker = typeof LARGE_SAVE_WORKERS[number];
-/** Ask for the script of every worker under an address of its own, so that a test can tell them apart and no cache answers. */
-async function routeLargeSaveWorkers(page: Page, answer: (worker: LargeSaveWorker, route: Route) => Promise<void>) {
-  await page.addInitScript(() => {
-    let started = 0;
-    window.Worker = class extends Worker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        const address = new URL(url, location.href);
-        address.searchParams.set('worker', options?.name ?? '');
-        address.searchParams.set('started', `${performance.timeOrigin}-${++started}`);
-        super(address, options);
-      }
-    };
-  });
-  await page.route('**/browser-local-data.worker*', route => {
-    const name = new URL(route.request().url()).searchParams.get('worker');
-    const worker = LARGE_SAVE_WORKERS.find(known => name?.endsWith(known));
-    return worker ? answer(worker, route) : route.continue();
-  });
-}
-
 /** An unlocked workspace with one list that is large enough for the local worker, and what is stored for it. */
 async function largeEncryptedList(page: Page) {
   let saved: WatchlistCollection = {};
@@ -171,6 +151,12 @@ async function largeEncryptedList(page: Page) {
 }
 
 const reviewLarge = (page: Page) => page.getByRole('button', { name: /^Mark as reviewed: changes to large/u }).first();
+const SMALL_LIST = Buffer.from(serializeWatchlistExport(saveWatchlistRows({}, 'Small', mailWatchlistRows('small', 2, 0), 0)));
+/** A review reads, changes and prepares the lists in one worker. An import reads them in one worker and prepares them in the next. */
+const LARGE_SAVES = [
+  { workers: ['preparation'], start: (page: Page) => reviewLarge(page).click() },
+  { workers: LARGE_SAVE_WORKERS, start: (page: Page) => page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'small.json', mimeType: 'application/json', buffer: SMALL_LIST }) },
+] as const satisfies readonly { workers: readonly LargeSaveWorker[]; start: (page: Page) => Promise<void> }[];
 
 test('a large encrypted save whose worker cannot start says that nothing was saved, and works when it is tried again', async ({ page }) => {
   let failing: LargeSaveWorker | null = null;
@@ -181,20 +167,22 @@ test('a large encrypted save whose worker cannot start says that nothing was sav
   });
   const { list, storedList, stored } = await largeEncryptedList(page);
   await list.getByRole('button', { name: 'History', exact: true }).click();
-  const failure = page.getByRole('alert').filter({ hasText: 'worker is unavailable' });
-  for (const worker of LARGE_SAVE_WORKERS) {
+  const failure = page.getByRole('alert').or(page.getByRole('status')).filter({ hasText: 'worker is unavailable' });
+  for (const { workers, start } of LARGE_SAVES) for (const [place, worker] of workers.entries()) {
     failing = worker;
     requested.length = 0;
-    await reviewLarge(page).click();
-    await expect(failure).toContainText(worker);
-    expect(requested, 'nothing starts after the worker that failed').toEqual(LARGE_SAVE_WORKERS.slice(0, LARGE_SAVE_WORKERS.indexOf(worker) + 1));
+    await start(page);
+    await expect.poll(() => requested, 'nothing starts after the worker that failed').toEqual(workers.slice(0, place + 1));
+    await expect(failure.filter({ hasText: worker })).toBeVisible();
     await expect(list.getByRole('cell').nth(3)).toHaveText('900');
     expect(await storedList()).toEqual(stored);
   }
   failing = null;
+  requested.length = 0;
   await reviewLarge(page).click();
-  await expect(list.getByRole('cell').nth(3)).not.toHaveText('900');
-  await expect(failure).toHaveCount(0);
+  await expect(list.getByRole('cell').nth(3)).toHaveText('899');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requested, 'one worker does all of a review').toEqual(['preparation']);
   expect(await storedList()).not.toEqual(stored);
 });
 
@@ -223,24 +211,24 @@ test('leaving a large encrypted list while its worker is loading keeps the works
   await expect(list).toHaveCount(0);
   await lockedAgain();
 
-  const saveSlowly = async (heldWorker: LargeSaveWorker) => {
+  const saveSlowly = async (heldWorker: LargeSaveWorker, start: (page: Page) => Promise<void>) => {
     slow = null;
     await unlock(page, row.name);
     await expect(list.getByRole('cell').nth(3)).toHaveText('900');
     await list.getByRole('button', { name: 'History', exact: true }).click();
     slow = heldWorker;
-    await reviewLarge(page).click();
+    await start(page);
     await workerRequested();
   };
   // Nothing is prepared before the held worker has answered, so leaving saves nothing, however the browser ends that worker.
-  for (const heldWorker of LARGE_SAVE_WORKERS) {
-    await saveSlowly(heldWorker);
+  for (const { workers, start } of LARGE_SAVES) for (const heldWorker of workers) {
+    await saveSlowly(heldWorker, start);
     await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
     await lockedAgain();
     expect(await storedList()).toEqual(stored);
     arrive();
   }
-  await saveSlowly('preparation');
+  await saveSlowly('preparation', LARGE_SAVES[0].start);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page).toHaveURL(/\/login/u);
   arrive();
@@ -361,6 +349,112 @@ async function replacementForm(page: Page, name: string) {
   await copy.getByLabel('Confirm replacement passphrase', { exact: true }).fill(BACKUP_PASSWORD);
   return copy;
 }
+
+/**
+ * The times below are written out, so that nothing the application calculates decides what is expected. A supplied time says
+ * when its publisher was asked. A received time is only this computer's clock, and orders the checks of its domain.
+ */
+const CHECKS = [
+  { domain: 'received-a.example', state: 'registered', received: '2026-09-01T01:10:01.001Z' },
+  { domain: 'supplied-a.example', state: 'registered', supplied: '2026-09-01T02:05:02.002Z', received: '2026-09-01T02:10:12.012Z' },
+  { domain: 'received-b.example', state: 'registered', received: '2026-09-01T03:10:03.003Z' },
+  { domain: 'supplied-b.example', state: 'registered', supplied: '2026-09-01T04:05:04.004Z', received: '2026-09-01T04:10:14.014Z' },
+  { domain: 'received-a.example', state: 'available', received: '2026-09-01T05:10:05.005Z' },
+  { domain: 'supplied-a.example', state: 'available', supplied: '2026-09-01T06:05:06.006Z', received: '2026-09-01T06:10:16.016Z' },
+] as const;
+const SAVED_AT = '2026-09-01T06:30:26.026Z', REVIEWED_AT = '2026-09-01T07:30:07.007Z', REOPENED_AT = '2026-09-01T08:00:28.028Z', EXPORTED_AT = ['2026-09-01T07:00:29.029Z', '2026-09-01T09:00:09.009Z'] as const;
+const EXPECTED_MEMBERS = [
+  { domain: 'received-a.example', observedAt: '2026-09-01T05:10:05.005Z', observedAtBasis: 'receipt' },
+  { domain: 'received-b.example', observedAt: '2026-09-01T03:10:03.003Z', observedAtBasis: 'receipt' },
+  { domain: 'supplied-a.example', observedAt: '2026-09-01T06:05:06.006Z' },
+  { domain: 'supplied-b.example', observedAt: '2026-09-01T04:05:04.004Z' },
+];
+const EXPECTED_CHECKS = ['2026-09-01T01:10:01.001Z', '2026-09-01T02:05:02.002Z', '2026-09-01T03:10:03.003Z', '2026-09-01T04:05:04.004Z', '2026-09-01T05:10:05.005Z', '2026-09-01T06:05:06.006Z'];
+
+test('source, receipt, list and review times survive a save, a review, a lock and an export unchanged', async ({ page }) => {
+  let lookup: typeof CHECKS[number] = CHECKS[0];
+  await page.route('**/api/lookup?*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+    ...('supplied' in lookup ? { observedAt: lookup.supplied } : {}),
+    availability: { applicable: true, domain: lookup.domain, state: lookup.state, confidence: 'high' },
+    diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  }) }));
+  const workers: LargeSaveWorker[] = [];
+  await routeLargeSaveWorkers(page, async (worker, route) => { workers.push(worker); await route.continue(); });
+  await page.goto('/dashboard');
+  const { name } = await createEncrypted(page, 'Original times'); await unlock(page, name);
+
+  await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Bulk', exact: true }).click();
+  for (lookup of CHECKS) {
+    await page.clock.setFixedTime(lookup.received);
+    await runBulkScan(page, [lookup.domain]);
+    await openBulkFilters(page);
+    await page.getByRole('button', { name: 'Select matched', exact: true }).click();
+    await page.clock.setFixedTime(SAVED_AT);
+    await page.getByLabel('Watchlist name', { exact: true }).fill('Times');
+    await page.getByRole('button', { name: 'Save selected', exact: true }).click();
+    const membership = page.getByRole('region', { name: 'Review Monitor membership' });
+    await membership.getByRole('button', { name: 'Confirm scoped merge', exact: true }).click();
+    await expect(membership).toHaveCount(0);
+    await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('result to Times');
+  }
+
+  // A second list, which nobody touches, makes the collection large enough for the local worker.
+  let others: WatchlistCollection = {};
+  for (let hour = 0; hour < 3; hour++) others = saveWatchlistRows(others, 'Others', noisyWatchlistRows('other', 400, hour), hour);
+  await openConsoleView(page, 'watchlists');
+  await page.getByLabel('Import JSON', { exact: true }).setInputFiles({ name: 'others.json', mimeType: 'application/json', buffer: Buffer.from(serializeWatchlistExport(others)) });
+  await expect(page.getByRole('status').filter({ hasText: 'Imported 1 new' })).toBeVisible();
+  const list = page.getByRole('row', { name: /^Times/u }), waiting = page.getByRole('region', { name: 'Changes awaiting review' });
+  await list.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(waiting.locator('.waiting-row')).toHaveCount(2);
+
+  const exported = async (exportedAt: string) => {
+    await page.clock.setFixedTime(exportedAt);
+    const downloaded = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export JSON', exact: true }).click();
+    const text = readFileSync(await (await downloaded).path(), 'utf8'), file = JSON.parse(text);
+    expect([file.schema, file.version, file.exportedAt]).toEqual([WATCHLIST_SCHEMA, WATCHLIST_SCHEMA_VERSION, exportedAt]);
+    // A supplied observation keeps its own time, not the later receipt, save or reopening time.
+    for (const { received, ...check } of CHECKS) if ('supplied' in check) expect(text).not.toContain(received);
+    expect(text).not.toContain(SAVED_AT);
+    expect(text).not.toContain(REOPENED_AT);
+    return normalizeWatchlistStore(file).watchlists;
+  };
+  const expectTimes = (lists: WatchlistCollection, reviews: readonly string[]) => {
+    const times = lists.Times!, member = (domain: string) => times.outstanding!.members.find(item => item.domain === domain)!;
+    expect(times.updatedAt).toBe('2026-09-01T06:05:06.006Z');
+    expect(times.results.map(({ domain, observedAt, observedAtBasis }) => ({ domain, observedAt, ...(observedAtBasis ? { observedAtBasis } : {}) }))
+      .sort((left, right) => left.domain.localeCompare(right.domain))).toEqual(EXPECTED_MEMBERS);
+    expect(times.history.map(event => event.checkedAt)).toEqual(EXPECTED_CHECKS);
+    // A received time never dates a change. A supplied one does.
+    expect(times.history.flatMap(event => event.changes).map(({ domain, before, after, observedAt }) => ({ domain, before, after, observedAt }))).toEqual([
+      { domain: 'received-a.example', before: 'registered', after: 'available', observedAt: null },
+      { domain: 'supplied-a.example', before: 'registered', after: 'available', observedAt: '2026-09-01T06:05:06.006Z' },
+    ]);
+    expect(member('received-a.example').reviews.map(review => review.reviewedAt)).toEqual(reviews);
+    expect(member('supplied-a.example').reviews).toEqual([]);
+    expect(lists.Others).toEqual(others.Others);
+  };
+  const before = await exported(EXPORTED_AT[0]);
+  expectTimes(before, []);
+
+  workers.length = 0;
+  await page.clock.setFixedTime(REVIEWED_AT);
+  await waiting.getByRole('button', { name: 'Mark as reviewed: changes to received-a.example', exact: true }).click();
+  await expect(waiting.locator('.waiting-row')).toHaveCount(1);
+  expect(workers, 'the review ran in the local worker').toEqual(['preparation']);
+
+  await page.clock.setFixedTime(REOPENED_AT);
+  await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
+  await unlock(page, name);
+  await list.getByRole('button', { name: 'History', exact: true }).click();
+  await expect(waiting.locator('.waiting-row')).toHaveCount(1);
+  await expect(waiting.locator('.waiting-row')).toContainText('supplied-a.example');
+  const after = await exported(EXPORTED_AT[1]);
+  expectTimes(after, [REVIEWED_AT]);
+  const withoutReviews = ({ Times }: WatchlistCollection) => ({ ...Times!, outstanding: { ...Times!.outstanding!, members: Times!.outstanding!.members.map(({ reviews: _, ...member }) => member) } });
+  expect(withoutReviews(after), 'a review adds itself and changes nothing else').toEqual(withoutReviews(before));
+});
 
 for (const encryptedSource of [false, true]) {
   test(`workspace lifecycle copies ${encryptedSource ? 'encrypted' : 'unencrypted'} saved work and originals without changing the source`, async ({ page }, testInfo) => {

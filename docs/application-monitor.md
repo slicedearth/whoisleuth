@@ -50,8 +50,11 @@ backend reported the console's capabilities, and a link to the public homepage.
 
 ### Changes awaiting review
 
-Watchlist history keeps the last 12 checks, so an older change leaves it. A
-check with more than 25 retained changes shows them in pages. An older change is
+Watchlist history keeps the last 12 checks, so an older change leaves it. Every
+check shows its date, totals and limits. When a history holds more than 50
+changes, open a check to read them; a check with more than 25 shows them in
+pages. A list with more than 100 domains has a **Find a domain** search above
+**History focus**, which lists the first 100 matches. An older change is
 not lost: **Changes awaiting review** keeps each one until you
 mark it as reviewed or remove its domain or list. It shows the first value and
 up to four later values. An ellipsis marks a place where a value was left out or

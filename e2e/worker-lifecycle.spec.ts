@@ -44,7 +44,7 @@ async function settledInbox(page: Page) {
 }
 const reviewAgain = (page: Page) => preparation(page).getByRole('button', { name: 'Refresh evidence gaps', exact: true }).click();
 
-test('a small review inbox can be left the moment its review starts', async ({ page }) => {
+test('a small review inbox can be left the moment its review starts', { tag: '@cross-browser-critical' }, async ({ page }) => {
   const workers = await countWorkers(page);
   await migrateLegacyBrowserData(page, {
     'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [caseRecord({ domain: 'left-at-once.invalid' })] }),
@@ -58,7 +58,7 @@ test('a small review inbox can be left the moment its review starts', async ({ p
   expect(await workers(), 'a workspace this small is reviewed without a worker').toEqual({ started: 0, ended: 0 });
 });
 
-test('a worker that is still loading ends with the page or view that needed it', async ({ page }) => {
+test('a worker that is still loading ends with the page or view that needed it', { tag: '@cross-browser-critical' }, async ({ page }) => {
   const workers = await countWorkers(page, 'retained-review.worker');
   const held: (() => void)[] = [];
   let slow = false;

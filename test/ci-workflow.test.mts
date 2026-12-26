@@ -807,6 +807,12 @@ describe('continuous integration workflow', () => {
         /encrypted.*backup round trip/u,
         /open-in-new-tab activation/u,
         /committed restore.*not a second restore/u,
+        /worker that is still loading ends/u,
+        /review inbox can be left/u,
+        /Bulk result list follows its size/u,
+        /Lookup result index follows its size/u,
+        /link into a long list/u,
+        /changing to another list/u,
       ]) {
         assert.ok(specs.some(spec => behaviour.test(spec.title)
           && spec.tests.some(test => test.projectName === engine && test.expectedStatus === 'passed')),

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import test, { type TestContext } from 'node:test';
-import { reviewClock } from '../frontend/src/lib/review-clock.ts';
+import { reviewClock, reviewClockChecks, reviewTimeChanged } from '../frontend/src/lib/review-clock.ts';
 
 function browserClock(context: TestContext) {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -120,4 +120,21 @@ test('review clock releases resources only after its last view and restarts fres
   assert.equal(clock.intervals.size, 0);
   assert.equal(getEventListeners(clock.document, 'visibilitychange').length, 0);
   assert.equal(getEventListeners(clock.window, 'focus').length, 0);
+});
+
+test('every look at the clock is counted, also one that finds a time it showed before', (context) => {
+  const clock = browserClock(context), checks: number[] = [];
+  const stop = reviewClockChecks.subscribe(value => checks.push(value));
+  clock.window.dispatchEvent(new Event('focus'));
+  clock.tick();
+  assert.equal(new Set(checks).size, checks.length);
+  assert.equal(checks.at(-1)! - checks[0]!, 2);
+  stop();
+  assert.equal(clock.intervals.size, 0);
+});
+
+test('a kept result ends when its next date passes and when the clock is set back to before it was made', () => {
+  for (const [next, now, changed] of [
+    [null, 10, false], [null, 11, false], [null, 9, true], [20, 10, false], [20, 19, false], [20, 20, true], [20, 21, true], [20, 9, true],
+  ] as const) assert.equal(reviewTimeChanged(10, next, now), changed, `${next} at ${now}`);
 });

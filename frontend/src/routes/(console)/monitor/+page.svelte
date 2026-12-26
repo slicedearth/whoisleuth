@@ -16,6 +16,9 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import { shortenedText } from '../../../../../packages/workspace/watchlist-storage-review.mts';
   import { loadProfiles, type BrandProfile } from '#lib/brand-profiles.ts';
   import { buildWatchBrandNames } from '#lib/analysis/watchlist-context-labels.ts';
+  import { waitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
+  import { nextWatchlistReviewTime, projectWatchlistReviews } from '../../../../../packages/monitoring/watchlist-context-review.mts';
+  import { reviewClockChecks, reviewTimeChanged } from '#lib/review-clock.ts';
   import { buildInvestigationCaseRelationships } from '#lib/analysis/case-relationships.ts';
   import { buildCaseRelationshipClusters } from '#lib/analysis/case-relationship-clusters.ts';
   import { preloadBestEffort } from '#lib/idle-preload.ts';
@@ -78,16 +81,23 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     const currentUrl=new URL(page.url.href);
     const requested=monitorViewFromUrl(currentUrl);
     if(requested==='cases') { void goto(canonicalCaseUrl(currentUrl), {replace: true}); return; }
-    untrack(()=>{
-      view=requested;
-    });
+    untrack(()=>openView(requested));
   });
   const capabilityReport=getContext<CapabilityGetter>(CAPABILITY_CONTEXT);
   const scheduledCapability=$derived(featureCapability(capabilityReport?.()||null,'scheduled_monitoring'));
 
+  function openView(next:MonitorView){
+    if(next!==view&&(next==='inbox'||next==='watchlists')){
+      const now=Date.now(),{at,next:due}=watchlistReviews;
+      if(now-at>WATCHLIST_LOOK_MS||reviewTimeChanged(at,due,now))watchlistLooks+=1;
+    }
+    // Whoever comes back later is not following the link any more.
+    if(next!=='watchlists')watchlistLinked=false;
+    view=next;
+  }
   async function navigateMonitor(next:MonitorView,focus?:MonitorFocus){
     preloadMonitorView(next);
-    view=next;
+    openView(next);
     await goto(buildMonitorNavigationUrl(new URL(page.url.href),next,focus),{reset: false});
   }
   function selectMonitorView(next:MonitorView){
@@ -105,6 +115,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 
   // --- Watchlists ---
   let watchlists=$state.raw<Watchlists>({});let selected=$state('');let focusedDomain=$state('');let changedOnly=$state(false);let message=$state('');
+  // A link opened the selected list to lead to one of its parts.
+  let watchlistLinked=$state(false);
   let watchlistsSourceState=$state<'loading'|'ready'|'unavailable'>('loading');
   let watchlistsRefreshing=$state(false);
   // The sizes belong to exactly these lists, so both change together.
@@ -117,7 +129,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     resultCount:event.resultCount,
     conclusiveCount:event.conclusiveCount,
   }))));
-  function selectWatchlist(name: string) { selected = name; focusedDomain = ''; }
+  function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; }
   async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
   function date(value:string|null){return evidenceTime(value)?.readable ?? 'Time unknown';}
   async function reconcileCommittedWatchlists(committed:Watchlists,saved:string){
@@ -219,6 +231,24 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const relationshipCount=$derived(relationshipSummary.groups.length+retainedRelationships.length+websiteProfileClusters.clusters.length);
 
   let caseMessage=$state('');
+
+  // The review inbox and the lists show the same waiting changes, so opening either one uses the look that the other took. The
+  // page takes another look when the lists, decisions or names change, when a saved date passes, when the device clock is set
+  // back to before the last look, and when a view opens later on.
+  const WATCHLIST_LOOK_MS=300_000;
+  let watchlistLooks=$state(0);
+  const watchlistReviews=$derived.by(()=>{
+    watchlistLooks;
+    const at=Date.now(),now=new Date(at).toISOString(),names=watchBrandNames,reviewState=analystReviewStateSourceState==='ready'?analystReviewState:undefined;
+    const options={reviewState,brandName:(id:string)=>names.get(id)??null};
+    return{at,now,options,projection:projectWatchlistReviews(watchlists,now,options),next:nextWatchlistReviewTime(watchlists,reviewState,now)};
+  });
+  const waitingRows=$derived(waitingWatchlistRows(watchlists,watchlistReviews.now,watchlistReviews.options,watchlistReviews.projection));
+  const watchlistReviewsShown=$derived(view==='watchlists'?watchlistsSourceState==='ready':view==='inbox'&&reviewInboxSourceState==='ready');
+  $effect(()=>{
+    $reviewClockChecks;
+    if(watchlistReviewsShown&&reviewTimeChanged(watchlistReviews.at,watchlistReviews.next,Date.now()))untrack(()=>{watchlistLooks+=1;});
+  });
 
   async function refreshRetainedRelationships(){relationshipsSourceState='loading';try{retainedRelationships=await loadRelationshipObservations();relationshipsSourceState='ready';}catch(cause){relationshipsSourceState='unavailable';throw cause;}}
   async function removeRetainedRelationship(record:RelationshipObservation){
@@ -333,11 +363,12 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     );
   }
   async function recordAnalystReviewDecision(item:AnalystReviewItem,input:{disposition:AnalystReviewDisposition;rationale:string;expiresAt:string|null;reviewDueAt:string|null}){
-    analystReviewState=await saveAnalystReviewDecision(item,input);
+    // Both records were saved together, so both are shown together, exactly as they were saved.
+    const{reviewState,watchlists:reviewedChanges}=await saveAnalystReviewDecision(item,input);
+    if(reviewedChanges)showWatchlists(reviewedChanges);
+    analystReviewState=reviewState;
     analystReviewStateSourceState='ready';
-    const reviewedChanges=input.disposition==='resolved'&&item.watchlistReview;
     caseMessage=`Recorded ${input.disposition.replaceAll('_',' ')} for ${item.title}. ${reviewedChanges?'These changes are also marked as reviewed in the watchlist. ':''}The retained evidence, Case disposition, score, and collection state were not changed.`;
-    if(reviewedChanges){try{await refresh();}catch{caseMessage+=' Refreshing the watchlists failed. Reload to show the saved review there.';}}
   }
   function prunedNote(pruned:number){return pruned?` (pruned ${pruned} old evidence snapshot${pruned===1?'':'s'} to stay within storage)`:'';}
 
@@ -366,7 +397,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       if (returnId) selectWatchlist('');
       return;
     }
-    selectWatchlist(name);
+    selectWatchlist(name, true);
     const domain = returnId ? returning?.domain : target.kind === 'watchlist' ? target.domain : undefined;
     if (domain && watchlistHistoryDomains(loadedWatchlists[name] ?? null).domains.includes(domain)) focusedDomain = domain;
     changedOnly = false;
@@ -448,7 +479,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 {#if view==='inbox'}
 <div id="monitor-view-panel" class="review-inbox-panel" role="tabpanel" aria-labelledby="tab-inbox" aria-busy={reviewInboxSourceState==='loading'}>
   {#if reviewInboxSourceState==='ready'}
-    <UnifiedAnalystReviewInbox {cases} {watchlists} {bulkSessions} profiles={brandProfiles} {detectionRules} {websiteSnapshots} reviewState={analystReviewState} selectedSubjectKey={page.url.searchParams.get('review')??''} ondismiss={dismissEvidenceGap} onreview={recordAnalystReviewDecision} oncount={(count:number)=>reviewInboxCount=count} />
+    <UnifiedAnalystReviewInbox {cases} {watchlists} {bulkSessions} profiles={brandProfiles} {detectionRules} {websiteSnapshots} reviewState={analystReviewState} watchlistReviews={watchlistReviews.projection} selectedSubjectKey={page.url.searchParams.get('review')??''} ondismiss={dismissEvidenceGap} onreview={recordAnalystReviewDecision} oncount={(count:number)=>reviewInboxCount=count} />
     {#if caseMessage}<p class="case-message" role="status" aria-live="polite">{caseMessage}</p>{/if}
   {:else}
     <LocalCollectionState state={reviewInboxSourceState}
@@ -566,7 +597,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/MonitorActivityHeatmap.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />
-    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,reviewState:analystReviewStateSourceState==='ready'?analystReviewState:undefined,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
+    <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,refresh,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
   {:else}
     <LocalCollectionState state={watchlistsSourceState}
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."

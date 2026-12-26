@@ -4,15 +4,15 @@
   import type { WatchlistEvent } from '#lib/watchlists.ts';
   import { formatWatchlistValue, watchlistFieldLabel } from '../../../../packages/workspace/watchlist-history.mts';
 
-  let { changes, check }: {
+  let { changes, check, page = $bindable(1) }: {
     changes: WatchlistEvent['changes'];
     /** Names the check for the page controls. */
     check: string;
+    page?: number;
   } = $props();
 
   // One check can keep 500 changes. A longer list is drawn a page at a time, and every change stays within reach.
   const PAGE_SIZE = 25;
-  let page = $state(1);
   let position = $state<HTMLElement>();
   const pageCount = $derived(Math.max(1, Math.ceil(changes.length / PAGE_SIZE)));
   const currentPage = $derived(Math.min(page, pageCount));

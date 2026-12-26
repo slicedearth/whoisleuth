@@ -400,6 +400,36 @@ Inspect the expected, actual and difference images before replacing a
 reference. The local images are ignored by Git. They complement, rather than
 replace, the portable accessibility, geometry and workflow tests.
 
+### Measure the Monitor page
+
+`npm run benchmark:monitor` times a saved list of 2,000 synthetic domains with
+13 checks in one browser at a time. Build first, close other heavy programs and
+run each engine by itself:
+
+```sh
+npm run build
+npm run benchmark:monitor -- --browser chromium
+npm run benchmark:monitor -- --browser firefox
+npm run benchmark:monitor -- --browser webkit
+```
+
+Add `--size small` for 60 domains, `--storage plain` for an unencrypted
+workspace, `--samples` for another number of visits, `--height` for another
+window and `--output` for a JSON report. The report must be a new file outside
+the repository. Every visit reviews one domain, so a count that would leave a
+later visit without a second page is refused.
+
+The report separates the time to a visible result, the time to save a review,
+the time until the page stops changing and the longest pause.
+A message that work has started is never counted as a result. The lists begin
+below a window of ordinary height, so opening them also lists the first saved
+content on screen. If a result stays outside the window, the report counts it
+as off screen and uses its first draw time instead. The end of the rendering
+step stands in for the moment the screen changes, which a page cannot observe.
+The first visit is listed apart from the others. The times
+describe one computer at one moment, so compare two builds on the same computer.
+They are not a test.
+
 ## Maintainer checks
 
 The less common commands below each have one narrow purpose:
@@ -414,6 +444,7 @@ The less common commands below each have one narrow purpose:
 | `npm run test:duration-health -- --report=/absolute/path` | Compare medians from exactly three complete unit profiles (repeat `--report` three times) without rewriting the retained timing baseline. |
 | `npm run frontend:loading-report` | Measure every route and check public/workspace isolation. Use `-- --json` to save measurements and `-- --compare=report.json` to show changes against an earlier report. |
 | `npm run benchmark:workflow` | Exercise the offline synthetic workflow benchmark. |
+| `npm run benchmark:monitor -- --browser webkit` | Time the Monitor page of an existing production build in one local browser, with synthetic lists. See [Measure the Monitor page](#measure-the-monitor-page). |
 | `npm run technology:coverage-check` | Verify reviewed technology-signature coverage. |
 | `npm run unicode:confusables` | Audit the local confusable catalogue and labelled corpus. |
 | `npm run sources:health` | Compose retained-dataset and evaluation health offline; add `-- --strict` for maintenance enforcement. |

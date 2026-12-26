@@ -9,7 +9,9 @@ import {
 } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { appendWatchlistScan, normalizeWatchlistEntry, watchlistOutstanding, type WatchlistEntry } from '../packages/workspace/watchlist-history.mts';
-import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore } from '../packages/workspace/watchlist-store.mts';
+import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore, type WatchlistCollection } from '../packages/workspace/watchlist-store.mts';
+import { noisyWatchlistRows, saveWatchlistRows } from './watchlist-storage-fixtures';
+import { routeLargeSaveWorkers } from './local-worker-fixtures';
 import { reviewScheduledWatchlistChanges, createScheduledWatchlist, emptyScheduledMonitorState } from '../packages/monitoring/scheduled-monitor-model.mts';
 
 const START = Date.UTC(2026, 8, 1);
@@ -166,6 +168,58 @@ test('two Brands review one domain separately, and a stale or failed review chan
   await expect(waitingPanel(page)).toContainText('No recorded change is waiting for a review.');
 });
 
+test('reviews that overlap in two tabs are both kept, and one that comes too late records nothing', async ({ page, context }) => {
+  let lists: WatchlistCollection = {};
+  // Large enough for the local worker, whose script this tab waits for while the other tab saves.
+  for (let hour = 0; hour < 3; hour++) lists = saveWatchlistRows(lists, 'Large', noisyWatchlistRows('large', 400, hour), hour);
+  const held: (() => void)[] = [];
+  let slow = false;
+  await routeLargeSaveWorkers(page, async (_worker, route) => {
+    if (slow) await new Promise<void>(resolve => { held.push(resolve); });
+    await route.continue();
+  });
+  const link = '/monitor?view=watchlists&watchlist=Large', peer = await context.newPage();
+  await seed(page, lists, link);
+  await expect(waitingPanel(page).locator('.waiting-row')).toHaveCount(25);
+  await peer.goto(link);
+  await expect(waitingPanel(peer).locator('.waiting-row')).toHaveCount(25);
+  const [first, second, third] = await waitingPanel(page).locator('.waiting-row h4').allTextContents() as [string, string, string];
+  const row = (target: Page, domain: string) => waitingPanel(target).getByRole('heading', { name: domain, exact: true });
+  const review = (target: Page, domain: string) => waitingPanel(target).getByRole('button', { name: `Mark as reviewed: changes to ${domain}`, exact: true }).click();
+  const status = (hasText: string) => waitingPanel(page).getByRole('status').filter({ hasText });
+  const reviewSlowly = async (domain: string) => {
+    slow = true;
+    await review(page, domain);
+    await expect.poll(() => held.length).toBe(1);
+    slow = false;
+    await expect(status('Saving…')).toBeVisible();
+    const saving = waitingPanel(page).getByRole('button', { name: `Saving… review for ${domain}`, exact: true });
+    await expect(saving).toBeDisabled();
+    await expect(saving).toHaveText('Saving…');
+    await expect(row(page, domain), 'nothing is said to be reviewed before it is saved').toBeVisible();
+  };
+  const reviewed = async () => watchlistOutstanding((await savedEntry(page)).records[0]!.value).members
+    .filter(member => member.reviews.length).map(member => member.domain).sort();
+
+  await reviewSlowly(first);
+  await review(peer, second);
+  await expect(row(peer, second)).toHaveCount(0);
+  held.pop()!();
+  await expect(status(`The changes to ${first} are marked as reviewed.`)).toBeVisible();
+  for (const domain of [first, second]) await expect(row(page, domain)).toHaveCount(0);
+  expect(await reviewed()).toEqual([first, second].sort());
+
+  await reviewSlowly(third);
+  await review(peer, third);
+  await expect(row(peer, third)).toHaveCount(0);
+  const revision = (await savedEntry(page)).manifest.revision;
+  held.pop()!();
+  await expect(waitingPanel(page).getByRole('alert')).toContainText('no review was recorded');
+  expect((await savedEntry(page)).manifest.revision).toBe(revision);
+  expect(await reviewed()).toEqual([first, second, third].sort());
+  await peer.close();
+});
+
 test('an imported copy keeps the work it cannot account for and never confirms a value that was not checked', async ({ page }) => {
   await page.clock.setFixedTime(at(20));
   const copy = (first: string, changed: string, check: number) => append(append(null, [row(CHANGED, 0, { pageTitle: first }), row(SHARED, 0)], 0),
@@ -217,6 +271,49 @@ test('a review date that passes while the page is open brings the domain back un
   await expect(rows).toHaveCount(1);
   await rows.getByRole('button', { name: `Clear date for ${CHANGED}` }).click();
   await expect(rows).toHaveCount(0);
+});
+
+test('the inbox and the lists agree on what is due when the device clock moves forward, or is set back', async ({ page }) => {
+  const from = Date.parse(at(9)), clock = (seconds: number) => page.clock.setFixedTime(from + seconds * 1_000), due = [8, 16, 24, 32, 40];
+  await clock(0);
+  let entry = append(null, NAMES.map(domain => row(domain, 0)), 0);
+  entry = normalizeWatchlistEntry({ ...entry, domainMetadata: entry.domainMetadata.map((item, index) => index < due.length
+    ? { ...item, contexts: [{ brandProfileId: null, priority: 'p2', reason: 'Renewal decision', changedAt: at(0), reviewDueAt: new Date(from + due[index]! * 1_000).toISOString() }] } : item) });
+  await seed(page, { Review: entry }, '/monitor?view=watchlists&watchlist=Review');
+  const rows = waitingPanel(page).locator('.waiting-row'), items = inboxReviewControls(page);
+  const saved = await savedEntry(page), dueBy = (seconds: number) => due.filter(time => time <= seconds).length;
+  await expect(waitingPanel(page)).toContainText('No recorded change is waiting for a review.');
+
+  await test.step('at each change of view', async () => {
+    for (const seconds of [0, 8, 40, 8, 0, 32]) {
+      await clock(seconds);
+      await openConsoleView(page, 'inbox');
+      await expect(items, `the inbox after ${seconds} seconds`).toHaveCount(dueBy(seconds));
+      await openConsoleView(page, 'watchlists');
+      await expect(rows, `the lists after ${seconds} seconds`).toHaveCount(dueBy(seconds));
+    }
+  });
+  await test.step('in the view that is open, when somebody comes back to the page', async () => {
+    for (const [view, shown] of [['watchlists', rows], ['inbox', items]] as const) {
+      await openConsoleView(page, view);
+      for (const seconds of [40, 8, 24, 0, 40]) {
+        await clock(seconds);
+        await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+        await expect(shown, `${view} after ${seconds} seconds`).toHaveCount(dueBy(seconds));
+      }
+      // The last signal of the clock was 8 seconds, but the open view was made at 40 seconds.
+      await clock(8);
+      await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+      await clock(40);
+      await openConsoleView(page, view === 'inbox' ? 'watchlists' : 'inbox');
+      await openConsoleView(page, view);
+      await expect(shown).toHaveCount(dueBy(40));
+      await clock(8);
+      await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+      await expect(shown, `${view} at a time that the clock showed before`).toHaveCount(dueBy(8));
+    }
+  });
+  expect(await savedEntry(page), 'a view changes no saved time').toEqual(saved);
 });
 
 test('a due domain with an undated check is told apart from one that was never checked', async ({ page }) => {

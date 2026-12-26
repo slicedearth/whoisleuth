@@ -27,6 +27,9 @@ const specifications = [
   'operations-case-scope.spec.ts',
   'public-product-batch3.spec.ts',
   'first-use-workflow.spec.ts',
+  'measured-regions.spec.ts',
+  'watchlist-rendering.spec.ts',
+  'worker-lifecycle.spec.ts',
 ];
 
 export default defineConfig({

@@ -175,7 +175,23 @@ export type PreparedCollection = PreparedLocalDataContent & Readonly<{
 export type BrowserLocalDataUpdate<T, R> = Readonly<{ document: T; result: R }> | Readonly<{ document: T; resultFrom: (saved: T, measurement?: unknown) => R }>;
 export const localDataUpdateResult = <T, R>(update: BrowserLocalDataUpdate<T, R>, saved: T, measurement?: unknown): R =>
   'resultFrom' in update ? update.resultFrom(saved, measurement) : update.result;
+/** The same for several collections that are saved together. `Saved` holds each document as it is saved, with its measurement. */
+export type BrowserLocalDataBatchUpdate<Documents, Saved, R> = Readonly<{ documents: Documents; result: R }> | Readonly<{ documents: Documents; resultFrom: (saved: Saved) => R }>;
 export type BrowserLocalDataUpdater<T, R> = (current: T) => BrowserLocalDataUpdate<T, R> | Promise<BrowserLocalDataUpdate<T, R>>;
+
+/**
+ * An update that is described by plain data. Larger records are read, changed and packed for it in one worker, so they are not
+ * copied to the page and back. `apply` makes the same change here.
+ */
+export type BrowserLocalDataEdit<T, R> = Readonly<{ change: unknown; apply: (current: T) => T; resultFrom: (saved: T, measurement?: unknown) => R }>;
+/** The document after an edit, and either its records to save or the statement that the saved ones already hold it. */
+export type EditedLocalDataContent = Readonly<{ document: unknown; measurement?: unknown }>
+  & (Readonly<{ outcome: 'unchanged' }> | Readonly<{ outcome: 'prepared'; content: PreparedLocalDataContent }>);
+/** Null when no worker could be started, so nothing was read or changed. */
+export type BrowserLocalDataEditor = (
+  definition: AnyLocalDataCollectionDefinition, capture: CapturedLocalDataCollection, codec: BrowserLocalDataCodec, change: unknown,
+  options?: Readonly<{ signal?: AbortSignal }>,
+) => Promise<EditedLocalDataContent | null>;
 
 export type BrowserLocalDataUpdateOptions = Readonly<{
   preparation?: 'background';

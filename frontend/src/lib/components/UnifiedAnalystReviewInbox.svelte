@@ -1,7 +1,8 @@
 <script lang="ts">
   import AnalystReviewInbox from './AnalystReviewInbox.svelte';
   import type { AnalystReviewDismissalReason, AnalystReviewItem } from '#lib/analysis/analyst-review-inbox.ts';
-  import { reviewClock } from '#lib/review-clock.ts';
+  import { untrack } from 'svelte';
+  import { reviewClockChecks, reviewTimeChanged } from '#lib/review-clock.ts';
   import { buildWorkspaceReviewInbox, nextWorkspaceReviewTime } from '#lib/analysis/workspace-review-inbox.ts';
   import type { AnalystReviewDisposition, AnalystReviewStateStore } from '#lib/analysis/analyst-review-state.ts';
   import type { BrandProfile } from '#lib/brand-profiles.ts';
@@ -10,6 +11,7 @@
   import type { DetectionRule } from '#lib/detection-rules.ts';
   import type { WebsiteProfileSnapshot } from '#lib/website-snapshots.ts';
   import type { Watchlists } from '#lib/watchlists.ts';
+  import type { WatchlistReviewProjection } from '../../../../packages/monitoring/watchlist-context-review.mts';
 
   let {
     cases,
@@ -19,6 +21,7 @@
     detectionRules,
     websiteSnapshots,
     reviewState,
+    watchlistReviews,
     selectedSubjectKey = '',
     ondismiss,
     onreview,
@@ -31,21 +34,26 @@
     detectionRules: readonly DetectionRule[];
     websiteSnapshots: readonly WebsiteProfileSnapshot[];
     reviewState: AnalystReviewStateStore;
+    /** What waits in exactly these watchlists under these decisions. */
+    watchlistReviews: WatchlistReviewProjection;
     selectedSubjectKey?: string;
     ondismiss?: (item: AnalystReviewItem, reason: AnalystReviewDismissalReason) => void | Promise<void>;
     onreview?: (item: AnalystReviewItem, input: { disposition: AnalystReviewDisposition; rationale: string; expiresAt: string | null; reviewDueAt: string | null }) => void | Promise<void>;
     oncount?: (count: number) => void;
   } = $props();
 
-  // An open inbox looks again only when a saved date passes, not on every tick of the clock.
-  let passed = $state(0);
+  // An open inbox looks again only when a saved date passes or the device clock is set back, not on every tick of the clock.
+  let looks = $state(0);
   const review = $derived.by(() => {
-    passed;
-    const now = new Date().toISOString();
-    const inbox = buildWorkspaceReviewInbox({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now);
-    return { now, inbox, next: nextWorkspaceReviewTime({ watchlists, reviewState }, inbox, now) };
+    looks;
+    const at = Date.now(), now = new Date(at).toISOString();
+    const inbox = buildWorkspaceReviewInbox({ cases, profiles, detectionRules, websiteSnapshots, watchlists, bulkSessions, reviewState }, now, watchlistReviews);
+    return { at, now, inbox, next: nextWorkspaceReviewTime({ watchlists, reviewState }, inbox, now) };
   });
-  $effect(() => { if (review.next !== null && $reviewClock >= review.next) passed = $reviewClock; });
+  $effect(() => {
+    $reviewClockChecks;
+    if (reviewTimeChanged(review.at, review.next, Date.now())) untrack(() => { looks += 1; });
+  });
   const inbox = $derived(review.inbox);
 
   $effect(() => { oncount?.(inbox.counts.all); });

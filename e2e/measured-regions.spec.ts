@@ -44,7 +44,7 @@ const toggleEveryFrame = (control: Locator) => control.evaluate(async (node: HTM
   await nextFrame();
 });
 
-test('the Bulk result list follows its size while a stylesheet is still loading', async ({ page }) => {
+test('the Bulk result list follows its size while a stylesheet is still loading', { tag: '@cross-browser-critical' }, async ({ page }) => {
   await page.goto('/bulk');
   const session = richBulkSessionStore(60).sessions[0]!;
   await migrateLegacyBrowserData(page, { 'whoisleuth-bulk-sessions-v1': currentBulkSessionBrowserStore([session]) });
@@ -68,7 +68,7 @@ test('the Bulk result list follows its size while a stylesheet is still loading'
   await release();
 });
 
-test('the Lookup result index follows its size while a stylesheet is still loading', async ({ page }) => {
+test('the Lookup result index follows its size while a stylesheet is still loading', { tag: '@cross-browser-critical' }, async ({ page }) => {
   await page.route('**/api/lookup?*', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(sectionedLookupFixture('measured-index.invalid')),
   }));

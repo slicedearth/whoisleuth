@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as history from '../frontend/src/lib/analysis/watchlist-history.ts';
+import { watchlistActiveDomains as openedActiveDomains } from '../frontend/src/lib/watchlists.ts';
 import { recordValue, requiredValue, stringValue } from './value-assertions.mts';
 
 function firstBaseline(entry: history.WatchlistEntry) {
@@ -418,6 +419,28 @@ describe('watchlist history', () => {
     assert.equal(result.domains.length, history.MAX_WATCHLIST_HISTORY_DOMAIN_OPTIONS);
     assert.equal(result.domains.includes('historical.example'), false);
     assert.equal(result.omittedDomains, 1);
+  });
+
+  test('an entry that storage opened gives the same domains and histories without being read again', () => {
+    const change = (domain: string) => ({ domain, field: 'availability', before: 'available', after: 'registered', kind: 'new_registration', tone: 'danger' });
+    const raw = {
+      updatedAt: '2026-07-03T00:00:00.000Z',
+      results: [{ domain: 'B.EXAMPLE.', availability: 'registered' }, { domain: 'a.example', availability: 'registered', hasMx: true }],
+      domainMetadata: [{ domain: 'planned.example', contexts: [] }, { domain: 'a.example', contexts: [] }],
+      history: [
+        { checkedAt: '2026-07-02T00:00:00.000Z', mode: 'fast', resultCount: 2, conclusiveCount: 2, changeCount: 2, omittedChanges: 0, changes: [change('a.example'), change('former.example')] },
+        { checkedAt: '2026-07-03T00:00:00.000Z', mode: 'deep', resultCount: 2, conclusiveCount: 1, changeCount: 3, omittedChanges: 2, changes: [change('b.example')] },
+      ],
+    };
+    const entry = history.normalizeWatchlistEntry(raw), before = structuredClone(entry), choices = history.openedHistoryDomains(entry);
+    assert.deepEqual(choices, history.watchlistHistoryDomains(raw));
+    assert.deepEqual(choices.domains, ['a.example', 'b.example', 'planned.example', 'former.example']);
+    for (const domain of [...choices.domains, 'A.EXAMPLE.', 'planned.example', 'unknown.example', 'not a domain']) {
+      assert.deepEqual(history.projectOpenedDomainHistory(entry, domain), history.projectWatchlistDomainHistory(raw, domain), domain);
+    }
+    assert.deepEqual(openedActiveDomains(entry), history.watchlistActiveDomains(entry));
+    assert.deepEqual(openedActiveDomains(entry), ['planned.example', 'a.example', 'b.example']);
+    assert.deepEqual(entry, before);
   });
 
   test('rejects an invalid domain history focus', () => {
