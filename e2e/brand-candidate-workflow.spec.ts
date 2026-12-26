@@ -234,8 +234,9 @@ test('reusing a candidate reason copies editable text without inheriting a decis
   await page.setViewportSize({ width: 320, height: 844 });
   await copy.focus(); await copy.press('Enter');
   await expect(reason).toBeFocused();
-  await expect(reason).toBeInViewport();
+  await expect(reason).toBeInViewport({ ratio: 1 });
   await expect(reason).toHaveValue(originalReason);
+  if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath('reused-reason-focused.png') });
   await expect(workspace.getByRole('checkbox', { name: candidate.domain, exact: true })).not.toBeChecked();
   await expect(workspace.getByRole('checkbox', { name: nextCandidate.domain, exact: true })).toBeChecked();
   await expect(workspace.getByLabel('Next review / expiry date (UTC)', { exact: true })).toHaveValue('2099-01-01');

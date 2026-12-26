@@ -173,12 +173,16 @@
     selected = next;
     preview = null;
   }
-  function reuseReason() {
+  async function reuseReason() {
     const text = reasonSourceRow?.lifecycle.decision?.rationale;
     if (busy || disabled || !ready || !chosen.length || !text || text.length > MAX_CANDIDATE_TEXT) return;
     reason = text;
     message = 'Earlier wording copied into the editable reason. No decision was saved.';
-    reasonInput.focus();
+    const field = reasonInput;
+    field.focus({ preventScroll: true });
+    // The confirmation above the form can move the focused field after the copy.
+    await tick();
+    if (document.activeElement === field) field.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   function showPreview() {
     preview = null;
@@ -432,7 +436,7 @@
         {/if}
       {:else}<p>No earlier reasons are retained for this Brand’s current candidates. A reason becomes reusable after you explicitly save a candidate review.</p>{/if}
     </details>
-    <label>Reason<textarea bind:this={reasonInput} bind:value={reason} maxlength={MAX_CANDIDATE_TEXT} rows="2"></textarea></label>
+    <label>Reason<textarea bind:this={reasonInput} bind:value={reason} maxlength={MAX_CANDIDATE_TEXT} rows="3"></textarea></label>
     <label>Next review / expiry date (UTC)<input type="date" bind:value={reviewDate} /></label>
     <div class="toolbar"
       ><button class="btn" onclick={() => void shortlist()} disabled={!chosen.length}
