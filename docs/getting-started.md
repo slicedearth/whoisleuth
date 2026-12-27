@@ -478,11 +478,12 @@ node bin/whoisleuth.mts commands --common
 ```
 
 `--plan` classifies and discloses a Lookup without starting collection. The
-installed package uses the `whoisleuth` command and requires no access to the
-hosted application:
+installed package uses `whoisleuth` instead of `node bin/whoisleuth.mts`
+and doesn't require the hosted application. To see its help without a global
+install, run the following. npm may download the package; help runs offline.
 
 ```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+npx --ignore-scripts @slicedearth/whoisleuth-cli --help
 ```
 
 Use [the CLI guide](cli.md) for common commands and the

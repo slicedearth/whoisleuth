@@ -54,16 +54,18 @@ export const PUBLIC_CLI_GUIDANCE = {
       "nodeRequirement": ">=24"
     }
   ],
+  "launch": "whoisleuth",
+  "firstPlan": "whoisleuth example.test --plan",
   "runOnce": [
-    "npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help",
-    "npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth example.test --plan --json"
+    "npx --ignore-scripts @slicedearth/whoisleuth-cli --help",
+    "npx --ignore-scripts @slicedearth/whoisleuth-cli example.test --plan --json"
   ],
   "install": [
-    "npm install --global --ignore-scripts @slicedearth/whoisleuth-cli",
+    "npm install -g --ignore-scripts @slicedearth/whoisleuth-cli",
     "whoisleuth doctor"
   ],
   "update": [
-    "npm install --global --ignore-scripts @slicedearth/whoisleuth-cli@latest",
+    "npm install -g --ignore-scripts @slicedearth/whoisleuth-cli@latest",
     "whoisleuth --version",
     "whoisleuth doctor"
   ],

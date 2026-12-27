@@ -93,7 +93,8 @@ const CLI_INDICATOR_OPERATIONS = ['revise', 'inspect', 'stix', 'misp', 'impact']
 // additions do not expand the already broad runtime controller.
 
 const HELP_INTRO = `Quick start (no requests):
-  whoisleuth lookup example.test --plan
+  whoisleuth
+  whoisleuth example.test --plan
   whoisleuth lookup --help
   whoisleuth commands --find "compare saved lookups"
 

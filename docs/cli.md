@@ -9,54 +9,40 @@ command. See the [CLI reference](cli-reference.md) for file formats and limits.
 
 ## Installation
 
-With Node.js 24 or later and npm, install the CLI and check the local runtime:
+Use Node.js 24 or later and npm. Install once:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
-whoisleuth doctor
-whoisleuth lookup example.test --plan
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli
 ```
 
-The install downloads the package. The next two commands run offline.
-Expect a runtime report, then a plan listing sources and limits. If you see
-“command not found”, check `node --version` and `npm --version`, then reopen
-your terminal. To try the help without a global install:
+Open the launcher in an interactive terminal:
 
 ```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+whoisleuth
 ```
 
-Update and verify an existing installation with:
+Type to filter, then press Enter to choose a task. To exit, type `q` and
+press Enter. If your terminal shows help instead, run a command directly.
+
+**Alternatively**, try the help without a global install:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli@latest
-whoisleuth --version
-whoisleuth doctor
+npx --ignore-scripts @slicedearth/whoisleuth-cli --help
 ```
 
-The package and application share one semantic version. The package requires no
-dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
-with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
-with `npm run cli:package:check`.
+Both installation and npx can download the package. The help itself is offline.
 
-On Windows, if PowerShell blocks a script launcher, use `npm.cmd` or
-`whoisleuth.cmd` without changing execution policy. For example, create
-and reopen a fictional Case offline in PowerShell or Command Prompt:
+## First commands
 
-```powershell
-whoisleuth.cmd case open --domain example.test --output "Review copy.json"
-whoisleuth.cmd case show "Review copy.json"
+Try a Lookup plan after installing the CLI. No domain is queried:
+
+```bash
+whoisleuth example.test --plan
 ```
 
-Use `--output` where supported to write UTF-8 directly. Windows PowerShell
-5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
-and save a separate UTF-8 copy; changing the encoding changes the digest.
-Choose a private output folder on a drive that supports hard links for new
-reports. On Windows, new files inherit the folder's
-access rules; a Unix file mode does not make a shared destination private.
-
-For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
-rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
+The plan lists sources and request limits. A bare target **without** `--plan`
+starts collection. For machine-readable output, add `--json`.
+Use `whoisleuth commands --common` for the most common tasks.
 
 ## Before your first command
 
@@ -129,17 +115,6 @@ Your input and the final preview appear on screen; do not type secrets.
 - **Return later:** the [file guide and shortcuts](https://www.whoisleuth.com/resources#files)
   explain what each reader accepts. The installed [Lookup guide](cli-lookup.md)
   includes an offline comparison.
-
-## First commands
-
-Inspect the installed command set and plan one Lookup before collecting:
-
-```bash
-whoisleuth --help
-whoisleuth commands --common
-whoisleuth doctor
-whoisleuth lookup example.test --plan --json
-```
 
 ## Lookup and local tools
 
@@ -268,6 +243,43 @@ command's options for the exact boundary: `doctor` runs offline by default.
 - <a name="formats-and-exit-behaviour"></a>[Formats and exit behaviour](cli-automation.md#formats-and-exit-behaviour)
 - <a name="act-on-a-policy-result"></a>[Act on a policy result](cli-automation.md#act-on-a-policy-result)
 - <a name="configure-local-output-and-inspect-source-health"></a>[Configure local output and inspect source health](cli-automation.md#configure-local-output-and-inspect-source-health)
+
+## Troubleshooting and updates
+
+If the command is not found, check `node --version` and `npm --version`, then
+reopen your terminal. Check the local runtime with `whoisleuth doctor`.
+
+Update and verify an existing installation with:
+
+```bash
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli@latest
+whoisleuth --version
+whoisleuth doctor
+```
+
+The package and application share one semantic version. The package requires no
+dependency lifecycle scripts. From a repository checkout, replace `whoisleuth`
+with `node bin/whoisleuth.mts`; maintainers can verify the exact package closure
+with `npm run cli:package:check`.
+
+On Windows, if PowerShell blocks a script launcher, use `npm.cmd`, `npx.cmd` or
+`whoisleuth.cmd` without changing execution policy. For example, create
+and reopen a fictional Case offline in PowerShell or Command Prompt:
+
+```powershell
+whoisleuth.cmd case open --domain example.test --output "Review copy.json"
+whoisleuth.cmd case show "Review copy.json"
+```
+
+Use `--output` where supported to write UTF-8 directly. Windows PowerShell
+5.1 can write UTF-16 with `>`. If you have an original, keep it unchanged
+and save a separate UTF-8 copy; changing the encoding changes the digest.
+Choose a private output folder on a drive that supports hard links for new
+reports. On Windows, new files inherit the folder's
+access rules; a Unix file mode does not make a shared destination private.
+
+For a failed save, see [recovery options](cli-lookup.md#recover-a-failed-save). To collect
+rendered pages, you need the [separate companion](cli-lookup.md#rendered-pages).
 
 ## Exit codes
 

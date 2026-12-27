@@ -11,22 +11,31 @@ The CLI does not use the hosted WHOISleuth login or workspace.
 
 ## Install and update
 
-Use Node.js 24 or later. Run without a global installation:
+Use Node.js 24 or later and npm. Install once:
 
 ```bash
-npm exec --yes --ignore-scripts --package=@slicedearth/whoisleuth-cli -- whoisleuth --help
+npm install -g --ignore-scripts @slicedearth/whoisleuth-cli
 ```
 
-Or install the `whoisleuth` command globally:
+Open the launcher in an interactive terminal:
 
 ```bash
-npm install --global --ignore-scripts @slicedearth/whoisleuth-cli
-whoisleuth --version
-whoisleuth doctor
+whoisleuth
 ```
+
+Type to filter, then press Enter to choose a task. To exit, type `q` and
+press Enter. If your terminal shows help instead, run a command directly.
+
+**Alternatively**, try the help without a global install:
+
+```bash
+npx --ignore-scripts @slicedearth/whoisleuth-cli --help
+```
+
+Both installation and npx can download the package. The help itself is offline.
 
 Update an existing installation with
-`npm install --global --ignore-scripts @slicedearth/whoisleuth-cli@latest`, then
+`npm install -g --ignore-scripts @slicedearth/whoisleuth-cli@latest`, then
 check `whoisleuth --version` and `whoisleuth doctor` again. The package requires
 no lifecycle scripts; its version follows the application version.
 
@@ -35,9 +44,12 @@ no lifecycle scripts; its version follows the application version.
 Browse the installed commands and plan a Lookup without collecting:
 
 ```bash
+whoisleuth example.test --plan
 whoisleuth commands --common
-whoisleuth lookup example.test --plan --json
 ```
+
+The plan lists sources and limits without querying the domain. Add `--json`
+for machine-readable output. Without `--plan`, a bare target starts collection.
 
 For a target you are authorised to assess, use Fast or Deep Lookup:
 

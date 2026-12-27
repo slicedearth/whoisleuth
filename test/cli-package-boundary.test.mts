@@ -50,7 +50,7 @@ describe('CLI package boundary', () => {
     assert.equal(packageTemplate.bugs.url, WHOISLEUTH_SOURCE_ISSUES_URL);
     assert.match(readFileSync(join(__dirname, '..', 'DISCLOSURE'), 'utf8'), /defensive domain investigation/u);
     assert.match(readFileSync(join(__dirname, '..', 'SECURITY.md'), 'utf8'), /private vulnerability reporting/u);
-    assert.match(packageReadme, /npm install --global --ignore-scripts @slicedearth\/whoisleuth-cli/u);
+    assert.match(packageReadme, /npm install -g --ignore-scripts @slicedearth\/whoisleuth-cli/u);
     assert.match(packageReadme, /does not use the hosted WHOISleuth login or workspace/u);
     assert.match(packageReadme, /private channel/u);
     assert.match(packageReadme, /\]\(https:\/\/github\.com\/slicedearth\/whoisleuth\/blob\/main\/SECURITY\.md\)/u);
