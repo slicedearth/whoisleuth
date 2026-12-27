@@ -21,6 +21,8 @@
   } from '#lib/investigation.svelte.ts';
   import { writeLookupWorkflowState } from '#lib/console-workflow-state.ts';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import { evidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { loadCases } from '#lib/cases.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   let {
@@ -110,7 +112,14 @@
   }
 
   function comparisonTime(value: string) {
-    return value.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d(?:\.\d+)?Z)$/, '$1 $2');
+    return evidenceDate(value)?.readable ?? value;
+  }
+  function readingValue(fact: Reading) {
+    if (fact.id === 'availability' || fact.id === 'registration.status') return tokenLabel(fact.value);
+    if (['registration.created', 'registration.updated', 'registration.expires', 'tls.valid_from', 'tls.valid_to', 'disclosure.security_txt_expires'].includes(fact.id)) {
+      return comparisonTime(fact.value);
+    }
+    return fact.value;
   }
   function hasGap(value: string | undefined) {
     return !value || !['complete', 'success', 'observed'].includes(value.toLowerCase());
@@ -241,7 +250,7 @@
 {#snippet value(r: Observation, tools = true)}
   <strong>{r.field}</strong><p class="numeric">{r.value}</p>
   <small>{r.subject} · {r.source}</small><small
-    >{r.time ?? 'Time unknown'} {relativeDate(r.time)}</small
+    >{r.time ? comparisonTime(r.time) : 'Time unknown'} {relativeDate(r.time)}</small
   >
   {#if r.note}<small>{r.note}</small>{/if}
   {#if tools}<div class="lines">
@@ -289,7 +298,7 @@
             {#each shown as r}
               <th scope="col"
                 >{r.subject}<small
-                  >{r.depth} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small
+                  >{tokenLabel(r.depth)} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small
                 ></th
               >
             {/each}
@@ -318,7 +327,7 @@
                     {@render identity(r)}
                     {#if f}
                       <button type="button" onclick={(e) => inspectCell(f, e.currentTarget)}
-                        >{comparisonTime(f.value)}</button
+                        >{readingValue(f)}</button
                       >
                       <small
                         >{f.source}{f.time === r.time
@@ -351,7 +360,7 @@
 
 {#snippet identity(r: Report)}
   {#if shown.length > 2}<div class="cell-name" aria-hidden="true"
-      >{r.subject}<small>{r.depth} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small></div
+      >{r.subject}<small>{tokenLabel(r.depth)} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small></div
     >{/if}
 {/snippet}
 <aside class={['desk-panel', { comparing: desk.page === 'Compare' }]} aria-label="Investigation">
@@ -413,7 +422,7 @@
             />
             {r.subject}</label
           >
-          <small>{r.depth} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small>
+          <small>{tokenLabel(r.depth)} · {r.time ? comparisonTime(r.time) : 'Time unknown'}</small>
           <div class="lines">
             {#if desk.work.some((w) => w.id === r.id)}{#if current?.id === r.id}<span>Open</span
                 >{:else}<button type="button" onclick={() => show(r)}>Resume</button>{/if}{/if}
@@ -646,8 +655,8 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: -12px;
-    width: 16px;
+    left: -16px;
+    width: 24px;
     cursor: ew-resize;
     touch-action: none;
     border-radius: 3px;
@@ -656,9 +665,9 @@
   .handle:focus {
     background: linear-gradient(
       to right,
-      transparent 6px,
-      var(--interface-accent) 6px 8px,
-      transparent 8px
+      transparent 10px,
+      var(--interface-accent) 10px 12px,
+      transparent 12px
     );
   }
   .dockbar,

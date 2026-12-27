@@ -254,10 +254,17 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
   });
   // A status that contradicts its own detail is neither an answer nor an absence, with or without retained values.
   const unreadable = DNS_QUERY_OUTCOMES.invalid_response.label;
+  const longPolicy = 'v=spf1 include:_spf.mail-provider.example include:_spf.support-provider.example -all';
+  const addresses = Array.from({ length: 8 }, (_, index) => `192.0.2.${10 + index}`);
   const cases: ReadonlyArray<Readonly<{ name: string; answers: Readonly<Record<string, Answer>>; rows: Readonly<Record<string, string | RegExp>>; layout?: boolean }>> = [
     { name: 'no_data', answers: { a: { status: 'not_found', detail: 'no_data' } }, rows: { A: 'No data for this record type (NODATA)' }, layout: true },
     { name: 'name_not_found', answers: { a: { status: 'not_found', detail: 'name_not_found' } }, rows: { A: 'Name not found by resolver' } },
     { name: 'timeout', answers: { a: { status: 'error', detail: 'timeout' } }, rows: { A: 'DNS query timed out' } },
+    { name: 'multiple', layout: true, answers: {
+      a: { values: addresses, status: 'success', detail: 'records', limit: { discarded: 1 } },
+      ns: { values: ['ns1.example.test', 'ns2.example.test'], status: 'success', detail: 'records' },
+      spf: { values: [longPolicy], status: 'success', detail: 'records' },
+    }, rows: { SPF: longPolicy } },
     { name: 'contradictory-populated', layout: true, answers: {
       a: { values: ['192.0.2.1'], status: 'success', detail: 'timeout' },
       ns: { values: ['ns1.example.test'], status: 'success', detail: 'name_not_found' },
@@ -283,7 +290,12 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expandLookupFamilies(page);
     const card = page.locator('.dns-card');
-  await expect(card).toBeVisible();
+    await expect(card).toBeVisible();
+    const addressRow = card.locator('.dns-grid article').filter({ has: page.getByText('A', { exact: true }) });
+    if (name === 'multiple') {
+      await expect(addressRow.getByRole('listitem')).toHaveText(addresses);
+      await expect(addressRow.locator('p')).toContainText('withheld');
+    }
     for (const [label, value] of Object.entries({ ...rows, AAAA: '2001:db8::1' })) {
       const row = card.locator('.dns-grid article').filter({ has: page.getByText(label, { exact: true }) }).locator('strong');
       await expect(row).toHaveText(value);
@@ -296,7 +308,23 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
         for (const theme of ['light', 'dark'] as const) {
           await useTheme(page, theme);
           await expectNoHorizontalOverflow(page);
-          await card.scrollIntoViewIfNeeded();
+          if (name === 'multiple') {
+            const list = addressRow.getByRole('list');
+            await list.scrollIntoViewIfNeeded();
+            const layout = await list.evaluate(element => {
+              const rows = Array.from(element.children, child => child.getBoundingClientRect());
+              return {
+                separate: rows.every((row, index) => !index || row.top >= rows[index - 1]!.bottom),
+                width: element.clientWidth / element.parentElement!.clientWidth,
+              };
+            });
+            expect(layout.separate).toBe(true);
+            if (viewport.width <= 390) {
+              expect(layout.width).toBeGreaterThan(0.85);
+              const policy = card.locator('.dns-grid strong').filter({ hasText: longPolicy });
+              expect(await policy.evaluate(el => el.clientWidth / el.parentElement!.clientWidth)).toBeGreaterThan(0.85);
+            }
+          } else await card.scrollIntoViewIfNeeded();
           if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`dns-outcome-${name}-${viewport.width}-${theme}.png`) });
         }
       }

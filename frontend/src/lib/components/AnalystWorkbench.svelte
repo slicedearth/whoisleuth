@@ -122,7 +122,7 @@
   .divider{display:none}
   @container workbench (min-width:701px){
     .workbench-layout.inspecting{grid-template-columns:minmax(13rem,var(--split, 33%)) minmax(0,1fr)}
-    .workbench-layout .divider{display:block;max-width:100%;width:100%;height:12px;opacity:.65;margin:8px auto 0;accent-color:var(--interface-accent)}
+    .workbench-layout .divider{display:block;max-width:100%;width:100%;height:24px;opacity:.65;margin:8px auto 0;accent-color:var(--interface-accent)}
     .workbench-layout .divider:is(:hover,:focus){opacity:1}
   }
 </style>

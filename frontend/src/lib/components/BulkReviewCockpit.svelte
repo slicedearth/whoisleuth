@@ -353,11 +353,10 @@
   }
   .preferences,.review-controls,.review-controls .navigation{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
   .preferences label,.preferences button,.review-controls button{display:flex;align-items:center;justify-content:center;min-height:44px;gap:6px;font-size:var(--text-sm);padding:4px 8px}
-  .review-controls>button{flex:1}
+  .review-controls>button{flex:1 0 max-content;max-width:100%}
   .review-controls .navigation{margin:0}
   progress{width:100%;height:6px;accent-color:var(--interface-accent)}
   .identity{align-items:center;gap:2px 6px}
-  .identity>div{flex:1 1 7rem}
   @media(max-width:760px) {
     .cockpit{padding:10px 12px}
     .review-progress{margin-top:5px}

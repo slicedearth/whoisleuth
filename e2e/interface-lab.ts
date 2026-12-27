@@ -71,14 +71,15 @@ for (const [label, scale, width, theme, density] of [
       };
       await page.goto('/resources#try-evidence');
       await capture(page.locator('#try-evidence'),'exercise',true);
-      await page.locator('#keys > summary').click();
+      await page.goto('/resources#keys');
+      await expect(page.getByRole('searchbox', { name: 'Find a shortcut' })).toBeVisible();
       await page.locator('#keys input').fill('launcher');
       await capture(page.locator('#keys'),'shortcuts',true);
       await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: { writeText: async () => { throw new Error('Unavailable'); } },
       }));
       await page.goto('/cli');
-      const sample = page.locator('.start-steps .copyable-command').first();
+      const sample = page.locator('.run-once .copyable-command');
       await sample.getByRole('button', { name:'Copy run-once help command' }).click();
       await expect(sample.locator('.copy-fallback')).toBeVisible();
       await capture(sample, 'manual-copy');
@@ -86,8 +87,8 @@ for (const [label, scale, width, theme, density] of [
       await expect(page.getByLabel('Backend')).not.toContainText('Loading');
       const root = page.locator('html');
       const themeButton = page.getByRole('button', {name:/^Colour theme,/u});
-      const openMenu = page.getByRole('button',{name:'Toggle navigation', exact:true});
-      const inDrawer = await openMenu.isVisible();
+      const openMenu = page.getByRole('button',{name:/^(?:More destinations|Open navigation)$/u});
+      const inDrawer = !await themeButton.isVisible();
       if (inDrawer) await openMenu.click();
       await themeButton.click();
       await page.getByLabel('Reading density').selectOption(density);
@@ -119,6 +120,7 @@ for (const [label, scale, width, theme, density] of [
       await page.locator('#query').fill(host);
       await page.getByRole('button',{name:'Run lookup',exact:true}).click();
       await capture(page.locator('#result .result-head'),'long-subject',true);
+      await page.getByRole('button', { name: 'Review checks and questions' }).click();
       await page.keyboard.press('Control+k');
       const palette = page.locator('.command-palette');
       await capture(palette,'actions',true);
@@ -139,13 +141,21 @@ for (const [label, scale, width, theme, density] of [
       await capture(page.getByRole('group',{name:'Active result filters'}),'filter',true);
       await page.getByRole('button',{name:/^Remove filter: Coverage/u}).click();
       await expect(page.locator('#bulk-results-title')).toBeFocused();
-      if (await page.getByLabel('Compact reading').isVisible()) await page.getByLabel('Compact reading').check();
-      await page.locator('.results-table .star').first().focus();
+      const collapse = page.getByRole('checkbox', { name: 'Collapse row controls' });
+      if (label === 'ultrawide') await expect(collapse).toBeVisible();
+      if (await collapse.isVisible()) await collapse.check();
       if (label === 'ultrawide') {
         const other = page.locator('.results-table tbody tr').nth(1);
         await expect(other.locator('[data-open-lookup]')).toHaveCSS('opacity', '1');
-        await expect(other.locator('.case-track')).toHaveCSS('opacity', '1');
+        const create = other.locator('.case-track');
+        await expect(create).toHaveCount(1);
+        await expect(create).toBeHidden();
+        await other.locator('.mobile-row-toggle').click();
+        await expect(create).toBeVisible();
+        await expect(create).toHaveCSS('opacity', '1');
+        await other.locator('.mobile-row-toggle').click();
       }
+      await page.locator('.results-table .star').first().focus();
       await capture(page.locator('.results-table'),'table');
       await page.locator('.results-table [data-open-lookup]').first().hover();
       await capture(page.locator('.results-table'), 'hover');
@@ -214,6 +224,7 @@ test('keyboard task budget: focus on findings and return to the overview', async
   await page.goto('/lookup');
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await page.getByRole('button', { name: 'Review checks and questions' }).press('Enter');
   const findings = page.locator('#result button[data-console-action="findings"]');
   await expect(findings).toHaveAccessibleName('Focus on findings');
   await findings.scrollIntoViewIfNeeded();
@@ -223,10 +234,7 @@ test('keyboard task budget: focus on findings and return to the overview', async
     await expect(palette.getByRole('combobox')).toBeFocused();
     const action = palette.getByRole('button', { name: 'Focus on findings', exact: true });
     await expect(action).toBeVisible();
-    for (let i = 0; i < 2; i++) {
-      await page.keyboard.press('Shift+Tab');
-      if (await action.evaluate(button => button === document.activeElement)) break;
-    }
+    await page.keyboard.press('Tab');
     await expect(action).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(findings).toBeFocused();

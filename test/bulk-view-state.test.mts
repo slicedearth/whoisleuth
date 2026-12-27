@@ -34,7 +34,7 @@ test('saved review views round-trip all filters without sharing mutable selectio
   assert.ok(state.resultColumns.length);
 });
 
-test('navigation retains constraints and page but resets independently loaded review state and columns', () => {
+test('navigation retains constraints, page and columns but resets independently loaded review state', () => {
   const state = createBulkViewState();
   state.registrarFilter = 'Example registrar';
   state.reviewStateFilter = 'reviewed';
@@ -44,7 +44,8 @@ test('navigation retains constraints and page but resets independently loaded re
   assert.equal(restored.registrarFilter, state.registrarFilter);
   assert.equal(restored.page, 3);
   assert.equal(restored.reviewStateFilter, '');
-  assert.deepEqual(restored.resultColumns, createBulkViewState().resultColumns);
+  assert.deepEqual(restored.resultColumns, state.resultColumns);
+  assert.notEqual(restored.resultColumns, state.resultColumns);
   assert.equal(state.reviewStateFilter, 'reviewed');
   assert.deepEqual(state.resultColumns, ['registration']);
 });

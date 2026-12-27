@@ -147,3 +147,48 @@ test('sorting a Bulk list by creation date shows each date with its source and k
   await openBulkFilters(page);
   await expect(page.getByLabel('Mobile result sort')).toHaveValue('created');
 });
+
+test('marks and column arrangement follow the active results but never a replacement scan', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  let lookups = 0;
+  await page.route('**/api/lookup?*', route => {
+    lookups++;
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high' },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await page.goto('/bulk');
+  const domain = 'columns.example';
+  await runBulkScan(page, [domain]);
+  await selectBulkResultView(page, 'List');
+  const mark = page.getByRole('checkbox', { name: 'Mark ' + domain, exact: true });
+  await mark.check();
+  const columnSet = page.getByRole('combobox', { name: 'Column set' });
+  await columnSet.selectOption('Review');
+  const arrange = page.getByRole('button', { name: 'Arrange columns' });
+  await arrange.click();
+  const pin = page.getByRole('button', { name: 'Pin risk', exact: true });
+  await pin.click();
+  const width = page.getByRole('slider', { name: 'risk minimum width' });
+  await width.press('Home');
+  await width.press('ArrowRight');
+  await selectBulkResultView(page, 'Review');
+  await selectBulkResultView(page, 'List');
+  await arrange.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(width).toHaveValue('120');
+  await pin.click();
+  await page.getByRole('button', { name: 'Open Lookup for ' + domain }).click();
+  await expect(page.locator('#query')).toHaveValue(domain);
+  await page.goBack();
+  await expect(mark).toBeChecked();
+  await expect(columnSet).toHaveValue('Review');
+  await arrange.click();
+  await expect(width).toHaveValue('120');
+  expect(lookups).toBe(1);
+  await page.getByRole('button', { name: 'Scan again', exact: true }).click();
+  await expect(mark).not.toBeChecked();
+  await expect.poll(() => lookups).toBe(2);
+});

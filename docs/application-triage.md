@@ -21,7 +21,10 @@ it was generated. A custom dictionary
 stays in the current tab. Only selected candidates enter the Bulk queue.
 Lookalikes and Name ideas can also pass the generated set within that tab
 to show coverage, including excluded names. Bulk does not scan those names
-unless you select them.
+unless you select them. Use Back from Bulk in the same tab to return to a
+complete generated list and your selection. Current exclusions still apply;
+generation settings reset. A reload discards the list.
+
 Without a Brand Profile, **Visual match to seed** names the input a candidate
 resembles. It is a generation cue, not evidence of a connection between sites.
 
@@ -77,8 +80,13 @@ the scan button runs the same list again. Loading a new list from a group or
 file opens the inputs. Opening a saved session shows its retained results
 without collecting again.
 
-In **List**, choose **Open Lookup** beside a domain to fill a separate Lookup
-form without collecting.
+In **List**, select a domain to fill the Lookup form without collecting.
+For more than 100 results, use the arrows to change pages. The up arrow
+takes you to the first result on the current page. On desktop, mark rows
+across pages to compare up to four results or review up to 100 together.
+Filters hide marks without clearing them. Only marks matching the current
+view count towards these actions. Marks and column arrangements stay in
+this tab, not in a saved session.
 **Risk factors** explains the retained assessment and whether a Brand Profile
 was used. **Show details** reveals secondary fields on compact screens.
 The **Website** field distinguishes not collected, incomplete, unavailable and

@@ -233,7 +233,6 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let localContextStatus=$state('');
   const relationshipSummary=$derived(buildInvestigationCaseRelationships(investigationProjection));
   const relationshipClusters=$derived(buildCaseRelationshipClusters(relationshipSummary));
-  const relationshipCount=$derived(relationshipSummary.groups.length+retainedRelationships.length+websiteProfileClusters.clusters.length);
 
   let caseMessage=$state('');
 
@@ -466,7 +465,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   timeline:timelineSourceState==='ready'&&timelinePreparation?.state==='ready'?retainedTimeline?.counts.all??null:null,
   cases:casesSourceState==='ready'?cases.length:null,
   campaigns:campaignsSourceState==='ready'?campaignCount:null,
-  relationships:casesSourceState==='ready'&&campaignsSourceState==='ready'&&relationshipsSourceState==='ready'&&websiteSnapshotsSourceState==='ready'?relationshipCount:null,
+  relationships:casesSourceState==='ready'&&campaignsSourceState==='ready'&&relationshipsSourceState==='ready'?relationshipSummary.groups.length:null,
   rules:detectionRulesSourceState==='ready'?customRuleCount:null,
   watchlists:watchlistsSourceState==='ready'?names.length:null,
   certificates:certificateReviewCount,
@@ -475,7 +474,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   timeline:timelineSourceState!=='ready'?timelineSourceState:timelinePreparation?.state==='unavailable'?'unavailable':timelinePreparation?.state==='ready'?'ready':'loading',
   cases:casesSourceState,
   campaigns:campaignsSourceState,
-  relationships:[casesSourceState,campaignsSourceState,relationshipsSourceState,websiteSnapshotsSourceState].includes('unavailable')?'unavailable':[casesSourceState,campaignsSourceState,relationshipsSourceState,websiteSnapshotsSourceState].includes('loading')?'loading':'ready',
+  relationships:[casesSourceState,campaignsSourceState,relationshipsSourceState].includes('unavailable')?'unavailable':[casesSourceState,campaignsSourceState,relationshipsSourceState].includes('loading')?'loading':'ready',
   rules:detectionRulesSourceState,
   watchlists:watchlistsSourceState,
   certificates:[casesSourceState,brandProfilesSourceState,analystReviewStateSourceState].includes('unavailable')?'unavailable':certificateReviewCount===null?'loading':'ready',

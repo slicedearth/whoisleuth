@@ -795,7 +795,7 @@ function formatTerminalLookup(
 
   // The same key facts open browser Lookup's Overview.
   const keyFactLines = detail === 'summary' ? [] : buildLookupKeyFacts(document).map((item) =>
-    `${item.label.padEnd(15)}${safeTerminalValue(lookupKeyFactValueText(item))} (${safeTerminalValue(lookupKeyFactProvenance(item))})`);
+    `${item.label.padEnd(15)}${safeTerminalValue(item.preview ?? lookupKeyFactValueText(item))} (${safeTerminalValue(lookupKeyFactProvenance(item))})`);
 
   const lines: string[] = [];
   appendSection(lines, 'Target', targetLines);

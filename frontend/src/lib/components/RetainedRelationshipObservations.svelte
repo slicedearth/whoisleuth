@@ -146,7 +146,7 @@
   .record-heading>span{flex:none;color:var(--text);font:700 var(--text-2xs) var(--mono)}
   .record-heading>span.partial{color:var(--amber)}
   dl{display:grid;gap:5px;margin:12px 0 0}
-  dl>div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px}
+  dl>div{display:grid;grid-template-columns:minmax(7.5rem,max-content) minmax(0,1fr);gap:7px}
   dt{color:var(--muted);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}
   dd{min-width:0;margin:0;overflow-wrap:anywhere;font-size:var(--text-xs)}
   code{font:var(--text-xs) var(--mono);color:var(--accent)}

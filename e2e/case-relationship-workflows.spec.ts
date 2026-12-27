@@ -865,8 +865,14 @@ test.describe('accessible cross-case relationship table', () => {
       caseRecord({ id: 'long-graph-b', domain: second, evidenceHistory: [snapshot({ nameservers: [nameserver] })] }),
     ]);
     const graph = page.locator('.graph-scroll > svg');
-    await expect(graph.getByRole('button', { name: `Case ${first}`, exact: true })).toBeVisible();
-    const relationship = graph.getByRole('button', { name: `Shared nameserver set: ${nameserver}`, exact: true });
+    const caseButton = graph.getByRole('button', { name: `Case ${first}` });
+    await expect(caseButton).toBeVisible();
+    const relationship = graph.getByRole('button', { name: `Shared nameserver set: ${nameserver}` });
+    for (const node of [caseButton, relationship]) {
+      const visible = await node.locator('text').textContent();
+      expect(visible).toBeTruthy();
+      expect(await node.getAttribute('aria-label')).toContain(visible);
+    }
     await expect(relationship).toBeVisible();
     await relationship.click();
     await expect(page.locator('.relationship-graph .inspector')).toContainText(nameserver);

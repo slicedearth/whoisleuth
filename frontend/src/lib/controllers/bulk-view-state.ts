@@ -12,6 +12,19 @@ export type BulkViewState = Omit<BulkReviewPresetView, 'primaryFilter' | 'signal
 
 export type BulkQueueSummary = 'completed' | 'saved';
 
+/** Per-tab controls only. Saved sessions and review presets never carry marks. */
+export type BulkListPresentation = Readonly<{
+  marks: ReadonlySet<string>;
+  order: readonly BulkResultColumn[];
+  pinned: BulkResultColumn | '';
+  widths: Readonly<Partial<Record<BulkResultColumn, number>>>;
+  compact: boolean;
+}>;
+
+export function createBulkListPresentation(): BulkListPresentation {
+  return { marks: new Set(), order: [], pinned: '', widths: {}, compact: false };
+}
+
 export type BulkListDisclosures = Readonly<{
   row: ReadonlySet<string>;
   risk: ReadonlySet<string>;
@@ -50,5 +63,5 @@ export function restoreBulkView(view: BulkReviewPresetView, page = 1): BulkViewS
 
 /** Review-state data loads independently; navigation must not restore a filter before it is available. */
 export function bulkNavigationView(state: BulkViewState): BulkReviewPresetView {
-  return { ...bulkReviewView(state), reviewStateFilter: '', columns: columnsForBulkSort(DEFAULT_BULK_RESULT_COLUMNS, state.sortKey) };
+  return { ...bulkReviewView(state), reviewStateFilter: '', columns: columnsForBulkSort(state.resultColumns, state.sortKey) };
 }

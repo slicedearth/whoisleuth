@@ -1030,7 +1030,7 @@ test('timeline family coverage preserves source clocks, same-time records and un
   const timeline = page.getByRole('region', { name: 'Investigation timeline', exact: true });
   await expect(timeline.locator('.timeline-list article')).toHaveCount(8);
   const periods = timeline.getByRole('group', { name: 'Timeline periods' });
-  const firstPeriod = periods.getByRole('button', { name: /UTC · 6 records$/u });
+  const firstPeriod = periods.getByRole('button', { name: / 6 records · UTC$/u });
   await firstPeriod.press('Enter');
   await expect(firstPeriod).toHaveAttribute('aria-pressed', 'true');
   await expect(timeline.locator('.timeline-list article')).toHaveCount(6);

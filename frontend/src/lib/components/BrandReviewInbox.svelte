@@ -125,7 +125,7 @@
   .review-heading>div>button{margin-top:12px}
   .review-heading>div>p:not(.eyebrow){margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .review-heading>strong{max-width:45%;color:var(--muted);font:700 var(--text-xs) var(--mono);overflow-wrap:anywhere;text-align:right}
-  .review-heading>strong.numeric{color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
+  .review-heading>strong.numeric{flex:none;white-space:nowrap;color:var(--text);font-variant-numeric:tabular-nums;font-size:1.5rem;font-weight:750}
   .association-count,.display-bound,.warning,.source-state,.unresolved>p,details{color:var(--muted);font-size:var(--text-sm)}
   .association-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}.association-row .association-count{margin:0}.association-row a{flex:0 0 auto}
   .display-bound{margin:10px 0 0}

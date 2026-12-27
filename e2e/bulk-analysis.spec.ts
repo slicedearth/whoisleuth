@@ -1332,6 +1332,13 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await expect(row('one-case.example').getByLabel('Incident Case')).toHaveCount(0);
   await expect(row('one-case.example').getByRole('link', { name: 'Open case for one-case.example' }))
     .toHaveAttribute('href', `/cases?case=${encodeURIComponent(single.id)}`);
+  const caseLink = row('one-case.example').getByRole('link', { name: 'Open case for one-case.example' });
+  await row('one-case.example').getByRole('checkbox', { name: 'Mark one-case.example' }).check();
+  await caseLink.click();
+  await expect(page.getByRole('navigation', { name: 'Case sections', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(caseLink).toBeFocused();
+  await expect(row('one-case.example').getByRole('checkbox', { name: 'Mark one-case.example' })).toBeChecked();
   // Two independent incidents need an explicit choice before a disposition is shown.
   const picker = row('two-cases.example').getByLabel('Incident Case');
   await expect(picker).toBeVisible();
@@ -1348,7 +1355,10 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
   await coverage.selectOption('unrecorded');
   await expect(row('skipped-only.example')).toHaveCount(1);
   await expect(row('one-case.example')).toHaveCount(0);
+  await expect(page.getByText('0 marked · 1 outside this view')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Compare up to 4' })).toHaveCount(0);
   await coverage.selectOption('');
+  await expect(page.getByText('1 marked', { exact: true })).toBeVisible();
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1250, 'light'], [1280, 'light'], [1280, 'dark'], [1440, 'dark'], [1600, 'light']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);

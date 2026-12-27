@@ -29,6 +29,24 @@ function collectionCounter(page: Page) {
   return () => count;
 }
 
+test('a shortened Case name reveals the full domain without widening the mobile page', async ({ page }) => {
+  const domain = 'a-long-hostname-under-a-shared-service.department.example';
+  await page.setViewportSize({ width: 320, height: 640 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [
+      caseRecord({ id: 'long-name', domain }),
+    ] }),
+  }, { destination: '/cases?case=long-name&section=history' });
+  const link = page.getByRole('link', { name: 'Case overview: ' + domain, exact: true });
+  await expect(link).toBeVisible();
+  expect(await link.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await link.press('Enter');
+  const name = page.getByRole('heading', { name: domain, level: 1 });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate(el => el.clientHeight > 20 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expectNoHorizontalOverflow(page);
+});
+
 test('filters follow the Case back to the list and the wide switcher keeps the current Case visible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);

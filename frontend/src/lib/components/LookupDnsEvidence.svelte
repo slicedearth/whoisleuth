@@ -4,7 +4,7 @@
   import { evidenceStatusTone } from '#lib/analysis/evidence-status-tone.ts';
   import type { DnsChangeObservation } from '../../../../packages/investigation/dns-change-verification.mts';
   import DeferredSurface from './DeferredSurface.svelte';
-  import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow } from '#lib/analysis/lookup-dns-display.ts';
+  import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow, LookupDnsRow } from '#lib/analysis/lookup-dns-display.ts';
   let {
     inReport = false, initiallyExpanded = false,
     status,
@@ -25,7 +25,7 @@
   }: {
     status: string;
     complete: boolean;
-    rows: Array<{ label: string; value: string }>;
+    rows: readonly LookupDnsRow[];
     failureDetail: string;
     truncated: boolean;
     delegation?: {
@@ -125,10 +125,30 @@
       <span class="evidence-status {evidenceStatusTone(status, { complete })}">{status}</span>
     </span>
 {/snippet}
+{#snippet answerText(value: string)}
+  {#if value.length <= 45 && value.includes(':')}
+    <!-- Allow breaks between IPv6 groups without changing the copied address. -->
+    <bdi>{#each value.split(/(?<=:)(?!:)/u) as part, index}{#if index}<wbr>{/if}{part}{/each}</bdi>
+  {:else}
+    <bdi>{value}</bdi>
+  {/if}
+{/snippet}
 {#snippet body()}
   <div class="evidence-body">
     <div class="dns-grid stat-grid">
-      {#each rows as row}<article><small>{row.label}</small><strong>{row.value}</strong></article>{/each}
+      {#each rows as row}
+        <article>
+          <small>{row.label}</small>
+          {#if row.answers}
+            <ul class="dns-answers" role="list">
+              {#each row.answers as answer}<li>{@render answerText(answer)}</li>{/each}
+            </ul>
+            {#if row.note}<p>{row.note}</p>{/if}
+          {:else}
+            <strong class={{ 'long-value': row.value.length > 32 }}>{@render answerText(row.value)}</strong>
+          {/if}
+        </article>
+      {/each}
     </div>
     {#if failureDetail}
       <p class="callout warn dns-warning">DNS check incomplete: {failureDetail}.</p>
@@ -283,6 +303,9 @@
 
 
 <style>
+  .dns-answers{min-width:0;margin:0;padding:0;list-style:none;font:500 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .dns-answers li + li{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
+  @media (max-width:600px){.dns-answers,.long-value{grid-column:1/-1}}
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}
   .delegation{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
   .delegation-head,.delegation-finding>div,.authority-detail article>div{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}

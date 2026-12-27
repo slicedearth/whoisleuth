@@ -102,8 +102,13 @@
     const fixed = current;
     if (!trackCurrent && !subject) return;
     let frame = 0;
+    let viewportWidth = window.innerWidth;
     const update = () => {
       frame = 0;
+      if (viewportWidth !== window.innerWidth) {
+        viewportWidth = window.innerWidth;
+        keepActiveVisible(fixed || activeHref);
+      }
       updateOverflowCues();
       if (subject) {
         // The result heading already identifies the subject until this index docks.

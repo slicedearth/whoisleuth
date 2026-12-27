@@ -1051,8 +1051,10 @@ async function workspaceTop(page: Page) {
 
 async function workspaceNeedsScroll(page: Page) {
   return page.locator('#demo-workspace').evaluate((element) => {
+    const header = document.querySelector('.site-header');
+    if (!header) throw new Error('Expected the public header above the walkthrough.');
     const margin = Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-    return Math.abs(element.getBoundingClientRect().top - margin) > 1;
+    return Math.abs(element.getBoundingClientRect().top - header.getBoundingClientRect().bottom - margin) > 1;
   });
 }
 
@@ -1420,6 +1422,7 @@ test('keeps the guided workflow usable at narrow mobile widths', async ({ page }
   await expect(page.getByRole('heading', { name: 'exampleshop-login.example' })).toBeFocused();
   await expect(steps).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.step-picker strong')).toHaveText('Lookup');
+  await expect.poll(() => workspaceNeedsScroll(page)).toBe(false);
   await expect(page.locator('.lookup-family button[aria-expanded="true"]')).toHaveCount(0);
   const followUp = page.getByRole('button', { name: 'Open walkthrough Case' });
   await expect(followUp).toBeInViewport({ ratio: 1 });

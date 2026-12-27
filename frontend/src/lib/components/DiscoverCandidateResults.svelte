@@ -462,7 +462,7 @@
     .dense .unicode-domain,.dense .script-summary{grid-column:1/-1}
   }
   .candidate-list:has(details[open]){align-items:start}
-  .candidate input{margin-top:2px}
+  .candidate input,.candidate-scroll input[type="checkbox"]{width:24px;height:24px}
   .candidate-body{flex:1;min-width:0}
   .candidate-body .candidate-name{display:block;min-width:0}
   .candidate-body label{cursor:pointer}

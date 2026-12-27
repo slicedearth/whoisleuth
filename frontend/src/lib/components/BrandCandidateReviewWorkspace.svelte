@@ -565,7 +565,7 @@
     border-bottom: 1px solid var(--border);
     padding: .75rem .5rem;
   }
-  .candidate-queue article label { grid-column: 1 / -1; }
+  .candidate-queue article label { grid-column: 1 / -1; min-height: 32px; cursor: pointer; }
   .candidate-queue article span { color: var(--muted); font-size: var(--text-xs); align-self: center; }
   .candidate-queue button { min-height: 44px; }
   .candidate-review fieldset {

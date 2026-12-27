@@ -7,6 +7,7 @@
     setPage,
     ariaLabel,
     pageInputLabel,
+    onPageStart,
     announcePage = true,
   }: {
     currentPage: number;
@@ -14,6 +15,7 @@
     setPage: (page: number) => void;
     ariaLabel: string;
     pageInputLabel?: string;
+    onPageStart?: () => void;
     announcePage?: boolean;
   } = $props();
   let pageInput = $state<HTMLInputElement>();
@@ -37,7 +39,15 @@
     >
       <IntelligenceIcon name="chevron-down" />
     </button>
-    <span role={announcePage ? 'status' : undefined} aria-live={announcePage ? 'polite' : undefined} aria-atomic={announcePage || undefined}>Page {currentPage} of {pageCount}</span>
+    <span class="position">
+      <span role={announcePage ? 'status' : undefined} aria-live={announcePage ? 'polite' : undefined} aria-atomic={announcePage || undefined}>Page {currentPage} of {pageCount}</span>
+      {#if onPageStart}
+        <button type="button" class="btn small direction" aria-label="First result on this page"
+          title="First result on this page" onclick={onPageStart}>
+          <IntelligenceIcon name="arrow-up" />
+        </button>
+      {/if}
+    </span>
     <button
       type="button"
       class="btn small direction next"
@@ -65,7 +75,7 @@
   label{color:var(--muted);font-size:var(--text-xs)}
   input{width:5rem;min-height:32px;padding:5px 7px}
   form{flex-basis:100%;justify-content:flex-end}
-  .pagination > span { font-variant-numeric: tabular-nums; }
+  .position { display:flex; align-items:center; justify-content:center; gap:8px; font-variant-numeric:tabular-nums; }
   .direction { width: 36px; min-height: 36px; padding: 0; }
   .previous :global(svg) { transform: rotate(90deg); }
   .next :global(svg) { transform: rotate(-90deg); }

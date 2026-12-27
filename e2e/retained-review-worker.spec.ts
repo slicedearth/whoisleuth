@@ -156,7 +156,7 @@ test('a pending review read stays loading after the other timeline collections a
     return { get held() { return held; }, release, restore() { release(); crypto.subtle.digest = original; } };
   }, rationale);
   try {
-    await expect(page.getByRole('tab', { name: /^Relationships/u })).toHaveAccessibleName('Relationships 0 saved');
+    await expect(page.getByRole('tab', { name: /^Relationships/u })).toHaveAccessibleName('Relationships 0 relationship groups');
     await openConsoleView(page, 'inbox');
     await expect.poll(() => gate.evaluate((control) => control.held)).toBe(true);
     const gaps = page.getByRole('region', { name: 'Evidence gaps', exact: true });

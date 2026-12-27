@@ -712,6 +712,6 @@
   .transfer-review p{white-space:pre-wrap}
   .transfer-review button{margin:6px}
   .case-subject .desk-case-name{font:560 1.32rem/1.4 var(--mono);overflow-wrap:anywhere;letter-spacing:0;margin:0}
-  @media(max-width:900px){.case-subject .desk-case-name{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
+  @media(max-width:900px){.case-subject .case-heading:not(:target) .desk-case-name{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
   @media(min-width:901px){.case-detail .case-subject{padding:10px 14px}.case-sections .case-line>a:first-child{display:none}}
 </style>

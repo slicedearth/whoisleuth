@@ -33,6 +33,23 @@ test.describe('Touch navigation within a Lookup', () => {
     }
   });
 
+  test('the active Lookup section stays visible when rotating into portrait', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 320 });
+    await page.route('**/api/lookup?*', route => route.fulfill({ json: sectionedLookupFixture('rotate.example') }));
+    await page.goto('/lookup');
+    await page.locator('#query').fill('rotate.example');
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).tap();
+    const tab = page.locator('.local-nav a[href="#source-quality"]');
+    await tab.tap();
+    await expect(tab).toHaveAttribute('aria-current', 'location');
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expect.poll(() => tab.evaluate(link => {
+      const strip = link.closest('.local-nav')!.getBoundingClientRect();
+      const bounds = link.getBoundingClientRect();
+      return bounds.left >= strip.left - 1 && bounds.right <= strip.right + 1;
+    })).toBe(true);
+  });
+
   test('swiping past an expanded fact and tapping plain DNS text keep the reading position', async ({ page }) => {
     await page.route('**/api/lookup?*', route => route.fulfill({ json: sectionedLookupFixture('reading.example') }));
     await page.goto('/lookup');
@@ -65,7 +82,16 @@ test.describe('Touch navigation within a Lookup', () => {
       await text.evaluate(node => node.scrollIntoView({ block: 'center' }));
       const reading = await position();
       expect(reading).toBeGreaterThan(300);
-      await text.tap();
+      // A locator tap may scroll again before dispatch. Tap the visible text
+      // at its screen position, as on a phone, without any automatic repositioning.
+      const point = await text.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        return { x, y, visible: element.contains(document.elementFromPoint(x, y)) };
+      });
+      expect(point.visible).toBe(true);
+      await page.touchscreen.tap(point.x, point.y);
       expect(Math.abs(await position() - reading)).toBeLessThanOrEqual(1);
       await expect(tab).toHaveAttribute('aria-current', 'location');
     }
@@ -256,11 +282,14 @@ test('a retained comparison reopens the matching facts without collection and st
   const short = 'one.test';
   const long = 'long-subject-name-for-a-narrow-comparison.example';
   const queries = [short, long];
+  const nameservers = Array.from({ length: 13 }, (_, index) => 'ns' + (index + 1) + '.' + short);
   let requests = 0;
   await page.route('**/api/lookup?*', async route => {
     const subject = queries[requests++];
     if (!subject) return route.abort();
-    await route.fulfill({ json: sectionedLookupFixture(subject) });
+    const fixture = sectionedLookupFixture(subject);
+    if (subject === short) fixture.availability.nameservers = nameservers;
+    await route.fulfill({ json: fixture });
   });
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -273,7 +302,15 @@ test('a retained comparison reopens the matching facts without collection and st
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expect(facts).toContainText('ns2.' + name);
     if (name === short) {
-      await facts.getByRole('button', { name: /^Nameservers /u }).click();
+      const servers = facts.getByRole('button', { name: /^Nameservers /u });
+      await expect(servers).toContainText('+5 more');
+      await servers.click();
+      await expect(servers).toContainText(nameservers.join(', '));
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: (value: string) => { document.body.dataset.copied = value; },
+      } }));
+      await facts.getByRole('button', { name: 'Copy value', exact: true }).click();
+      await expect(page.locator('body')).toHaveAttribute('data-copied', nameservers.join(', '));
       await facts.getByRole('button', { name: 'Add to tray', exact: true }).click();
     }
     await page.getByRole('button', { name: 'Keep result', exact: true }).click();
@@ -287,6 +324,8 @@ test('a retained comparison reopens the matching facts without collection and st
   const published = cellsFor('Registration nameservers');
   const observed = cellsFor('DNS nameservers');
   await expect(published).toHaveCount(2);
+  await expect(published.first()).toContainText('ns13.' + short);
+  await expect(published.first()).not.toContainText('+5 more');
   await expect(observed).toHaveCount(2);
   for (const [index, name] of queries.entries()) {
     await expect(published.nth(index)).toContainText('ns1.' + name);

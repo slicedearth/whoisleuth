@@ -197,8 +197,17 @@ test('projects exact retained evidence gaps, exposes deliberate actions, and sta
   const deepLookup = rateLimited.getByRole('link', { name: 'Open Deep Lookup' });
   await expect(deepLookup).toHaveAttribute('href', '/lookup?q=login.rate-limited.invalid&depth=deep&case=case-rate-limited');
 
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 768, height: 900 });
   await returnedRegion.locator('.matrix > summary').press('Enter');
+  const table = returnedRegion.getByRole('region', { name: 'Source states table' });
+  await expect(table).toBeVisible();
+  await table.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => table.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => table.evaluate(element => element.scrollLeft)).toBe(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(returnedRegion.locator('.mobile-matrix')).toBeVisible();
   const desktopMatrix = returnedRegion.locator('.desktop-matrix');
   await expect(desktopMatrix).toHaveCount(1);

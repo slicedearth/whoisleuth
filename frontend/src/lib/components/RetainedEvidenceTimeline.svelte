@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import { getContext } from 'svelte';
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -167,7 +168,7 @@
               {/if}
               {#if item.eventType !== 'activity' || item.storedAt}<div><dt>{['case_snapshot', 'bulk_session', 'watchlist_check'].includes(item.kind) ? 'Record updated' : 'Stored'}</dt><dd>{#if item.storedAt}<time datetime={item.storedAt}>{formatDate(item.storedAt)}</time>{:else}Storage time unavailable{/if}</dd></div>{/if}
               {#if item.eventType !== 'activity'}<div><dt>Freshness</dt><dd>{item.ageDays === null ? 'Unknown age' : `${item.ageDays} day${item.ageDays === 1 ? '' : 's'} old`} · stale at {item.freshnessThresholdDays} days</dd></div>{/if}
-              <div><dt>Source</dt><dd>{item.source} · {item.sourceState}</dd></div>
+              <div><dt>Source</dt><dd>{item.source === 'bulk_relationship_analysis' ? tokenLabel(item.source) : item.source} · {item.sourceState}</dd></div>
               <div><dt>Family</dt><dd>{RETAINED_TIMELINE_FAMILIES[item.family]}</dd></div>
               <div><dt>Area</dt><dd>{item.areas.map(areaLabel).join(' · ')}</dd></div>
               {#if item.eventType !== 'activity'}<div><dt>Interpretation</dt><dd>{item.derived ? 'Derived relationship' : item.eventType === 'change' ? 'Observed change record' : 'Retained observation'}</dd></div>{/if}

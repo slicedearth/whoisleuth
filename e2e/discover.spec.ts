@@ -121,6 +121,31 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/discover');
 });
 
+test('Back from Bulk restores just the generated list and its original selection in this tab', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Name ideas' }).click();
+  await page.getByRole('textbox', { name: 'Keyword' }).fill('example');
+  await page.getByRole('textbox', { name: 'TLDs', exact: true }).fill('test');
+  await page.getByRole('button', { name: 'Generate candidates' }).press('Enter');
+  await expect(page.locator('#discover-candidates-title')).toBeFocused();
+  const filter = page.getByRole('textbox', { name: 'Filter candidates' });
+  await filter.fill('getexample.test');
+  await page.getByRole('button', { name: 'Select filtered (1)' }).click();
+  const transfer = page.getByRole('button', { name: 'Continue to Bulk with 1', exact: true });
+  await transfer.click();
+  await expect(page.locator('#domains')).toHaveValue('getexample.test');
+  await page.goBack();
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Name ideas' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('checkbox', { name: /^getexample\.test /u })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /^myexample\.test /u })).not.toBeChecked();
+  await expect(transfer).toBeVisible();
+  await transfer.click();
+  await expect(page.locator('#domains')).toHaveValue('getexample.test');
+  await page.goto('/discover');
+  await expect(page.getByRole('textbox', { name: 'Brand or domain' })).toHaveValue('');
+  await expect(page.locator('.candidate')).toHaveCount(0);
+});
+
 test('mobile candidate selection shortlists names without a profile and keeps Undo clear of shortlist actions', async ({ page }) => {
   const observed = 'exampleshop-login.example';
   const unobserved = 'examplesh0p.example';

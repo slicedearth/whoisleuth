@@ -53,6 +53,8 @@
 @media (min-width: 901px) {
   .shell .key-facts .fact-tools {
     display: flex;
+    min-width: 60px;
+    justify-content: flex-end;
     align-items: center;
     gap: 0;
   }

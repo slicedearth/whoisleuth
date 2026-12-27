@@ -41,7 +41,9 @@ explains where saved work lives and how to protect it.
 | A result with missing sources | Check the selected [collection depth](application-evidence.md#fast-and-deep-collection) and each source’s state before repeating the request. |
 | A claim you can’t reproduce from a ZIP | Check that the original is included and belongs to the selected observation. Start with the [worked example](illustrated-walkthrough.md). |
 
-Reading density defaults to **Comfortable**. Choose **Compact** for denser rows
+Open the colour theme button at the foot of the sidebar (under **More** on
+a phone). **Reading density** defaults to **Comfortable**. Choose **Compact**
+for denser rows
 and full-width console workspaces, or **Spacious** for more room between
 records. Turn off decorative effects for plain backgrounds
 without scanlines or glows. The console command palette lists keyboard shortcuts
@@ -58,9 +60,10 @@ limit. Keep paths short and check the complete command before running it. Lookup
 depth; optional browser source selections do not carry over to the CLI.
 
 Open the command palette with **Ctrl+K** or **⌘+K** (Command+K on Mac) to reach
-current-page actions. **Reading mode** temporarily clears the navigation
-rail. In Lookup use **Read wide** on an evidence section, then **Exit reading
-mode** to return. Your presentation and density choices stay intact.
+current-page actions. **Workspace → Reading mode** temporarily hides the main
+navigation and workspace controls on the current page. In Lookup, **Read wide**
+on an evidence section does the same. Choose **Exit reading mode** to return.
+Your layout and density choices stay intact.
 
 Use the [file compatibility guide](https://www.whoisleuth.com/resources#files)
 before opening an unfamiliar export. In the [keyboard reference](https://www.whoisleuth.com/resources#keys),
@@ -90,8 +93,9 @@ In the Review inbox, **Record decision** saves without requesting a move.
 **Save and review next** asks to open the following row after a successful
 save. **Skip to next unresolved** moves forward without recording anything.
 In Bulk, remove individual active filters above the results even with the
-tools panel closed. **Compact reading** turns each row into one line of facts
-on a wide desktop, and the domain still opens its details and actions.
+tools panel closed. In the desktop **List**, **Collapse row controls** hides
+editing controls until you expand a row. Use the chevron for details and
+actions, or select the domain to open it in Lookup.
 
 ### Check for earlier sightings
 
@@ -113,8 +117,7 @@ a saved declaration is not a verified registration or ownership event.
 
 ### Change the presentation for this tab
 
-Open **Storage and display** above the page heading and choose a **Presentation in
-this tab**:
+Open **Workspace** in the header and choose **Layout for this tab**:
 
 - **Analyst Desk** is the balanced default.
 - **Evidence Bench** gives the evidence inspector more room and shows pinned
@@ -128,8 +131,8 @@ this tab**:
   reading layout.
 
 The layout lasts while the console is open in this tab and changes nothing else.
-**Public homepage**, next to the workspace controls, opens the public site
-in a new tab.
+**Reference → Public homepage** opens the public site in a new tab. On a
+phone, open **More** to find **Reference**.
 
 ### Review candidate patterns
 
@@ -177,7 +180,7 @@ for portable files.
 ## Resume and recover
 
 **Pin checkpoint** in a Case evidence timeline keeps up to four references in the
-current tab. Open **Tab references**, then **Pinned checkpoints**, to reopen them
+current tab. Open **Workspace → Tab references → Pinned checkpoints** to reopen them
 or set two from the same Case side by side. **Navigation trail** lists up to eight
 recent Case and infrastructure views and returns you to each with its filters and
 pages. **Favourites in this tab** keeps up to eight links to Case sections, Monitor

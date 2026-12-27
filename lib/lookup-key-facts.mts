@@ -23,6 +23,8 @@ export type LookupKeyFact = Readonly<{
   id: string;
   label: string;
   value: string | null;
+  /** Compact display only. Reusing the value must never copy a count as evidence. */
+  preview?: string;
   source: string;
   sourceState: string;
   complete: boolean | null;
@@ -38,7 +40,8 @@ export type LookupKeyFact = Readonly<{
 type JsonRecord = Record<string, unknown>;
 type Observation = Readonly<{ source: string; state: string; complete: boolean | null; observedAt: string | null }>;
 
-const MAX_LIST_ITEMS = 8;
+const PREVIEW_ITEMS = 8;
+const MAX_LIST_ITEMS = 200;
 const MAX_VALUE_LENGTH = 240;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]|\p{Default_Ignorable_Code_Point}/gu;
 const POSITIVE_STATES = new Set(['success', 'complete', 'not_found']);
@@ -53,12 +56,18 @@ function text(value: unknown, maximum = MAX_VALUE_LENGTH): string {
   return normalized.length > maximum ? `${normalized.slice(0, maximum - 1)}…` : normalized;
 }
 
-function listValue(value: unknown): string | null {
+type FactValue = string | null | { value: string | null; preview?: string; limited?: boolean };
+
+function listValue(value: unknown): FactValue {
   if (!Array.isArray(value)) return text(value) || null;
-  const items = [...new Set(value.map((item) => text(item)).filter(Boolean))];
+  if (value.length > MAX_LIST_ITEMS) return { value: null, limited: true };
+  const items = [...new Set(value.map((item) => text(item, 255)).filter(Boolean))];
   if (!items.length) return null;
-  const shown = items.slice(0, MAX_LIST_ITEMS).join(', ');
-  return items.length > MAX_LIST_ITEMS ? `${shown} +${items.length - MAX_LIST_ITEMS} more` : shown;
+  if (items.some(item => item.length > 254)) return { value: null, limited: true };
+  const full = items.join(', ');
+  if (items.length <= PREVIEW_ITEMS) return full;
+  const preview = items.slice(0, PREVIEW_ITEMS).join(', ') + ' +' + (items.length - PREVIEW_ITEMS) + ' more';
+  return { value: full, preview };
 }
 
 function entityName(value: unknown): string | null {
@@ -92,9 +101,10 @@ function observation(source: string, value: unknown, boundary?: unknown, withhel
   };
 }
 
-function fact(id: string, label: string, value: string | null, observed: Observation, section: LookupKeyFactSection): LookupKeyFact {
-  return Object.freeze({ id, label, value, source: observed.source, sourceState: observed.state,
-    complete: observed.complete, observedAt: observed.observedAt, section });
+function fact(id: string, label: string, input: FactValue, observed: Observation, section: LookupKeyFactSection): LookupKeyFact {
+  const { value, preview, limited } = typeof input === 'object' && input !== null ? input : { value: input };
+  return Object.freeze({ id, label, value, ...(preview ? { preview } : {}), source: observed.source, sourceState: observed.state,
+    complete: limited ? false : observed.complete, observedAt: observed.observedAt, section });
 }
 
 /** Preserve invalid clocks: normalising them to null would remove a limit. */
@@ -283,7 +293,7 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   if (whoisLeads) registration.reverse();
   const repeated = registration.find(item => item.fallback);
   if (repeated) registration.push({ ...repeated, parsed: availability });
-  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => string | null,
+  const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => FactValue,
     field?: 'registrar' | 'statuses' | 'nameservers'): LookupKeyFact => {
     const candidates = registration.map(item => ({
       ...item, value: field === 'registrar' && item.publication.registrarAmbiguous ? null : read(item.parsed),

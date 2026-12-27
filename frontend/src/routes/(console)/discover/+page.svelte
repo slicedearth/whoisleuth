@@ -3,7 +3,7 @@
   import FieldGuide from '#lib/components/FieldGuide.svelte';
   import { HANDOFF_SOURCE_LABELS } from '#lib/candidate-handoff-core.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { getContext, onMount, tick } from 'svelte';
   import DiscoverCandidateResults from '#lib/components/DiscoverCandidateResults.svelte';
   import DiscoverCalibration from '#lib/components/DiscoverCalibration.svelte';
@@ -74,7 +74,7 @@
   } from '#lib/investigation-guide.ts';
   import { unavailableLocalContextLabels } from '#lib/local-context-load.ts';
   import { MAX_SHORTLIST_ENTRIES } from '#lib/analysis/shortlist-model.ts';
-  import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
+  import { captureConsoleReferenceScope, readBulkWorkflowState } from '#lib/console-workflow-state.ts';
 
   type Mode = 'typosquat' | 'keyword' | 'certificate-transparency' | 'nameserver';
   type GenerationPresetId = 'common' | 'impersonation' | 'all' | 'custom';
@@ -283,6 +283,38 @@
       || ctNewOnly,
   );
 
+  // Only Back from this exact, admitted handoff can restore the generated list.
+  // The active profile may have changed while Bulk was open.
+  let returnToken: string | null = null;
+  afterNavigate(navigation => {
+    const from = navigation.from?.url;
+    if (navigation.type !== 'popstate' || navigation.delta !== -1
+      || from?.pathname !== '/bulk' || from.searchParams.get('source') !== 'discover') return;
+    returnToken = from.searchParams.get('handoff');
+    restoreGeneratedList();
+  });
+
+  function restoreGeneratedList() {
+    if (!returnToken || profileSourceState === 'loading') return;
+    const batch = readBulkWorkflowState()?.handoff;
+    const token = returnToken;
+    returnToken = null;
+    if (!mounted || !batch || batch.token !== token || seed || candidates.length
+      || mode !== 'typosquat' || searching || error) return;
+    if (batch.source !== 'typosquat' && batch.source !== 'keyword') return;
+    const generated = batch.generatedCandidates;
+    if (!generated?.length || batch.generatedCandidatesTruncated || profileSourceState !== 'ready') {
+      status = 'The previous list could not be restored in full. Review the current queue in Bulk.';
+      return;
+    }
+    mode = batch.source;
+    seed = generated[0]!.source;
+    const review = withoutAllowlisted(generated);
+    setResults(review.filtered, 'Returned from Bulk. Current exclusions apply. Generation options have reset.', generated);
+    const transferred = new Set(batch.candidates.map(candidate => candidate.domain));
+    selected = new Set(review.filtered.map(candidate => candidate.domain).filter(domain => transferred.has(domain)));
+  }
+
   onMount(() => {
     mounted = true;
     void (async()=>{
@@ -294,7 +326,8 @@
     if(unavailable.length)localContextStatus=`Some saved context could not be loaded (${unavailable.join(', ')}). Candidate generation remains available; reload to retry the missing context.`;
     if (candidates.length) candidateMetadata = buildCandidateMetadata(candidates);
     const guidedDomain = normalizeInvestigationGuideDomain(new URL(window.location.href).searchParams.get('q'));
-    if (guidedDomain) seed = guidedDomain;
+    restoreGeneratedList();
+    if (guidedDomain && !seed) seed = guidedDomain;
     })();
     return () => { mounted = false; cancelHostedSearch(); };
   });
@@ -562,7 +595,7 @@
   }
 
   async function focusGeneratedCandidates() {
-    if (!candidates.length || !window.matchMedia('(max-width: 700px)').matches) return;
+    if (!candidates.length) return;
     const origin = document.activeElement;
     await tick();
     if (!mounted || document.activeElement !== origin) return;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
+  import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import Pagination from './Pagination.svelte';
   import { handlesLocalLink } from '../link-activation.ts';
   import {
@@ -112,7 +113,8 @@
   {#if review.matrix.length}
     <details class="matrix">
       <summary>Source states</summary>
-      <div class="table-wrap desktop-matrix">
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -- the named overflow region provides keyboard access to every column -->
+      <div class="table-wrap desktop-matrix" role="region" aria-label="Source states table" tabindex="0" {@attach horizontalKeyboardScroll}>
         <table>
           <thead>
             <tr><th>Owner</th><th>Source</th>{#each EVIDENCE_DEBT_STATES as state}<th>{stateLabels[state]}</th>{/each}<th>State total</th></tr>
@@ -182,7 +184,7 @@
             <p>{item.detail}</p>
             <small>{item.ownerLabel} · observed {formatDate(item.observedAt)}</small>
             <p class="effect">{item.expectedEffect}</p>
-            <p class="disclosure">{item.disclosure}</p>
+            <p class="queue-note">{item.disclosure}</p>
             {#if item.limitations.length}<ul class="item-limitations">{#each item.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
           </div>
           <div class="actions">
@@ -267,7 +269,7 @@
   .queue-main>p{margin-top:5px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
   .queue small{display:block;margin-top:7px;color:var(--muted);font-size:var(--text-2xs);overflow-wrap:anywhere}
   .queue .effect{color:var(--text)}
-  .queue .disclosure{font-size:var(--text-xs)}
+  .queue .queue-note{font-size:var(--text-xs)}
   .item-limitations{margin:7px 0 0;padding-left:18px;color:var(--muted);font-size:var(--text-xs)}
   .item-limitations li{overflow-wrap:anywhere}
   .actions{display:flex;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end;gap:7px;max-width:250px}

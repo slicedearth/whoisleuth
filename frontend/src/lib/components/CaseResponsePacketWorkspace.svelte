@@ -780,6 +780,7 @@
   .two-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
   textarea,input:not([type='checkbox']),select{width:100%;min-width:0;max-width:100%}
   .manual-complaint{min-width:0;max-width:100%;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:var(--text-xs);line-height:1.55}
+  .field input[type="datetime-local"]{min-width:0;max-width:100%}
   .field small{color:var(--muted)}
   .pin-references,.contacts,.readiness-inputs,.artefact-reference,.confirmations{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:14px;margin:0;padding:16px 0 0;border:0;border-top:1px solid var(--border)}
   legend{padding-inline:0 12px;font:650 var(--text-sm) var(--font-sans)}
@@ -849,6 +850,6 @@
   .choice{display:flex;align-items:flex-start;gap:8px;min-width:0;padding-block:4px}
   .choice input{flex-shrink:0;margin-top:3px}
   .choice span{min-width:0;overflow-wrap:anywhere}
-  @media(max-width:800px){.two-columns,.preflight li,.profile-columns,.readiness-editor,.privacy-review{grid-template-columns:1fr}.actions .btn{flex:1 1 150px}th,td{min-width:135px}.wizard-controls .btn{flex:1 1 120px}.wizard-controls span{order:-1;flex:1 0 100%;text-align:center}}
+  @media(max-width:800px){.two-columns,.preflight li,.profile-columns,.readiness-editor,.privacy-review{grid-template-columns:minmax(0,1fr)}.actions .btn{flex:1 1 150px}th,td{min-width:135px}.wizard-controls .btn{flex:1 1 120px}.wizard-controls span{order:-1;flex:1 0 100%;text-align:center}}
   @media print{.response-packet{padding-inline:0;background:transparent}}
 </style>

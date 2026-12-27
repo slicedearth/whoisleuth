@@ -76,6 +76,8 @@
     columnsForBulkSort,
     createBulkViewState,
     restoreBulkView,
+    createBulkListPresentation,
+    type BulkListPresentation,
     type BulkListDisclosures,
     type BulkQueueSummary,
   } from '#lib/controllers/bulk-view-state.ts';
@@ -224,6 +226,12 @@
   let queueSummary: BulkQueueSummary | null = null;
   const closedDisclosures: BulkListDisclosures = { row: new Set(), risk: new Set() };
   let listDisclosures = $state.raw<BulkListDisclosures>(closedDisclosures);
+  let listPresentation = $state.raw(createBulkListPresentation());
+  function presentList(changes: Partial<BulkListPresentation>) {
+    listPresentation = { ...listPresentation, ...changes };
+  }
+  let caseOrigin: string | null = null;
+  let returningToCaseLink = false;
   let lookupOrigin: string | null = null;
   let queue = $state({domain:null as string|null,advance:false,progress:false});
   let position: number | undefined;
@@ -311,7 +319,7 @@
   let mobileResultView = $state<MobileResultView>('list');
   let mobileResultNavigation = $state<HTMLDivElement>();
   let outputOnly = $state(false);
-  let filtersOpen = $state(false), filtersPanel = $state<HTMLElement>(), compactReading = $state(false);
+  let filtersOpen = $state(false), filtersPanel = $state<HTMLElement>();
   let bulkReviewApi: BulkReviewApi | null = null;
   let relationshipApi: RelationshipApi | null = null;
   let bulkReviewLoad: Promise<void> | null = null;
@@ -532,8 +540,8 @@
     if (filtered.every(row => !row.mutationTypes.length)) empty.push('mutation');
     return empty;
   });
-  const resultRows = $derived(
-    buildBulkResultDisplayRows({
+  function displayRows(visibleResults: typeof results) {
+    return buildBulkResultDisplayRows({
       visibleResults,
       allResults: results,
       shortlistedDomains,
@@ -541,8 +549,9 @@
       reviewStateByDomain: bulkReviewStateByDomain,
       mutationLabels,
       riskComparison,
-    }),
-  );
+    });
+  }
+  const resultRows = $derived(displayRows(visibleResults));
   // The comparison's All / Differences / Unresolved choice lives here so it survives leaving the Analysis view; a new
   // compared pair starts again from All.
   let comparisonFocus = $state<BulkDomainComparisonFocus>('all');
@@ -573,9 +582,11 @@
   const comparisonTargetShown = $derived(comparisonPlacement.shown);
   const samePair = (pair: ComparisonJump['pair']) => sameComparisonPair(Boolean(domainComparison), comparisonCandidates, pair);
   const comparisonTargetRows = $derived(comparisonJump && comparisonTargetIndex !== -1 && revealComparisonTarget && !comparisonTargetInFilter
-    ? buildBulkResultDisplayRows({ visibleResults: [comparisonJump.target], allResults: results, shortlistedDomains, caseByDomain,
-      reviewStateByDomain: bulkReviewStateByDomain, mutationLabels, riskComparison })
+    ? displayRows([comparisonJump.target])
     : null);
+  const markedResults = $derived(listPresentation.marks.size
+    ? (comparisonTargetRows && comparisonJump ? [comparisonJump.target] : filtered).filter(row => listPresentation.marks.has(row.domain))
+    : []);
   function openComparisonEvidence(event: MouseEvent, rowId: string, side: 'left' | 'right') {
     const target = comparisonCandidates[side === 'left' ? 0 : 1];
     const [left, right] = comparisonCandidates;
@@ -701,8 +712,14 @@
     comparisonUnavailable = null;
     selectResultView(next);
   }
-  function focusReturningListRow() {
+  async function focusReturningListRow() {
     if (!pendingListFocus) return;
+    // The table module can resolve before its Case links have been populated.
+    if (returningToCaseLink) {
+      await ensurePrimaryResultContext();
+      await tick();
+      if (moduleController.signal.aborted || mobileResultView !== 'list') return;
+    }
     const row = resultRows.find(row => row.domain === pendingListFocus);
     pendingListFocus = null;
     const heading = document.getElementById('bulk-results-title');
@@ -711,7 +728,8 @@
     const source = row ? document.getElementById(`bulk-result-${row.resultIndex}`) : null;
     const action = [...(source?.querySelectorAll<HTMLButtonElement>('button[data-open-lookup]') ?? [])]
       .find(button => button.getClientRects().length > 0);
-    const target = action ?? heading;
+    const caseLink = returningToCaseLink ? source?.querySelector<HTMLAnchorElement>('a.case-open') : null;
+    const target = caseLink?.getClientRects().length ? caseLink : action ?? heading;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: action ? 'center' : 'start' });
   }
@@ -1113,7 +1131,8 @@
         : null;
     const returnOrigin = routePage.url.hash === '#bulk-results-title'
       || (!routePage.url.hash && (returningHandoff || !routePage.url.search))
-      ? restored?.lookupOrigin ?? null : null;
+      ? restored?.caseOrigin ?? restored?.lookupOrigin ?? null : null;
+    returningToCaseLink = !!returnOrigin && restored?.caseOrigin === returnOrigin;
     handoff = incomingHandoff ?? restored?.handoff ?? null;
     // Keep the previous snapshot authoritative until profile reconciliation
     // has admitted its rows. An empty controller is only a loading placeholder.
@@ -1136,6 +1155,7 @@
       }
       mobileResultView = restored.resultView ?? 'list';
       listDisclosures = restored.listDisclosures ?? closedDisclosures;
+      listPresentation = restored.listPresentation ?? createBulkListPresentation();
       if (mobileResultView === 'list') pendingListFocus = returnOrigin;
       status = restored.status;
       indicatorFormat = restored.indicatorFormat;
@@ -1155,7 +1175,7 @@
           toggle?.focus({ preventScroll: true });
           return;
         }
-        if (restored?.queueReading && results.length && (!routePage.url.hash || routePage.url.hash === '#bulk-results-title') && !routePage.url.searchParams.has('session')) {
+        if (!(returnOrigin && mobileResultView === 'list') && restored?.queueReading && results.length && (!routePage.url.hash || routePage.url.hash === '#bulk-results-title') && !routePage.url.searchParams.has('session')) {
           await tick();
           if (!moduleController.signal.aborted) stopRestore = restorePosition(restored.queueReading.y, document.getElementById('results'));
           return;
@@ -1213,6 +1233,8 @@
         queueReading: {...queue,filters:filtersOpen,y:position ?? scrollY},
         resultView: mobileResultView,
         listDisclosures,
+        listPresentation,
+        caseOrigin,
         queueSummary,
         lookupOrigin,
         page: view.page,
@@ -1332,6 +1354,7 @@
   }
   function loadBulkReviewView(preset: BulkReviewPreset) {
     view = restoreBulkView(preset.view);
+    presentList({ order: [], pinned: '' });
     bulkReviewStatus = `Loaded the ${preset.name} review view for the current Bulk results. No scan was started.`;
   }
   async function removeBulkReviewView(preset: BulkReviewPreset) {
@@ -1535,6 +1558,7 @@
     queueRestoreSummary = 'saved';
     queueRestoreRequest++;
     listDisclosures = closedDisclosures;
+    presentList({ marks: new Set() });
     const restoreRequest = queueRestoreRequest;
     const current = currentProfileContext();
     let quarantined = 0;
@@ -1654,7 +1678,10 @@
     prepareView: (replace, admittedMode) => {
       mode = admittedMode;
       domainImport.changed(); monitorActions.cancel(); void ensurePrimaryResultContext(); view.page = 1;
-      if (replace) listDisclosures = closedDisclosures;
+      if (replace) {
+        listDisclosures = closedDisclosures;
+        presentList({ marks: new Set() });
+      }
     },
     status: message => { status = message; },
     provenance,
@@ -2083,8 +2110,12 @@
       {/if}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{reviewTogether,emptyListColumns,detailsFor:(i:number)=>resultAt(i),setColumns:(values:BulkResultColumn[])=>view.resultColumns=values,compact:compactReading,setCompact:(value:boolean)=>compactReading=value,rows:comparisonTargetRows??resultRows,columns:view.resultColumns,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage:comparisonTargetRows?1:currentPage,pageCount:comparisonTargetRows?1:pageCount,setPage:(value:number)=>{ endComparisonJump(); view.page=value; },comparisonTarget:comparisonJump&&comparisonTargetShown?{resultIndex:comparisonTargetIndex,message:comparisonTargetRows?`Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.`:`Shown from the domain comparison on page ${currentPage}. Filters and sort are unchanged.`,onReturn:()=>void returnToComparison()}:null,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
-        onready={async () => { focusReturningListRow(); await focusComparisonTarget(); }}
+        props={{
+          presentation: listPresentation, presentList, markedResults,
+          markedRows: () => displayRows(markedResults),
+          rememberCase: (domain: string) => { caseOrigin = domain; },
+          reviewTogether,emptyListColumns,detailsFor:(i:number)=>resultAt(i),setColumns:(values:BulkResultColumn[])=>view.resultColumns=values,rows:comparisonTargetRows??resultRows,columns:view.resultColumns,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage:comparisonTargetRows?1:currentPage,pageCount:comparisonTargetRows?1:pageCount,setPage:(value:number)=>{ endComparisonJump(); view.page=value; },comparisonTarget:comparisonJump&&comparisonTargetShown?{resultIndex:comparisonTargetIndex,message:comparisonTargetRows?`Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.`:`Shown from the domain comparison on page ${currentPage}. Filters and sort are unchanged.`,onReturn:()=>void returnToComparison()}:null,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        onready={async () => { await focusReturningListRow(); await focusComparisonTarget(); }}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."
       />
@@ -2178,7 +2209,7 @@
   :global(.heading):has(> .workspace-toggle) { display: flex; align-items: center; }
   :global(.heading) > .workspace-toggle { margin: 0; }
   @media(max-width:600px){:global(.heading):has(> .workspace-toggle){gap:4px 10px;margin-bottom:12px}}
-  .workspace-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+  .workspace-toggle { display: inline-flex; align-items: center; gap: .25em; min-height: 44px; }
   .bulk-workspace-content { min-width: 0; margin-bottom: var(--section-gap); padding: 0 var(--card-pad) var(--card-pad); }
   .bulk-workspace-content .workspace-tool-switcher { margin-top: 0; }
   .results-heading {

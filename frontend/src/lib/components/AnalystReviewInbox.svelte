@@ -512,11 +512,10 @@
   .warning{color:var(--amber)}
   .limitations{margin:18px 0 0;padding-left:20px}
   @media(max-width:640px){
-    .filters{display:block}
     .queue-settings{gap:0 16px;margin-bottom:6px}
     .queue-settings .filters{flex-basis:100%}
     .filters button{display:none}
-    .filters select{display:block;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
+    .filters select{display:block;flex-basis:100%;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
     .filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}
   }
   .empty-start {grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px}

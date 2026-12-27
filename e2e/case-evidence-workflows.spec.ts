@@ -27,7 +27,7 @@ test.describe('evidence timeline', () => {
       id: 'period-case', domain: 'period.invalid', evidenceHistory, updatedAt: evidenceHistory[7]!.capturedAt,
     })], CASE_SCHEMA_VERSION);
     const controls = page.getByRole('group', { name: 'Timeline periods', exact: true });
-    const periods = controls.getByRole('button', { name: /UTC · 2 records$/u });
+    const periods = controls.getByRole('button', { name: / 2 records · UTC$/u });
     await expect(periods).toHaveCount(4);
     const entries = page.locator('.timeline-entry');
     await expect(entries).toHaveCount(8);

@@ -19,6 +19,19 @@
     preloadView: (view: View) => void;
     setView: (view: View) => void;
   } = $props();
+
+  function countLabel(view: View): string {
+    const single = counts[view] === 1;
+    switch (view) {
+      case 'inbox':
+      case 'certificates': return single ? 'review item' : 'review items';
+      case 'timeline': return single ? 'timeline entry' : 'timeline entries';
+      case 'relationships': return single ? 'relationship group' : 'relationship groups';
+      case 'rules': return single ? 'custom rule' : 'custom rules';
+      default: return 'saved';
+    }
+  }
+
   const group = $derived(monitorViewNavigation.find(group => group.views.some(tab => tab.view === view)) ?? monitorViewNavigation[0]);
   const tabs = $derived(group.views);
 
@@ -46,8 +59,9 @@
       onclick={() => setView(tab.view)} onkeydown={tabKeydown}>
       <span class="tab-label">{tab.label}</span>
       {#if counts[tab.view] !== null}
-        <span class="tab-count" aria-hidden="true">{counts[tab.view]}</span>
-        <span class="sr-only">{counts[tab.view]} saved</span>
+        {const label = $derived(countLabel(tab.view))}
+        <span class="tab-count" title={label} aria-hidden="true">{counts[tab.view]}</span>
+        <span class="sr-only">{counts[tab.view]} {label}</span>
       {:else if countStates[tab.view] === 'unavailable'}
         <span class="tab-count" aria-hidden="true">N/A</span>
         <span class="sr-only">count unavailable</span>

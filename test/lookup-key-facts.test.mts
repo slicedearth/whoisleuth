@@ -114,7 +114,8 @@ test('key facts bound untrusted values and reduce website URLs to their origin',
     availability: { http: { status: 'success', finalUrl: 'https://www.example.test/path?token=private', response: { status: 200 } } },
   });
   assert.equal(facts.get('registration.registrar')?.value, 'Example Registrar');
-  assert.match(facts.get('registration.nameservers')?.value ?? '', /, ns7\.example\.test \+3 more$/u);
+  assert.equal(facts.get('registration.nameservers')?.value, nameservers.join(', '));
+  assert.match(facts.get('registration.nameservers')?.preview ?? '', /, ns7\.example\.test \+3 more$/u);
   assert.equal(facts.get('http.final_origin')?.value, 'https://www.example.test');
   assert.equal(facts.get('http.response_status')?.value, '200');
   assert.equal(byId({ type: 'domain', availability: { http: { status: 'success', finalUrl: 'https://user:pass@example.test/' } } })

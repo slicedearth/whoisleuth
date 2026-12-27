@@ -1210,7 +1210,8 @@ test('authenticated console groups its public reference without duplicating Ctrl
   await expect(page.locator('header.site-header').getByText('Domain intelligence console', { exact: true })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Console' })).toBeVisible();
   const reference = page.getByRole('navigation', { name: 'Reference' });
-  await expect(reference.getByRole('link')).toHaveCount(2);
+  await expect(reference.getByRole('link')).toHaveCount(3);
+  await expect(reference.getByRole('link', { name: /^Public homepage/u })).toHaveAttribute('href', '/');
   await expect(reference.getByRole('link', { name: /Registry support/ })).toHaveAttribute('href', '/registry-support');
   await expect(reference.getByRole('link', { name: /Registry support/ })).not.toHaveAttribute('target', '_blank');
 

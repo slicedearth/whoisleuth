@@ -258,7 +258,7 @@
     </div>
     <div hidden={panel!=='question'}>{@render guidance?.()}</div>
   {#if !lookupDisabled && preflight.sources.some(source => source.state === 'disabled')}
-    <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Review the collection preflight; results will identify unevaluated evidence.</p>
+    <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Open Request plan to see which checks will not run.</p>
   {/if}
 
   {#if selectedUrlEligible}

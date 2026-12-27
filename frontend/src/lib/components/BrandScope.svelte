@@ -48,6 +48,6 @@
     .brand-scope{grid-template-columns:minmax(0,1fr)}
     .scope-actions{grid-column:1;grid-row:auto}
     dl{display:grid;gap:3px}
-    dl>div{display:grid;grid-template-columns:7rem minmax(0,1fr)}
+    dl>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
   }
 </style>

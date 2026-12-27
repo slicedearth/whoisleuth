@@ -96,10 +96,11 @@ workspace passphrase is lost.
 
 ### Guided investigations
 
-The console context bar shows the current task, workspace and backend. Expand its
-storage disclosure for browser or filesystem details; filesystem storage is
-plaintext, and encrypted backups are separate exports. Workspace lock controls
-and unavailable-state messages always stay visible.
+Open **Workspace** in the header. **Manage workspace** identifies where
+records are kept and shows lock controls for an unlocked encrypted workspace.
+Filesystem storage is plaintext. **Backup and restore** opens the Dashboard;
+encrypted backups are separate exports. The **Backend** note describes the
+reported configuration, not the current health of each source.
 
 Starting a guide opens its current step. When you open a tool directly, an active
 guide appears as a compact disclosure above it, where you can choose a step,

@@ -17,11 +17,12 @@ the list with your filters. A direct Case link
 opens that record in your own browser workspace. If saved Cases cannot be read,
 the page says so and suggests reloading rather than showing an empty list.
 
-The Case header leads with the domain, then the Case number, status and
-disposition on one line. **Next unanswered question** names the first thing the
-record cannot answer yet and opens the place to answer it. It reads only this
+The Case header shows the domain, Case number, status and disposition.
+On a phone, tap a shortened domain to see the full name. **Brief** shows
+the name, progress and next question. **Next unanswered question** names
+the first thing the record cannot answer yet and opens the place to answer it. It reads only this
 Case, and it disappears when nothing is open. The complete number, record time
-and source are in **Case details and options**.
+and source are in **Manage Case**.
 Times there and in **History** are shown in UTC, and their **Copy** controls keep
 the exact stored value. Start an empty Case with a note or evidence.
 **Record a note without collecting** opens the note field in **History** without
@@ -146,7 +147,7 @@ view. **Print or save PDF** prints the complete report with every section
 expanded. These reports are separate from authorised response packets.
 
 Section links work with the browser's back and forward buttons. On wide screens,
-Assessment shows saved evidence beside the conclusion form, and in Advanced,
+Assessment shows saved evidence beside the conclusion form. In **All tools**,
 **Compare explanations** sets two saved assertions side by side with their
 evidence. **Next useful check** points to a missing citation, unresolved or
 opposing relationship, shared source, or remaining question without choosing a

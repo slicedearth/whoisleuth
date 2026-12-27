@@ -338,7 +338,8 @@
     const anchor=detail ?? demoWorkspace;
     const anchorTop=anchor?.getBoundingClientRect().top??0;
     const margin=anchor?Number.parseFloat(getComputedStyle(anchor).scrollMarginTop)||0:0;
-    const needsScroll=Boolean(anchor)&&Math.abs(anchorTop-margin)>1;
+    const headerSpace = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const needsScroll = Boolean(anchor) && Math.abs(anchorTop - headerSpace - margin) > 1;
     if(!reducedMotion&&needsScroll){
       releaseWorkspaceHeightListener=releaseWorkspaceHeight;
       window.addEventListener('scrollend',releaseWorkspaceHeightListener,{once:true});

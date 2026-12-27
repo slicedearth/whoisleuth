@@ -11,7 +11,7 @@ import { CASE_WORKSPACE_SECTIONS, type CaseWorkspaceSection } from './analysis/c
 import type { InfrastructureEntityType } from './analysis/investigation-infrastructure.ts';
 import type { InfrastructureSourcePin, InvestigationStoreName } from './analysis/investigation-projection.ts';
 import type { InvestigationHistoryFilters } from './analysis/investigation-search.ts';
-import type { BulkListDisclosures, BulkQueueSummary } from './controllers/bulk-view-state.ts';
+import type { BulkListDisclosures, BulkListPresentation, BulkQueueSummary } from './controllers/bulk-view-state.ts';
 
 export type LookupMode = 'fast' | 'deep';
 export const CONSOLE_SAVED_WORK_SEARCH = Symbol('console-saved-work-search');
@@ -50,6 +50,8 @@ export type BulkWorkflowState<Result> = {
   resultView?: 'review' | 'list' | 'analysis';
   /** Presentation only; these never form part of an exported or saved scan. */
   listDisclosures?: BulkListDisclosures;
+  listPresentation?: BulkListPresentation;
+  caseOrigin?: string | null;
   queueSummary?: BulkQueueSummary | null;
   queueReading?: {domain: string | null; y: number; advance: boolean; progress: boolean; filters: boolean};
   lookupOrigin?: string | null;

@@ -443,6 +443,7 @@ a { color: inherit; text-decoration: none; }
 .reference-link > [aria-hidden='true'] { flex: 0 0 auto; }
 .reference-link:hover { text-decoration: underline; text-underline-offset: .18em; }
 a[href], summary { cursor: pointer; }
+:where(.shell details > summary) { min-height: 28px; align-content: center; }
 a[href]:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 button, input, select, textarea { color: var(--text); font: inherit; }
 button { cursor: pointer; }

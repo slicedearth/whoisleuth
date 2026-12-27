@@ -315,21 +315,52 @@ test('a 101-result scan paginates 100 then 1, and Previous/Next update the page'
   await expect(pagination).toContainText('Page 1 of 2');
   await expect(previousButton).toHaveAttribute('aria-disabled', 'true');
   await expect(nextButton).toHaveAttribute('aria-disabled', 'false');
+  const first = page.locator('.results-table .mark-row').first();
+  await first.check();
+  const firstName = await first.getAttribute('aria-label');
   await previousButton.focus();
   await expect(previousButton).toBeFocused();
   await expect(pagination).toContainText('Page 1 of 2');
 
-  await nextButton.click();
+  await nextButton.press('Enter');
   await expect(nextButton).toBeFocused();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
   await expect(pagination).toContainText('Page 2 of 2');
   await expect(nextButton).toHaveAttribute('aria-disabled', 'true');
   await expect(previousButton).toHaveAttribute('aria-disabled', 'false');
 
-  await previousButton.click();
+  await first.check();
+  await expect(page.getByText('2 marked', { exact: true })).toBeVisible();
+  await previousButton.press('Space');
   await expect(previousButton).toBeFocused();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(100);
+  await expect(first).toHaveAttribute('aria-label', firstName!);
+  await expect(first).toBeChecked();
+  await selectBulkResultView(page, 'Review');
+  await selectBulkResultView(page, 'List');
+  await expect(page.getByText('2 marked', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear marks' }).click();
+  await expect(first).not.toBeChecked();
   await expect(pagination).toContainText('Page 1 of 2');
+
+  await nextButton.click();
+  await expect(pagination).toContainText('Page 2 of 2');
+  await previousButton.click();
+  await expect(pagination).toContainText('Page 1 of 2');
+
+  const start = pagination.getByRole('button', { name: 'First result on this page' });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expectNoHorizontalOverflow(page);
+    await start.press('Enter');
+    const first = page.locator('.results-table tbody tr').first();
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport();
+    expect(await first.evaluate(row => {
+      const box = row.getBoundingClientRect();
+      return row.contains(document.elementFromPoint(box.left + 20, box.top + 20));
+    })).toBe(true);
+  }
 });
 
 test('IDN official-domain skeleton evidence renders, filters, and contributes once to Risk', async ({ page }) => {

@@ -156,7 +156,7 @@
           {const omitted = $derived(!web && group.section==='web-evidence')}
           <div class="fact-group">
             <div class="fact-source">
-              <h5>{group.label}{#if group.sharedSource}<small>{group.sharedSource}{#if group.sharedTime} · <time datetime={group.sharedTime.datetime}>{group.sharedTime.readable}</time>{/if}</small>{/if}</h5>
+              <h5>{group.label}{#if group.sharedSource}<small>{group.sharedSource}{#if group.sharedTime}{' · '}<time datetime={group.sharedTime.datetime}>{group.sharedTime.readable}</time>{/if}</small>{/if}</h5>
               <a href={omitted ? '#evidence-http' : '#'+group.section}>{group.link}</a>
             </div>
             {#if group.dateOnly.length}<p class="group-note" id="lookup-date-only-{group.section}">{group.dateOnly.join(' and ')}: {DATE_ONLY_ORDER_UNKNOWN}</p>{/if}
@@ -180,7 +180,7 @@
                 {/if}
                 <button class="fact" type="button" aria-expanded={here} aria-describedby={item.dateOnlyOrderUnknown ? `lookup-date-only-${group.section}` : undefined} onclick={()=>{highlighted=here?'':item.id}}>
                   <span>{item.label}</span>
-                  <bdi class={{ 'sr-only': sharedFailure }}>{#if fact.datetime}<time datetime={fact.datetime}>{fact.value}</time>{#if relativeDate(fact.datetime)} <small class="wide-action">{relativeDate(fact.datetime)}</small>{/if}{:else}{fact.value}{/if}</bdi>
+                  <bdi class={{ 'sr-only': sharedFailure }}>{#if fact.datetime}<time datetime={fact.datetime}>{fact.value}</time>{#if relativeDate(fact.datetime)} <small class="wide-action">{relativeDate(fact.datetime)}</small>{/if}{:else}{here ? fact.value : item.preview ?? fact.value}{/if}</bdi>
                   <small class={{ 'sr-only': !!group.sharedSource || sharedFailure }}>{item.source}</small>
                 </button>
                 {#if desk.current}

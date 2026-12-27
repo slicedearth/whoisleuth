@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { handlesLocalLink } from '#lib/link-activation.ts';
+  import type { BulkListPresentation } from '#lib/controllers/bulk-view-state.ts';
   import ObservationMenu from './ObservationMenu.svelte';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
@@ -30,8 +32,7 @@
   type CaseOption = Readonly<{ value: string; label: string }>;
   let {
     rows,reviewTogether,detailsFor,setColumns,
-    compact = false,
-    setCompact,
+    presentation, presentList, markedResults: picked, markedRows, rememberCase,
     columns = DEFAULT_BULK_RESULT_COLUMNS,
     emptyListColumns,
     caseGroups,
@@ -62,9 +63,11 @@
     reviewTogether:(domains:string[],state:BulkReviewState)=>Promise<void>;
     detailsFor:(i:number)=>ScanResult|null|undefined;
     setColumns:(values:BulkResultColumn[])=>void;
-    /** Facts only: a row shows its controls once its details are open. Narrow lists always read this way. */
-    compact?: boolean;
-    setCompact: (value: boolean) => void;
+    presentation: BulkListPresentation;
+    presentList: (changes: Partial<BulkListPresentation>) => void;
+    markedResults: readonly Pick<ScanResult, 'domain'>[];
+    markedRows: () => readonly BulkResultDisplayRow[];
+    rememberCase: (domain: string) => void;
     columns?: readonly BulkResultColumn[];
     emptyListColumns: readonly BulkResultColumn[];
     /** The page's one exact-domain grouping of its loaded Case snapshot. */
@@ -98,9 +101,8 @@
     Registration:['registration','registrar','created'],Website:['website','registration','risk'],
     Mail:['website','registrar','case'],Risk:['risk','mutation','registration','website'],Case:['case','review','registration'],Review:['review','risk','case','website']
   };
-  let tools=$state(false), order=$state<BulkResultColumn[]>([]), frozen=$state(''), widths=$state<Record<string,number>>({});
-  let chosen=$state<string[]>([]),anchor='',saving=$state(false);
-  const picked=$derived(rows.filter(row=>chosen.includes(row.domain)));
+  let tools = $state(false), anchor = '', saving = $state(false);
+  const { marks, compact, order, pinned: frozen, widths } = $derived(presentation);
   const columnLabels = new Map(BULK_RESULT_COLUMNS.map(({ id, label }) => [id, label]));
   const ordered=$derived([...new Set([...order,...columns])].filter(k=>columns.includes(k)).sort((a,b)=>Number(b===frozen)-Number(a===frozen)));
   const preset = $derived.by(() => {
@@ -110,15 +112,15 @@
     return Object.keys(presets).find(key => matches(presets[key]!)) ?? 'custom';
   });
   function moveColumn(c:BulkResultColumn,by:number){
-    const i=ordered.indexOf(c);const next=[...ordered];next.splice(i,1);next.splice(i+by,0,c);order=next;
+    const i=ordered.indexOf(c);const next=[...ordered];next.splice(i,1);next.splice(i+by,0,c);presentList({ order: next });
   }
   function select(e:MouseEvent,domain:string){
     const i=rows.findIndex(r=>r.domain===anchor),j=rows.findIndex(r=>r.domain===domain);
     const add=(e.currentTarget as HTMLInputElement).checked;
     const range=e.shiftKey&&i!==-1?rows.slice(Math.min(i,j),Math.max(i,j)+1).map(r=>r.domain):[domain];
-    const next=new Set(picked.map(r=>r.domain));
+    const next = new Set(marks);
     for(const d of range)if(add)next.add(d);else next.delete(d);
-    chosen=[...next];
+    presentList({ marks: next });
     if(!e.shiftKey)anchor=domain;
   }
   async function mark(state:BulkReviewState){
@@ -137,7 +139,8 @@
     return {source,time,state,mail,web};
   }
   function compare(){
-    desk.bulk=picked.slice(0,4).map(row=>{
+    if (!picked.length || picked.length > 4) return;
+    desk.bulk=markedRows().map(row=>{
       const {source,state,time,web,mail}=metadata(row);
       const facts:Reading[]=[];
       function add(id:string,field:string,value:string,origin:string,src:string){
@@ -154,6 +157,13 @@
     desk.selected=desk.bulk.map(r=>r.id);panel('Compare');
   }
   let tableRoot: HTMLDivElement;
+
+  function focusFirstResult() {
+    const row = tableRoot.querySelector<HTMLTableRowElement>('tbody tr');
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+
   let frame = $state.raw(UNMEASURED);
   let table = $state.raw(UNMEASURED);
   const scrollable = $derived(table.width > frame.width || table.height > frame.height);
@@ -283,30 +293,32 @@
     <BulkColumnOptions {columns} {emptyListColumns} {setColumns} />
     <div class="bulk-tools wide-action">
     <label>Columns <select aria-label="Column set" value={preset} onchange={e=>{
-      order = presets[e.currentTarget.value] ?? [...DEFAULT_BULK_RESULT_COLUMNS];
-        frozen = '';
-        setColumns([...order]);
+      const order = presets[e.currentTarget.value] ?? [...DEFAULT_BULK_RESULT_COLUMNS];
+      presentList({ order, pinned: '' });
+      setColumns([...order]);
     }}><option value="">Standard</option>{#if preset === 'custom'}<option value="custom" disabled>Custom</option>{/if}{#each Object.keys(presets) as name}<option>{name}</option>{/each}</select></label>
     <button class="text-link" data-console-action="bulk-columns" type="button" aria-expanded={tools} onclick={()=>tools=!tools}>Arrange columns</button>
+    {#if marks.size}
+    <span>{picked.length} marked{#if picked.length !== marks.size}{' · '}{marks.size - picked.length} outside this view{/if}</span>
     {#if picked.length}
-    <span>{picked.length} marked</span>
     <button class="text-link" type="button" disabled={picked.length>4} data-console-action="compare-picked" onclick={compare}>Compare up to 4</button>
     {#if reviewAvailable}
     <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('reviewed')}>Mark reviewed</button>
     <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('deferred')}>Defer</button>{/if}
-    <button class="text-link" type="button" onclick={()=>{chosen=[];anchor=''}}>Clear marks</button>
+    {/if}
+    <button class="text-link" type="button" onclick={()=>{presentList({marks:new Set()});anchor=''}}>Clear marks</button>
     {/if}</div>
     {#if tools}<div class="arrange wide-action">
     {#each ordered as c,i}
     <div><strong>{c}</strong>
     <button class="text-link" type="button" aria-label={'Move '+c+' left'} disabled={i<=(frozen?1:0)} onclick={()=>moveColumn(c,-1)}>Left</button>
     <button class="text-link" type="button" aria-label={'Move '+c+' right'} disabled={i===ordered.length-1||frozen===c} onclick={()=>moveColumn(c,1)}>Right</button>
-    <button class="text-link" type="button" aria-label={'Pin '+c} aria-pressed={frozen===c} onclick={()=>frozen=frozen===c?'':c}>{frozen===c?'Unpin':'Pin'}</button>
-    <input type="range" min="110" max="410" step="10" aria-label={c+' minimum width'} value={widths[c]??160} oninput={e=>widths[c]=e.currentTarget.valueAsNumber}/>
+    <button class="text-link" type="button" aria-label={'Pin '+c} aria-pressed={frozen===c} onclick={()=>presentList({pinned:frozen===c?'':c})}>{frozen===c?'Unpin':'Pin'}</button>
+    <input type="range" min="110" max="410" step="10" aria-label={c+' minimum width'} value={widths[c]??160} oninput={e=>presentList({widths:{...widths,[c]:e.currentTarget.valueAsNumber}})}/>
     </div>{/each}
     </div>{/if}
   {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort</p>{/if}
-  <label class="compact-choice"><input type="checkbox" checked={compact} onchange={(event) => setCompact(event.currentTarget.checked)}> Compact reading</label>
+  <label class="compact-choice"><input type="checkbox" checked={compact} onchange={(event) => presentList({compact:event.currentTarget.checked})}> Collapse row controls</label>
 
 </div>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
@@ -340,9 +352,9 @@
           'trusted-row': Boolean(row.trusted),
           'mobile-expanded': expanded,
           'risk-expanded': riskOpen,
-          chosen: shortlistAvailable && row.shortlisted,marked:picked.includes(row),
+          chosen: shortlistAvailable && row.shortlisted,marked:marks.has(row.domain),
         }}>
-          <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain-cell"><input type="checkbox" class="mark-row wide-action" checked={picked.includes(row)} aria-label={'Mark '+row.domain} title="Mark this row, or Shift-click a range" onclick={e=>select(e,row.domain)}/><div class="domain"><button class={['star', { unavailable: !shortlistAvailable }]} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content">
+          <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain-cell"><input type="checkbox" class="mark-row wide-action" checked={marks.has(row.domain)} aria-label={'Mark '+row.domain} title="Mark this row, or Shift-click a range" onclick={e=>select(e,row.domain)}/><div class="domain"><button class={['star', { unavailable: !shortlistAvailable }]} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content">
                 <button class="open-lookup" data-open-lookup type="button" aria-label={`Open Lookup for ${row.domain}`} title={`Open Lookup for ${row.domain}`} onclick={() => inspectDomain(row.resultIndex)}>
                   <strong><DomainReading name={row.domain} /></strong>
                 </button>
@@ -372,7 +384,7 @@
               <span class="fact case-fact">{row.caseRecord ? caseOptions.find(option => option.value === row.caseRecord?.disposition)?.label ?? row.caseRecord.disposition : incidents.length ? `${incidents.length} Cases` : 'No Case'}</span>
               <div class="control">
               {#if incidents.length>1||(incidents.length===1&&!row.caseRecord)}<CasePicker id={`bulk-incident-${row.resultIndex}`} records={incidents} selectedId={row.caseRecord?.id??''} select={(id)=>selectIncident(row.domain,id)} />{/if}
-              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
+              {#if row.caseRecord}<div class="case-cell"><select class="case-disp" aria-label={`Disposition for ${row.domain}`} value={row.caseRecord.disposition} onchange={(event) => setDisposition(row.resultIndex, event.currentTarget.value)}>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select><a class="case-open" onclick={event => { if (handlesLocalLink(event)) rememberCase(row.domain); }} href={caseWorkspaceHref(row.caseRecord.id)} aria-label={`Open case for ${row.domain}`}>Open</a></div>
               {:else if row.errorRow && row.error === LOOKUP_INVALID_QUERY_MESSAGE}<span class="source-unavailable">Rejected as not a lookup target</span>
               {:else if !incidents.length}<button class="btn small case-track" aria-label={`Create case for ${row.domain}`} onclick={(event) => void createCase(row.resultIndex, row.domain, event.currentTarget)}><IntelligenceIcon name="plus" size={14} /> Create case</button>{/if}
               </div>
@@ -397,7 +409,7 @@
   </table>
 </div>
 </div>
-<Pagination {currentPage} {pageCount} {setPage} ariaLabel="Bulk result pages" />
+<Pagination {currentPage} {pageCount} {setPage} ariaLabel="Bulk result pages" onPageStart={focusFirstResult} />
 {#if draftStatus}<p class="draft-status" aria-live="polite">{draftStatus}</p>{/if}
 {#if caseStatus}<p class="draft-status" role="status" aria-live="polite">{caseStatus}</p>{/if}
 
@@ -421,7 +433,7 @@
   .compact-reading .mobile-row-toggle { grid-area:1 / 2 }
   .compact-reading .source-label { grid-column:1 / -1 }
 
-  .sort{display:inline-flex;gap:4px;align-items:center;min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
+  .sort{display:inline-flex;gap:4px;align-items:center;min-height:28px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .domain{display:flex;gap:7px}
   .star{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;border:0;background:none;color:var(--amber);cursor:pointer}
@@ -584,7 +596,7 @@
   }
   .website-label{display:none}
   @container bulk-list (width < 56rem) {
-    tr:not(.mobile-expanded) .website-label:not(.implicit){display:inline}
+    tr:not(.mobile-expanded) .website-label:not(.implicit){display:inline;margin-inline-end:.28em}
     .results-table tbody tr.mobile-expanded > td[data-label="Website"]:has(.implicit)::before{content:none}
     .results-table tbody tr.chosen{box-shadow:inset 3px 0 var(--interface-accent)}
     .results-table tbody tr:not(.mobile-expanded) td[data-label="Risk"]{font-variant-numeric:tabular-nums}
@@ -598,11 +610,11 @@
     .results-table tbody tr:not(.mobile-expanded) > td:first-child {padding-block:0}
     .results-table tbody tr:not(.mobile-expanded) > td .domain-cell {min-height:44px}
     .results-table tbody tr.mobile-expanded{grid-template-columns:minmax(0,1fr)}
-    .results-table tbody tr.mobile-expanded > td:not(:first-child){grid-column:1/-1;display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);gap:6px}
+    .results-table tbody tr.mobile-expanded > td:not(:first-child){grid-column:1/-1;display:grid;grid-template-columns:7.25rem minmax(0,1fr);gap:6px}
+    .results-table tbody tr.mobile-expanded > td[data-label="Registration"] .confidence{grid-column:2}
     .results-table tbody tr.mobile-expanded > td[data-label="Website"]:has(.implicit){grid-template-columns: minmax(0,1fr)}
     .results-table tbody tr.mobile-expanded > td.no-actions{display:none}
     .results-table tbody tr.mobile-expanded > td:is([data-label="Review"],[data-label="Case"],[data-label="Actions"]){grid-template-columns:minmax(0,1fr)}
-    .results-table tbody tr:not(.mobile-expanded) .website-label{margin-right:.28em}
 
     .results-table tbody tr:not(.mobile-expanded) > td{width:auto;display:block}
     .results-table tbody tr:not(.mobile-expanded) > td.mobile-secondary:not([data-label="Website"],[data-label="Review"],[data-label="Case"]:not(.no-case)){display:none}
@@ -623,8 +635,8 @@
   .arrange{width:100%;padding-block:10px}
   .arrange>div{border-bottom:1px solid var(--border);padding:4px 0}
   .arrange>div strong{text-transform:capitalize}
-  .arrange input{width:100px}
-  .mark-row{width:16px;min-width:16px;align-self:center;cursor:pointer}
+  .arrange input{width:100px;min-height:28px}
+  .mark-row{width:24px;min-width:24px;height:24px;align-self:center;cursor:pointer}
   tr.marked td{background:var(--selection-surface)!important}
   @container bulk-list (width >= 56rem){
     .results-table.results-table{--domain-width:clamp(16rem,25cqi,20rem);max-block-size:calc(100dvh - var(--console-toolbar-height,62px) - 128px)}

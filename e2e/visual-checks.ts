@@ -45,7 +45,7 @@ for (const { label, width, theme } of profiles) {
     await page.locator('#query').fill(domain);
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await snapshot('#result .at-a-glance', 'evidence');
-    await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+    await page.locator('.local-nav a[href="#relationships-history"]').click();
     // A locator taller than the viewport can scroll behind the sticky
     // navigation. Give the diagram its own canvas at the same column width.
     await page.setViewportSize({ width, height: 1900 });
