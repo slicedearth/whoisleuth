@@ -13,7 +13,7 @@ async function openComparison(page: Page) {
   await page.route(url => isLookupEndpointUrl(url.href) || url.hostname.endsWith('.example'), route => { requests.push(route.request().url()); return route.abort(); });
   await page.goto('/lookup');
   const tool = page.locator('#reported-messages');
-  await tool.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Compare messages', exact: true }).press('Enter');
   await expect(tool.getByLabel(/^Add files/u)).toBeVisible();
   return { tool, requests };
 }
@@ -58,7 +58,7 @@ test('reports in different formats are lined up by address, and nothing is opene
   await row('document-qr.example').getByRole('button', { name: 'Use in Lookup: document-qr.example', exact: true }).click();
   await expect(page.locator('#query')).toHaveValue('document-qr.example');
   await page.reload();
-  await tool.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Compare messages', exact: true }).press('Enter');
   await expect(tool.getByRole('list', { name: 'Selected files', exact: true })).toHaveCount(0);
   expect(requests).toEqual([]);
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sectionStrip, switchView } from '#lib/section-strip.ts';
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { browser } from '$app/env';
   import { onMount } from 'svelte';
@@ -26,7 +27,17 @@
     type LookupCapabilityTarget,
   } from '#lib/analysis/lookup-capability-matrix.ts';
 
-  const PAGE_SIZE = 50;
+  import { page as route } from '$app/state';
+  let width = $state(0);
+  const PAGE_SIZE = $derived(width && width <= 800 ? 6 : 25);
+  const hash = $derived(route.url.hash);
+  const section = $derived(hash==='#source-reliability'?'reliability':['#capability-title','#collection-matrix'].includes(hash) ? 'matrix'
+    : ['#registry-catalogue','#registry-filter','#catalogue-title','#standards-title'].includes(hash) ? 'catalogue' : 'inspect');
+  let matrixPage = $state(1);
+  function moveMatrix(value: number, fromBottom = false) {
+    matrixPage = value;
+    if (fromBottom) document.getElementById('matrix-start')?.scrollIntoView({ block: 'start' });
+  }
   type CapabilityTargetFilter = 'all' | LookupCapabilityTarget;
   const catalogue = registrySupportCatalogue();
   const standards = catalogue.standardsCoverage;
@@ -62,13 +73,16 @@
       : inspection.state === 'invalid' || !inspection.profile ? 'Unsupported input format.'
         : `Inspected .${inspection.profile.suffixes[0]}: ${registryCoverageLabel(inspection.profile.coverageState)}.`);
   const capabilityRows = $derived(lookupCapabilityRows(capabilityTarget));
+  const matrixPages = $derived(Math.max(1,Math.ceil(capabilityRows.length/PAGE_SIZE)));
+  const visiblePage = $derived(Math.min(matrixPage,matrixPages));
 
   onMount(() => {
     hydrated = true;
   });
 
-  function setPage(value: number) {
+  function setPage(value: number, fromBottom = false) {
     page = Math.max(1, Math.min(pageCount, Math.trunc(value) || 1));
+    if (fromBottom) document.getElementById('profiles-start')?.scrollIntoView({ block: 'start' });
   }
 
   function inspectSupport(event: SubmitEvent) {
@@ -102,20 +116,23 @@
   }
 </script>
 
+<svelte:window bind:innerWidth={width}/>
 <svelte:head>
   <title>Registry support · WHOISleuth</title>
   <meta name="description" content="Review WHOISleuth's fixture-backed and access-documented registry compatibility coverage.">
 </svelte:head>
 
-<PageHeading eyebrow="Reference" title="Registry support">
-  <span class="version">Catalogue v{catalogue.version}</span>
-</PageHeading>
+<PageHeading eyebrow="Reference" title="Registry support" />
+<nav class="registry-tasks section-strip" {@attach sectionStrip} aria-label="Registry support tasks">
+  <a href="#inspector" onclick={switchView} aria-current={section==='inspect'?'page':undefined}>Inspect</a>
+  <a href="#registry-catalogue" onclick={switchView} aria-current={section==='catalogue'?'page':undefined}>Catalogue</a>
+  <a href="#source-reliability" onclick={switchView} aria-current={section==='reliability'?'page':undefined}>Source reliability</a>
+    <a href="#collection-matrix" onclick={switchView} aria-current={section==='matrix'?'page':undefined}>Collection matrix</a>
+</nav>
+<div hidden={section!=='inspect'} id="inspector">
 
 <section class="inspector-section" aria-labelledby="inspector-title">
-  <header class="section-intro">
-    <h2 id="inspector-title">Inspect a domain or suffix</h2>
-    <p id="inspector-help">Check the local catalogue without contacting the registry. This does not test live availability.</p>
-  </header>
+  <h2 id="inspector-title" class="sr-only">Inspect a domain or suffix</h2>
 
   <form class="inspector-form card" onsubmit={inspectSupport}>
     <label for="support-inspection">Domain or suffix
@@ -125,6 +142,7 @@
       <button class="btn primary" type="submit" disabled={!browser || !hydrated}>Inspect support</button>
       <button class="btn" type="button" onclick={clearInspection} disabled={!browser || !hydrated || (!inspectionInput && !inspectionActive)}>Clear</button>
     </div>
+    <p id="inspector-help"><span class="version">Catalogue v{catalogue.version}</span> · Support information only. No live query.</p>
   </form>
 
   <p class="sr-only" role="status">{inspectionOutcome}</p>
@@ -173,17 +191,15 @@
   {/if}
 </section>
 
-<nav class="registry-tasks" aria-label="Registry support tasks">
-  <a href="#support-inspection">Check a domain or suffix</a>
-  <a href="#registry-filter">Search registry profiles</a>
-  <a href="#capability-title">Compare collection modes</a>
-</nav>
 
+
+</div>
+<div hidden={section!=='catalogue'}>
 <section class="catalogue-section" id="registry-catalogue" aria-labelledby="catalogue-title">
   <header class="section-intro">
     <p class="eyebrow">Compatibility catalogue</p>
     <h2 id="catalogue-title">Implemented registry profiles</h2>
-    <p>Start with a dot for an exact suffix, such as <code>.pr</code>, or search by capability. Unlisted suffixes still use standard IANA discovery, without suffix-specific test coverage.</p>
+    <p>Search by capability or exact suffix (e.g. <code>.pr</code>). Unlisted suffixes use IANA discovery without specific tests.</p>
   </header>
 
   <fieldset class="filters card">
@@ -239,6 +255,7 @@
   </p>
 
   {#if visibleRows.length}
+    <div id="profiles-start"><Pagination {currentPage} {pageCount} {setPage} ariaLabel="Registry support pages, top"/></div>
     <div class="table-wrap">
       <table>
         <caption>Registry compatibility profiles</caption>
@@ -279,7 +296,7 @@
         </tbody>
       </table>
     </div>
-    <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Registry support pages" />
+    <Pagination {currentPage} {pageCount} setPage={value => setPage(value, true)} ariaLabel="Registry support pages" />
   {:else}
     <section class="empty-state card"><InvestigationSketch scene="search" /><h3>No matching profiles</h3><p>Check the suffix, try a different keyword, or clear a filter.</p></section>
   {/if}
@@ -331,6 +348,8 @@
   </div>
 </section>
 
+</div>
+<div hidden={section!=='matrix'} id="collection-matrix">
 <section class="capability-section" aria-labelledby="capability-title">
   <header class="section-intro capability-intro">
     <div>
@@ -349,16 +368,17 @@
       { id: 'ip', label: 'IP address' },
       { id: 'asn', label: 'ASN' },
     ] as option}
-      <label><input type="radio" name="capability-target" value={option.id} checked={capabilityTarget === option.id} onchange={() => capabilityTarget = option.id as CapabilityTargetFilter}>{option.label}</label>
+      <label><input type="radio" name="capability-target" value={option.id} checked={capabilityTarget === option.id} onchange={() => {matrixPage=1; capabilityTarget = option.id as CapabilityTargetFilter}}>{option.label}</label>
     {/each}
   </fieldset>
 
+  <div id="matrix-start"><Pagination currentPage={visiblePage} pageCount={matrixPages} setPage={moveMatrix} ariaLabel="Collection matrix pages, top"/></div>
   <div class="capability-table-wrap">
     <table class="capability-table">
       <caption>Lookup field collection by target and scan profile</caption>
       <thead><tr><th>Field</th><th>Source</th><th>Fast</th><th>Bulk Deep</th><th>Single Deep</th><th>Limitation</th></tr></thead>
       <tbody>
-        {#each capabilityRows as row}
+        {#each capabilityRows.slice((visiblePage-1)*PAGE_SIZE, visiblePage*PAGE_SIZE) as row}
           <tr>
             <td data-label="Field"><strong>{row.field}</strong><small>{row.targets.map((target) => target.toUpperCase()).join(' · ')}</small></td>
             <td data-label="Source">{row.source}</td>
@@ -371,10 +391,12 @@
       </tbody>
     </table>
   </div>
+  <Pagination currentPage={visiblePage} pageCount={matrixPages} setPage={value => moveMatrix(value, true)} ariaLabel="Collection matrix pages"/>
   <p class="matrix-note">This matrix describes the current application contract. It does not promise that a registry, registrar, DNS resolver, host, or optional provider will return a value.</p>
 </section>
 
-<SourceReliabilityDashboard />
+</div>
+{#if section==='reliability'}<div id="source-reliability"><SourceReliabilityDashboard /></div>{/if}
 
 <aside class="interpretation card" aria-labelledby="interpretation-title">
   <div><p class="eyebrow">Interpretation</p><h2 id="interpretation-title">Coverage is not live registry status.</h2></div>
@@ -383,8 +405,22 @@
 </aside>
 
 <style>
-  .registry-tasks{display:flex;flex-wrap:wrap;gap:0 20px;margin-block:10px var(--section-gap);border-bottom:1px solid var(--border)}
-  .registry-tasks a{display:inline-flex;min-height:44px;align-items:center;text-decoration:underline;text-underline-offset:3px;font-size:var(--text-xs);font-weight:620;color:var(--interface-accent)}
+  .registry-tasks {
+    gap: 0 20px;
+    margin: 8px 0 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .registry-tasks a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font: 600 var(--text-sm)/1.3 var(--font-heading);
+    text-decoration: none;
+    color: var(--muted);
+    border-bottom: 3px solid transparent;
+  }
+  .registry-tasks [aria-current] { border-color: currentColor; color: var(--interface-accent); }
+  @media (max-width: 560px) { .registry-tasks { gap: 0 16px; } }
   #support-inspection,#registry-filter,#capability-title{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
   .version{align-self:center;color:var(--muted);font:550 var(--text-xs) var(--mono)}
   .summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1px;margin-top:var(--section-gap);border-block:1px solid var(--border)}
@@ -393,10 +429,22 @@
   .summary-grid strong{grid-column:2;color:var(--text);font:670 1.15rem var(--font-heading);font-variant-numeric:tabular-nums}
   .summary-grid p{grid-column:1/-1;margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .standards-section{margin-top:34px}.standards-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.standards-grid article{display:grid;gap:6px;padding:16px}.standards-grid span{color:var(--muted);font:700 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.standards-grid strong{color:var(--accent2);font:750 1.2rem var(--mono);overflow-wrap:anywhere}.standards-grid p{margin:0;color:var(--text);font-size:var(--text-xs);line-height:1.45}.standards-notes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:8px;padding:16px}.standards-notes h3{margin:0 0 6px;font:700 var(--text-sm) var(--font-heading)}.standards-notes p{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}.standards-notes code{color:var(--accent)}
-  .capability-section{margin-top:34px}.capability-intro{display:flex;max-width:none;gap:16px;align-items:end;justify-content:space-between}.capability-intro>div{max-width:840px}.capability-filter{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;padding:12px 15px}.capability-filter legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-filter label{display:flex;gap:7px;align-items:center;font-size:var(--text-xs)}.capability-filter input{margin:0}.capability-table-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}.capability-table{min-width:1040px}.capability-table td{min-width:120px;max-width:290px;line-height:1.45}.capability-table td:first-child{min-width:190px}.capability-table td:last-child{min-width:260px;color:var(--muted)}.capability-table td>strong{font-size:var(--text-xs)}.capability-table td>small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-state{display:inline-block!important;width:max-content;max-width:100%;margin:0!important;border:1px solid var(--border);border-radius:999px;padding:4px 7px;color:var(--muted)!important;font:700 var(--text-2xs) var(--mono);white-space:nowrap}.capability-state.collected{border-color:color-mix(in srgb,var(--accent2) 42%,var(--border));color:var(--accent2)!important}.capability-state.conditional{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));color:var(--amber)!important}.capability-state.not-collected,.capability-state.not-applicable{color:var(--muted)!important}.matrix-note{margin:9px 2px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
+  .capability-intro{display:flex;max-width:none;gap:16px;align-items:end;justify-content:space-between}.capability-intro>div{max-width:840px}.capability-filter{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;padding:12px 15px}.capability-filter legend{padding:0 5px;color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-filter label{display:flex;gap:7px;align-items:center;font-size:var(--text-xs)}.capability-filter input{margin:0}.capability-table-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}.capability-table{min-width:1040px}.capability-table td{min-width:120px;max-width:290px;line-height:1.45}.capability-table td:first-child{min-width:190px}.capability-table td:last-child{min-width:260px;color:var(--muted)}.capability-table td>strong{font-size:var(--text-xs)}.capability-table td>small{color:var(--muted);font:600 var(--text-2xs) var(--mono)}.capability-state{display:inline-block!important;width:max-content;max-width:100%;margin:0!important;border:1px solid var(--border);border-radius:999px;padding:4px 7px;color:var(--muted)!important;font:700 var(--text-2xs) var(--mono);white-space:nowrap}.capability-state.collected{border-color:color-mix(in srgb,var(--accent2) 42%,var(--border));color:var(--accent2)!important}.capability-state.conditional{border-color:color-mix(in srgb,var(--amber) 48%,var(--border));color:var(--amber)!important}.capability-state.not-collected,.capability-state.not-applicable{color:var(--muted)!important}.matrix-note{margin:9px 2px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .catalogue-section{scroll-margin-top:calc(var(--local-nav-anchor-offset, 72px) + 12px)}
   .inspector-section{min-width:0}
-  .section-intro{max-width:840px;margin-bottom:14px}.section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}.section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
+  .section-intro { max-width: 840px; }
+  .registry-tasks ~ div :global(.section-intro) { margin-bottom: 14px; }
+  .registry-tasks ~ div :global(.section-intro .eyebrow) { margin: 0; }
+  .registry-tasks ~ div :global(.section-intro h2) {
+    margin: 4px 0 0;
+    font: 670 var(--type-section-size)/1.3 var(--font-heading);
+  }
+  .registry-tasks ~ div :global(.section-intro p:not(.eyebrow)) {
+    margin: 7px 0 0;
+    color: var(--muted);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
   .inspector-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;padding:15px}.inspector-form label{display:grid;gap:6px;color:var(--muted);font:600 var(--text-sm) var(--font-heading)}.inspector-form input{width:100%;min-height:var(--control-h)}.inspector-actions{display:flex;flex-wrap:wrap;gap:8px}.inspection-output{margin-top:10px}.inspection-card{display:grid;gap:14px;padding:18px}.inspection-card>header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:start;justify-content:space-between}.inspection-card h3{margin:3px 0 0;color:var(--accent);font:750 1.25rem var(--font-heading)}.inspection-card dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0}.inspection-card dl>div{min-width:0;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}.inspection-card dt{color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}.inspection-card dd{margin:5px 0 0;overflow-wrap:anywhere}.no-inference{margin:0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .inspection-handoff{display:flex;flex-wrap:wrap;align-items:center;gap:9px}.inspection-handoff span{color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   .official-lookup{padding-top:12px;border-top:1px solid var(--border)}
@@ -418,5 +466,8 @@
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   @media(max-width:1400px){.table-wrap,.capability-table-wrap{overflow:visible;border:0;background:none}table,tbody,tr,td{display:block;width:100%}thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}tbody{display:grid;gap:10px}tr{overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}td{display:grid;grid-template-columns:minmax(95px,115px) minmax(0,1fr);gap:8px;min-width:0;border-top:1px solid var(--border)}td:first-child{border-top:0}td::before{content:attr(data-label);color:var(--muted);font:600 var(--text-2xs) var(--mono);text-transform:uppercase}td>*{grid-column:2;min-width:0}.capability-table{min-width:0}.capability-table td{max-width:none}.capability-table td:first-child,.capability-table td:last-child{min-width:0}td>strong{margin-top:0}.profile-detail{grid-column:1 / -1}td[data-label="Profile details"]>details{grid-column:1 / -1}}
   @media(max-width:900px){.summary-grid,.standards-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.standards-notes{grid-template-columns:1fr}.inspection-card dl{grid-template-columns:repeat(2,minmax(0,1fr))}.interpretation{grid-template-columns:1fr}.interpretation p:last-child{grid-column:1}}
-  @media(max-width:560px){.summary-grid,.standards-grid{grid-template-columns:1fr}.capability-intro{align-items:start;flex-direction:column}.capability-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.inspector-form{grid-template-columns:1fr}.inspection-card dl{grid-template-columns:1fr}.filters{display:grid}.filters .search{min-width:0}.filters input,.filters select{width:100%}.filter-actions{min-width:0;justify-content:space-between}.version{justify-self:start}.profile-detail dl>div{grid-template-columns:1fr}.profile-detail dd{margin-top:2px}}
+  @media(max-width:560px){.summary-grid,.standards-grid{grid-template-columns:1fr}.capability-intro{align-items:start;flex-direction:column}.capability-filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.inspector-form{grid-template-columns:1fr}.inspection-card dl{grid-template-columns:1fr}.filters{display:grid}.filters .search{min-width:0}.filters input,.filters select{width:100%}.filter-actions{min-width:0;justify-content:space-between}.version{align-self:start}.profile-detail dl>div{grid-template-columns:1fr}.profile-detail dd{margin-top:2px}}
+  .inspector-section .inspector-form{border:0;padding:0;background:transparent;box-shadow:none;row-gap:6px}
+  #inspector-help{grid-column:1/-1;margin:0;color:var(--muted);font:400 .82rem/1.5 var(--font-sans)}
+  #matrix-start,#profiles-start,#registry-catalogue,#collection-matrix,#source-reliability,#inspector{scroll-margin-top:calc(var(--console-toolbar-height) + 60px)}
 </style>

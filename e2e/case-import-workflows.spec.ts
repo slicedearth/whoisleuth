@@ -54,6 +54,7 @@ test('a full Case previews excluded actions and branches and saves the original 
   const local = responseCase(50, 8, 1);
   const incoming = { ...responseCase(1, 1, 80), id: local.id, title: 'Newer case title' };
   await openCasesView(page);
+  await page.locator('.file-tools > summary').click();
   const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
   const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
   const merge = preview.getByRole('button', { name: 'Merge reviewed Cases' });
@@ -76,6 +77,7 @@ test('a full Case previews excluded actions and branches and saves the original 
 
 test('closing a Case import preview returns to its file control unless the analyst has moved on', async ({ page }) => {
   await openCasesView(page);
+  await page.locator('.file-tools > summary').click();
   const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
   const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
   const close = preview.getByRole('button', { name: 'Close Case preview' }), newCase = page.locator('#new-case');
@@ -101,6 +103,7 @@ test('a complete maximum-size Case file imports without losing records or notes'
   expect(Buffer.byteLength(raw)).toBeGreaterThan(MAX_CASE_STORE_BYTES);
   expect(Buffer.byteLength(raw)).toBeLessThan(MAX_CASE_IMPORT_BYTES);
   await openCasesView(page);
+  await page.locator('.file-tools > summary').click();
   const input = page.getByRole('region', { name: 'Case workspace controls' }).getByLabel('Import Cases JSON', { exact: true });
   const start = performance.now();
   await input.setInputFiles({ name: 'complete-cases.json', mimeType: 'application/json', buffer: Buffer.from(raw) });
@@ -936,7 +939,7 @@ test('deleting a case removes it after confirmation', async ({ page }) => {
   await createCase(page, 'delete-me.invalid');
 
   page.on('dialog', (dialog) => dialog.accept());
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   await page.locator('.case-actions .danger').click();
 
   await expect(page.locator('.case-head', { hasText: 'delete-me.invalid' })).toHaveCount(0);
@@ -967,6 +970,7 @@ test('a Case file needs a fresh workspace preview before the toolbar can merge i
   };
 
   const fileChooserPromise = page.waitForEvent('filechooser');
+  await page.locator('.file-tools > summary').click();
   await page.locator('.case-toolbar label', { hasText: 'Import Cases JSON' }).click();
   const fileChooser = await fileChooserPromise;
   await fileChooser.setFiles({

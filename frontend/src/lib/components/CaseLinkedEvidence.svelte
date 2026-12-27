@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { caseReading } from '#lib/case-reading.ts';
+  const navigateEvidence = caseReading();
   import type { CaseEvidencePin, CaseEvidenceRelationStance } from '#lib/cases.ts';
   import { caseEvidenceReferences } from '#lib/analysis/case-evidence-presentation.ts';
   import CaseEvidenceFact from './CaseEvidenceFact.svelte';
@@ -20,6 +22,9 @@
           <li>
             {#if reference.stance}<span class="stance">{reference.stance}</span>{/if}
             {#if reference.pin}<CaseEvidenceFact pin={reference.pin} />
+              {#if navigateEvidence}
+                <button type="button" class="text-link" onclick={() => void navigateEvidence?.reveal('pin', reference.id)}>View retained observation</button>
+              {/if}
             {:else}<p>Referenced evidence is not retained in this Case: <code>{reference.id}</code>.</p>{/if}
           </li>
         {/each}

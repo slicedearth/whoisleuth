@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import { createCase, openCasesView } from './case-test-fixtures';
 import { openCaseSection } from './console-navigation';
-import { readBrowserLocalCollection, failNextBrowserLocalManifestWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
+import { openConsoleSettings, readBrowserLocalCollection, failNextBrowserLocalManifestWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
 import { captureReviewFixture } from '../test/capture-review-fixture.mts';
 import { storedFiles, openRetainedFiles, failNextFileWrite } from './case-attachment-fixtures';
 import { createHash } from 'node:crypto';
@@ -144,6 +144,7 @@ test('temporary capture-session declarations are discarded by Case, workspace an
   review = await openSessionDeclarations(page, bytes);
   await expect(review.declaration('First manifest · capture 1')).toHaveValue('');
   await review.declaration('First manifest · capture 1').selectOption('signed_in');
+  await openConsoleSettings(page);
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
   await unlock(); await expect(page.locator('.capture-comparison')).toHaveCount(0);
   review = await openSessionDeclarations(page, bytes); await expect(review.declaration('First manifest · capture 1')).toHaveValue('');

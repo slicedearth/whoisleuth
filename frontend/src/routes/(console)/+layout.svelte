@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { beforeNavigate, goto } from '$app/navigation';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, setContext, tick } from 'svelte';
   import {
-    consoleNavigationGroups,
+    consoleNavigationGroups, dashboard, lookupNavigation, bulkNavigation, casesNavigation,
     isNavigationItemActive,
     monitorNavigation,
     isProtectedDestination,
-    publicHomepage,
     referenceNavigation,
   } from '#lib/workspaces.ts';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
@@ -17,7 +16,7 @@
   import CommandPalette from '#lib/components/CommandPalette.svelte';
   import ConsoleLoading from '#lib/components/ConsoleLoading.svelte';
   import BrowserWorkspaceIndicator from '#lib/components/BrowserWorkspaceIndicator.svelte';
-  import CommandKey from '#lib/components/CommandKey.svelte';
+  import PlatformShortcut from '#lib/components/PlatformShortcut.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import SiteFooter from '#lib/components/SiteFooter.svelte';
   import ThemeSelector from '#lib/components/ThemeSelector.svelte';
@@ -40,20 +39,41 @@
 
   let { children } = $props();
   let session = $state<'checking'|'authenticated'|'unavailable'|'ended'>('checking');
+  import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
+  import InvestigationDock from '#lib/components/InvestigationDock.svelte';
+  import { resetStudy, study, syncStudy, desk, panel, trace } from '#lib/investigation.svelte.ts';
+  import InvestigationTray from '#lib/components/InvestigationTray.svelte';
+  let favourites = $state<string[]>([]);
+  const replacements = $derived(consoleNavigationGroups.flatMap(group=>group.items)
+    .filter(item=>favourites.includes(item.href) && ![dashboard.href, lookupNavigation.href, bulkNavigation.href,casesNavigation.href].includes(item.href)));
+  let menuInHeader = $state(false);
+  const quickDestinations = $derived(menuInHeader ? [] : [replacements.find(item=>item.href===study.favourite) ?? dashboard, lookupNavigation, bulkNavigation, casesNavigation]);
+  const resume = $derived(study.places.find(p=>p.href!==page.url.pathname));
+  function quickLink(event: MouseEvent) {
+    navOpen = false;
+    if (!event.currentTarget || !(event.currentTarget as HTMLElement).hasAttribute('aria-current') || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (comparing) desk.open = false;
+    window.scrollTo({top:0,behavior:'instant'});
+  }
   let navOpen = $state(false);
+  const comparing = $derived(desk.open && desk.page === 'Compare');
+  let mobileBar = $state<HTMLElement>();
+
   let commandOpen = $state(false);
   let startInSavedWork = $state(false);
   let commandKeyboardHints = $state(false);
   let signingOut = $state(false);
   let logoutError = $state('');
   let logoutUnknown = $state(false);
+  const sessionAction = $derived(signingOut
+    ? (logoutUnknown ? 'Checking…' : 'Signing out…')
+    : (logoutUnknown ? 'Check session' : 'Sign out'));
   let capabilities = $state<CapabilityReport|null>(null);
   let capabilitiesChecked = $state(false);
   let localData = $state<BrowserLocalDataServiceState>({ state: 'idle' });
   let storageErrorHeading = $state<HTMLHeadingElement>();
   let consoleHeader = $state<HTMLElement>();
-  let noticeDock = $state<HTMLDivElement>();
-  let noticeDockHeight = $state(0);
   let navigationPanel = $state<HTMLElement>();
   let navigationToggle = $state<HTMLButtonElement>();
   let commandTrigger = $state<HTMLButtonElement>();
@@ -63,6 +83,29 @@
   let selectedCaseId = $state<string | null>(null);
   let referenceContent = $state<'empty' | 'trail' | 'checkpoints'>('empty');
   let tabReferencesOpen = $state(false);
+  $effect(() => { if (desk.open) tabReferencesOpen = false; });
+  let workspacePanel = $state<HTMLDialogElement>()!;
+  let workspaceButton = $state<HTMLButtonElement>()!;
+  let referenceTitle = $state<HTMLHeadingElement>()!;
+  const presentations = [
+    {id:'desk',name:'Analyst Desk'}, {id:'bench',name:'Evidence Bench'}, {id:'journal',name:'Field Journal'}
+  ] as const;
+  async function openWorkspace() {
+    if(navOpen) await closeNavigation(false);
+    workspaceButton.focus({preventScroll:true});
+    workspacePanel.showModal();
+    workspacePanel.scrollTop=0;
+  }
+  async function toggleReferences() {
+    if (workspacePanel.open) workspacePanel.close();
+    desk.open = false;
+    tabReferencesOpen=!tabReferencesOpen;
+    await tick();
+    if (tabReferencesOpen) {
+      referenceTitle.focus({preventScroll:true});
+      referenceTitle.scrollIntoView({block:'start'});
+    } else workspaceButton.focus({preventScroll:true});
+  }
   let favouritesOpen = $state(false);
   let railOnly = $state(false);
 
@@ -89,7 +132,11 @@
     const entering = !reading;
     const previous = readingOrigin;
     const exitingFromHeader = origin === exitReading;
-    if (entering) readingOrigin = origin;
+    if (entering) {
+      readingOrigin = origin;
+      desk.open = false;
+      tabReferencesOpen = false;
+    }
     readingRoute = entering ? page.url.pathname : '';
     await tick();
     const anchor = entering ? origin : exitingFromHeader || !origin.isConnected ? previous : origin;
@@ -104,12 +151,25 @@
   const showCaseContext = $derived(Boolean(selectedCaseId)
     && page.url.pathname !== '/cases'
     && !(page.url.pathname === '/monitor' && (page.url.searchParams.get('view') === 'cases' || page.url.searchParams.has('case'))));
-  const triageUndo = $derived(page.url.pathname === '/bulk' || page.url.pathname === '/discover');
   const currentTask = $derived(consoleNavigationGroups.flatMap(group => group.items)
     .find(item => isNavigationItemActive(item, page.url))?.label
     ?? referenceNavigation.find(item => item.href === page.url.pathname)?.label ?? 'Console');
   setContext(CAPABILITY_CONTEXT, () => capabilities);
+  // Only keep the last few named destinations while this console is open.
+  // Never retain query strings, record IDs or free text for navigation.
+  let recentPages = $state<string[]>([]);
+  afterNavigate(({ from, to }) => {
+    study.notice = '';
+    const destination=consoleNavigationGroups.flatMap(g=>g.items).find(i=>i.href===to?.url.pathname);
+    if(destination && from?.url.pathname!==to?.url.pathname)trace(destination.label,destination.href);
+    if (from && comparing) desk.open = false;
+    if (!from || from.url.pathname === to?.url.pathname) return;
+    const leaving = consoleNavigationGroups.flatMap(group => group.items)
+      .find(item => item.href === from.url.pathname);
+    if (leaving) recentPages = [leaving.href, ...recentPages.filter(href => href !== leaving.href)].slice(0, 4);
+  });
   beforeNavigate(({ to, willUnload, cancel }) => {
+    if (workspacePanel?.open) workspacePanel.close();
     // Leaving an unlocked console replaces the document, including cached
     // results and module state. Returning requires a fresh explicit unlock.
     if (hasUnlockedBrowserWorkspace() && to && !willUnload && !isProtectedDestination(to.url)) {
@@ -122,7 +182,10 @@
     const cancelNavigationPreload = preloadOnIdle(() => preloadBestEffort(() => import('#lib/console-command-navigation.ts')));
     const unsubscribeCase = subscribeSelectedConsoleCase((id) => { selectedCaseId = id; });
     const refreshReferenceView = () => {
+      syncStudy();
       const view = readConsoleReferenceView();
+      favourites = view.favourites.flatMap(entry=>entry.kind==='destination'?[entry.href]:[]);
+      if (!view.visits.length && !view.checkpoints.length && !view.favourites.length) recentPages = [];
       referenceContent = view.checkpoints.length ? 'checkpoints' : view.visits.length ? 'trail' : 'empty';
     };
     const unsubscribeReferences = subscribeConsoleReferenceView(refreshReferenceView);
@@ -135,19 +198,33 @@
       investigationGuideRequested = true;
     };
     window.addEventListener(INVESTIGATION_GUIDE_EVENT, showInvestigationGuide);
-    const mobileNavigation = window.matchMedia('(max-width: 900px)');
-    const closeAtDesktopWidth = (event: MediaQueryListEvent) => {
-      if (!event.matches) navOpen = false;
-      else railOnly = false;
+    const mobileNavigation = window.matchMedia('(max-width:900px), (max-width:1000px) and (max-height:455px)');
+    const shortNavigation = window.matchMedia('(orientation:landscape), (max-height:455px)');
+    const syncNavigation = async () => {
+      const active = document.activeElement;
+      const movingToggle = active === navigationToggle || mobileBar?.contains(active) || active?.matches('.rail-toggle');
+      const inMenu = navigationPanel?.contains(active);
+      menuInHeader = mobileNavigation.matches && shortNavigation.matches;
+      if (mobileNavigation.matches) railOnly = false;
+      else navOpen = false;
+      await tick();
+      if (movingToggle || (inMenu && !active?.getClientRects().length)) {
+        const trigger = mobileNavigation.matches ? navigationToggle : consoleHeader?.querySelector<HTMLButtonElement>('.rail-toggle');
+        trigger?.focus({ preventScroll: true });
+      }
     };
-    mobileNavigation.addEventListener('change', closeAtDesktopWidth);
+    void syncNavigation();
+    mobileNavigation.addEventListener('change', syncNavigation);
+    shortNavigation.addEventListener('change', syncNavigation);
     return () => {
+      resetStudy();
       lockBrowserWorkspace();
       cancelNavigationPreload();
       unsubscribeCase();
       unsubscribeReferences();
       window.removeEventListener('pagehide', clearConsoleReferenceView);
-      mobileNavigation.removeEventListener('change', closeAtDesktopWidth);
+      mobileNavigation.removeEventListener('change', syncNavigation);
+      shortNavigation.removeEventListener('change', syncNavigation);
       window.removeEventListener(INVESTIGATION_GUIDE_EVENT, showInvestigationGuide);
     };
   });
@@ -241,12 +318,22 @@
   }
 
   function visibleShellFocusables(){
-    return [consoleHeader,navigationPanel].flatMap(visibleFocusables);
+    return [consoleHeader,mobileBar,navigationPanel].flatMap(visibleFocusables);
+  }
+
+  function revealAppearance() {
+    if (!navOpen || !navigationPanel) return;
+    // Keep the underlying result still when the menu is shorter than its contents.
+    const panel = navigationPanel.querySelector('.appearance-panel');
+    if (!panel) return;
+    const offset = panel.getBoundingClientRect().top - navigationPanel.getBoundingClientRect().top;
+    navigationPanel.scrollTop += Math.max(0, offset - 4);
   }
 
   async function openNavigation(){
     navOpen=true;
     await tick();
+    if (navigationPanel) navigationPanel.scrollTop = 0;
     navigationToggle?.focus();
   }
 
@@ -285,6 +372,11 @@
     else void openNavigation();
   }
 
+  function closeDock(){
+    desk.open=false;
+    const target=document.querySelector<HTMLElement>('.desk-trigger');
+    (target?.getClientRects().length?target:workspaceButton)?.focus({preventScroll:true});
+  }
   function handleKeydown(event:KeyboardEvent){
     if(event.defaultPrevented)return;
     if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'){
@@ -296,6 +388,19 @@
       return;
     }
     if(commandOpen)return;
+    if(!navOpen&&!document.querySelector('dialog:modal')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing && !event.repeat){
+      if(event.key==='Escape' && desk.open && (comparing || document.activeElement?.closest('.desk-panel'))){
+        event.preventDefault();closeDock();return;
+      }
+      if(!comparing && desk.shortcut && event.key===desk.shortcut && !event.shiftKey && !(event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')){
+        event.preventDefault();
+        const input=document.querySelector<HTMLTextAreaElement>('#query');
+        if(page.url.pathname!=='/lookup')void goto('/lookup').then(()=>tick()).then(()=>document.querySelector<HTMLElement>('#query')?.focus());
+        else if(input?.getClientRects().length)input.focus();
+        else document.querySelector<HTMLButtonElement>('.report-mode button')?.click();
+        return;
+      }
+    }
     if(!navOpen)return;
     if(event.key==='Escape'){
       event.preventDefault();
@@ -318,6 +423,14 @@
 <svelte:head><meta name="robots" content="noindex, nofollow"></svelte:head>
 
 <svelte:window onkeydown={handleKeydown}/>
+
+{#snippet menuButton()}
+  <button type="button" class="menu-toggle" aria-label={navOpen ? 'Close navigation' : menuInHeader ? 'Open navigation' : 'More destinations'}
+    aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}>
+    <IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={menuInHeader ? 21 : 19}/>
+    {#if !menuInHeader}{navOpen ? 'Close' : 'More'}{/if}
+  </button>
+{/snippet}
 
 {#if session==='checking'}
   <ConsoleLoading
@@ -367,45 +480,124 @@
   <section class="workspace-recovery card"><DeferredSurface load={() => import('#lib/components/BrowserWorkspaceManager.svelte')} props={{}} loadingLabel="Reading workspace recovery options." unavailableLabel="Workspace recovery could not be loaded. Reload the page to retry." /></section>
 {:else}
   <!-- Preload on deliberate navigation, not when resizing or passing over console links. -->
-  <div class={['shell', { reading, open: navOpen, 'rail-only': railOnly }]} data-sveltekit-preload-data="tap" style:--triage-notice-height={triageUndo ? `${noticeDockHeight}px` : '0px'}>
+  <div class={['shell', { reading, comparing, open: navOpen, 'rail-only': railOnly, 'menu-in-header': menuInHeader }]} data-sveltekit-preload-data="tap" style:--triage-notice-height="0px">
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="site-header" bind:this={consoleHeader} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
-      <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
-      <div class="console-header-actions">
-        <div class="command-control">
-          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="search" size={18} /></span><span class="command-label">Search</span></button>
-          <kbd class="shortcut-wide" aria-hidden="true">Ctrl+K or <CommandKey />+K</kbd>
-        </div>
-        <span class="sign-out-control">
-          <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}>{signingOut?(logoutUnknown?'Checking…':'Signing out…'):(logoutUnknown?'Check session':'Sign out')}</button>
-          {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
-        </span>
-        {#if reading}
-          <button bind:this={exitReading} type="button" class="btn exit-reading" aria-label="Exit reading mode"
-            onclick={event => toggleReading(event.currentTarget)}><IntelligenceIcon name="close" size={18} /><span>Exit reading mode</span></button>
-        {:else}
-          <button class="navigation-toggle" type="button" aria-label={navOpen ? 'Close navigation' : 'Toggle navigation'} aria-expanded={navOpen} aria-controls="console-navigation" bind:this={navigationToggle} onclick={toggleNavigation}><IntelligenceIcon name={navOpen ? 'close' : 'menu'} size={18} /></button>
-        {/if}
-      </div>
-    </header>
-    <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
-      <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
-      <nav aria-label="Console">
-        {#each consoleNavigationGroups as navigationGroup, index}
-          <div class="console-nav-group" role="group" aria-labelledby={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>
-            <div class="nav-heading">
-              <p class="eyebrow" id={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>{navigationGroup.label}</p>
-              {#if index === 0}
-                <button class="rail-toggle" type="button" aria-controls="console-navigation" aria-expanded={!railOnly}
+      {#if !reading && menuInHeader}{@render menuButton()}{/if}
+      {#if !reading}<button class="rail-toggle" type="button" aria-controls="console-navigation" aria-expanded={!railOnly}
                   aria-label={railOnly ? 'Expand navigation' : 'Collapse navigation'} title={railOnly ? 'Expand navigation' : 'Collapse navigation'}
                   onclick={() => { railOnly = !railOnly; favouritesOpen = false; }}>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
                     <rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/><path d={railOnly ? 'm14 9 3 3-3 3' : 'm17 9-3 3 3 3'}/>
                   </svg>
-                </button>
-              {/if}
+                </button>{/if}
+      <a href="/dashboard"><span class="console-brand-copy"><strong><BrandWordmark /><span class="sr-only"> Dashboard</span></strong><small>Domain intelligence console</small></span></a>
+      <div class="console-header-actions">
+        <BrowserWorkspaceIndicator>
+          {#snippet layout(identity, markerControls, marker, workspaceName)}
+            <button type="button" class="workspace-trigger" hidden={reading} bind:this={workspaceButton}
+              title={`Workspace: ${workspaceName}`} aria-label={`Workspace: ${workspaceName}`}
+              aria-haspopup="dialog" aria-controls="workspace-panel" onclick={openWorkspace}>
+              {#if marker !== 'none'}<span class={['tab-marker',marker]} aria-hidden="true"></span>{/if}
+              <span class="workspace-name">{workspaceName === 'Default' || workspaceName === 'Loading…' ? 'Workspace' : workspaceName}</span>
+              <IntelligenceIcon name="chevron-down" size={14}/>
+            </button>
+            <dialog class="workspace-panel" id="workspace-panel" aria-labelledby="workspace-title" bind:this={workspacePanel}
+              onpointerdown={event=>{if(event.target===workspacePanel)workspacePanel.close()}}>
+              <div class="workspace-body">
+                <div class="workspace-title">
+                  <h2 id="workspace-title">Workspace</h2>
+                  <button type="button" aria-label="Close workspace" onclick={()=>workspacePanel.close()}><IntelligenceIcon name="close" size={18}/></button>
+                </div>
+                {#if resume}<a class="resume text-link" href={resume.href} onclick={()=>workspacePanel.close()}>Resume investigation · {resume.label}</a>{/if}
+                <button class="btn" type="button" onclick={()=>{workspacePanel.close();panel('Work')}}>Investigation panel</button>
+              <label>Focus Lookup <select bind:value={desk.shortcut}><option value="/">/</option><option value="l">L</option><option value="">Off</option></select></label>
+              <InvestigationTray closeParent={()=>workspacePanel.close()}/>
+                <h3>Manage workspace</h3>
+                <div class="workspace-info">
+                  {@render identity()}
+                  <p>{localApplication ? 'Files are stored as plaintext in this workspace. Encrypted backups are separate.' : 'Saved work stays in this browser. Switching workspace only affects this tab.'}</p>
+                </div>
+                <div class="workspace-tools">
+                  <button type="button" class="btn" aria-expanded={tabReferencesOpen} onclick={toggleReferences}>{tabReferencesOpen ? 'Hide references' : 'Tab references'}</button>
+                </div>
+                {@render markerControls()}
+                <h3>Display</h3>
+                <div class="preferences">
+                  <label><input type="checkbox" bind:checked={study.wrap}/> Wrap Lookup tabs</label>
+                  {#if replacements.length}
+                    <label>First phone shortcut
+                      <select bind:value={study.favourite}>
+                        <option value="">Dashboard</option>
+                        {#each replacements as item}<option value={item.href}>{item.label}</option>{/each}
+                      </select>
+                    </label>
+                  {:else}<p>Add a destination in Favourites to replace the Dashboard shortcut.</p>{/if}
+                </div>
+                <div class="reading-option">
+                  <button type="button" class="btn" aria-describedby="reading-help"
+                    onclick={() => { workspacePanel.close(); void toggleReading(workspaceButton); }}>Reading mode</button>
+                  <p id="reading-help">Hide workspace controls and main navigation on this page.</p>
+                </div>
+                <fieldset class="presentation-choice">
+                  <legend>Layout for this tab</legend>
+                  {#each presentations as option}
+                    <label>
+                      <input class="segment-control" type="radio" value={option.id} bind:group={presentation} name="layout"
+                        onchange={()=>{ if (option.id === 'bench') { desk.open = false; tabReferencesOpen = true; } }} />
+                      {option.name}
+                    </label>
+                  {/each}
+                </fieldset>
+                <h3>Import and export</h3>
+                <a class="resume text-link" href="/dashboard?review=backup#workspace-archive-title" onclick={()=>workspacePanel.close()}>Backup and restore</a>
+                <div class="workspace-foot">
+                  <p role="note" aria-label="Backend" title={capabilityStatusDetail()}>Backend · {capabilityStatus()}</p>
+                </div>
+              </div>
+            </dialog>
+          {/snippet}
+        </BrowserWorkspaceIndicator>
+        {#if !reading}
+      <button type="button" class="btn desk-trigger wide-action" aria-expanded={desk.open} onclick={()=>desk.open?closeDock():panel(desk.page)}>Investigation <span>{study.tray.length}</span></button>
+      {/if}
+      <div class="command-control">
+          <button class="command-trigger" type="button" aria-label="Search console navigation" aria-keyshortcuts="Control+k Meta+k" bind:this={commandTrigger} onpointerenter={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onfocus={() => preloadBestEffort(() => import('#lib/console-command-navigation.ts'))} onclick={()=>void openCommandPalette()}><span class="command-icon" aria-hidden="true"><IntelligenceIcon name="search" size={18} /></span><span class="command-label">Search</span></button>
+          <kbd class="shortcut-wide" aria-hidden="true"><PlatformShortcut keyName="K" /></kbd>
+        </div>
+
+        {#if reading}
+          <button bind:this={exitReading} type="button" class="btn exit-reading" aria-label="Exit reading mode"
+            onclick={event => toggleReading(event.currentTarget)}><IntelligenceIcon name="close" size={18} /><span>Exit reading mode</span></button>
+        {/if}
+        <span class="sign-out-control">
+          <button class="console-sign-out" type="button" disabled={signingOut} onclick={logout}
+            title={sessionAction} aria-label={sessionAction}>
+            <span class="sign-out-icon"><IntelligenceIcon name="sign-out" size={20}/></span>
+            <span class="sign-out-label">{sessionAction}</span>
+          </button>
+          {#if logoutError}<span class="sign-out-error" role="alert">{logoutError}</span>{/if}
+        </span>
+      </div>
+    </header>
+    {#if !reading && !menuInHeader}
+      <nav class="phone-nav" aria-label="Main destinations" bind:this={mobileBar} inert={commandOpen}>
+        {#each quickDestinations as item}
+          <a href={item.href} aria-current={isNavigationItemActive(item,page.url) ? 'page' : undefined}
+            onclick={quickLink}><IntelligenceIcon name={item.icon} size={19}/>{item.label}</a>
+        {/each}
+        {@render menuButton()}
+      </nav>
+    {/if}
+    <aside id="console-navigation" bind:this={navigationPanel} inert={commandOpen} aria-hidden={commandOpen?'true':undefined}>
+      <div class="terminal-strip" aria-hidden="true"><span class="prompt-sigil">❯</span><span>guest@whoisleuth / console</span></div>
+      <nav aria-label="Console">
+        {#each consoleNavigationGroups as navigationGroup, index}
+          <div class={['console-nav-group', {primaryOnly:index===0}]} role="group" aria-labelledby={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>
+            <div class={['nav-heading',{solo:navigationGroup.items.length===1}]}>
+              <p class="eyebrow" id={`console-group-${navigationGroup.label.toLowerCase().replaceAll(' ', '-').replace('&', 'and')}`}>{navigationGroup.label}</p>
             </div>
-            {#each navigationGroup.items as item}<a class={{ active: isNavigationItemActive(item,page.url) }} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
+            {#each navigationGroup.items as item}<a class={{ quick: quickDestinations.some(d=>d.href===item.href), active: isNavigationItemActive(item,page.url) }} aria-current={isNavigationItemActive(item,page.url)?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} onclick={menuInHeader ? quickLink : ()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}
           </div>
         {/each}
       </nav>
@@ -414,62 +606,36 @@
         {#if favouritesOpen}<DeferredSurface load={() => import('#lib/components/ConsoleFavourites.svelte')} props={{ onnavigate: () => navOpen = false }} loadingLabel="Opening tab favourites…" unavailableLabel="Favourites could not be displayed. Saved evidence has not changed." />{/if}
       </details>
       <nav class="reference-nav" aria-label="Reference"><p class="eyebrow">Reference</p>{#each referenceNavigation as item}<a class={{ active: page.url.pathname===item.href }} aria-current={page.url.pathname===item.href?'page':undefined} href={item.href} title={railOnly ? `${item.label}: ${item.detail}` : item.detail} target={item.opensInNewTab?'_blank':undefined} rel={item.opensInNewTab?'noopener noreferrer':undefined} aria-label={item.opensInNewTab?`${item.label}. Opens in a new tab.`:undefined} onclick={()=>navOpen=false}><IntelligenceIcon name={item.icon} size={18} /><strong>{item.label}</strong></a>{/each}</nav>
-      <div class="session"><ThemeSelector /></div>
+      <div class="session"><ThemeSelector onopen={revealAppearance} /></div>
     </aside>
     {#if navOpen}<button class="scrim" tabindex="-1" aria-hidden="true" onclick={()=>void closeNavigation()}></button>{/if}
-    <div class={{ 'triage-notice': triageUndo }} bind:this={noticeDock} bind:borderBoxSize={null, boxes => { noticeDockHeight = borderSize(boxes).height; }} inert={navOpen||commandOpen}><AnalystUndo inlineMobile={triageUndo} /></div>
-    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} {@attach node => keepFocusBelow(node, () => triageUndo && noticeDockHeight ? noticeDock : consoleHeader).destroy} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
-      <!-- One mount point for Tab references keeps its selections across presentation changes; CSS places it in the context row. -->
-      <div class={['console-top', { 'with-selection': showCaseContext }]}>
-      <section class="console-context" aria-label="Current investigation context">
-        <BrowserWorkspaceIndicator compact>
-        {#snippet layout(identity, markerControls)}
-        <div class="context-bar">
-          <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
-          <div class="workspace-identity">
-          {@render identity()}
-          <p class="context-backend" role="note" aria-label="Backend" title={capabilityStatusDetail()}><span>Backend<span aria-hidden="true" class="separator">·</span></span> <strong>{capabilityStatus()}</strong></p>
-          </div>
-          <a class="context-homepage" href={publicHomepage.href} target="_blank" rel="noopener noreferrer" aria-label="View public homepage. Opens in a new tab.">Public homepage</a>
-        </div>
-        <div class="context-details">
-          <details class="context-storage context-settings">
-            <summary class="utility-action">Storage and display{#if localApplication} <span class="context-storage-mode">Filesystem · plaintext</span>{/if}</summary>
-            <div class="context-settings-body">
-              <div class="context-settings-group">
-                <p class="context-settings-label">{localApplication ? 'Filesystem storage · plaintext' : 'Browser-local storage'}</p>
-                <p>{localApplication ? 'Saved records and original files remain in the selected filesystem workspace. Encrypted backups are separate.' : 'Saved records remain in this browser’s selected workspace. Opening another workspace replaces this page; other tabs keep their own selection.'}</p>
-                {@render markerControls()}
-              </div>
-              <div class="context-settings-group presentation-options">
-                <button type="button" class="btn reading-choice" onclick={event => toggleReading(event.currentTarget)}>Reading mode</button>
-                <label class="presentation-choice">Presentation in this tab
-                  <select bind:value={presentation} onchange={event => { if (event.currentTarget.value === 'bench') tabReferencesOpen = true; }}>
-                    <option value="desk">Analyst Desk</option>
-                    <option value="bench">Evidence Bench</option>
-                    <option value="journal">Field Journal</option>
-                  </select>
-                </label>
-              </div>
+    {#if study.notice}<div class="study-notice" role="status">{study.notice}</div>{/if}
+    <div inert={navOpen||commandOpen}><AnalystUndo /></div>
+    <main id="main-content" data-presentation={presentation} data-workspace={workspaceLayout} {@attach node => keepFocusBelow(node, () => consoleHeader, () => mobileBar).destroy} tabindex="-1" inert={navOpen||commandOpen} aria-hidden={navOpen||commandOpen?'true':undefined}>
+      <div class="console-top">
+        <p class="sr-only" role="note" aria-label="Current task">{currentTask}</p>
+        {#if showCaseContext && selectedCaseId}
+          <section inert={comparing} class="console-context" aria-label="Current investigation context">
+            <DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />
+          </section>
+        {/if}
+      <div style:--panel-width={desk.width+'px'} class={['presentation-workspace', { 'with-desk': desk.open, 'references-open': !desk.open && tabReferencesOpen && referenceContent === 'checkpoints' }]}>
+        {#if desk.open}
+            <InvestigationDock {selectedCaseId} openReferences={toggleReferences} close={closeDock}/>
+          {:else if tabReferencesOpen}
+          <aside class="tab-references" aria-label="Tab reference bench">
+            <div class="bench-head">
+              <h2 tabindex="-1" bind:this={referenceTitle}>Tab references</h2>
+              <button type="button" aria-label="Close tab references" onclick={toggleReferences}><IntelligenceIcon name="close" size={18}/></button>
             </div>
-          </details>
-        </div>
-        {/snippet}
-        </BrowserWorkspaceIndicator>
-        {#if showCaseContext && selectedCaseId}<DeferredSurface load={() => import('#lib/components/SelectedCaseContext.svelte')} props={{caseId:selectedCaseId,compact:true}} loadingLabel="Reading selected case…" unavailableLabel="Selected case context could not be loaded." />{/if}
-      </section>
-      <div class={['presentation-workspace', { 'references-open': tabReferencesOpen && referenceContent === 'checkpoints' }]}>
-        <aside class="tab-references" aria-label="Tab reference bench">
-          <details class="context-storage tab-reference-disclosure" bind:open={tabReferencesOpen}>
-            <summary class="utility-action">Tab references</summary>
-            {#if tabReferencesOpen}
-              {#if referenceContent !== 'empty'}
+            {#if referenceContent !== 'empty'}
                 <DeferredSurface load={() => import('#lib/components/ConsoleReferenceView.svelte')} props={{}} loadingLabel="Opening tab reference view…" unavailableLabel="Tab references could not be displayed. Saved evidence has not changed." />
-              {:else}<p class="tab-reference-empty">No tab references yet. Use <strong>Pin checkpoint</strong> in a Case timeline.</p>{/if}
-            {/if}
-          </details>
-        </aside>
-        <div class="investigation-content">
+              {:else}<p class="tab-reference-empty">No tab references yet. Use <strong>Pin checkpoint</strong> in a Case timeline.
+                <a href={selectedCaseId ? caseWorkspaceHref(selectedCaseId, 'history') : '/cases'}>{selectedCaseId ? 'View Case timeline' : 'Open Cases'}</a>
+              </p>{/if}
+          </aside>
+        {/if}
+        <div class="investigation-content" inert={comparing}>
           {#if investigationGuideRequested}<DeferredSurface load={() => import('#lib/components/InvestigationGuide.svelte')} props={{revealOnMount:revealInvestigationGuideOnMount}} loadingLabel="Loading the investigation guide." unavailableLabel="The investigation guide could not be loaded." placeholder="workspace" />{/if}
           {@render children()}
         </div>
@@ -478,16 +644,12 @@
       <SiteFooter console />
     </main>
     {#if commandOpen}
-      <CommandPalette {startInSavedWork} {reading} onreading={() => { if (commandTrigger) void toggleReading(commandTrigger); }} onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
+      <CommandPalette {recentPages} {startInSavedWork} {reading} onreading={() => { if (commandTrigger) void toggleReading(commandTrigger); }} onclose={closeCommandPalette} bind:keyboardHints={commandKeyboardHints} />
     {/if}
   </div>
 {/if}
 
 <style>
-  @media(max-width:700px){
-    .triage-notice{position:sticky;top:var(--console-toolbar-height);z-index:17;margin-inline:12px}
-    .triage-notice[inert]{visibility:hidden}
-  }
   .nav-heading{display:flex;align-items:center;justify-content:space-between}
   .nav-heading .eyebrow{margin:10px 0}
   .rail-toggle{display:none}
@@ -496,7 +658,8 @@
     .rail-toggle:hover,.rail-toggle:focus-visible{color:var(--interface-accent);background:var(--selection-surface)}
     .shell.rail-only{--rail-width:80px}
     .rail-only #console-navigation{scrollbar-gutter:auto;padding-inline:6px}
-    .rail-only .rail-toggle{margin-inline:auto;flex:none;width:44px;height:40px;margin-block:6px}
+    .shell header .rail-toggle{flex:none;margin-right:-5px}
+    .shell header .console-header-actions{margin-left:auto}
     .rail-only #console-navigation nav,.rail-only .sidebar-favourites{margin:0}
     .rail-only .console-nav-group+.console-nav-group,.rail-only .sidebar-favourites,.rail-only #console-navigation .reference-nav{margin-top:5px;padding-top:5px;border-top:1px solid var(--border)}
     .rail-only #console-navigation nav a,.rail-only .sidebar-favourites>summary{display:flex;justify-content:center;align-items:center;gap:0;min-height:44px;padding:0;border-radius:var(--radius-sm)}
@@ -508,69 +671,78 @@
     .rail-only .session :global(.theme-trigger){justify-content:center;height:44px;padding:0}
     .rail-only .session :global(.appearance-panel){position:fixed;inset:auto auto 12px var(--rail-width);max-height:calc(100dvh - var(--console-toolbar-height) - 24px);overflow-y:auto}
   }
-  .presentation-choice{display:grid;gap:4px;width:min(100%,24rem);margin-block:4px 12px;font-size:var(--text-xs);color:var(--muted)}
-  .presentation-choice select{min-height:44px;width:100%;min-width:0}
-  .presentation-workspace{display:grid;gap:16px;min-width:0}
-  .investigation-content,.tab-references{min-width:0}
-  .tab-references{font:400 var(--text-xs)/1.5 var(--font-sans)}
-  .tab-references:has(details[open]){padding:4px 10px 8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
-  /* Desk and Field Journal: the disclosure sits at the end of the context row and opens beneath it. */
-  .console-top{display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0}
-  .console-top>.console-context{grid-column:1;grid-row:1}
-  main:not([data-presentation='bench']) .presentation-workspace{display:contents}
-  main:not([data-presentation='bench']) .tab-references{grid-column:2;grid-row:1;align-self:stretch;display:flex;align-items:center;margin-bottom:16px;padding-inline-start:16px;border-bottom:1px solid var(--border)}
-  main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-column:1/-1;grid-row:2;display:block;justify-self:end;inline-size:fit-content;max-inline-size:100%;margin-bottom:8px;padding-inline-start:10px}
-  /* An open storage and display panel grows the row; keep Tab references level with its summary. */
-  main:not([data-presentation='bench']) .console-top:has(.context-settings[open]) .tab-references{align-items:flex-start}
-  main:not([data-presentation='bench']) .investigation-content{grid-column:1/-1}
-  main[data-presentation='bench'] .presentation-workspace{grid-column:1/-1}
+  .tab-marker{flex:none;width:9px;height:9px;border-radius:50%}
+  .tab-marker.blue{background:#3687c4}.tab-marker.amber{background:#bc852d}.tab-marker.violet{background:#926dc9}
+  .sign-out-icon{display:none}
+  .sign-out-control .console-sign-out{display:inline-flex;align-items:center;justify-content:center;background:none;color:var(--muted);border-color:transparent;cursor:pointer}
+  .sign-out-control .console-sign-out:hover,.sign-out-control .console-sign-out:focus-visible{background:var(--control-hover);color:var(--text)}
+  .sign-out-control .console-sign-out:disabled{cursor:wait}
+  @media(min-width:901px) and (max-width:1079px){.shell .console-brand-copy small{display:none}}
+  @media(max-width:480px){
+    .sign-out-control .console-sign-out{width:var(--console-icon-control-width);padding:0}
+    .sign-out-label{display:none}
+    .sign-out-icon{display:grid;place-items:center}
+  }
+  @media(max-width:900px){.shell .workspace-trigger .workspace-name{max-inline-size:min(10rem,calc(100vw - 355px))}}
+  @media(max-width:480px){.shell .workspace-trigger .workspace-name{max-inline-size:calc(100vw - 260px)}}
+  @media(max-width:380px){.shell .workspace-trigger .workspace-name{max-inline-size:calc(100vw - 242px)}}
+  .preferences label{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:44px;font-size:var(--text-sm)}
+  .reading-option { display:grid; gap:6px }
+  .preferences select{max-width:100%}
+  .workspace-body .resume{font-size:var(--text-sm);display:flex;align-items:center;min-height:44px}
+  .nav-heading.solo:not(:has(button)){display:none}
+  .study-notice{position:fixed;right:14px;bottom:calc(14px + var(--dock-height,0px));background:var(--panel);box-shadow:0 4px 22px rgb(0 0 0/.12);border:1px solid var(--border);border-radius:8px;padding:12px 16px;z-index:72;max-width:calc(100vw - 28px);pointer-events:none;font-size:var(--text-sm)}
+  .workspace-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;position:relative;padding:0 12px;min-height:var(--console-control-height);font:600 var(--text-xs) var(--font-sans);border:1px solid var(--quiet-control-border);border-radius:var(--radius-sm);background:var(--panel);color:var(--text)}
+  .workspace-trigger[hidden]{display:none}
+  .workspace-name{max-inline-size:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .workspace-trigger:is(:hover,:focus-visible){background:var(--selection-surface);color:var(--interface-accent);border-color:var(--accent)}
+  .workspace-panel{position:fixed;inset:calc(var(--console-toolbar-height) + 8px) 20px auto auto;margin:0;padding:0;border:1px solid var(--border-strong);border-radius:var(--radius-md);width:min(26rem,calc(100vw - 32px));max-height:calc(100dvh - var(--console-toolbar-height) - 24px);background:var(--panel);color:var(--text);box-shadow:0 12px 42px rgb(var(--shadow-rgb)/.2);text-align:left;overscroll-behavior:contain;overflow:auto;white-space:normal}
+  .workspace-panel::backdrop{background:rgb(6 15 28 / .36)}
+  .workspace-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:12px 20px 6px;overflow-wrap:anywhere;font:450 var(--text-sm)/1.5 var(--font-sans)}
+  .workspace-title,.workspace-tools,.workspace-foot,.bench-head{display:flex;align-items:center;gap:8px;justify-content:space-between;flex-wrap:wrap}
+  .workspace-title h2,.bench-head h2{font:650 var(--text-md)/1.35 var(--font-sans);margin:0}
+  .workspace-title button,.bench-head button{display:inline-grid;place-items:center;min-height:44px;min-width:44px;padding:0;background:none;color:var(--muted);border:none}
+  .workspace-title button:hover,.bench-head button:hover{color:var(--text);background:var(--selection-surface)}
+  .workspace-info{margin-top:-8px}
+  .workspace-info :global(.workspace-scope){align-items:center;margin:0 0 4px;gap:4px}
+  .workspace-info :global(a){display:inline-flex;align-items:center;min-height:40px;text-underline-offset:3px;color:var(--interface-accent)}
+  .workspace-body p{color:var(--muted);margin:0;font-size:var(--text-xs)}
+  .workspace-tools button{flex:1 0 42%;min-height:44px;font-size:var(--text-xs)}
+  .presentation-choice{margin:0;padding:0;min-width:0;border:0;display:flex;gap:4px}
+  .presentation-choice legend{font-weight:650;margin-bottom:6px;padding:0}
+  .presentation-choice label{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;line-height:1.25;gap:4px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:var(--text-xs);padding:4px 7px;position:relative;cursor:pointer}
+  .presentation-choice label:has(:checked){color:var(--interface-accent);border-color:var(--interface-accent);background:var(--selection-surface);font-weight:600}
+  .presentation-choice label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+  .workspace-foot{border-top:1px solid var(--border);gap:0 12px;font-size:var(--text-xs);padding-top:4px}
+  .workspace-foot p{display:flex;align-items:center;min-height:38px}
+  @media(max-width:540px){
+    .workspace-trigger{padding:0 8px;gap:5px}
+    .workspace-panel{inset:auto 0 0 0;width:100%;max-width:none;max-height:calc(100dvh - 24px);border-width:1px 0 0;border-radius:16px 16px 0 0}
+    .workspace-body{padding:8px 16px max(env(safe-area-inset-bottom),8px);gap:12px}
+    .workspace-tools button{padding-inline:4px}
+  }
+  @media(max-width:380px){
+    .shell .console-header-actions{--console-icon-control-width:44px;gap:2px}
+    .shell>header{padding-inline:8px;gap:12px}
+    .workspace-trigger{padding-inline:6px;gap:4px}
+  }
+  .presentation-workspace{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+  .console-top,.investigation-content,.tab-references{min-width:0}
+  .tab-references{font:400 var(--text-xs)/1.5 var(--font-sans);padding:4px 12px 8px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--panel)}
+  .bench-head h2{scroll-margin-top:calc(var(--console-toolbar-height) + 16px)}
+  .console-context{display:flex;flex-wrap:wrap;align-items:center;min-width:0;margin-bottom:14px;padding-bottom:6px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
+  .shell>main{padding-top:18px}
+  @media(min-width:1200px){
+    .shell>main{padding-inline:clamp(22px,2.4vw,44px)}
+    main[data-workspace='hub'] .investigation-content{width:min(100%,72.75rem);margin-inline:auto}
+  }
+  @media print{.tab-references{display:none!important}.presentation-workspace{display:block!important}}
   @media(min-width:1600px){
     main[data-presentation='bench']{width:100%}
     [data-presentation='bench'] .presentation-workspace.references-open{grid-template-columns:minmax(0,1fr) minmax(20rem,28rem);align-items:start}
     [data-presentation='bench'] .presentation-workspace.references-open>.investigation-content{grid-column:1;grid-row:1}
     [data-presentation='bench'] .presentation-workspace.references-open>.tab-references{grid-column:2;grid-row:1}
   }
-  @media print{.presentation-options,.tab-references,.tab-reference-disclosure{display:none!important}.presentation-workspace{display:block!important}}
-  /* Keep workspace actions together. The page title and active navigation already name the task. */
-  .console-context{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;min-width:0;margin-bottom:16px;padding-bottom:2px;border-bottom:1px solid var(--border);font:400 var(--text-xs)/1.5 var(--font-sans)}
-  .context-bar{display:flex;flex:1 1 auto;align-items:center;gap:0 18px;flex-wrap:wrap;min-width:0}
-  .workspace-identity{display:flex;align-items:center;gap:0 12px;min-width:0;max-width:100%;flex-wrap:wrap}
-  .context-bar :global(.workspace-scope.compact){flex:0 1 auto}
-  @media(min-width:721px){
-    .context-homepage{margin-left:auto}
-    .console-top .console-context,main:not([data-presentation='bench']) .console-top .tab-references:not(:has(details[open])){margin-bottom:10px}
-    .shell>main{padding-top:10px}
-  }
-  @media(min-width:1200px){
-    .context-bar{gap:0 14px}
-    .context-bar .context-backend{border-inline-start:1px solid var(--border);padding-inline-start:12px}
-    .console-context{column-gap:18px}
-    .shell>main{padding-inline:clamp(22px,2.4vw,44px)}
-    main[data-workspace='hub'] .investigation-content{width:min(100%,72.75rem);margin-inline:auto}
-  }
-  .context-backend{display:flex;align-items:baseline;gap:5px;margin:0;font:inherit}
-  .context-backend .separator{margin-inline-start:5px}
-  .context-backend>strong{color:var(--text);font-weight:600}
-  .context-backend{max-width:100%;color:var(--muted);white-space:nowrap;text-overflow:clip}
-  .context-storage{margin-top:0;font:inherit;color:var(--muted)}
-  .context-details{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center;min-width:0}
-  .console-context:has(details[open])>.context-details{flex:1 1 100%}
-  .console-context>:global(:not(.context-bar):not(.context-details)){flex:1 1 100%}
-  .context-details>details{min-width:0;max-width:100%;flex:0 1 auto}
-  .context-details>details[open]{flex:1 1 100%}
-  .context-homepage{display:inline-flex;align-items:center;align-self:center;min-height:36px;color:var(--accent);text-decoration:underline;text-underline-offset:.2em}
-  .context-storage>summary{min-height:44px;display:block;align-content:center;cursor:pointer;width:fit-content;max-width:100%;padding-block:8px}
-  @media(pointer:fine){.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:32px;padding-block:4px}}
-  /* Keep the workspace and Tab references aligned. */
-  @media(pointer:fine) and (min-width:721px){.context-bar{min-height:32px}}
-  .tab-reference-empty{margin:0}
-  .context-storage-mode{margin-left:4px;color:var(--text);font-weight:600}
-  .context-settings-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:12px 24px;padding:4px 0 12px}
-  .context-settings-group{min-width:0}
-  .context-settings-group p{max-width:70ch;line-height:1.6;margin:0 0 8px}
-  .context-settings-group strong,.context-settings-label{color:var(--text);font-weight:600}
-  .context-settings-label{margin-bottom:4px!important}
-  .reading-choice { margin-bottom:10px }
   .exit-reading { display:inline-flex; gap:6px; align-items:center; justify-content:center; padding:0 10px; min-height:var(--console-control-height) }
   @media(max-width:900px) {
     .exit-reading { width:var(--console-icon-control-width); padding:0 }
@@ -582,7 +754,6 @@
     .reading .console-top .presentation-workspace { display:block }
     .shell.reading > main { width:min(100%,108rem) }
   }
-  .context-settings .presentation-choice{margin-block:0}
   .workspace-recovery{width:min(760px,calc(100% - 32px));margin:20px auto;padding:20px}
   .workspace-error{display:flex;justify-content:center;margin:40px 16px 20px}.workspace-access{width:min(480px,100%);padding:clamp(20px,4vw,34px);min-width:0;overflow-wrap:anywhere}
   .storage-upgrade{margin-top:16px}.storage-upgrade>summary{min-height:44px;cursor:pointer}.storage-upgrade button{min-height:44px;max-width:100%;padding:8px 13px;white-space:normal}
@@ -619,43 +790,94 @@
   .command-trigger:hover+.shortcut-wide,.command-trigger:focus-visible+.shortcut-wide{border-color:rgb(var(--accent-rgb) / .45);color:var(--accent)}
   .command-icon{display:none}
   @media(max-width:900px){.command-trigger{display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}.shortcut-wide,.command-label{display:none}.command-icon{display:grid;place-items:center}}
-  @media(max-width:720px){
-    .shell>main{padding-top:2px}
-    .console-context{gap:0 14px;margin-bottom:10px}
-    .console-top>.console-context{grid-column:1/-1}
-    /* Only share the final row while it contains a single closed storage control. */
-    main:not([data-presentation='bench']) .tab-references{grid-column:1/-1;grid-row:1;align-self:end;justify-self:end;margin:0 0 12px;padding-inline-start:0;border-bottom:0}
-    main:not([data-presentation='bench']) .console-top:is(.with-selection,:has(.context-settings[open]),:has(.context-storage-mode)) .tab-references,
-    main:not([data-presentation='bench']) .tab-references:has(details[open]){grid-row:2;justify-self:stretch;inline-size:auto;margin:-10px 0 10px}
-    .presentation-workspace{gap:8px}
-    .context-bar{gap:0 10px;justify-content:space-between}
-    .workspace-identity{display:contents}
-    .context-backend{font-size:var(--text-2xs)}
-    .context-bar :global(.workspace-scope.compact){font-weight:500}
-    .context-homepage,.console-context .context-storage>summary,.tab-reference-disclosure>summary{min-height:44px}
-    .context-details{gap:0 14px}
-    /* Keep the storage summary on its own line, clear of the Tab references control that shares it. */
-    .context-details{flex:1 1 100%}
-    main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open]),:has(.context-storage-mode),:has(.tab-reference-disclosure[open])) .context-details{padding-inline-end:8.25rem}
+  @media(max-width:720px){.shell>main{padding-top:14px}}
+  .workspace-body h3 {font:650 1rem/1.4 var(--font-sans);margin:6px 0 0;padding-top:12px;border-top:1px solid var(--border)}
+  .phone-nav{display:none}
+  @media screen {
+    :global(html:has(.shell.comparing)),:global(html:has(.shell.open)){overflow:hidden}
+    .shell.open > main {isolation:isolate}
+    .comparing .console-context,.comparing .investigation-content,.comparing main :global(footer){visibility:hidden}
   }
-  /* A single utility row when all tools fit. Expanded panels, filesystem notices
-     and selected Cases keep their full-width rows; no action moves to a menu. */
-  @media(min-width:26rem) and (max-width:720px) {
-    main:not([data-presentation='bench']) .console-top:not(.with-selection,:has(.context-settings[open],.context-storage-mode,.tab-reference-disclosure[open])) {
-      .console-context{grid-column:1;gap:12px;margin-bottom:8px;padding-bottom:0;font-size:var(--text-2xs)}
-      .context-bar{flex:1;gap:10px;flex-wrap:nowrap}
-      .workspace-identity{display:flex;align-items:center;gap:12px;min-width:0}
-      .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}
-      .context-backend .separator{display:none}
-      .context-homepage{flex:0 0 min-content;line-height:1.4}
-      .context-details{flex:0 0 4.9rem;padding-inline-end:0}
-      .context-storage>summary,.tab-reference-disclosure>summary{width:100%;padding-block:3px;font:600 var(--text-2xs)/1.4 var(--font-sans);text-wrap:balance}
-      .tab-references{grid-column:2;max-width:5.25rem;align-self:stretch;display:flex;align-items:center;justify-self:stretch;margin-bottom:8px;padding-inline-start:12px;border-bottom:1px solid var(--border)}
+  @media screen and (max-width:900px), screen and (max-width:1000px) and (max-height:455px) {
+    /* Keep the same offset through rotation, including when an open menu changes sides. */
+    .shell {--console-toolbar-height:52px;--dock-height:calc(58px + env(safe-area-inset-bottom));--reading-top:var(--console-toolbar-height)}
+    .shell:not(.reading) > main{padding-bottom:calc(24px + var(--dock-height))}
+    .phone-nav {
+      position:fixed; z-index:40; inset:auto 0 0;
+      display:grid;grid-template-columns:1.2fr repeat(4,minmax(0,1fr));align-items:stretch;
+      background:var(--panel);border-top:1px solid var(--border-strong);padding-bottom:env(safe-area-inset-bottom);
     }
-  }
-  @media(max-width:460px){
-    .context-backend{flex-direction:column;align-items:flex-start;gap:0;line-height:1.4}
-    .context-backend .separator{display:none}
-    .context-backend strong{font-size:var(--text-xs)}
+    .phone-nav :is(a,button) {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;
+      min-width:0;min-height:57px;padding:4px 1px;background:none;color:var(--muted);text-decoration:none;
+      border:0;border-top:3px solid transparent;border-radius:0;font:580 clamp(.75rem,3.2vw,.8125rem)/1.25 var(--font-sans);overflow-wrap:anywhere}
+    .phone-nav :is([aria-current],[aria-expanded=true]) {color:var(--interface-accent);border-color:currentColor;font-weight:700}
+    @media(max-width:400px){.phone-nav{grid-template-columns:clamp(72px,4.25rem,31%) repeat(4,minmax(0,1fr))}}
+    .phone-nav :focus-visible{outline-offset:-3px}
+    #console-navigation .console-nav-group:has(a.quick):not(:has(a:not(.quick))),#console-navigation nav a.quick {display:none}
+    .shell > #console-navigation {inset:auto 0 var(--dock-height) auto;height:auto;max-height:calc(100dvh - var(--console-toolbar-height) - var(--dock-height));width:min(100%,34rem);padding:10px 0 0;border-radius:16px 16px 0 0;box-shadow:0 -4px 24px rgb(0 0 0/.14);transform:translateY(12px);scroll-padding-bottom:12px}
+    .shell.open > #console-navigation{transform:none}
+    #console-navigation nav{margin:0;padding:0 14px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px}
+    #console-navigation nav a{margin:0;min-height:44px;padding:8px;gap:6px;font-size:var(--text-sm)}
+    #console-navigation .console-nav-group{display:contents}
+    #console-navigation .nav-heading,#console-navigation .reference-nav .eyebrow{display:none}
+    #console-navigation nav a.active{background:var(--selection-surface)}
+    #console-navigation nav a.active::before{left:0}
+    #console-navigation .sidebar-favourites {margin-top:8px;padding-top:4px}
+    #console-navigation .session{padding-block:8px max(10px,env(safe-area-inset-bottom))}
+    .shell :global(.reading-grid .local-nav-shell) {top:var(--reading-top);background:var(--bg)}
+    :global(html:has(.phone-nav)){scroll-padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+    .shell.menu-in-header {
+      --dock-height: env(safe-area-inset-bottom, 0px);
+    }
+    .menu-in-header > header {gap:8px;padding-inline-start:max(4px,env(safe-area-inset-left));padding-inline-end:max(12px,env(safe-area-inset-right))}
+    .menu-in-header > header :is(.rail-toggle,.desk-trigger,.shortcut-wide,.command-label) {display:none}
+    .menu-in-header .command-trigger {display:flex;width:var(--console-icon-control-width);padding:0;justify-content:center}
+    .menu-in-header .command-icon {display:grid;place-items:center}
+    #console-navigation .session :global(.theme-selector) {width:100%}
+    #console-navigation .session :global(.theme-trigger) {width:8rem;height:44px}
+    #console-navigation .session :global(.appearance-panel) {
+      position:static;width:100%;margin-block:4px;box-shadow:none;
+      gap:6px;padding:8px;scroll-margin-block:6px;
+    }
+    #console-navigation .session :global(.theme-options) {grid-template-columns:repeat(3,minmax(0,1fr))}
+    #console-navigation .session :global(.theme-option) {justify-content:center;gap:4px;padding-inline:2px}
+    .shell.menu-in-header > #console-navigation .session {position:static}
+    @media (max-height:416px) {
+      .shell.menu-in-header > #console-navigation {padding-top:4px}
+      .shell.menu-in-header > #console-navigation nav {margin:0;row-gap:1px}
+      .shell.menu-in-header > #console-navigation .sidebar-favourites {margin-top:2px;padding-top:0}
+      .shell.menu-in-header > #console-navigation .session {padding-block:0 2px}
+    }
+    .shell.menu-in-header > #console-navigation nav a {min-height:44px}
+    .menu-in-header .console-header-actions {margin-inline-start:auto}
+    header .menu-toggle {
+      flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;
+      border:0;border-radius:var(--radius-sm);background:none;color:var(--text);
+    }
+    header .menu-toggle:is(:hover,:focus-visible,[aria-expanded=true]) {background:var(--selection-surface);color:var(--interface-accent)}
+    .menu-in-header > #console-navigation {
+      inset:var(--console-toolbar-height) auto auto 0;border-radius:0 0 16px 0;
+      box-shadow:0 10px 24px rgb(0 0 0/.16);
+    }
+    .menu-in-header:not(.open) > #console-navigation {transform:translateY(-8px)}
+    header .menu-toggle:focus-visible {outline-offset:-2px}
+    .shell.menu-in-header .workspace-name {max-inline-size:min(10rem,calc(100vw - 404px))}
+    @media (max-width:540px) {
+      .menu-in-header > header {gap:6px;padding-inline:3px 8px}
+      .shell.menu-in-header .console-header-actions {--console-icon-control-width:44px;gap:2px}
+      .shell.menu-in-header .workspace-trigger {padding-inline:6px;gap:4px}
+      .shell.menu-in-header .workspace-name {max-inline-size:calc(100vw - 304px)}
+    }
+    @media (max-width:380px) {
+      .shell.menu-in-header > header {gap:8px;padding-inline:2px 6px}
+      .shell.menu-in-header .menu-toggle {margin-inline-end:-4px}
+      .shell.menu-in-header .workspace-name {max-inline-size:calc(100vw - 282px)}
+    }
+    @media (max-width:364px) {
+      .shell.menu-in-header .workspace-trigger :global(svg){display:none}
+      .shell.menu-in-header .workspace-trigger:has(.tab-marker) {padding-inline:4px;gap:3px;font-size:.75rem}
+      .shell.menu-in-header .workspace-trigger {max-inline-size:calc(100vw - 232px)}
+      .shell.menu-in-header .workspace-name {max-inline-size:100%}
+    }
   }
 </style>

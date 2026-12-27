@@ -58,21 +58,18 @@
     return 'synthetic' in score && score.synthetic === true;
   }
 
-  function riskBand(score: number): Readonly<{ id: RiskBandId; label: string; summary: string }> {
+  function riskBand(score: number): Readonly<{ id: RiskBandId; label: string }> {
     if (score >= 70) return {
       id: 'elevated',
       label: 'Elevated review priority',
-      summary: 'Prioritise the attributed evidence for analyst review; the band is not a finding.',
     };
     if (score >= 40) return {
       id: 'review',
       label: 'Review priority',
-      summary: 'Review the contributing evidence and limitations before deciding what to do next.',
     };
     return {
       id: 'lower',
-      label: 'Lower triage band',
-      summary: 'A lower Risk band is neutral; review the evidence before deciding.',
+      label: 'Lower review priority',
     };
   }
 
@@ -109,19 +106,21 @@
         </div>
       {/each}
     </div>
-    {#if chart.truncated}<p class="factor-limit">The chart is capped at {chart.factors.length} factors. The complete accessible factor list remains below.</p>{/if}
+    {#if chart.truncated}<p class="factor-limit">The chart is capped at {chart.factors.length} factors. All factors are listed above.</p>{/if}
   {/if}
 {/snippet}
 
 {#snippet FactorList(score: ScoreExplanation, label: string)}
   <section class="factor-section" aria-labelledby={`${label.toLowerCase()}-factor-title`}>
-    <h6 id={`${label.toLowerCase()}-factor-title`}>Complete factor list</h6>
+    <h6 id={`${label.toLowerCase()}-factor-title`}>Contributing factors</h6>
     <ul class="factor-list">
-      {#each score.factors as factor}
+      {#each [...score.factors].sort((a,b)=> Math.abs(b.delta) - Math.abs(a.delta)) as factor}
         <li>
           <span><strong>{factor.label}</strong>{#if 'family' in factor}<small>{familyLabel(String(factor.family))}</small>{/if}</span>
           <b>{factor.delta >= 0 ? '+' : ''}{Math.round(factor.delta)}</b>
         </li>
+      {:else}
+        <li>No factors recorded.</li>
       {/each}
     </ul>
   </section>
@@ -132,7 +131,7 @@
     <div>
       <p class="eyebrow">Evidence assessment</p>
       <h4 id="lookup-assessment-title">{detail}</h4>
-      <p>{tokenLabel(confidence)} confidence. Review the source evidence and its limits before using these triage results.</p>
+      <p>{tokenLabel(confidence)} confidence.</p>
     </div>
   </header>
 
@@ -159,7 +158,7 @@
           </div>
           <span class="model-label">{isSynthetic(risk) ? 'Fictional example' : `Risk model v${risk.modelVersion}`}</span>
         </header>
-        <p class="band-summary">{band.summary}</p>
+        {@render FactorList(risk, 'Risk')}
         {#if isSynthetic(risk)}
           <div class="coverage-state state-unknown"><strong>Evidence coverage: demonstration only</strong><span>This fixed score was not produced by the live Risk model.</span></div>
         {:else}
@@ -185,7 +184,6 @@
             </dl>
             {#if risk.capped}<p class="score-quality">Raw total {risk.rawScore}; displayed result capped at {risk.score}.</p>{/if}
             {@render FactorChart(risk)}
-            {@render FactorList(risk, 'Risk')}
             {#if !isSynthetic(risk)}
               <section class="sensitivity" aria-labelledby="risk-sensitivity-title">
                 <h6 id="risk-sensitivity-title">Single-family sensitivity</h6>
@@ -221,6 +219,7 @@
           </div>
           <span class="model-label">Opportunity model v{opportunity.modelVersion}</span>
         </header>
+        {@render FactorList(opportunity, 'Opportunity')}
         <p class="band-summary">Opportunity describes acquisition readiness only, not availability, value or price.</p>
         <div class="coverage-state state-{opportunity.evidenceQuality.state}">
           <strong>Evidence coverage: {evidenceStateLabel(opportunity.evidenceQuality.state)}</strong>
@@ -241,7 +240,6 @@
             {#if opportunity.dimensions.length}<dl class="dimensions">{#each opportunity.dimensions as dimension}<div><dt>{dimension.label}</dt><dd>{dimension.contribution >= 0 ? '+' : ''}{dimension.contribution}</dd></div>{/each}</dl>{/if}
             {#if opportunity.capped}<p class="score-quality">Raw total {opportunity.rawScore}; displayed result capped at {opportunity.score}.</p>{/if}
             {@render FactorChart(opportunity)}
-            {@render FactorList(opportunity, 'Opportunity')}
           </div>
         </details>
       </section>

@@ -838,7 +838,7 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
   await jump.press('Enter');
   await expect(page).toHaveURL(/\/demo#case-practice$/u);
   await expect(page.getByRole('region', { name: 'Practise a case review', exact: true })).toBeVisible();
-  await page.goto('/resources');
+  await page.goto('/resources#practice');
   const practiceLink = page.getByRole('region', { name: 'Practise with fictional evidence', exact: true })
     .getByRole('link').and(page.locator('a[href="/demo#case-practice"]'));
   await expect(practiceLink).toHaveAccessibleName(/Case/iu);
@@ -878,14 +878,14 @@ test('Case practice is reachable, responsive and discarded on restart or reload'
   await verifyIsolation();
 });
 
-test('the demo asks for a task before how to work through it', async ({ page }) => {
+test('walkthrough mode is reachable before starting a task and follows the choice into practice', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/demo');
   const start = page.getByRole('button', { name: 'Inspect suspicious domain', exact: true });
   const mode = page.getByRole('group', { name: 'Walkthrough mode', exact: true });
   await expect(start).toBeInViewport();
   const top = async (item: typeof start) => (await item.boundingBox())!.y;
-  expect(await top(mode)).toBeGreaterThan(await top(page.getByRole('button', { name: 'Compare a reported change', exact: true })));
+  expect(await top(mode)).toBeLessThan(await top(start));
   // A choice made there applies to the walkthrough that starts next, and stays within reach.
   await mode.getByRole('button', { name: 'Independent', exact: true }).click();
   await start.click();
@@ -1131,14 +1131,14 @@ test('completes the guided synthetic workflow without investigation requests or 
   await expect(passwordCue).toBeFocused();
   await expect(page.locator('#demo-evidence-registry')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'DNS evidence' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'HTTP evidence' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'HTTP response' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'TLS and certificate evidence' })).toBeVisible();
-  await expect(page.getByText('Also separated in the signed-in Console')).toBeVisible();
-  const http = page.getByRole('group', { name: 'HTTP evidence', exact: true });
+  await expect(page.getByText('Also separated in the signed-in console')).toBeVisible();
+  const http = page.locator('#demo-evidence-http .http-card');
   const checkHttpScope = async (origin: string, response: string) => {
     const summary = http.locator(':scope > summary');
-    await summary.focus();
-    if (await http.getAttribute('open') === null) await summary.press('Enter');
+    if (await summary.isVisible() && await http.getAttribute('open') === null) await summary.press('Enter');
+    await expect(http.getByRole('heading', { name: 'HTTP response' })).toBeVisible();
     for (const [label, value] of [
       ['Requested URL', 'Not retained'], ['Final URL', 'Not retained'],
       ['Final origin', origin], ['Response', response],

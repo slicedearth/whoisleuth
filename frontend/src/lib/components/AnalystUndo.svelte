@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { page } from '$app/state';
+  let owner = $state('');
+  import { afterNavigate } from '$app/navigation';
   import { onMount } from 'svelte';
+  import { analystUndoRemainingMs } from '#lib/analysis/analyst-undo.ts';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
   import {
     dismissAnalystUndo,
@@ -30,16 +34,27 @@
     }, 5_000);
   }
 
+  afterNavigate(({from,to}) => {
+    if (from && from.url.pathname !== to?.url.pathname) {
+      outcome = '';
+    }
+  });
   onMount(() => {
     const unsubscribe = subscribeAnalystUndo((next) => {
       clearExpiryTimer();
+      if (next) owner = window.location.pathname;
       action = next;
       busy = false;
       if (!next) return;
       outcome = '';
-      expiryTimer = setTimeout(() => {
-        if (expireAnalystUndo(next.id)) showOutcome(`Undo expired for ${next.affectedRecord}.`);
-      }, Math.max(0, next.expiresAt - Date.now()));
+      const checkExpiry = () => {
+        if (action?.id !== next.id) return;
+        const now = Date.now();
+        const remaining = analystUndoRemainingMs(next, now);
+        if (remaining > 0) expiryTimer = setTimeout(checkExpiry, remaining);
+        else expireAnalystUndo(next.id, now);
+      };
+      checkExpiry();
     });
     return () => {
       unsubscribe();
@@ -62,7 +77,7 @@
   }
 </script>
 
-{#if action}
+{#if action && owner===page.url.pathname}
   <section class={['undo-toast', { 'inline-mobile': inlineMobile }]} aria-live="polite" aria-label="Undo analyst change">
     <div>
       <strong>{action.action}</strong>
@@ -91,4 +106,13 @@
     .undo-toast.inline-mobile .dismiss{position:static;width:44px}
   }
   @media(prefers-reduced-motion:reduce){.undo-toast,.undo-outcome{backdrop-filter:none}}
+  @media(max-width:900px){
+    .undo-toast,.undo-outcome{bottom:calc(var(--dock-height,0px) + 8px);right:8px;left:auto;max-width:calc(100vw - 16px);padding:5px 8px;gap:6px}
+    .undo-toast{grid-template-columns:minmax(0,1fr) auto auto}
+    .undo-toast button{min-width:44px;min-height:44px}
+    .undo-toast div {grid-column:auto;padding:0}
+    .undo-toast .dismiss{position:static;width:44px}
+    .undo-toast small{display:none}
+    .undo-toast {background:var(--panel);box-shadow:0 3px 16px rgb(0 0 0/.12)}
+  }
 </style>

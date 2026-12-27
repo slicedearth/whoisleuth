@@ -125,7 +125,7 @@ test('shared original bytes retain independent provenance and survive removal of
   expect(await storedFiles(page)).toHaveLength(1);
   await page.getByRole('link', { name: 'All Cases', exact: true }).click();
   await page.locator('.case-head', { hasText: 'first-file.example' }).click();
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Delete case', exact: true }).click();
   await expect(page).toHaveURL('/cases'); expect(await storedFiles(page)).toHaveLength(1);
   await page.locator('.case-head', { hasText: 'second-file.example' }).click(); files = await openRetainedFiles(page);

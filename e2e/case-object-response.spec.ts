@@ -182,6 +182,7 @@ for (const keepAuthored of [false, true]) test(`imported competing legal termina
   await page.clock.setFixedTime('2026-09-04T10:00:00.000Z');
   await openSeededTimelineCase(page,record.domain,[resolved],CASE_SCHEMA_VERSION);
   await page.getByRole('link',{name:'All Cases',exact:true}).click();
+  await page.locator('.file-tools > summary').click();
   await page.getByRole('region',{name:'Case workspace controls'}).getByLabel('Import Cases JSON',{exact:true}).setInputFiles({name:'conflicting-case.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(buildCaseExport([conflicting],'2026-09-03T00:00:00.000Z')))});
   await page.getByRole('region', { name: 'Case import preview' }).getByRole('button', { name: 'Merge reviewed Cases' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Imported 0 new and 1 merged cases');
@@ -312,8 +313,14 @@ test('exact-object coverage separates recipients, packet preparation and deliver
   for (const theme of ['light', 'dark'] as const) for (const viewport of [{ width: 320, height: 700 }, { width: 1280, height: 720 }]) {
     await useTheme(page, theme); await page.setViewportSize(viewport);
     const scroll = coverage.getByRole('region', { name: 'Incident link coverage table', exact: true });
+    const trigger = coverage.locator(':scope > summary');
+    await trigger.focus();
     await scroll.focus();
     if (viewport.width === 320) { await scroll.press('ArrowRight'); await expect.poll(() => scroll.evaluate(element => element.scrollLeft)).toBeGreaterThan(0); }
+    await expect.poll(() => trigger.evaluate(node => {
+      const navigation = node.closest('[data-case-detail]')?.querySelector('.case-sections');
+      return !!navigation && node.getBoundingClientRect().top >= navigation.getBoundingClientRect().bottom;
+    })).toBe(true);
     await expectNoHorizontalOverflow(page);
     expect((await new AxeBuilder({ page }).include('details.coverage').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     await original.scrollIntoViewIfNeeded();

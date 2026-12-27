@@ -30,6 +30,32 @@ export async function loadBulkReviewStore(): Promise<BulkReviewStore> {
   return enforceBulkReviewBudget(await readBrowserLocalData('bulk_review'));
 }
 
+export async function reviewTogether(expected: ReadonlyMap<string,BulkReviewState>,state:BulkReviewState){
+  if(!expected.size || expected.size>100)throw new Error('Select 1 to 100 visible rows.');
+  return updateBrowserLocalData('bulk_review',current=>{
+    let store=current;
+    const previous=current.rows.filter(r=>expected.has(r.domain));
+    for(const [domain,prior] of expected){
+      if(normalizeDomain(domain)!==domain || (previous.find(r=>r.domain===domain)?.state??'unreviewed')!==prior)
+        throw new Error('A selected row changed. Reload the list before reviewing it.');
+      if(state!==prior)store=setBulkReviewRowState(store,domain,state);
+    }
+    const updated=store.rows.filter(r=>expected.has(r.domain));
+    if(updated.length!==expected.size||store.rows.length!==current.rows.length-previous.length+updated.length||store.presets.length!==current.presets.length)
+      throw new Error('Not enough review storage. No changes saved.');
+    return {document:store,result:{store,previous,updated}};
+  });
+}
+export async function undoTogether(previous:BulkReviewRow[],updated:BulkReviewRow[]){
+  return updateBrowserLocalData('bulk_review',current=>{
+    for(const row of updated)assertAnalystUndoCurrent(current.rows.find(r=>r.domain===row.domain)??null,row);
+    const rows=[...previous,...current.rows.filter(r=>!updated.some(u=>u.domain===r.domain))];
+    const store=enforceBulkReviewBudget({...current,rows});
+    if(store.rows.length!==rows.length||store.presets.length!==current.presets.length)throw new Error('Insufficient space to restore review states.');
+    return {document:store,result:store};
+  });
+}
+
 export async function saveBulkReviewPreset(input: {
   id?: string;
   name: string;

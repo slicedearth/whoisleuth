@@ -31,10 +31,10 @@
 
 <section class="threat-intelligence evidence-card card" aria-labelledby="threat-intelligence-title">
   <header class="section-head"><div><p class="eyebrow">External intelligence</p><h4 id="threat-intelligence-title">Archived provider verdicts</h4></div><span>Separately attributed</span></header>
-  <p class="card-note">Third-party results are credited to their publishers and do not decide availability. Risk changes only when records agree across at least two publisher families. Publisher diversity does not establish independent underlying reports.</p>
+  <p class="card-note">Risk changes only when at least two publisher families agree. They may share the same underlying report.</p>
   {#if withheld.length}
     <section class="callout warn" aria-label="Withheld external-intelligence records">
-      <p>Some external-intelligence data could not be used. This is not evidence of no findings.</p>
+      <p>Some provider results are missing.</p>
       <ul>{#each withheld as item}<li><strong>{item.label}{item.count !== null && item.count !== 1 ? ` (${item.count})` : ''}</strong>: {item.reason}</li>{/each}</ul>
     </section>
   {/if}

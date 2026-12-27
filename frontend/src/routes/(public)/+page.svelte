@@ -87,7 +87,7 @@
 <style>
   .hero {
     display:grid;
-    grid-template-columns:minmax(326px,.94fr) minmax(510px,1.06fr);
+    grid-template-columns:minmax(326px,.82fr) minmax(510px,1.18fr);
     grid-template-rows:auto auto;
     align-items:center;
     gap:0 clamp(26px,4vw,54px);

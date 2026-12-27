@@ -14,14 +14,14 @@ test('shared copy control announces exact values and preserves keyboard focus', 
   const command = page.locator('.start-steps .copyable-command').first();
   const button = command.getByRole('button');
   await expect(button).toHaveCount(1);
-  await expect(button).toHaveAccessibleName('Copy run-once help command');
+  await expect(button).toHaveAccessibleName('Copy installation command');
   const expected = await command.locator('code').textContent();
   expect(expected).toBeTruthy();
   await button.focus(); await button.press('Enter');
   await expect.poll(() => copied).toBe(expected);
-  await expect(button).toHaveAccessibleName('Copied run-once help command');
+  await expect(button).toHaveAccessibleName('Copied installation command');
   await expect(button).toBeFocused();
-  await expect(command.locator('[aria-live="polite"]')).toHaveText('Copy run-once help command: copied.');
+  await expect(command.locator('[aria-live="polite"]')).toHaveText('Copy installation command: copied.');
   expect((await new AxeBuilder({ page }).include('.start-steps').analyze()).violations).toEqual([]);
 });
 
@@ -32,8 +32,8 @@ test('shared copy failure retains selectable text across layouts and themes', as
   await page.goto('/cli');
   const command = page.locator('.start-steps .copyable-command').first();
   const value = await command.locator('code').textContent();
-  await command.getByRole('button', { name: 'Copy run-once help command', exact: true }).click();
-  const manual = command.getByRole('textbox', { name: 'Copy run-once help command manually' });
+  await command.getByRole('button', { name: 'Copy installation command', exact: true }).click();
+  const manual = command.getByRole('textbox', { name: 'Copy installation command manually' });
   await expect(manual).toHaveText(value!);
   await expect(manual).toHaveAttribute('aria-readonly', 'true');
   await manual.focus();

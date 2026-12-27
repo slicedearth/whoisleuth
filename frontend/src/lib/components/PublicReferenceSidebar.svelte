@@ -84,7 +84,7 @@
 
   function updateActiveSection() {
     const style = getComputedStyle(sidebar);
-    const anchorOffset = Number.parseFloat(style.getPropertyValue('--reference-anchor-offset')) || 0;
+    const anchorOffset = (Number.parseFloat(style.getPropertyValue('--public-header-height')) || 0) + 16;
     // The footer ends the sticky container. Shrink the scrollable tree before
     // it can push the section control off screen and make keyboard focus scroll
     // the document back to a different heading.
@@ -104,13 +104,14 @@
         revealCurrentSection();
       }
     }
-    let next = currentSections[0]?.href ?? '';
-    for (const item of currentSections) {
+    const readable = currentSections.filter(item => document.getElementById(item.href.slice(1))?.getClientRects().length);
+    let next = readable[0]?.href ?? '';
+    for (const item of readable) {
       const target = document.getElementById(item.href.slice(1));
       if (target && target.getBoundingClientRect().top <= anchorOffset + 8) next = item.href;
     }
     if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) {
-      next = currentSections.at(-1)?.href ?? next;
+      next = readable.at(-1)?.href ?? next;
     }
     activeSectionHref = next;
   }
@@ -150,7 +151,11 @@
       revealCurrentPage(); revealCurrentSection(); scheduleUpdate();
     };
     const outside = (event: Event) => {
-      if (outline?.open && event.target instanceof Node && !outline.contains(event.target)) outline.open = false;
+      if (!outline?.open || !(event.target instanceof Node) || outline.contains(event.target)) return;
+      // WebKit may briefly focus the containing landmark before a tapped link
+      // receives its click. Outside presses still close the outline immediately.
+      if (event.type === 'focusin' && event.target.contains(outline)) return;
+      outline.open = false;
     };
     const escape = (event: KeyboardEvent) => {
       if (!outline?.open || event.key !== 'Escape' || event.defaultPrevented) return;
@@ -211,25 +216,20 @@
   </ul>
 {/snippet}
 
-{#snippet sections(dialog = false)}
+{#snippet sections()}
   {#if currentSections.length}
-    <nav class="page-sections" aria-label={`${currentLabel} sections${dialog ? ' in documentation' : ''}`}>
-      {#if dialog}
-        <p>On this page</p>
+    <nav class="page-sections" aria-label={`${currentLabel} sections`}>
+      <details bind:this={outline} ontoggle={revealCurrentSection}>
+        <summary>
+          <span>On this page</span>
+          <span class="active-label">{activeLabel}</span>
+        </summary>
         {@render sectionLinks(true)}
-      {:else}
-        <details bind:this={outline} ontoggle={revealCurrentSection}>
-          <summary>
-            <span class="outline-label">On this page</span><span class="compact-label">Sections</span>
-            <span class="active-label">{activeLabel}</span>
-          </summary>
-          {@render sectionLinks(true)}
-        </details>
-        <div class="outline-rail">
-          <p>On this page</p>
-          {@render sectionLinks(false)}
-        </div>
-      {/if}
+      </details>
+      <div class="outline-rail">
+        <p>On this page</p>
+        {@render sectionLinks(false)}
+      </div>
     </nav>
   {/if}
 {/snippet}
@@ -273,24 +273,29 @@
   {#if navigatorOpen}
     {#if tool}
       <DocumentationSearchContent onopen={href => { navigator.close(); return goto(href); }} />
+      {#if currentSections.length}
+        <nav class="page-sections" aria-label={`${currentLabel} sections`}>
+          <p>On this page</p>
+          {@render sectionLinks(true)}
+        </nav>
+      {/if}
     {/if}
-    {@render sections(true)}
     {@render pages(true)}
   {/if}
 </dialog>
 
 <style>
-  .reference-sidebar{position:sticky;top:18px;display:flex;flex-direction:column;min-width:0;max-height:var(--rail-height,calc(100dvh - 36px));padding-right:18px;border-right:1px solid var(--border)}
+  .reference-sidebar{position:sticky;top:calc(var(--public-header-height,80px) + 16px);display:flex;flex-direction:column;min-width:0;max-height:var(--rail-height,calc(100dvh - var(--public-header-height,80px) - 32px));padding-right:18px;border-right:1px solid var(--border)}
   .reference-search{flex:none;padding-bottom:16px}
   .desktop-navigation{min-height:0;overflow-y:auto;scrollbar-width:thin}
   .current-sections{flex:none;position:relative;min-width:0;margin-bottom:20px}
   .current-sections .page-sections{border:0;margin:0;padding:0}
-  .outline-rail,.compact-label{display:none}
-  .outline-rail ul{overflow-y:auto;max-height:calc(var(--rail-height,100dvh - 36px) - 40px);scrollbar-width:thin}
+  .outline-rail{display:none}
+  .outline-rail ul{overflow-y:auto;max-height:calc(var(--rail-height,100dvh - var(--public-header-height,80px) - 32px) - 40px);scrollbar-width:thin}
   summary{min-height:44px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text);font:600 var(--text-xs)/1.5 var(--font-sans)}
   summary:is(:hover,:focus-visible),details[open] summary{background:var(--selection-surface)}
   .active-label{display:block;margin:2px 0 0 1em;font-weight:500;overflow-wrap:anywhere;color:var(--muted)}
-  details ul{position:absolute;inset:calc(100% + 4px) 0 auto;z-index:2;max-height:50dvh;padding:6px;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-sm);box-shadow:var(--elevation-frame);overflow-y:auto;overscroll-behavior:contain}
+  details ul{position:absolute;inset:calc(100% + 4px) 0 auto;z-index:2;max-height:min(50dvh,calc(100dvh - var(--public-header-height,80px) - 80px));padding:6px;background:var(--panel);border:1px solid var(--border-strong);border-radius:var(--radius-sm);box-shadow:var(--elevation-frame);overflow-y:auto;overscroll-behavior:contain}
   .page-sections details a{min-height:44px}
   @container reference-area (min-width:86rem){
     .outline-rail{display:block}
@@ -320,7 +325,7 @@
   .tool .reference-browser button{background:transparent;color:var(--interface-accent);border-color:transparent;padding-inline:8px;text-decoration:underline;text-underline-offset:.2em}
 
   @media(max-width:1080px){
-    .reference-sidebar{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:10px;padding:2px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
+    .reference-sidebar{position:relative;flex-direction:row;align-items:center;justify-content:space-between;gap:12px;top:0;z-index:20;max-height:none;overflow:visible;margin-bottom:10px;padding:2px 0;background:var(--reading-surface,var(--bg));border:0;border-bottom:1px solid var(--border)}
     .reference-search{position:static;padding:0}
     .desktop-navigation,.active-label{display:none}
     .current-sections{position:static;margin:0}
@@ -333,8 +338,7 @@
   }
   @media(max-width:620px){
     .reference-sidebar,.reference-sidebar.tool{gap:6px;flex-wrap:wrap;margin-bottom:12px;padding-block:2px}
-    .long-label,.outline-label{display:none}
-    .compact-label{display:inline}
+    .long-label{display:none}
     summary{padding-inline:2px}
   }
   @media(max-width:390px){
@@ -343,4 +347,13 @@
   }
   .reference-browser button{min-height:44px;padding:10px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font:600 var(--text-sm)/1.4 var(--font-sans);text-align:left}
   .reference-browser button:hover,.reference-browser button:focus-visible{color:var(--accent);border-color:var(--accent)}
+  @media(min-width:1081px){
+    .outline-rail{display:block}
+    .page-sections details{display:none}
+    .page-sections .outline-rail ul{max-height:35dvh}
+    .reference-group h2,.page-sections p{text-transform:none;font:600 .9rem/1.4 var(--font-sans);letter-spacing:.01em}
+    .page-sections a{font-size:.875rem}
+    .current-sections{margin-bottom:16px}
+  }
+  @container reference-area (min-width:86rem){.page-sections .outline-rail ul{max-height:calc(100dvh - 172px)}}
 </style>

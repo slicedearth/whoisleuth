@@ -68,11 +68,12 @@
   {#if record && context}
     <div class="context-heading">
       <span><span class="context-label">Selected Case</span><a href={href}>{record.domain}</a></span>
-      <span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>
+      {#if !compact}<span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>{/if}
       <button class="btn" type="button" aria-label="Clear Case selection" onclick={clearSelection}>Clear</button>
     </div>
     <details bind:open>
-      <summary>Evidence and response context</summary>
+      <summary>{compact?'Context':'Evidence and response context'}</summary>
+      {#if compact && open}<span class="context-state">{statusLabel(record.status)} · Analyst: {dispositionLabel(record.disposition)}</span>{/if}
       {#if open}
         <p class="case-reference">{formattedCaseNumber(record.id)}</p>
         <div class="context-sections">
@@ -138,4 +139,11 @@
   .context-sections small{font-size:var(--text-xs);color:var(--muted)}
   .next-review{margin:0;color:var(--muted);font-size:var(--text-xs)}
   @media(max-width:600px){.context-heading{align-items:flex-start}.context-state{flex-basis:100%;order:3}.context-heading .btn{margin-left:0}.context-heading>span:first-child{flex:1 1 140px}}
+  .selected-case.compact {padding:0 8px;display:flex;align-items:baseline;gap:8px 10px;flex-wrap:wrap;margin:0;border:0;background:transparent}
+  .selected-case.compact .context-heading{min-width:0;display:flex;flex-direction:row;flex:1;gap:6px;margin:0;align-items:center}
+  .compact .context-heading>span:first-child{min-width:0;overflow-wrap:anywhere}
+  .compact .context-heading button,.compact summary{min-height:44px;align-content:center;padding:4px;border:0;font-size:var(--text-xs)}
+  .selected-case.compact details {margin:0}
+  .compact details[open]{width:100%}
+  @media(max-width:600px){.compact .context-heading .context-label{font-size:0}.compact .context-heading .context-label:before{content:'Case';font-size:.8rem}}
 </style>

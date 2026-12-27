@@ -1,7 +1,16 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
+  import EvidenceReader from '#lib/components/EvidenceReader.svelte';
+  import ResourceLink, { type ResourceTopic } from '#lib/components/ResourceLink.svelte';
+  import PageHeading from '#lib/components/PageHeading.svelte';
   import FieldGuide from '#lib/components/FieldGuide.svelte';
-  import { goto } from '$app/navigation';
-  import { getContext, onDestroy, onMount, tick } from 'svelte';
+  import { resultHistory } from '#lib/controllers/result-reading.ts';
+  import { lookupKeyFactProvenance } from '../../../../../lib/lookup-key-facts.mts';
+  import { displayKeyFact } from '#lib/analysis/display-key-fact.ts';
+  import { desk, panel, lookupIdentity, trace, rememberReading, pinCurrent, type PinnedLookup,type Report,type Reading,study, rememberPlace, restorePosition } from '#lib/investigation.svelte.ts';
+  import { captureConsoleReferenceScope } from '#lib/console-workflow-state.ts';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import { getContext, untrack, onDestroy, onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import LocalSectionNav from '#lib/components/LocalSectionNav.svelte';
   import { buildLookupAtAGlanceModel } from '#lib/analysis/lookup-at-a-glance-model.ts';
@@ -32,9 +41,7 @@
   import LookupResultHeader from '#lib/components/LookupResultHeader.svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import { hasLookupUrlScheme, lookupObservationHostname } from '../../../../../packages/evidence/lookup-target.mts';
-  import LookupPresentationControls from '#lib/components/LookupPresentationControls.svelte';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
-  import PageHeading from '#lib/components/PageHeading.svelte';
   import {
     activeProfile,
     type ActiveBrandProfileSourceState,
@@ -341,7 +348,7 @@
   const caseEvidence = $derived(lookupAnalysis.caseEvidence);
   const checkpointFacts = $derived(lookupAnalysis.checkpointFacts);
   const keyFacts = $derived(session.observation.response ? buildLookupKeyFacts(session.observation.response) : []);
-  const keyFactQuestions = $derived(lookupKeyFactQuestions(lookupClaimReadiness, keyFacts));
+  const keyFactQuestions = $derived(lookupKeyFactQuestions(lookupClaimReadiness, keyFacts, lookupEvidenceDepth==='fast'));
   let factShelf = $state<ReturnType<typeof LookupFactShelf>>();
   let factFields = $state<ReturnType<typeof LookupKeyFacts>>();
   let shelf = $state.raw<{ facts: typeof keyFacts; ids: string[] } | null>(null);
@@ -421,17 +428,127 @@
   // already working there. Read focus before the update can hide the control.
   let lookupSetupOpen = $state(false);
   let requestedSource = $state('');
+  let showReport = $state(false);
+  let summaryMode = $state('facts');
+  let topic = $state('');
+  let returnToFacts: { position: number; link: HTMLElement | null } | undefined;
+  const historyViews = resultHistory(() => {
+    const view = { requestedSource, summaryMode, topic, showReport, returnToFacts };
+    return () => {
+      ({ requestedSource, summaryMode, topic, showReport, returnToFacts } = view);
+    };
+  }, async visit => {
+    pageLifecycle.anchor?.stop();
+    visit.restore();
+    await tick();
+    visit.focus?.focus({ preventScroll: true });
+    scrollTo({top: visit.position, behavior:'instant'});
+  });
+
+  async function switchView(href: string, mode = 'facts', full = false) {
+    if (showReport && full) return sectionNavigation.navigate(href);
+    const id = href.slice(1);
+    const grid = document.querySelector<HTMLElement>('.reading-grid');
+    const nav = grid?.querySelector<HTMLElement>('.local-nav-shell');
+    pageLifecycle.anchor?.stop();
+    // A normal tab switch preserves the index exactly where it is. If it is
+    // pinned, reveal the new section without shifting the pinned controls.
+    const pinned = nav?.classList.contains('docked');
+    const offset = grid && nav && pinned
+      ? grid.getBoundingClientRect().top - nav.getBoundingClientRect().top
+        + (getComputedStyle(grid).display === 'grid' ? parseFloat(getComputedStyle(nav).marginTop) || 0 : 0)
+        + (parseFloat(getComputedStyle(nav).getPropertyValue('--dock-adjust')) || 0)
+      : 0;
+    const saved = mode === 'facts' && summaryMode !== 'facts' && id === 'overview' ? returnToFacts : undefined;
+    const destination = scrollY + Math.min(0, offset);
+    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    historyViews.show(href, () => {
+      returnToFacts = mode === 'facts' ? undefined : { position: scrollY, link: origin };
+      requestedSource = href;
+      summaryMode = mode;
+      topic = '';
+      showReport = full;
+      if (mode === 'handoff') session.observation.assessmentOpen = true;
+      if (full) {
+        for (const link of resultSectionLinks()) preloadLookupSection(link.href.slice(1));
+        session.observation.expandedSections = resultSectionLinks().map(item => item.href.slice(1)).filter(x => x !== 'overview');
+      } else if (id !== 'overview' && !sectionNavigation.visible(id)) {
+        preloadLookupSection(id);
+        session.observation.expandedSections = [...session.observation.expandedSections, id];
+      }
+    });
+    await tick();
+    if (saved) saved.link?.focus({ preventScroll: true });
+    else if (mode !== 'facts') grid?.querySelector<HTMLElement>('.summary-title button')?.focus({preventScroll: true});
+    window.scrollTo({top: saved?.position ?? destination, behavior: 'instant'});
+  }
+  function openSummary(mode: string) {
+    void switchView('#overview', mode);
+  }
+  const resultView = $derived(resultSectionLinks().some(link => link.href === '#' + lookupEvidenceFamilyForHref(requestedSource))
+    ? lookupEvidenceFamilyForHref(requestedSource) ?? 'overview' : 'overview');
+  let viewportWidth = $state(1000);
+  const headingShelf = $derived(viewportWidth > 900 && resultView === 'overview' && !showReport && summaryMode === 'facts');
+  const resultGuide = $derived.by((): ResourceTopic => {
+    if (showReport) return 'results';
+    if (resultView !== 'overview') return resultView;
+    if (summaryMode === 'checks') return 'source-quality';
+    if (summaryMode === 'assessment' || summaryMode === 'handoff' || summaryMode === 'terms') return summaryMode;
+    return session.observation.response?.type === 'domain' ? 'results' : 'addresses';
+  });
+  const inputTools = [
+    { label:'Lookup', target:'' },
+    { label:'Message, link or file', target:'.intake' },
+    { label:'Compare messages', target:'#reported-messages' },
+    { label:'SVG', target:'#review-svg' },
+    { label:'Payment change', target:'.payment-review' },
+    { label:'Replay evidence', target:'.replay' },
+  ];
+  let selectedTool = $state('');
+  let reviewTools: HTMLDivElement;
+  async function selectTool(target:string) {
+    selectedTool=target;
+    await tick();
+    if (!reviewTools) return;
+    for(const tool of reviewTools.querySelectorAll<HTMLDetailsElement>('.intake-tools > details, .payment-review')){
+      const active = Boolean(target) && tool.matches(target);
+      tool.open = active;
+      tool.hidden = !active;
+    }
+  }
+  $effect(()=>{
+    const requested=page.url.hash||'#'+(page.url.searchParams.get('tool')||'');
+    if(requested==='#reported-messages'||requested==='#review-svg')void selectTool(requested);
+    else if (requested==='#payment-review')void selectTool('.payment-review');
+    else if (requested==='#replay')void selectTool('.replay');
+    else if(requested==='#query'||requested==='#lookup-material-intake')void selectTool(requested==='#query'?'':'.intake');
+  });
   let presentedResponse: unknown = null;
   const lookupResultShown = $derived(Boolean(session.observation.response));
   $effect.pre(() => {
     const response = session.observation.response;
     if (response === presentedResponse) return;
     presentedResponse = response;
+    historyViews.reset();
+    topic = '';
+    returnToFacts = undefined;
     requestedSource = '';
+    showReport=false;
+    summaryMode='facts';
     lookupSetupOpen = Boolean(response && document.activeElement?.closest('[data-lookup-setup]'));
   });
   function invalidateLookupForInputChange() {
     lookupSession.invalidateInput();
+  }
+  async function editTarget(deep = false) {
+    preserveWork();
+    if (deep) session.request.lookupMode = 'deep';
+    lookupSetupOpen = true;
+    await tick();
+    const input = document.querySelector<HTMLTextAreaElement>('#query');
+    input?.focus({preventScroll:true});
+    input?.select();
+    input?.scrollIntoView({block:'center'});
   }
   function handleLookupQueryChange(value: string) {
     lookupSession.changeQuery(value);
@@ -470,8 +587,8 @@
     );
   }
   function replaceLookupHash(href: string) {
-    window.history.replaceState(window.history.state, '', href);
-    requestedSource = href;
+    if (requestedSource === href) return;
+    historyViews.show(href, () => { requestedSource = href; topic = ''; });
   }
   const sectionNavigation = new LookupSectionNavigation({
     expanded: () => session.observation.expandedSections,
@@ -509,7 +626,8 @@
     if (!source || source.visible) return null;
     const requirement = lookupQuestionsNeedingEvidence(lookupClaimReadiness)
       .flatMap(question => question.requirements).find(requirement => requirement.href === href);
-    return { ...source, requirement };
+    const omitted = lookupEvidenceDepth === 'fast' && (!requirement || requirementStateLabel(requirement, true) === 'Not requested in Fast');
+    return { ...source, requirement, omitted };
   });
   function rememberQuestionSource(link: HTMLAnchorElement) {
     if (!link.hasAttribute('data-lookup-question-source')) return;
@@ -547,13 +665,137 @@
     freshnessPolicyMode = value.mode;
     customFreshnessThresholds = value.thresholdsDays;
   }
+  const report = $derived.by(():Report|null=>{
+    const response=session.observation.response;
+    if(!response || session.observation.incidentUrl) return null;
+    const subject=show(response.inputHostname || response.registrableDomain || response.query);
+    const base={subject,tool:'Lookup' as const};
+    const coverage:Record<string,string>={};
+    for(const entry of lookupClaimReadiness.entries) for(const r of entry.requirements)
+      if(r.mode==='network_collection')coverage[r.label]=r.state==='skipped'?'Skipped':requirementStateLabel(r,lookupEvidenceDepth==='fast');
+    const facts:Reading[]=keyFacts.map(f=>{
+      const checked=displayKeyFact(f).checked;
+      return {...base,field:f.id === 'registration.nameservers' ? 'Registration nameservers' : f.label,
+        id:f.id,source:lookupKeyFactProvenance(f),time:checked?.datetime??null,
+        href:'#overview',value:f.value||displayKeyFact(f).value,state:f.sourceState,
+        limited:!checked || f.complete!==true || !f.value || !!f.registrarAmbiguous,
+        note:[f.sourceState==='not_collected'?'Not collected':'',!f.value?'No retained value':'',f.registrarAmbiguous?'Ambiguous registrar':''].filter(Boolean).join(' · ')};
+    });
+    for(const f of checkpointFacts) {
+      if(!f.value || facts.some(r=>r.id===f.field) || f.webObservationMode==='selected_url')continue;
+      facts.push({...base,field:f.field === 'dns.nameservers' ? 'DNS nameservers' : f.label,
+        id:f.field,source:f.source,time:f.observedAt,value:f.value,state:f.sourceState,
+        href:f.category==='registration'||f.category==='disclosure'?'#registry':f.category==='network'?'#network':f.category==='page_identity'?'#evidence-page':'#evidence-'+f.category,
+        limited:!f.observedAt||f.completeness!=='complete'||!!f.truncated,
+        note:[f.sourceState,f.completeness,f.truncated?'Truncated':'',f.observationHostname,...f.limitations].filter(Boolean).join(' · ')});
+    }
+    const issues:Reading[]=[];
+    const issue=(field:string,value:string,href:string,source:string,note='')=>issues.push({...base,field,value,href,source,note,time:null,state:'Review',limited:true,id:'issue-'+issues.length});
+    for(const d of lookupClaimReadiness.disagreements) issue('Disagreement',d.field,'#registry',d.id.startsWith('whois-')?'Registry RDAP · WHOIS':'Registry RDAP · Registrar RDAP');
+    for(const item of lookupSummary.signals)if(item.tone!=='neutral')issue('Triage',item.label,'#assessment','Lookup summary',item.detail??'');
+    const checksById = new Map(glance.items.map(item => [item.factId,item]));
+    for (const group of glance.groups){
+      for(const id of group.contributingFactIds){
+        const item=checksById.get(id);
+        if (!item) continue;
+        coverage[item.label]=item.statePresentation.label;
+        if(group.id!=='complete')issue(item.statePresentation.label,item.label,'#checks','Source checks',[item.detail,...item.limitations].join(' · '));
+      }
+    }
+    for(const q of lookupQuestionsNeedingEvidence(lookupClaimReadiness))issue('Open question',q.question,q.requirements[0]?.href||'#checks','Readiness',q.requirements.map(r=>r.label+': '+requirementStateLabel(r)).join('; '));
+    return {id:lookupIdentity(response),subject,depth:lookupEvidenceDepth,time:lookupObservedAt,coverage,facts,issues};
+  });
+  function captureReading(){
+    return {requestedSource,summaryMode,topic,showReport,selected:[...selectedFacts],
+      sections:[...session.observation.expandedSections],y:scrollY,generation:captureConsoleReferenceScope().generation};
+  }
+  function captureReader(){
+    return {...lookupSession.snapshot(), query:session.observation.target,lookupMode:lookupEvidenceDepth,error:'',reading:captureReading()};
+  }
+  async function jumpToReading(id:string,href:string){
+    stopRestore?.();
+    if(href==='#overview'){
+      if(resultView!=='overview'||summaryMode!=='facts')await switchView('#overview');
+      await tick();
+      await factFields?.focusFact(id);
+    }else if(href==='#assessment'||href==='#checks')await switchView('#overview',href.slice(1));
+    else await sectionNavigation.navigate(href);
+  }
+  function preserveWork(){
+    if(desk.current?.report.id===report?.id && desk.current && !lookupSetupOpen)rememberReading(desk.current);
+  }
+  // A launch link describes the original request. Never put a replacement
+  // subject into the address bar, or let the old link override a kept result.
+  function clearLaunch(hash = '') {
+    const href = '/lookup' + (hash.startsWith('#') ? hash : '');
+    return goto(href, { shallow: true, replace: true, reset: false, state: page.state });
+  }
+  async function restoreWork(entry:PinnedLookup){
+    if(!entry.state.reading || entry.state.reading.generation!==captureConsoleReferenceScope().generation)return;
+    preserveWork();
+    lookupSession.invalidateInput();
+    stopRestore?.();
+    historyViews.reset();
+    await clearLaunch(entry.state.reading.requestedSource || '#overview');
+    if (!pageLifecycle.active || entry.state.reading.generation !== captureConsoleReferenceScope().generation) return;
+    lookupSession.clearCompleted();
+    lookupSession.restore(entry.state,session.preferredTask,new URL('/lookup',location.origin));
+    lookupSetupOpen=false;
+    selectedTool='';
+    shelf=null;
+    applyReading(entry.state.reading);
+    await tick();
+    const revision=lookupRequestController.revision;
+    await Promise.all([refreshCase(revision),watchlistWorkspace.refresh(revision)]);
+  }
+  $effect(()=>{
+    const active=report;
+    if(!active)return;
+    const reader={report:active,capture:captureReader,jump:jumpToReading,
+      selection:()=>active.facts.filter(item=>selectedFacts.includes(item.id)),remove:toggleShelfFact};
+    untrack(()=>{
+      desk.current=reader;
+      if(desk.lookupId!==active.id){
+        desk.lookupId=active.id;
+        trace('Lookup · '+active.subject,'/lookup',active.id);
+      }
+    });
+    return ()=>{if(desk.current?.report.id===active.id)desk.current=null};
+  });
+  let departure: NonNullable<ReturnType<typeof readLookupWorkflowState>>['reading'];
+  let restoring = false;
+  let stopRestore: (()=>void) | undefined;
+  beforeNavigate(({to}) => {
+    if (!session.observation.response || selectedTool || to?.url.pathname === '/lookup') return;
+    preserveWork();
+    departure = {
+      requestedSource, summaryMode, topic, showReport, selected: [...selectedFacts],
+      sections: [...session.observation.expandedSections], y: scrollY,
+      generation: captureConsoleReferenceScope().generation,
+    };
+    rememberPlace({ section: resultSectionLinks().find(s=>s.href==='#'+resultView)?.label ?? 'Results', label: 'Lookup · ' + show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query), href: '/lookup', y: scrollY });
+  });
+
+  function applyReading(saved:NonNullable<typeof departure>){
+      restoring = true;
+      presentedResponse = session.observation.response;
+      ({ requestedSource, topic, showReport, summaryMode } = saved);
+      session.observation.expandedSections = saved.sections;
+      for (const section of saved.sections) preloadLookupSection(section);
+      if (saved.selected.length) shelf = {facts:keyFacts,ids:saved.selected};
+      void tick().then(() => {
+        if (!pageLifecycle.active) return;
+        stopRestore = restorePosition(saved.y, document.getElementById('result'));
+        requestAnimationFrame(() => restoring = false);
+      });
+  }
   const pageLifecycle = new LookupPageLifecycle({
     session: lookupSession,
     restore: () => ({
       saved: readLookupWorkflowState(),
       task: readLookupPresentation(localStorage).task,
     }),
-    retain: writeLookupWorkflowState,
+    retain: state => writeLookupWorkflowState(departure && state.result ? {...state, reading: departure} : state),
     request: lookupRequestController,
     savedWorkspaces: [lookupCaseWorkspace, watchlistWorkspace],
     createAnchor: () => new LookupAnchorController(),
@@ -561,9 +803,28 @@
     refreshSaved: async (revision) => {
       await Promise.all([refreshCase(revision), watchlistWorkspace.refresh(revision)]);
     },
-    navigateHash: navigateToCurrentLookupHash,
+    navigateHash: () => {
+      // Traversal already has a section, subview and reading position.
+      if (!restoring && page.shallow?.url.hash !== window.location.hash && window.location.hash !== requestedSource) navigateToCurrentLookupHash();
+    },
   });
-  onMount(() => pageLifecycle.mount(new URL(page.url.href), window));
+  onMount(() => {
+    const unmount = pageLifecycle.mount(new URL(page.url.href),window);
+    desk.resume = restoreWork;
+    const saved = readLookupWorkflowState()?.reading;
+    if (saved && session.observation.response && saved.generation === captureConsoleReferenceScope().generation
+      && (!page.url.hash || page.url.hash === saved.requestedSource) && !page.url.searchParams.has('tool')) {
+      applyReading(saved);
+    }
+    window.addEventListener('popstate', historyViews.back);
+    return () => {
+      stopRestore?.();
+      if (desk.resume === restoreWork) desk.resume = null;
+      window.removeEventListener('popstate', historyViews.back);
+      historyViews.reset();
+      unmount();
+    };
+  });
 
   function websiteSnapshotInput() {
     const observedAt = lookupAnalysis.websiteObservedAt;
@@ -682,26 +943,39 @@
         document.querySelector('#result')?.scrollIntoView({ behavior: 'instant', block: 'start' });
     },
   });
-  const runLookup = (options: Readonly<{ refreshCaseEvidence?: boolean }> = {}) =>
-    lookupCollection.run(options);
+  const runLookup = (options: Readonly<{ refreshCaseEvidence?: boolean }> = {}) =>{
+    preserveWork();
+    const { searchParams } = page.url;
+    if ((searchParams.has('q') && searchParams.get('q') !== session.request.query.trim())
+      || (searchParams.has('depth') && searchParams.get('depth') !== session.request.lookupMode)) {
+      void clearLaunch();
+    }
+    return lookupCollection.run(options);
+  };
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     await runLookup();
   }
 </script>
 
+<svelte:window bind:innerWidth={viewportWidth} />
 <svelte:head><title>Lookup · WHOISleuth</title></svelte:head>
-<PageHeading
-  eyebrow="Investigate"
-  title="Lookup"
-  description="Collect evidence for a domain, IP address or ASN."
-/>
+<PageHeading eyebrow="Investigate" title="Lookup" guide={selectedTool==='.replay'?'replay':selectedTool?'intake':'casework'} />
+<div class="desk-input">
 {#if page.state.returnToBulkResults && readBulkWorkflowState()?.results.length}
   <p class="bulk-return"><a href="/bulk#bulk-results-title">Back to Bulk results</a></p>
 {/if}
 {#if invalidCaseReference}<p class="local-context-status" role="status"
     >The Case reference is invalid. No Case was selected.</p
   >{/if}
+
+  <div class="input-tabs workspace-view-nav section-strip" {@attach sectionStrip} role="group" aria-label="Lookup tools">
+  {#each inputTools as tool}
+    <button type="button" disabled={session.loading} aria-pressed={selectedTool===tool.target}
+      onclick={()=>selectTool(tool.target)}>{tool.label}</button>
+  {/each}
+</div>
+<div class="query-desk" hidden={!!selectedTool}>
 <LookupForm
   bind:query={session.request.query}
   task={session.task}
@@ -734,7 +1008,6 @@
   onquerychange={handleLookupQueryChange}
   collapsible={lookupResultShown}
   bind:setupOpen={lookupSetupOpen}
-  setupControls="lookup-setup-extras"
 >
   {#snippet guidance()}
     <LookupTaskGuidance
@@ -749,11 +1022,14 @@
     />
   {/snippet}
 </LookupForm>
+<div hidden={!session.request.query.trim() || (lookupResultShown && !lookupSetupOpen)}><LookupSavedContextPreview query={session.request.query} /></div>
+</div>
+<div id="lookup-setup-extras" bind:this={reviewTools} hidden={!selectedTool}>
 
-<div id="lookup-setup-extras" data-lookup-setup hidden={lookupResultShown && !lookupSetupOpen}>
 <LookupMaterialIntake
   disabled={session.loading}
   onselect={async (target) => {
+    await selectTool('');
     session.request.query = target;
     session.collectSelectedUrl = false;
     handleLookupQueryChange(target);
@@ -763,9 +1039,7 @@
 />
 
 <PaymentChangeReview disabled={session.loading} />
-
-<LookupSavedContextPreview query={session.request.query} />
-
+</div>
 </div>
 
 {#if profileContextLimitation}<p class="local-context-status" role="status"
@@ -778,7 +1052,7 @@
 
 {#if session.observation.response}
   {const subject = $derived(show(session.observation.response.inputHostname || session.observation.response.registrableDomain || session.observation.response.query))}
-  <section class="result-root" id="result" aria-labelledby="lookup-result-title" {@attach evidenceLinkNavigation}>
+  <section class="result-root" hidden={!!selectedTool} id="result" aria-labelledby="lookup-result-title" {@attach evidenceLinkNavigation}>
     <LookupResultHeader
       title={subject}
       state={show(availability.state)}
@@ -819,14 +1093,27 @@
         </ul>
       </details>
     {/if}
-    <LookupPresentationControls
-      allSectionsExpanded={sectionNavigation.allVisible()}
-      anySectionsExpanded={sectionNavigation.anyVisible()}
-      expandAll={() => sectionNavigation.setAll(true)}
-      collapseAll={() => sectionNavigation.setAll(false)}
-    />
+    <div class="report-mode" role="group" aria-label="Reading layout">
+      <button type="button" onclick={() => editTarget()}>Edit target</button>
+      {#if report && desk.current}
+          <button type="button" class="wide-action" data-console-action="work" onclick={()=>{if(desk.current && pinCurrent(desk.current))panel('Work')}}>{desk.work.some(r=>r.id===report?.id)?'Working set':'Keep result'}</button>
+          <button type="button" class="wide-action" data-console-action="find-evidence" onclick={()=>panel('Find')}>Find evidence</button>
+          <button type="button" class="wide-action" data-console-action="queue" onclick={()=>panel('Exceptions')}>Review queue ({report.issues?.length})</button>
+        {/if}
+        <ResourceLink topic={resultGuide} />
+      <button type="button" onclick={()=>{
+        void switchView('#overview', 'facts', !showReport);
+      }}>{showReport?'One section':'Full report'}</button>
+    </div>
 
-    <div class="reading-grid">
+    {#if showReport}
+      <div class="document-tools">
+        <h3>Contents</h3>
+        <button type="button" class="btn" onclick={() => window.print()}>Print report</button>
+      </div>
+      <ol class="print-index">{#each resultSectionLinks() as item}<li>{item.label}</li>{/each}</ol>
+    {/if}
+    <div class={['reading-grid',{focusReading:!showReport,'single-line':!study.wrap}]}>
     <LocalSectionNav
       label="Result sections"
       {subject}
@@ -834,16 +1121,22 @@
       bind:height={resultNavHeight}
       links={resultSectionLinks()}
       trackCurrent
-      onnavigate={(href) => void sectionNavigation.navigate(href)}
+      current={showReport ? undefined : '#' + resultView}
+      onnavigate={href => {
+        if (showReport) void sectionNavigation.navigate(href);
+        else if (href !== '#' + resultView || summaryMode !== 'facts' || topic) void switchView(href);
+          else if (href === '#overview') document.getElementById('result')?.scrollIntoView({block:'start',behavior:'instant'});
+      }}
       action={currentQuestionOrigin ? questionReturn : undefined}
-      shelf={comparisonShelf}
+      shelf={navigationShelf}
     />
 
+    {#snippet navigationShelf()}{#if !headingShelf}{@render comparisonShelf()}{/if}{/snippet}
     {#snippet comparisonShelf()}
       {#if selectedFacts.length}
         <LookupFactShelf bind:this={factShelf} items={keyFacts.filter(fact => selectedFacts.includes(fact.id))}
           clear={clearShelf} remove={toggleShelfFact}
-          jump={id => { pageLifecycle.anchor?.stop(); void factFields?.focusFact(id, true); }} />
+          jump={async id => { pageLifecycle.anchor?.stop(); replaceLookupHash('#overview'); summaryMode='facts'; await tick(); void factFields?.focusFact(id, true); }} />
       {/if}
     {/snippet}
 
@@ -862,7 +1155,15 @@
 
     {#snippet overviewSection()}
       <LookupEvidenceSection id="overview" title="Overview" family="overview">
-        <LookupAtAGlance
+        {#if !showReport && summaryMode!=='facts'}
+          <div class="summary-title">
+            <button class="text-link" type="button" onclick={()=>openSummary('facts')}>Back to key facts</button>
+            <h4>{summaryMode==='checks'?'Checks and next steps':summaryMode==='assessment'?'Triage':summaryMode==='handoff'?'Evidence readiness':'Terms'}</h4>
+          </div>
+        {/if}
+        <div hidden={!showReport && !['facts','checks'].includes(summaryMode)}>
+        <LookupAtAGlance reviewDeep={()=>void editTarget(true)} fast={lookupEvidenceDepth === 'fast'}
+          compact={!showReport && summaryMode==='facts'}
           reviewActions={lookupReviewActionModel}
           {glance}
           signals={lookupSummary.signals}
@@ -870,10 +1171,24 @@
           omittedComparisons={lookupAnalysis.lookupDecisionSupport.omittedCounts}
         />
 
-        <LookupKeyFacts bind:this={factFields} facts={keyFacts} questions={keyFactQuestions} selected={selectedFacts} toggle={toggleShelfFact}
+        </div>
+        <div hidden={!showReport && summaryMode!=='facts'}>
+        <LookupKeyFacts shelf={headingShelf ? comparisonShelf : undefined} {subject} web={hasWebEvidence} fast={lookupEvidenceDepth==='fast'} full={showReport} bind:this={factFields} facts={keyFacts} questions={keyFactQuestions} selected={selectedFacts} toggle={toggleShelfFact}
           returnToShelf={id => void factShelf?.reviewAt(id)} />
-        <FieldGuide terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
+        {#if !showReport}
+          <div class="followups" role="group" aria-label="Next steps">
+            <button class="text-link" type="button" onclick={()=>openSummary('checks')}>Review checks and questions</button>
+            {#if availability.applicable!==false}<button class="text-link" type="button" onclick={()=>openSummary('assessment')}>{session.task==='acquisition'?'Risk and opportunity':'Risk factors'}</button>{/if}
+            <button class="text-link" type="button" onclick={()=>openSummary('handoff')}>Prepare a handoff</button>
+            <button class="text-link" type="button" onclick={()=>openSummary('terms')}>Explain terms</button>
+          </div>
+        {/if}
+        </div>
+        <div hidden={!showReport && summaryMode!=='terms'}>
+        <FieldGuide expanded={!showReport && summaryMode==='terms'} terms={['RDAP', 'Registrar', 'Registry', 'DNS', 'TLS certificate']} />
 
+        </div>
+        <div hidden={!showReport && summaryMode!=='assessment'}>
         {#if availability.applicable !== false}
           <LookupAssessment
             detail={show(availability.detail || availabilityStatusDisplay(availability.state).label)}
@@ -887,6 +1202,8 @@
           />
         {/if}
 
+        </div>
+        <div hidden={!showReport && summaryMode!=='handoff'} class="handoff-view">
         <details class="detailed-assessment" bind:open={session.observation.assessmentOpen}>
           <summary>
             <span class="assessment-summary-copy"
@@ -946,12 +1263,13 @@
             {/if}
           </div>
         </details>
+        </div>
       </LookupEvidenceSection>
     {/snippet}
 
     {#snippet webSection()}
       {#if hasWebEvidence}
-        <LookupWebEvidenceSection
+        <LookupWebEvidenceSection bind:readingTopic={topic} full={showReport} target={requestedSource}
           result={session.observation.response}
           getExportTime={lookupExportTime}
           view={lookupView}
@@ -995,7 +1313,7 @@
     {/snippet}
 
     {#snippet registrySection()}
-      <LookupRegistrySection
+      <LookupRegistrySection bind:readingTopic={topic} full={showReport}
         view={lookupView}
         analysis={lookupAnalysis}
         getExportTime={lookupExportTime}
@@ -1023,7 +1341,7 @@
     {/snippet}
 
     {#snippet sourceQualitySection()}
-      <LookupSourceQualitySection
+      <LookupSourceQualitySection bind:readingTopic={topic} full={showReport}
         view={lookupView}
         analysis={lookupAnalysis}
         surfaces={sectionSurfaces['source-quality']}
@@ -1152,21 +1470,7 @@
           {/if}
           <section class="advanced-block" id="raw-data" aria-labelledby="raw-data-title">
             <h4 id="raw-data-title">Validated lookup response</h4>
-            <div class="raw card">
-              <p class="card-note"
-                >Full response returned to this browser after validation. Source-specific limits and
-                unavailable fields remain explicit.</p
-              >
-              <!-- svelte-ignore a11y_no_noninteractive_tabindex (Safari requires a focusable scroll region.) -->
-              <div
-                class="raw-response-scroll"
-                role="group"
-                tabindex="0"
-                aria-labelledby="raw-data-title"
-              >
-                <pre>{validatedResponseJson}</pre>
-              </div>
-            </div>
+            <EvidenceReader title="raw-data-title" text={validatedResponseJson} />
           </section>
         {/if}
       </LookupEvidenceSection>
@@ -1176,19 +1480,27 @@
       {#if missingObservation}
         <section class="missing-source card" id={missingObservation.href.slice(1)} aria-labelledby="missing-observation-title">
           <h4 id="missing-observation-title">
-            {#if missingObservation.requirement}
+            {#if missingObservation.omitted}
+              {missingObservation.label} · Not requested
+            {:else if missingObservation.requirement}
               {missingObservation.requirement.label} · {requirementStateLabel(missingObservation.requirement)}
             {:else}
               {missingObservation.label} · Details unavailable
             {/if}
           </h4>
-          <p>This Lookup has no detailed observation to inspect for this source. {#if lookupEvidenceDepth !== 'deep'}For a new observation, choose Deep and check the intended host.{/if}</p>
+          {#if missingObservation.omitted}
+            <p>Fast Lookup omits this check. Review the target before running a Deep lookup.</p>
+            <button class="btn" type="button" onclick={() => editTarget(true)}>Review Deep lookup options</button>
+          {:else}
+            <p>No detailed record is available for this source.</p>
+          {/if}
         </section>
       {/if}
     {/snippet}
 
     <div class="evidence-sections" style:--index-height={resultNavHeight ? resultNavHeight + 'px' : undefined}>
       {#each resultSectionLinks() as section (section.href)}
+        <div hidden={!showReport && section.href!=='#'+resultView} class="view-panel">
         {#if section.href === '#overview'}
           {@render overviewSection()}
           {#if !hasWebEvidence}{@render missingSource()}{/if}
@@ -1205,6 +1517,7 @@
         {:else if section.href === '#advanced-evidence'}
           {@render advancedSection()}
         {/if}
+        </div>
       {/each}
     </div>
     </div>
@@ -1212,15 +1525,33 @@
 {/if}
 
 <style>
-  .bulk-return { margin: 0 0 .75rem; font-size: var(--text-sm); }
-  .bulk-return ~ :global(.search #query) { scroll-margin-top:calc(var(--console-toolbar-height) + 10rem); }
+  .missing-source button {margin-top:10px}
+
+  .followups,.summary-title{display:flex;align-items:center;gap:6px 24px;flex-wrap:wrap;padding-top:.6rem}
+  .followups{border-top:1px solid var(--border)}
+  .followups button,.summary-title button{min-height:42px;font-weight:490;font-size:.9rem}
+  .summary-title h4{margin:0}
+  .focusReading .handoff-view .detailed-assessment>summary{display:none}
+  .view-panel[hidden]{display:none}
+  .view-panel:not([hidden]){display:contents}
+  .desk-input,.query-desk,#lookup-setup-extras{min-width:0}
+  .input-tabs{margin:0 0 12px}
+  .report-mode button{color:var(--interface-accent);border:1px solid transparent;background:transparent;min-height:40px;font:560 var(--text-sm)/1.45 var(--font-sans);padding:0 10px;border-radius:var(--radius-sm)}
+  .report-mode button:hover{text-decoration:underline;text-underline-offset:3px}
+  .report-mode{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
+  .report-mode button{font-size:.85rem;padding:0}
+  @media(max-width:740px){
+    .input-tabs{gap:0 4px;margin:4px 0 14px}
+    .input-tabs button{padding-inline:8px}
+  }
+  .bulk-return ~ .query-desk :global(#query) { scroll-margin-top:calc(var(--console-toolbar-height) + 15rem); }
   .bulk-return a { display: inline-flex; align-items: center; min-height: 44px; }
   .result-root {
     container: lookup / inline-size;
     min-width: 0;
     overflow-x: clip;
     overflow-clip-margin: 3px;
-    scroll-margin-top: var(--local-nav-anchor-offset, 72px);
+    scroll-margin-top: var(--console-toolbar-height, 64px);
   }
   .missing-source {
     scroll-margin-top:calc(var(--console-toolbar-height) + var(--result-nav-height,60px) + 16px);
@@ -1229,7 +1560,18 @@
   }
   .missing-source h4 { margin:0; font-size:var(--text-md); }
   .missing-source p { margin:var(--space-2) 0 0; max-width:65ch; font-size:var(--text-sm); }
+  .result-root { overflow-anchor: none; }
+  @media screen and (max-width:900px) {
+    /* The pinned strip extends to the viewport edge. The shell still clips overflow. */
+    .result-root {overflow-x:visible}
+  }
+  .reading-grid.focusReading { min-height: 100svh; }
   .reading-grid { --subject-row:max(36px, calc(1.35 * var(--text-xs) + 11px)); }
+  @media screen and (max-width:900px) and (min-height:441px) {
+    .reading-grid:has(:global(.reading-subject)) .evidence-sections {
+      --result-nav-height:calc(var(--index-height,60px) + var(--subject-row));
+    }
+  }
   /* Reserve the docked subject row when resolving anchors, even before it
      appears. Otherwise a jump to Overview can repeatedly dock and undock. */
   @container lookup (width < 73rem) {
@@ -1244,18 +1586,7 @@
     display: flow-root;
     min-width: 0;
   }
-  @container lookup (min-width:73rem) {
-    .reading-grid { display:grid; grid-template-columns: minmax(12rem, 15%) minmax(0, 1fr); gap:var(--space-4); align-items:start; }
-    .reading-grid .evidence-sections { --result-nav-height:0px; }
-    .reading-grid :global(.local-nav-shell) { display:grid; max-height:calc(100dvh - var(--console-toolbar-height) - 24px); overflow:auto; background:var(--panel); }
-    .reading-grid :global(.local-nav-shell .local-nav) { flex-direction:column; min-width:0; overflow:visible; }
-    .reading-grid :global(.reading-subject) { flex-wrap:wrap; gap:2px 8px; padding:10px 12px; }
-    .reading-grid :global(.reading-subject bdi) { white-space:normal; overflow-wrap:anywhere; }
-    .reading-grid :global(.local-nav a) { white-space:normal; overflow-wrap:anywhere; min-height:40px; display:flex; align-items:center; }
-    .reading-grid :global(.local-nav a.active) { box-shadow:inset 3px 0 currentColor; color:var(--interface-accent); background:var(--selection-surface); }
-    .reading-grid :global(.local-nav-action) { min-width:0; border-top:1px solid var(--border); }
-    .question-return { width:100%; overflow-wrap:anywhere; }
-  }
+  .question-return { width:100%; overflow-wrap:anywhere; }
   .reading-grid > :global(.local-nav-shell) {
     margin-top: 8px;
   }
@@ -1350,35 +1681,6 @@
     margin: 0 0 10px;
     font: 700 var(--text-sm) var(--mono);
   }
-  .card-note {
-    margin: 12px 0 0;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    line-height: 1.55;
-  }
-
-  .raw {
-    padding: 0;
-    overflow: hidden;
-  }
-  .raw > .card-note {
-    margin: 0;
-    padding: 10px var(--card-pad);
-    border-bottom: 1px solid var(--border);
-  }
-  .raw-response-scroll {
-    max-height: 520px;
-    overflow: auto;
-  }
-  .raw-response-scroll:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: -2px;
-  }
-  .raw pre {
-    margin: 0;
-    padding: var(--card-pad);
-    font-size: var(--text-xs);
-  }
 
   @media (max-width: 700px) {
     .detailed-assessment > summary {
@@ -1386,5 +1688,49 @@
       flex-direction: column;
       gap: 10px;
     }
+  }
+  /* Keep related observations on a single surface. Tables and control groups
+     keep their own outlines, as do actionable warnings. */
+  .reading-grid :global(.evidence-card.card) {
+    box-shadow:none; background:transparent;
+    border-inline:0; border-radius:0; border-bottom:0;
+  }
+  .reading-grid :global(.evidence-card.card > :is(.record-heading,.evidence-body)) {
+    padding-inline:0;
+  }
+  .reading-grid :global(.evidence-card .stat-grid) {
+    gap:0 24px; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));
+  }
+  .reading-grid :global(.evidence-card .stat-grid > article:not([role],[tabindex])) {
+    display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);align-items:baseline;
+    gap:4px 12px; padding:10px 0; margin:0;
+    background:transparent; border:0; border-bottom:1px solid var(--border); border-radius:0;
+    min-width:0;box-shadow:none;
+  }
+  .reading-grid :global(.evidence-card.card .stat-grid > article:not([role],[tabindex])) {
+    padding-inline:0;
+  }
+  .reading-grid :global(.evidence-card .stat-grid > article > small:first-child) {
+    text-transform:none;letter-spacing:0; font:500 var(--text-sm)/1.42 var(--font-sans); overflow-wrap:anywhere;
+  }
+  .reading-grid :global(.evidence-card .stat-grid > article > strong) {
+    margin:0; min-width:0; font:620 var(--text-sm)/1.45 var(--font-sans);
+  }
+  .reading-grid :global(.evidence-card .stat-grid > article > :nth-child(n+3)) {
+    grid-column:1/-1;
+  }
+  .reading-grid :global(.evidence-card .stat-grid > article > :only-child) {grid-column:1/-1}
+  .reading-grid :global(.tls-grid > article:nth-child(-n+5) strong) {font-family:var(--mono);font-size:var(--text-xs)}
+  .reading-grid :global(.deferred-surface.reserved) {min-block-size:min(45svh,20rem);border-inline:none;border-radius:0}
+  .reading-grid :global(.result-section > header h3) {color:var(--text);font-family:var(--font-heading)}
+  .document-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px}
+  .document-tools h3{margin:0;font:650 1rem/1.4 var(--font-sans)}
+  .print-index{display:none}
+  @media print {
+    .print-index {display:block;columns:2}
+    .document-tools button,.report-mode,.input-tabs,.followups{display:none}
+    .reading-grid{display:block!important;min-height:auto!important}
+    .result-root :global(.card){box-shadow:none;border:0}
+    .result-root :global(.result-section){break-before:auto}
   }
 </style>

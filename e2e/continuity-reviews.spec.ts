@@ -45,13 +45,17 @@ test('reviewing client continuity and channel instructions never edits the activ
     'whois-rdap-active-brand-profile-v1': id,
   }, { destination: '/brands?workbench=continuity' });
   const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
-  const tool = page.locator('#brand-workbench');
+  const tool = page.getByRole('region', { name: 'Profile tools' });
   for (const [name, evidence] of [
     ['continuity', 'reintroduced'], ['drill', 'registration without usual-device'],
     ['preflight', 'received versus approved'], ['association', 'Certificate SHA-256'], ['referrers', 'unlisted host and origin pairs'],
   ] as const) {
     if (name === 'drill') await page.getByRole('button', { name: 'Recovery drill', exact: true }).click();
-    else if (name !== 'continuity') await tool.selectOption(name);
+    else if (name !== 'continuity') {
+      await tool.getByRole('button', { name: 'All profile tools' }).click();
+      const label = { preflight: 'Customer communication preflight', association: 'App and site declarations', referrers: 'Review referring origins' }[name];
+      await tool.getByRole('button', { name: label, exact: true }).click();
+    }
     const review = page.locator('.decision-review');
     await review.getByRole('button', { name: 'Try a fictional example' }).press('Enter');
     await expect(review).toContainText(evidence);

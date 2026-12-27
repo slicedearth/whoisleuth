@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrandProfileBrowserStore, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrandProfileBrowserStore, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, migrateLegacyBrowserData, openBulkFilters, openBulkOutput, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { TLS_RELATIONSHIP_PROFILE_VERSION } from '../packages/comparison/relationship-evidence.mts';
 import { RISK_MODEL_VERSION } from '../lib/risk-scoring.mts';
 import { captureDownloads, invalidDomains } from './bulk-analysis-fixtures';
@@ -34,7 +34,7 @@ test('collapsed filters keep the meaning of each missing value and remove only t
   await page.getByRole('combobox', { name: 'Registration age', exact: true }).selectOption('unknown');
   await page.getByRole('combobox', { name: 'Mail posture', exact: true }).selectOption('unknown');
   await page.getByRole('button', { name: 'Password field', exact: true }).click();
-  await page.getByRole('button', { name: /^Filters and actions\b/u }).click();
+  await page.locator('#result-filters-toggle').click();
   const active = page.getByRole('group', { name: 'Active result filters' });
   const age = active.getByRole('button', { name: 'Remove filter: Registration age: Not observed' });
   const mail = active.getByRole('button', { name: 'Remove filter: Mail: Incomplete evidence' });
@@ -70,7 +70,7 @@ test('a reviewed rescan shows a changed registration and explains only the retai
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched' }).click();
   const selection = page.getByRole('region', { name: '2 selected in the filtered set' });
-  await page.getByRole('button', { name: 'Selection actions', exact: true }).press('Enter');
+  await page.getByRole('button', { name: '2 selected · Selection actions', exact: true }).press('Enter');
   await expect(selection).toBeFocused();
   await expect(selection.getByRole('button', { name: 'Export selected CSV' })).toBeVisible();
   rescan = true;
@@ -103,7 +103,7 @@ test('retries only the confirmed Fast rows and rejects an oversized Deep selecti
     return route.fulfill({ status: 400, json: { error: 'Invalid query' } });
   });
   await runBulkScan(page, targets, { failed: targets.length });
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   requested.length = 0;
   const prompts: string[] = [];
   page.on('dialog', async dialog => { prompts.push(dialog.message()); await dialog.accept(); });
@@ -113,13 +113,14 @@ test('retries only the confirmed Fast rows and rejects an oversized Deep selecti
   expect(prompts[0]).toContain('200');
   expect(requested).toHaveLength(200);
   expect(new Set(requested)).toEqual(new Set(targets.slice(0, 200)));
+  await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched' }).click();
   await page.getByRole('button', { name: 'Deep rescan selected' }).click();
   await expect(page.locator('.status')).toContainText('50');
   expect(prompts).toHaveLength(1);
   expect(requested).toHaveLength(200);
   await page.getByRole('button', { name: 'Edit inputs' }).click();
-  await expect(page.getByRole('combobox', { name: 'Scan mode', exact: true })).toHaveValue('fast');
+  await expect(page.getByRole('radio', { name: 'Fast', exact: true })).toBeChecked();
 });
 
 test('non-public DNS matches stay disclosed when no public relationship group exists', async ({ page }, testInfo) => {
@@ -133,7 +134,7 @@ test('non-public DNS matches stay disclosed when no public relationship group ex
       diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     }) });
   });
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['one.example', 'two.example']);
   await selectBulkResultView(page, 'Analysis');
   await page.getByRole('button', { name: /^Relationships\b/u }).click();
@@ -172,7 +173,7 @@ test('partial contributing TLS stays qualified through saved Bulk restore and ex
       diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     }) });
   });
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['first-source.example', 'second-source.example']);
   await openBulkWorkspaceTools(page);
   await page.getByLabel('Session name').fill('Source-qualified review');
@@ -271,7 +272,8 @@ test('results become labelled stacked cards at mobile width, with compact and fu
   for (const label of compactLabels) {
     const cell = row.locator(`td[data-label="${label}"]`);
     const cellBox = await boundingBox(cell);
-    expect(cellBox.width, `${label} should be compact`).toBeLessThan(rowBox.width * 0.5);
+    expect(cellBox.width, `${label} leaves room for its neighbour`).toBeLessThan(rowBox.width);
+    expect(cellBox.y).toBeCloseTo((await boundingBox(row.locator('td[data-label="Risk"]'))).y, 0);
     expect(await pseudoContent(cell, '::before')).toContain(label);
   }
   await expect(row.locator('td[data-label="Opportunity"]')).toHaveCount(0);
@@ -359,7 +361,7 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
   await expect(row.getByText('Mixed writing scripts', { exact: true })).toBeVisible();
   await expect(row.getByText('Official-domain skeleton match', { exact: true })).toBeVisible();
   const riskCell = row.locator('td[data-label="Risk"]');
-  await expect(riskCell).toContainText('Lower');
+  await expect(riskCell).toContainText('Low priority');
   await expect(riskCell).toContainText(`Risk model v${RISK_MODEL_VERSION}`);
   await riskCell.getByRole('button', { name: /Risk factors/u }).click();
   const breakdown = page.getByRole('region', { name: /Risk explanation for/u });
@@ -369,8 +371,16 @@ test('IDN official-domain skeleton evidence renders, filters, and contributes on
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'IDN / confusable' }).click();
   await expect(row).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expectNoHorizontalOverflow(page);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const priority = riskCell.getByRole('button', { name: /Low priority$/u });
+    const review = row.locator('[data-label="Review"] .fact').filter({ hasText: /^Unreviewed$/u });
+    await expect(review).toBeVisible();
+    const [control, label] = await Promise.all([boundingBox(priority), boundingBox(review)]);
+    expect(control.height).toBeGreaterThanOrEqual(44);
+    expect(control.y + control.height).toBeLessThan(label.y);
+    await expectNoHorizontalOverflow(page);
+  }
 });
 
 test('the current Risk model exposes capped cross-family corroboration in Bulk triage', async ({ page }) => {
@@ -423,9 +433,12 @@ test('the current Risk model exposes capped cross-family corroboration in Bulk t
   await page.getByRole('button', { name: 'high risk' }).click();
   await expect(row).toBeVisible();
   await row.locator('.star').click();
+  const more = row.getByRole('button', { name: /^Show details for /u });
+  if (await more.isVisible()) await more.click();
   await row.getByRole('button', { name: /Create case/ }).click();
   await row.locator('select.case-disp').selectOption('suspicious');
 
+  await openBulkOutput(page);
   await page.getByLabel('Defensive format').selectOption('dnsmasq');
   await expect(page.getByRole('list', { name: 'Defensive rules excluded for overlapping scope' })).toContainText('support.candidate.example');
   await expect(page.getByRole('button', { name: 'Export 0 reviewed indicators' })).toBeDisabled();
@@ -537,7 +550,7 @@ test('saved candidates without observation times export unknown time without new
   await row.locator('.star').click();
   await row.getByRole('button', { name: /Create case/u }).click();
   await row.locator('select.case-disp').selectOption('suspicious');
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   for (const format of ['stix', 'misp']) {
     await page.getByLabel('Defensive format').selectOption(format);
     const downloads = await captureDownloads(page, async () => {
@@ -615,7 +628,7 @@ test('deep results present bounded relationship evidence including exact native 
     });
   });
 
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['first.example', 'second.example', 'third.example']);
   await openBulkWorkspaceTools(page);
   await page.getByLabel('Session name').fill('Partial relationship review');

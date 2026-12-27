@@ -140,6 +140,7 @@ test('guide printing includes disclosed reference text and restores the reading 
       window.dispatchEvent(new Event('beforeprint'));
     };
   });
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows' }).click();
   await page.locator('#tool-monitor > summary').click();
   await expect(page.locator('#tool-monitor')).toHaveAttribute('open', '');
   await expect(page.locator('#glossary')).not.toHaveAttribute('open', '');

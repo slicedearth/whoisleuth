@@ -9,6 +9,37 @@ import { publicExampleReadings } from '../frontend/src/lib/analysis/public-examp
 import { PUBLIC_REFERENCE_DESTINATIONS } from '../frontend/src/lib/public-reference-navigation';
 import { glossaryTerms, guideFaqs, publicGuideGoals, publicInputRoutes, resourceGuideGoals, resultStates, toolGuides, referenceGuides } from '../frontend/src/lib/public-guide';
 
+test('reference chapters stay on one line and keep the current link in view', async ({ page }) => {
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const path of ['/resources', '/cli']) {
+      await page.goto(path);
+      const chapters = page.locator('#reading-directory');
+      const links = chapters.getByRole('link');
+      await expect(links.first()).toBeVisible();
+      await expect(links.last()).toBeVisible();
+      const top = await chapters.evaluate(node => node.getBoundingClientRect().top);
+      for (const link of (await links.all()).reverse()) {
+        await link.press('Enter');
+        await expect(link).toHaveAttribute('aria-current', 'page');
+        await expect(link).toBeInViewport({ ratio: 1 });
+        expect(await chapters.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+        expect(await links.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+        const first = page.locator('.reference-content > :is(section, details):visible').first();
+        const gap = await first.evaluate(node => node.getBoundingClientRect().top) - top;
+        const height = await chapters.evaluate(node => node.getBoundingClientRect().height);
+        expect(gap - height).toBeGreaterThanOrEqual(12);
+        expect(gap - height).toBeLessThanOrEqual(24);
+        await expect(first).toHaveCSS('border-top-width', '0px');
+        const headings = page.locator('.reference-content > :is(section, details) > h2:visible, .reference-content > section > .section-intro > h2:visible, .reference-content > details > summary > h2:visible');
+        const sizes = await headings.evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fontSize));
+        expect(new Set(sizes).size).toBe(1);
+      }
+      await expectNoHorizontalOverflow(page);
+    }
+  }
+});
+
 test('CLI guide previews actual terminal panels and generated command output without collection', async ({ page }, testInfo) => {
   const collectionRequests: string[] = [];
   page.on('request', request => {
@@ -20,8 +51,9 @@ test('CLI guide previews actual terminal panels and generated command output wit
   await expect(plan.locator('code')).toHaveText(preflight.command);
   await expect(plan.locator('samp')).toHaveText('Network requests made: no');
   expect(preflight.content).toContain(await plan.locator('samp').innerText());
-  await page.goto('/cli#terminal');
+  await page.goto('/cli');
   await expect(page.getByRole('link', { name: 'Read a fictional lookup plan' })).toHaveAttribute('href', '/examples#example-lookup-preflight');
+  await page.getByRole('navigation', { name: 'CLI chapters' }).getByRole('link', { name: 'Tasks', exact: true }).click();
   const demo = page.getByLabel('Offline terminal preview', { exact: true });
   await demo.getByRole('button', { name: 'DNS', exact: true }).click();
   const frame = demo.locator('textarea:visible');
@@ -203,20 +235,20 @@ test('public task guides and reference sections are available before client hydr
     await expect(demo.getByRole('button', { name: 'Compare browser, terminal and JSON' })).toBeDisabled();
     const sections = page.getByRole('navigation', { name: 'CLI sections' });
     await expect(sections).toBeVisible();
-    await sections.locator('summary').press('Enter');
+    await expect(sections.locator('.outline-rail')).toBeVisible();
     const commands = sections.getByRole('link', { name: 'Command reference' });
     await expect(commands).toHaveAttribute('href', '#commands');
     await expect(sections.getByRole('link', { name: 'Optional rendered capture' })).toHaveAttribute('href', '#capture-companion');
-    await expect(sections.getByRole('link', { name: 'Choose how to run' })).toHaveAttribute('href', '#choose-mode');
+    await expect(sections.getByRole('link', { name: 'Compare ways to run' })).toHaveAttribute('href', '#choose-mode');
     const targets = await sections.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
     expect(new Set(targets).size).toBe(targets.length);
     for (const target of targets) {
       expect(target).toMatch(/^#[a-z][a-z0-9-]*$/u);
       await expect(page.locator(target!)).toHaveCount(1);
     }
-    await sections.getByRole('link', { name: 'Choose how to run' }).click();
+    await sections.getByRole('link', { name: 'Compare ways to run' }).click();
     await expect(page).toHaveURL(/\/cli#choose-mode$/u);
-    const modes = page.getByRole('region', { name: 'Choose how to run WHOISleuth', exact: true });
+    const modes = page.getByRole('region', { name: 'Compare ways to run', exact: true });
     for (const name of ['Hosted console', 'Local application', 'Command-line tool', 'Capture companion']) {
       const mode = modes.getByRole('article', { name, exact: true });
       await expect(mode).toBeVisible();
@@ -259,8 +291,8 @@ test('installation modes stay accessible without collecting evidence or opening 
     Object.defineProperty(indexedDB, 'open', { value: () => { scope.guideStorageAttempts++; throw new Error('Public guide must not open saved work'); } });
   });
   await page.goto('/cli#choose-mode');
-  await expect(page.getByRole('heading', { name: 'Choose how to run WHOISleuth', exact: true })).toBeVisible();
-  const modes = page.getByRole('region', { name: 'Choose how to run WHOISleuth', exact: true });
+  await expect(page.getByRole('heading', { name: 'Compare ways to run', exact: true })).toBeVisible();
+  const modes = page.getByRole('region', { name: 'Compare ways to run', exact: true });
   for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
     await page.setViewportSize({ width, height: width === 320 ? 700 : 720 });
     await useTheme(page, theme);
@@ -271,8 +303,8 @@ test('installation modes stay accessible without collecting evidence or opening 
   const localSetup = modes.getByRole('link', { name: 'Local application setup', exact: true });
   await localSetup.focus(); await localSetup.press('Enter');
   await expect(page).toHaveURL(/\/cli#local-application$/u);
-  await expect(page.getByRole('heading', { name: 'Console with a filesystem workspace', exact: true })).toBeInViewport();
-  const local = page.getByRole('region', { name: 'Console with a filesystem workspace', exact: true });
+  await expect(page.getByRole('heading', { name: 'Optional filesystem console', exact: true })).toBeInViewport();
+  const local = page.getByRole('region', { name: 'Optional filesystem console', exact: true });
   for (const label of ['Verify and install a local archive', 'Upgrade without replacing saved work']) {
     const summary = local.getByText(label, { exact: true });
     await summary.focus(); await page.keyboard.press('Enter');
@@ -315,9 +347,9 @@ test('browser tasks point to catalogue commands, exact example output and next s
 test('the homepage carries only a selected fictional example into the walkthrough', async ({ page }) => {
   await page.goto('/');
   const preview = page.getByRole('region', { name: 'Fictional name comparison', exact: true });
-  await preview.getByRole('button', { name: /Change the selected domain$/u }).click();
   await preview.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
-  const example = page.getByRole('link', { name: /^Explore this example\s*for examplesh0p\.example$/u });
+  const example = page.getByRole('link', { name: /^Explore this example/u });
+  await expect(example).toHaveAccessibleName(/examplesh0p\.example/u);
   await expect(example).toHaveAttribute('href', '/demo?example=character-edit');
   await example.press('Enter');
   await expect(page.locator('.example-entry')).toContainText('examplesh0p.example');
@@ -348,7 +380,6 @@ test('homepage preview keeps the selected evidence view or retained timeline beh
     ['Timeline', 'timeline', '#demo-checks-title'],
   ] as const) {
     await page.goto('/');
-    await page.getByRole('button', { name: /Change the selected domain$/u }).click();
     await page.getByRole('group', { name: 'Example domains' }).getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
     await page.getByRole('tab', { name: label, exact: true }).click();
     const link = page.getByRole('link', { name: /^Explore this example/u });
@@ -429,11 +460,9 @@ test('wide guides separate the outline from the guide tree while preserving acti
   await page.setViewportSize({ width: 1280, height: 720 });
   await expect(outline).toBeVisible();
   expect((await outline.boundingBox())!.x).toBeLessThan((await article.boundingBox())!.x);
-  await expect(outline.locator('summary')).toBeVisible();
-  await outline.locator('summary').press('Enter');
   await expect(outline.getByRole('link', { name:'What each source can tell you' })).toBeVisible();
   await article.getByRole('heading', { name:'Suggested steps' }).click();
-  await expect(outline.locator('details')).not.toHaveAttribute('open');
+  await expect(outline.getByRole('link', { name:'What each source can tell you' })).toBeVisible();
   await expect(exercise.locator('details p')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
@@ -512,6 +541,9 @@ test('desktop resource shortcuts support keyboard and pointer without replacing 
   await expect(page).toHaveURL(/#evidence$/u);
   await expect(page.locator('#evidence')).toBeFocused();
   await expect(page.locator('#evidence-title')).toBeInViewport({ ratio: 1 });
+  const bar = await page.locator('.site-header').boundingBox();
+  expect(bar!.y).toBeCloseTo(0, 0);
+  expect((await page.locator('#evidence-title').boundingBox())!.y).toBeGreaterThanOrEqual(bar!.height);
   await expect(page.locator('.current-sections details')).not.toHaveAttribute('open');
   await expectNoHorizontalOverflow(page);
 });
@@ -537,14 +569,12 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   }
   await expect(page.getByRole('link', { name: /Browse the topic library/u })).toHaveAttribute('href', '/resources');
   const preview = page.getByRole('region', { name: 'Fictional name comparison' });
-  const names = preview.locator('.name strong');
-  await expect(names).toHaveText(['exampleshop.example', 'exampleshop-login.example']);
-  await expect(names.nth(1).locator('mark')).toHaveText('-login');
-  await expect(preview).toContainText('Adds “-login” to the name.');
-  await expect(preview).toContainText('The name alone doesn’t tell you who runs the site.');
-  const change = preview.getByRole('button', { name: /Change the selected domain$/u });
+  await expect(page.locator('.frame-path strong')).toHaveText('exampleshop.example');
+  const subject = preview.locator('.subject');
+  await expect(subject).toHaveText('exampleshop-login.example');
+  await expect(subject.locator('mark')).toHaveText('-login');
+  await expect(page.locator('.frame-chip')).toHaveText('Fictional data');
   const choices = preview.getByRole('group', { name: 'Example domains' });
-  await expect(choices).toBeHidden();
   const previewTabs = page.getByRole('tablist', { name: 'Fictional example views' });
   await expect(previewTabs.getByRole('tab', { name: 'At a glance' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tabpanel', { name: 'At a glance' })).toBeVisible();
@@ -555,28 +585,24 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   const topologyGraphic = topology.getByRole('img', { name: 'Separately attributed evidence flow' });
   await expect(topologyGraphic).toBeVisible();
   const sources = page.getByRole('list', { name: 'Fictional source status' });
-  await change.click();
-  await expect(change).toHaveAttribute('aria-expanded', 'true');
   await expect(choices.getByRole('button')).toHaveCount(3);
   await expect(choices.getByRole('button', { name: /^exampleshop-login\.example\b/u })).toHaveAttribute('aria-pressed', 'true');
   await choices.getByRole('button', { name: /^examplesh0p\.example\b/u }).press('Enter');
-  await expect(choices).toBeHidden();
-  await expect(change).toBeFocused();
-  await expect(names.nth(1)).toHaveText('examplesh0p.example');
-  await expect(names.nth(1).locator('mark')).toHaveText('0');
+  await expect(choices.getByRole('button', { name: /^examplesh0p\.example\b/u })).toBeFocused();
+  await expect(subject).toHaveText('examplesh0p.example');
+  await expect(subject.locator('mark')).toHaveText('0');
   await expect(page.locator('.preview-note').getByRole('status')).toContainText('examplesh0p.example: 2 of 4 sources complete');
   await expect(topology).toContainText('Unavailable');
   await expect(topology).toContainText('Repeat certificate');
+  await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
   await expect(sources.getByRole('listitem')).toHaveText([/Registry\s*Complete/u, /DNS\s*Complete/u, /Website\s*Limited/u, /Certificate\s*Unavailable/u]);
   const cues = page.getByRole('group', { name: 'Fictional review cues' });
   await expect(cues.getByText('Letter o replaced by zero', { exact: true }).locator('..')).toContainText('Context');
   await expect(cues.getByText('Parked page pattern', { exact: true })).toBeVisible();
-  await expect(cues.getByText('Risk triage 34/100', { exact: true })).toBeVisible();
-  await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
   const previewOverview = page.getByRole('tabpanel', { name: 'At a glance' });
-  await expect(previewOverview.getByText('2 of 4 complete', { exact: true })).toBeVisible();
-  await expect(previewOverview.getByRole('heading', { name: 'Which certificate does it use?' })).toBeVisible();
-  await expect(previewOverview).toContainText('Repeat certificate collection');
+  await expect(previewOverview).toContainText('Risk triage 34/100');
+  await expect(previewOverview).toContainText('2/4 sources complete');
+  await expect(previewOverview).toContainText('Repeat certificate');
   await expect(topology).toHaveCount(0);
   const overviewTab = previewTabs.getByRole('tab', { name: 'At a glance' });
   await overviewTab.focus();
@@ -587,7 +613,8 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(lookupTimeline).toBeVisible();
   await expect(lookupTimeline.getByText('Material change', { exact: true })).toBeVisible();
   await expect(lookupTimeline.getByText(/changed fields · Website activity/)).toBeVisible();
-  await expect(page.getByRole('tabpanel', { name: 'Timeline' })).toContainText(/3 retained checks · 3 changed fields/u);
+  await expect(lookupTimeline.getByRole('listitem')).toHaveCount(3);
+  await expect(preview.locator('.monitor-summary > div strong')).toHaveText(['3', '3']);
   await previewTabs.getByRole('tab', { name: 'Timeline' }).press('ArrowLeft');
   await expect(previewTabs.getByRole('tab', { name: 'Evidence' })).toBeFocused();
   await expect(previewTabs.getByRole('tab', { name: 'Evidence' })).toHaveAttribute('aria-selected', 'true');
@@ -601,21 +628,21 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expect(page.getByRole('link', { name: 'Browse the topic library' })).toHaveAttribute('href', '/resources');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await change.click();
-  await choices.getByRole('button', { name: /^exampleshop\.invalid\b/u }).click();
-  await expect(names.nth(1)).toHaveText('exampleshop.invalid');
-  await expect(names.nth(1).locator('mark')).toHaveText('invalid');
+  const examplePicker = page.getByRole('combobox', { name: 'Example domain', exact: true });
+  await examplePicker.selectOption({ label: 'exampleshop.invalid' });
+  await expect(examplePicker.locator('option:checked')).toHaveText('exampleshop.invalid');
+  await expect(page.getByRole('link', { name: /^Explore this example/u })).toHaveAccessibleName(/exampleshop\.invalid/u);
   await previewTabs.getByRole('tab', { name: 'At a glance' }).click();
-  await expect(previewOverview).toContainText('That does not mean the name is free.');
-  await previewTabs.getByRole('tab', { name: 'Evidence' }).click();
+  await expect(previewOverview).toContainText('Unknown');
+  await expect(previewOverview).toContainText('Repeat registration');
   await expect(cues.getByText('Official label on alternate TLD', { exact: true }).locator('..')).toContainText('Context');
   await expect(sources).toBeVisible();
   await expect(sources.locator('.state-inconclusive', { hasText: 'Registry' })).toBeVisible();
   await expect(sources.locator('.state-unavailable')).toHaveCount(2);
   await expect(sources.locator('.state-partial', { hasText: 'Website' })).toContainText('Limited');
   const sourceStateColors = await sources.evaluate((summary) => {
-    const warning = summary.querySelector('.state-inconclusive strong');
-    const unavailable = summary.querySelector('.state-unavailable strong');
+    const warning = summary.querySelector('.state-inconclusive b');
+    const unavailable = summary.querySelector('.state-unavailable b');
     const reference = document.createElement('span');
     reference.style.color = 'var(--amber)';
     const mutedReference = document.createElement('span');
@@ -638,40 +665,43 @@ test('homepage presents plain-language goals, restrained branding, and synthetic
   await expectNoHorizontalOverflow(page);
 });
 
-test('homepage preview keeps both names readable and the chosen example at every column width', async ({ page }, testInfo) => {
+test('homepage preview keeps the reference and selection readable and the chosen example at every column width', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const preview = page.getByRole('region', { name: 'Fictional name comparison', exact: true });
-  const names = preview.locator('.name strong');
-  const change = preview.getByRole('button', { name: /Change the selected domain$/u });
-  const choices = preview.getByRole('group', { name: 'Example domains' });
+  const reference = page.locator('.frame-path strong');
+  const picker = preview.getByRole('combobox', { name: 'Example domain' });
+  const subject = preview.locator('.subject');
   await page.evaluate(() => document.fonts.ready);
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
-    // The page stacks below 981px, so at 960px the preview has more room
-    // than it does in its side-by-side column at 1040px.
     for (const width of [1680, 1440, 1040, 960, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(names).toHaveText(['exampleshop.example', 'exampleshop-login.example']);
-      // Each name stays on one line, so the reader can compare them character by character.
-      for (const name of await names.all()) {
-        expect(await name.evaluate(node => node.getBoundingClientRect().height <= parseFloat(getComputedStyle(node).lineHeight) * 1.5), `name at ${width}`).toBe(true);
+      await expect(reference).toBeVisible();
+      await expect(reference).toHaveText('exampleshop.example');
+      if (await picker.isVisible()) {
+        await expect(picker).toHaveValue('credential-lure');
+        await expect(picker.locator('option:checked')).toHaveText('exampleshop-login.example');
+      } else {
+        await expect(subject).toBeVisible();
+        await expect(subject).toHaveText('exampleshop-login.example');
+        await expect(subject.locator('mark')).toHaveText('-login');
       }
-      const [reference, selected] = await Promise.all([names.nth(0).boundingBox(), names.nth(1).boundingBox()]);
-      expect(Math.abs(reference!.x - selected!.x)).toBeLessThanOrEqual(1);
-      expect(reference!.y + reference!.height).toBeLessThan(selected!.y);
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) {
         await page.locator('.hero').screenshot({ path: testInfo.outputPath(`homepage-preview-${theme}-${width}.png`) });
       }
     }
   }
-  await change.click();
-  await choices.getByRole('button', { name: /^examplesh0p\.example\b/u }).click();
+  await picker.selectOption('character-edit');
   for (const width of [320, 1040, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(names.nth(1)).toHaveText('examplesh0p.example');
-    await expect(names.nth(1).locator('mark')).toHaveText('0');
+    if (await picker.isVisible()) {
+      await expect(picker).toHaveValue('character-edit');
+    } else {
+      await expect(subject).toHaveText('examplesh0p.example');
+      await expect(subject.locator('mark')).toHaveText('0');
+    }
   }
   await expectNoHorizontalOverflow(page);
 });
@@ -692,6 +722,7 @@ test('public resources offer task-specific source boundaries on desktop and mobi
   await expect(page.locator('#review-a-message')).toBeInViewport();
   await page.goBack();
   await expect(page).toHaveURL('/resources');
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Read evidence', exact: true }).click();
   const filter = page.getByRole('searchbox', { name: 'Filter guides' });
   await filter.fill('unmatched term');
   await expect(page.getByText(/No matching guide/u)).toBeVisible();
@@ -751,9 +782,13 @@ test('public resources offer task-specific source boundaries on desktop and mobi
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`resource-table-${theme}.png`) });
   }
   await page.getByRole('button', { name: 'Browse documentation', exact: true }).click();
-  const articleSections = page.getByRole('dialog');
-  await expect(articleSections.locator('.page-sections').getByRole('link')).toHaveCount(5);
-  await articleSections.getByRole('button', { name: 'Close', exact: true }).click();
+  const library = page.getByRole('dialog');
+  await expect(library.getByRole('navigation', { name: 'Documentation' })).toBeVisible();
+  await expect(library.locator('.page-sections')).toHaveCount(0);
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.current-sections summary').click();
+  await expect(page.locator('.current-sections details').getByRole('link')).toHaveCount(5);
+  await page.locator('.current-sections summary').click();
   await expect(breadcrumb).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -777,11 +812,13 @@ test('reference tools match file tasks, fictional answers and printable shortcut
   await files.getByRole('button', { name:'Import', exact:true }).press('Enter');
   await expect(files.locator('article')).toHaveCount(2);
   await expect(files.locator('article')).toContainText(['Case JSON', 'Workspace backup']);
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Practice', exact: true }).click();
   const exercise = page.locator('#try-evidence');
   await expect(exercise.getByRole('status')).toContainText('Registered at the time');
   await exercise.locator('select').first().selectOption('unavailable');
   await exercise.locator('select').last().selectOption('answered');
   await expect(exercise.getByRole('status')).toContainText('Registration unknown. A page responded.');
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Reference', exact: true }).click();
   await expect(page.locator('#keys')).not.toHaveAttribute('open', '');
   await page.locator('#keys > summary').press('Enter');
   await page.getByLabel('Find a shortcut').fill('launcher');
@@ -801,10 +838,10 @@ test('reference tools match file tasks, fictional answers and printable shortcut
 
 test('public guide explains tasks, result states, glossary terms, and common questions', async ({ page }) => {
   await page.goto('/resources');
-  await expect(page.getByRole('region', { name: 'Source health is part of the evidence' })).toBeVisible();
 
   await expect(page.getByRole('heading', { name: 'What are you working with?' })).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   const taskPaths = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
   await expect(taskPaths).toBeVisible();
   const domain = taskPaths.locator('#inspect-one-domain');
@@ -829,6 +866,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await trackingSteps.nth(2).click();
   await expect(page.locator('#tool-monitor-next')).toBeInViewport();
   await expect(page.locator('.goal-paths article')).toHaveCount(resourceGuideGoals.length);
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Practice', exact: true }).click();
   await page.getByRole('button', { name: 'Open offline practice' }).click();
   const practice = page.getByRole('region', { name: 'Try a guided analyst decision.' });
   await expect(practice).toBeVisible();
@@ -836,6 +874,7 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await practice.getByLabel('Review the official domain and trusted allowlists before generating candidates.').check();
   await expect(practice.getByText('Defensible choice')).toBeVisible();
   await expect(practice.getByRole('button', { name: 'Next decision' })).toBeEnabled();
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   const toolCards = page.locator('#tools .tool-guide details');
   const referenceCards = page.locator('#reference article');
   await expect(toolCards).toHaveCount(toolGuides.length);
@@ -844,22 +883,26 @@ test('public guide explains tasks, result states, glossary terms, and common que
   await page.keyboard.press('Enter');
   await expect(cases).toHaveAttribute('open', '');
   await expect(cases.locator('dl')).toContainText('Each case holds evidence');
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Reference', exact: true }).click();
   await expect(referenceCards).toHaveCount(referenceGuides.length);
   for (const guide of referenceGuides) {
     const link = referenceCards.getByRole('link', { name: guide.name, exact: true });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute('href', guide.href);
   }
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   await expect(page.locator('#tool-monitor')).toHaveAttribute('open', '');
   const monitorGuide = toolGuides.find(guide => guide.id === 'monitor');
   expect(monitorGuide).toBeDefined();
   await expect(page.locator('#tool-monitor-next')).toContainText(monitorGuide!.next);
   await expect(page.locator('#tool-monitor-next')).toContainText('Collection, response submission and control changes remain separate actions.');
-  const resultLayout = page.getByRole('article', { name: 'Find your way around a Lookup result' });
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Read evidence', exact: true }).click();
+  const resultLayout = page.getByRole('article', { name: 'Checks, disagreements and open questions' });
   await expect(resultLayout).toBeVisible();
-  await expect(resultLayout.getByText('Relationships and history', { exact: true })).toBeVisible();
-  await expect(resultLayout).toContainText('Use Jump to section to move around a long result.');
+  await expect(resultLayout.getByText('Shared infrastructure', { exact: true })).toBeVisible();
+  await expect(resultLayout).toContainText('Choose Full report to read the sections together.');
   await expect(page.locator('.state-grid article')).toHaveCount(resultStates.length);
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Reference', exact: true }).click();
   await expect(page.locator('.glossary-grid > div')).toHaveCount(glossaryTerms.length);
   await page.locator('#glossary > summary').click();
   await expect(page.locator('.glossary-grid').getByText('DANE', { exact: true })).toBeVisible();
@@ -876,12 +919,14 @@ test('public guide explains tasks, result states, glossary terms, and common que
   const [firstFaq] = guideFaqs;
   await page.getByText(firstFaq!.question, { exact: true }).click();
   await expect(page.getByText(firstFaq!.answer, { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Try the fictional example' })).toHaveAttribute('href', '/demo');
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Start here' }).click();
+  await expect(page.getByRole('link', { name: 'Try this example', exact: true })).toHaveAttribute('href', '/demo');
   await expect(page.locator('.reference-actions').getByRole('link', { name: 'Open console' })).toHaveAttribute('href', '/dashboard');
   await expect(page.getByRole('link', { name: 'Sign in to investigate' })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 
   await page.setViewportSize({ width: 320, height: 700 });
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   await expect(cases.locator('dl')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
@@ -947,9 +992,10 @@ test('CLI task routes open folded detail in place, and printing includes all of 
   }
   const caseTasks = page.locator('#task-group-respond');
   const command = page.locator('details').filter({ has: caseTasks }).locator('code').first();
-  await expect(caseTasks).toBeVisible();
+  await expect(caseTasks).toBeHidden();
   await expect(command).toBeHidden();
   await routes.getByRole('link', { name: 'Update a local Case file', exact: true }).press('Enter');
+  await expect(caseTasks).toBeVisible();
   await expect(command).toBeVisible();
   await expect(caseTasks).toBeInViewport();
   await page.goBack();
@@ -977,16 +1023,23 @@ test('homepage and guide remain usable on a narrow mobile viewport', async ({ pa
 
   await page.goto('/resources');
   await page.getByRole('button', { name: 'Browse documentation', exact: true }).click();
-  const resourceSections = page.getByRole('dialog');
-  await expect(resourceSections).toBeVisible();
+  const library = page.getByRole('dialog');
+  await expect(library.getByRole('link', { name: 'Methodology', exact: true })).toBeVisible();
+  await expect(library.getByRole('link', { name: 'Choose the right tool', exact: true })).toHaveCount(0);
+  await library.getByRole('button', { name: 'Close', exact: true }).click();
+  const resourceSections = page.locator('.current-sections details');
+  await resourceSections.locator('summary').click();
   await expect(resourceSections.getByRole('link', { name: 'Evidence guides', exact: true })).toHaveAttribute('href', '#topics');
   await expect(resourceSections.getByRole('link', { name: 'Choose the right tool', exact: true })).toHaveAttribute('href', '#tools');
   await expect(resourceSections.getByRole('link', { name: 'Practise with fictional evidence', exact: true })).toHaveAttribute('href', '#practice');
   await expect(resourceSections.getByRole('link', { name: 'Product and source references', exact: true })).toHaveAttribute('href', '#reference');
-  await resourceSections.getByRole('button', { name: 'Close', exact: true }).click();
+  await resourceSections.locator('summary').click();
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Common WHOISleuth tasks' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Reference', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Domain investigation terms' })).toBeVisible();
-  await expect(page.getByRole('article', { name: 'Find your way around a Lookup result' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Read evidence', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Checks, disagreements and open questions' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -1014,6 +1067,9 @@ test('public starting points keep guide and fictional practice navigation separa
       await expect(page.getByRole('button', { name: 'Inspect suspicious domain', exact: true })).toBeEnabled();
       expect(await page.evaluate(() => (window as unknown as { guideStorageAttempts: number }).guideStorageAttempts)).toBe(0);
       await page.goto('/');
+    }
+    if (pathname === '/resources') {
+      await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
     }
     const paths = page.getByRole('region', { name: pathname === '/' ? 'WHOISleuth investigation paths' : 'Common WHOISleuth tasks', exact: true });
     const goals = pathname === '/' ? publicGuideGoals : resourceGuideGoals;
@@ -1043,7 +1099,7 @@ test('public starting points keep guide and fictional practice navigation separa
           await page.setViewportSize({ width, height });
           await expectNoHorizontalOverflow(page);
           if (pathname === '/') {
-            const comparison = page.locator('.name strong').first();
+            const comparison = page.locator('.frame-path strong').first();
             await expect(comparison).toHaveText('exampleshop.example');
             const lines = await comparison.evaluate(el => {
               const range = document.createRange();
@@ -1102,6 +1158,7 @@ test('resource task links open the intended instructions and preserve the other 
 
 test('a returning reader reaches each monitoring answer and the reporting guide by keyboard', async ({ page }) => {
   await page.goto('/resources');
+  await page.getByRole('navigation', { name: 'Resource directory' }).getByRole('link', { name: 'Workflows', exact: true }).click();
   const tasks = page.getByRole('region', { name: 'Common WHOISleuth tasks' });
   const changes = tasks.locator('#see-what-changed');
   await changes.locator('summary').press('Enter');

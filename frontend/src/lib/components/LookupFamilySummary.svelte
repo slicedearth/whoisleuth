@@ -5,6 +5,7 @@
   let {
     label,
     description,
+    essential=false,
     metrics = [],
     coverage,
     expanded = false,
@@ -14,6 +15,7 @@
   }: {
     label: string;
     description: string;
+    essential?: boolean;
     metrics?: readonly string[];
     coverage?: { complete: number; total: number };
     expanded?: boolean;
@@ -38,7 +40,7 @@
   class={['family-summary card', { expanded }]}
 >
   <span class="family-copy">
-    <span class="description" id={descriptionId}>{description}</span>
+    <span class={["description",{essential}]} id={descriptionId}>{description}</span>
     {#if metrics.length}
       <span class="metrics">
         {#each metrics as metric}<span class="metric">{metric}</span>{/each}

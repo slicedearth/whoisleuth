@@ -80,7 +80,7 @@
       replay = next;
       replayFileName = file.name;
       statusState = 'success';
-      status = `Loaded ${file.name} locally${next.digestVerified ? ' and verified its checksum' : ''}. No source was contacted.`;
+      status = `Loaded ${file.name} locally${next.digestVerified ? ' and verified its checksum' : ''}.`;
       const existing = next.caseDomain
         ? await caseController.refresh(next.caseDomain)
         : { record: null, records: [], status: '' };
@@ -170,7 +170,7 @@
       comparison = next;
       comparisonFileName = file.name;
       comparisonState = 'success';
-      comparisonStatus = `Compared ${file.name} locally. No source was contacted.`;
+      comparisonStatus = `Compared ${file.name} locally.`;
     } catch (cause) {
       if (generation !== comparisonGeneration || primaryGeneration !== replayGeneration || replay !== primary) return;
       comparison = null;
@@ -199,7 +199,7 @@
       <span>Expected SHA-256 <small>optional</small></span>
       <input bind:value={expectedSha256} maxlength="64" inputmode="text" autocomplete="off" spellcheck="false" placeholder="Paste a trusted 64-character checksum before choosing the file" />
     </label>
-    <p class="note">The file stays in this browser tab. Replay validates schema, nesting and entry bounds, calculates the file digest, optionally verifies a trusted checksum, and renders bounded normalised facts only.</p>
+    <p class="note">Choose a Lookup evidence export up to 5 MB. The file stays in this tab.</p>
     <p class={['replay-status', {
       'status-success': statusState === 'success',
       'status-error': statusState === 'error',
@@ -208,7 +208,7 @@
     {#if replay}
       <section class="comparison" aria-labelledby="replay-comparison-title">
         <h2 id="replay-comparison-title">Compare another capture</h2>
-        <p class="note">Choose a second export for the same target. The comparison separates observed value changes from source-quality and application-interpretation differences.</p>
+        <p class="note">Compare two exports for the same target. Changes to values, coverage and interpretation are shown separately.</p>
         <label class="picker"><span>{comparisonLoading ? 'Reading second evidence…' : 'Choose second evidence JSON'}</span><input type="file" accept="application/json,.json" disabled={loading || comparisonLoading} onchange={loadComparison} /></label>
         <p class={['comparison-status', {
           'status-success': comparisonState === 'success',
@@ -239,6 +239,7 @@
       </section>
 
       <section class="replay-result" aria-labelledby="replay-title">
+        <div class="replay-context">Replay <bdi>{replay.target}</bdi></div>
         <LookupEvidenceReading {replay} />
 
         {#if replay.observationHostname}
@@ -312,4 +313,7 @@
   @media(max-width:760px){
     .case-handoff{grid-template-columns:minmax(0,1fr)}.case-handoff .btn{width:100%}.case-status,.case-link{grid-column:1}
   }
+  .replay-context{position:sticky;top:var(--console-toolbar-height,0px);font-size:var(--text-xs);padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);z-index:3;display:flex;align-items:center;gap:8px}
+  .replay-context bdi{display:block;font:600 var(--text-xs)/1.5 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  @media(max-height:460px),print{.replay-context{display:none}}
 </style>

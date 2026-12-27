@@ -409,7 +409,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   await openCasesView(page);
   await createCase(page, 'quick-stages.invalid');
   const workspace = await openCaseResponseWorkspace(page, '', 'quick');
-  await expect(page.getByRole('navigation', { name: 'Case sections' }).getByRole('combobox', { name: 'Case section' }).locator('option')).toHaveCount(5);
+  await expect(page.getByRole('navigation', { name: 'Case sections' }).getByRole('link')).toHaveText(['Summary', 'Evidence', 'Assessment', 'Response', 'History']);
 
   await openCaseSection(page, 'Evidence');
   const observation = workspace.getByRole('region', { name: 'Case observations', exact: true });
@@ -601,7 +601,7 @@ test('Quick completes reviewed packet handoff, a response receipt, recheck and c
   expect(stored.actions[0]!.history.map((event) => event.nextState)).toEqual(['drafting', 'ready_for_review', 'reviewed', 'authorised', 'submitted', 'acknowledged']);
   expect(stored.observedEffects.reviews).toEqual([expect.objectContaining({ state: 'not_reproduced', completeness: 'partial', limitations: ['One source failed; this does not establish takedown.'] })]);
   expect(stored.closures.records).toEqual([expect.objectContaining({ reason: 'unable_to_proceed' })]);
-  await expect(workspace.getByRole('button', { name: 'Quick', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(workspace.getByRole('button', { name: 'Essentials', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(stored.actions[0]!.history.at(-2)).toMatchObject({ occurredAt: '2026-09-10T10:05:12.345Z', sourceClass: 'analyst' });
   expect(stored.actions[0]!.history.at(-1)).toMatchObject({ occurredAt: '2026-09-10T10:30:20.678Z', sourceClass: 'provider', evidencePinId: stored.evidencePins[0]!.id, limitations: ['Receipt confirms review only, not removal.'] });
   expect(collectionRequests).toBe(0);
@@ -731,11 +731,11 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   try {
     await assessment.getByRole('button', { name: 'Record conclusion', exact: true }).click();
     await expect(assessment.getByRole('button', { name: 'Record conclusion', exact: true })).toBeDisabled();
-    await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+    await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
     await assessment.getByText('Record an analyst decision', { exact: true }).click();
     await assessment.getByLabel('Decision summary', { exact: true }).fill('Later conclusion');
     await assessment.getByLabel('Rationale', { exact: true }).fill('Later rationale');
-    await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   } finally { await release(); }
   await expect(assessment.locator('ol.records > li')).toHaveCount(1);
   await expect(assessment.getByLabel('Conclusion summary', { exact: true })).toHaveValue('Later conclusion');
@@ -746,7 +746,7 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]!.value.decisions.map((item) => item.summary)).toEqual(['Submitted conclusion']);
 
   await openCaseSection(page, 'Assessment');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   const branch = assessment.locator('details', { hasText: 'Group evidence and decisions into investigation branches' });
   await branch.locator(':scope > summary').click();
   await branch.getByLabel('Branch name', { exact: true }).fill('Submitted branch');
@@ -758,10 +758,10 @@ test('stage changes and pending saves preserve later assessment, outcome and bra
     await submit.click();
     await expect(submit).toBeDisabled();
     await branch.getByLabel('Branch name', { exact: true }).fill('Later branch');
-    await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   } finally { await releaseBranch(); }
   await expect(caseWorkspaceActionStatus(page)).toContainText('Created an investigation branch');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   await branch.locator(':scope > summary').click();
   await expect(branch.getByLabel('Branch name', { exact: true })).toHaveValue('Later branch');
   await expect(branch.getByRole('checkbox', { name: /^Pin 1: Draft fixture evidence ·/u })).toBeChecked();

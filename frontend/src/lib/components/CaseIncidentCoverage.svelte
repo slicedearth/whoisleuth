@@ -320,6 +320,8 @@
     padding-top: 12px;
   }
   summary {
+    min-height: 44px;
+    align-content: center;
     cursor: pointer;
     font-weight: 650;
   }

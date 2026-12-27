@@ -19,6 +19,7 @@
   import type { SavedFileOpenRequest } from '#lib/components/SavedFileReview.svelte';
   import { readBrowserLocalData, subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
   import type { BrowserLocalCollectionDocumentMap } from '#lib/browser-local-data-definitions.ts';
+  import { caseFollowUps } from '../../../../../packages/cases/case-follow-ups.mts';
   import { reviewClock } from '#lib/review-clock.ts';
   import { preloadBestEffort, preloadOnIdle } from '#lib/idle-preload.ts';
   import { loadDeferredModule, reloadDeferredModulePage } from '#lib/deferred-module.ts';
@@ -40,6 +41,10 @@
   let lookupTarget = $state('');
   let targetError = $state('');
   let lookupDepth = $state<'fast' | 'deep'>('fast');
+  import { study } from '#lib/investigation.svelte.ts';
+  const resume = $derived(study.places[0]);
+  let upcoming=$state<{caseId:string;domain:string;at:string;statement:string}[]>([]);
+  let changes=$state<{name:string;at:string|null;count:number}[]>([]);
   let recentCases = $state<BrowserLocalCollectionDocumentMap['cases']>([]);
   let recentBulkSessions = $state<BrowserLocalCollectionDocumentMap['bulk_sessions']>([]);
   const BULK_SESSION_STATE_LABELS = { complete: 'Complete', partial: 'Partial', cancelled: 'Cancelled' } as const;
@@ -79,6 +84,7 @@
   let savedFileOpenRequest = $state.raw<SavedFileOpenRequest>();
   $effect(() => {
     if (page.url.searchParams.has('infrastructure') || page.url.hash === '#retained-infrastructure'
+      || page.url.searchParams.get('review') === 'backup'
       || page.url.searchParams.get('review') === 'package') openSavedWorkTools();
   });
   let workspaceState = $state<DashboardWorkspaceState>('loading');
@@ -178,7 +184,20 @@
     if (!current()) return;
     workspaceState = nextWorkspaceState;
     counts = nextCounts;
-    recentCases = dashboardRecentCases(caseRecords, nextAttention);
+    const featured=new Set(nextAttention?.items.map(i=>i.caseLink?.id));
+    const now=Date.now();
+    const nextQuestions=caseRecords.flatMap(c=>featured.has(c.id)?[]:caseFollowUps(c)
+      .filter(f=>f.question&&Date.parse(f.at)>now)
+      .map(f=>({caseId:c.id,domain:c.domain,at:f.at,statement:f.question!.statement})))
+      .sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+    upcoming=nextQuestions.filter((f,i)=>nextQuestions.findIndex(r=>r.caseId===f.caseId)===i).slice(0,4);
+    changes=Object.entries(watchlists).flatMap(([name,entry])=>{
+      const recent=entry.history.at(-1);
+      return recent?.changeCount?[{name,at:recent.checkedAt,count:recent.changeCount}]:[];
+    }).sort((a,b)=>(b.at??'').localeCompare(a.at??'')).slice(0,4);
+    recentCases = dashboardRecentCases(caseRecords, nextAttention)
+      .filter(record=>!upcoming.some(q=>q.caseId===record.id))
+      .filter(record=> !study.places[0]?.href.startsWith('/cases?') || new URLSearchParams(study.places[0].href.split('?')[1]).get('case')!==record.id);
     recentBulkSessions = [...((documents.get('bulk_sessions') ?? []) as BrowserLocalCollectionDocumentMap['bulk_sessions'])]
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id)).slice(0, 3);
     attentionSummary = nextAttention;
@@ -289,7 +308,7 @@
   <meta name="description" content="Start or continue a WHOISleuth domain investigation from the protected console's Dashboard.">
 </svelte:head>
 
-<PageHeading eyebrow="Console" title="Dashboard">
+<PageHeading guide="storage" eyebrow="Console" title="Dashboard">
   <div class="saved-actions" role="group" aria-label="Continue saved work">
     {#if openSavedWorkSearch}<button type="button" class="link-action" aria-haspopup="dialog" onclick={event => void openSavedWorkSearch(event.currentTarget)}>Search saved work</button>{/if}
     <button type="button" class="link-action" aria-controls={secondaryOpen && !firstUseTool ? 'dashboard-secondary-workspaces' : undefined}
@@ -297,12 +316,32 @@
       onclick={event => openSavedWorkTools({ focusOwner: event.currentTarget })}>Review a saved file</button>
   </div>
 </PageHeading>
-{#if countsAhead && attentionSummary}<DashboardActivity summary={attentionSummary} />{/if}
+{#snippet recentWork()}
+<section class="recent-cases" aria-labelledby="recent-cases-title">
+  <header><h2 id="recent-cases-title" tabindex="-1">{!recentCases.length && counts.cases ? 'Saved work' : 'Continue a Case'}</h2><a href="/cases">All Cases</a></header>
+  {#if recentCases.length}
+    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong><DomainReading name={record.domain} /></strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
+  {:else if counts.cases === null}<p>Cases could not be read.</p>
+  {:else if counts.cases > 0}<p>See scheduled questions below or review <a class="text-link" href="#dashboard-attention-title">Attention needed</a>.</p>
+  {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
+  {#if recentBulkSessions.length}
+    <section class="recent-bulk" aria-labelledby="recent-bulk-title">
+      <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
+      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><CoverageTrack complete={session.results.length} total={session.domains.length} /><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
+    </section>
+  {/if}
+  <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>
+</section>
+{/snippet}
 <div class={['dashboard-start', { prioritised: workAhead && attentionSummary }]}>
 {#if workAhead && attentionSummary}<DashboardAttentionSummary summary={attentionSummary} />{/if}
 <div class="investigation-column">
+    {#if resume}
+      <a class="continue-work" href={resume.href}><span>Resume investigation</span><strong>{resume.label}</strong></a>
+    {/if}
+{#if countsAhead && workspaceState==='returning'}{@render recentWork()}{/if}
 <form class="dashboard-lookup" bind:this={investigateForm} onsubmit={openLookup}>
-  <label for="dashboard-target">Investigate a target</label>
+  <label for="dashboard-target">Start a lookup</label>
   <LookupEntry bind:depth={lookupDepth}>
     {#snippet field()}
       <input id="dashboard-target" value={lookupTarget} placeholder="Domain, IP address or ASN" autocomplete="off" autocapitalize="none" spellcheck="false"
@@ -313,7 +352,7 @@
     {/snippet}
   </LookupEntry>
   {#if targetError}<p id="dashboard-target-error" role="alert">{targetError}</p>{/if}
-  <p class="lookup-intent">{lookupDepth === 'fast' ? 'Registration first.' : 'Detailed evidence.'} Review the plan in Lookup before sending any requests.</p>
+  <p class="lookup-intent">{lookupDepth === 'fast' ? 'Registration first.' : 'Detailed evidence.'} <a href="/lookup">Sources and request plan</a></p>
   <div class="dashboard-actions">
     <nav aria-label="New investigation"><a class="text-link" href="/discover">Discover candidates</a><a class="text-link" href="/bulk">Triage a list</a>{#if workspaceState === 'returning'}<button type="button" class="link-action" onclick={() => openFirstUseTool('guide')}>Start a guided investigation</button>{/if}</nav>
   </div>
@@ -331,9 +370,7 @@
 {:else if workspaceState === 'first_use'}
 <section class="dashboard-section getting-started" aria-labelledby="getting-started-title">
   <div class="section-intro">
-    <p class="eyebrow">First use</p>
-    <h2 id="getting-started-title" tabindex="-1">Get started</h2>
-    <p>Choose a starting point.</p>
+    <h2 id="getting-started-title" tabindex="-1">Other ways to start</h2>
   </div>
   <div class="getting-started-grid">
     <a class="getting-started-action card" href="/demo"><IntelligenceIcon name="analysis" size={22} /><span><strong>Try the fictional example</strong><small>Explore fixed evidence without a request.</small></span></a>
@@ -352,27 +389,26 @@
   <section class="dashboard-state card" role="status"><h2>Attention summary unavailable</h2><p>The review summary is unavailable. Open the available saved work below.</p></section>
 {/if}
 </div>{/if}
-<section class="recent-cases" aria-labelledby="recent-cases-title">
-  <header><h2 id="recent-cases-title" tabindex="-1">{!recentCases.length && counts.cases ? 'Saved work' : 'Recent Cases'}</h2><a href="/cases">All Cases</a></header>
-  {#if recentCases.length}
-    <ol class="resume-list">{#each recentCases as record}<li><a href={`/cases?case=${encodeURIComponent(record.id)}`}><strong><DomainReading name={record.domain} /></strong><span>{statusLabel(record.status)} · <time datetime={record.updatedAt}>{formatEvidenceDate(record.updatedAt)}</time></span></a></li>{/each}</ol>
-  {:else if counts.cases === null}<p>Cases could not be read.</p>
-  {:else if counts.cases > 0}<p>All saved Cases are listed under <a class="text-link" href="#dashboard-attention-title">Attention needed</a>.</p>
-  {:else}<p>No Cases saved yet. Keep evidence from Lookup when you need to continue an investigation.</p>{/if}
-  {#if recentBulkSessions.length}
-    <section class="recent-bulk" aria-labelledby="recent-bulk-title">
-      <header><h3 id="recent-bulk-title">Saved Bulk sessions</h3><a href="/bulk#bulk-sessions-title">All sessions</a></header>
-      <ol>{#each recentBulkSessions as session}<li><a href={`/bulk?${new URLSearchParams({ session: session.id })}`}><strong>{session.name}</strong><CoverageTrack complete={session.results.length} total={session.domains.length} /><span>{BULK_SESSION_STATE_LABELS[session.state]} · {session.results.length} of {session.domains.length} {session.domains.length === 1 ? 'target' : 'targets'} recorded · <time datetime={session.updatedAt}>{formatEvidenceDate(session.updatedAt)}</time></span></a></li>{/each}</ol>
-    </section>
-  {/if}
-  <nav aria-label="Saved collections"><a href="/monitor?view=watchlists">Watchlists <span>{countText(counts.watchlists)}</span></a><a href="/brands">Brand profiles <span>{countText(counts.profiles)}</span></a></nav>
-</section>
+{#if !countsAhead}{@render recentWork()}{/if}
 </div>
 
 {/if}
 </div>
 </div>
 
+{#if workspaceState==='returning'&&(upcoming.length||changes.length)}
+    <section class="schedule" aria-label="Check and review schedule">
+      {#if changes.length}
+      <div><h2>Material changes</h2><small>Latest retained check per list</small>
+       {#each changes as c}<a href="/monitor?view=watchlists"><strong>{c.name}</strong><span>{c.count} changes · {c.at?formatEvidenceDate(c.at):'Time unknown'}</span></a>{/each}</div>
+      {/if}
+      {#if upcoming.length}
+      <div><h2>Upcoming reviews</h2>
+       {#each upcoming as q}<a href={'/cases?case='+encodeURIComponent(q.caseId)}><strong>{q.domain} · {formatEvidenceDate(q.at)}</strong><span>{q.statement}</span></a>{/each}</div>
+      {/if}
+    </section>
+  {/if}
+  {#if countsAhead && attentionSummary}<DashboardActivity summary={attentionSummary} />{/if}
 {#if workspaceState === 'returning'}<section class="secondary-launcher card" aria-labelledby="secondary-launcher-title">
   <div>
     <h2 id="secondary-launcher-title">Saved-work and guided tools</h2>
@@ -394,9 +430,10 @@
       load={() => import('#lib/components/DashboardSecondaryWorkspaces.svelte')}
       props={{mode:firstUseTool || 'all',onsummarychange:refreshLocalSummary,savedFileOpenRequest}}
       onready={() => {
-        if (page.url.searchParams.get('review') === 'package'
+        const review = page.url.searchParams.get('review');
+        if ((review === 'package' || review === 'backup')
           && (document.activeElement === document.body || document.activeElement?.id === 'main-content')) {
-          const target = document.getElementById('investigation-package-title');
+          const target = document.getElementById(review === 'backup' ? 'workspace-archive-title' : 'investigation-package-title');
           target?.focus({ preventScroll: true });
           target?.scrollIntoView({ block: 'center' });
         }
@@ -410,11 +447,6 @@
 
 <style>
   .investigation-column{min-width:0}
-  @media(min-width:1151px){
-    .dashboard-start.prioritised{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(355px,1fr);gap:var(--section-gap);align-items:start}
-    .prioritised .dashboard-lookup{padding-block:12px;border-bottom:1px solid var(--border)}
-    .prioritised .recent-cases{margin-top:16px}
-  }
   .dashboard-lookup{padding-block:clamp(16px,2vh,24px) 6px;border-top:1px solid var(--border)}
   .dashboard-start:not(.prioritised) .dashboard-lookup>label{font-size:var(--text-lg)}
   .lookup-intent{font-size:var(--text-xs);color:var(--muted);margin:8px 0 0}
@@ -448,6 +480,29 @@
   .getting-started{container-type:inline-size}.getting-started-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.getting-started-grid>*{min-width:0}@container (max-width:1019px){.getting-started-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:539px){.getting-started-grid{grid-template-columns:minmax(0,1fr)}}.getting-started-action{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:start;min-width:0;padding:17px;text-align:left;color:var(--text)}button.getting-started-action{width:100%;font:inherit;cursor:pointer}.getting-started-action :global(svg){margin-top:1px;color:var(--accent)}.getting-started-action span{display:grid;gap:5px;min-width:0}.getting-started-action strong{font:650 var(--text-sm) var(--font-sans)}.getting-started-action small{color:var(--muted);font-size:var(--type-supporting-size);line-height:1.45;overflow-wrap:anywhere}.getting-started-action:hover,.getting-started-action:focus-visible{border-color:var(--accent);background:rgb(var(--accent-rgb) / .06)}
   .section-intro{max-width:760px;margin-bottom:14px}
   .section-intro h2{margin:3px 0 0;font:700 1.15rem var(--font-heading)}
-  .section-intro>p:not(.eyebrow){margin:7px 0 0;color:var(--muted);font-size:var(--text-sm);line-height:1.55}
   @media(max-width:760px){.secondary-launcher{align-items:stretch;flex-direction:column}.secondary-launcher button{width:100%}}
+  .recent-cases + .dashboard-lookup {margin-top:16px;border-top:1px solid var(--border);padding-top:16px}
+  .recent-cases .resume-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:4px 16px}
+  .recent-cases .resume-list a {display:grid;gap:4px;line-height:1.4;padding-block:8px;min-height:44px;overflow-wrap:anywhere}
+  .recent-cases header{display:flex;justify-content:space-between;align-items:center;gap:14px}
+  .recent-cases h2{font:650 1.12rem/1.4 var(--font-sans)}
+  .continue-work{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;min-height:48px;overflow-wrap:anywhere;margin-bottom:12px;border-bottom:1px solid var(--border);font-size:var(--text-sm);text-decoration:none}
+  .continue-work span{color:var(--muted)}
+  @media(max-width:630px){.dashboard-start .dashboard-lookup{padding:12px}.dashboard-start .dashboard-actions{margin-block:0}}
+  .schedule{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(22rem,100%),1fr));gap:24px;margin-block:24px}
+  .schedule h2{font-size:1.1rem;margin:0}
+  .schedule a{display:grid;gap:4px;border-top:1px solid var(--border);padding:10px 0;margin-top:8px;overflow-wrap:anywhere}
+  .schedule span,.schedule small{color:var(--muted);font-size:.89rem}
+  @media(min-width:1000px){
+    .dashboard-start.prioritised {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(20rem, 1fr);
+      align-items: start;
+      gap: var(--section-gap);
+    }
+    .dashboard-start .dashboard-lookup { margin: 0; padding-block: 12px; }
+    .dashboard-start:not(.prioritised) .dashboard-lookup:first-child { border-top: 0; }
+    .dashboard-lookup .dashboard-actions{margin-block:4px}
+    .dashboard-lookup .lookup-intent{margin-block:5px}
+  }
 </style>

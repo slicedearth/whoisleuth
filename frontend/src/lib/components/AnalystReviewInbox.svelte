@@ -68,9 +68,10 @@
   let priorityFilter = $state<AnalystReviewPriority | ''>('');
   let nextActionFilter = $state<AnalystReviewNextAction | ''>('');
   let evidenceFamilyFilter = $state<AnalystReviewEvidenceFamily | ''>('');
+  let newOnly = $state(false);
   let lifecycleFilter = $state<AnalystReviewLifecycleState | ''>('');
   const activeFilterCount = $derived([
-    kindFilter, sourceFilter, ageFilter, caseFilter.trim(), priorityFilter, nextActionFilter, evidenceFamilyFilter, lifecycleFilter,
+    newOnly, kindFilter, sourceFilter, ageFilter, caseFilter.trim(), priorityFilter, nextActionFilter, evidenceFamilyFilter, lifecycleFilter,
   ].filter(Boolean).length);
   let page = $state(1);
   /** Undefined until the reader chooses. The first item is then open beside the queue, or the queue comes first where only one of them fits. */
@@ -89,10 +90,11 @@
   const sourceOptions = $derived([...new Set(inbox.items.flatMap((item) => item.sourceIds))].sort());
   const evidenceFamilyOptions = $derived([...new Set(inbox.items.map((item) => item.evidenceFamily))].sort());
   const queues = $derived(analystReviewQueues(scopedItems, now));
+  const fresh = $derived(scopedItems.filter(item=>item.lifecycle.decision===null && item.lifecycle.state==='open'));
   const filteredByQueue = $derived.by(() => {
     if (selectedSubjectKey) return scopedItems.filter(item => item.subjectKey === selectedSubjectKey);
     if (attentionOnly) return scopedItems.filter(item => analystReviewItemNeedsAttention(item, now));
-    const items = queues[queue];
+    const items = newOnly ? fresh : queues[queue];
     return kindFilter ? items.filter(item => item.kind === kindFilter) : items;
   });
   const filtered = $derived(selectedSubjectKey ? filteredByQueue : filterAnalystReviewItems(filteredByQueue, {
@@ -108,7 +110,7 @@
   const currentPage = $derived(Math.min(page, pageCount));
   const visible = $derived(filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE));
   const expanded = $derived(expandedId !== undefined ? expandedId : narrow && !selectedSubjectKey ? null : visible[0]?.id);
-  const filterKey = $derived(JSON.stringify([attentionOnly, queue, focusedCaseId, selectedSubjectKey, kindFilter,
+  const filterKey = $derived(JSON.stringify([attentionOnly, newOnly, queue, focusedCaseId, selectedSubjectKey, kindFilter,
     sourceFilter, ageFilter, caseFilter, priorityFilter, nextActionFilter, evidenceFamilyFilter, lifecycleFilter]));
   $effect(() => { filterKey; page = 1; expandedId = undefined; titleShown = document.activeElement?.id === 'review-inbox-title'; });
   const currentItem = $derived(filtered.find(item => item.id === expanded));
@@ -127,7 +129,14 @@
     .map((family) => ({ family, ...inbox.admission.byEvidenceFamily[family] }))
     .filter((row) => row.totalAtLeast > 0));
 
-  function setQueue(value: AnalystReviewQueue) {
+  function revisit(state: AnalystReviewLifecycleState) {
+    resetDetailFilters();
+    setQueue('all');
+    lifecycleFilter = state;
+  }
+  function setQueue(value: AnalystReviewQueue, firstReview = false) {
+    if(lifecycleFilter==='suppressed')lifecycleFilter='';
+    newOnly = firstReview;
     const url = new URL(route.url.href);
     url.searchParams.delete('attention');
     url.searchParams.set('queue', value);
@@ -143,6 +152,7 @@
   }
 
   function resetDetailFilters() {
+    newOnly = false;
     kindFilter = '';
     sourceFilter = '';
     ageFilter = '';
@@ -188,6 +198,7 @@
     if (!current()) return { message: 'Review context changed before resume completed. No saved form was replayed.' };
     kindFilter = saved.filters.kind; sourceFilter = saved.filters.source; ageFilter = saved.filters.age;
     caseFilter = saved.filters.caseQuery; priorityFilter = saved.filters.priority; nextActionFilter = saved.filters.nextAction;
+    newOnly = false;
     evidenceFamilyFilter = saved.filters.evidenceFamily; lifecycleFilter = saved.filters.lifecycle;
     await tick();
     if (!current()) return { message: 'Review context changed before resume completed. No saved form was replayed.' };
@@ -252,16 +263,22 @@
 </script>
 
 {#snippet session()}
-  <ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />
+  {#if !newOnly}<ReviewSessionControl {position} onresume={resumeReview} resumeRequested={route.url.searchParams.get('resume') === '1'} />{/if}
 {/snippet}
 
+<svelte:window onkeydown={(event)=>{
+ if(!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.defaultPrevented||event.repeat
+   ||document.querySelector('dialog:modal')||(event.target as Element)?.closest('input,textarea,select,[contenteditable]'))return;
+ const by=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0;
+ if(by&&filtered[currentIndex+by]){event.preventDefault();void focusReview(currentIndex+by)}
+}}/>
 <section class="review-inbox card" aria-label="Review inbox" bind:this={inboxElement}>
   {#if emptyInbox}
     <div class="empty-start empty-state">
       <InvestigationSketch scene="inbox" />
       <h2 id="review-inbox-title" tabindex="-1">No retained review items</h2>
-      <p>Start a Lookup or open a Case to review the evidence behind a finding.</p>
-      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a><a class="btn" href="/cases">Open Cases</a><a href="/demo#case-practice">Practise with fictional evidence</a></div>
+      <p>Save an observation in a <a href="/cases">Case</a> to review changes here. <a href="/demo#case-practice">Try a practice Case</a>.</p>
+      <div class="toolbar"><a class="primary" href="/lookup">Investigate a domain</a></div>
     </div>
   {/if}
   {#if reviewDrafts.length}
@@ -299,20 +316,23 @@
       {#if attentionOnly}<p role="status">Attention needed · {filteredByQueue.length} {filteredByQueue.length === 1 ? 'item' : 'items'}</p>{/if}
     </div>
   {/if}
+    {#if newOnly}<p role="status">New findings only · No previous decision on file. <button type="button" class="text-link" onclick={()=>newOnly=false}>Show all</button></p>{/if}
   <div class="queue-settings">
   <div class="filters" role="group" aria-label="Review queue">
-    <select aria-label="Choose review queue" value={attentionOnly ? '' : queue}
+    <button class={['history-only',{active:newOnly}]} type="button" aria-pressed={newOnly} onclick={()=>{resetDetailFilters();setQueue('all',true)}}>New <span>{fresh.length}</span></button>
+        <button class={['history-only',{active:lifecycleFilter==='suppressed'}]} type="button" aria-pressed={lifecycleFilter==='suppressed'} onclick={()=>revisit('suppressed')}>Set aside <span>{scopedItems.filter(item=>item.lifecycle.state==='suppressed').length}</span></button>
+        <select aria-label="Choose review queue" value={attentionOnly || newOnly || lifecycleFilter==='suppressed' ? '' : queue}
       onchange={event => {
         const selected = ANALYST_REVIEW_QUEUE_OPTIONS.find(option => option.value === event.currentTarget.value);
         if (selected) setQueue(selected.value);
       }}>
-      {#if attentionOnly}<option value="" disabled>Attention needed ({filteredByQueue.length})</option>{/if}
+      {#if attentionOnly || newOnly || lifecycleFilter==='suppressed'}<option value="" disabled>{newOnly?'New':lifecycleFilter==='suppressed'?'Set aside':'Attention needed'} ({filteredByQueue.length})</option>{/if}
       {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
         <option value={option.value}>{option.label} ({queues[option.value].length})</option>
       {/each}
     </select>
     {#each ANALYST_REVIEW_QUEUE_OPTIONS as option}
-      <button type="button" class={{ active: !attentionOnly && queue === option.value }} aria-pressed={!attentionOnly && queue === option.value} onclick={() => setQueue(option.value)}>
+      <button type="button" class={{ active: !attentionOnly && !newOnly && lifecycleFilter!=='suppressed' && queue === option.value }} aria-pressed={!attentionOnly && !newOnly && lifecycleFilter!=='suppressed' && queue === option.value} onclick={() => setQueue(option.value)}>
         {option.label} <span>{queues[option.value].length}</span>
       </button>
     {/each}
@@ -383,9 +403,9 @@
         <ol class="review-queue">
           {#each visible as item (item.id)}
             <li class={{ inspected: expanded === item.id }}>
-              <button type="button" aria-label={`Inspect review: ${item.title}`} aria-describedby={`review-line-${encodeURIComponent(item.id)}`} aria-controls={`review-detail-${encodeURIComponent(item.id)}`} aria-pressed={expanded === item.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => expandedId = item.id)} onkeydown={event => openRetainedPeek(event, () => expandedId = item.id)}>
-                <strong>{item.title}</strong>
-                <span id={`review-line-${encodeURIComponent(item.id)}`}>{queueLine(item)}</span>
+              <button type="button" aria-controls={`review-detail-${encodeURIComponent(item.id)}`} aria-pressed={expanded === item.id} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => expandedId = item.id)} onkeydown={event => openRetainedPeek(event, () => expandedId = item.id)}>
+                <strong><span class="sr-only">Inspect review: </span>{item.title}</strong>
+                <span>{queueLine(item)}</span>
               </button>
             </li>
           {/each}
@@ -393,6 +413,11 @@
         <Pagination currentPage={currentPage} {pageCount} setPage={(value) => { page = value; expandedId = undefined; }} ariaLabel="Review inbox pages" />
       {/snippet}
       {#snippet children()}
+    <div class="lines wide-action">
+    <button type="button" class="text-link" aria-keyshortcuts="Alt+ArrowUp" disabled={currentIndex<=0} onclick={()=>focusReview(currentIndex-1)}>Previous</button>
+    · {currentIndex+1} of {filtered.length} ·
+    <button type="button" class="text-link" data-console-action="review-inbox" aria-keyshortcuts="Alt+ArrowDown" disabled={currentIndex>=filtered.length-1} onclick={()=>focusReview(currentIndex+1)}>Next</button>
+    </div>
     <ol class="items" bind:this={itemsElement}>
       {#key restoreRevision}
       {#each visible as item, index (item.id)}
@@ -434,7 +459,9 @@
       </details>
     </div>
   {/if}
+  {#if !emptyInbox && inbox.limitations.length}
   <details class="review-scope"><summary>Review scope and limitations</summary><ul class="limitations">{#each inbox.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>
+  {/if}
 </section>
 
 <style>
@@ -491,5 +518,15 @@
     .filters button{display:none}
     .filters select{display:block;min-width:0;width:100%;min-height:44px;font-size:var(--text-sm)}
     .filters button,.detail-filters select,.detail-filters input,.detail-filters .reset{min-height:44px}
+  }
+  .empty-start {grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 12px}
+  .empty-start :global(svg){width:50px;margin:0}
+  .empty-start :is(p,.toolbar){grid-column:1/-1;margin:2px 0}
+  .empty-start p{font:400 .9rem/1.55 var(--font-sans);color:var(--muted)}
+
+  .review-inbox .filters button.history-only{display:flex}
+  @media(min-width:901px){
+   .review-inbox .filters button{border:0;border-radius:4px;font-size:.86rem;min-height:38px}
+   .review-inbox .filters button.active{background:var(--selection-surface);box-shadow:inset 0 -2px var(--interface-accent)}
   }
 </style>

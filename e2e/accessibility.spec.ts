@@ -129,7 +129,7 @@ for (const theme of ['dark', 'light'] as const) {
     await useTheme(page, theme);
     for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(viewport);
-      await page.goto('/resources');
+      await page.goto('/resources#topics');
       await expect(page.getByRole('heading', { name: 'Evidence guides', exact: true }).last()).toBeVisible();
       await expect(page.getByRole('region', { name: 'Evidence guides', exact: true })).toHaveCount(1);
       if (viewport.width < 1080) {
@@ -355,12 +355,13 @@ test('scans authenticated mobile assets, drawer and registry details', async ({ 
 
   await page.goto('/lookup');
   await expect(page.getByRole('heading', { name: 'Lookup', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
   await expect(page.getByRole('button', { name: 'Close navigation' })).toBeFocused();
   await expectNoAccessibilityViolations(page, testInfo, 'console-drawer-dark-mobile');
 
   await page.goto('/registry-support');
   await expect(page.getByRole('heading', { name: 'Registry support', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Catalogue', exact: true }).click();
   await page.getByLabel('Suffix or capability').fill('bv');
   await page.getByText('Review BV profile', { exact: true }).click();
   await expectNoAccessibilityViolations(page, testInfo, 'console-registry-support-expanded-dark-mobile');
@@ -406,18 +407,15 @@ test('scans populated Lookup, Bulk, and guided-investigation states', async ({ p
   await page.goto('/lookup');
   await page.locator('#query').fill('portal.example.test');
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
-  const visibility = page.getByRole('group', { name: 'Evidence family visibility' });
-  const collapseAll = visibility.getByRole('button', { name: 'Collapse all' });
-  const expandAll = visibility.getByRole('button', { name: 'Expand all' });
-  await expect(collapseAll).toHaveAttribute('aria-disabled', 'true');
-  await expandAll.click();
-  await expect(expandAll).toBeFocused();
-  await expect(expandAll).toHaveAttribute('aria-disabled', 'true');
-  await collapseAll.click();
-  await expect(collapseAll).toBeFocused();
-  await expect(collapseAll).toHaveAttribute('aria-disabled', 'true');
-  await expandAll.click();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
+  const layout = page.getByRole('group', { name: 'Reading layout' });
+  const full = layout.getByRole('button', { name: 'Full report' });
+  const single = layout.getByRole('button', { name: 'One section' });
+  await full.click();
+  await expect(single).toBeFocused();
+  await single.click();
+  await expect(full).toBeFocused();
+  await full.click();
   await page.locator('details.detailed-assessment > summary').click();
   const registrySource = page.locator('.sources > details').first();
   await registrySource.locator(':scope > summary').click();

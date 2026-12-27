@@ -3,19 +3,20 @@
   import { discoveryFamilyPreviews, FAMILY_PREVIEW_REFERENCE, type KeyboardLayoutId } from '#lib/analysis/discovery-family-preview.ts';
 
   let { families, keyboardLayout, hasResults }: {
+    hasResults: boolean;
     families: readonly string[];
     keyboardLayout: KeyboardLayoutId;
-    hasResults: boolean;
   } = $props();
 
   const previews = $derived(discoveryFamilyPreviews(families, keyboardLayout));
-  // The examples explain a run before it happens. Afterwards the results matter more.
-  let chosen = $state<boolean | null>(null);
-  const open = $derived(chosen ?? !hasResults);
+  let open = $state(false);
+  $effect(() => {
+    if (hasResults) open = false;
+  });
 </script>
 
 {#if previews.length}
-  <details class="family-preview" {open} ontoggle={event => { if (event.currentTarget.open !== open) chosen = event.currentTarget.open; }}>
+  <details class="family-preview" bind:open>
     <summary>One example from each family <span>({previews.length})</span></summary>
     {#if open}
       <p>Fictional examples based on <strong>{FAMILY_PREVIEW_REFERENCE}</strong>. They are not made from your input or added to the results.</p>

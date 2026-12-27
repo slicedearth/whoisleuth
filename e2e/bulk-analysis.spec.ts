@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { capturedWebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { collectDnsIntelligence } from '../lib/dns-intelligence.mts';
 import { expect, test } from './fixtures';
-import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { boundingBox, currentBrowserLocalDocument, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits, expectNoHorizontalScrollContainers, failBrowserLocalCollectionReads, failNextBrowserLocalManifestWrite, failBrowserLocalReads, holdBrowserLocalReads, holdBrowserLocalTransaction, lookupDomainIdentity, migrateLegacyBrowserData, openBulkFilters, openBulkOutput, openBulkWorkspaceTools, pseudoContent, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { createCase } from '../packages/cases/case-model.mts';
 import { invalidDomains } from './bulk-analysis-fixtures';
 
@@ -33,10 +33,8 @@ for (const collected of [true, false]) {
       await expect(page.getByText('Loading saved Brand Profile context.', { exact: false })).toHaveCount(0);
       await page.locator('#domains').fill('retained-navigation.example');
     }
-    const nav = page.locator('#console-navigation');
     const navigate = async (destination: 'Dashboard' | 'Bulk') => {
-      const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
-      if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+      const nav = page.locator(collected ? '#console-navigation' : '.phone-nav');
       await nav.getByRole('link', { name: destination, exact: true }).click();
     };
     await navigate('Dashboard');
@@ -51,13 +49,13 @@ for (const collected of [true, false]) {
         await navigate('Bulk');
         await expect(page).toHaveURL('/bulk');
         await expect(page.locator('#domains')).toHaveValue(expected.input);
-        await expect(page.getByRole('combobox', { name: 'Scan mode', exact: true })).toHaveValue(expected.mode);
-        await expect(page.getByRole('combobox', { name: 'Request pacing', exact: true })).toHaveValue(expected.pacing);
+        await expect(page.getByRole('group', { name: 'Scan mode' }).getByRole('radio', { name: expected.mode })).toBeChecked();
+        await expect(page.getByRole('group', { name: 'Request pacing' }).getByRole('radio', { name: expected.pacing })).toBeChecked();
         await expect(page.locator('#results')).toHaveCount(0);
         await expect(page.getByText('Loading saved Brand Profile context.', { exact: false })).toBeVisible();
         await page.locator('#domains').fill(draft.input);
-        await page.getByRole('combobox', { name: 'Scan mode', exact: true }).selectOption(draft.mode);
-        await page.getByRole('combobox', { name: 'Request pacing', exact: true }).selectOption(draft.pacing);
+        await page.getByRole('group', { name: 'Scan mode' }).getByRole('radio', { name: draft.mode }).check();
+        await page.getByRole('group', { name: 'Request pacing' }).getByRole('radio', { name: draft.pacing }).check();
         await expect(page.getByRole('button', { name: /^Scan(?: \d+)? domains?$/u })).toBeDisabled();
         await navigate('Dashboard');
         await expect(page).toHaveURL('/dashboard');
@@ -68,8 +66,8 @@ for (const collected of [true, false]) {
     await navigate('Bulk');
     await expect(page.getByText('Brand Profile context is unavailable.', { exact: false })).toBeVisible();
     await expect(page.locator('#domains')).toHaveValue(expected.input);
-    await expect(page.getByRole('combobox', { name: 'Scan mode', exact: true })).toHaveValue(expected.mode);
-    await expect(page.getByRole('combobox', { name: 'Request pacing', exact: true })).toHaveValue(expected.pacing);
+    await expect(page.getByRole('group', { name: 'Scan mode' }).getByRole('radio', { name: expected.mode })).toBeChecked();
+    await expect(page.getByRole('group', { name: 'Request pacing' }).getByRole('radio', { name: expected.pacing })).toBeChecked();
     if (collected) {
       await expect(page.locator('#results')).toContainText('retained-navigation.example');
       await expect(page.locator('.status')).toContainText('Withheld profile-derived trust');
@@ -196,7 +194,7 @@ test('a long list keeps column labels visible without taking over the phone edit
   await selectBulkResultView(page, 'List');
   const frame = page.locator('.results-table');
   await expect(frame.locator('td[data-label="Domain"]')).toHaveCount(10);
-  await expect(frame.locator('.source-label').first()).toHaveText('Sources complete');
+  await expect(frame.locator('.source-label').first()).toHaveText('Registration: complete · Web: unknown');
   await expect(frame).toHaveAttribute('tabindex','0');
   await frame.focus();
   const heading = frame.getByRole('columnheader').first();
@@ -265,20 +263,20 @@ test('canonicalises equivalent hostnames into one request per registrable target
 });
 
 test('offers bounded request pacing and preserves the operator choice during console navigation', async ({ page }) => {
-  const pacing = page.getByLabel('Request pacing');
-  await expect(pacing).toHaveValue('standard');
-  await expect(page.locator('.mode-help')).toContainText('at most 8 lookups run in parallel');
+  const pacing = page.getByRole('group', { name: 'Request pacing' });
+  await expect(pacing.getByRole('radio', { name: 'Standard' })).toBeChecked();
+  await expect(page.locator('.mode-help')).toContainText('Up to 8 at once');
 
-  await pacing.selectOption('gentle');
-  await expect(page.locator('.mode-help')).toContainText('at most 2 lookups run in parallel');
+  await pacing.getByRole('radio', { name: 'Gentle' }).check();
+  await expect(page.locator('.mode-help')).toContainText('Up to 2 at once');
   await page.locator('#console-navigation').getByRole('link', { name: /^Dashboard/u }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
   await page.locator('#console-navigation').getByRole('link', { name: /^Bulk/u }).click();
   await expect(page.getByRole('heading', { name: 'Bulk', exact: true })).toBeVisible();
-  await expect(page.getByLabel('Request pacing')).toHaveValue('gentle');
+  await expect(pacing.getByRole('radio', { name: 'Gentle' })).toBeChecked();
 
-  await page.getByLabel('Scan mode').selectOption('deep');
-  await expect(page.locator('.mode-help')).toContainText('at most 1 lookup runs in parallel');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
+  await expect(page.locator('.mode-help')).toContainText('Up to 1 at once');
 });
 
 test('keeps the Bulk queue available when browser-local context cannot be loaded', async ({ page }) => {
@@ -393,7 +391,7 @@ test('retains successfully loaded Bulk context when one collection is unavailabl
   await openBulkWorkspaceTools(page);
   await expect(page.getByRole('heading', { name: 'Retained partial context' })).toBeVisible();
   await expect(page.locator('#domains')).toBeEditable();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await expect(page.getByRole('button', { name: 'Indicator eligibility unavailable' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Export \d+ reviewed indicators/u })).toHaveCount(0);
 });
@@ -485,10 +483,11 @@ test('keeps case-derived indicator eligibility unavailable when Cases cannot be 
   await page.locator('.bulk-sessions article', { hasText: 'Unavailable case review' }).getByRole('button', { name: 'Load' }).click();
 
   await openBulkFilters(page);
-  await expect(page.getByText(/Case dispositions could not be read, so indicator eligibility is unavailable/u)).toBeVisible();
   const caseFilter = page.locator('.advanced-filters label.field').filter({ hasText: /^Case state/u }).locator('select');
   await expect(caseFilter).toBeDisabled();
   await expect(caseFilter).toContainText('Case evidence unavailable');
+  await openBulkOutput(page);
+  await expect(page.getByText(/Case dispositions could not be read, so indicator eligibility is unavailable/u)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Indicator eligibility unavailable' })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Export 0 reviewed indicators/u })).toHaveCount(0);
 });
@@ -506,6 +505,7 @@ test('a small scan completes and reports the correct error count', async ({ page
   await expect(outcomes.locator('div', { hasText: 'Failed' })).toContainText(String(domains.length));
   await expect(outcomes.locator('div', { hasText: 'Pending' })).toContainText('0');
   // Only the server's own invalid-query rejection removes Case creation.
+  await page.locator('#result-filters-toggle').click();
   await expect(page.locator('td[data-label="Case"]').first()).toBeVisible();
   await expect(page.getByRole('button', { name: /^Create case for / })).toHaveCount(0);
   await expect(page.locator('td[data-label="Case"]').getByText('Rejected as not a lookup target')).toHaveCount(domains.length);
@@ -519,7 +519,7 @@ test('a completed scan leads with results and keeps its inputs one step away', a
   await page.setViewportSize({ width: 390, height: 844 });
   const queue = page.locator('#domains');
   await expect(queue).toBeVisible();
-  await page.getByLabel('Scan mode').selectOption('fast');
+  await page.getByRole('radio', { name: 'Fast', exact: true }).check();
   await queue.fill('leading.example\nsecond.example');
   await page.getByRole('button', { name: 'Scan 2 domains', exact: true }).click();
   const summary = page.getByRole('region', { name: /^Completed scan: 2 domains · Fast$/u });
@@ -709,7 +709,7 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   const domains = ['mobile-one.example', 'mobile-two.example', 'mobile-three.example'];
   await runBulkScan(page, domains);
 
-  const workspaceToggle = page.getByRole('button', { name: /Workspace tools/u });
+  const workspaceToggle = page.getByRole('button', { name: /^Sessions\b/u });
   await expect(workspaceToggle).toHaveAttribute('aria-expanded', 'false');
   const savedSessionsHeading = page.locator('#bulk-sessions-title');
   await expect(savedSessionsHeading).toHaveCount(0);
@@ -732,7 +732,7 @@ test('keeps mobile Bulk review focused while making secondary tools discoverable
   await expect(registrarCell).toBeHidden();
   await firstRow.getByRole('button', { name: `Show details for ${domains[0]}` }).click();
   await expect(registrarCell).toBeVisible();
-  await expect(websiteCell).toHaveText('Not collected · MX+SPF');
+  await expect(websiteCell).toHaveText('Not collected · MX+SPF', { useInnerText: true });
   const riskToggle = firstRow.getByLabel(`Risk factors for ${domains[0]}:`);
   await riskToggle.click();
   const explanation = page.getByRole('region', { name: `Risk explanation for ${domains[0]}`, exact: true });
@@ -806,7 +806,7 @@ test('keeps an expected missing registry protocol out of limited Bulk outcomes',
       }),
     });
   });
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['example.dev', 'example.gt', 'example.com']);
   await openBulkFilters(page);
 
@@ -883,7 +883,7 @@ test('supports focused review and an evidence-qualified two-domain comparison', 
       }),
     });
   });
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['left-review.example', 'right-review.example']);
   await selectBulkResultView(page, 'Review');
 
@@ -1130,6 +1130,7 @@ test('a malformed successful response remains an explicit failure in exports and
   })).toBe(true);
   await expect(row.locator('td[data-label="Domain"]')).toContainText('Bulk lookup returned an invalid response.');
 
+  await openBulkOutput(page);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export CSV' }).click();
   const download = await downloadPromise;
@@ -1156,6 +1157,7 @@ test('a malformed successful response remains an explicit failure in exports and
 });
 
 test('results stay a sortable table at desktop width', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const domains = invalidDomains(5);
   await runBulkScan(page, domains, { failed: domains.length });
   await openBulkFilters(page);
@@ -1215,18 +1217,19 @@ test('sorts complete results by registration, confidence, website, registrar, an
   await page.getByLabel('Order').selectOption('-1');
   await expect.poll(domains).toEqual(['bravo.example', 'alpha.example', 'charlie.example']);
 
+  await page.locator('#result-filters-toggle').click();
   await page.getByRole('button', { name: /^Registration/ }).click();
   await expect.poll(domains).toEqual(['alpha.example', 'bravo.example', 'charlie.example']);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByLabel('Mobile result sort')).toBeVisible();
   await openBulkFilters(page);
+  await expect(page.getByLabel('Mobile result sort')).toBeVisible();
   await expect(page.getByLabel('Order')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 
 test('keeps partial Bulk Risk evidence inconclusive and outside the comparable sort cohort', async ({ page }) => {
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await page.route('**/api/lookup?*', async (route) => {
     const domain = new URL(route.request().url()).searchParams.get('q') || '';
     const limited = domain === 'partial-risk.example';
@@ -1252,11 +1255,11 @@ test('keeps partial Bulk Risk evidence inconclusive and outside the comparable s
   const partial = page.locator('.results-table tbody tr', { hasText: 'partial-risk.example' });
   const settled = page.locator('.results-table tbody tr', { hasText: 'settled-risk.example' });
   const web = page.locator('.results-table tbody tr', { hasText: 'partial-web.example' });
-  await expect(settled.locator('td[data-label="Risk"]')).toContainText('Lower');
+  await expect(settled.locator('td[data-label="Risk"]')).toContainText('Low priority');
   await expect(partial.locator('td[data-label="Risk"]')).toContainText('Inconclusive');
-  await expect(partial.locator('td[data-label="Risk"]')).not.toContainText('Lower');
+  await expect(partial.locator('td[data-label="Risk"]')).not.toContainText('Low priority');
   await expect(web.locator('td[data-label="Risk"]')).toContainText('Inconclusive');
-  await expect(web.locator('td[data-label="Risk"]')).not.toContainText('Lower');
+  await expect(web.locator('td[data-label="Risk"]')).not.toContainText('Low priority');
   await expect(page.getByText(/Risk sorting compares 1 of 3 rows/u)).toBeVisible();
   await expect(page.getByText(/2 incompatible or inconclusive rows sort last/u)).toBeVisible();
   await expect(page.locator('.results-table tbody td[data-label="Domain"] strong')).toHaveText([
@@ -1354,10 +1357,15 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
     const disposition = single.getByRole('combobox', { name: 'Disposition for one-case.example' });
     await expectOptionTextFits(disposition, 'all');
+    // A desktop list scrolls independently; focusing the field must reveal the entire control.
+    await disposition.focus();
+    await expect(disposition).toBeFocused();
     const clipped = await disposition.evaluate(select => {
       const table = select.closest('.results-table')!.getBoundingClientRect();
+      const domain = select.closest('tr')!.querySelector('td[data-label="Domain"]')!;
+      const left = getComputedStyle(domain).position === 'sticky' ? domain.getBoundingClientRect().right : table.left;
       const control = select.getBoundingClientRect();
-      return Math.max(table.left - control.left, control.right - table.right);
+      return Math.max(left - control.left, control.right - table.right);
     });
     expect(clipped, `Disposition control clipped at ${width}px`).toBeLessThanOrEqual(1);
     if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`bulk-case-grouping-${width}-${theme}.png`) });
@@ -1397,7 +1405,7 @@ test('the two-domain comparison focuses on differences or unresolved rows withou
       diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     }) });
   });
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await runBulkScan(page, ['alpha-focus.example', 'bravo-focus.example']);
   await selectBulkResultView(page, 'Analysis');
   await page.getByRole('button', { name: /^Domain comparison\b/u }).click();

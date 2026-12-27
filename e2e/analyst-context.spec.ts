@@ -71,13 +71,13 @@ test('saved context stays dormant until keyboard activation and then renders a p
 
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Clear query' }).click();
+  await expect(page.getByRole('heading', { name: 'Saved context' })).toBeHidden();
+  await page.locator('#query').fill('saved-context');
   const closeButton = page.getByRole('button', { name: 'Close saved context' });
   await expect(closeButton).toBeEnabled();
   await closeButton.click();
-  await expect(page.getByRole('button', { name: 'Open saved context' })).toBeDisabled();
   await expect.poll(() => scriptRequests.length).toBeGreaterThan(scriptCountBeforeOpen);
   await expect.poll(() => page.evaluate(() => (window as typeof window & { __savedContextManifestReads?: number }).__savedContextManifestReads || 0)).toBe(4);
-  await expect(page.locator('#lookup-saved-context-results .state')).toHaveText('Enter a target before opening saved context.');
   const scriptCountAfterImport = scriptRequests.length;
   const readCountAfterImport = await page.evaluate(() => (window as typeof window & { __savedContextManifestReads?: number }).__savedContextManifestReads || 0);
   await page.locator('#query').fill('saved-context');

@@ -26,6 +26,10 @@ export type LookupWorkflowState = LookupRequestDraft & {
   receivedAtMs?: number;
   error: string;
   result: LookupHttpResponse | null;
+  reading?: {
+    requestedSource: string; summaryMode: string; topic: string; showReport: boolean;
+    selected: string[]; sections: string[]; y: number; generation: number;
+  };
 };
 
 export type BulkWorkflowState<Result> = {
@@ -47,6 +51,7 @@ export type BulkWorkflowState<Result> = {
   /** Presentation only; these never form part of an exported or saved scan. */
   listDisclosures?: BulkListDisclosures;
   queueSummary?: BulkQueueSummary | null;
+  queueReading?: {domain: string | null; y: number; advance: boolean; progress: boolean; filters: boolean};
   lookupOrigin?: string | null;
   page: number;
   status: string;

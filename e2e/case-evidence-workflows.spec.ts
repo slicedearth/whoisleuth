@@ -809,6 +809,7 @@ test.describe('case report export', () => {
 
     await page.getByRole('link', { name: 'All Cases', exact: true }).click();
     const downloadPromise = page.waitForEvent('download');
+    await page.locator('.file-tools > summary').click();
     await page.locator('.case-toolbar .top-actions button', { hasText: 'Export Cases JSON' }).click();
     const download = await downloadPromise;
     const body = await (await download.createReadStream()).toArray();

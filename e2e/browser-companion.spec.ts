@@ -187,7 +187,7 @@ test('the unpacked companion previews one selected link and hands it to private 
 
     // Preview-to-intake: the saved link file opens in WHOISleuth's local intake review.
     await page.goto('/lookup');
-    await page.getByText('Review a message, link or selected file', { exact: true }).click();
+    await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Message, link or file', exact: true }).click();
     const intake = page.locator('details.intake');
     await intake.getByLabel('Input type').selectOption('text');
     await intake.getByLabel('Or select a text file', { exact: true }).setInputFiles({ name: 'whoisleuth-intake-link.txt', mimeType: 'text/plain', buffer: Buffer.from(linkText) });

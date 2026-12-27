@@ -107,7 +107,8 @@ export class LookupSectionNavigation {
       if (!(event.target instanceof Element)) return;
       const link = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
       const href = link?.getAttribute('href') ?? '';
-      if (!link || !lookupEvidenceFamilyForHref(href)) return;
+      // The index switches panes in place; only references in the evidence jump to an anchor.
+      if (!link || link.closest('.local-nav-shell') || !lookupEvidenceFamilyForHref(href)) return;
       event.preventDefault();
       onfollow?.(link);
       void this.navigate(href);

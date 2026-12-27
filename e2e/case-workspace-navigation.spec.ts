@@ -152,6 +152,7 @@ for (const kind of ['note', 'tags'] as const) {
     await page.getByRole('link', { name: 'All Cases', exact: true }).click();
     await expect.poll(() => prompts.length).toBe(1);
     await expect(input).toHaveValue(draft);
+    await page.locator('.case-more > summary').click();
     await page.getByRole('link', { name: 'Review follow-up', exact: true }).click();
     await expect.poll(() => prompts.length).toBe(2);
     await expect(input).toHaveValue(draft);
@@ -359,7 +360,7 @@ test('Case detail replaces the list and returns to its retained filters and focu
   await expect(page.getByRole('textbox', { name: /^Additional tags/, includeHidden: true })).toBeHidden();
   await expect(page.getByRole('group', { name: 'Retained Case records' })).toContainText('1 snapshot');
   const detail = page.locator('[data-case-detail="workspace-first"]');
-  await detail.getByText('Case details and options', { exact: true }).click();
+  await detail.getByText('Manage Case', { exact: true }).click();
   await openCaseSection(page, 'History');
   for (const [label, value] of [['Case update time', updatedAt], ['Case opening time', openedAt], ['note time', noteAt]] as const) {
     const control = detail.getByRole('button', { name: new RegExp(`Copy exact ${label}:`, 'u') });
@@ -488,21 +489,15 @@ test('Case sections retain reading position and keep the assessment evidence and
     for (const [width, height] of [[320, 700], [390, 844], [1024, 768], [1280, 720], [2560, 1440]] as const) {
       await page.setViewportSize({ width, height });
       await expect(evidence).toBeVisible();
-      if (width <= 600) {
-        const selector = nav.getByRole('combobox', { name: 'Case section', exact: true });
-        await expect(selector).toBeVisible();
-        await expect(selector).toHaveValue('assessment');
-        await expect(selector.locator('option')).toHaveText(['Summary', 'Evidence', 'Assessment', 'Response', 'History']);
-        expect((await selector.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-        await expect(nav.getByRole('link', { includeHidden: true })).toHaveCount(5);
-        await expect(nav.getByRole('link', { name: 'Evidence', includeHidden: true })).toBeHidden();
-      } else {
-        await expect(nav.getByRole('link')).toHaveCount(5);
-        expect(await nav.getByRole('link').evaluateAll(links => links.every(link => {
-          const range = document.createRange(); range.selectNodeContents(link);
-          return range.getClientRects().length === 1 && link.scrollWidth <= link.clientWidth;
-        }))).toBe(true);
-      }
+      const destinations = nav.getByRole('link');
+      await expect(destinations).toHaveText(['Summary', 'Evidence', 'Assessment', 'Response', 'History']);
+      await expect(nav.getByRole('link', { name: 'Assessment' })).toHaveAttribute('aria-current', 'page');
+      expect(await destinations.evaluateAll(links => links.every(link => {
+        const range = document.createRange();
+        range.selectNodeContents(link);
+        return range.getClientRects().length === 1 && link.scrollWidth <= link.clientWidth &&
+          (window.innerWidth > 600 || link.getBoundingClientRect().height >= 44);
+      }))).toBe(true);
       const layout = await evidence.evaluate(element => {
         const evidence = element.getBoundingClientRect();
         const draft = document.querySelector('.assessment-draft')!.getBoundingClientRect();
@@ -550,6 +545,7 @@ test('legacy response deep links still open the packet and Case follow-up keeps 
   await expect(page.locator('#case-response-preflight-workspace-first > summary')).toBeInViewport({ ratio: 1 });
   await page.goForward();
   await expect(page.getByRole('textbox', { name: 'Add note', exact: true })).toHaveValue('Keep this draft through response navigation');
+  await page.locator('.case-more > summary').click();
   await Promise.all([
     page.waitForEvent('dialog').then(async dialog => {
       try {

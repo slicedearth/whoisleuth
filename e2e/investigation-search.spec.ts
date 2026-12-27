@@ -1,6 +1,6 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { openTabReferences, currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectFocusedResultsVisible, expectNoHorizontalOverflow, failBrowserLocalCollectionReads, failBrowserLocalReads, holdBrowserLocalReads, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
 import { openCaseSection } from './console-navigation';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
 import { productionChunkPath } from './production-build';
@@ -185,7 +185,7 @@ test('retained identity navigation restores the exact query and source view afte
   await expect(openPin).toBeVisible();
   await expect(history.getByLabel('From date (UTC)')).toHaveValue('2026-07-01');
   await expect(history.getByLabel('Saved collection')).toHaveValue('cases');
-  await page.getByText('Tab references', { exact: true }).click();
+  await openTabReferences(page);
   await page.getByText(/^Navigation trail ·/u).and(page.locator('summary')).click();
   const trail = page.getByRole('navigation', { name: 'Visited Console contexts', exact: true });
   await expect(trail.getByRole('link')).toHaveCount(3);
@@ -292,7 +292,7 @@ test('optional retained topology preserves full source list, long identity pivot
     'whoisleuth-campaigns-v1': currentBrowserLocalDocument('campaigns', { campaigns: [campaign('topology-campaign', 'Long-name topology review', [first, second])] }),
   });
   const featured = page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for /u });
-  const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
+  const otherCases = page.getByRole('region', { name: 'Continue a Case', exact: true }).getByRole('listitem').getByRole('link');
   await expect(featured.or(otherCases)).toHaveCount(3);
   expect(await featured.or(otherCases).evaluateAll(links => links.map(link => link.getAttribute('href')).sort()))
     .toEqual(['/cases?case=topology-first', '/cases?case=topology-independent', '/cases?case=topology-second']);
@@ -615,7 +615,7 @@ test('dashboard distinguishes pending counts from unavailable collections', asyn
   await expect(pending.getByRole('heading', { name: 'Preparing your Dashboard' })).toBeVisible();
   await expect(pending).not.toContainText('Unavailable');
   await expect(pending).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toBeVisible();
 });
 
 test('dashboard preserves fulfilled counts and search when one local collection is unavailable', async ({ page }) => {
@@ -625,7 +625,7 @@ test('dashboard preserves fulfilled counts and search when one local collection 
   await page.locator('#console-navigation').getByRole('link', { name: /^Dashboard/u }).click();
   await openDashboardSecondaryWorkspaces(page);
 
-  const recent = page.getByRole('region', { name: 'Recent Cases', exact: true });
+  const recent = page.getByRole('region', { name: 'Continue a Case', exact: true });
   await expect(recent.getByRole('listitem')).toHaveCount(1);
   await expect(recent.getByRole('link', { name: /^Watchlists/ })).toContainText('Unavailable');
   await expect(recent.getByRole('link', { name: /^Brand profiles/ })).toContainText('13');

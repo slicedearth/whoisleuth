@@ -21,7 +21,7 @@ test('selected proof files are reviewed locally with separate cryptographic resu
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  const summary = replay.locator(':scope > summary');
+  const summary = page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true });
   await expect(summary).toBeVisible();
   const proof = replay.locator('details.proof-review');
   await expect(proof).toHaveCount(0);
@@ -70,7 +70,7 @@ test('a Static CT checkpoint and hash tiles are reviewed in the console with the
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const proof = replay.locator('details.proof-review');
   await proof.locator(':scope > summary').click();
   await proof.getByRole('combobox', { name: 'Proof family', exact: true }).selectOption('static_ct');
@@ -178,7 +178,7 @@ test('previews only the supplied Zeek rows for the exact saved Lookup host and s
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).click();
   const host = 'observed.example.test';
   const chooseReplay = replay.getByLabel('Choose evidence JSON');
   await chooseReplay.setInputFiles({ name: 'lookup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence(host))) });
@@ -229,7 +229,7 @@ test('offline replay uses isolated graph identifiers and has no live evidence li
   await page.goto('/lookup');
   const requestBaseline = lookupRequests;
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).click();
   await selectReplayFile(replay, 'primary', 'lookup.json',
     readFileSync(resolve(process.cwd(), 'test/fixtures/cli-lookup-v1.json')));
   await expect(replay.getByRole('alert')).toContainText('whoisleuth export');
@@ -306,7 +306,7 @@ test('offline replay checks selected bytes and labels both copies independently'
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const text = JSON.stringify(replayEvidence('example.test'));
   const marked = Buffer.concat([Buffer.from(`\uFEFF${text}`), Buffer.alloc(4 * 1024 * 1024, 0x20)]), plain = Buffer.from(text);
   const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -329,7 +329,7 @@ test('a replay Case handoff separates the requested host from the inspected page
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const target = 'alias.example';
   const origin = 'https://portfolio.example';
   for (const capturedBodyBytes of [0, 180]) {
@@ -362,7 +362,7 @@ test('backwards keyboard focus keeps the replay picker below the fixed header', 
   await page.setViewportSize({ width: 320, height: 480 });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const input = replay.getByLabel('Choose evidence JSON', { exact: true });
   const picker = input.locator('..');
   const checksum = replay.getByRole('textbox', { name: /^Expected SHA-256/u });
@@ -388,7 +388,7 @@ test('a replay comparison fits its disclosure at 320px with enlarged text', asyn
   await page.goto('/lookup');
   await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   await replay.getByLabel('Choose evidence JSON', { exact: true }).setInputFiles({
     name: 'first.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('example.test', 'Registrar A'))),
   });
@@ -425,7 +425,7 @@ test('a replay comparison fits its disclosure at 320px with enlarged text', asyn
 test('replacing a replay capture clears the completed comparison', async ({ page }) => {
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const primary = replay.getByLabel('Choose evidence JSON', { exact: true });
   await primary.setInputFiles({
     name: 'primary.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence('primary.example.test', 'Registrar A'))),
@@ -447,8 +447,8 @@ test('replacing a replay capture clears the completed comparison', async ({ page
 test('a delayed replay comparison cannot rebind to a replacement primary capture', async ({ page }, testInfo) => {
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').focus();
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).focus();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   if (captureVisualEvidenceEnabled()) {
     for (const theme of ['dark', 'light'] as const) {
       await useTheme(page, theme);
@@ -521,7 +521,7 @@ test('offline replay reports when local file processing cannot start', async ({ 
   await page.route('**/api/lookup**', route => { requests++; return route.abort(); });
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').press('Enter');
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).press('Enter');
   const input = replay.getByLabel('Choose evidence JSON', { exact: true });
   await input.setInputFiles({
     name: 'evidence.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(replayEvidence())),
@@ -532,11 +532,13 @@ test('offline replay reports when local file processing cannot start', async ({ 
   expect(requests).toBe(0);
 });
 
-test('an arriving Lookup does not take focus out of an open offline replay', async ({ page }) => {
+test('replay waits for the live check and returns to its retained result without another request', async ({ page }) => {
   const domain = 'focus-replay.invalid';
   const request = deferred<void>();
+  let collections = 0;
   const answer = deferred<void>();
   await page.route('**/api/lookup?*', async route => {
+    collections++;
     request.resolve();
     await answer.promise;
     await route.fulfill({ json: sectionedLookupFixture(domain) });
@@ -546,18 +548,21 @@ test('an arriving Lookup does not take focus out of an open offline replay', asy
     await page.locator('#query').fill(domain);
     await page.getByRole('button', { name: 'Run lookup' }).click();
     await request.promise;
-    const replay = page.locator('details.replay');
-    await replay.locator(':scope > summary').press('Enter');
-    const file = replay.locator('input[type="file"]').first();
+    const switcher = page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true });
+    await expect(switcher).toBeDisabled();
+    answer.resolve();
+    const result = page.locator('#result');
+    await expect(result).toBeVisible();
+    await switcher.press('Enter');
+    const file = page.locator('details.replay input[type="file"]').first();
     await file.focus();
     await expect(file).toBeFocused();
-    answer.resolve();
-    await expect(page.locator('#result')).toBeVisible();
-    const options = page.getByRole('button', { name: 'Lookup options' });
-    await expect(options).toHaveAttribute('aria-expanded', 'true');
-    await expect(file).toBeFocused();
-    await options.press('Enter');
+    await expect(result).toBeHidden();
+    await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Lookup', exact: true }).press('Enter');
     await expect(file).toBeHidden();
+    await expect(result).toBeVisible();
+    await expect(result).toContainText(domain);
+    expect(collections).toBe(1);
   } finally {
     answer.resolve();
   }
@@ -566,7 +571,7 @@ test('an arriving Lookup does not take focus out of an open offline replay', asy
 test('offline replay announces malformed files as errors and incomplete success as partial', async ({ page }) => {
   await page.goto('/lookup');
   const replay = page.locator('details.replay');
-  await replay.locator(':scope > summary').click();
+  await page.getByRole('group', { name: 'Lookup tools', exact: true }).getByRole('button', { name: 'Replay evidence', exact: true }).click();
 
   const incomplete = replayEvidence();
   (incomplete.diagnostics as Record<string, Record<string, unknown>>).rdap!.status = 'partial';
@@ -631,8 +636,8 @@ test('the DNS recheck picker compares a private saved Deep Lookup by sample iden
   await page.goto('/lookup');
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
-  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
+  await expect(page.locator('#dns-title')).toBeVisible();
   await page.getByText('Verify a planned DNS change', { exact: true }).click();
   const review = page.getByRole('region', { name: 'DNS change verification' });
   await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles(file('plan.json', JSON.stringify(rehearsal)));

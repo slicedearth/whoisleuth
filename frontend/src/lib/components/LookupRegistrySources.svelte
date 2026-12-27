@@ -66,6 +66,7 @@
     return `${display(value.state)} · source ${health}`;
   };
   let {
+    topic="all",
     comparisonSummary,
     comparisonRows,
     comparisonHasConflicts,
@@ -86,6 +87,7 @@
     standing = {},
     registrar,
   }: {
+    topic?:string;
     comparisonSummary: string;
     comparisonRows: ComparisonRow[];
     comparisonHasConflicts: boolean;
@@ -233,6 +235,7 @@
       : `${kind} lock state unavailable`;
 </script>
 
+<div hidden={!['all','authority'].includes(topic)}>
 {#if resultType === 'domain'}
   {#if standing.version === 1}
     <section class="registrar-standing card" aria-labelledby="registrar-standing-title" data-standing-state={String(standingAssessment.state || 'unknown')}>
@@ -326,13 +329,15 @@
   </section>
 {/if}
 
+</div>
+<div hidden={!['all','chart'].includes(topic)}>
 {#if comparisonMatrix.rows.length}
   <section class="agreement-matrix card" aria-labelledby="registration-agreement-title">
     <header class="section-head">
       <div>
         <p class="eyebrow">Publication comparison</p>
-        <h4 id="registration-agreement-title">Pairwise registration source agreement</h4>
-        <p>Each lane compares two sources. Markers summarise agreement; exact values are in the table below.</p>
+        <h4 id="registration-agreement-title">Agreement by field</h4>
+        <p>Each row compares two sources. Choose Compare values for the exact records.</p>
       </div>
       {#if comparisonMatrix.truncated}<span class="partial">Partial visual</span>{/if}
     </header>
@@ -433,8 +438,10 @@
   </section>
 {/if}
 
+</div>
+<div hidden={!['all','lifecycle'].includes(topic)}>
 {#if isSupportedRegistryInsightsVersion(insights.version)}
-  <details class="registry-insights evidence-card card" aria-labelledby="registry-interpretation-title">
+  <details open={topic==="lifecycle"} class="registry-insights evidence-card card" aria-labelledby="registry-interpretation-title">
     <summary class="evidence-summary">
       <span class="evidence-summary-row">
         <span class="evidence-summary-copy">
@@ -534,21 +541,27 @@
   </details>
 {/if}
 
+</div>
+<div hidden={!['all','compare'].includes(topic)}>
 {#if comparisonRows.length}
-  <details class="comparison card" open={comparisonHasConflicts}>
+  <details class="comparison card" open={topic==="compare" || comparisonHasConflicts}>
     <summary>{comparisonSummary}</summary>
     <div class="table-wrap"><table><thead><tr><th>Field</th><th>RDAP</th><th>WHOIS</th><th>Assessment</th></tr></thead><tbody>{#each comparisonRows as row}<tr class={{ conflict: row.status === 'conflict' }}><th scope="row" data-label="Field">{row.label}</th><td data-label="Registry RDAP">{row.rdapValue}</td><td data-label="WHOIS">{row.whoisValue}</td><td data-label="Assessment"><span class={`chip ${row.tone}`}>{row.assessment}</span></td></tr>{/each}</tbody></table></div>
   </details>
 {/if}
 
+</div>
+<div hidden={!['all','lifecycle'].includes(topic)}>
 {#if resultType === 'domain'}
   <RegistryDateExplanation registry={{ parsed: rdapParsed, state: registryTraceState }}
     whois={{ parsed: whoisParsed, state: whoisTraceState }}
     registrar={{ parsed: registrar.parsed, state: registrarTraceState }} />
 {/if}
 
+</div>
+<div hidden={!['all','published'].includes(topic)}>
 <div class="sources">
-  <details class="card">
+  <details open={topic==="published"} class="card">
     <summary>RDAP structured data</summary>
     {#if rdapError}<p class="error source-error">{rdapError}</p>
     {:else if rdapNotice}<p class="callout source-partial">{rdapNotice}</p>
@@ -558,7 +571,7 @@
       <dl>{#each rdapRows as row}<dt>{row.label}</dt><dd>{#if row.datetime}<time datetime={row.datetime}>{row.value}</time>{:else}{row.value}{/if}</dd>{/each}</dl>
     {/if}
   </details>
-  <details class="card">
+  <details open={topic==="published"} class="card">
     <summary>WHOIS structured data</summary>
     {#if whoisError}<p class="error source-error">{whoisError}</p>
     {:else if whoisNotice}<p class="callout source-partial">{whoisNotice}</p>
@@ -608,6 +621,7 @@
   </details>
 {/if}
 
+</div>
 <style>
   .registry-insights,.comparison,.sources>details,.registrar-rdap{padding:0;overflow:hidden}
   .registrar-standing{padding:var(--card-pad)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import AnalystEvidencePivots from '#lib/components/AnalystEvidencePivots.svelte';
   import EvidenceTopology from '#lib/components/EvidenceTopology.svelte';
   import LookupActivationContext from '#lib/components/LookupActivationContext.svelte';
@@ -92,7 +93,7 @@
       <h4 id="lookup-visual-workspace-title">Relationships and history</h4>
       <p>Review source coverage, observed relationships and dated events.</p>
     </div>
-    <div class="visual-tabs" role="tablist" aria-label="Relationship and history view">
+    <div class="visual-tabs section-strip" {@attach sectionStrip} role="tablist" aria-label="Relationship and history view">
       {#each options as option}
         <button
           id={`lookup-visual-tab-${option.id}`}
@@ -219,10 +220,7 @@
   .visual-panel>:global(*+*){margin-top:10px}
   @media(max-width:820px){
     .visual-switcher{align-items:stretch;flex-direction:column}
-    .visual-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+    .visual-tabs{width:100%}
     .visual-tabs button{justify-content:space-between;min-width:0}
-  }
-  @media(max-width:460px){
-    .visual-tabs{grid-template-columns:minmax(0,1fr)}
   }
 </style>

@@ -6,6 +6,7 @@
   import DeferredSurface from './DeferredSurface.svelte';
   import type { delegationNameserverReview, DelegationNameserverCondition, DelegationNameserverRow } from '#lib/analysis/lookup-dns-display.ts';
   let {
+    inReport = false, initiallyExpanded = false,
     status,
     complete,
     rows,
@@ -17,7 +18,6 @@
     domain = '',
     observationHostname = '',
     allowRehearsal = false,
-    initiallyExpanded = false,
     headingId = 'dns-title',
     title = 'DNS evidence',
     summaryDetail = 'Observed records, provenance and limits',
@@ -92,6 +92,7 @@
     observationHostname?: string;
     allowRehearsal?: boolean;
     getExportTime?: () => string;
+    inReport?: boolean;
     initiallyExpanded?: boolean;
     headingId?: string;
     title?: string;
@@ -118,19 +119,19 @@
   let verificationOpen = $state(false);
 </script>
 
-<details class="dns-card evidence-card card" aria-labelledby={headingId} open={initiallyExpanded}>
-  <summary class="evidence-summary">
-    <span class="evidence-summary-row">
-      <span class="evidence-summary-copy"><span class="eyebrow">Deep-scan evidence</span><span class="evidence-summary-title" id={headingId} role="heading" aria-level="4">{title}</span><span class="evidence-summary-detail">{summaryDetail}</span></span>
+{#snippet titleRow()}
+<span class="evidence-summary-row">
+      <span class="evidence-summary-copy">{#if !inReport}<span class="eyebrow">Deep-scan evidence</span>{/if}<span class="evidence-summary-title" id={headingId} role="heading" aria-level="4">{title}</span><span class="evidence-summary-detail">{summaryDetail}</span></span>
       <span class="evidence-status {evidenceStatusTone(status, { complete })}">{status}</span>
     </span>
-  </summary>
+{/snippet}
+{#snippet body()}
   <div class="evidence-body">
     <div class="dns-grid stat-grid">
       {#each rows as row}<article><small>{row.label}</small><strong>{row.value}</strong></article>{/each}
     </div>
     {#if failureDetail}
-      <p class="callout warn dns-warning">Partial observation: {failureDetail}. A resolver failure is not evidence that a record is absent.</p>
+      <p class="callout warn dns-warning">DNS check incomplete: {failureDetail}.</p>
     {/if}
     {#if delegation}
       <section class="delegation" aria-labelledby="delegation-title">
@@ -267,7 +268,19 @@
     <p class="card-note">{note}{truncated ? ' Some record inventories were capped.' : ''}</p>
     {#if allowRehearsal && observationHostname}<ResolverComparison hostname={observationHostname} />{/if}
   </div>
-</details>
+{/snippet}
+{#if inReport}
+  <section class="dns-card evidence-card card" aria-labelledby={headingId}>
+    <header class="record-heading">{@render titleRow()}</header>
+    {@render body()}
+  </section>
+{:else}
+  <details class="dns-card evidence-card card" aria-labelledby={headingId} open={initiallyExpanded}>
+    <summary class="evidence-summary">{@render titleRow()}</summary>
+    {@render body()}
+  </details>
+{/if}
+
 
 <style>
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}

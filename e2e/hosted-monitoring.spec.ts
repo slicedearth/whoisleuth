@@ -238,9 +238,11 @@ test('disabled hosted monitoring stays read-only and makes no management request
   });
 
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   await expect(hosted).toContainText('Disabled');
   await expect(hosted).toContainText('Ordinary watchlists stay in this workspace');
+  await page.getByRole('button', { name: 'Local lists', exact: true }).click();
   await expect(savedWatchlist(page, 'Priority domains')).toBeVisible();
   expect(managementRequests).toBe(0);
 });
@@ -252,6 +254,7 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   page.on('dialog', (dialog) => dialog.accept());
 
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   await expect(hosted).toContainText('No watchlists are scheduled');
   await hosted.getByLabel('Saved watchlist').selectOption('Priority domains');
@@ -285,10 +288,12 @@ test('a signed-in user explicitly schedules, pauses, resumes, replaces, restores
   expect(mock.commands.at(-1)?.entry).toBeTruthy();
   expect(mock.commands.at(-1)?.expectedContent).toMatch(/^watchlist-content-v1:[0-9a-f]{64}$/u);
 
+  await page.getByRole('button', { name: 'Local lists', exact: true }).click();
   await (await manageWatchlists(page)).getByRole('button', { name: 'Clear all watchlists', exact: true }).click();
   const cleared = await readBrowserLocalCollection(page, 'watchlists', { minimumRevision: 2 });
   expect(cleared.records).toEqual([]);
 
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   await item.getByRole('button', { name: 'Restore to browser' }).click();
   await hosted.getByRole('button', { name: 'Restore reviewed evidence' }).click();
   const restored = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1, minimumRevision: 3 });
@@ -309,6 +314,7 @@ test('hosted controls stay usable without horizontal overflow on a narrow mobile
   await mockCapability(page, 'supported');
   await installManagementMock(page, [hostedWatchlist()]);
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   await expect(hosted.getByRole('button', { name: 'Restore to browser' })).toBeVisible();
@@ -321,6 +327,7 @@ test('announces plural count-only corrections and whether canonical recovery is 
   await mockCapability(page, 'supported');
   await installManagementMock(page, [], null, null, RECOVERY_FIXTURE);
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   const recovery = hosted.getByRole('status').filter({ hasText: '5 hosted-monitoring recovery corrections' });
@@ -356,6 +363,7 @@ test('announces a singular count-only recovery correction', async ({ page }) => 
     },
   });
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const recovery = page.getByRole('region', { name: 'Scheduled watchlists' })
     .getByRole('status')
@@ -371,6 +379,7 @@ test('serializes hosted refresh and mutation controls while a command is pending
   await mockCapability(page, 'supported');
   const mock = await installManagementMock(page, [hostedWatchlist()], mutationGate);
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
@@ -394,6 +403,7 @@ test('announces a hosted restore only after browser-local persistence succeeds',
   await installManagementMock(page, [hostedWatchlist()]);
   page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   const restore = hosted.getByRole('button', { name: 'Restore to browser' });
@@ -405,9 +415,11 @@ test('announces a hosted restore only after browser-local persistence succeeds',
   await expect(hosted.getByRole('status')).toContainText('Restored evidence', { timeout: 8_000 });
   await expect(restore).toBeEnabled();
 
+  await page.getByRole('button', { name: 'Local lists', exact: true }).click();
   await deleteWatchlist(page, 'Priority domains');
   await expect(savedWatchlist(page, 'Priority domains')).toHaveCount(0);
   await failBrowserLocalManifestWrites(page, 'watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   await restore.click();
   await hosted.getByRole('button', { name: 'Restore reviewed evidence' }).click();
   await expect(hosted.getByRole('alert')).toContainText(/storage|write|quota/iu);
@@ -420,6 +432,7 @@ test('hosted restore consent, reloaded membership and the next Bulk queue agree'
   await page.addInitScript(({key,value})=>localStorage.setItem(key,JSON.stringify(value)),{key:WATCHLIST_KEY,value});
   await mockCapability(page,'supported'); await installManagementMock(page,[hostedWatchlist(localEntry('c.example'),{name:'PRIORITY DOMAINS'})]);
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   const hosted=page.getByRole('region',{name:'Scheduled watchlists'});
   await hosted.getByRole('button',{name:'Restore to browser'}).click();
   const preview=hosted.getByRole('region',{name:'Review hosted restore: Priority domains'});
@@ -493,6 +506,7 @@ test('disables every mutation while a hosted refresh is pending', async ({ page 
     started: markRefreshStarted,
   });
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
 
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
@@ -527,6 +541,7 @@ test('replacing a hosted watchlist previews exact membership, cadence, history a
   const reserve = hostedWatchlist(localEntry('delta.invalid'), { id: 'hosted-watchlist02', name: 'Reserve domains' });
   const mock = await installManagementMock(page, [initial, reserve]);
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   const item = hosted.getByRole('article').filter({ hasText: 'Priority domains' });
   const replace = item.getByRole('button', { name: 'Replace from browser' });

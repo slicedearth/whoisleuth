@@ -129,6 +129,7 @@ test('sorting a Bulk list by creation date shows each date with its source and k
   await expect(rows.locator('td[data-label="Domain"] strong')).toHaveText(newestFirst);
   await expect(created).toHaveText([/2025\s*WHOIS/u, /2019\s*RDAP/u, /2009\s*RDAP/u, '—']);
   const header = page.getByRole('columnheader', { name: 'Created', exact: true });
+  await page.locator('#result-filters-toggle').click();
   await expect(header).toHaveAttribute('aria-sort', 'descending');
   await header.getByRole('button').click();
   await expect(header).toHaveAttribute('aria-sort', 'ascending');
@@ -143,5 +144,6 @@ test('sorting a Bulk list by creation date shows each date with its source and k
   await expect(created.first()).toBeHidden();
   await page.getByRole('button', { name: 'Show details for older.example', exact: true }).click();
   await expect(created.first()).toContainText('RDAP');
+  await openBulkFilters(page);
   await expect(page.getByLabel('Mobile result sort')).toHaveValue('created');
 });

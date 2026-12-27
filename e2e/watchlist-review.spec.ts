@@ -510,6 +510,7 @@ test('a hosted review is shared, covers only the shown changes and reloads after
     return route.fulfill({ status: 200, contentType: 'application/json', body: response({ action: 'reviewed', id: command.id }) });
   });
   await page.goto('/monitor?view=watchlists');
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
   const hosted = page.getByRole('region', { name: 'Scheduled watchlists' });
   await hosted.getByText('Changes awaiting review: 2 domains').click();
   const panel = waitingPanel(page), rows = panel.locator('.waiting-row');

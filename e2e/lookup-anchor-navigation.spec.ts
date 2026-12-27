@@ -2,7 +2,7 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import { expectLookupTargetAligned, sectionedLookupFixture } from './lookup-design-fixtures';
 import { productionChunkPath } from './production-build';
-import { expectNoHorizontalOverflow, openLookupOverviewReviews, useTheme } from './helpers';
+import { expandLookupFamilies, expectNoHorizontalOverflow, openLookupOverviewReviews, useTheme } from './helpers';
 import { skippedTlsObservation } from '../lib/tls-intelligence.mts';
 import { analyzeWebsiteTechnology } from '../lib/website-technology.mts';
 import { analyzeStructuredDataIdentity } from '../lib/structured-data-identity.mts';
@@ -30,8 +30,9 @@ test('evidence cards and source labels remain separated across map and mobile la
     await page.goto('/lookup');
     await page.locator('#query').fill(domain);
     await page.getByRole('button', { name: 'Run lookup' }).click();
+    await expandLookupFamilies(page);
     await expect(page.getByText('1 published route', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+    await page.locator('.local-nav a[href="#relationships-history"]').click();
     const topology = page.getByRole('region', { name: 'Where this result came from' });
     const sources = topology.getByRole('list', { name: 'Evidence item status' });
     await expect(sources.getByRole('listitem').first()).toBeVisible();
@@ -95,8 +96,8 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expect(page.locator('#result')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
-  await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+  await expandLookupFamilies(page);
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
   const topology = page.getByRole('region', { name: 'Where this result came from' });
   const sourceRail = topology.getByRole('list', { name: 'Evidence item status' });
   const dnsSource = sourceRail.getByRole('link', { name: /DNS.*partial/iu });
@@ -108,7 +109,7 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   await registryNode.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'mouse', clientX: 20, clientY: 20, button: 0 });
   await expect(page).toHaveURL(/#evidence-registry$/u);
   await expectLookupTargetAligned(page, '#evidence-registry');
-  await page.getByRole('button', { name: 'Collapse details: Registration evidence' }).click();
+  await page.locator('.local-nav a[href="#registry"]').click();
   await expectLookupTargetAligned(page, '#registry');
 
   await resultNavigation.getByRole('link', { name: 'Relationships & history' }).click();
@@ -124,31 +125,26 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
     ['Case and response', '#case-response'],
     ['Advanced', '#advanced-evidence'],
   ] as const) {
-    await page.getByRole('button', { name: `Expand details: ${label} evidence` }).click();
-    await expect(page.getByRole('button', { name: `Collapse details: ${label} evidence` })).toBeVisible();
-    await expectLookupTargetAligned(page, selector);
-    await page.getByRole('button', { name: `Collapse details: ${label} evidence` }).click();
-    await expectLookupTargetAligned(page, selector);
-    await page.getByRole('button', { name: `Expand details: ${label} evidence` }).click();
+    const link = resultNavigation.locator(`a[href="${selector}"]`);
+    await link.click();
+    await expect(link, label).toHaveAttribute('aria-current', 'location');
     await expectLookupTargetAligned(page, selector);
   }
 
-  await page.getByRole('button', { name: 'Collapse details: Relationships and history evidence' }).click();
-  await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
   await expect(topology).toBeVisible();
   await expectLookupTargetAligned(page, '#relationships-history');
 
   // Visual nodes, keyboard-operable rail links, delegated evidence links,
   // local navigation, and direct hashes share the same destination contract.
-  await page.getByRole('button', { name: 'Collapse details: Registration evidence' }).click();
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
   await resultNavigation.getByRole('link', { name: 'Relationships & history' }).click();
   await dnsSource.focus();
   await dnsSource.press('Enter');
   await expect(page).toHaveURL(/#evidence-dns$/u);
   await expectLookupTargetAligned(page, '#evidence-dns');
 
-  await page.getByRole('button', { name: 'Collapse details: Source quality evidence' }).click();
+  await page.locator('.local-nav a[href="#overview"]').click();
   await resultNavigation.getByRole('link', { name: 'Source quality' }).click();
   await expect(page).toHaveURL(/#source-quality$/u);
   await expectLookupTargetAligned(page, '#source-quality');
@@ -158,17 +154,17 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
     window.location.hash = '#evidence-registry';
   });
   await expect(page).toHaveURL(/#evidence-registry$/u);
-  await expect(page.getByRole('button', { name: 'Collapse details: Registration evidence' })).toBeVisible();
+  await expect(page.locator('.local-nav a[href="#registry"][aria-current]')).toBeVisible();
   await expectLookupTargetAligned(page, '#evidence-registry');
 
   await openLookupOverviewReviews(page);
   const delegatedQualityLink = page.getByRole('link', { name: /^Review limited or stale sources/u }).first();
   await expect(delegatedQualityLink).toBeVisible();
   await expect(delegatedQualityLink).toHaveAttribute('href', '#evidence-quality');
-  await page.getByRole('button', { name: 'Collapse details: Source quality evidence' }).click();
+  await page.locator('.local-nav a[href="#overview"]').click();
   await delegatedQualityLink.click();
   await expect(page).toHaveURL(/#evidence-quality$/u);
-  await expect(page.getByRole('button', { name: 'Collapse details: Source quality evidence' })).toBeVisible();
+  await expect(page.locator('.local-nav a[href="#source-quality"][aria-current]')).toBeVisible();
   await expectLookupTargetAligned(page, '#evidence-quality');
 
   const sources = page.getByRole('article').filter({ has: delegatedQualityLink }).locator('.action-evidence');
@@ -176,15 +172,15 @@ test('Lookup section and mapped-evidence navigation settle at the requested anch
   const pageSource = sources.getByRole('link', { name: /^Page identity/u });
   await pageSource.press('Enter');
   await expect(page.locator('#evidence-page')).toContainText('Page identity');
-  await expect(page.locator('#evidence-page')).toContainText('no detailed observation');
+  await expect(page.locator('#evidence-page')).toContainText('Not requested');
   await expectLookupTargetAligned(page, '#evidence-page');
   await dnsSource.click();
-  await expect(page.locator('#evidence-page')).toHaveCount(0);
+  await expect(page.locator('#evidence-dns')).toBeVisible();
   await expectLookupTargetAligned(page, '#evidence-dns');
 
   for (const eventName of ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const) {
     const cancellation = await page.evaluate((name) => {
-      const button = document.querySelector<HTMLButtonElement>('.family-web .family-summary > button');
+      const button = document.querySelector<HTMLAnchorElement>('.local-nav a[href="#registry"]');
       const root = document.getElementById('result');
       if (!button || !root) throw new Error('The Lookup cancellation fixture is incomplete.');
       button.click();
@@ -236,7 +232,7 @@ test('Lookup keeps a deferred mapped-evidence hash aligned through post-release 
   await page.goto('/lookup');
   await page.locator('#query').fill('deferred-anchor.invalid');
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Relationships and history evidence' }).click();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
   const topology = page.getByRole('region', { name: 'Where this result came from' });
   const dnsSource = topology.getByRole('list', { name: 'Evidence item status' })
     .getByRole('link', { name: /DNS.*partial/iu });

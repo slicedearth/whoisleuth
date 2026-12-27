@@ -139,7 +139,7 @@ test('candidate inspection preserves queue state and keeps inspected and submitt
   await expect(alternate).toContainText('Review status: new');
   await contributors.getByRole('navigation', { name: 'Pattern contributor pages' }).getByRole('button', { name: 'Next', exact: true }).click();
   await expect(contributors.getByRole('button', { name: /^Inspect grouped / })).toHaveCount(4);
-  await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration; not a safety verdict.');
+  await expect(contributors.locator('li').filter({ hasText: 'sample-28.example' })).toContainText('Exact official-domain declaration');
   const groupedInspect = contributors.getByRole('button', { name: 'Inspect grouped sample-28.example', exact: true });
   await groupedInspect.click();
   await expect(workspace.getByRole('heading', { name: 'sample-28.example', exact: true })).toBeFocused();

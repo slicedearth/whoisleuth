@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import { HANDOFF_SOURCE_LABELS, handoffMatchesNavigationSource } from '#lib/candidate-handoff-core.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
-  import { goto } from '$app/navigation';
+  import { rememberPlace, restorePosition } from '#lib/investigation.svelte.ts';
+  import { websiteDisplayLabel } from '#lib/analysis/bulk-route-model.ts';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { page as routePage } from '$app/state';
   import { getContext, onMount, tick, untrack } from 'svelte';
   import { ageLabels, mailLabels, signalOptions, sourceLabels } from '#lib/analysis/bulk-filter-labels.ts';
@@ -222,6 +225,14 @@
   const closedDisclosures: BulkListDisclosures = { row: new Set(), risk: new Set() };
   let listDisclosures = $state.raw<BulkListDisclosures>(closedDisclosures);
   let lookupOrigin: string | null = null;
+  let queue = $state({domain:null as string|null,advance:false,progress:false});
+  let position: number | undefined;
+  let stopRestore: (() => void) | undefined;
+  beforeNavigate(({to})=>{
+    if (!results.length || to?.url.pathname==='/bulk') return;
+    position = scrollY;
+    rememberPlace({section:mobileResultView, href:'/bulk',y:position,label:'Bulk · '+(mobileResultView==='review' && queue.domain || results.length+' results')});
+  });
   let pendingListFocus: string | null = null;
   function changeListDisclosure(kind: keyof BulkListDisclosures, domain: string, open: boolean) {
     if (listDisclosures[kind].has(domain) === open) return;
@@ -299,6 +310,7 @@
   let sessionLinkStatus = $state('');
   let mobileResultView = $state<MobileResultView>('list');
   let mobileResultNavigation = $state<HTMLDivElement>();
+  let outputOnly = $state(false);
   let filtersOpen = $state(false), filtersPanel = $state<HTMLElement>(), compactReading = $state(false);
   let bulkReviewApi: BulkReviewApi | null = null;
   let relationshipApi: RelationshipApi | null = null;
@@ -485,7 +497,7 @@
         risk: row.risk,
         riskPresentation: buildBulkRiskPresentation(row, riskComparison),
         opportunity: row.opportunity,
-        activity: row.activity,
+        activity: websiteDisplayLabel(row),
         registrar: row.registrar,
         reviewState:
           bulkReviewSourceState === 'ready'
@@ -647,8 +659,9 @@
     const edge = mobileResultNavigation?.getBoundingClientRect().bottom ?? 0;
     if (filtersPanel && filtersPanel.getBoundingClientRect().top < edge) filtersPanel.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
-  async function toggleFilters() {
-    filtersOpen = !filtersOpen;
+  async function toggleFilters(output = false) {
+    filtersOpen = !filtersOpen || outputOnly !== output;
+    outputOnly = output && filtersOpen;
     if (!filtersOpen) return;
     await tick();
     revealFilters();
@@ -668,6 +681,7 @@
   }
 
   async function openSelectionActions() {
+    outputOnly = false;
     filtersOpen = true;
     await tick();
     revealFilters();
@@ -1115,6 +1129,11 @@
       pacing = normalizeBulkPacing(restored.pacing);
       scanController.restore([], restored.total);
       view = restoreBulkView(restored.view, restored.page);
+      if (restored.queueReading) {
+        const {domain,advance,progress,filters} = restored.queueReading;
+        queue = {domain,advance,progress};
+        filtersOpen = filters;
+      }
       mobileResultView = restored.resultView ?? 'list';
       listDisclosures = restored.listDisclosures ?? closedDisclosures;
       if (mobileResultView === 'list') pendingListFocus = returnOrigin;
@@ -1134,6 +1153,11 @@
           const toggle = document.getElementById('bulk-shortlist-toggle');
           toggle?.scrollIntoView({ block: 'center' });
           toggle?.focus({ preventScroll: true });
+          return;
+        }
+        if (restored?.queueReading && results.length && (!routePage.url.hash || routePage.url.hash === '#bulk-results-title') && !routePage.url.searchParams.has('session')) {
+          await tick();
+          if (!moduleController.signal.aborted) stopRestore = restorePosition(restored.queueReading.y, document.getElementById('results'));
           return;
         }
         if ((routePage.url.hash === '#bulk-results-title' || returnOrigin) && results.length) {
@@ -1186,6 +1210,7 @@
         results: retainedResults,
         profileContext: retainedProfileContext,
         view: bulkNavigationView(view),
+        queueReading: {...queue,filters:filtersOpen,y:position ?? scrollY},
         resultView: mobileResultView,
         listDisclosures,
         queueSummary,
@@ -1201,6 +1226,7 @@
       });
     };
     return () => {
+      stopRestore?.();
       domainImport.dispose();
       monitorActions.dispose();
       moduleController.abort();
@@ -1582,9 +1608,22 @@
     const row = resultAt(index);
     if (row) await setRowDisposition(row, value);
   }
+  async function reviewTogether(domains:string[],state:BulkReviewState) {
+    if(!bulkReviewApi||bulkReviewSourceState!=='ready')return;
+    const api=bulkReviewApi;
+    const visible=filtered.filter(row=>domains.includes(row.domain));
+    if(visible.length!==domains.length)return;
+    try{
+      const {store,previous,updated}=await api.reviewTogether(new Map(visible.map(r=>[r.domain,bulkReviewStateByDomain.get(r.domain)||'unreviewed'])),state);
+      bulkReviewStore=store;
+      bulkReviewStatus=domains.length+' rows marked '+state+'.';
+      registerAnalystUndo({kind:'bulk_review_state',action:'Marked '+state,affectedRecord:domains.length+' rows',
+        undo:async()=>{bulkReviewStore=await api.undoTogether(previous,updated);return 'Restored row review states.'}});
+    }catch(error){bulkReviewStatus=error instanceof Error?error.message:'Row reviews could not be changed.';}
+  }
   function setReviewStateAt(index: number, value: string) {
     const row = resultAt(index);
-    if (row) void setBulkReviewState(row, value);
+    return row ? setBulkReviewState(row, value) : Promise.resolve();
   }
   function saveCurrentResultAt(index: number) {
     const row = resultAt(index);
@@ -1840,7 +1879,7 @@
 </script>
 
 <svelte:head><title>Bulk · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow="Investigate" title="Bulk" description={results.length ? undefined : 'Compare multiple domains and retry inconclusive results.'}>
+<PageHeading guide={results.length ? 'bulk' : undefined} eyebrow="Investigate" title="Bulk">
   <button
     class="btn workspace-toggle utility-action"
     type="button"
@@ -1849,11 +1888,11 @@
     onpointerenter={()=>preloadWorkspaceTool(workspaceTool)}
     onfocus={()=>preloadWorkspaceTool(workspaceTool)}
     onclick={toggleWorkspaceTools}
-  >Workspace tools</button>
+  >Sessions<span class="more-options"> &amp; tools</span></button>
 </PageHeading>
 {#if workspaceToolsOpen}
   <section id="bulk-workspace-content" class="bulk-workspace-content card" aria-label="Bulk workspace tools">
-    <div class="workspace-tool-switcher workspace-view-nav" role="group" aria-label="Bulk workspace tool">
+    <div class="workspace-tool-switcher workspace-view-nav section-strip" {@attach sectionStrip} role="group" aria-label="Bulk workspace tool">
       <button type="button" aria-pressed={workspaceTool==='sessions'} onpointerenter={()=>preloadWorkspaceTool('sessions')} onfocus={()=>preloadWorkspaceTool('sessions')} onclick={()=>selectWorkspaceTool('sessions')}>Saved sessions</button>
       <button type="button" aria-pressed={workspaceTool==='review'} onpointerenter={()=>preloadWorkspaceTool('review')} onfocus={()=>preloadWorkspaceTool('review')} onclick={()=>selectWorkspaceTool('review')}>Saved review views</button>
       <button type="button" aria-pressed={workspaceTool==='indicators'} onpointerenter={()=>preloadWorkspaceTool('indicators')} onfocus={()=>preloadWorkspaceTool('indicators')} onclick={()=>selectWorkspaceTool('indicators')}>Indicator revisions</button>
@@ -1905,9 +1944,10 @@
 {/if}
 <p class="linked-session-status" role="status">{sessionLinkStatus}</p>
 {#if sessionState.currentId && !results.length && !scan.running}
-  <p id="bulk-empty-session" tabindex="-1">No recorded results in this saved session. Open Workspace tools to resume unstarted rows explicitly.</p>
+  <p id="bulk-empty-session" tabindex="-1">No recorded results in this saved session. Open Sessions &amp; tools to resume unstarted rows explicitly.</p>
 {/if}
 <BulkScanQueue
+  {retryErrors}
   lookupDisabledReason={lookupDisabled?(lookupDisabled.reason||'Lookup is disabled by deployment policy.'):''}
   scanLimitations={scanLimitations.map((item)=>item.id.replaceAll('_',' '))}
   profileName={profile?.name||''}
@@ -1970,10 +2010,18 @@
 {/snippet}
 
 {#if results.length}
-  <section id="results" class="triage" tabindex="-1" aria-labelledby="bulk-results-title">
+  <section id="results" class={['triage',{drawer:filtersOpen}]} tabindex="-1" aria-labelledby="bulk-results-title">
     <div class="results-heading">
       <h2 id="bulk-results-title" tabindex="-1">Results</h2>
-      <p>{filtered.length} of {results.length} rows{results.length > filtered.length ? ` · ${results.length - filtered.length} hidden by filters` : ''} · {shortlistSourceState === 'ready' ? `${selectedRows.length} selected` : shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}</p>
+      <p>{filtered.length} of {results.length} rows{results.length > filtered.length ? ` · ${results.length - filtered.length} hidden by filters` : ''}{#if shortlistSourceState !== 'ready'} · {shortlistSourceState === 'unavailable' ? 'Selection unavailable' : 'Loading selection…'}{/if}</p>
+      {#if shortlistSourceState === 'ready' && (selectedRows.length || hiddenSelection)}
+        <div class="selection-line">
+          <button type="button" onclick={() => void openSelectionActions()} aria-label={selectedRows.length+' selected · Selection actions'}>
+            {selectedRows.length} selected
+          </button>
+          {#if hiddenSelection}<span>{hiddenSelection} hidden, excluded</span>{/if}
+        </div>
+      {/if}
       {@render shortlistPanel()}
     </div>
     <div class="result-bar" bind:this={mobileResultNavigation} {@attach keepResultControlsVisible}>
@@ -1982,19 +2030,19 @@
         <button type="button" aria-controls="bulk-list-panel" aria-pressed={mobileResultView==='list'} onpointerenter={()=>preloadResultView('list')} onfocus={()=>preloadResultView('list')} onclick={()=>chooseResultView('list')}>List</button>
         <button type="button" aria-controls="bulk-analysis-panel" aria-pressed={mobileResultView==='analysis'} onpointerenter={()=>preloadResultView('analysis')} onfocus={()=>preloadResultView('analysis')} onclick={()=>chooseResultView('analysis')}>Analysis</button>
     </div>
-      <button id="result-filters-toggle" class="filters-toggle utility-action" data-console-action="filters" type="button" aria-expanded={filtersOpen} aria-controls={filtersOpen ? 'result-filters' : undefined}
-        onpointerenter={preloadFilters} onfocus={preloadFilters} onclick={() => void toggleFilters()}>Filters and actions{#if activeFilters.length}<b><span class="sr-only">, </span>{activeFilters.length}<span class="sr-only"> active</span></b>{/if}</button>
-      {#if shortlistSourceState === 'ready' && (selectedRows.length || hiddenSelection)}
-        <p class="selection-line"><span><strong>{selectedRows.length} selected</strong> in these results{hiddenSelection ? `. Filters hide ${hiddenSelection} more, which actions leave out.` : ''}</span>
-          {#if selectedRows.length}<button type="button" onclick={() => void openSelectionActions()}>Selection actions</button>{/if}</p>
-      {/if}
+      <button id="result-output-toggle" class="utility-action wide-action" aria-expanded={filtersOpen && outputOnly} aria-controls={filtersOpen && outputOnly ? 'result-filters' : undefined} onclick={()=>void toggleFilters(true)}>Export and Monitor</button>
+      <button id="result-filters-toggle" class="filters-toggle utility-action" data-console-action="filters" type="button" aria-expanded={filtersOpen && !outputOnly} aria-controls={filtersOpen && !outputOnly ? 'result-filters' : undefined}
+        onpointerenter={preloadFilters} onfocus={preloadFilters} onclick={() => void toggleFilters()}>Filters<span class="more-options"> and sort</span>{#if activeFilters.length}<b><span class="sr-only">, </span>{activeFilters.length}<span class="sr-only"> active</span></b>{/if}</button>
+
     </div>
     <ActiveFilters label="Active result filters" filters={activeFilters} clear={clearFilters} returnTo="bulk-results-title" />
     {#if filtersOpen}
-      <section id="result-filters" class="result-filters" aria-label="Filters and result actions" bind:this={filtersPanel}>
+      <section id="result-filters" class="result-filters" aria-label={outputOnly?'Export and Monitor':'Filters and result actions'} bind:this={filtersPanel}>
+        <div class={{'wide-action':!outputOnly}}><button class="text-link" type="button" onclick={()=>{filtersOpen=false;document.getElementById(outputOnly?'result-output-toggle':'result-filters-toggle')?.focus();outputOnly=false}}>Close {outputOnly?'export tools':'filters'}</button></div>
+
         <DeferredSurface
           load={()=>import('#lib/components/BulkTriageControls.svelte')}
-          props={{counts,filter: view.filter,setFilter,running: scan.running,retryErrors,exportCsv,indicatorFormat,setIndicatorFormat:(value:'domains'|'hosts'|'dnsmasq'|'rpz'|'stix'|'misp')=>indicatorFormat=value,exportIndicators:exportDefensiveIndicators,indicatorCount,indicatorScopeOverlaps:indicatorPreflight.scopeOverlaps,indicatorEligibilityAvailable,indicatorProfileContextUnavailableCount,indicatorWildcards,setIndicatorWildcards:(value:boolean)=>indicatorWildcards=value,selectedIndicatorCount,mutationFilter: view.mutationFilter,setMutationFilter:(value:string)=>{view.mutationFilter=value;view.page=1;},mutationOptions:mutationOptions.map((value)=>({value,label:mutationLabels[value]||value.replaceAll('_',' ')})),signalFilters: view.signalFilters,toggleSignal,sourceFilter: view.sourceFilter,reviewFilter:view.reviewStateFilter,setSourceFilter:(value:BulkSourceFilter)=>{view.sourceFilter=value;view.page=1;},lifecycleFilter: view.lifecycleFilter,setLifecycleFilter:(value:BulkLifecycleFilter)=>{view.lifecycleFilter=value;view.page=1;},ageFilter: view.ageFilter,setAgeFilter:(value:BulkAgeFilter)=>{view.ageFilter=value;view.page=1;},mailFilter: view.mailFilter,setMailFilter:(value:BulkMailFilter)=>{view.mailFilter=value;view.page=1;},registrarFilter: view.registrarFilter,setRegistrarFilter:(value:string)=>{view.registrarFilter=value;view.page=1;},caseDispositionFilter: view.caseDispositionFilter,setCaseDispositionFilter:(value:string)=>{view.caseDispositionFilter=value;view.page=1;},groupBy: view.groupBy,setGroupBy:(value:BulkGroupBy)=>view.groupBy=value,advancedFilterOptions,clearFilters,sortKey: view.sortKey,sortDirection: view.sortDirection,setSortKey,setSortDirection,indicatorStatus,riskComparisonSummary:riskComparison.summary,matchedCount:filtered.length,resultCount:results.length,visibleCount:visibleResults.length,currentPage,pageCount,watchlistName,setWatchlistName,saveResults,saveSelectedResults,saveStatus,selectedCount:selectedRows.length,hiddenSelectedCount:hiddenSelection,monitorAllBlockedCount,monitorSelectedBlockedCount,selectFiltered,clearFilteredSelection,exportSelectedCsv,deepRescanSelected,createCasesSelected,setSelectedDisposition,caseMutationBusy,caseOptions,profileContextState:profileSourceState,shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
+          props={{outputOnly,counts,filter: view.filter,setFilter,running: scan.running,retryErrors,exportCsv,indicatorFormat,setIndicatorFormat:(value:'domains'|'hosts'|'dnsmasq'|'rpz'|'stix'|'misp')=>indicatorFormat=value,exportIndicators:exportDefensiveIndicators,indicatorCount,indicatorScopeOverlaps:indicatorPreflight.scopeOverlaps,indicatorEligibilityAvailable,indicatorProfileContextUnavailableCount,indicatorWildcards,setIndicatorWildcards:(value:boolean)=>indicatorWildcards=value,selectedIndicatorCount,mutationFilter: view.mutationFilter,setMutationFilter:(value:string)=>{view.mutationFilter=value;view.page=1;},mutationOptions:mutationOptions.map((value)=>({value,label:mutationLabels[value]||value.replaceAll('_',' ')})),signalFilters: view.signalFilters,toggleSignal,sourceFilter: view.sourceFilter,reviewFilter:view.reviewStateFilter,setSourceFilter:(value:BulkSourceFilter)=>{view.sourceFilter=value;view.page=1;},lifecycleFilter: view.lifecycleFilter,setLifecycleFilter:(value:BulkLifecycleFilter)=>{view.lifecycleFilter=value;view.page=1;},ageFilter: view.ageFilter,setAgeFilter:(value:BulkAgeFilter)=>{view.ageFilter=value;view.page=1;},mailFilter: view.mailFilter,setMailFilter:(value:BulkMailFilter)=>{view.mailFilter=value;view.page=1;},registrarFilter: view.registrarFilter,setRegistrarFilter:(value:string)=>{view.registrarFilter=value;view.page=1;},caseDispositionFilter: view.caseDispositionFilter,setCaseDispositionFilter:(value:string)=>{view.caseDispositionFilter=value;view.page=1;},groupBy: view.groupBy,setGroupBy:(value:BulkGroupBy)=>view.groupBy=value,advancedFilterOptions,clearFilters,sortKey: view.sortKey,sortDirection: view.sortDirection,setSortKey,setSortDirection,indicatorStatus,riskComparisonSummary:riskComparison.summary,matchedCount:filtered.length,resultCount:results.length,visibleCount:visibleResults.length,currentPage,pageCount,watchlistName,setWatchlistName,saveResults,saveSelectedResults,saveStatus,selectedCount:selectedRows.length,hiddenSelectedCount:hiddenSelection,monitorAllBlockedCount,monitorSelectedBlockedCount,selectFiltered,clearFilteredSelection,exportSelectedCsv,deepRescanSelected,createCasesSelected,setSelectedDisposition,caseMutationBusy,caseOptions,profileContextState:profileSourceState,shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
           onready={focusSelectionActions}
           loadingLabel="Loading filters and result actions."
           unavailableLabel="Filters and result actions could not be loaded. The primary result list remains available."
@@ -2006,7 +2054,7 @@
       {#if mobileResultView==='review'}
         <DeferredSurface
           load={()=>import('#lib/components/BulkReviewCockpit.svelte')}
-          props={{rows:cockpitRows,caseRecords:cases,caseGroups,selectIncident:selectIncidentCase,retryPlan,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
+          props={{queue,rows:cockpitRows,caseRecords:cases,caseGroups,selectIncident:selectIncidentCase,retryPlan,retryStatus,setReviewState:setReviewStateAt,toggleSaved:toggleSavedAt,trackCase:trackCaseAt,caseOptions,setDisposition:setDispositionAt,watchlistName,setWatchlistName,saveToWatchlist:saveCurrentResultAt,actionStatus:saveStatus||caseStatus,inspectDomain:inspectAt,executeRetry:executeReviewedRetry,profileContextLoading:profileSourceState==='loading',shortlistAvailable:shortlistSourceState==='ready',caseAvailable:casesSourceState==='ready',reviewAvailable:bulkReviewSourceState==='ready'}}
           loadingLabel="Loading result review."
           unavailableLabel="Result review could not be loaded. The primary result list remains available."
         />
@@ -2035,7 +2083,7 @@
       {/if}
       <DeferredSurface
         load={()=>import('#lib/components/BulkResultsTable.svelte')}
-        props={{compact:compactReading,setCompact:(value:boolean)=>compactReading=value,rows:comparisonTargetRows??resultRows,emptyListColumns,columns:view.resultColumns,setColumns:(value:BulkResultColumn[])=>view.resultColumns=value,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage:comparisonTargetRows?1:currentPage,pageCount:comparisonTargetRows?1:pageCount,setPage:(value:number)=>{ endComparisonJump(); view.page=value; },comparisonTarget:comparisonJump&&comparisonTargetShown?{resultIndex:comparisonTargetIndex,message:comparisonTargetRows?`Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.`:`Shown from the domain comparison on page ${currentPage}. Filters and sort are unchanged.`,onReturn:()=>void returnToComparison()}:null,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
+        props={{reviewTogether,emptyListColumns,detailsFor:(i:number)=>resultAt(i),setColumns:(values:BulkResultColumn[])=>view.resultColumns=values,compact:compactReading,setCompact:(value:boolean)=>compactReading=value,rows:comparisonTargetRows??resultRows,columns:view.resultColumns,caseGroups,selectIncident:selectIncidentCase,sortKey: view.sortKey,sortDirection: view.sortDirection,setSort,toggleSaved:toggleSavedAt,caseOptions,setDisposition:setDispositionAt,trackCase:trackCaseAt,inspectDomain:inspectAt,disclosures:listDisclosures,changeDisclosure:changeListDisclosure,copyDraft,currentPage:comparisonTargetRows?1:currentPage,pageCount:comparisonTargetRows?1:pageCount,setPage:(value:number)=>{ endComparisonJump(); view.page=value; },comparisonTarget:comparisonJump&&comparisonTargetShown?{resultIndex:comparisonTargetIndex,message:comparisonTargetRows?`Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.`:`Shown from the domain comparison on page ${currentPage}. Filters and sort are unchanged.`,onReturn:()=>void returnToComparison()}:null,draftStatus,caseStatus,setReviewState:setReviewStateAt,shortlistSourceState,caseSourceState:casesSourceState,reviewSourceState:bulkReviewSourceState}}
         onready={async () => { focusReturningListRow(); await focusComparisonTarget(); }}
         loadingLabel="Loading the primary Bulk result list."
         unavailableLabel="The primary Bulk result list could not be loaded. Collected results remain in this tab."
@@ -2129,6 +2177,7 @@
   }
   :global(.heading):has(> .workspace-toggle) { display: flex; align-items: center; }
   :global(.heading) > .workspace-toggle { margin: 0; }
+  @media(max-width:600px){:global(.heading):has(> .workspace-toggle){gap:4px 10px;margin-bottom:12px}}
   .workspace-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
   .bulk-workspace-content { min-width: 0; margin-bottom: var(--section-gap); padding: 0 var(--card-pad) var(--card-pad); }
   .bulk-workspace-content .workspace-tool-switcher { margin-top: 0; }
@@ -2143,7 +2192,7 @@
   .result-bar {
     position: sticky;
     z-index: 6;
-    top: calc(var(--console-toolbar-height, 0px) + var(--triage-notice-height,0px));
+    top: calc(var(--reading-top,var(--console-toolbar-height, 0px)) + var(--triage-notice-height,0px));
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2191,5 +2240,32 @@
     .mobile-result-switcher { gap: 0; }
     .mobile-result-switcher button { padding-inline: 8px; }
     .result-bar > button { padding: 0; font-size: var(--text-xs); }
+  }
+  @media(max-width:600px) {
+    :global(.heading):has(> .workspace-toggle){margin-bottom:4px;justify-content:space-between}
+    :global(.heading):has(> .workspace-toggle) :global(.heading-row){gap:0 10px}
+    .workspace-toggle {font-size:.84rem;min-height:42px;padding:6px 10px}
+    .results-heading{gap:0 9px}
+    .results-heading p{font-size:.8rem}
+    .triage{margin-top:5px}
+    .result-bar{gap:0 6px;justify-content:space-between}
+    .result-bar > button{min-height:44px}
+    .mobile-result-switcher button{font-size:.86rem;padding-inline:6px}
+    .more-options{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  }
+  .triage .selection-line{flex:0 1 auto;gap:0 6px;border:0;font-size:var(--text-xs)}
+  .triage .selection-line button{min-height:44px}
+  @media(max-width:900px){
+    .triage .result-bar{padding-bottom:0}
+    .results-heading:has(.selection-line)>p{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .triage .selection-line{flex:1;justify-content:center}
+  }
+  @media(min-width:1100px){
+    .triage.drawer{display:grid;grid-template-columns:minmax(0,1fr) 333px;gap:0 16px;align-items:start}
+    .triage.drawer>:global(*){grid-column:1/-1}
+    .triage.drawer .result-filters{grid-column:2;grid-row:4;position:sticky;top:calc(var(--console-toolbar-height) + 64px);padding:14px;max-height:calc(100dvh - 155px);overflow:auto;border:1px solid var(--border);border-radius:9px;background:var(--panel)}
+    .triage.drawer .mobile-result-panel.mobile-view-active{grid-column:1;grid-row:4;min-width:0}
+    .triage.drawer .result-filters :global(.advanced-filters){display:grid;grid-template-columns:minmax(0,1fr);gap:9px}
+    .triage.drawer .result-filters :global(.triage-head){flex-direction:column}
   }
 </style>

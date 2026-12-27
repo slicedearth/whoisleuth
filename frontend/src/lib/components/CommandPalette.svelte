@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { readConsoleReferenceView } from '#lib/console-workflow-state.ts';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { onMount, tick, untrack } from 'svelte';
-  import CommandKey from './CommandKey.svelte';
+  import PlatformShortcut from './PlatformShortcut.svelte';
   import IntelligenceIcon from '#lib/components/IntelligenceIcon.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
   import { isNavigationItemActive, type NavigationItem } from '#lib/workspaces.ts';
   import { loadDeferredModule, reloadDeferredModulePage } from '#lib/deferred-module.ts';
   import { caseSourcePinNavigationId } from '#lib/analysis/case-response-stage.ts';
 
+  import { study } from '#lib/investigation.svelte.ts';
   type ConsoleCommand = NavigationItem & {
     group: string;
   };
@@ -17,12 +19,14 @@
     onclose,
     reading,
     onreading,
+    recentPages = [],
     startInSavedWork = false,
     keyboardHints = $bindable(false),
   }: {
     reading: boolean;
     onreading: () => void;
     onclose: (restoreFocus?: boolean) => void | Promise<void>;
+    recentPages?: string[];
     startInSavedWork?: boolean;
     keyboardHints?: boolean;
   } = $props();
@@ -33,7 +37,7 @@
   let mode = $state<'pages' | 'saved' | 'documentation'>(untrack(() => startInSavedWork ? 'saved' : 'pages'));
   let searchFocused = $state(false);
 
-  const localControls = ['findings', 'filters', 'questions', 'unresolved'] as const;
+  const localControls = ['findings', 'filters', 'questions', 'unresolved', 'work', 'find-evidence', 'queue','compare-picked','bulk-columns','review-inbox'] as const;
   let actions = $state.raw<HTMLButtonElement[]>([]);
   function visibleAction(button: HTMLButtonElement) {
     return button.isConnected && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
@@ -115,9 +119,24 @@
     const controller = new AbortController();
     void loadDeferredModule(() => import('#lib/console-command-navigation.ts'), { signal: controller.signal }).then(({ consoleCommandNavigation }) => {
       if (controller.signal.aborted) return;
-      commands = consoleCommandNavigation;
+      const { visits, favourites } = readConsoleReferenceView();
+      // Promote destinations, not saved identifiers or search contents.
+      const recent = new Set([...recentPages, ...visits.slice().reverse().map(v => v.kind === 'case' ? '/cases' : '/dashboard')]);
+      recent.delete(page.url.pathname);
+      const priority = new Set([...recent, ...favourites.map(item => item.kind === 'case' ? '/cases' : item.href)]);
+      const promoted = [...priority].flatMap(href => consoleCommandNavigation.filter(item => item.href === href));
+      const returns = study.places.filter(place=>place.href!==page.url.pathname+page.url.search);
+      const resumes = returns.flatMap(place=>{
+        const command = consoleCommandNavigation.find(item=>item.href===place.href.split('?')[0]);
+        return command ? [{...command,group:'Recent',label:command.label+' · '+place.section,href:place.href,detail:'Resume investigation in this tab'}] : [];
+      });
+      commands = [
+        ...resumes,
+        ...promoted.map(item => ({ ...item, group: recent.has(item.href) ? 'Recent' : 'Favourite' })),
+        ...consoleCommandNavigation.filter(item => !promoted.includes(item)),
+      ].filter((item,index,all)=>all.findIndex(other=>other.href===item.href)===index);
       destinationsState = 'ready';
-      selectIndex(query ? 0 : Math.max(0, commands.findIndex((command) => isNavigationItemActive(command, page.url))));
+      selectIndex(query || resumes.length || promoted.length ? 0 : Math.max(0, commands.findIndex((command) => isNavigationItemActive(command, page.url))));
     }).catch(() => { if (!controller.signal.aborted) destinationsState = 'unavailable'; });
     // Keep the dialog keyboard-operable while the saved-work input loads.
     (searchInput ?? dialog)?.focus();
@@ -285,9 +304,6 @@
         placeholder="Search pages and tools…"
       >
     </div>
-    {#if briefHints.length}
-      <p class="brief-hints" id="command-search-hints">{#each briefHints as shortcut}<span><kbd>{shortcut.label}</kbd> {shortcut.hint}</span>{/each}</p>
-    {/if}
     <span class="sr-only" role="status" aria-live="polite">{selectedAnnouncement}</span>
     {#if openError}<p class="open-error" role="alert">{openError}</p>{/if}
     {#if destinationsState === 'loading'}
@@ -325,19 +341,21 @@
     {:else}
       <p class="no-results">No page or tool matches that search.</p>
     {/if}
+    {#if briefHints.length}
+      <p class="brief-hints" id="command-search-hints">{#each briefHints as shortcut}<span><kbd>{shortcut.label}</kbd> {shortcut.hint}</span>{/each}</p>
+    {/if}
     <div class="local-actions" role="group" aria-label="On this page">
       <span>On this page</span>
-      <button type="button" onclick={() => void runHere()}>{reading ? 'Exit reading mode' : 'Reading mode'}</button>
       {#each actions as action (action)}
         <button type="button" onclick={() => void runHere(action)}>{action.getAttribute('aria-label') ?? action.querySelector('strong')?.textContent ?? action.textContent?.trim()}</button>
       {/each}
     </div>
     {/if}
-    <footer><details class="shortcut-help"><summary>Keyboard shortcuts</summary>
+    <footer><button class="text-link" type="button" onclick={() => void runHere()}>{reading ? 'Exit reading mode' : 'Reading mode'}</button><details class="shortcut-help"><summary>Keyboard shortcuts</summary>
     <label class="hint-choice"><input type="checkbox" bind:checked={keyboardHints} />Show brief keyboard hints</label>
     <p class="hint-scope">Resets when you reload or leave the Console.</p>
     <dl>
-      <div><dt><kbd>Ctrl+K</kbd> or <kbd><CommandKey />+K</kbd></dt><dd>Open or close this palette</dd></div>
+      <div><dt><kbd><PlatformShortcut keyName="K" /></kbd></dt><dd>Open or close this palette</dd></div>
       {#if mode === 'pages'}
         {#each searchShortcuts as shortcut}<div><dt><kbd>{shortcut.label}</kbd></dt><dd>{shortcut.description}</dd></div>{/each}
       {/if}
@@ -382,7 +400,7 @@
   .command-main{display:grid;grid-template-columns:28px minmax(0,1fr);min-width:0;align-items:center}
   .command-glyph{display:grid;width:24px;height:24px;place-items:center;border:1px solid var(--border);border-radius:6px;color:var(--muted);background:rgb(var(--overlay-rgb) / .025)}
   li.selected .command-glyph{border-color:rgb(var(--interface-accent-rgb) / .42);color:var(--interface-accent);background:rgb(var(--interface-accent-rgb) / .07)}
-  .command-copy{min-width:0}strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font:650 var(--text-sm) var(--font-sans)}small{margin-top:3px;color:var(--muted);font-size:var(--text-2xs)}
+  .command-copy{min-width:0}strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}strong{font:650 var(--text-sm) var(--font-sans)}small{margin-top:3px;color:var(--muted);font-size:var(--type-supporting-size)}
   .command-meta{display:flex;flex:0 0 auto;align-items:center;gap:8px}
   em,.command-current,.command-new-tab{color:var(--accent);font:650 var(--text-2xs) var(--font-sans)}
   em[data-command-group]{color:var(--muted);font-weight:500}
@@ -397,6 +415,10 @@
   .shortcut-help{max-height:180px;overflow:auto}.shortcut-help summary{display:list-item;min-height:44px;padding:12px 0;color:var(--text)}
   .shortcut-help dl{display:grid;gap:10px;margin:0 0 14px}.shortcut-help dl>div{display:grid;grid-template-columns:minmax(120px,.8fr) minmax(0,1.2fr);gap:12px}.shortcut-help dd{margin:0}
   kbd{margin-right:3px}
+  @media (max-width:740px), (pointer:coarse) {
+    .palette-close { min-width:44px; min-height:44px }
+    .palette-close kbd { display:none }
+  }
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   @media(max-width:600px){
     .palette-layer{place-items:start center;padding:10px}
@@ -416,4 +438,23 @@
     strong{overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere}
   }
   @media(prefers-reduced-motion:no-preference){.command-palette{animation:palette-enter .16s ease-out both}@keyframes palette-enter{from{opacity:0;transform:translateY(-7px) scale(.99)}to{opacity:1;transform:none}}}
+  @media(max-width:740px) {
+    .palette-layer{padding:0;background:var(--panel)}
+    .command-palette{width:100%;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom)}
+    .command-palette header{padding-block:10px}
+    .command-palette .command-search input{font-size:1rem}
+    .command-palette label[for=command-search],.brief-hints{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    #command-results{max-height:none;flex:1;min-height:90px}
+    .command-palette .command-copy small{display:block;white-space:normal;overflow:visible;overflow-wrap:anywhere;font:400 .8rem/1.4 var(--font-sans);margin-top:2px}
+    .command-palette .command-meta em[data-command-group]{display:block;font-size:var(--text-2xs)}
+    .command-palette .search-modes{padding:0;background:none;border:0;border-radius:0;margin-bottom:10px}
+    .command-palette .search-modes button{border-radius:0;border:0;border-bottom:2px solid var(--border)}
+    .command-palette .search-modes [aria-pressed=true]{background:none;border-color:var(--accent2);color:var(--text)}
+  }
+  @media(max-height:480px) {
+    .palette-layer {padding:0}
+    .command-palette {max-height:100dvh;overflow:auto}
+    .command-palette header {padding-block:4px}
+    .command-palette #command-results{min-height:130px}
+  }
 </style>

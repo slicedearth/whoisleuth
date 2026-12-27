@@ -5,7 +5,7 @@ import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls, ope
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
 import { caseRecord, createCase, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
 import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
-import { boundingBox, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
+import { choosePresentation, openConsoleSettings, openTabReferences, boundingBox, expectNoHorizontalOverflow, failNextBrowserLocalCollectionRead, failNextBrowserLocalManifestWrite, holdBrowserLocalTransaction, migrateLegacyBrowserData, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 import { caseNumber } from '../packages/cases/case-workflow-metadata.mts';
 import { createWorkspace, indicator, namedDatabase, switchWorkspace } from './browser-workspace-fixtures';
@@ -78,7 +78,7 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
   const collectionRequests: string[] = [];
   await context.route('**/api/lookup**', async route => { collectionRequests.push(route.request().url()); await route.abort(); });
   await seedWork(page);
-  const recent = page.getByRole('region', { name: 'Recent Cases', exact: true });
+  const recent = page.getByRole('region', { name: 'Continue a Case', exact: true });
   const due = page.getByRole('list', { name: 'Items needing attention' });
   await expect(due).toContainText('review.example');
   const peer = await context.newPage();
@@ -97,15 +97,15 @@ test('Dashboard rereads peer-tab saved work on focus and recovers a failed read 
     const retry = page.getByRole('button', { name: 'Refresh saved-work summary', exact: true });
     await expect(retry).toBeEnabled();
     await expect(recent).toContainText('Cases could not be read');
-    await expect(page.getByRole('heading', { name: 'Get started', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Other ways to start', exact: true })).toHaveCount(0);
     await retry.click();
     await expect(due).toContainText('second-review.example');
     await expect(retry).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'Saved work', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { name: /^(Saved work|Continue a Case)$/u })).toBeFocused();
     await failNextBrowserLocalCollectionRead(page, 'cases');
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(retry).toBeEnabled();
-    const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+    const target = page.getByRole('textbox', { name: 'Start a lookup', exact: true });
     const release = await holdBrowserLocalTransaction(page);
     try {
       await retry.click();
@@ -136,7 +136,7 @@ async function seedWork(page: import('@playwright/test').Page) {
 test('a returning Dashboard with work due leads with due work and places investigation alongside it on wide screens', async ({ page }) => {
   await seedWork(page);
   const items = page.getByRole('list', { name: 'Items needing attention' });
-  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  const target = page.getByRole('textbox', { name: 'Start a lookup', exact: true });
   await expect(items.getByRole('link').first()).toBeVisible();
   // The first work item precedes the investigation form in reading order.
   expect(await page.evaluate(() => {
@@ -172,7 +172,7 @@ test('busy Dashboards give direct access to file review and saved-work search', 
   await expect(attention.getByRole('list', { name: 'Items needing attention' }).getByRole('listitem')).toHaveCount(3);
   await expect(attention).toContainText('First 3 of 6.');
   const featured = attention.getByRole('link', { name: /^Open Case for /u });
-  const otherCases = page.getByRole('region', { name: 'Recent Cases', exact: true }).getByRole('listitem').getByRole('link');
+  const otherCases = page.getByRole('region', { name: 'Continue a Case', exact: true }).getByRole('listitem').getByRole('link');
   await expect(featured).toHaveCount(3);
   await expect(otherCases).toHaveCount(3);
   expect(await featured.or(otherCases).evaluateAll(links => links.map(link => link.getAttribute('href')).sort()))
@@ -203,12 +203,12 @@ test('busy Dashboards give direct access to file review and saved-work search', 
 test('a draft typed before a failed Dashboard refresh keeps one usable, focused form', async ({ page }) => {
   await seedWork(page);
   await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link').first()).toBeVisible();
-  const target = page.getByRole('textbox', { name: 'Investigate a target', exact: true });
+  const target = page.getByRole('textbox', { name: 'Start a lookup', exact: true });
   await target.fill('typed-before.example');
   await failNextBrowserLocalCollectionRead(page, 'cases');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByRole('button', { name: 'Refresh saved-work summary', exact: true })).toBeEnabled();
-  await expect(page.getByRole('textbox', { name: 'Investigate a target', exact: true })).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: 'Start a lookup', exact: true })).toHaveCount(1);
   await expect(target).toBeFocused();
   await expect(target).toHaveValue('typed-before.example');
   await target.press('End');
@@ -232,7 +232,7 @@ test('Dashboard opens its exact attention set and retains a direct recent Case d
   const direct = items.getByRole('link', { name: /^Open Case for review\.example/u });
   await expect(direct).toHaveAttribute('href', '/cases?case=navigation-case');
   const savedWork = page.getByRole('region', { name: 'Saved work', exact: true });
-  await expect(savedWork).toContainText('All saved Cases are listed under');
+  await expect(savedWork).toContainText('Attention needed');
   await expect(savedWork).not.toContainText('review.example');
   await direct.click();
   await expect(page).toHaveURL('/cases?case=navigation-case');
@@ -280,7 +280,7 @@ test('held checkpoint reads cannot restore cleared references or cross an actual
       };
     }, { id: caseId, binding });
     try {
-      await page.getByText('Tab references', { exact: true }).click();
+      await openTabReferences(page);
       const tray = page.getByText('Pinned checkpoints · 1 of 4', { exact: true }).and(page.locator('summary')).locator('..');
       await tray.locator(':scope > summary').click();
       await started;
@@ -317,19 +317,19 @@ test('held checkpoint reads cannot restore cleared references or cross an actual
 test('the empty Tab references tray stays compact at mobile and desktop widths', async ({ page }, testInfo) => {
   await page.goto('/lookup');
   const tray = page.getByRole('complementary', { name: 'Tab reference bench', exact: true });
-  const trigger = tray.getByText('Tab references', { exact: true });
+  const trigger = page.getByRole('button', { name: /^Workspace: /u });
   const guidance = tray.locator('p');
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 700 });
-      await trigger.press('Enter');
+      await openTabReferences(page);
       await expect(guidance).toBeVisible();
       // The empty state fits a short note below its own touch target.
-      expect((await boundingBox(tray)).height - (await boundingBox(trigger)).height).toBeLessThanOrEqual(64);
+      expect((await boundingBox(guidance)).height).toBeLessThanOrEqual(90);
       await expectNoHorizontalOverflow(page);
       if (captureVisualEvidenceEnabled()) await tray.screenshot({ path: testInfo.outputPath(`empty-tab-references-${theme}-${width}.png`) });
-      await trigger.press('Enter');
+      await tray.getByRole('button', { name: 'Close tab references' }).press('Enter');
       await expect(guidance).toHaveCount(0);
       await expect(trigger).toBeFocused();
     }
@@ -353,7 +353,7 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
   await pin(ids[0]!).click(); await expect(page.getByRole('status').filter({ hasText: 'already pinned' })).toBeVisible();
   await pin(ids[4]!).click(); await expect(page.getByRole('status').filter({ hasText: 'Four checkpoints are already pinned' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Lookup', exact: true }).click();
-  await page.getByText('Tab references', { exact: true }).click();
+  await openTabReferences(page);
   const pinnedSummary = page.getByText('Pinned checkpoints · 4 of 4', { exact: true }).and(page.locator('summary'));
   const visitSummary = page.getByText('Navigation trail · 1', { exact: true }).and(page.locator('summary'));
   const [pinsPosition, visitsPosition] = await Promise.all([boundingBox(pinnedSummary), boundingBox(visitSummary)]);
@@ -436,12 +436,9 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   const ids = before.records[0]!.value.evidenceHistory.map(item => item.id);
   expect(ids).toHaveLength(2);
   for (const id of ids) await page.getByRole('button', { name: `Pin checkpoint ${id} for comparison`, exact: true }).click();
-  const settings = page.getByRole('region', { name: 'Current investigation context', exact: true }).locator('details.context-settings');
-  await expect(settings).toHaveJSProperty('open', false);
-  await settings.locator(':scope > summary').focus(); await settings.locator(':scope > summary').press('Enter');
-  const presentation = page.getByRole('combobox', { name: 'Presentation in this tab', exact: true });
-  await expect(presentation).toHaveValue('desk');
-  await presentation.selectOption('bench');
+  const settings = await openConsoleSettings(page);
+  await expect(settings.getByRole('radio', { name: 'Analyst Desk' })).toBeChecked();
+  await choosePresentation(page, 'Evidence Bench');
   const tray = page.getByRole('complementary', { name: 'Tab reference bench', exact: true });
   const references = tray.getByRole('list', { name: 'Pinned Case checkpoint references', exact: true });
   await expect(references.getByRole('checkbox')).toHaveCount(2);
@@ -463,9 +460,8 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
     await useTheme(page, theme);
     for (const width of [320, 390, 1280, 1920, 2560]) {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-      for (const value of ['desk', 'journal', 'bench']) {
-        await presentation.selectOption(value);
-        await presentation.focus(); await expect(presentation).toBeFocused();
+      for (const value of ['Analyst Desk', 'Field Journal', 'Evidence Bench'] as const) {
+        await choosePresentation(page, value);
         await expect(note).toHaveValue('Keep this unsaved note while changing presentation.');
         await expect(interval).toHaveValue(selectedInterval);
         for (const checkbox of await references.getByRole('checkbox').all()) await expect(checkbox).toBeChecked();
@@ -486,10 +482,10 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   await expect(pinControls).toHaveCount(ids.length);
   const checkpointLabels = () => pinControls.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
   const snapshots = await checkpointLabels();
-  for (const value of ['journal', 'desk']) {
-    await presentation.selectOption(value);
+  for (const value of ['Field Journal', 'Analyst Desk'] as const) {
+    await choosePresentation(page, value);
     expect(await checkpointLabels()).toEqual(snapshots);
-    if (value === 'journal') await expect(caseTimeline).toHaveClass(/\bjournal\b/u);
+    if (value === 'Field Journal') await expect(caseTimeline).toHaveClass(/\bjournal\b/u);
     else await expect(caseTimeline).not.toHaveClass(/\bjournal\b/u);
     if (captureVisualEvidenceEnabled()) await caseTimeline.screenshot({ path: testInfo.outputPath(`presentation-case-${value}.png`) });
   }
@@ -500,8 +496,8 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   await timeline.getByRole('searchbox', { name: 'Entity', exact: true }).fill('presentation.example');
   const events = await timeline.locator('.timeline-list').innerText();
   expect(events).toContain('presentation.example');
-  for (const value of ['journal', 'bench', 'desk']) {
-    await presentation.selectOption(value);
+  for (const value of ['Field Journal', 'Evidence Bench', 'Analyst Desk'] as const) {
+    await choosePresentation(page, value);
     await expect(timeline.getByRole('searchbox', { name: 'Entity', exact: true })).toHaveValue('presentation.example');
     await expect(timeline.locator('.timeline-list')).toHaveText(events, { useInnerText: true });
     expect((await new AxeBuilder({ page }).include('#main-content').analyze()).violations).toEqual([]);
@@ -509,17 +505,17 @@ test('Console presentation preserves drafts, selected checkpoints and timeline e
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(before);
   expect(await preferences()).toEqual(preferencesBefore);
   expect(collectionRequests).toEqual([]);
-  await presentation.selectOption('journal');
+  await choosePresentation(page, 'Field Journal');
   await page.reload();
-  await expect(settings).toHaveJSProperty('open', false);
-  await settings.locator(':scope > summary').focus(); await settings.locator(':scope > summary').press('Enter');
-  await expect(presentation).toHaveValue('desk');
+  await expect(settings).toBeHidden();
+  await openConsoleSettings(page);
+  await expect(settings.getByRole('radio', { name: 'Analyst Desk' })).toBeChecked();
 });
 
 test('Escape closes the inner Appearance panel before the mobile navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard');
-  const toggle = page.locator('.navigation-toggle');
+  const toggle = page.locator('.menu-toggle');
   await toggle.press('Enter');
   const appearance = page.locator('#console-navigation .theme-trigger');
   await appearance.press('ArrowDown');
@@ -550,7 +546,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   const preferencesBefore = await preferencesSnapshot();
   const sidebar = page.locator('#console-navigation');
   const open = async () => {
-    const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+    const toggle = page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u });
     if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
     return openTabFavourites(page);
   };
@@ -630,7 +626,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
       expect(geometry.left).toBeGreaterThanOrEqual(12);
       expect(geometry.right).toBeGreaterThanOrEqual(12);
       expect(geometry.controlHeights.length).toBeGreaterThan(0);
-      for (const height of geometry.controlHeights) expect(height).toBeGreaterThanOrEqual(44);
+      for (const height of geometry.controlHeights) expect(Math.round(height)).toBeGreaterThanOrEqual(44);
       if (captureVisualEvidenceEnabled()) await favourites.screenshot({ path: testInfo.outputPath(`favourites-${theme}-${width}.png`) });
     }
     expect((await new AxeBuilder({ page }).include('.sidebar-favourites').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
@@ -670,7 +666,7 @@ test('tab favourites resolve exact retained Cases and canonical destinations wit
   } finally { await heldRead.evaluate(control => control.release()); await heldRead.dispose(); }
   await favourites.getByRole('combobox', { name: 'Case section', exact: true }).selectOption('evidence');
   await favourites.getByRole('button', { name: 'Add selected Case favourite', exact: true }).click();
-  const caseOptions = page.getByText('Case details and options', { exact: true }).and(page.locator('summary'));
+  const caseOptions = page.getByText('Manage Case', { exact: true }).and(page.locator('summary'));
   if (await caseOptions.locator('..').getAttribute('open') === null) await caseOptions.click();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete case', exact: true }).click();

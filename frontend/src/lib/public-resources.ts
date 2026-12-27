@@ -317,10 +317,10 @@ export const PUBLIC_RESOURCES: readonly PublicResource[] = Object.freeze([
       'Collect a selected domain set at a consistent depth, filter the results and compare evidence side by side. Saved views and review queues retain context; row-level source states keep incomplete results distinct from observed absence.',
     ]),
     steps: Object.freeze([
-      Object.freeze({ title: 'Choose a focused set', body: 'Paste a bounded domain list or carry a reviewed shortlist from Discover. Remove unrelated names before collection.' }),
+      Object.freeze({ title: 'Paste a list or import a file', body: 'Separate entries with new lines, commas, semicolons or tabs. For a CSV file, use a domain column. Put each URL on its own line or quote its CSV field. Bulk checks only the registrable domain of a URL. You can also bring a shortlist from Discover.' }),
       Object.freeze({
         title: 'Select depth and pacing',
-        body: 'Fast emphasises registration. Bulk Deep adds compact DNS, mail, website, TLS, technology and certificate comparison fields without becoming a full single-domain Deep response.',
+        body: 'Fast checks registration, with a possible DNS fallback. Deep adds compact WHOIS, DNS, mail, website, TLS, technology and certificate comparisons. Request pacing limits concurrent lookups. Open a domain in Lookup for the full source detail.',
         exercise: Object.freeze({
           question: 'You have three names and only need registration evidence. Is Bulk Deep necessary?',
           answer: 'Start with Bulk Fast. If a source is unavailable, keep that gap visible when comparing the names.',

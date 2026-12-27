@@ -112,6 +112,11 @@ async function mockRdapNameserverSearch(page: Page) {
   }));
 }
 
+async function generateCards(page: Page) {
+  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await page.getByRole('group', { name: 'Candidate layout' }).getByRole('button', { name: 'Cards' }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/discover');
 });
@@ -137,6 +142,7 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
   });
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('exampleshop.example');
   await page.getByRole('textbox', { name: 'TLDs', exact: true }).fill('example');
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Impersonation/ }).click();
   await page.getByRole('button', { name: 'Generate candidates' }).press('Enter');
   await expect(page.getByRole('heading', { name: /^0 selected of/ })).toBeFocused();
@@ -197,7 +203,7 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
   const actionBox = await open.boundingBox();
   expect(noticeBox).not.toBeNull();
   expect(actionBox).not.toBeNull();
-  expect(noticeBox!.y + noticeBox!.height).toBeLessThan(actionBox!.y);
+  expect(noticeBox!.y + noticeBox!.height <= actionBox!.y || actionBox!.y + actionBox!.height <= noticeBox!.y).toBe(true);
   await open.click();
   expect(requests.slice().sort()).toEqual([observed, unobserved].sort());
 });
@@ -205,10 +211,11 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
 test('downloads only explicitly labelled lookalikes for offline yield calibration', async ({ page }) => {
   await page.getByLabel('Brand or domain').fill('example');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('example');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
   const checkboxes = page.locator('.candidate input[type="checkbox"]');
   await checkboxes.nth(0).check();
   await checkboxes.nth(1).check();
+  await page.locator('.view-options > summary').click();
   const review = page.locator('details.calibration');
   await review.locator(':scope > summary').press('Enter');
   await review.getByRole('button', { name: /Start sample from selection/u }).click();
@@ -235,6 +242,7 @@ test('downloads only explicitly labelled lookalikes for offline yield calibratio
     { id: 'sample-1', disposition: 'false_positive', mutationFamilies: expect.arrayContaining([expect.any(String)]) },
   ]);
   expect(buildLookalikeCalibration(raw).summary).toMatchObject({ reviewedCandidates: 1, falsePositiveRate: 1 });
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByRole('button', { name: 'Generate candidates' }).click();
   await expect(review.getByRole('button', { name: 'Download calibration dataset' })).toHaveCount(0);
 });
@@ -251,7 +259,7 @@ for (const contextChange of ['none', 'leave', 'selection', 'mode'] as const) {
     await runCtSearch(page);
     const checkbox = page.locator('.candidate input[type="checkbox"]').first();
     await checkbox.check();
-    const selectedDomain = await page.locator('.candidate').filter({ has: page.locator('input:checked') }).locator('strong').innerText();
+    const selectedDomain = await page.locator('.candidate').filter({ has: page.locator('input:checked') }).locator('.candidate-name > strong').innerText();
     const retain = page.getByRole('button', { name: 'Retain selected for Brand review', exact: true });
     const release = await holdBrowserLocalTransaction(page);
     try {
@@ -304,7 +312,7 @@ for (const source of ['certificates', 'nameservers'] as const) {
       }
       const candidate = page.locator('.candidate').first();
       await candidate.locator('input[type="checkbox"]').check();
-      const submittedDomain = await candidate.locator('strong').innerText();
+      const submittedDomain = await candidate.locator('.candidate-name > strong').innerText();
       const before = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
       const acknowledgement = await holdNextBrowserLocalCommitAcknowledgement(page, 'brand_profiles');
       const retain = page.getByRole('button', { name: 'Retain selected for Brand review', exact: true });
@@ -343,7 +351,7 @@ for (const source of ['certificates', 'nameservers'] as const) {
         await expect.poll(() => submittedSearches.length).toBe(1);
         await expect(page.getByRole('button', { name: 'Searching…', exact: true })).toBeDisabled();
         const expectSuccessor = async () => {
-          await expect(page.locator('.candidate strong')).toHaveText([source === 'certificates' ? 'other.invalid' : 'successor.example']);
+          await expect(page.locator('.candidate-name > strong')).toHaveText([source === 'certificates' ? 'other.invalid' : 'successor.example']);
           await expect(page.getByRole('button', { name: 'Searching…', exact: true })).toHaveCount(0);
         };
         if (resultsFirst) {
@@ -412,6 +420,7 @@ test('does not publish a superseded certificate result after delayed history per
   await expect(generationStatus).toBeVisible();
 
   await readBrowserLocalCollection(page, 'ct_history', { minimumRecords: 1, timeout: 10_000 });
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Lookalikes' })).toHaveAttribute('aria-selected', 'true');
   await expect(generationStatus).toBeVisible();
   await expect(page.getByText('a.example.invalid', { exact: true })).toHaveCount(0);
@@ -448,7 +457,7 @@ test('registry-scoped nameserver results disclose their lower-bound scope and co
 
   await expect(page.getByRole('note').filter({ hasText: 'Registry-scoped result' })).toContainText('.example');
   await expect(page.locator('.status')).toContainText('1 bounded partial domain result');
-  await expect(page.locator('.candidate strong')).toHaveText(['matched.example']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['matched.example']);
   const scopeGuidance = page.locator('#rdap-search-guidance');
   await expect(scopeGuidance).toContainText('that domain ending only');
   await expect(scopeGuidance).toContainText('may be incomplete');
@@ -463,13 +472,14 @@ test('registry-scoped nameserver results disclose their lower-bound scope and co
 test('a selected popularity list marks ranked candidates without uploading the list', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('com');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
   const first = page.locator('.candidate').first();
   const domain = (await first.locator('label strong').textContent())?.trim() ?? '';
   expect(domain).toMatch(/\.com$/u);
   const uploads: string[] = [];
   page.on('request', (request) => { if (request.method() !== 'GET') uploads.push(request.url()); });
 
+  await page.locator('.view-options > summary').click();
   const picker = page.locator('details.popularity-list');
   await picker.locator(':scope > summary').click();
   await picker.locator('input[type="file"]').setInputFiles({ name: 'tranco.csv', mimeType: 'text/csv',
@@ -520,11 +530,12 @@ test.describe('popularity rank in Bulk', () => {
       route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Rejected in test' }) }));
     await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme');
     await page.getByRole('textbox', { name: 'TLDs' }).fill('com');
-    await page.getByRole('button', { name: 'Generate candidates' }).click();
+    await generateCards(page);
     const first = page.locator('.candidate').first();
     const domain = (await first.locator('label strong').textContent())?.trim() ?? '';
     expect(domain).toMatch(/\.com$/u);
     const list = `rank,domain\n1,unrelated.example\n42,${domain}\n`;
+  await page.locator('.view-options > summary').click();
     const picker = page.locator('details.popularity-list');
     await picker.locator(':scope > summary').click();
     await picker.locator('input[type="file"]').setInputFiles({ name: 'tranco.csv', mimeType: 'text/csv', buffer: Buffer.from(list) });
@@ -551,6 +562,20 @@ test('lookalike generation discloses its limits and paginates every retained can
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme');
   await page.getByRole('textbox', { name: 'TLDs' }).fill(tlds.join(', '));
   await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await expect(page.locator('.candidate')).toHaveCount(50);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const table = page.locator('.candidate-grid table');
+  await expect(table.getByRole('checkbox')).toHaveCount(50);
+  const first = table.getByRole('checkbox').first();
+  const name = await first.getAttribute('aria-label');
+  await first.check();
+  await page.getByRole('combobox', { name: 'Rows', exact: true }).selectOption('100');
+  await expect(table.getByRole('checkbox')).toHaveCount(100);
+  await expect(table.getByRole('checkbox', { name: name!, exact: true })).toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const selected = page.locator('.candidate:has(input:checked)');
+  await expect(selected.locator('.candidate-name > strong')).toHaveText(name!.slice('Select '.length));
+  await selected.getByRole('checkbox').uncheck();
 
   await expect(page.getByRole('heading', { name: '0 selected of 2000' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Continue to Bulk/u })).toHaveCount(0);
@@ -577,7 +602,7 @@ test('lookalike generation discloses its limits and paginates every retained can
   await expectNoHorizontalOverflow(page);
 
   await page.getByRole('textbox', { name: 'Filter candidates' }).fill('login-acme.aa');
-  await expect(page.locator('.candidate strong')).toHaveText(['login-acme.aa']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['login-acme.aa']);
   await expect(page.getByRole('navigation', { name: 'Discover candidate pages' })).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Showing 1–1 of 1 matching candidate' })).toBeVisible();
   await page.getByRole('button', { name: 'Select filtered (1)' }).click();
@@ -593,6 +618,7 @@ test('lookalike generation discloses its limits and paginates every retained can
 });
 
 test('lookalike presets expose a live upper-bound estimate and clear stale results', async ({ page }) => {
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   const allFamilies = page.getByRole('button', { name: /^All families\b/u });
   const impersonation = page.getByRole('button', { name: /^Impersonation\b/u });
   await expect(allFamilies).toHaveAttribute('aria-pressed', 'true');
@@ -604,27 +630,33 @@ test('lookalike presets expose a live upper-bound estimate and clear stale resul
 
   await page.getByRole('button', { name: 'Generate candidates' }).click();
   await expect(page.locator('.candidate')).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await impersonation.click();
   await expect(impersonation).toHaveAttribute('aria-pressed', 'true');
   await expect(allFamilies).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.candidate')).toHaveCount(0);
   await expect(page.locator('.status')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
+  await page.getByRole('combobox', { name: 'Rows', exact: true }).selectOption('100');
+  await page.locator('.view-options > summary').click();
   await page.getByRole('combobox', { name: 'Candidate sort' }).selectOption('generated');
-  await expect(page.locator('.candidate strong', { hasText: /^loginacme\.com$/ })).toBeVisible();
+  await expect(page.locator('.candidate-name > strong', { hasText: /^loginacme\.com$/ })).toBeVisible();
   const expandedTerm = page.locator('.candidate').filter({
     has: page.locator('strong', { hasText: /^signin-acme\.com$/ }),
   });
   await expect(expandedTerm).toContainText('Impersonation term');
-  await expect(page.locator('.candidate strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
 });
 
 test('one fictional example per family appears before a run, follows the chosen families and folds for results', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   const preview = page.locator('details').filter({ has: page.getByText(/^One example from each family/u) });
   const families = preview.locator('[data-family]');
+  await preview.locator('summary').click();
   await expect(preview).toHaveAttribute('open', '');
+  await expect(families.first()).toBeVisible();
   const all = await families.count();
   await page.getByRole('button', { name: /^Common edits\b/u }).click();
   await expect.poll(() => families.count()).toBeLessThan(all);
@@ -636,7 +668,7 @@ test('one fictional example per family appears before a run, follows the chosen 
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme.test');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
   await expect(page.locator('.candidate')).not.toHaveCount(0);
-  await expect(page.locator('.candidate strong', { hasText: 'example-shop' })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: 'example-shop' })).toHaveCount(0);
   await expect(preview).not.toHaveAttribute('open', '');
   // Opening it again is the reader's choice, and another run keeps it.
   await preview.locator('summary').press('Enter');
@@ -659,15 +691,17 @@ test('Unicode lookalikes show both domain forms and support evidence-aware filte
     'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile]),
     'whois-rdap-active-brand-profile-v1': profile.id,
   });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Impersonation\b/u }).click();
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('scope.invalid');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
 
+  await page.locator('.view-options > summary').click();
   await page.getByRole('combobox', { name: 'Mutation family' }).selectOption('unicode_whole_label');
   await expect(page.locator('.candidate')).toHaveCount(1);
   const candidate = page.locator('.candidate');
-  await expect(candidate.locator('strong')).toHaveText(/^xn--/u);
+  await expect(candidate.locator('.candidate-name > strong')).toHaveText(/^xn--/u);
   await expect(candidate).toContainText('Unicode: ѕсоре.invalid');
   await expect(candidate).toContainText('Scripts: Cyrillic, Latin');
   await expect(candidate).toContainText('Whole-label Unicode confusable');
@@ -727,10 +761,11 @@ test('Unicode lookalikes show both domain forms and support evidence-aware filte
 });
 
 test('serializes local IDN policy provenance while a selected file is being read', async ({ page }) => {
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Impersonation\b/u }).click();
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('scope.invalid');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('invalid');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
 
   const policy = page.locator('details.idn-policy');
   await policy.locator('summary').click();
@@ -800,23 +835,26 @@ test('lookalike estimate discloses when the hard generation cap may apply', asyn
 });
 
 test('keyboard layout selection adds locale-specific neighbours and clears stale results', async ({ page }) => {
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Common edits\b/u }).click();
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('z.com');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('com');
 
   const keyboardLayout = page.getByRole('combobox', { name: 'Keyboard layout' });
   await expect(keyboardLayout).toHaveValue('qwerty');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
-  await expect(page.locator('.candidate strong', { hasText: /^e\.com$/ })).toHaveCount(0);
+  await generateCards(page);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^e\.com$/ })).toHaveCount(0);
 
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await keyboardLayout.selectOption('azerty');
   await expect(page.locator('.candidate')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
   const azertyNeighbour = page.locator('.candidate').filter({
     has: page.locator('strong', { hasText: /^e\.com$/ }),
   });
   await expect(azertyNeighbour).toContainText('Keyboard substitution');
 
+  await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByRole('button', { name: /^Impersonation\b/u }).click();
   await expect(keyboardLayout).toBeDisabled();
   await expect(page.locator('.generation-options')).toContainText('Not used by the selected preset');
@@ -824,13 +862,14 @@ test('keyboard layout selection adds locale-specific neighbours and clears stale
 
 test('all-layout mode and a local custom dictionary add bounded reviewable candidates', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Common edits\b/u }).click();
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('z.test');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('test');
   await page.getByRole('combobox', { name: 'Keyboard layout' }).selectOption('all');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
-  await expect(page.locator('.candidate strong', { hasText: /^e\.test$/ })).toBeVisible();
-  await expect(page.locator('.candidate strong', { hasText: /^t\.test$/ })).toBeVisible();
+  await expect(page.locator('.candidate-name > strong', { hasText: /^e\.test$/ })).toBeVisible();
+  await expect(page.locator('.candidate-name > strong', { hasText: /^t\.test$/ })).toBeVisible();
 
   await page.getByRole('button', { name: /^Impersonation\b/u }).click();
   await page.getByText(/^Custom dictionary/u).click();
@@ -853,7 +892,8 @@ test('all-layout mode and a local custom dictionary add bounded reviewable candi
   await expect(page.getByText('1 invalid term will be ignored.')).toBeVisible();
 
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme.test');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
+  await page.getByRole('combobox', { name: 'Rows', exact: true }).selectOption('100');
   await expect(page.locator('.candidate').filter({
     has: page.locator('strong', { hasText: /^invoice-acme\.test$/ }),
   })).toContainText('Impersonation term');
@@ -866,13 +906,14 @@ test('all-layout mode and a local custom dictionary add bounded reviewable candi
 
 test('custom dictionary can replace explicit first and last domain tokens', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Custom families\b/u }).click();
   for (const checkbox of await page.locator('.family-grid input[type="checkbox"]').all()) await checkbox.uncheck();
   await page.getByRole('checkbox', { name: 'Dictionary token replacement' }).check();
   await page.getByText(/^Custom dictionary/u).click();
   await page.getByRole('textbox', { name: 'Dictionary terms' }).fill('account\nsupport');
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('alpha-portal.test');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
 
   for (const domain of [
     'account-portal.test',
@@ -884,12 +925,13 @@ test('custom dictionary can replace explicit first and last domain tokens', asyn
       has: page.locator('strong', { hasText: new RegExp(`^${domain.replace('.', '\\.')}$`) }),
     })).toContainText('Dictionary token replacement');
   }
-  await expect(page.locator('.candidate strong', { hasText: /^login-alpha-portal\.test$/ })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^login-alpha-portal\.test$/ })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
 });
 
 test('custom family mode generates only the analyst-selected mutation families', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Custom families\b/u }).click();
 
   const familyCheckboxes = page.locator('.family-grid input[type="checkbox"]');
@@ -911,7 +953,7 @@ test('custom family mode generates only the analyst-selected mutation families',
   await expect(page.locator('.candidate').filter({
     has: page.locator('strong', { hasText: /^acmetest\.test$/ }),
   })).toContainText('TLD embedded in label');
-  await expect(page.locator('.candidate strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^acm\.com$/ })).toHaveCount(0);
   await page.locator('.view-options > summary').click();
   await expect(page.getByRole('combobox', { name: 'Mutation family' }).locator('option')).toHaveCount(3);
   await expectNoHorizontalOverflow(page);
@@ -928,16 +970,18 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
     .locator('option[value="unicode_homoglyph_depth_2"]')).toHaveCount(0);
   await page.locator('.view-options[open] > summary').click();
 
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Custom families\b/u }).click();
   const advanced = page.getByRole('checkbox', { name: /Advanced two-character Unicode confusable/u });
   await expect(advanced).not.toBeChecked();
   await expect(page.getByText(/Advanced generation is excluded from every preset/u)).toBeVisible();
   for (const checkbox of await page.locator('.family-grid input[type="checkbox"]').all()) await checkbox.uncheck();
   await advanced.check();
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
 
   await expect(page.locator('.status')).toContainText(/generated \d+ label variants/u);
   await expect(page.locator('.candidate').first()).toBeVisible();
+  await page.getByRole('combobox', { name: 'Rows', exact: true }).selectOption('100');
   const count = await page.locator('.candidate').count();
   expect(count).toBeGreaterThan(0);
   await expect(page.locator('.status')).toContainText(`generated ${count} label variants`);
@@ -953,10 +997,12 @@ test('advanced two-character Unicode generation is explicit, bounded, and review
 });
 
 test('multi-word lookalikes retain separator and reordering provenance', async ({ page }) => {
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await page.getByRole('button', { name: /^Common edits\b/u }).click();
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('Acme Pay');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('com');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
+  await page.locator('.view-options > summary').click();
   await page.getByRole('combobox', { name: 'Candidate sort' }).selectOption('generated');
 
   const hyphenated = page.locator('.candidate').filter({
@@ -977,14 +1023,15 @@ test('lookalike generation rejects ambiguous dotted input and invalid mutation l
 
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('m.com');
   await page.getByRole('button', { name: 'Generate candidates' }).click();
-  await expect(page.locator('.candidate strong', { hasText: /^-\.com$/ })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^-\.com$/ })).toHaveCount(0);
   await expect(page.locator('.candidate')).not.toHaveCount(0);
 });
 
 test('domain seeds expand across selected TLDs with combined provenance', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('acme.test');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('com, net');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
+  await page.locator('.view-options > summary').click();
   await page.getByRole('combobox', { name: 'Candidate sort' }).selectOption('generated');
 
   const exactSubstitution = page.locator('.candidate').filter({
@@ -998,7 +1045,7 @@ test('domain seeds expand across selected TLDs with combined provenance', async 
   await expect(combined).toContainText('Character omission');
   await expect(combined).toContainText('Selected TLD substitution');
   await page.getByRole('textbox', { name: 'Filter candidates' }).fill('acme.test');
-  await expect(page.locator('.candidate strong', { hasText: /^acme\.test$/ })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: /^acme\.test$/ })).toHaveCount(0);
 });
 
 test('multi-part suffix generation preserves selection and remains offline', async ({ page }) => {
@@ -1006,7 +1053,8 @@ test('multi-part suffix generation preserves selection and remains offline', asy
   await page.route('**/api/lookup**', async route => { collection.push(route.request().url()); await route.abort(); });
   await page.getByRole('textbox', { name: 'Brand or domain' }).fill('example.co.uk');
   await page.getByRole('textbox', { name: 'TLDs' }).fill('com.au');
-  await page.getByRole('button', { name: 'Generate candidates' }).click();
+  await generateCards(page);
+  await page.getByRole('combobox', { name: 'Rows', exact: true }).selectOption('100');
   await page.getByRole('textbox', { name: 'Filter candidates' }).fill('exampl.co.uk');
   const originalSuffix = page.locator('.candidate').filter({ has: page.locator('strong', { hasText: /^exampl\.co\.uk$/u }) });
   await expect(originalSuffix).toContainText('Character omission');
@@ -1030,6 +1078,7 @@ test('name-idea generation refuses labels that exceed DNS bounds', async ({ page
 
 test('candidate limit guidance and controls do not overflow at mobile width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Configure generation/u }).click();
   await expect(page.locator('.generation-limits')).toBeVisible();
   await expect(page.locator('.generation-presets')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Keyboard layout' })).toBeVisible();
@@ -1041,21 +1090,22 @@ test('structured CT matches render one candidate per canonical domain, newest fi
   await runCtSearch(page);
 
   await expect(page.locator('.candidate')).toHaveCount(2);
+  await page.locator('.view-options > summary').click();
   await expect(page.getByRole('combobox', { name: 'Candidate sort' })).toHaveValue('certificate-newest');
   await expect(page.locator('.sort-guidance')).toContainText('Certificate-log candidates are ordered by their latest retained observation');
   // Newest last-observation first: other.invalid (2026-09) before example.invalid (2026-06).
-  await expect(page.locator('.candidate strong')).toHaveText(['other.invalid', 'example.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['other.invalid', 'example.invalid']);
 
   await page.getByRole('combobox', { name: 'Candidate sort' }).selectOption('domain');
   await expect(page.getByRole('button', { name: 'Reset view' })).toBeVisible();
   await page.getByRole('button', { name: 'Reset view' }).click();
   await expect(page.getByRole('combobox', { name: 'Candidate sort' })).toHaveValue('certificate-newest');
-  await expect(page.locator('.candidate strong')).toHaveText(['other.invalid', 'example.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['other.invalid', 'example.invalid']);
 
   // Observed hostnames are provenance (rendered as <code>), never separate
   // selectable candidates - the count of checkboxes stays at the two domains.
   await expect(page.locator('.candidate input[type="checkbox"]')).toHaveCount(2);
-  await expect(page.locator('.candidate strong', { hasText: 'a.example.invalid' })).toHaveCount(0);
+  await expect(page.locator('.candidate-name > strong', { hasText: 'a.example.invalid' })).toHaveCount(0);
   await expect(page.locator('.ct-hosts code', { hasText: 'a.example.invalid' })).toBeVisible();
 });
 
@@ -1075,7 +1125,7 @@ test('filtering by an observed hostname finds its canonical candidate', async ({
 
   await page.getByRole('textbox', { name: 'Filter candidates' }).fill('login');
   await expect(page.locator('.candidate')).toHaveCount(1);
-  await expect(page.locator('.candidate strong')).toHaveText(['example.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['example.invalid']);
 });
 
 test('certificate issuance-group pagination exposes every retained group', async ({ page }) => {
@@ -1141,7 +1191,7 @@ test('an allowlisted canonical domain is excluded when a profile is active', asy
   await expect(scope).toContainText('Example');
   await expect(scope).toContainText('example.invalid');
   await expect(page.locator('.candidate')).toHaveCount(1);
-  await expect(page.locator('.candidate strong')).toHaveText(['other.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['other.invalid']);
   await expect(page.locator('.status')).toContainText('excluded 1 exact profile match');
   await page.getByText('Excluded by exact profile match (1)', { exact: true }).click();
   const excluded = page.getByRole('list', { name: 'Excluded discovery candidates', exact: true });
@@ -1260,7 +1310,7 @@ test('Bulk marks a CT candidate whose earliest certificate predates its current 
   await page.setViewportSize({ width: 390, height: 844 });
   const openLookup = earlier.getByRole('button', { name: 'Open Lookup for example.invalid', exact: true });
   const more = earlier.getByRole('button', { name: /details for example\.invalid/u });
-  const risk = earlier.getByRole('button', { name: 'Risk factors for example.invalid: Lower', exact: true });
+  const risk = earlier.getByRole('button', { name: 'Risk factors for example.invalid: Low priority', exact: true });
   const riskDetails = page.getByRole('region', { name: 'Risk explanation for example.invalid' });
   const riskWidthRatio = () => riskDetails.evaluate(detail => detail.getBoundingClientRect().width / detail.closest('tr')!.getBoundingClientRect().width);
   await expect(openLookup).toBeVisible();
@@ -1311,7 +1361,7 @@ test('a complete CT baseline persists across reload and labels newly observed do
   await runCtSearch(page);
   await expect(page.locator('.status')).toContainText('1 first observed · 0 reappeared · 1 continuing since the previous complete search');
   await expect(page.locator('.ct-history-state.first_observed')).toHaveCount(1);
-  await expect(page.locator('.candidate', { has: page.locator('.ct-history-state.first_observed') }).locator('strong')).toHaveText('other.invalid');
+  await expect(page.locator('.candidate', { has: page.locator('.ct-history-state.first_observed') }).locator('.candidate-name > strong')).toHaveText('other.invalid');
   const history = page.locator('details.ct-history');
   await history.locator(':scope > summary').click();
   await history.locator('.ct-checks > summary').click();
@@ -1328,7 +1378,7 @@ test('a complete CT baseline persists across reload and labels newly observed do
   await newOnly.click();
   await expect(newOnly).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.candidate')).toHaveCount(1);
-  await expect(page.locator('.candidate strong')).toHaveText(['other.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['other.invalid']);
 });
 
 test('complete CT history distinguishes a reappearance from first and continuing observations', async ({ page }) => {
@@ -1349,9 +1399,9 @@ test('complete CT history distinguishes a reappearance from first and continuing
   await runCtSearch(page);
   await expect(page.locator('.status')).toContainText('0 first observed · 1 reappeared · 1 continuing since the previous complete search');
   const reappeared = page.locator('.candidate', { has: page.locator('.ct-history-state.reappeared') });
-  await expect(reappeared.locator('strong')).toHaveText('example.invalid');
+  await expect(reappeared.locator('.candidate-name > strong')).toHaveText('example.invalid');
   await expect(reappeared).toContainText('Reappeared after complete-baseline absence');
-  await expect(page.locator('.candidate', { has: page.locator('.ct-history-state.continuing') }).locator('strong')).toHaveText('other.invalid');
+  await expect(page.locator('.candidate', { has: page.locator('.ct-history-state.continuing') }).locator('.candidate-name > strong')).toHaveText('other.invalid');
 });
 
 test('certificate history uses a compact mobile summary without horizontal scrolling', async ({ page }) => {
@@ -1539,7 +1589,7 @@ test('a browser storage write failure does not hide valid CT search results', as
   await runCtSearch(page);
 
   await expect(page.locator('.candidate')).toHaveCount(1);
-  await expect(page.locator('.candidate strong')).toHaveText(['example.invalid']);
+  await expect(page.locator('.candidate-name > strong')).toHaveText(['example.invalid']);
   await expect(page.locator('.status')).toContainText('Found 1 registrable domain from 4 certificate log rows');
   await expect(page.locator('.ct-history-notice')).toContainText('out of storage space');
 });
@@ -1613,13 +1663,25 @@ test('no horizontal overflow at 390px for structured CT results', async ({ page 
   await expectNoHorizontalOverflow(page);
 });
 
-test('discovery method tabs reflow without an inner scrollbar on narrow phones', async ({ page }) => {
+test('discovery methods share one row and reveal either end without moving the page', async ({ page }) => {
   for (const width of [320, 360, 375]) {
     await page.setViewportSize({ width, height: 700 });
     await page.goto('/discover');
     const methods = page.getByRole('tablist', { name: 'Discovery method' });
     await expect(methods.getByRole('tab')).toHaveCount(4);
-    expect(await methods.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const tabs = methods.getByRole('tab');
+    const first = tabs.first(), last = tabs.last();
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+    await first.focus();
+    const top = await methods.evaluate(node => node.getBoundingClientRect().top);
+    for (const [key, previous, next] of [['End', first, last], ['Home', last, first]] as const) {
+      await previous.press(key);
+      await expect(next).toBeFocused();
+      await expect(next).toHaveAttribute('aria-selected', 'true');
+      await expect(next).toBeInViewport({ ratio: 1 });
+      expect(await tabs.evaluateAll(nodes => new Set(nodes.map(node => node.getBoundingClientRect().top)).size)).toBe(1);
+      expect(await methods.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+    }
     await expectNoHorizontalOverflow(page);
   }
 });

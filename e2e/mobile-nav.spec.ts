@@ -13,13 +13,6 @@ const VIEWPORTS = [
   { label: '601x844', width: 601, height: 844 },
 ];
 
-// The CSS floor for the drawer's protected browser-chrome/safe-area region
-// (see app.css: `padding-bottom: max(74px, calc(env(safe-area-inset-bottom)
-// + 24px))`). In a desktop-Chromium test run env(safe-area-inset-bottom) is
-// always 0. The assertion keeps a 72px contractual floor while the extra CSS
-// allowance absorbs subpixel device scaling; if the padding regressed to just
-// the 24px term (or was dropped entirely), this would catch it.
-const MIN_SAFE_AREA_PX = 72;
 
 for (const viewport of VIEWPORTS) {
   test.describe(`mobile navigation @ ${viewport.label}`, () => {
@@ -40,46 +33,31 @@ for (const viewport of VIEWPORTS) {
 
       const header = page.locator('.shell > header');
       const signOutButton = header.getByRole('button', { name: 'Sign out' });
-      const context = page.getByRole('region', { name: 'Current investigation context' });
-      const homepage = context.getByRole('link', { name: /View public homepage/u });
-      await expect(context.getByText('Storage and display', { exact: true }).locator('..')).toHaveJSProperty('open', false);
-      await expect(header.getByRole('link', { name: /View public homepage/u })).toHaveCount(0);
-      await expect(homepage).toHaveAttribute('href', '/');
-      await expect(homepage).toHaveAttribute('target', '_blank');
-      await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
-      await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveCount(1);
+      const workspace = header.getByRole('button', { name: /^Workspace: /u });
+      const settings = page.getByRole('dialog', { name: 'Workspace', exact: true });
+      const bar = page.getByRole('navigation', { name: 'Main destinations' });
       for (const theme of ['light', 'dark'] as const) {
         await useTheme(page, theme);
         await page.evaluate(() => document.fonts.ready);
         await expect(header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true })).toBeVisible();
-        await expect(context.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
-        await expect(homepage).toBeVisible();
-        const workspace = context.getByRole('note', { name: 'Active workspace', exact: true });
-        await expect(workspace).toContainText('Default');
-        const [name, home, settings, references] = await Promise.all([
-          boundingBox(workspace.getByRole('link')), boundingBox(homepage),
-          boundingBox(context.getByText('Storage and display', { exact: true })),
-          boundingBox(page.getByText('Tab references', { exact: true })),
-        ]);
-        for (const [left, right] of [[name, home], [settings, references]] as const) {
-          expect(left.height).toBeGreaterThanOrEqual(44);
-          expect(right.height).toBeGreaterThanOrEqual(44);
-          expect(left.x + left.width).toBeLessThanOrEqual(right.x);
-          expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThanOrEqual(1);
-        }
-        if (viewport.width >= 416) {
-          expect(Math.abs(settings.y + settings.height / 2 - home.y - home.height / 2)).toBeLessThanOrEqual(1);
-          expect(home.x + home.width + 10).toBeLessThanOrEqual(settings.x);
-          expect(settings.x + settings.width + 10).toBeLessThanOrEqual(references.x);
-          for (const box of [home, settings, references]) expect(box.height).toBeLessThanOrEqual(48);
-          expect((await boundingBox(context)).height).toBeLessThanOrEqual(56);
-        } else {
-          expect(settings.y).toBeGreaterThanOrEqual(home.y + home.height);
-        }
-        expect((await boundingBox(context)).height).toBeLessThanOrEqual(96);
+        await expect(workspace).toBeVisible();
+        await workspace.press('Enter');
+        await expect(settings.getByRole('note', { name: 'Backend', exact: true })).toBeVisible();
+        await expect(settings.getByRole('note', { name: 'Active workspace' })).toContainText('Default');
+      await expect(settings.getByRole('link', { name: /Public homepage/u })).toHaveCount(0);
+        await expectNoHorizontalOverflow(page);
+      const backup = settings.getByRole('link', { name: 'Backup and restore', exact: true });
+      await expect(backup).toHaveCSS('text-decoration-line', 'underline');
+      const reading = settings.getByRole('button', { name: 'Reading mode', exact: true });
+      await expect(reading).toHaveAccessibleDescription(/Hide workspace controls/u);
+        await page.keyboard.press('Escape');
+        await expect(workspace).toBeFocused();
         await expect(header.getByRole('button', { name: 'Search console navigation', exact: true })).toBeVisible();
         await expect(signOutButton).toBeVisible();
-        await expect(header.getByRole('button', { name: 'Toggle navigation', exact: true })).toBeVisible();
+        await expect(bar.getByRole('button', { name: 'More destinations' })).toBeVisible();
+        const destinations = bar.getByRole('link');
+        await expect(destinations).toHaveText(['Dashboard', 'Lookup', 'Bulk', 'Cases']);
+        await expect(bar.getByRole('link', { name: 'Lookup', exact: true })).toHaveAttribute('aria-current', 'page');
         const controls = header.locator('a:visible, button:visible');
         const boxes = await controls.evaluateAll(elements => elements.map(element => {
           const { x, y, width, height } = element.getBoundingClientRect();
@@ -108,8 +86,8 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator('#console-navigation').getByRole('button', { name: 'Sign out' })).toHaveCount(0);
 
       const shell = page.locator('.shell');
-      const toggle = page.locator('.navigation-toggle');
-      await expect(toggle).toHaveAttribute('aria-label', 'Toggle navigation');
+      const toggle = bar.locator('button');
+      await expect(toggle).toHaveAccessibleName('More destinations');
       const drawer = page.locator('#console-navigation');
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await expect(toggle.locator('[data-icon="menu"]')).toBeVisible();
@@ -127,9 +105,14 @@ for (const viewport of VIEWPORTS) {
       await expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await expect(shell).toHaveClass(/open/);
       await expect(drawer).toHaveCSS('visibility', 'visible');
+    const homepage = page.getByRole('navigation', { name: 'Reference', exact: true }).getByRole('link', { name: /^Public homepage/u });
+    await expect(homepage).toHaveAttribute('href', '/');
+    await expect(homepage).toHaveAttribute('target', '_blank');
+    await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(homepage).toBeVisible();
       await expect(page.locator('#main-content')).toHaveAttribute('inert', '');
 
-      const closeButton = header.getByRole('button', { name: 'Close navigation', exact: true });
+      const closeButton = bar.getByRole('button', { name: 'Close navigation', exact: true });
       await expect(closeButton).toBeFocused();
       await expect(closeButton.locator('[data-icon="close"]')).toBeVisible();
       await expect(drawer.getByRole('button', { name: 'Close navigation', exact: true })).toHaveCount(0);
@@ -162,11 +145,10 @@ for (const viewport of VIEWPORTS) {
       // pushing content (or itself) past the bottom edge.
       expect(drawerBox.height).toBeLessThanOrEqual(viewport.height + 1);
       await expect(drawer).toHaveCSS('overflow-y', 'auto');
-
-      // The drawer must reserve the full protected-chrome region at its own
-      // bottom edge, not just happen to have its actions end above the fold.
-      const paddingBottom = await drawer.evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
-      expect(paddingBottom).toBeGreaterThanOrEqual(MIN_SAFE_AREA_PX);
+      const dock = await boundingBox(bar);
+      expect(drawerBox.y + drawerBox.height).toBeLessThanOrEqual(dock.y + 2);
+      expect(dock.y + dock.height).toBeCloseTo(viewport.height, 0);
+      expect(dock.height).toBeGreaterThanOrEqual(58);
 
       await expect(page.locator('a[href="/privacy"]')).toHaveCount(1);
       await expect(page.getByRole('link', { name: 'Privacy' })).toHaveCount(0);
@@ -194,28 +176,25 @@ for (const viewport of VIEWPORTS) {
   });
 }
 
-test('the 320px header separates the wordmark and keeps sign out readable with enlarged text', async ({ page }, testInfo) => {
+test('the 320px header separates the wordmark and keeps actions usable with enlarged text', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 640 });
   await page.goto('/lookup');
   const header = page.locator('.shell > header');
   const logo = header.getByRole('link', { name: 'WHOISleuth Dashboard', exact: true }).locator('svg');
   const search = header.getByRole('button', { name: 'Search console navigation', exact: true });
   const signOut = header.getByRole('button', { name: 'Sign out', exact: true });
-  const menu = header.getByRole('button', { name: 'Toggle navigation', exact: true });
-  const signOutSize = () => signOut.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-  const widerSize = await signOutSize();
+  const workspace = header.getByRole('button', { name: /^Workspace: /u });
   await page.setViewportSize({ width: 320, height: 640 });
-  const narrowSize = await signOutSize();
-  expect(narrowSize).toBeLessThan(widerSize);
 
   for (const scale of [100, 150]) {
     await page.evaluate(percent => { document.documentElement.style.fontSize = `${percent}%`; }, scale);
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);
       await page.evaluate(() => document.fonts.ready);
-      expect(await signOutSize()).toBeCloseTo(narrowSize * scale / 100);
+      await expect(signOut).toHaveAccessibleName('Sign out');
+      await expect(signOut.locator('.sign-out-icon')).toBeVisible();
       const wordmark = await boundingBox(logo);
-      const buttons = await Promise.all([boundingBox(search), boundingBox(signOut), boundingBox(menu)]);
+      const buttons = await Promise.all([boundingBox(workspace), boundingBox(search), boundingBox(signOut)]);
       expect(buttons[0].x - (wordmark.x + wordmark.width), 'space after the wordmark').toBeGreaterThanOrEqual(11.5);
       for (const [index, box] of buttons.entries()) {
         expect(box.width).toBeGreaterThanOrEqual(44);
@@ -252,7 +231,7 @@ test('the workspace bar stays aligned across layouts and the theme control fits 
   const starts: number[] = [];
   for (const route of ['/dashboard', '/discover', '/lookup', '/brands']) {
     await page.goto(route);
-    const identity = page.locator('.workspace-identity');
+    const identity = page.getByRole('button', { name: /^Workspace: /u });
     await expect(identity).toBeVisible();
     starts.push((await boundingBox(identity)).x);
     const sidebar = page.locator('#console-navigation');
@@ -278,12 +257,14 @@ test('the desktop header keeps sign out reachable while the sidebar scrolls inde
   await expect(theme).toBeFocused();
   const tabModifier = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+' : '';
   await page.keyboard.press(`${tabModifier}Shift+Tab`);
-  const lastLink = sidebar.getByRole('link', { name: /^Resources/u });
+  const lastLink = sidebar.getByRole('link', { name: /^Public homepage/u });
   await expect(lastLink).toBeFocused();
   await expect.poll(async () => {
     const link = await boundingBox(lastLink);
     return (await boundingBox(sidebar.locator('.session'))).y - (link.y + link.height);
   }).toBeGreaterThanOrEqual(-1);
+  await page.keyboard.press(`${tabModifier}Shift+Tab`);
+  await expect(sidebar.getByRole('link', { name: /^Resources/u })).toBeFocused();
   expect(await sidebar.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
     await sidebar.evaluate((element) => element.clientHeight),
   );
@@ -313,8 +294,10 @@ test('closing the mobile drawer updates aria-expanded, and the footer exposes le
   await page.goto('/lookup');
 
   const shell = page.locator('.shell');
-  const toggle = page.locator('.navigation-toggle');
-  await expect(toggle).toHaveAttribute('aria-label', 'Toggle navigation');
+  const toggle = page.locator('.phone-nav .menu-toggle');
+  await expect(toggle).toHaveAccessibleName('More destinations');
+  await page.locator('#query').focus();
+  await expect(toggle).toBeInViewport({ ratio: 1 });
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toHaveClass(/open/);

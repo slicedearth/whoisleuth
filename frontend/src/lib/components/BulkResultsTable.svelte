@@ -1,10 +1,10 @@
 <script lang="ts">
+  import ObservationMenu from './ObservationMenu.svelte';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { horizontalKeyboardScroll } from '#lib/horizontal-keyboard-scroll.ts';
   import { borderSize, contentSize, UNMEASURED } from '#lib/resize-entry.ts';
   import DomainReading from '#lib/components/DomainReading.svelte';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
-  import FieldGuide from './FieldGuide.svelte';
   import { onDestroy, tick } from 'svelte';
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
   import { CT_DATE_LABELS } from '../../../../packages/investigation/ct-results.mts';
@@ -21,16 +21,19 @@
   import type { BulkSortKey as SortKey } from '#lib/analysis/bulk-sort.ts';
   import type { BrowserLocalCollectionLoadState } from '#lib/browser-local-data-service.ts';
   import type { BulkListDisclosures } from '#lib/controllers/bulk-view-state.ts';
+  import BulkColumnOptions from './BulkColumnOptions.svelte';
   import { BULK_RESULT_COLUMNS, DEFAULT_BULK_RESULT_COLUMNS, type BulkResultColumn } from '../../../../packages/workspace/bulk-columns.mts';
 
+  import type { ScanResult } from '#lib/analysis/bulk-result-model.ts';
+  import type { BulkReviewState } from '#lib/bulk-review.ts';
+  import {desk,panel,type Reading} from '#lib/investigation.svelte.ts';
   type CaseOption = Readonly<{ value: string; label: string }>;
   let {
-    rows,
+    rows,reviewTogether,detailsFor,setColumns,
     compact = false,
     setCompact,
     columns = DEFAULT_BULK_RESULT_COLUMNS,
-    emptyListColumns = [],
-    setColumns,
+    emptyListColumns,
     caseGroups,
     selectIncident,
     sortKey,
@@ -56,12 +59,14 @@
     comparisonTarget = null,
   }: {
     rows: readonly BulkResultDisplayRow[];
+    reviewTogether:(domains:string[],state:BulkReviewState)=>Promise<void>;
+    detailsFor:(i:number)=>ScanResult|null|undefined;
+    setColumns:(values:BulkResultColumn[])=>void;
     /** Facts only: a row shows its controls once its details are open. Narrow lists always read this way. */
     compact?: boolean;
     setCompact: (value: boolean) => void;
     columns?: readonly BulkResultColumn[];
-    emptyListColumns?: readonly BulkResultColumn[];
-    setColumns: (value: BulkResultColumn[]) => void;
+    emptyListColumns: readonly BulkResultColumn[];
     /** The page's one exact-domain grouping of its loaded Case snapshot. */
     caseGroups: ReadonlyMap<string, readonly CaseRecord[]>;
     selectIncident: (domain: string, id: string) => boolean;
@@ -89,6 +94,65 @@
     comparisonTarget?: Readonly<{ resultIndex: number; message: string; onReturn: () => void }> | null;
   } = $props();
 
+  const presets:Record<string,BulkResultColumn[]>={
+    Registration:['registration','registrar','created'],Website:['website','registration','risk'],
+    Mail:['website','registrar','case'],Risk:['risk','mutation','registration','website'],Case:['case','review','registration'],Review:['review','risk','case','website']
+  };
+  let tools=$state(false), order=$state<BulkResultColumn[]>([]), frozen=$state(''), widths=$state<Record<string,number>>({});
+  let chosen=$state<string[]>([]),anchor='',saving=$state(false);
+  const picked=$derived(rows.filter(row=>chosen.includes(row.domain)));
+  const columnLabels = new Map(BULK_RESULT_COLUMNS.map(({ id, label }) => [id, label]));
+  const ordered=$derived([...new Set([...order,...columns])].filter(k=>columns.includes(k)).sort((a,b)=>Number(b===frozen)-Number(a===frozen)));
+  const preset = $derived.by(() => {
+    const matches = (set: readonly BulkResultColumn[]) =>
+      ordered.length === set.length && ordered.every((id, i) => id === set[i]);
+    if (matches(DEFAULT_BULK_RESULT_COLUMNS)) return '';
+    return Object.keys(presets).find(key => matches(presets[key]!)) ?? 'custom';
+  });
+  function moveColumn(c:BulkResultColumn,by:number){
+    const i=ordered.indexOf(c);const next=[...ordered];next.splice(i,1);next.splice(i+by,0,c);order=next;
+  }
+  function select(e:MouseEvent,domain:string){
+    const i=rows.findIndex(r=>r.domain===anchor),j=rows.findIndex(r=>r.domain===domain);
+    const add=(e.currentTarget as HTMLInputElement).checked;
+    const range=e.shiftKey&&i!==-1?rows.slice(Math.min(i,j),Math.max(i,j)+1).map(r=>r.domain):[domain];
+    const next=new Set(picked.map(r=>r.domain));
+    for(const d of range)if(add)next.add(d);else next.delete(d);
+    chosen=[...next];
+    if(!e.shiftKey)anchor=domain;
+  }
+  async function mark(state:BulkReviewState){
+    saving=true;
+    try{await reviewTogether(picked.map(r=>r.domain),state)}finally{saving=false}
+  }
+  function metadata(row:BulkResultDisplayRow){
+    const raw=detailsFor(row.resultIndex), source=raw?.sourceCoverage??[];
+    const time=(key:string)=>source.find(s=>s.source===key)?.observedAt??null;
+    const state=(key:string)=>source.find(s=>s.source===key)?.state??'unknown';
+    const mail=['MX','SPF','DMARC'].map((label,i)=>{
+      const v=[raw?.saved.hasMx,raw?.saved.hasSpf,raw?.saved.hasDmarc][i];
+      return label+': '+(i===0&&raw?.saved.hasNullMx?'null MX':v===true?'recorded':v===false?'not seen':'unknown');
+    }).join(' · ');
+    const web=raw?.saved.activityStatus==='unknown'||!raw?.saved.activityStatus?'unknown':state('http');
+    return {source,time,state,mail,web};
+  }
+  function compare(){
+    desk.bulk=picked.slice(0,4).map(row=>{
+      const {source,state,time,web,mail}=metadata(row);
+      const facts:Reading[]=[];
+      function add(id:string,field:string,value:string,origin:string,src:string){
+        facts.push({id,field,value,href:'',source:origin,tool:'Bulk',subject:row.domain,
+          time:time(src),state:state(src),limited:true,note:'Compact result · '+state(src)});
+      }
+      add('availability','Registration',row.availability,'Availability','availability');
+      add('activity','Website',row.activity,'Website summary','http');
+      add('mail','Mail',mail,'DNS','dns');
+      if(row.registrar!=='—')add('registration.registrar','Registrar',row.registrar,'Registration summary','registration');
+      return {id:'Bulk:'+row.domain,subject:row.domain,depth:'Bulk',time:time('availability'),facts,
+        coverage:{...Object.fromEntries(source.map(s=>[s.source,s.state])),'Website summary':web}};
+    });
+    desk.selected=desk.bulk.map(r=>r.id);panel('Compare');
+  }
   let tableRoot: HTMLDivElement;
   let frame = $state.raw(UNMEASURED);
   let table = $state.raw(UNMEASURED);
@@ -150,20 +214,8 @@
       disposition?.focus();
     });
   });
-  // Each explanation sits with the column that it explains.
-  const COLUMN_NOTES: Readonly<Record<BulkResultColumn, string>> = {
-    registration: 'Whether registration evidence shows that the name is registered, and how much confidence it supports.',
-    risk: 'A triage order based on the signals that were observed. It is not a verdict, and results from different models are not compared.',
-    website: 'What the website and mail checks recorded. A Fast lookup does not collect them.',
-    registrar: 'The company named in the registration data.',
-    created: 'The creation date, with the publication that supplied it.',
-    mutation: 'How a generated name differs from its reference name.',
-    review: 'Your progress on this row. It does not change the evidence.',
-    case: 'The Case saved for exactly this domain, if there is one.',
-  };
+
   const REVIEW_LABELS: Readonly<Record<string, string>> = { unreviewed: 'Unreviewed', reviewing: 'Reviewing', reviewed: 'Reviewed', deferred: 'Deferred' };
-  const removableColumns = $derived(BULK_RESULT_COLUMNS.filter(({id}) =>
-    columns.includes(id) && emptyListColumns.includes(id)));
   const hasDraftActions = $derived(rows.some(row => row.outreach || row.responseHref));
   const shortlistAvailable = $derived(shortlistSourceState === 'ready');
   const caseAvailable = $derived(caseSourceState === 'ready');
@@ -195,7 +247,32 @@
     for (const control of tableRoot?.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('.case-track,.case-disp') ?? []) control.disabled = !caseAvailable;
   });
 
+  const rowPositions = new WeakMap<HTMLButtonElement,number>();
+  async function toggleRow(button: HTMLButtonElement, domain: string, open: boolean) {
+    if (open) rowPositions.set(button,button.getBoundingClientRect().top);
+    changeDisclosure('row', domain, open);
+    await tick();
+    if (open || !button.isConnected) return;
+    button.focus({preventScroll:true});
+    const y = rowPositions.get(button);
+    if (y !== undefined) window.scrollBy({top:button.getBoundingClientRect().top - y, behavior:'instant'});
+    rowPositions.delete(button);
+  }
 </script>
+
+{#snippet sortableHeading(label: string, key: SortKey, col?: BulkResultColumn)}
+  <th data-frozen={col && col === frozen} style:--chosen-width={col && widths[col] ? widths[col] + 'px' : undefined}
+    aria-sort={sortKey === key ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}>
+    {#if !col}<span class="sort-label" aria-hidden="true">Sort by</span>{/if}
+    <span class="compact-heading">{label}</span>
+    <button type="button" class="sort" onclick={() => setSort(key)}>
+      {label}
+      {#if sortKey === key}
+        <IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />
+      {/if}
+    </button>
+  </th>
+{/snippet}
 
 
 {#if unavailableSources.length}<p class="local-source-warning">Some workspace actions are unavailable ({unavailableSources.join(', ')}). Controls are disabled only where their saved collection could not be read; result inspection remains available.</p>
@@ -203,27 +280,34 @@
 {/if}
 <div class="result-layout">
 <div class="list-tools">
+    <BulkColumnOptions {columns} {emptyListColumns} {setColumns} />
+    <div class="bulk-tools wide-action">
+    <label>Columns <select aria-label="Column set" value={preset} onchange={e=>{
+      order = presets[e.currentTarget.value] ?? [...DEFAULT_BULK_RESULT_COLUMNS];
+        frozen = '';
+        setColumns([...order]);
+    }}><option value="">Standard</option>{#if preset === 'custom'}<option value="custom" disabled>Custom</option>{/if}{#each Object.keys(presets) as name}<option>{name}</option>{/each}</select></label>
+    <button class="text-link" data-console-action="bulk-columns" type="button" aria-expanded={tools} onclick={()=>tools=!tools}>Arrange columns</button>
+    {#if picked.length}
+    <span>{picked.length} marked</span>
+    <button class="text-link" type="button" disabled={picked.length>4} data-console-action="compare-picked" onclick={compare}>Compare up to 4</button>
+    {#if reviewAvailable}
+    <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('reviewed')}>Mark reviewed</button>
+    <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('deferred')}>Defer</button>{/if}
+    <button class="text-link" type="button" onclick={()=>{chosen=[];anchor=''}}>Clear marks</button>
+    {/if}</div>
+    {#if tools}<div class="arrange wide-action">
+    {#each ordered as c,i}
+    <div><strong>{c}</strong>
+    <button class="text-link" type="button" aria-label={'Move '+c+' left'} disabled={i<=(frozen?1:0)} onclick={()=>moveColumn(c,-1)}>Left</button>
+    <button class="text-link" type="button" aria-label={'Move '+c+' right'} disabled={i===ordered.length-1||frozen===c} onclick={()=>moveColumn(c,1)}>Right</button>
+    <button class="text-link" type="button" aria-label={'Pin '+c} aria-pressed={frozen===c} onclick={()=>frozen=frozen===c?'':c}>{frozen===c?'Unpin':'Pin'}</button>
+    <input type="range" min="110" max="410" step="10" aria-label={c+' minimum width'} value={widths[c]??160} oninput={e=>widths[c]=e.currentTarget.valueAsNumber}/>
+    </div>{/each}
+    </div>{/if}
   {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort</p>{/if}
   <label class="compact-choice"><input type="checkbox" checked={compact} onchange={(event) => setCompact(event.currentTarget.checked)}> Compact reading</label>
-  <details class="column-picker">
-    <summary class="utility-action">Columns and terms{#if columns.length < BULK_RESULT_COLUMNS.length}{` · ${BULK_RESULT_COLUMNS.length - columns.length} hidden`}{/if}</summary>
-    <fieldset>
-      <legend>Show in the result list</legend>
-      {#each BULK_RESULT_COLUMNS as column}
-        <div><label><input type="checkbox" checked={columns.includes(column.id)} aria-describedby={`bulk-column-${column.id}`} onchange={(event) => setColumns(event.currentTarget.checked ? [...columns, column.id] : columns.filter((id) => id !== column.id))}>{column.label}</label>
-          <small id={`bulk-column-${column.id}`}>{COLUMN_NOTES[column.id]}</small></div>
-      {/each}
-    </fieldset>
-    <p>Domain and actions stay available. This only changes the List view, not evidence or exports. Save a review view to reuse these choices.</p>
-    <div class="toolbar">
-      <button type="button" class="btn small" onclick={() => setColumns(BULK_RESULT_COLUMNS.map(({ id }) => id))}>Show all columns</button>
-      <button type="button" class="btn small" disabled={!removableColumns.length}
-        onclick={() => setColumns(columns.filter(id => !emptyListColumns.includes(id)))}>
-        Hide empty columns{#if removableColumns.length}{` (${removableColumns.map(({label}) => label).join(', ')})`}{/if}
-      </button>
-    </div>
-    <FieldGuide terms={['Fast lookup', 'Deep lookup', 'Authoritative evidence']} />
-  </details>
+
 </div>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
 <div class={['table-wrap results-table', { 'compact-reading': compact }]} bind:this={tableRoot}
@@ -231,21 +315,24 @@
   bind:contentRect={null, rect => { frame = contentSize(rect); }}>
   <table bind:borderBoxSize={null, boxes => { table = borderSize(boxes); }}>
     <thead><tr>
-      <th aria-sort={sortKey === 'domain' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><span class="sort-label" aria-hidden="true">Sort by</span><button class="sort" onclick={() => setSort('domain')}>Domain {#if sortKey === 'domain'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>
-      {#if columns.includes('registration')}<th aria-sort={sortKey === 'availability' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('availability')}>Registration {#if sortKey === 'availability'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('risk')}<th aria-sort={sortKey === 'risk' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('risk')}>Risk {#if sortKey === 'risk'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('website')}<th aria-sort={sortKey === 'activity' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('activity')}>Website {#if sortKey === 'activity'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('registrar')}<th aria-sort={sortKey === 'registrar' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('registrar')}>Registrar {#if sortKey === 'registrar'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('created')}<th aria-sort={sortKey === 'created' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('created')}>Created {#if sortKey === 'created'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('mutation')}<th aria-sort={sortKey === 'mutation' ? (sortDirection === 1 ? 'ascending' : 'descending') : 'none'}><button class="sort" onclick={() => setSort('mutation')}>Mutation {#if sortKey === 'mutation'}<IntelligenceIcon name={sortDirection === 1 ? 'arrow-up' : 'arrow-down'} size={14} />{/if}</button></th>{/if}
-      {#if columns.includes('review')}<th>Row review</th>{/if}
-      {#if columns.includes('case')}<th>Case disposition</th>{/if}
-      {#if hasDraftActions}<th class="actions-heading">Actions</th>{/if}
+        {@render sortableHeading('Domain', 'domain')}
+        {#each ordered as col (col)}
+          {#if col === 'case' || col === 'review'}
+            <th data-frozen={col === frozen} style:--chosen-width={widths[col] ? widths[col] + 'px' : undefined}>
+              {col === 'case' ? 'Case disposition' : 'Row review'}
+            </th>
+          {:else}
+            {const key = $derived(col === 'registration' ? 'availability' : col === 'website' ? 'activity' : col)}
+            {@render sortableHeading(columnLabels.get(col)!, key, col)}
+          {/if}
+        {/each}
+        {#if hasDraftActions}<th class="actions-heading">Actions</th>{/if}
     </tr></thead>
     <tbody>
       {#each rows as row}
         {const incidents = $derived(casesInGroup(caseGroups,row.domain))}
         {const expanded = $derived(disclosures.row.has(row.domain))}
+        {const meta=$derived(metadata(row))}
         {const riskOpen = $derived(columns.includes('risk') && disclosures.risk.has(row.domain))}
         {const panelId = $derived(`bulk-risk-${row.resultIndex}`)}
         <tr id={`bulk-result-${row.resultIndex}`} tabindex="-1" class={{
@@ -253,27 +340,31 @@
           'trusted-row': Boolean(row.trusted),
           'mobile-expanded': expanded,
           'risk-expanded': riskOpen,
-          chosen: shortlistAvailable && row.shortlisted,
+          chosen: shortlistAvailable && row.shortlisted,marked:picked.includes(row),
         }}>
-          <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain-cell"><div class="domain"><button class={['star', { unavailable: !shortlistAvailable }]} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content">
+          <td data-label="Domain">{#if comparisonTarget?.resultIndex === row.resultIndex}<div class="comparison-target"><p role="status">{comparisonTarget.message}</p><button type="button" class="btn small" onclick={comparisonTarget.onReturn}>Return to comparison</button></div>{/if}<div class="domain-cell"><input type="checkbox" class="mark-row wide-action" checked={picked.includes(row)} aria-label={'Mark '+row.domain} title="Mark this row, or Shift-click a range" onclick={e=>select(e,row.domain)}/><div class="domain"><button class={['star', { unavailable: !shortlistAvailable }]} disabled={!shortlistAvailable} aria-label={shortlistAvailable?`${row.shortlisted ? 'Remove' : 'Add'} ${row.domain} ${row.shortlisted ? 'from' : 'to'} shortlist`:shortlistSourceState==='loading'?`Shortlist state loading for ${row.domain}`:shortlistSourceState==='idle'?`Shortlist state not loaded for ${row.domain}`:`Shortlist state unavailable for ${row.domain}`} aria-pressed={shortlistAvailable?row.shortlisted:undefined} onclick={() => toggleSaved(row.resultIndex)}><IntelligenceIcon name={shortlistAvailable ? (row.shortlisted ? 'star-filled' : 'star') : shortlistSourceState === 'loading' ? 'ellipsis' : 'minus'} size={16} /></button><div class="domain-content">
                 <button class="open-lookup" data-open-lookup type="button" aria-label={`Open Lookup for ${row.domain}`} title={`Open Lookup for ${row.domain}`} onclick={() => inspectDomain(row.resultIndex)}>
                   <strong><DomainReading name={row.domain} /></strong>
                 </button>
                 {#if shortlistSourceState === 'loading'}<small class="source-unavailable">Shortlist loading</small>{:else if shortlistSourceState === 'idle'}<small class="source-unavailable">Shortlist not loaded</small>{:else if !shortlistAvailable}<small class="source-unavailable">Shortlist unavailable</small>{/if}{#if row.unicodeDomain}<small class="idn-label">Unicode: {row.unicodeDomain}</small>{/if}{#if row.mixedScript}<small class="warn-label">Mixed writing scripts</small>{/if}{#if row.referenceMatch}<small class="warn-label">Official-domain skeleton match</small>{/if}{#if row.trusted}<small class="trusted-label">{row.trusted}</small>{/if}{#if !row.profileContextReady}<small class="warn-label">Brand Profile context unevaluated{row.profileContextLimitation ? ` — ${row.profileContextLimitation}` : ''}</small>{/if}{#if row.faviconMatch}<small class="danger-label">Favicon match</small>{:else if row.faviconNearMatch}<small class="warn-label">Favicon near-match</small>{/if}{#if row.reusesOfficialAssets}<small class="warn-label">Observed official-asset relationship</small>{/if}{#if row.hasPasswordField}<small class="warn-label">Password field</small>{/if}{#if row.phishingLanguageMatch}<small class="danger-label">Matched phishing-language pattern</small>{/if}{#if row.ct?.priorRegistration.state === 'earlier_observation'}<small class="warn-label">Certificate logged before current registration</small>{/if}{#if row.popularity}<small class="popularity-label">Ranked #{row.popularity.rank.toLocaleString()} in selected list · <span class="list-digest">sha256:{row.popularity.listSha256.slice(0, 12)}</span></small>{/if}{#if row.ct}<details class="ct-source"><summary>Certificate Transparency</summary><div class="ct-source-detail">{#if row.ct.firstObservedAt}<span>{CT_DATE_LABELS.firstObserved} <time datetime={row.ct.firstObservedAt}>{row.ct.firstObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.lastObservedAt}<span>{CT_DATE_LABELS.lastObserved} <time datetime={row.ct.lastObservedAt}>{row.ct.lastObservedAt.slice(0, 10)}</time></span>{/if}{#if row.ct.validityRange}<span>{CT_DATE_LABELS.validityRange} <time datetime={row.ct.validityRange.first}>{row.ct.validityRange.first.slice(0, 10)}</time>{#if row.ct.validityRange.last !== row.ct.validityRange.first} to <time datetime={row.ct.validityRange.last}>{row.ct.validityRange.last.slice(0, 10)}</time>{/if} (context only)</span>{/if}<span>{row.ct.hostnameCount} observed hostname{row.ct.hostnameCount === 1 ? '' : 's'}</span><span>{row.ct.certificateCount} certificate observation{row.ct.certificateCount === 1 ? '' : 's'}</span>{#if row.ct.chronologyContradicted}<span>Not compared with the registration date: {EVIDENCE_INELIGIBLE_LABELS.chronology_contradictory}.</span>{/if}{#each row.ct.priorRegistration.observations as observation (observation.source)}{#if observation.daysBeforeRegistration !== null}<span>{observation.label}: {observation.daysBeforeRegistration} days before the current registration was created{observation.context ? ' (context only)' : ''}</span>{/if}{/each}{#if row.ct.priorRegistration.state !== 'not_comparable'}<span>{row.ct.priorRegistration.limitations[0]}</span>{/if}</div></details>{/if}{#if row.error}<small>{row.error}</small>{/if}</div></div>
             <small class="source-label" data-coverage={row.coverage}>
-              {row.coverage === 'complete' ? 'Sources complete' : row.coverage === 'limited' ? 'Limited sources' : 'Sources not recorded'}
+              Registration: {meta.state('availability')} · Web: {meta.web}
             </small>
-            <button class="mobile-row-toggle" type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} details for ${row.domain}`} title={expanded ? 'Hide details' : 'Show details'} onclick={() => changeDisclosure('row', row.domain, !expanded)}><DisclosureToggleIcon {expanded} /></button>
+            {#if expanded}
+              <ObservationMenu item={{subject:row.domain,field:'Website',value:row.activity,source:'Website summary',tool:'Bulk',time:null,note:row.coverage+' source coverage'}} text="Value actions"/>
+            {/if}
+            <button class="mobile-row-toggle" type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} details for ${row.domain}`} title={expanded ? 'Hide details' : 'Show details'} onclick={event => toggleRow(event.currentTarget, row.domain, !expanded)}><DisclosureToggleIcon {expanded} /></button>
           </div>
           </td>
-          {#if columns.includes('registration')}<td data-label="Registration"><span class="state" data-registration-state={row.availability}>{tokenLabel(row.availability)}</span><small class="confidence" data-confidence={row.confidence}>{tokenLabel(row.confidence)} confidence</small></td>{/if}
-          {#if columns.includes('risk')}<td data-label="Risk" class={{ high: row.highRisk }}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={riskOpen} {panelId} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
-          {#if columns.includes('website')}<td class="mobile-secondary" data-label="Website">{row.activity}</td>{/if}
-          {#if columns.includes('registrar')}<td class={['mobile-secondary', { placeholder: row.registrar === '—' }]} data-label="Registrar">{row.registrar}</td>{/if}
-          {#if columns.includes('created')}<td class={['mobile-secondary', { placeholder: !row.created }]} data-label="Created">{#if row.created}<span><time datetime={row.created.date}>{row.created.readable}</time><small class="source-unavailable">{row.created.source}</small></span>{:else}—{/if}</td>{/if}
-          {#if columns.includes('mutation')}<td class={['mobile-secondary', { placeholder: row.mutationLabel === '—' }]} data-label="Mutation">{row.mutationLabel}</td>{/if}
-          {#if columns.includes('review')}<td class="mobile-secondary" data-label="Review">{#if reviewAvailable}<span class="fact badge">{REVIEW_LABELS[row.reviewState] ?? row.reviewState}</span><span class="control"><select class="review-state" aria-label={`Review state for ${row.domain}`} value={row.reviewState} onchange={(event) => setReviewState(row.resultIndex, event.currentTarget.value)}><option value="unreviewed">Unreviewed</option><option value="reviewing">Reviewing</option><option value="reviewed">Reviewed</option><option value="deferred">Deferred</option></select></span>{:else if reviewSourceState === 'loading'}<span class="source-unavailable">Review loading</span>{:else if reviewSourceState === 'idle'}<span class="source-unavailable">Not loaded</span>{:else}<span class="source-unavailable">Review unavailable</span>{/if}</td>{/if}
-          {#if columns.includes('case')}<td class={['mobile-secondary', { 'no-case': !incidents.length }]} data-label="Case">
+          {#each ordered as col (col)}
+        {#if col==='registration'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} data-label="Registration"><span class="state" data-registration-state={row.availability}>{tokenLabel(row.availability)}</span><small class="confidence" data-confidence={row.confidence}>{tokenLabel(row.confidence)} confidence</small></td>{/if}
+          {#if col==='risk'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} data-label="Risk" class={{ high: row.highRisk }}><BulkRiskSummary sharedModel={Boolean(sharedModel)} risk={row.risk} domain={row.domain} open={riskOpen} {panelId} onopenchange={(open) => changeDisclosure('risk', row.domain, open)} /></td>{/if}
+          {#if col==='website'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class="mobile-secondary" data-label="Website">{#if preset==='Mail'}<strong>{meta.mail}</strong>{/if}<span class={['website-label',{implicit:/^website\b/i.test(row.activity)}]}>Website: </span>{row.activity}</td>{/if}
+          {#if col==='registrar'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class={['mobile-secondary', { placeholder: row.registrar === '—' }]} data-label="Registrar">{row.registrar}</td>{/if}
+          {#if col==='created'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class={['mobile-secondary', { placeholder: !row.created }]} data-label="Created">{#if row.created}<span><time datetime={row.created.date}>{row.created.readable}</time><small class="source-unavailable">{row.created.source}</small></span>{:else}—{/if}</td>{/if}
+          {#if col==='mutation'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class={['mobile-secondary', { placeholder: row.mutationLabel === '—' }]} data-label="Mutation">{row.mutationLabel}</td>{/if}
+          {#if col==='review'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class="mobile-secondary" data-label="Review">{#if reviewAvailable}<span class="fact review-label">{REVIEW_LABELS[row.reviewState] ?? row.reviewState}</span><span class="control"><select class="review-state" aria-label={`Review state for ${row.domain}`} value={row.reviewState} onchange={(event) => setReviewState(row.resultIndex, event.currentTarget.value)}><option value="unreviewed">Unreviewed</option><option value="reviewing">Reviewing</option><option value="reviewed">Reviewed</option><option value="deferred">Deferred</option></select></span>{:else if reviewSourceState === 'loading'}<span class="source-unavailable">Review loading</span>{:else if reviewSourceState === 'idle'}<span class="source-unavailable">Not loaded</span>{:else}<span class="source-unavailable">Review unavailable</span>{/if}</td>{/if}
+          {#if col==='case'}<td data-frozen={col===frozen} style:--chosen-width={widths[col]?widths[col]+'px':undefined} class={['mobile-secondary', { 'no-case': !incidents.length }]} data-label="Case">
             {#if caseSourceState === 'loading'}<span class="source-unavailable">Case loading</span>
             {:else if caseSourceState === 'idle'}<span class="source-unavailable">Case not loaded</span>
             {:else if !caseAvailable}<span class="source-unavailable">Case unavailable</span>
@@ -287,7 +378,8 @@
               </div>
             {/if}
           </td>{/if}
-          {#if hasDraftActions}
+          {/each}
+        {#if hasDraftActions}
             <td class={['mobile-secondary', { 'no-actions': !row.outreach && !row.responseHref }]} data-label="Actions">{#if row.outreach || row.responseHref}<span class="fact">Draft available</span>{/if}<div class="draft-actions control">{#if row.outreach}<a href={row.outreach.mailto} aria-label={`Outreach email for ${row.domain}`}>Outreach</a><button aria-label={`Copy outreach draft for ${row.domain}`} onclick={() => copyDraft(row.outreach?.body ?? '', `${row.domain} outreach draft`)}>Copy</button>{/if}{#if row.responseHref}<a href={row.responseHref} aria-label={`Prepare reviewed report for ${row.domain}`}>Prepare reviewed report</a>{/if}</div></td>
           {/if}
         </tr>
@@ -328,7 +420,7 @@
   .compact-reading .domain-cell { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px }
   .compact-reading .mobile-row-toggle { grid-area:1 / 2 }
   .compact-reading .source-label { grid-column:1 / -1 }
-  .column-picker[open]{flex:1 0 100%}.column-picker summary{min-height:44px;align-content:center;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}.column-picker fieldset{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:8px 18px;min-width:0;margin:6px 0 10px;padding:10px;border:1px solid var(--border);border-radius:var(--radius-sm)}.column-picker legend{font:650 var(--text-xs) var(--font-sans)}.column-picker label{display:flex;align-items:center;gap:6px;min-height:32px;font-size:var(--text-sm);cursor:pointer}.column-picker small{display:block;padding-left:22px;color:var(--muted);font-size:var(--text-xs);line-height:1.45}.column-picker input{width:16px;height:16px;min-height:0}.column-picker p{margin:8px 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5;overflow-wrap:anywhere}
+
   .sort{display:inline-flex;gap:4px;align-items:center;min-height:auto;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .domain{display:flex;gap:7px}
@@ -365,6 +457,7 @@
   .draft-status{color:var(--accent)!important;font-size:var(--text-xs)}
   .case-cell{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;justify-items:start}
   .case-cell select{width:100%}
+  .review-label{color:var(--muted);font-size:var(--text-xs);line-height:1.4;overflow-wrap:anywhere}
   .case-disp,.review-state{min-height:var(--control-h);background-color:var(--panel);border-color:var(--border-strong);font-size:var(--text-2xs)}
   @media (hover:hover) {
     .results-table tbody tr:not(.risk-row):hover { background:var(--control-hover); }
@@ -375,16 +468,20 @@
   }
   .risk-row td { padding:0 var(--space-3) var(--space-3); border-top:0; }
   .result-layout { container: bulk-list / inline-size; min-width: 0; }
-  .sort-label { display:none; }
+  .sort-label, .compact-heading { display:none; }
+  @container bulk-list (width < 48rem) {
+    .compact-heading { display:inline; }
+  }
   .placeholder { color:var(--muted); }
   td .source-label { display:flex; gap:.45em; align-items:center; color:var(--muted); }
   .source-label::before { content:""; flex:0 0 1.2em; border-block-start:2px solid var(--accent2); }
   .source-label[data-coverage="limited"]::before { border-block-start:2px dashed var(--amber); }
   .source-label[data-coverage="unrecorded"]::before { border-block-start:1px dotted currentColor; }
   @media screen and (min-height:32rem) {
-    @container bulk-list (width >= 66rem) {
+    @container bulk-list (width >= 56rem) {
       .results-table {
-        --domain-width:clamp(16rem, 24cqi, 24rem);
+        position:relative;
+      --domain-width:clamp(16rem, 24cqi, 24rem);
         max-block-size:min(72dvh, 56rem);
         overflow:auto;
         scroll-padding:4rem 8px 8px calc(var(--domain-width) + 8px);
@@ -414,12 +511,12 @@
     .results-table:not(.compact-reading) .mobile-row-toggle { display:none; }
     td .source-label { padding-left:31px; }
   }
-  @container bulk-list (width >= 66rem) {
+  @container bulk-list (width >= 56rem) {
     td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
     .case-cell { min-width:12rem; }
     .review-state { min-width:8rem; }
   }
-  @container bulk-list (66rem <= width < 72rem) {
+  @container bulk-list (56rem <= width < 72rem) {
     .results-table :is(th,td) { padding-inline:6px; }
     .results-table thead th { letter-spacing:.02em; }
   }
@@ -430,7 +527,7 @@
   .open-lookup:is(:hover,:focus-visible){text-decoration-thickness:2px}
   .mobile-row-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:36px}
   th,.draft-actions>a,.draft-actions>button{white-space:nowrap}
-  @container bulk-list (width < 66rem) {
+  @container bulk-list (width < 56rem) {
     .domain-content{min-width:0}
     .results-table tr.risk-row { display:block; border-top:0; padding:0; }
     .results-table tr.risk-row td { padding:0 var(--space-3) var(--space-3); }
@@ -440,7 +537,7 @@
     .results-table tr > td.mobile-secondary { overflow-wrap:anywhere }
     .open-lookup,.mobile-row-toggle{min-height:44px}
   }
-  @container bulk-list (56rem <= width < 66rem) {
+  @container bulk-list (48rem <= width < 56rem) {
     /* Keep sorting and every field available while the table is too narrow for eight columns. */
     thead,thead tr { display:flex; flex-wrap:wrap; width:100%; }
     thead tr { align-items:center; padding:0; border-top:1px solid var(--border); }
@@ -469,7 +566,7 @@
     .results-table tbody tr:not(.mobile-expanded) > td:not(:first-child) { padding:0;font-size:var(--text-sm) }
     .results-table tbody tr:not(.mobile-expanded) > td:not([data-label="Website"])::before { position:absolute;clip-path:inset(50%);width:1px;height:1px;margin:0;overflow:hidden;white-space:nowrap }
     .results-table tbody tr:not(.mobile-expanded) > td[data-label="Website"] { font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere }
-    .results-table tr:not(.mobile-expanded) > td[data-label="Website"]::before { content:attr(data-label) ": ";display:inline;margin:0;font:inherit;text-transform:none;letter-spacing:normal }
+    .results-table tr:not(.mobile-expanded) > td[data-label="Website"]::before { content:none;display:none;margin:0;font:inherit;text-transform:none;letter-spacing:normal }
     .results-table tr.mobile-expanded > td:is([data-label="Case"],[data-label="Review"]){grid-column:1/-1;grid-template-columns:minmax(0,1fr);gap:5px}
     .results-table tr:not(.mobile-expanded) td.mobile-secondary { display:block;grid-column:auto; }
     .results-table td.no-actions,.results-table tr:not(.mobile-expanded) td.mobile-secondary:not([data-label="Website"],[data-label="Review"],[data-label="Case"]:not(.no-case)){display:none}
@@ -484,5 +581,57 @@
       gap:5px;
     }
     .results-table tr.mobile-expanded > td[data-label="Review"] + td[data-label="Case"] { grid-column:span 2; }
+  }
+  .website-label{display:none}
+  @container bulk-list (width < 56rem) {
+    tr:not(.mobile-expanded) .website-label:not(.implicit){display:inline}
+    .results-table tbody tr.mobile-expanded > td[data-label="Website"]:has(.implicit)::before{content:none}
+    .results-table tbody tr.chosen{box-shadow:inset 3px 0 var(--interface-accent)}
+    .results-table tbody tr:not(.mobile-expanded) td[data-label="Risk"]{font-variant-numeric:tabular-nums}
+    .results-table .mobile-row-toggle{min-width:42px}
+  }
+  @container bulk-list (width < 36rem) {
+    .results-table{border:0;border-radius:0;background:none}
+    .results-table tbody tr:not(.mobile-expanded) > td:is([data-label="Review"],[data-label="Website"]) {grid-column:auto;align-self:center}
+    .results-table tbody tr:not(.mobile-expanded) > td[data-label="Review"] {justify-self:end;text-align:right}
+    .results-table tbody tr:not(.mobile-expanded) > td[data-label="Risk"] {justify-self:end}
+    .results-table tbody tr:not(.mobile-expanded) > td:first-child {padding-block:0}
+    .results-table tbody tr:not(.mobile-expanded) > td .domain-cell {min-height:44px}
+    .results-table tbody tr.mobile-expanded{grid-template-columns:minmax(0,1fr)}
+    .results-table tbody tr.mobile-expanded > td:not(:first-child){grid-column:1/-1;display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);gap:6px}
+    .results-table tbody tr.mobile-expanded > td[data-label="Website"]:has(.implicit){grid-template-columns: minmax(0,1fr)}
+    .results-table tbody tr.mobile-expanded > td.no-actions{display:none}
+    .results-table tbody tr.mobile-expanded > td:is([data-label="Review"],[data-label="Case"],[data-label="Actions"]){grid-template-columns:minmax(0,1fr)}
+    .results-table tbody tr:not(.mobile-expanded) .website-label{margin-right:.28em}
+
+    .results-table tbody tr:not(.mobile-expanded) > td{width:auto;display:block}
+    .results-table tbody tr:not(.mobile-expanded) > td.mobile-secondary:not([data-label="Website"],[data-label="Review"],[data-label="Case"]:not(.no-case)){display:none}
+    .results-table tbody tr:not(.mobile-expanded) > td.no-case{display:none}
+    .results-table tbody tr:not(.mobile-expanded) > td[data-label="Risk"] :global(small){font-size:.77rem}
+    .results-table tbody tr:not(.mobile-expanded) > td[data-label="Review"]{color:var(--muted);font-size:.8rem}
+  }
+  @container bulk-list (width < 36rem){
+    .results-table tbody tr:not(.mobile-expanded){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,37%);gap:2px 10px;border-top:1px solid var(--border);align-items:center;padding:3px 0 8px 44px}
+    .results-table tbody tr:not(.mobile-expanded)>td:first-child{grid-column:1/-1;margin-left:-44px}
+    .results-table tbody tr:not(.mobile-expanded)>td:not(:first-child){grid-column:auto;min-width:0}
+    .domain .star{display:inline-grid;place-items:center;min-width:44px;min-height:44px;padding:0}
+    .results-table tbody tr:not(.mobile-expanded) :global(.bulk-risk){min-width:0}
+    .results-table tbody tr:not(.mobile-expanded) td[data-label=Risk] :global(.risk-band){white-space:normal;text-align:right;justify-self:end}
+  }
+  .bulk-tools,.arrange,.arrange>div,.bulk-tools label{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+  .bulk-tools select{min-height:32px;padding-block:4px;width:9rem}
+  .arrange{width:100%;padding-block:10px}
+  .arrange>div{border-bottom:1px solid var(--border);padding:4px 0}
+  .arrange>div strong{text-transform:capitalize}
+  .arrange input{width:100px}
+  .mark-row{width:16px;min-width:16px;align-self:center;cursor:pointer}
+  tr.marked td{background:var(--selection-surface)!important}
+  @container bulk-list (width >= 56rem){
+    .results-table.results-table{--domain-width:clamp(16rem,25cqi,20rem);max-block-size:calc(100dvh - var(--console-toolbar-height,62px) - 128px)}
+    .results-table td[data-label="Domain"],.results-table th:first-child{min-width:var(--domain-width);max-width:var(--domain-width)}
+    .results-table [data-frozen]{min-width:var(--chosen-width,7rem)}
+    .results-table [data-frozen=true]{position:sticky;left:var(--domain-width);z-index:1;background:var(--panel-raised);box-shadow:1px 0 var(--border)}
+    .results-table th[data-frozen=true]{z-index:3}
+    td .source-label{font-size:.78rem;line-height:1.4}
   }
 </style>

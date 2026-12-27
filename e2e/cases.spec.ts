@@ -457,7 +457,7 @@ test('a Case keeps its stable reference, controlled types, exact incident links 
   const expectedNumber = caseNumber(stored.id);
   // The short reference stands beside the heading. The complete one is a disclosure away.
   await expect(page.locator('.case-heading')).toContainText(`Case …${expectedNumber.slice(-8)}`);
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   await expect(page.locator('details.case-more')).toContainText(expectedNumber);
 
   const workspace = await openCaseResponseWorkspace(page);
@@ -633,7 +633,7 @@ test('the mobile review inbox reveals and focuses a saved Bulk session', async (
   await item.getByRole('link', { name: 'Open Bulk', exact: true }).click();
 
   await expect(page).toHaveURL(/\/bulk#bulk-sessions-title$/u);
-  await expect(page.getByRole('button', { name: /Workspace tools/u })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /^Sessions\b/u })).toHaveAttribute('aria-expanded', 'true');
   const title = page.getByRole('heading', { name: 'Saved Bulk sessions' });
   await expect(title).toBeVisible();
   await expect(title).toBeFocused();
@@ -697,6 +697,7 @@ test('reviewed cases export an explicitly selected privacy-bounded Risk calibrat
   const unreviewed = page.getByRole('article').filter({
     has: page.getByText('unreviewed-calibration.invalid', { exact: true }),
   });
+  await page.locator('.file-tools > summary').click();
   await expect(page.getByRole('button', { name: /^Review calibration export/u })).toHaveCount(0);
   await page.getByText('Advanced Case tools', { exact: true }).click();
   await page.getByRole('button', { name: 'Select Cases for calibration export', exact: true }).click();
@@ -761,6 +762,7 @@ test('same-domain calibration incidents export the exact reviewed payload after 
   const selections = page.getByRole('checkbox', { name: 'Include in offline Risk calibration export' });
   await expect(selections).toHaveCount(2);
   await selections.nth(0).check(); await selections.nth(1).check();
+  await page.locator('.file-tools > summary').click();
   await page.getByRole('button', { name: 'Review calibration export (2)' }).click();
   const review = page.getByRole('dialog', { name: 'Confirm Risk calibration dataset' });
   await expect(review.locator('li')).toHaveCount(2);
@@ -796,6 +798,7 @@ test('a held calibration preview cannot replace a newer selected Case set', { ta
   await page.getByRole('button', { name: 'Select Cases for calibration export', exact: true }).click();
   const first = page.locator('article').filter({ has: page.locator('#case-head-selected-one') }).getByRole('checkbox');
   const second = page.locator('article').filter({ has: page.locator('#case-head-selected-two') }).getByRole('checkbox');
+  await page.locator('.file-tools > summary').click();
   await first.check();
   const release = await holdBrowserLocalTransaction(page);
   try {

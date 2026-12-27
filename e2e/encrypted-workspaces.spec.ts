@@ -4,7 +4,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { DEFAULT_DATABASE, directoryRows, indicator, namedDatabase, openArchive, openManager, SELECTION, switchWorkspace } from './browser-workspace-fixtures';
-import { expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, openBulkFilters, openDashboardSecondaryWorkspaces, runBulkScan, useTheme } from './helpers';
+import { openConsoleSettings, openTabReferences, expectNoHorizontalOverflow, failNextBrowserLocalManifestWrite, openBulkFilters, openBulkOutput, openDashboardSecondaryWorkspaces, runBulkScan, useTheme } from './helpers';
 import { downloadEncryptedWorkspaceArchive } from './workspace-backup';
 import { createCase } from '../packages/cases/case-record-operations.mts';
 import { buildWorkspaceArchive, readWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -257,6 +257,7 @@ test('leaving a large encrypted list while its worker is loading keeps the works
   // Nothing is prepared before the held worker has answered, so leaving saves nothing, however the browser ends that worker.
   for (const { workers, start } of LARGE_SAVES) for (const heldWorker of workers) {
     await saveSlowly(heldWorker, start);
+    await openConsoleSettings(page);
     await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
     await lockedAgain();
     expect(await storedList()).toEqual(stored);
@@ -284,6 +285,7 @@ test('leaving a large encrypted list while the page encrypts a review keeps the 
     // The lists were read and changed, and nothing has been written.
     await save.reached();
     expect(started).toEqual([]);
+    if (leave === 'Lock workspace') await openConsoleSettings(page);
     await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: leave, exact: true }).click()]);
     if (leave === 'Lock workspace') await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
     else await expect(page).toHaveURL(/\/login/u);
@@ -340,6 +342,7 @@ test('retained original bytes use encrypted keys and locking cancels an in-fligh
   try {
     await selection.getByRole('button', { name: 'Download private package', exact: true }).click();
     await expect.poll(() => entered).toBe(true);
+    await openConsoleSettings(page);
     await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
     await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
     release();
@@ -446,6 +449,7 @@ for (const place of ['page', 'worker'] as const) test(`source, receipt, list and
     await openBulkFilters(page);
     await page.getByRole('button', { name: 'Select matched', exact: true }).click();
     await page.clock.setFixedTime(SAVED_AT);
+    await openBulkOutput(page);
     await page.getByLabel('Watchlist name', { exact: true }).fill('Times');
     await page.getByRole('button', { name: 'Save selected', exact: true }).click();
     const membership = page.getByRole('region', { name: 'Review Monitor membership' });
@@ -503,6 +507,7 @@ for (const place of ['page', 'worker'] as const) test(`source, receipt, list and
   expect(workers, `the review ran in the ${place}`).toEqual(place === 'worker' ? ['preparation'] : []);
 
   await page.clock.setFixedTime(REOPENED_AT);
+  await openConsoleSettings(page);
   await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: 'Lock workspace', exact: true }).click()]);
   await unlock(page, name);
   await list.getByRole('button', { name: 'Review changes', exact: true }).click();
@@ -598,7 +603,7 @@ for (const relock of ['manual', 'idle'] as const) test(`workspace lifecycle keep
   await page.goto('/dashboard'); const row = await createEncrypted(page, 'Cancellable lock'); await unlock(page, row.name);
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true }).click();
   await createCaseThroughForm(page, 'cancel-lock.example'); const form = await recoveryPinForm(page), url = page.url();
-  await page.getByText('Tab references', { exact: true }).click();
+  await openTabReferences(page);
   await page.getByText('Navigation trail · 1', { exact: true }).click();
   const visits = page.getByRole('navigation', { name: 'Visited Console contexts', exact: true });
   await expect(visits.getByRole('link')).toHaveCount(1);
@@ -612,14 +617,17 @@ for (const relock of ['manual', 'idle'] as const) test(`workspace lifecycle keep
   await markCancelledLock(page, 'before-lock-approach');
   let cancelled = false;
   page.once('dialog', async dialog => { expect(dialog.type()).toBe('beforeunload'); await dialog.dismiss(); cancelled = true; });
+  await openConsoleSettings(page);
   await page.getByRole('button', { name: 'Lock workspace', exact: true }).click();
   await expect.poll(() => cancelled).toBe(true); await expect(page).toHaveURL(url);
+  await page.keyboard.press('Escape');
   await expect(visits.getByRole('link')).toBeVisible();
   await expect(form.getByLabel('Label', { exact: true })).toHaveValue('Keep this draft after cancelling lock');
   await markCancelledLock(page, 'before-retry-approach');
   await form.getByRole('button', { name: 'Retry recovery save', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('Draft saved in this workspace');
   await markCancelledLock(page, 'after-confirmed-draft-status');
+  await openConsoleSettings(page);
   if (relock === 'idle') {
     await page.clock.install();
     await page.getByRole('combobox', { name: 'Auto-lock', exact: true }).selectOption('5');
@@ -635,6 +643,7 @@ for (const relock of ['manual', 'idle'] as const) test(`workspace lifecycle keep
 
 test('workspace lifecycle idle lock is opt-in, responds to activity and persists only its tab-local interval', async ({ page }) => {
   await page.goto('/dashboard'); const row = await createEncrypted(page, 'Idle lock fixture'); await unlock(page, row.name);
+  await openConsoleSettings(page);
   const choice = page.getByRole('combobox', { name: 'Auto-lock', exact: true }); await expect(choice).toHaveValue('0');
   await page.clock.install(); await choice.selectOption('5');
   await page.evaluate(() => {
@@ -656,7 +665,8 @@ test('workspace lifecycle idle lock is opt-in, responds to activity and persists
   await page.clock.fastForward(240_000); await expect(indicator(page)).toHaveText(row.name);
   await page.clock.fastForward(60_000);
   await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
-  await unlock(page, row.name); await expect(choice).toHaveValue('5');
+  await unlock(page, row.name); await openConsoleSettings(page);
+  await expect(choice).toHaveValue('5');
   const preferences = await page.evaluate(() => Object.entries(sessionStorage).filter(([key]) => key.includes('idle-lock')));
   expect(preferences).toHaveLength(1); expect(preferences[0]![1]).toBe('5');
   await choice.selectOption('0');
@@ -787,6 +797,7 @@ test('encrypted workspace stays locked across reloads and supports a separately 
   await query.fill(DOMAIN);
   const results = page.getByRole('list', { name: 'Local investigation search results' });
   await expect(results).toContainText(DOMAIN);
+  await openConsoleSettings(page);
   await page.getByRole('button', { name: 'Lock workspace', exact: true }).click();
   await expect(page.getByRole('heading', { name: `Unlock ${row.name}`, exact: true })).toBeVisible();
   await expect(results).toHaveCount(0);

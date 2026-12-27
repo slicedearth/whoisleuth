@@ -160,7 +160,7 @@
   /* Type scale. --text-2xs is reserved for uppercase micro-labels that carry
      letter-spacing; running text and data values use --text-xs and up. */
   --text-2xs: .75rem;
-  --text-xs: .8125rem;
+  --text-xs: .875rem;
   --text-sm: .9375rem;
   --text-md: 1rem;
   --text-lg: 1.125rem;
@@ -171,8 +171,8 @@
   --type-label-size: var(--text-2xs);
   --type-supporting-size: var(--text-xs);
   --type-body-size: var(--text-sm);
-  --type-data-size: var(--text-xs);
-  --type-page-size: clamp(1.58rem, 2.6vw, 2rem);
+  --type-data-size: var(--text-sm);
+  --type-page-size: clamp(1.625rem, 1.5rem + .6vw, 2rem);
   --type-section-size: clamp(1.2rem, 1.05rem + .5vw, 1.4rem);
   --type-card-size: var(--text-lg);
   --type-caption-size: var(--text-xs);
@@ -492,6 +492,12 @@ input:where([type="text"], [type="search"], [type="password"], [type="email"], [
   min-height: var(--control-h);
   padding: 0 12px;
 }
+@media (max-width: 800px), (pointer: coarse) {
+  /* Keep editing legible without forcing touch browsers to zoom on focus. */
+  :is(.shell, main, dialog) :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"])) {
+    font-size: var(--text-md);
+  }
+}
 select { min-height: var(--control-h); padding: 0 10px; }
 select:not([multiple]):not([size]) {
   appearance: none;
@@ -518,6 +524,15 @@ input[type="checkbox"], input[type="radio"] {
   accent-color: var(--interface-accent);
   vertical-align: -.16em;
   cursor: pointer;
+}
+/* The visible segmented label owns the focus ring. Its native radio fills
+   that target, including at fractional zoom and narrow widths. */
+input[type="radio"].segment-control {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
 }
 input:is([type="checkbox"], [type="radio"]):disabled { cursor: not-allowed; }
 @media (forced-colors: none) {
@@ -862,7 +877,7 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; }
 .empty-state { min-width: 0; overflow-wrap: anywhere; }
 .empty-state:is(.card, section) { display: grid; align-content: start; justify-items: start; gap: 8px; padding: var(--card-pad); text-align: start; }
-.empty-state h2, .empty-state h3 { margin: 0; }
+.empty-state h2, .empty-state h3 { margin:0; font:650 var(--type-card-size)/1.35 var(--font-heading); }
 .empty-state p { margin: 0; color: var(--muted); max-width: 46ch; }
 .empty-state > svg { width: clamp(5.5rem, 8vw, 7rem); margin-block: 4px 8px; }
 .empty-state:not(.inline):has(> svg) { row-gap: 12px; }
@@ -908,7 +923,6 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
 .local-nav-shell::after { right: 0; background: linear-gradient(270deg, rgb(var(--bg-rgb) / .98), transparent); }
 .local-nav-shell.show-start-fade::before, .local-nav-shell.show-end-fade::after { opacity: 1; }
 .local-nav { display: flex; max-width: 100%; gap: 4px; margin: 0; padding: 5px; overflow-x: auto; }
-.local-nav-select { display: none; }
 .local-nav a { position: relative; flex: 0 0 auto; margin: 0; padding: 7px 11px; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font: 620 var(--text-xs) var(--font-sans); white-space: nowrap; }
 .local-nav a:hover, .local-nav a:focus-visible { color: var(--text); background: rgb(var(--accent-rgb) / var(--interactive-hover-alpha)); }
 .local-nav a.active { color: var(--interface-accent); box-shadow: inset 0 -3px var(--interface-accent); }
@@ -922,24 +936,42 @@ details.evidence-card > summary.evidence-summary { font: inherit; }
   .local-nav-shell { top: 68px; }
   .result-section { --local-nav-anchor-offset: 126px; }
   .local-nav-shell.track-current::before, .local-nav-shell.track-current::after { display: none; }
-  .local-nav-shell.track-current .local-nav { display: none; }
-  .local-nav-shell.track-current .local-nav-select { display: grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:10px; padding:6px; color:var(--muted); font:650 var(--text-xs) var(--font-sans); }
-  .local-nav-shell.track-current .local-nav-select > span { padding-left:7px; color:var(--interface-accent); }
-  .local-nav-shell.track-current .local-nav-select select { min-width:0; min-height:38px; }
-}
-@media (max-width: 420px) {
-  .local-nav-shell.track-current .local-nav-select { gap:6px; }
-  .local-nav-shell.track-current .local-nav-select > span { padding-left:4px; }
-  .local-nav-shell.track-current .local-nav-select span span { display:none; }
-  .local-nav-shell.track-current .local-nav-select select { font-size:var(--text-xs); }
 }
 @media (prefers-reduced-motion: reduce) {
   .local-nav-shell::before, .local-nav-shell::after { transition: none; }
 }
 
 /* One selection treatment for each role: a tab has an underline, a selected row a solid edge, and only the primary action a full fill. */
-.workspace-view-nav { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; margin: 16px 0; border-bottom: 1px solid var(--border); }
-.workspace-view-nav :is(a, button) { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 650 var(--text-sm) var(--font-sans); text-decoration: none; }
+@media screen {
+  .section-strip {
+    display: flex;
+    flex-flow: row nowrap;
+    align-items: stretch;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: 16px;
+    scrollbar-width: thin;
+  }
+  .section-strip > :is(a, button) {
+    flex: none;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .section-strip > :is(a, button):focus-visible { outline-offset: -3px; }
+  .section-strip[data-more-left] { --edge-start: transparent; }
+  .section-strip[data-more-right] { --edge-end: transparent; }
+  .section-strip:not(:has(:focus-visible)) {
+    mask-image: linear-gradient(to right, var(--edge-start, black), black 18px, black calc(100% - 18px), var(--edge-end, black));
+  }
+}
+@media screen and (pointer: coarse) {
+  .section-strip { scrollbar-width: none; }
+}
+
+.workspace-view-nav { display: flex; gap: 0 6px; min-width: 0; margin: 16px 0; border-bottom: 1px solid var(--border); }
+.workspace-view-nav > :is(a, button) { display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: 600 var(--text-sm) var(--font-sans); text-decoration: none; }
 .workspace-view-nav :is(a, button):hover { color: var(--text); box-shadow: inset 0 -3px var(--border-strong); }
 .workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { color: var(--interface-accent); box-shadow: inset 0 -3px var(--interface-accent); }
 @media (forced-colors: active) { .workspace-view-nav :is([aria-current='page'], [aria-selected='true'], [aria-pressed='true']) { border-bottom: 3px solid Highlight; } }
@@ -1094,7 +1126,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
 .login .primary { width: 100%; margin-top: 16px; }
 .error { color: var(--danger); }
 
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-width:1000px) and (max-height:455px) {
   .shell { --console-toolbar-height: 64px; display: block; padding-top: var(--console-toolbar-height); }
   .shell > header { position: fixed; inset: 0 0 auto; gap: 12px; padding-inline: 12px; }
   .shell > header > a { min-height: 44px; }
@@ -1134,7 +1166,8 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
   .login { padding: 26px 20px; }
 }
 
-@container bulk-list (width < 56rem) {
+@container bulk-list (width < 48rem) {
+  .results-table thead .sort { display: none; }
   .results-table thead {
     position: absolute;
     width: 1px;
@@ -1146,7 +1179,7 @@ main { grid-area: main; width: min(1280px,100%); margin: auto; padding: 30px cla
   }
 }
 
-@container bulk-list (width < 66rem) {
+@container bulk-list (width < 56rem) {
   /* A tablet with a side panel can leave less room than a phone in landscape. */
   .results-table { overflow: visible; }
   .results-table table { display: block; }

@@ -219,8 +219,8 @@ function riskBand(score: number): Readonly<{ band: Exclude<BulkRiskBand, 'inconc
   };
   return {
     band: 'lower',
-    label: 'Lower',
-    summary: 'Lower review priority. A low score doesn’t establish that a domain is safe.',
+    label: 'Low',
+    summary: 'Low review priority.',
   };
 }
 
@@ -358,7 +358,7 @@ export function toBulkRouteTriageRow(
   };
 }
 
-function websiteDisplayLabel(row: ScanResult): string {
+export function websiteDisplayLabel(row: ScanResult): string {
   const activity = row.activity || '—';
   if (activity !== '—' && !activity.startsWith('— · ')) return activity;
   const page = row.saved.webCollectionQuality?.page;

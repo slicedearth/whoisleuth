@@ -258,7 +258,7 @@ test('downloads the exact packet with only checked originals and reads it in a c
   try {
     const recipient = await context.newPage();
     await recipient.goto('/dashboard');
-    await expect(recipient.getByRole('heading', { name: 'Get started', exact: true })).toBeVisible();
+    await expect(recipient.getByRole('heading', { name: 'Other ways to start', exact: true })).toBeVisible();
     const reviewFile = recipient.getByRole('button', { name: 'Review a saved file', exact: true });
     await reviewFile.focus(); await reviewFile.press('Enter');
     const picker = recipient.locator('details.saved-file');

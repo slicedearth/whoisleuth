@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadingChoice from './ReadingChoice.svelte';
   import LookupEvidenceSection from './LookupEvidenceSection.svelte';
   import LookupFamilySummary from './LookupFamilySummary.svelte';
   import IdnIdentityCard from './IdnIdentityCard.svelte';
@@ -20,6 +21,7 @@
 
   type Analysis = ReturnType<typeof buildLookupRouteAnalysis>;
   let {
+    readingTopic=$bindable(''), full=false,
     view,
     analysis,
     getExportTime,
@@ -31,6 +33,7 @@
     registrarFact,
     sourceCheckpoint,
   }: {
+    readingTopic?:string; full?:boolean;
     view: LookupViewModel;
     analysis: Analysis;
     getExportTime: () => string;
@@ -78,7 +81,16 @@
   const registrarId = $derived(registryAuthorityRegistrarId(rdapParsed.registrarIanaId) ?? '');
   let authorityOpen = $state(false);
 
+  const choices = $derived([
+    ...(registryDisplay.comparisonRows.length?[{key:'compare',label:'Compare values'}]:[]),
+    ...(registryDisplay.comparisonRows.length || registryDisplay.registrarRdap.comparisonRows?.length?[{key:'chart',label:'Agreement chart'}]:[]),
+    {key:'published',label:'Published records'},
+    ...(resultType==='domain'?[{key:'authority',label:'Authority'},{key:'lifecycle',label:'Dates and status'}]:[]),
+    ...(surfaces.disclosure.visible?[{key:'disclosure',label:'Disclosure request'}]:[]),
+  ]);
+  const topic=$derived(full?'all':choices.find(v=>v.key===readingTopic)?.key??choices[0]!.key);
   const sources = $derived({
+    topic,
     comparisonSummary: `RDAP / WHOIS comparison · ${comparison.counts.conflict} ${comparison.counts.conflict === 1 ? 'conflict' : 'conflicts'} · ${sourceOnlyCount} source-only · ${redactedComparisonCount} redacted · ${limitedComparisonCount} not comparable · ${comparison.counts.equivalent} equivalent`,
     comparisonRows: registryDisplay.comparisonRows,
     comparisonHasConflicts: comparison.counts.conflict > 0,
@@ -103,10 +115,10 @@
 
 <LookupEvidenceSection id="registry" title="Registration" family="registry">
   <LookupFamilySummary
-    label="Registration"
+    label="All registration source pairs"
     description="Compare authoritative registry evidence with separately attributed registrar RDAP and WHOIS publications."
     metrics={[
-      `${registryDisplay.comparisonMetrics.equivalent} equivalent`,
+      `All source pairs · ${registryDisplay.comparisonMetrics.equivalent} equivalent`,
       `${registryDisplay.comparisonMetrics.conflict} ${registryDisplay.comparisonMetrics.conflict === 1 ? 'conflict' : 'conflicts'}`,
       `${registryDisplay.comparisonMetrics.limitedOrSourceOnly} not comparable or source-only`,
     ]}
@@ -116,6 +128,8 @@
     onhide={controls.onhide}
   />
   {#if controls.expanded}
+    {#if !full}<ReadingChoice options={choices} active={topic} title="Registration topics" choose={value=>{readingTopic=value;if(value==='authority')authorityOpen=true}}/>{/if}
+    <div hidden={!full && topic!=='authority'}>
     {#if scope}
       <details class="authority" bind:open={authorityOpen}>
         <summary>Registration authority and observed object</summary>
@@ -152,6 +166,7 @@
       <IdnIdentityCard analysis={idnAnalysis} />
     {/if}
 
+    </div>
     <div class="evidence-component" id="evidence-registry"
       ><DeferredSurface
         load={surfaces.sources.load}
@@ -162,6 +177,7 @@
       /></div
     >
 
+    <div hidden={!full && topic!=='disclosure'}>
     {#if surfaces.disclosure.visible}
       <div class="evidence-component"
         ><DeferredSurface
@@ -178,6 +194,7 @@
       >
     {/if}
 
+    </div>
     {@render sourceCheckpoint('registration', 'Registration')}
   {/if}
 </LookupEvidenceSection>

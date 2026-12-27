@@ -13,6 +13,7 @@
     type AppearancePreference,
   } from '#lib/appearance.ts';
 
+  let { onopen }: { onopen?: () => void } = $props();
   let preference = $state<ThemePreference>('system');
   let appearance = $state<AppearancePreference>(parseAppearancePreference(null));
   const id = $props.id();
@@ -59,6 +60,14 @@
     appearance = next;
     storageWarning = setAppearancePreference(next)
       ? '' : 'Appearance applies to this tab only because browser storage is unavailable.';
+  }
+
+  async function toggleAppearance() {
+    open = !open;
+    if (open && onopen) {
+      await tick();
+      onopen();
+    }
   }
 
   async function openAndFocus(index: number) {
@@ -143,7 +152,7 @@
       aria-expanded={open}
       aria-controls={open ? `${id}-appearance` : undefined}
       bind:this={trigger}
-      onclick={() => { open = !open; }}
+      onclick={toggleAppearance}
       onkeydown={handleTriggerKeydown}
     ><span class="theme-trigger-label">{labelFor(preference)}</span>{@render themeSymbol(preference)}<IntelligenceIcon name="chevron-down" size={12} className="menu-chevron" /></button>
     {#if open}

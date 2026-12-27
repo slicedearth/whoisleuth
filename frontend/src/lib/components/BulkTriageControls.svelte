@@ -11,6 +11,7 @@
   const filterKeys: Filter[] = ['all', 'available', 'registered', 'high_risk', 'trusted', 'profile_unevaluated', 'errors'];
 
   let {
+    outputOnly = false,
     counts,
     filter,
     setFilter,
@@ -82,6 +83,7 @@
     caseAvailable = true,
     reviewAvailable = true,
   }: {
+    outputOnly?: boolean;
     counts: Counts;
     filter: Filter;
     setFilter: (value: Filter) => void;
@@ -156,7 +158,8 @@
   } = $props();
 
   let filterPanelOpen = $state(false);
-  let outputPanelOpen = $state(false);
+  let mobileOutput = $state(false);
+  const outputPanelOpen = $derived(outputOnly || mobileOutput);
   const activeFilterCount = $derived(
     (filter === 'all' ? 0 : 1)
     + (mutationFilter ? 1 : 0)
@@ -173,8 +176,9 @@
 </script>
 
 <div class="triage-head">
-  <div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class={['btn', { active: filter === key }]} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key[0]!.toUpperCase()}{key.slice(1).replaceAll('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>
-  <div id="bulk-output-tools" class={['triage-actions', { 'mobile-collapsed': !outputPanelOpen }]}>
+  {#if !outputOnly}<div class="filters desktop-filter-row" role="group" aria-label="Bulk result filters">{#each filterKeys as key}<button class={['btn', { active: filter === key }]} aria-pressed={filter === key} onclick={() => setFilter(key)}>{key[0]!.toUpperCase()}{key.slice(1).replaceAll('_', ' ')} <span>{counts[key]}</span></button>{/each}</div>{/if}
+
+    <div id="bulk-output-tools" class={['triage-actions', { 'mobile-collapsed': !outputPanelOpen }]}>
     {#if counts.errors}<button class="btn" onclick={retryErrors} disabled={running || profileContextState === 'loading'}>Retry errors</button>{/if}
     <button class="btn" onclick={exportCsv}>Export CSV</button>
     <label class="indicator-format">Defensive format<select value={indicatorFormat} onchange={(event) => setIndicatorFormat(event.currentTarget.value as IndicatorFormat)}><option value="domains">Domains</option><option value="hosts">Hosts file</option><option value="dnsmasq">dnsmasq</option><option value="rpz">RPZ</option><option value="stix">STIX 2.1</option><option value="misp">MISP event JSON</option></select></label>
@@ -182,13 +186,14 @@
     <button class="btn" onclick={exportIndicators} disabled={profileContextState !== 'ready' || !indicatorEligibilityAvailable || !indicatorCount}>{indicatorEligibilityAvailable?`Export ${indicatorCount} reviewed indicator${indicatorCount===1?'':'s'}`:'Indicator eligibility unavailable'}</button>
   </div>
 </div>
-<div class="mobile-review-bar">
+{#if !outputOnly}<div class="mobile-review-bar">
   <div class="mobile-review-controls">
     <label class="field mobile-sort">Sort<select aria-label="Mobile result sort" value={sortKey} onchange={(event) => setSortKey(event.currentTarget.value as BulkSortKey)}><option value="risk">Risk</option><option value="domain">Domain</option><option value="availability">Registration</option><option value="confidence">Confidence</option><option value="activity">Website</option><option value="registrar">Registrar</option><option value="created">Creation date</option><option value="mutation">Mutation</option></select></label>
     <button class="btn mobile-panel-toggle" type="button" aria-controls="bulk-advanced-filter-panel" aria-expanded={filterPanelOpen} onclick={() => filterPanelOpen = !filterPanelOpen}>Filters <span>{activeFilterCount}</span></button>
-    <button class="btn mobile-panel-toggle" type="button" aria-controls="bulk-output-tools" aria-expanded={outputPanelOpen} onclick={() => outputPanelOpen = !outputPanelOpen}>Actions</button>
+    <button class="btn mobile-panel-toggle" type="button" aria-controls="bulk-output-tools" aria-expanded={outputPanelOpen} onclick={() => mobileOutput = !mobileOutput}>Actions</button>
   </div>
 </div>
+{/if}
 <p class={['review-note', { 'mobile-collapsed': !outputPanelOpen }]}>Defensive exports use only shortlisted domains with a Suspicious or Confirmed abuse case disposition. {#if !caseAvailable}Case dispositions could not be read, so indicator eligibility is unavailable.{:else if shortlistAvailable}{selectedIndicatorCount} shortlisted domain{selectedIndicatorCount === 1 ? ' is' : 's are'} in the current result set.{indicatorProfileContextUnavailableCount?` ${indicatorProfileContextUnavailableCount} selected row${indicatorProfileContextUnavailableCount===1?' is':'s are'} excluded because Brand Profile context is unavailable.`:''}{:else} Shortlist membership could not be read, so its count and selection state are unavailable.{/if} A review manifest and rollback set are downloaded with the indicator file.</p>
 {#if indicatorEligibilityAvailable && indicatorScopeOverlaps.length}
   <div class={['rule-scope', { 'mobile-collapsed': !outputPanelOpen }]}>
@@ -201,7 +206,7 @@
     {#if indicatorScopeOverlaps.length > 8}<p>{indicatorScopeOverlaps.length - 8} more rules omitted.</p>{/if}
   </div>
 {/if}
-<div id="bulk-advanced-filter-panel" class={['advanced-filter-panel', { 'mobile-collapsed': !filterPanelOpen }]}>
+{#if !outputOnly}<div id="bulk-advanced-filter-panel" class={['advanced-filter-panel', { 'mobile-collapsed': !filterPanelOpen }]}>
   <div class="advanced-filters">
   <label class="field">Mutation<select value={mutationFilter} onchange={(event) => setMutationFilter(event.currentTarget.value)}><option value="">All mutations</option>{#each mutationOptions as mutation}<option value={mutation.value}>{mutation.label}</option>{/each}</select></label>
   <label class="field">Source coverage<select value={sourceFilter} onchange={(event) => setSourceFilter(event.currentTarget.value as BulkSourceFilter)}>{#each Object.entries(sourceLabels) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
@@ -217,8 +222,9 @@
   <button class="btn" onclick={clearFilters} disabled={filter === 'all' && !mutationFilter && !signalFilters.size && !sourceFilter && !lifecycleFilter && !ageFilter && !mailFilter && !registrarFilter && !caseDispositionFilter && !reviewFilter}>Clear filters</button>
   </div>
 </div>
+{/if}
 {#if indicatorStatus}<p class="indicator-status" role="status" aria-live="polite">{indicatorStatus}</p>{/if}
-<p class="risk-comparability-note" role="note"><strong>Risk comparability:</strong> {riskComparisonSummary} Exact retained model and factor details remain available from each row.</p>
+{#if !outputOnly}<p class="risk-comparability-note" role="note"><strong>Risk comparability:</strong> {riskComparisonSummary} Exact retained model and factor details remain available from each row.</p>
 <div class="results-status">
   <p>{matchedCount} of {resultCount} result{resultCount === 1 ? '' : 's'} matched · showing {visibleCount} on page {currentPage} of {pageCount}</p>
   <button class="btn" onclick={selectFiltered} disabled={!matchedCount || !shortlistAvailable}>Select matched</button>
@@ -238,6 +244,7 @@
     <label class="field disposition">Set case state<select onchange={(event) => { const value = event.currentTarget.value; if (value) void setSelectedDisposition(value); event.currentTarget.value = ''; }} disabled={!selectedCount || !caseAvailable || caseMutationBusy}><option value="">{caseMutationBusy ? 'Updating cases…' : 'Choose state'}</option>{#each caseOptions as option}<option value={option.value}>{option.label}</option>{/each}</select></label>
   </div>
 </section>
+{/if}
 {/if}
 <div class={['save-watchlist', { 'mobile-collapsed': !outputPanelOpen }]}><input aria-label="Watchlist name" value={watchlistName} oninput={(event) => setWatchlistName(event.currentTarget.value)} placeholder="Watchlist name"><button class="btn" onclick={saveSelectedResults} disabled={profileContextState !== 'ready' || !selectedCount || monitorSelectedBlockedCount>0}>Save selected</button><button class="btn" onclick={saveResults} disabled={profileContextState !== 'ready' || monitorAllBlockedCount>0}>Save to Monitor</button><span role="status" aria-live="polite">{saveStatus}{#if selectedCount && monitorSelectedBlockedCount} {monitorSelectedBlockedCount} selected row{monitorSelectedBlockedCount===1?' requires':'s require'} a local rescan before a selected Monitor save.{/if}{#if monitorAllBlockedCount} {monitorAllBlockedCount} result row{monitorAllBlockedCount===1?' requires':'s require'} a local rescan before an aggregate Monitor save.{/if}</span></div>
 
@@ -299,4 +306,5 @@
     .action-row>*{width:100%;min-width:0}
     .save-watchlist{grid-template-columns:1fr}
   }
+  @media(min-width:901px){.triage-actions.mobile-collapsed,.review-note.mobile-collapsed,.rule-scope.mobile-collapsed,.save-watchlist.mobile-collapsed{display:none}}
 </style>

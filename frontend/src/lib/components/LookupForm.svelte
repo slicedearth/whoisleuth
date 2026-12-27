@@ -4,16 +4,18 @@
   import type { Capability } from '#lib/capabilities.ts';
   import { buildLookupCollectionPreflight } from '#lib/analysis/collection-preflight.ts';
   import { eligibleLookupOptionalSources, type LookupTargetType } from '#lib/analysis/lookup-page-actions.ts';
-  import CommandKey from './CommandKey.svelte';
+  import PlatformShortcut from './PlatformShortcut.svelte';
   import CollectionPreflight from '#lib/components/CollectionPreflight.svelte';
   import LookupSourceProgress from '#lib/components/LookupSourceProgress.svelte';
   import type { LookupProgressUpdate } from '../../../../lib/lookup-progress-http.mts';
   import { MAX_DOMAIN_INPUT_CHARACTERS } from '#lib/analysis/utils.ts';
   import { MAX_HANDOFF_CANDIDATES } from '#lib/candidate-handoff-core.ts';
-  import { prepareSelectedLookupUrl } from '../../../../packages/evidence/lookup-target.mts';
+  import { canonicalRegistrableDomain } from '../../../../packages/analysis/registrable-domain.mts';
+  import { prepareLookupCollectionTarget, hasLookupUrlScheme, prepareSelectedLookupUrl } from '../../../../packages/evidence/lookup-target.mts';
   import DeferredSurface from './DeferredSurface.svelte';
   import IntelligenceIcon from './IntelligenceIcon.svelte';
 
+  let fieldInput = $state<HTMLTextAreaElement>();
   let {
     query = $bindable(),
     task,
@@ -105,11 +107,7 @@
     websiteObservationSupported, securityTxtEligible,
   }, targetType));
   const selectedSourceCount = $derived(Object.values(eligibleSources).filter(Boolean).length);
-  let sourcesOpen = $state(false);
-  $effect(() => {
-    if (selectedUrlEligible) sourcesOpen = true;
-  });
-  const optionCount = $derived(selectedSourceCount + Number(selectedUrlEligible && collectSelectedUrl));
+  const hasOptions = $derived(websiteObservationSupported || intelligenceOptionCount > 0);
   const preflight = $derived(buildLookupCollectionPreflight({
     mode: lookupMode,
     targetCount: entryCount,
@@ -121,7 +119,7 @@
   }));
   const domainEligible = $derived(targetType === 'domain' && entryCount === 1);
   const runScope = $derived.by(() => {
-    if (entryCount > 1 || loading || inputTooLarge || lookupDisabled) return '';
+    if (entryCount > 1 || inputTooLarge || lookupDisabled) return '';
     if (!deepMode) return 'Fast';
     const selections = ['Deep'];
     if (selectedUrlEligible && collectSelectedUrl) selections.push('selected URL');
@@ -136,11 +134,38 @@
     : `${(loadingElapsedMs / 1_000).toFixed(1)} s elapsed`);
   const deadlineLabel = $derived(`${Math.round(loadingDeadlineMs / 1_000)} s browser deadline`);
   let formElement: HTMLFormElement | undefined;
+  type Panel = 'question' | 'sources' | 'plan';
+  let panel = $state<Panel | ''>('');
+  function togglePanel(next: Panel) {
+    panel = panel === next ? '' : next;
+  }
   let cliOpen = $state(false);
   // Hidden rather than unmounted, so drafts and open disclosures survive collapsing.
   const setupHidden = $derived(collapsible && !setupOpen);
   const setupControlIds = $derived(['lookup-depth-detail', 'lookup-setup', 'lookup-setup-more', setupControls].filter(Boolean).join(' '));
 
+  const interpretation = $derived.by(() => {
+    if (inputBlocked || entryCount !== 1 || query.length > 8192) return null;
+    try {
+      const host = prepareLookupCollectionTarget(query);
+      const registration = canonicalRegistrableDomain(host);
+      const url = hasLookupUrlScheme(query.trim());
+      return url || (registration && registration !== host) ? {host, registration, url} : null;
+    } catch { return null; }
+  });
+  $effect(() => {
+    query;
+    const field = fieldInput;
+    if (!field) return;
+    function size() {
+      if (!field?.clientWidth) return;
+      field.style.height = 'auto';
+      field.style.height = Math.min(180, field.scrollHeight + 2) + 'px';
+    }
+    size();
+    window.addEventListener('resize',size);
+    return () => window.removeEventListener('resize',size);
+  });
   function handleQueryKeydown(event: KeyboardEvent) {
     if (
       event.key !== 'Enter'
@@ -165,7 +190,7 @@
     <LookupEntry bind:depth={lookupMode} disabled={loading}>
       {#snippet field()}
         <div class="query-field">
-          <textarea id="query" bind:value={query} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} placeholder="example.com" autocomplete="off" spellcheck="false" rows="1" onkeydown={handleQueryKeydown} oninput={(event) => onquerychange?.(event.currentTarget.value)}></textarea>
+          <textarea bind:this={fieldInput} id="query" autocapitalize="none" autocorrect="off" inputmode="url" enterkeyhint="enter" bind:value={query} maxlength={MAX_DOMAIN_INPUT_CHARACTERS} placeholder="Domain, IP address or ASN" autocomplete="off" spellcheck="false" rows="1" onkeydown={handleQueryKeydown} oninput={(event) => onquerychange?.(event.currentTarget.value)}></textarea>
           {#if query}<button type="button" class="clear" aria-label="Clear query" onclick={() => { query = ''; onquerychange?.(''); }}><IntelligenceIcon name="close" size={18} /></button>{/if}
         </div>
       {/snippet}
@@ -175,13 +200,19 @@
         </button>
       {/snippet}
     </LookupEntry>
+    {#if interpretation}
+      <div class="interpreted">
+        <span>{interpretation.url ? (deepMode && collectSelectedUrl && selectedUrlEligible ? 'Selected page on' : 'Hostname only · not the page') : 'Hostname'} <bdi>{interpretation.host}</bdi></span>
+        {#if interpretation.registration && interpretation.registration !== interpretation.host}<span>Registration <bdi>{interpretation.registration}</bdi></span>{/if}
+      </div>
+    {/if}
       {#if runScope}<span class={['run-scope', { extended: runScope !== 'Fast' && runScope !== 'Deep' }]} id="lookup-run-scope">Depth: {runScope}</span>{/if}
     <p id="lookup-depth-detail" hidden={setupHidden}>{lookupMode === 'deep'
-      ? domainEligible ? 'Deep adds WHOIS, web, DNS, TLS, registrar RDAP, and selected intelligence requests, so it may take longer.'
-        : targetType === 'asn' ? 'Deep adds separately attributed WHOIS evidence to ASN registration. Domain, website and DNS enrichment do not apply.'
-        : targetType === 'ipv4' || targetType === 'ipv6' ? 'Deep adds WHOIS and eligible public-address reverse DNS. Domain, website and TLS enrichment do not apply.'
-        : 'Deep collects only families eligible for the admitted target. Review a supported single target below; lists continue in Bulk.'
-      : 'Fast checks registration evidence. Domains may need a DNS fallback. It skips website, WHOIS and enrichment checks.'}</p>
+      ? domainEligible ? 'Adds WHOIS, web, DNS, TLS, registrar RDAP and selected sources.'
+        : targetType === 'asn' ? 'ASN registration plus WHOIS. No domain, web or DNS checks.'
+        : targetType === 'ipv4' || targetType === 'ipv6' ? 'Adds WHOIS and eligible reverse DNS. No domain, web or TLS checks.'
+        : 'Deep checks depend on the target. Lists open in Bulk.'
+      : 'Registration only, with DNS fallback for domains.'}</p>
   </div>
   {#if inputTooLarge}<p class="error" role="alert">The pasted domain list exceeds the 2 MiB or bounded row and cell limit. Reduce it before continuing.</p>{/if}
   {#if inputError}<p class="error" role="alert">{inputError}</p>{/if}
@@ -190,14 +221,14 @@
   <p class="input-help">
     {entryCount > 1
       ? `${entryCount} unique entries detected${duplicateCount ? `; ${duplicateCount} duplicate${duplicateCount === 1 ? '' : 's'} removed` : ''}.`
-      : 'Lists accept commas, semicolons, tabs or new lines.'}
-    Put each URL on its own line or quote its CSV field.
-    <span class="shortcut-hint">Press Ctrl+Enter or <CommandKey />+Enter to run.</span>
+      : 'Lists: commas or new lines.'}
+    {#if entryCount > 1 || query.includes('://')}Put each URL on its own line or quote its CSV field.{/if}
+    <span class="shortcut-hint">Press <PlatformShortcut keyName="Enter" /> to run.</span>
   </p>
   {#if task === 'incident'}
     <p class="incident-input-note">By default, only the URL's hostname is sent into Lookup. The full URL stays in this tab unless you keep it in a Case or select URL collection below.</p>
   {/if}
-  {#if loading}
+  {#if loading && !collapsible}
     <div class="loading-note">
       <span class="spinner" aria-hidden="true"></span>
       <div class="loading-copy">
@@ -209,8 +240,6 @@
     </div>
     {#if deepMode}<LookupSourceProgress progress={sourceProgress} />{/if}
   {/if}
-  <!-- The analyst question and depth shape the next run or how a result is presented, so they stay outside the collapsible setup. -->
-  {@render guidance?.()}
   <div class="collection-controls">
   {#if collapsible}
     <button class="btn setup-toggle utility-action" type="button" aria-expanded={setupOpen} aria-controls={setupControlIds} onclick={() => setupOpen = !setupOpen}>
@@ -218,13 +247,20 @@
     </button>
   {/if}
   <div id="lookup-setup" class="setup" data-lookup-setup hidden={setupHidden}>
+    <div class="setup-choices" role="group" aria-label="Plan your lookup">
+      <button type="button" aria-pressed={panel === 'question'} onclick={() => togglePanel('question')}>Analyst question</button>
+      {#if hasOptions}
+        <button type="button" aria-pressed={panel === 'sources'} onclick={() => togglePanel('sources')}>
+          Optional sources{#if selectedSourceCount} ({selectedSourceCount}){/if}
+        </button>
+      {/if}
+      <button type="button" aria-pressed={panel === 'plan'} onclick={() => togglePanel('plan')}>Request plan</button>
+    </div>
+    <div hidden={panel!=='question'}>{@render guidance?.()}</div>
   {#if !lookupDisabled && preflight.sources.some(source => source.state === 'disabled')}
     <p class="feature-disabled" role="note">Some planned sources are disabled by deployment policy. Review the collection preflight; results will identify unevaluated evidence.</p>
   {/if}
 
-  {#if selectedUrlEligible || websiteObservationSupported || intelligenceOptionCount}
-  <details class="optional-sources" bind:open={sourcesOpen}>
-    <summary>Optional sources <span>{optionCount ? `${optionCount} selected for Deep` : 'None selected'}</span></summary>
   {#if selectedUrlEligible}
     <fieldset class="intelligence-options" disabled={loading || !deepMode}>
       <legend>Website target</legend>
@@ -233,6 +269,8 @@
     </fieldset>
   {/if}
 
+    {#if hasOptions}
+      <div class="optional-sources" hidden={panel !== 'sources'}>
   {#if websiteObservationSupported}
     <fieldset class="intelligence-options">
       <legend>Optional disclosure contact</legend>
@@ -257,11 +295,11 @@
     </fieldset>
   {/if}
 
-  </details>
+      </div>
   {/if}
 
   </div>
-  <CollectionPreflight {preflight} />
+  <div class="request-plan" hidden={panel!=='plan'}>{#if panel==='plan'}<CollectionPreflight {preflight} open />{/if}</div>
   </div>
 </form>
 
@@ -274,6 +312,22 @@
 </div>
 
 <style>
+  .interpreted{display:flex;gap:3px 14px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+  .interpreted{justify-content:start;margin-top:8px;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere}
+  .interpreted bdi{font:600 var(--text-sm)/1.5 var(--mono);color:var(--text)}
+
+  .setup-choices{display:flex;gap:0 22px;flex-wrap:wrap;align-items:center;margin-top:16px;border-block:1px solid var(--border)}
+  .setup-choices button{font:520 .87rem/1.4 var(--font-sans);padding:2px 0 0;min-height:46px;background:none;border:none;border-radius:0;border-bottom:2px solid transparent;color:var(--accent)}
+  .setup-choices button[aria-pressed=true]{border-color:var(--accent2);color:var(--text)}
+  .setup-choices button:hover{text-decoration:underline;text-underline-offset:.23em}
+  .request-plan :global(.collection-preflight>summary){display:none}
+  .request-plan :global(.collection-preflight){border:none;background:none;margin:0}
+  .request-plan :global(.preflight-body){border:0}
+  .search .optional-sources{padding:0;border:0}
+  @media(max-width:540px){
+    .setup-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 6px;margin-top:6px}
+    .setup-choices button{height:100%;font-size:var(--text-xs);white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
+  }
   .cli-bridge{margin-top:16px;min-width:0;padding:var(--card-pad)}.cli-bridge>summary{min-height:44px}
   .search{padding:var(--card-pad)}
   .search-label{display:block;margin-bottom:9px;font:700 var(--text-sm)/1.4 var(--font-sans);text-wrap:balance}
@@ -304,8 +358,6 @@
   @keyframes lookup-spin{to{transform:rotate(360deg)}}
   @media(prefers-reduced-motion:reduce){.spinner{animation:none;border-color:var(--accent)}}
   .optional-sources{margin-top:12px;border-top:1px solid var(--border)}
-  .optional-sources>summary{padding:12px 0;cursor:pointer;font:650 var(--text-xs) var(--font-heading)}
-  .optional-sources>summary>span{margin-left:8px;color:var(--muted);font-weight:400}
   .intelligence-options{margin:10px 0 0;padding:0 0 12px;border:0;min-width:0}
   .intelligence-options legend{margin-bottom:8px;color:var(--text);font:700 var(--text-xs) var(--font-sans)}
   .intelligence-hint{margin:0 0 10px;color:var(--muted);font-size:var(--text-xs);line-height:1.5}

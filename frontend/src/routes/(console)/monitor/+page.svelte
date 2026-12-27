@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import { page } from '$app/state';
   import { evidenceTime } from '#lib/analysis/evidence-time.ts';
   import { getContext, onDestroy, tick, untrack } from 'svelte';
@@ -84,6 +85,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     untrack(()=>openView(requested));
   });
   const capabilityReport=getContext<CapabilityGetter>(CAPABILITY_CONTEXT);
+  let scheduleOpen = $state(false);
+  let scheduleVisited = $state(false);
   const scheduledCapability=$derived(featureCapability(capabilityReport?.()||null,'scheduled_monitoring'));
 
   function openView(next:MonitorView){
@@ -456,7 +459,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 </script>
 
 <svelte:head><title>{monitorWorkflow.title} · WHOISleuth</title></svelte:head>
-<PageHeading eyebrow={monitorWorkflow.eyebrow} title={monitorWorkflow.title} description={monitorWorkflow.description} />
+<PageHeading guide={view==='relationships'?'relationships-history':view==='campaigns'?'discover':'monitor'} eyebrow={monitorWorkflow.eyebrow} title={monitorWorkflow.title} />
 
 <MonitorViewTabs {view} counts={{
   inbox:reviewInboxSourceState==='ready'?reviewInboxCount:null,
@@ -597,6 +600,11 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 
 {#if view==='watchlists'}
 <div id="monitor-view-panel" role="tabpanel" aria-labelledby="tab-watchlists" aria-busy={watchlistsRefreshing}>
+  <div class="workspace-view-nav watch-modes section-strip" {@attach sectionStrip} role="group" aria-label="Watchlist workspace">
+    <button type="button" aria-pressed={!scheduleOpen} onclick={()=>scheduleOpen=false}>Local lists</button>
+    <button type="button" aria-pressed={scheduleOpen} onclick={()=>{scheduleVisited=true;scheduleOpen=true}}>Scheduled checks</button>
+  </div>
+  <div hidden={scheduleOpen}>
   {#if watchlistsSourceState==='ready'}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,comparison:linkedComparison,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
@@ -606,7 +614,12 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
       loadingTitle="Opening saved watchlists" loadingDetail="Reading watchlists and their retained history from this workspace."
       title="Watchlists unavailable" detail="Saved watchlists could not be read, so their count, empty state, imports, and local mutations remain unavailable. Reload to retry without overwriting unknown saved work." />
   {/if}
+  </div>
+  <div hidden={!scheduleOpen}>
+    {#if scheduleVisited}
   <DeferredSurface load={()=>import('#lib/components/HostedWatchlistManager.svelte')} loadingLabel="Loading hosted watchlist controls…" unavailableLabel="Hosted watchlist controls could not be loaded." props={{capability:scheduledCapability,localWatchlists:watchlists,localNames:names,localSourceState:watchlistsSourceState,restoreHosted:restoreHostedWatchlist,formatDate:date}} />
+    {/if}
+  </div>
 </div>
 {/if}
 

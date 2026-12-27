@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ObservationMenu from './ObservationMenu.svelte';
   import InvestigationSketch from '#lib/components/InvestigationSketch.svelte';
   import { tick } from 'svelte';
   import Pagination from '#lib/components/Pagination.svelte';
@@ -125,6 +126,11 @@
       return{event,key:JSON.stringify([selected,time,place])};
     }).reverse();
   });
+  import {watchlistCheckCoverage,checkCoverageComplete,registrationCoverageText,webCoverageText,omittedCheckDetails} from '../../../../packages/workspace/watchlist-check-coverage.mts';
+  let pair=$state<string[]>([]);
+  $effect(()=>{historyEntry;pair=[]});
+  const chosenChecks=$derived(pair.flatMap(key=>checks.filter(c=>c.key===key)));
+  const completeCheck=$derived(checks.find(c=>checkCoverageComplete(watchlistCheckCoverage(c.event))));
   const shownChecks=$derived(checks.filter(({event})=>!changedOnly||event.changeCount>0));
   const domainHistory=$derived(focusedDomain?projectWatchlistDomainHistory(entry,focusedDomain):null);
   const currentDomainEvidence=$derived(entry?.results.find(record=>record.domain===focusedDomain));
@@ -176,6 +182,9 @@
   $effect(()=>{if(page>pageCount)page=pageCount;});
 </script>
 
+<div class="monitor-desk">
+<div class={{inspecting:!!entry}}>
+<div class="list-column">
 {#if names.length}
   <WatchlistManagement {watchlists} {names} {storage} {refreshing} {message} bind:open={managing} bind:review={storageReview} {downloadWatchlists} {importFile} {clearAll} {remove} />
   <ul class="lists" aria-label="Saved watchlists">
@@ -191,7 +200,9 @@
   <section class="empty-state card"><InvestigationSketch scene="timeline" /><h2>No watchlists saved</h2><p>Add reviewed Brand candidates without collection, or save observed Bulk results to begin an evidence timeline.</p><div class="toolbar"><a id="empty-watchlist-open-bulk" class="primary" href="/bulk">Open Bulk <IntelligenceIcon name="arrow-right" size={16} /></a><label class="btn file-btn">Import JSON<input id="watchlist-import" type="file" accept="application/json,.json" onchange={importFile}></label><a href="/demo#demo-workspace">Try the fictional walkthrough</a></div></section>
 {/if}
 
+</div>
 {#if entry}
+  <div class="inspector">
   {#if entry.membershipRecovery}
     <section class="card recovery" aria-label="Watchlist membership recovery">
       <h2>{selected}: preserved for recovery</h2>
@@ -217,6 +228,49 @@
       </div>
     </header>
 
+    {#if !focusedDomain&&checks.length}
+      <div class="check-strip" role="group" aria-label="Recent coverage"><strong>Coverage</strong>
+      {#each checks.slice(0,16).reverse() as c}
+        {const coverage=$derived(watchlistCheckCoverage(c.event))}
+        {const state=$derived(coverage.registrationInconsistent||coverage.webInconsistent?'Inconsistent':
+          !coverage.domains?'No results':!coverage.conclusive?'No conclusive registration':
+          checkCoverageComplete(coverage)?'Full':coverage.webLimited===null&&coverage.webCollected&&!coverage.inconclusive?'Unknown':'Limited')}
+        {const label=$derived(state+' · '+c.event.mode+' · '+formatDate(c.event.checkedAt)+' · Registration: '+registrationCoverageText(coverage)+' · Web: '+webCoverageText(coverage))}
+        <button type="button" aria-label={label} title={label} aria-pressed={pair.includes(c.key)} disabled={pair.length>=2&&!pair.includes(c.key)}
+          onclick={()=>pair=pair.includes(c.key)?pair.filter(k=>k!==c.key):[...pair,c.key]}>
+          {state}
+        </button>
+      {/each}
+      </div>
+      {#if checks.length>1}
+        <div class="check-choices">
+        {#each [0,1] as i}
+          <label>Check {i+1}<select value={pair[i]??''} onchange={e=>{const next=[...pair];next[i]=e.currentTarget.value;pair=next.filter(Boolean)}}>
+            <option value="">Select</option>
+            {#each checks as check,index}<option disabled={pair[1-i]===check.key} value={check.key}>{checks.length-index} · {formatDate(check.event.checkedAt)}</option>{/each}
+          </select></label>
+        {/each}
+        {#if completeCheck&&checks[0]!==completeCheck}<button class="text-link" onclick={()=>pair=[completeCheck!.key,checks[0]!.key]}>Latest vs last complete</button>{/if}
+        {#if pair.length}<button class="text-link" onclick={()=>pair=[]}>Clear comparison</button>{/if}
+        </div>
+      {/if}
+      {#if chosenChecks.length}
+        <div class="check-pair">
+          {#each chosenChecks as c}
+            {const cov=$derived(watchlistCheckCoverage(c.event))}
+            <article><strong>Check {pair.indexOf(c.key)+1} · {c.event.mode}</strong>
+            <p>{formatDate(c.event.checkedAt)}</p>
+            <p>Registration: {registrationCoverageText(cov)}</p><p>Web: {webCoverageText(cov)}</p>
+            <p>{c.event.changeCount} changes · {omittedCheckDetails(c.event)} details omitted</p>
+            {#each [...new Set(c.event.changes.map(c=>c.domain))].slice(0,8) as d}
+              <button class="text-link" onclick={()=>showHistory(d)}>{d}</button>
+            {/each}
+            </article>
+          {/each}
+        </div>
+        <small>Counts apply to each check’s own membership and mode.</small>
+      {/if}
+    {/if}
     {#key selected}<WatchlistDomainChooser domains={domainOptions.domains} omitted={domainOptions.omittedDomains} chosen={focusedDomain} choose={domain => void showDomain(domain)} />{/key}
 
     {#if domainHistory}
@@ -249,7 +303,9 @@
                 {#each event.groups as group}
                   <div class="change-group" role="group" aria-label={`${group.label} changes`}>
                     <h4>{group.label}</h4>
-                    <ul>{#each group.changes as change}<li class={change.tone}><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small></li>{/each}</ul>
+                    <ul>{#each group.changes as change}<li class={change.tone}><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small>
+                    <ObservationMenu lookup item={{tool:'Monitor',target:domainHistory.domain,subject:domainHistory.domain,field:watchlistFieldLabel(change.field),source:'Retained watchlist change',value:formatWatchlistValue(change.field,change.after),time:event.observedAt ?? null,note:group.label}}/>
+                  </li>{/each}</ul>
                   </div>
                 {/each}
               </article>
@@ -265,9 +321,20 @@
   </section>
   {#if linked || reasonsOf === selected}<WatchlistDomainMetadata bind:this={reasons} {watchlists} name={selected} {entry} {brandNames} onsaved={onreviewed} {whole} />{/if}
   <MonitoringPlan name={selected} {entry} />
+  </div>
 {/if}
+</div>
+</div>
 
 <style>
+  .monitor-desk{container:monitor-desk/inline-size}
+  .lists{container:monitored/inline-size}
+  .list-column,.inspector{min-width:0}
+  @container monitor-desk (min-width:68rem) {
+    .inspecting{display:grid;grid-template-columns:minmax(325px,31%) minmax(0,1fr);gap:20px;align-items:start}
+    .inspecting>.list-column{position:sticky;top:calc(var(--console-toolbar-height) + 12px);max-height:calc(100dvh - var(--console-toolbar-height) - 28px);overflow:auto;scrollbar-gutter:stable;padding:2px 8px 12px 0}
+    .inspector>.awaiting{margin-top:0}
+  }
   .message{color:var(--accent);font-size:var(--text-sm)}
   .lists{display:grid;gap:12px;margin:12px 0 0;padding:0;list-style:none}
   .history,.recovery,.awaiting{padding:var(--card-pad)}
@@ -315,4 +382,14 @@
   @media(max-width:420px){
     .history-summary{grid-template-columns:1fr}
   }
+  .check-strip,.check-choices,.check-pair{display:flex;gap:6px;min-width:0;flex-wrap:wrap;margin-block:10px;align-items:center}
+  .check-strip strong{font-size:.88rem;margin-inline-end:5px}
+  .check-strip button{background:var(--panel-raised);color:var(--text);border:1px solid var(--border);font-size:.82rem;min-height:34px;cursor:pointer;border-radius:4px}
+  .check-strip button[aria-pressed=true]{background:var(--selection-surface);border-color:var(--interface-accent)}
+  .check-choices label,.check-pair article{flex:1 1 15rem;min-width:0;max-width:100%;font-size:.88rem}
+  .check-choices select{width:100%;font-size:0.875rem;font-variant-numeric:tabular-nums}
+  .check-pair{align-items:stretch}
+  .check-pair article{padding:12px;background:var(--panel-raised);border-radius:8px;overflow-wrap:anywhere}
+  .check-pair p{margin:3px 0}
+  .check-pair button{margin-right:9px}
 </style>

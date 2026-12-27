@@ -84,8 +84,8 @@ test('the response queue links receipts and questions without inferring removal 
   await receipt.getByLabel('Outcome detail', { exact: true }).fill('Unsubmitted provider detail');
   await openCaseSection(page, 'Assessment');
   await openCaseSection(page, 'Response');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   await actionReview.click();
   await expect(receipt.getByLabel('Reference', { exact: true })).toHaveValue('UNSUBMITTED-RECEIPT');
   const questionButton = queue.getByRole('region', { name: 'Open recheck questions', exact: true }).getByRole('article')
@@ -185,8 +185,8 @@ test('Quick view keeps four reported pages apart and opens each next step on req
   await expect(question).toBeFocused();
   await expect(question.locator('option:checked')).toContainText('/four still served');
   await recheck.getByRole('combobox', { name: 'Observed effect', exact: true }).selectOption('unavailable');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   await expect(recheck.getByRole('combobox', { name: 'Observed effect', exact: true })).toHaveValue('unavailable');
   await row('one').getByRole('button').press('Enter');
   const resolve = page.getByRole('button', { name: /^Resolve question: .*\/one still served/u });

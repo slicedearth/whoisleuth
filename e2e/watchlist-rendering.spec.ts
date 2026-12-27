@@ -90,6 +90,12 @@ for (const theme of ['light', 'dark'] as const) test(`any domain of a long list 
   await page.keyboard.type('n14');
   await expect(status).toHaveText(`11 of ${DOMAINS} domains match.`);
   await expect(status).toBeInViewport({ ratio: 1 });
+  const dock = page.getByRole('navigation', { name: 'Main destinations' });
+  await expect(dock).toBeVisible();
+  await expect.poll(async () => {
+    const [control, feedback, nav] = await Promise.all([search(page).boundingBox(), status.boundingBox(), dock.boundingBox()]);
+    return !!control && !!feedback && !!nav && control.y + control.height <= feedback.y && feedback.y + feedback.height <= nav.y;
+  }).toBe(true);
   await expect(options).toHaveCount(12);
   await page.keyboard.press('Enter');
   await expect(choices(page), 'several matches lead to the choices').toBeFocused();

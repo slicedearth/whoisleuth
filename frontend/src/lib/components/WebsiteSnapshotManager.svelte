@@ -255,11 +255,10 @@
             {#each comparison.changes as change}
               <li>
                 <span>{change.state}</span><code>{change.field}</code>
-                {#if change.field === 'completeness'}
-                  <small>{collectionLabel(before)} → {collectionLabel(after)}</small>
-                {:else}
-                  <small>{change.before || 'Unavailable'} → {change.after || 'Unavailable'}</small>
-                {/if}
+                <small class="value-pair">
+                  <b>Earlier</b><bdi>{change.field === 'completeness' ? collectionLabel(before) : change.before || 'Unavailable'}</bdi>
+                  <b>Later</b><bdi class={{ changed: comparison.compatible && !!change.after }}>{change.field === 'completeness' ? collectionLabel(after) : change.after || 'Unavailable'}</bdi>
+                </small>
               </li>
             {/each}
           </ul>
@@ -361,6 +360,9 @@
   .comparison ul,.saved-list{display:grid;gap:6px;margin:9px 0 0;padding:0;list-style:none}
   .comparison li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 8px}
   .comparison li span{color:var(--accent);font:700 var(--text-2xs) var(--mono);text-transform:uppercase}
+  .value-pair{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin-block:6px;font-size:var(--text-xs)}
+  .value-pair b{font-weight:500}
+  .value-pair .changed{color:var(--text);font-weight:680;text-decoration:underline var(--interface-accent);text-underline-offset:3px}
   .comparison li small{grid-column:2;overflow-wrap:anywhere;color:var(--muted)}
   .dependency-transitions{margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface)}
   .dependency-transitions h4{margin:0;font:700 var(--text-xs) var(--mono)}

@@ -33,7 +33,7 @@ test('theme preparation switches the current document and preserves that choice 
     await activePage.goto('/lookup');
     await useTheme(activePage, 'light');
     await useTheme(activePage, 'dark');
-    await expect(activePage.getByRole('button', { name: 'Toggle navigation', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(activePage.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u })).toHaveAttribute('aria-expanded', 'false');
     await activePage.reload();
     await expect(activePage.locator('html')).toHaveAttribute('data-theme', 'dark');
   } finally {
@@ -306,7 +306,6 @@ test('decorative chrome follows the theme accent independently of navigation sel
       const selected = getComputedStyle(probe);
       const heading = document.querySelector<HTMLElement>('.heading')!;
       const prompt = document.querySelector<HTMLElement>('.terminal-strip .prompt-sigil')!;
-      const eyebrow = document.querySelector<HTMLElement>('.heading .eyebrow')!;
       const field = document.querySelector<HTMLElement>('#query')!;
       const result = {
         interfaceAccent,
@@ -314,9 +313,8 @@ test('decorative chrome follows the theme accent independently of navigation sel
         accent2,
         selectedColour: selected.color,
         selectedBorder: selected.borderTopColor,
-        eyebrow: getComputedStyle(eyebrow).color,
         prompt: getComputedStyle(prompt).color,
-        headingRule: getComputedStyle(heading, '::after').backgroundImage,
+        headingRule: getComputedStyle(heading, '::after').display,
         caret: getComputedStyle(field).caretColor,
       };
       probe.remove();
@@ -324,11 +322,9 @@ test('decorative chrome follows the theme accent independently of navigation sel
     });
 
     expect(roles.selectedColour).toBe(roles.interfaceAccent);
-    expect(roles.eyebrow).toBe(roles.interfaceAccent);
     expect(roles.prompt).toBe(roles.interfaceAccent);
     expect(roles.caret).toBe(roles.interfaceAccent);
-    expect(roles.headingRule).toContain(roles.interfaceAccent);
-    expect(roles.headingRule).toContain(roles.accent);
+    expect(roles.headingRule).toBe('none');
 
     expect(roles.interfaceAccent).toBe(roles.accent);
     expect(roles.interfaceAccent).not.toBe(roles.accent2);
@@ -464,7 +460,7 @@ test('terminal headers are optional, reversible and independent of other appeara
     await page.evaluate(() => localStorage.setItem('whoisleuth:appearance:v1', 'compact:minimal'));
     await page.reload();
     const mobile = width === 390;
-    const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+    const toggle = page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u });
     const trigger = page.getByRole('button', { name: /^Colour theme,/ });
     if (mobile) await toggle.click();
     const strip = page.locator('.terminal-strip');
@@ -597,7 +593,7 @@ test('the mobile console theme control inherits the drawer in light and dark mod
   await clearThemePreference(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
 
   for (const theme of ['Light', 'Dark'] as const) {
     await chooseTheme(page, theme);
@@ -698,7 +694,7 @@ test('theme controls fit beside authenticated public navigation across common ph
 
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
   await expect(page.getByRole('button', { name: /^Colour theme,/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

@@ -70,6 +70,14 @@
   </header>
   {#if expanded || prepared}
   <div class="item-body">
+    {#if item.lifecycle.decision && (item.lifecycle.invalidated || item.lifecycle.recurred || item.lifecycle.expired || item.lifecycle.reviewDue)}
+      <section class="since-decision">
+        <strong>{item.lifecycle.invalidated?'Evidence changed':item.lifecycle.recurred?'Reappeared':item.lifecycle.expired?'Decision expired':'Review due'}</strong>
+        <p>{item.lifecycle.reason}</p>
+        <small>Previously {item.lifecycle.decision.disposition} · <EvidenceTimestamp value={item.lifecycle.decision.reviewedAt} label="Previous decision" /></small>
+        <p>{item.lifecycle.decision.rationale}</p>
+      </section>
+    {/if}
     {#if item.coverage}
       <dl class="coverage">{#each item.coverage.rows as row}<div><dt>{row.label}</dt><dd><span class={['badge', { warn: row.limited }]}>{row.value}</span></dd></div>{/each}</dl>
       <p>{item.coverage.note}</p>
@@ -124,6 +132,9 @@
 </article>
 
 <style>
+  .since-decision{display:grid;gap:4px;background:var(--panel-raised);padding:12px;overflow-wrap:anywhere}
+  .since-decision p{margin:0}
+  .since-decision small{color:var(--muted)}
   .review-item{min-width:0;overflow-wrap:anywhere}
   .review-item.high,.review-item.urgent{padding-inline-start:12px;border-inline-start:3px solid var(--amber)}.review-item.urgent{border-inline-start-color:var(--danger)}
   h4{margin:0;font:650 var(--text-lg)/1.3 var(--font-heading);scroll-margin-top:76px}

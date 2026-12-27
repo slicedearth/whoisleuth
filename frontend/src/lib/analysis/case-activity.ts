@@ -1,3 +1,4 @@
+import {caseRecheckQuestions} from '../../../../packages/cases/case-recheck-model.mts';
 import type { CaseRecord } from './case-model.ts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
 import { deriveTimeline, evidenceSourceLabel, scanDepthLabel } from './evidence-display.ts';
@@ -12,6 +13,7 @@ type ActivityRow = Readonly<{
   detail: string;
   clock: string;
   at: string | null;
+  followup?:boolean;
   snapshotId?: string;
   noteId?: string;
 }>;
@@ -66,7 +68,7 @@ export function caseActivity(record: CaseRecord) {
       clock: 'Recorded', at: normalizeExplicitIsoTimestamp(item.createdAt) });
   }
   for (const item of record.assertions) {
-    events.push({ type: 'Assertions', title: `${item.provenance ? 'Imported' : 'Analyst'} assertion · ${words(item.kind)} · ${item.state}`,
+    events.push({ type: 'Assertions', followup:caseRecheckQuestions([item]).length>0, title: `${item.provenance ? 'Imported' : 'Analyst'} assertion · ${words(item.kind)} · ${item.state}`,
       detail: caseExcerpt(item.statement), clock: 'Last edited', at: normalizeExplicitIsoTimestamp(item.updatedAt) });
   }
   for (const item of record.manualTrail) {
@@ -95,7 +97,7 @@ export function caseActivity(record: CaseRecord) {
     }
   }
   for (const item of record.observedEffects.reviews) {
-    events.push({ type: 'Response', title: `Independent review · ${words(item.state)}`,
+    events.push({ type: 'Response', followup:true, title: `Independent review · ${words(item.state)}`,
       detail: `${item.sourceClass} · ${item.completeness} · observed: ${observed(item.observedAt)}`,
       clock: 'Review recorded', at: normalizeExplicitIsoTimestamp(item.createdAt) });
   }

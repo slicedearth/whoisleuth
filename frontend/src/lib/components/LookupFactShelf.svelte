@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { desk, panel } from '#lib/investigation.svelte.ts';
   import type { LookupKeyFact } from '../../../../lib/lookup-key-facts.mts';
   import LookupFactValue from './LookupFactValue.svelte';
 
@@ -9,13 +10,12 @@
     remove: (id: string) => void;
     jump: (id: string) => void;
   } = $props();
-  const listId = $props.id();
   let compact = $state(true);
   let short = $state(false);
-  let expanded = $state(false);
+  const usePanel = $derived(!compact && !!desk.current);
+  const inPanel = $derived(usePanel && desk.open && desk.page === 'Selection');
   let reviewing = $state(false);
   let trigger: HTMLButtonElement;
-  let values: HTMLElement;
   let review: HTMLDialogElement;
   let display: HTMLDialogElement;
   let presenter: HTMLButtonElement;
@@ -32,15 +32,10 @@
     const resize = () => {
       const height = viewport?.height ?? window.innerHeight;
       short = height < 480;
-      compact = (viewport?.width ?? window.innerWidth) <= 760 || height < 640;
-      if (compact) {
-        const focus = document.activeElement;
-        if (values.contains(focus) || focus?.matches('.shelf .clear')) trigger.focus();
-        expanded = false;
-      }
+      compact = (viewport?.width ?? window.innerWidth) <= 1000 || height < 640;
+      if (compact && document.activeElement?.matches('.shelf .clear, .shelf .side-by-side')) trigger.focus();
     };
     resize();
-    expanded = !compact;
     window.addEventListener('resize', resize);
     viewport?.addEventListener('resize', resize);
     return () => {
@@ -48,6 +43,12 @@
       viewport?.removeEventListener('resize', resize);
     };
   });
+
+  function toggleSelection() {
+    if (!usePanel) openReview();
+    else if (inPanel) desk.open = false;
+    else panel('Selection');
+  }
 
   function openReview() {
     reviewing = true;
@@ -57,12 +58,16 @@
   export async function reviewAt(id: string) {
     const item = items.find(entry => entry.id === id);
     if (!item) return;
-    if (compact) openReview();
-    else expanded = true;
+    if (usePanel) {
+      panel('Selection');
+      await tick();
+      document.getElementById('selected-fact-'+id)?.focus();
+      return;
+    }
+    openReview();
     await tick();
     if (!items.includes(item)) return;
-    const list = review.open ? review : values;
-    const button = [...list.querySelectorAll<HTMLButtonElement>('[data-field-jump]')]
+    const button = [...review.querySelectorAll<HTMLButtonElement>('[data-field-jump]')]
       .find(node => node.dataset.fieldJump === id);
     button?.focus();
     button?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -70,7 +75,6 @@
 
   function goToField(id: string) {
     if (review.open) review.close();
-    expanded = false;
     jump(id);
   }
 
@@ -86,11 +90,10 @@
     }
     const current = items.indexOf(item);
     const next = items[current + 1] ?? items[current - 1];
-    const list = review.open ? review : values;
     remove(item.id);
     await tick();
-    if (!next || !list?.isConnected || !items.includes(next)) return;
-    const button = [...list.querySelectorAll<HTMLButtonElement>('[data-remove]')]
+    if (!next || !review.open || !items.includes(next)) return;
+    const button = [...review.querySelectorAll<HTMLButtonElement>('[data-remove]')]
       .find(node => node.dataset.remove === next.id);
     button?.focus();
   }
@@ -164,16 +167,14 @@
 
 <section class={['shelf', { compact, short }]} aria-label="Comparison shelf">
   <div class="tools">
-    <button type="button" class="text-link" bind:this={trigger} aria-haspopup={compact ? 'dialog' : undefined}
-      aria-expanded={compact ? undefined : expanded} aria-controls={compact ? 'review-facts' : listId}
-      onclick={() => { if (compact) openReview(); else expanded = !expanded; }}>
-      {compact ? 'Review' : expanded ? 'Hide shelf' : 'Show shelf'} ({items.length})
+    <button type="button" class="text-link" bind:this={trigger} aria-haspopup={usePanel ? undefined : 'dialog'}
+      aria-expanded={usePanel ? inPanel : undefined} aria-controls={inPanel ? 'selection-panel' : usePanel ? undefined : 'review-facts'}
+      onclick={toggleSelection}>
+      {usePanel ? (inPanel ? 'Hide shelf' : 'Show shelf') : 'Review'} ({items.length})
     </button>
+    {#if usePanel}<button class="text-link side-by-side" type="button" aria-haspopup="dialog" onclick={openReview}>Review side by side</button>{/if}
     <button type="button" class="text-link" bind:this={presenter} aria-haspopup="dialog" onclick={present}>Present facts</button>
     {#if !compact}<button type="button" class="text-link clear" onclick={() => clearSelection()}>Clear shelf</button>{/if}
-  </div>
-  <div id={listId} bind:this={values} hidden={!expanded} class="values" role="region" aria-label="Selected facts">
-    {#if !compact}{@render selection()}{/if}
   </div>
 </section>
 
@@ -247,7 +248,6 @@
   .tools button,.modes button,.review button{min-height:44px;font:620 var(--text-xs)/1.4 var(--font-sans);white-space:normal}
   .compact{padding-bottom:0}
   .compact>.tools{justify-content:space-between}
-  .values{max-height:25dvh;overflow:auto;scroll-padding:6px}
   .selected{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:6px 16px}
   .selected>div{min-width:0;border-top:1px solid var(--border);padding:9px 4px 0}
   .selected .tools{gap:0 12px}
@@ -281,4 +281,9 @@
   .single dd{grid-column:1/-1;grid-row:2;--fact-size:clamp(1.25rem,3vw,2.5rem)}
   @media(max-width:600px){.fact-presentation dl>div{grid-template-columns:minmax(0,1fr) auto}.fact-presentation dd{grid-row:2;grid-column:1/-1}}
   @media print{.shelf,:global(body:has(dialog[aria-labelledby="present-facts-title"][open]) > *){display:none!important}}
+  .review .selected {display:grid;grid-template-columns:minmax(0,1fr);margin:0}
+  .review .selected>div{display:grid;align-items:baseline;grid-template-columns:minmax(6rem,1fr) minmax(0,2fr);gap:6px 12px}
+  .review .selected dd{display:grid;gap:3px;margin:0}
+  .review .selected .tools{gap:2px 12px}
+  @media(min-width:900px){.review {width:min(60rem,94vw)}.review .selected dd{grid-template-columns:1fr 1fr;gap:8px 18px}.review .selected .tools{grid-column:1/-1}}
 </style>

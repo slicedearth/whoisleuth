@@ -8,7 +8,7 @@ import { RISK_MODEL_VERSION } from '../packages/analysis/risk-scoring.mts';
 import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { fullWatchlists } from './watchlist-storage-fixtures';
 import { packWatchlistStore } from '../packages/workspace/watchlist-store.mts';
-import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { currentBrowserLocalDocument, currentBulkSessionBrowserStore, expectNoHorizontalOverflow, expectNoHorizontalScrollContainers, holdBrowserLocalTransaction, migrateLegacyBrowserData, openBulkFilters, openBulkOutput, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 import { deleteWatchlist, savedWatchlist } from './console-navigation';
 
 // Saved Bulk sessions, provenance, resumption and cancellation coverage.
@@ -97,9 +97,9 @@ test('saved Bulk results retain admitted targets and mode after next-run draft e
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
   await page.getByRole('button', { name: 'Edit inputs', exact: true }).click();
   await page.getByLabel('Domains', { exact: true }).fill('next-draft.example');
-  const mode = page.getByRole('combobox', { name: 'Scan mode', exact: true });
-  await mode.selectOption('fast');
-  await expect(mode).toHaveValue('fast');
+  const mode = page.getByRole('radio', { name: 'Fast', exact: true });
+  await mode.check();
+  await expect(mode).toBeChecked();
   await page.getByRole('button', { name: 'Update saved session', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: `Updated ${session.name}.` })).toBeVisible();
   const actual = (await readBrowserLocalCollection(page, 'bulk_sessions', { minimumRecords: 1 })).records[0]!.value;
@@ -146,7 +146,7 @@ test('older saved Bulk results cannot replace a later Monitor check', async ({ p
   });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   const previous = (await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 })).records;
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
@@ -173,6 +173,7 @@ test('Monitor review conserves scoped membership and rejects stale replacement c
   await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched', exact: true }).click();
   await expect(page.getByText('1 selected in the filtered set')).toBeVisible();
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save selected', exact: true }).click();
   const review = page.getByRole('region', { name: 'Review Monitor membership' });
@@ -210,7 +211,7 @@ test('Monitor review says that a save would be refused, does not offer it, and k
   });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   const before = await readBrowserLocalCollection(page, 'watchlists', { minimumRecords: 1 });
   await page.getByLabel('Watchlist name', { exact: true }).fill('One more');
   await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
@@ -235,7 +236,7 @@ test('confirmed Monitor replacement survives reload and prepares only the review
   });
   await openBulkWorkspaceTools(page);
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: session.name, exact: true }) }).getByRole('button', { name: 'Load', exact: true }).click();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name', { exact: true }).fill('Review');
   await page.getByRole('button', { name: 'Save to Monitor', exact: true }).click();
   const review = page.getByRole('region', { name: 'Review Monitor membership' });
@@ -406,8 +407,8 @@ test('saves compact Bulk sessions, restores them after reload, and compares late
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
   await page.getByRole('group', { name: 'Bulk result view' }).getByRole('button', { name: 'List', exact: true }).click();
   const restoredRisk = page.locator('.results-table tbody tr').first().locator('td[data-label="Risk"]');
-  await expect(restoredRisk).toContainText('Lower');
-  const factors = restoredRisk.getByRole('button', { name: 'Risk factors for priority.invalid: Lower', exact: true });
+  await expect(restoredRisk).toContainText('Low priority');
+  const factors = restoredRisk.getByRole('button', { name: 'Risk factors for priority.invalid: Low priority', exact: true });
   await expect(factors).toHaveAttribute('aria-expanded', 'false');
   await factors.press('Enter');
   await expect(factors).toHaveAttribute('aria-expanded', 'true');
@@ -612,7 +613,7 @@ test('an unavailable Profile context stays inconclusive in Bulk rows, sessions, 
   await selectBulkResultView(page, 'Review');
   await page.getByLabel('Monitor list for the current row').fill('Unavailable context review');
   await expect(page.getByRole('button', { name: 'Save current to Monitor' })).toBeDisabled();
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await expect(page.getByRole('button', { name: 'Save to Monitor' })).toBeDisabled();
 
   const csvPromise = page.waitForEvent('download');
@@ -734,7 +735,7 @@ test('aggregate Monitor saves are atomic when one settled row lacks ready profil
   await openBulkWorkspaceTools(page);
   await page.locator('article', { hasText: 'Mixed profile context' }).getByRole('button', { name: 'Load' }).click();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(2);
-  await openBulkFilters(page);
+  await openBulkOutput(page);
   await page.getByLabel('Watchlist name').fill('Atomic review');
   const saveAll = page.getByRole('button', { name: 'Save to Monitor', exact: true });
   await expect(saveAll).toBeDisabled();
@@ -747,7 +748,9 @@ test('aggregate Monitor saves are atomic when one settled row lacks ready profil
   await expect(page.locator('.save-watchlist').getByRole('status')).toContainText('Nothing was saved. 1 target row has unevaluated Brand Profile context');
   expect((await readBrowserLocalCollection(page, 'watchlists')).records).toHaveLength(0);
 
+  await openBulkFilters(page);
   await page.getByRole('button', { name: 'Select matched' }).click();
+  await openBulkOutput(page);
   await expect(page.getByText(/1 selected row is excluded because Brand Profile context is unavailable/u)).toBeVisible();
   const saveSelected = page.getByRole('button', { name: 'Save selected', exact: true });
   await expect(saveSelected).toBeDisabled();

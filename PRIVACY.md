@@ -318,6 +318,13 @@ exact reference in tab memory. These navigation links use a tab reference
 number, not a pin identifier or saved query. They clear on lock, sign-out, workspace
 replacement or leaving the Console and are not included in backups or exports.
 
+Unlike navigation references, the Investigation panel can hold up to six
+kept Lookup results, selected Bulk rows, collected values, working notes and
+a brief in this tab’s memory. Switching workspaces or leaving the Console
+clears the panel. Its contents are not part of a workspace backup. Copying
+puts text on the clipboard. Sending an item to a Case opens it for review
+without saving a note.
+
 Unfinished Case response forms are saved automatically as bounded recovery
 drafts in the selected workspace. They remain separate from submitted Case
 records, use the workspace's encryption when enabled, and are excluded from

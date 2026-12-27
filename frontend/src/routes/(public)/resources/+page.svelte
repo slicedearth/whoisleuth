@@ -75,7 +75,7 @@
     { href: '#keys', label: 'Keyboard shortcuts' },
     { href: '#reference', label: 'Product and source references' },
     { href: '#privacy', label: 'Privacy and data handling' },
-    { href: '#results', label: 'Source health is part of the evidence' },
+    { href: '#results', label: 'Reading Lookup results' },
     { href: '#glossary', label: 'Domain investigation terms' },
     { href: '#faq', label: 'Common questions' },
     { href: '#mistakes', label: 'Common interpretation mistakes' },
@@ -98,7 +98,7 @@
 >
 <section id="start" aria-label="Choose an input">
   <PublicInputDoorway inputs={publicInputRoutes} />
-  <div class="start-links reference-actions"><a class="text-link" href="/demo">Try the fictional example</a><PublicConsoleCta /></div>
+  <div class="start-links reference-actions"><a class="text-link" href="/demo">Try this example</a><PublicConsoleCta /></div>
 </section>
 
 <section id="tasks" class="resource-section" aria-labelledby="tasks-title">
@@ -151,7 +151,7 @@
 </section>
 
 <section id="tools" class="resource-section" aria-labelledby="tools-title">
-  <div class="section-intro"><h2 id="tools-title">Choose the right tool</h2></div>
+  <div class="section-intro"><h2 id="tools-title">Choose the right tool</h2><a href="/examples#mail-claim">Try this example · verify an evidence file</a></div>
   <p><a href="/link-inspector">Open the offline Link Inspector</a> to review pasted links without signing in or opening their destinations.</p>
   <div class="tool-guide">
     {#each toolGuides as tool}
@@ -192,9 +192,10 @@
 </section>
 
 <section id="results" class="resource-section layout-container" aria-labelledby="results-title">
-  <div class="section-intro"><h2 id="results-title">Source health is part of the evidence</h2><p>Registration status comes from authoritative evidence, not website activity. DNS, certificates, websites and external intelligence each answer different questions.</p></div>
+  <div class="section-intro"><h2 id="results-title">Reading Lookup results</h2><p>For each observation, check which question it answers, where it came from and when it was collected.</p></div>
   <div class="source-story">
     <h3>One fictional shop, four questions</h3>
+    <a class="btn" href="/demo">Try this example · lookalike investigation</a>
     <ul>
       {#each evidenceQuestions as point}
         <li>
@@ -206,26 +207,30 @@
     </ul>
   </div>
   <article class="result-layout" aria-labelledby="result-layout-title">
-    <h3 id="result-layout-title">Find your way around a Lookup result</h3>
-    <p>Start with the checks and disagreements in Overview, then open the evidence relevant to your question.</p>
+    <h3 id="result-layout-title">Checks, disagreements and open questions</h3>
+    <p>A completed check means the source answered. It isn’t a safety rating. Select a count to see the records behind it. If sources disagree, compare their scope and dates before acting. A failed check leaves a question open.</p>
     <ol>
-      <li><strong>Registration</strong><span>Compare registry, registrar RDAP and WHOIS. Use Explain a lifecycle date to inspect and copy the retained date values and their conversion.</span></li>
-      <li><strong>Web and DNS</strong><span>Review point-in-time DNS, HTTP, TLS, page, technology and posture evidence.</span></li>
-      <li><strong>Relationships and history</strong><span>Switch between source coverage, exact relationships and dated lifecycle events.</span></li>
-      <li><strong>Source quality</strong><span>Check completeness, freshness, timing, provenance and request diagnostics.</span></li>
-      <li><strong>Case and response</strong><span>Retain reviewed facts and prepare actions without automatic submission.</span></li>
-      <li><strong>Advanced evidence</strong><span>Open optional provider context and the full validated lookup response when required.</span></li>
+      <li id="registration-checks"><strong>Registration</strong><span>The registry is the authority for registration. A registrar may publish different dates for its own contract. Compare the same event in <a href="/resources/rdap-vs-whois">RDAP and WHOIS</a>.</span></li>
+      <li id="web-checks"><strong>Web and DNS</strong><span>DNS can return an address even if the website times out. Check the exact hostname, then the request path and response time. A timeout leaves the page contents unknown. It doesn’t change the domain’s registration.</span></li>
+      <li id="certificate-checks"><strong>Certificates</strong><span>A TLS connection shows the certificate presented at that time. A log entry records issuance, not deployment. Compare DNS authorisation with the policy in force at issuance, if available. <a href="/resources/certificate-transparency-brand-protection">Read certificate log examples</a>.</span></li>
+      <li id="form-checks"><strong>Form destinations</strong><span>HTML can name several destinations, including a different one on a submit button. A separate sign-in or payment provider may be expected. Compare it with the service the organisation uses. The form is not submitted. An HTTP destination also counts in the origin totals.</span></li>
+      <li id="record-links"><strong>Shared infrastructure</strong><span>Two sites can share an address, certificate or network because they use the same host. Compare exact names, active dates and independently recorded links before grouping them. <a href="/resources/ip-asn-investigation">Review network attribution</a>.</span></li>
+      <li id="provider-coverage"><strong>Provider coverage</strong><span>“No matches” applies only to the names, sources and dates searched. For example, a seven-day search cannot answer a question about last month. Check returned limits and missing providers in Source quality.</span></li>
+      <li id="monitor-changes"><strong>Monitor changes</strong><span>Check the two observation times and the source of each value. A missing answer can leave an older baseline in place. For instance, after a timeout, the next successful check might be compared with a record from several checks ago.</span></li>
+      <li id="review-input"><strong>Reviewing a file</strong><span>A destination written in a message, document or image is a reference. It may differ from the text the reader sees. Compare the two before selecting an address for Lookup. <a href="/resources#files">Check supported files</a>.</span></li>
+      <li id="handoff"><strong>Case handoff</strong><span>Keep the original observation, its source and the question still open. Separate actions you prepared from those you sent, and check a reported outcome against the same object. <a href="/resources/reporting-and-takedown-guidance">Plan a response</a>.</span></li>
     </ol>
-    <p class="layout-note">Use Jump to section to move around a long result. Export saves a local copy.</p>
+    <p class="layout-note">Choose Full report to read the sections together. Export saves a local copy.</p>
   </article>
+  <h3 id="source-states">Source states</h3>
   <div class="state-grid">
     {#each resultStates as state}
       <article id={`state-${documentationAnchor(state.term)}`}><h3>{state.term}</h3><p>{state.definition}</p></article>
     {/each}
   </div>
-  <aside class="interpretation">
+  <aside id="review-priority" class="interpretation">
     <strong>Risk prioritises review.</strong>
-    <p>Open the explanation to see the model, contributing observations and sensitivity. Corroborate shared infrastructure, page similarity and recent registration before acting.</p>
+    <p>The score sorts work for review. A lower band can reflect limited evidence. Check which sources were available, then open the factors to see how each observation contributed. For example, an external password form can raise the score even when it belongs to the organisation’s sign-in provider. Compare scores from the same model version.</p>
   </aside>
 </section>
 
@@ -260,6 +265,8 @@
   .guide-filter label{flex:1 1 16rem;max-width:26rem;min-width:0}
   .guide-filter input,.guide-filter button,.guide-filter span{min-height:44px}
   .guide-filter span{display:flex;align-items:center;font-size:var(--text-xs);color:var(--muted)}
+  #results :is(h3[id],li[id],aside[id]){scroll-margin-top:7rem}
+  #results li:target strong{color:var(--interface-accent)}
   .source-story{margin:24px 0}
   .source-story h3{font:680 var(--text-lg)/1.3 var(--font-heading)}
   .source-story ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px;padding:0;list-style:none}
@@ -271,8 +278,8 @@
   @container(max-width:32rem){.source-story ul{grid-template-columns:minmax(0,1fr)}}
   .tool-guide{display:grid;gap:8px}.tool-entry{border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel)}
   .tool-entry summary{padding:18px;font:400 var(--text-sm)/1.5 var(--font-sans)}.tool-entry summary>span{display:inline-grid;gap:6px;max-width:calc(100% - 28px);vertical-align:top}.tool-entry summary strong{color:var(--accent);font-size:var(--text-md)}.tool-entry summary span span{color:var(--muted)}.tool-entry dl{padding:0 18px 18px;background:var(--panel)}
-  .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans)}.reference-fold>p{color:var(--muted);line-height:1.6}
-  .resource-section{padding:var(--section-gap) 0;border-top:1px solid var(--border)}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:0 0 .65rem;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.25 var(--font-sans);letter-spacing:-.025em}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
+  .reference-fold{border-inline:0;border-bottom:0;border-radius:0;background:transparent}.reference-fold summary{padding:0 0 16px}.reference-fold h2{display:inline}.reference-fold>p{color:var(--muted);line-height:1.6}
+  .resource-section{padding:var(--section-gap) 0;border-top:1px solid var(--border)}.section-intro{max-width:790px;margin-bottom:24px}.section-intro h2{margin:0 0 .65rem}.section-intro>p:not(.eyebrow){margin:0;color:var(--muted);line-height:1.65}
   #start{padding-bottom:var(--section-gap)}
   .start-links{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px;margin-top:12px}
   .start-links :global(a){display:inline-flex;align-items:center;min-height:44px}

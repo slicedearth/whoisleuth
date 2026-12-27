@@ -25,6 +25,7 @@ test('reviewed case evidence keeps the same workspace content through two CLI an
   test.slow();
   const importReviewedPack = async (name: string, payload: Record<string, unknown>) => {
     const controls = page.getByRole('region', { name: 'Case workspace controls' });
+    await page.locator('.file-tools > summary').click();
     await controls.getByLabel('Import Cases JSON', { exact: true }).setInputFiles({
       name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)),
     });

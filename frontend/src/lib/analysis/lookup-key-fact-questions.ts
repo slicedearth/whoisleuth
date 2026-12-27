@@ -40,7 +40,7 @@ const COMPARED_FACTS: Readonly<Record<string, string>> = {
  * This reads the existing readiness and adds no judgement of its own.
  */
 export function lookupKeyFactQuestions(
-  readiness: LookupClaimReadiness, facts: readonly LookupKeyFact[],
+  readiness: LookupClaimReadiness, facts: readonly LookupKeyFact[], fast = false,
 ): ReadonlyMap<string, readonly LookupKeyFactQuestion[]> {
   const shown = new Set(facts.map(fact => fact.id));
   const questions = new Map<string, LookupKeyFactQuestion[]>();
@@ -67,7 +67,7 @@ export function lookupKeyFactQuestions(
       id: item.id,
       question: item.question,
       sources: needed.map(requirement => ({
-        label: requirement.label, state: requirementStateLabel(requirement), href: requirement.href,
+        label: requirement.label, state: requirementStateLabel(requirement, fast), href: requirement.href,
       })),
     });
   }

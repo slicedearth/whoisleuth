@@ -76,12 +76,16 @@ test('the Lookup result index follows its size while a stylesheet is still loadi
   await page.locator('#query').fill('measured-index.invalid');
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expect(page.locator('#result')).toBeVisible();
+  await page.getByRole('button', { name: 'Select facts' }).click();
   const release = await holdStylesheet(page);
   const heights = new Set<number>();
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
-    // The comparison shelf is part of the index and appears with the first selected fact.
-    await toggleEveryFrame(page.locator('.key-facts input[type="checkbox"]').first());
+    // A single-line strip no longer wraps on resize. Vary text size to
+    // exercise the measured height even while the stylesheet is pending.
+    await page.locator('.local-nav-shell').evaluate((node, wide) => {
+      node.ownerDocument.documentElement.style.fontSize = wide ? '200%' : '100%';
+    }, width > 900);
     const drawn = () => page.locator('.local-nav-shell').evaluate(node => Math.round(node.getBoundingClientRect().height));
     await expect.poll(async () => await page.locator('.evidence-sections').evaluate(node =>
       Math.round(Number.parseFloat(getComputedStyle(node).getPropertyValue('--index-height')))) === await drawn()).toBe(true);

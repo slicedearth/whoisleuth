@@ -555,7 +555,7 @@
   .command-index a[aria-current]{box-shadow:inset 3px 0 var(--interface-accent);background:var(--selection-surface)}
   @container catalogue (min-width:55rem){
     .reading-command .explorer-layout{display:grid;grid-template-columns: minmax(15rem,27%) minmax(0,1fr);gap:20px;align-items:start}
-    .reading-command .filter-pane{display:flex;flex-direction:column;position:sticky;top:var(--reference-anchor-offset);max-height:calc(100dvh - var(--reference-anchor-offset) - 1rem);min-width:0;overflow:auto}
+    .reading-command .filter-pane{display:flex;flex-direction:column;position:sticky;top:calc(var(--public-header-height, 80px) + var(--reference-anchor-offset));max-height:calc(100dvh - var(--public-header-height, 80px) - var(--reference-anchor-offset) - 1rem);min-width:0;overflow:auto}
     .reading-command .filters{position:static;grid-template-columns:minmax(0,1fr);padding:12px;gap:10px}
     .reading-command .filters :is(input,select){font-size:var(--text-xs)}
     .reading-command .example-filters summary{font-size:var(--text-xs);line-height:1.55}

@@ -58,6 +58,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   import DeferredSurface from '#lib/components/DeferredSurface.svelte';
   import CaseWorkspaceToolbar from '#lib/components/CaseWorkspaceToolbar.svelte';
   import CaseIncidentForm from '#lib/components/CaseIncidentForm.svelte';
+  import { study, restorePosition } from '#lib/investigation.svelte.ts';
   import CaseFilters from '#lib/components/CaseFilters.svelte';
   import CaseSavedViews from '#lib/components/CaseSavedViews.svelte';
   import { handlesLocalLink } from '#lib/link-activation.ts';
@@ -175,6 +176,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   const pagedCases = $derived(filteredCases.slice((currentCasePage - 1) * CASE_PAGE_SIZE, currentCasePage * CASE_PAGE_SIZE));
   function focusControl(id: 'new-case' | 'case-files' | 'case-search') {
     const control = document.getElementById(id);
+    const files = control?.closest('details');
+    if (files) files.open = true;
     control?.focus({ preventScroll: true });
     control?.scrollIntoView({ block: 'center' });
   }
@@ -224,6 +227,15 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     if (!mounted || expandedId !== record.id || page.url.hash.startsWith('#case-response-')
       || page.url.searchParams.get('response') === '1' || caseSourcePinNavigationId(page.url.hash) !== null
       || (record.notes.length && page.url.hash === `#${caseSavedNotesAnchor(record.id)}` && caseWorkspaceSection(page.url) === 'history')) return;
+    const previous = study.places.find(place=>place.href===page.url.pathname+page.url.search);
+    if (previous && !page.url.hash) {
+      const heading = document.getElementById(`case-head-${record.id}`);
+      if (heading && heading.getBoundingClientRect().top + window.scrollY >= previous.y) {
+        heading.focus({ preventScroll: true });
+      }
+      restorePosition(previous.y, document.querySelector('[data-case-detail]'));
+      return;
+    }
     const target = document.getElementById(`case-head-${record.id}`);
     if (restoreSubmittedFocus(null, target, target?.closest('[data-case-workspace]'))) {
       target?.scrollIntoView({ block: 'center' });
@@ -717,7 +729,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
 </script>
 <section class="case-workspace" data-case-workspace aria-label="Cases" aria-busy={casesRefreshing}>
   {#if !selectedCase}
-    <PageHeading eyebrow="Respond" title="Cases">
+    <PageHeading guide="casework" eyebrow="Respond" title="Cases">
       {#if casesSourceState === 'ready' && cases.length}
         <div class="case-start">
           <button type="button" class="primary" onclick={() => focusControl('new-case')}>New Case</button>
@@ -837,8 +849,8 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
             <InvestigationSketch scene="records" />
             <div>
               <h2>No cases yet</h2>
-              <p>Enter a domain to start a Case or import saved work. <a href="/lookup">Open Lookup</a> to collect evidence.</p>
-              <a href="/demo#case-practice">Practise with fictional Case forms</a>
+              <p>Start below, import a Case or <a href="/lookup">run a Lookup</a>.</p>
+              <a href="/demo#case-practice">Try a practice Case</a>
             </div>
           </div>
         {/if}
@@ -923,9 +935,14 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   .manage-cases { min-width:0; padding:var(--card-pad); }
   .manage-cases.populated { margin-top:var(--section-gap); }
   .case-welcome { display:grid; justify-items:start; gap:var(--space-2); margin-bottom:var(--section-gap); }
-  .case-welcome h2 { margin:0; font-size:var(--text-lg); }
   .case-welcome p { margin:5px 0 0; color:var(--muted); font-size:var(--text-sm); line-height:1.55; }
   .case-welcome a { display:inline-block; color:var(--interface-accent); }
+  @media(max-width:600px){
+    .case-welcome{margin-bottom:10px}
+    .case-welcome :global(svg){display:none}
+    .case-welcome p{font-size:var(--text-xs)}
+    .case-welcome a{font-size:inherit}
+  }
   .manage-cases > :global(details) { min-width:0; margin:0; padding:0; border:0; border-top:1px solid var(--border); }
   .manage-cases > :global(details[open]) { padding-bottom:var(--space-3); }
   .manage-cases > :global(details > summary) { cursor:pointer; min-height:48px; padding:12px 0; align-content:center; font:650 var(--text-sm)/1.5 var(--font-sans); }

@@ -168,8 +168,7 @@ test('Case drafts recover after reload, stay out of backups and clear atomically
     return !!sticky && stored > 0 && Math.abs(stored - sticky.getBoundingClientRect().height) < 1;
   })).toBe(true);
   expect((await new AxeBuilder({ page }).include('.case-response-stage').analyze()).violations).toEqual([]);
-  await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
-  await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Dashboard', exact: true }).click();
   const backup = await downloadWorkspaceArchive(page);
   expect(backup.content).not.toContain('Private unfinished reasoning');
   expect(backup.content).not.toContain('case_drafts');

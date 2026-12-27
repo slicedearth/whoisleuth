@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openLookupOverviewReviews, openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow, expectOptionTextFits } from './helpers';
+import { openLookupOverviewReviews, openLookupOptions, boundingBox, expectCentredStatusMarks, expectNoHorizontalOverflow, expandLookupFamilies } from './helpers';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { sectionedLookupFixture } from './lookup-design-fixtures';
@@ -35,8 +35,8 @@ test('verifies a selected DNS change plan against the scoped Lookup without new 
   await page.goto('/lookup');
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
-  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
+  await expect(page.getByRole('heading', { name: 'DNS evidence', exact: true })).toBeVisible();
   await page.getByText('Verify a planned DNS change', { exact: true }).click();
   const review = page.getByRole('region', { name: 'DNS change verification' });
   const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rehearsal)) };
@@ -114,8 +114,8 @@ test('shows what changed since an earlier saved recheck without letting an earli
   await page.goto('/lookup');
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
-  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
+  await expect(page.getByRole('heading', { name: 'DNS evidence', exact: true })).toBeVisible();
   await page.getByText('Verify a planned DNS change', { exact: true }).click();
   const review = page.getByRole('region', { name: 'DNS change verification' });
   await review.getByLabel('Choose a saved DNS change rehearsal').setInputFiles({ name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rehearsal)) });
@@ -190,8 +190,8 @@ test('compares a selected intended MX set separately from a matching delegation'
   await page.goto('/lookup');
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
-  await page.locator('details[aria-labelledby="dns-title"] > summary').click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
+  await expect(page.getByRole('heading', { name: 'DNS evidence', exact: true })).toBeVisible();
   await page.getByText('Verify a planned DNS change', { exact: true }).click();
   const review = page.getByRole('region', { name: 'DNS change verification' });
   const plan = { name: 'plan.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(dnsChangePlan(domain, { proposedMx: INTENDED_MX }))) };
@@ -282,7 +282,7 @@ test('the service review retains all admitted nameserver and mail dependencies p
   await page.goto('/lookup');
   await page.locator('#query').fill('dependencies.example');
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
   const review = page.locator('details.dependency-review');
   await review.locator(':scope > summary').click();
   await expect(review.locator('.dependency-grid > article')).toHaveCount(25);
@@ -331,11 +331,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await page.locator('#query').fill('sectioned-result.invalid');
   await page.getByRole('button', { name: 'Run lookup' }).click();
 
-  const controls = page.getByRole('region', { name: 'Evidence families' });
-  const visibility = controls.getByRole('group', { name: 'Evidence family visibility' });
-  await expect(visibility.getByRole('button', { name: 'Collapse all' })).toBeDisabled();
-  await visibility.getByRole('button', { name: 'Expand all' }).click();
-  await expect(visibility.getByRole('button', { name: 'Expand all' })).toBeDisabled();
+  await expandLookupFamilies(page);
 
   const localNav = page.getByRole('navigation', { name: 'Result sections', includeHidden: true });
   await expect(localNav).toBeVisible();
@@ -352,13 +348,14 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   // Key facts retain each value's source and state, using the same projection
   // as the CLI terminal view.
   const keyFacts = page.getByRole('region', { name: 'Key facts' });
-  await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Fixture Registrar LLC');
-  await expect(keyFacts.locator('[data-fact-id="registration.registrar"] dd')).toContainText('Registry RDAP · success');
-  await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('192.0.2.10');
-  await expect(keyFacts.locator('[data-fact-id="dns.addresses"] dd')).toContainText('DNS · partial');
-  await expect(keyFacts.locator('[data-fact-id="tls.issuer"] dd')).toContainText('Not collected');
-  await expect(keyFacts.locator('[data-fact-id="http.response_status"] small')).toHaveText(/^HTTP · success · Checked 13 (?:Jul|July) 2026(?:,| at) 00:00:00 UTC$/u);
-  await expect(keyFacts.locator('[data-fact-id="registration.created"] small time')).toHaveAttribute('datetime', '2026-08-21T11:00:00.000Z');
+  await expect(keyFacts.locator('[data-fact-id="registration.registrar"]')).toContainText('Fixture Registrar LLC');
+  await expect(keyFacts.locator('[data-fact-id="registration.registrar"]')).toContainText('Registry RDAP · success');
+  await expect(keyFacts.locator('[data-fact-id="dns.addresses"]')).toContainText('192.0.2.10');
+  await expect(keyFacts.locator('[data-fact-id="dns.addresses"]')).toContainText('DNS · partial');
+  await expect(keyFacts.locator('[data-fact-id="tls.issuer"]')).toContainText('Not collected');
+  await expect(keyFacts.locator('[data-fact-id="http.response_status"] .qualification small')).toContainText(/^HTTP · success · Checked 13 (?:Jul|July) 2026(?:,| at) 00:00:00 UTC$/u);
+  await expect(keyFacts.locator('[data-fact-id="registration.created"] button.fact time')).toHaveAttribute('datetime', '2020-01-02T00:00:00.000Z');
+  await expect(keyFacts.locator('[data-fact-id="registration.created"] .qualification small time')).toHaveAttribute('datetime', '2026-08-21T11:00:00.000Z');
   await expect(keyFacts.getByRole('link', { name: 'Registration sources' })).toHaveAttribute('href', '#registry');
   const authoritySummary = page.getByText('Registration authority and observed object', { exact: true });
   await authoritySummary.click();
@@ -557,14 +554,17 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await linkedVisualNode.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 50, clientY: 20, button: 0 });
   expect(await page.evaluate(() => window.location.hash)).toBe(hashBeforeDrag);
 
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-dns')).toHaveCount(0);
+  const historyLink = page.locator('.local-nav a[href="#relationships-history"]');
+  await page.getByRole('group', { name: 'Reading layout' }).getByRole('button', { name: 'One section' }).click();
+  await expect(page.locator('#evidence-dns')).toBeHidden();
+  await historyLink.click();
+  await sourcesTab.click();
   await dnsSource.press('Enter');
   await expect(page).toHaveURL(/#evidence-dns$/);
   await expect(page.locator('#evidence-dns')).toBeInViewport();
 
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-dns')).toHaveCount(0);
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await expect(page.locator('#evidence-dns')).toBeHidden();
   await page.evaluate(() => {
     window.history.replaceState(window.history.state, '', window.location.pathname);
     window.location.hash = '#evidence-dns';
@@ -572,14 +572,16 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(page).toHaveURL(/#evidence-dns$/);
   await expect(page.locator('#evidence-dns')).toBeInViewport();
 
+  await historyLink.click();
+  await sourcesTab.click();
   const registrySource = sourceRail.getByRole('link', { name: /Registry RDAP.*success/i });
   await expect(registrySource).toHaveAttribute('href', '#evidence-registry');
-  await page.getByRole('button', { name: 'Collapse details: Registration evidence' }).click();
-  await expect(page.locator('#evidence-registry')).toHaveCount(0);
+  await expect(page.locator('#evidence-registry')).toBeHidden();
   await registrySource.press('Enter');
   await expect(page).toHaveURL(/#evidence-registry$/);
   await expect(page.locator('#evidence-registry')).toBeInViewport();
 
+  await expandLookupFamilies(page);
   await page.getByRole('tab', { name: /^Timeline/ }).click();
   const lifecycle = page.getByRole('region', { name: 'Observed lifecycle' });
   await expect(lifecycle).toBeVisible();
@@ -667,6 +669,8 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
     /^#[a-z0-9](?:[a-z0-9._:-]{0,159})$/u.test(action.getAttribute('href') ?? '')
   )))).toBe(true);
 
+  await openLookupOptions(page);
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   const taskQuestion = analystQuestion(page);
   await taskQuestion.selectOption('acquisition');
   const acquisitionAction = nextReviewQueue.locator('[data-action-id="review-acquisition-dependencies"]');
@@ -1071,10 +1075,10 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(coverage).toContainText('Freshness policy · analyst-defined');
   await expect(coverage).toContainText('Thresholds decide when this page suggests refreshing a source');
 
-  await page.getByRole('button', { name: 'Collapse details: Source quality evidence' }).click();
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence' }).click();
-  await recordsDisclosure.locator(':scope > summary').click();
-  await freshnessDisclosure.locator(':scope > summary').click();
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
+  await expect(recordsDisclosure).toHaveJSProperty('open', true);
+  await expect(freshnessDisclosure).toHaveJSProperty('open', true);
   await expect(coverage.getByRole('combobox', { name: 'Policy', exact: true })).toHaveValue('analyst-custom');
   await expect(coverage.getByLabel('Registration days')).toHaveValue('10');
 
@@ -1117,15 +1121,12 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(page.locator('#registry')).toBeInViewport();
   await expect(registryLink).toHaveAttribute('aria-current', 'location');
 
-  // The DNS status stays visible while its detailed warning is disclosed on demand.
-  const dnsCard = page.getByLabel('DNS evidence');
-  await expect(dnsCard.locator(':scope > summary .evidence-status')).toHaveText('partial');
-  await expect(page.getByText(/A resolver failure is not evidence that a record is absent/)).toBeHidden();
-  await dnsCard.locator(':scope > summary').click();
-  await expect(page.getByText(/A resolver failure is not evidence that a record is absent/)).toBeVisible();
+  const dnsCard = page.getByRole('region', { name: 'DNS evidence', exact: true });
+  await expect(dnsCard.locator(':scope > header .evidence-status')).toHaveText('partial');
+  await expect(dnsCard.locator('.dns-warning')).toContainText('DNS check incomplete:');
 
   const httpCard = page.locator('.http-card');
-  await httpCard.locator(':scope > summary').click();
+  await expect(httpCard.getByRole('heading', { name: 'HTTP response' })).toBeVisible();
   const redirectDisclosure = httpCard.getByText('Redirect chain · 1 hop');
   await redirectDisclosure.click();
   await expect(httpCard.getByRole('img', { name: 'HTTP redirect path with 1 hop' })).toBeVisible();
@@ -1353,45 +1354,49 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
     return Boolean(listRect && itemRect.left >= listRect.left - 0.5 && itemRect.right <= listRect.right + 0.5);
   }))).toBe(true);
 
-  // Mobile uses one compact native section picker instead of a horizontally
-  // scrolling trace strip. The chosen destination clears the sticky toolbar.
-  await expect(localNav).toHaveCount(1);
-  await expect(localNav).toBeHidden();
-  const sectionPicker = page.getByLabel('Jump to section');
-  await expectOptionTextFits(sectionPicker, 'all');
-  await sectionPicker.selectOption('#advanced-evidence');
+  // The horizontal section index also reaches distant destinations on a phone.
+  await expect(localNav).toBeVisible();
+  const advancedLink = localNav.locator('a[href="#advanced-evidence"]');
+  await advancedLink.click();
+  await expect(advancedLink).toBeInViewport();
   await expect(page).toHaveURL(/#advanced-evidence$/);
   await expect.poll(async () => page.locator('#advanced-evidence').evaluate((section) => {
     const sectionTop = section.getBoundingClientRect().top;
     const navigation = document.querySelector('.local-nav-shell');
     return navigation ? sectionTop >= navigation.getBoundingClientRect().bottom + 4 : false;
   })).toBe(true);
-  await expect(sectionPicker).toHaveValue('#advanced-evidence');
+  await expect(advancedLink).toHaveAttribute('aria-current', 'location');
 
   if (await recordsDisclosure.getAttribute('open') === null) await recordsDisclosure.locator(':scope > summary').click();
   await expect(sourceQualityTable).toBeVisible();
   await expect(sourceQualityTable.getByRole('columnheader')).toHaveCount(5);
   await expect(qualityRows.first().locator('.mobile-column-label')).toHaveText(['Source', 'State', 'Observed', 'Timing', 'Supports']);
   await openLookupOptions(page);
-  for (const disclosure of [page.locator('.collection-preflight'), page.locator('.score-detail').first()]) {
-    const summary = disclosure.locator(':scope > summary');
-    await expect(summary).toBeVisible();
-    await expect(summary).toHaveCSS('display', 'list-item');
-    const labelInset = () => summary.locator('.disclosure-heading').evaluate((label) => {
-      const heading = label.parentElement!;
-      const style = getComputedStyle(heading);
-      return label.getBoundingClientRect().left - heading.getBoundingClientRect().left
-        - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth);
-    });
-    const originalInset = await labelInset();
-    expect(originalInset).toBeGreaterThan(0);
-    const wasOpen = await disclosure.getAttribute('open') !== null;
-    await summary.focus(); await page.keyboard.press('Enter');
-    await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? null : '');
-    expect(Math.abs(await labelInset() - originalInset)).toBeLessThanOrEqual(0.5);
-    await page.keyboard.press('Enter');
-    await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? '' : null);
-  }
+  const plan = page.getByRole('button', { name: 'Request plan', exact: true });
+  await plan.press('Enter');
+  await expect(plan).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.collection-preflight')).toBeVisible();
+  await plan.press('Enter');
+  await expect(plan).toHaveAttribute('aria-pressed', 'false');
+
+  const disclosure = page.locator('.score-detail').first();
+  const summary = disclosure.locator(':scope > summary');
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveCSS('display', 'list-item');
+  const labelInset = () => summary.locator('.disclosure-heading').evaluate((label) => {
+    const heading = label.parentElement!;
+    const style = getComputedStyle(heading);
+    return label.getBoundingClientRect().left - heading.getBoundingClientRect().left
+      - parseFloat(style.paddingLeft) - parseFloat(style.borderLeftWidth);
+  });
+  const originalInset = await labelInset();
+  expect(originalInset).toBeGreaterThan(0);
+  const wasOpen = await disclosure.getAttribute('open') !== null;
+  await summary.focus(); await page.keyboard.press('Enter');
+  await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? null : '');
+  expect(Math.abs(await labelInset() - originalInset)).toBeLessThanOrEqual(0.5);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => disclosure.getAttribute('open')).toBe(wasOpen ? '' : null);
 
   const downloadPromise = page.waitForEvent('download');
   const exportSummary = page.locator('.export-menu > summary');

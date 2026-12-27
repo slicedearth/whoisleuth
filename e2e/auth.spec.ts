@@ -205,11 +205,13 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(loginForm).not.toBeVisible();
   await expect(page).toHaveURL('/lookup');
   await expect(page.getByRole('heading', { name: 'Lookup' })).toBeVisible();
-  const context = page.getByRole('region', { name: 'Current investigation context' });
-  const backend = context.getByRole('note', { name: 'Backend', exact: true });
+  const settings = page.locator('#workspace-panel');
+  const workspace = page.getByRole('button', { name: /^Workspace: /u });
+  await workspace.click();
+  const backend = settings.getByRole('note', { name: 'Backend', exact: true });
   await expect(backend).toBeVisible();
   await expect(backend).toContainText('Express');
-  const settings = context.getByText('Storage and display', { exact: true }).locator('..');
+  await page.keyboard.press('Escape');
   await expect(settings).toHaveJSProperty('open', false);
 
   const signOutButton = page.getByRole('button', { name: 'Sign out' });
@@ -234,9 +236,8 @@ test('signs in through the login form and back out again', async ({ page }) => {
   await expect(page).toHaveURL('/dashboard');
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
   await expect(settings).toHaveJSProperty('open', false);
-  const publicHomepageLink = context.getByRole('link', { name: /View public homepage/u });
-  await expect(page.getByRole('banner').getByRole('link', { name: /View public homepage/u })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /View public homepage/u })).toHaveCount(1);
+  const publicHomepageLink = page.getByRole('navigation', { name: 'Reference', exact: true }).getByRole('link', { name: /^Public homepage/u });
+  await expect(page.getByRole('link', { name: /^Public homepage/u })).toHaveCount(1);
   await expect(publicHomepageLink).toBeVisible();
   await expect(publicHomepageLink).toHaveAttribute('target', '_blank');
   await expect(publicHomepageLink).toHaveAttribute('rel', 'noopener noreferrer');

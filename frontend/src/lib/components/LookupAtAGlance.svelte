@@ -12,12 +12,14 @@
   import StatusMark from './StatusMark.svelte';
 
   let {
+    compact = false, fast = false, reviewDeep,
     reviewActions,
     glance,
     signals,
     readiness,
     omittedComparisons = { conflicts: 0, uncertainties: 0 },
   }: {
+    compact?: boolean; fast?: boolean; reviewDeep?:()=>void;
     reviewActions: LookupReviewActionModel;
     glance: LookupAtAGlanceModel;
     signals: readonly LookupSummarySignal[];
@@ -85,6 +87,10 @@
     const question = openQuestions.find((item) => item.requirements.length > 0);
     const requirement = question?.requirements[0];
     if (!question || !requirement) return null;
+    if (requirementStateLabel(requirement, fast)==='Not requested in Fast') return {
+      kind:'requirement', question:'Need website or DNS evidence?', sourceLabel:'Review Deep lookup options',
+      stateLabel:'Not requested', detail:'Website checks are off in Fast.', href:requirement.href, more:openQuestions.length-1
+    };
     const limitation = requirement.limitations[0] ?? '';
     return {
       kind: 'requirement',
@@ -193,42 +199,47 @@
   </article>
 {/snippet}
 
-<section class="at-a-glance card" aria-labelledby="lookup-at-a-glance-title">
+<section class={['at-a-glance card',{compact}]} aria-labelledby="lookup-at-a-glance-title">
   <header class="glance-header">
-    <div class="finding-controls">
+    <div class={['finding-controls',{'sr-only':compact}]}>
       <h4 class="glance-intro" id="lookup-at-a-glance-title">Checks and disagreements</h4>
-      <button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
+      {#if !compact}<button type="button" class="text-link" data-console-action="findings" onclick={showFindings}>
         {findings ? 'Restore overview' : 'Focus on findings'}
-      </button>
+      </button>{/if}
     </div>
     {#if checkFirst}
-      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.kind}>
+      <section class="check-first" aria-labelledby={`${descriptionId}-check-first`} data-check-first-kind={checkFirst.stateLabel==='Not requested' ? 'omitted' : checkFirst.kind}>
         <h5 id={`${descriptionId}-check-first`}>Check first</h5>
-        <p class="check-first-question">{checkFirst.question}</p>
+        {#if !compact || checkFirst.kind==='conflict' || !checkFirst.detail}<p class="check-first-question">{checkFirst.question}</p>{/if}
+        {#if checkFirst.stateLabel==='Not requested' && reviewDeep}
+          <button class="text-link" type="button" onclick={reviewDeep}>{checkFirst.sourceLabel}</button>
+        {:else}
         <a class="check-first-link" href={checkFirst.href} data-lookup-question-source>
           <strong>{checkFirst.sourceLabel}</strong>
-          <span class="state-label">{checkFirst.stateLabel}</span>
+          {#if !compact || checkFirst.kind==='conflict' || !checkFirst.detail}<span class="state-label">{checkFirst.stateLabel}</span>{/if}
         </a>
+        {/if}
         {#if checkFirst.detail}<p class="check-first-detail">{checkFirst.detail}</p>{/if}
-        <p class="check-first-more">{checkFirst.kind === 'conflict' ? 'The order shown doesn’t decide which source is right.' : 'Missing evidence doesn’t mean the answer is no.'}{#if checkFirst.more > 0}{' '}{checkFirst.more} more open question{checkFirst.more === 1 ? '' : 's'} below.{/if}</p>
+        {#if !compact && checkFirst.more>0}<p class="check-first-more">{checkFirst.more} more open question{checkFirst.more===1?'':'s'} below.</p>{/if}
       </section>
     {/if}
     <div class="metrics" role="group" aria-label="Evidence coverage and review cues">
-      {#each metricGroups.filter(metric => !findings || metric.id === 'disagreements' || metric.id === 'unresolved') as metric (metric.id)}
+      {#if compact}<strong class="coverage-caption">Checks</strong>{/if}
+      {#each metricGroups.filter(metric => (!compact || metric.count || metric.id==='complete' || metric.id==='limited') && (!findings || metric.id === 'disagreements' || metric.id === 'unresolved')) as metric (metric.id)}
         {const countProps = $derived({
           'data-metric-id': metric.id,
           'data-tone': metric.presentation.tone,
           'data-count': metric.count,
           'data-displayed-count': metric.displayedItems.length,
           'data-omitted-count': metric.omittedCount,
-          'aria-describedby': `${descriptionId}-${metric.id}`,
+          'aria-describedby': metric.count ? `${descriptionId}-${metric.id}` : undefined,
         })}
         {#snippet countLabel()}
           <span class="metric-value">
             <StatusMark name={metric.presentation.icon} size={18} className="metric-icon" />
             <strong>{metric.count}</strong>
           </span>
-          <span class="metric-label">{metric.presentation.label}</span>
+          <span class="metric-label">{#if compact && (metric.id==='complete'||metric.id==='limited')}{metric.id}<span class="sr-only"> checks</span>{:else if compact && metric.id==='unresolved'}unresolved<span class="sr-only"> items</span>{:else}{metric.presentation.label}{/if}</span>
         {/snippet}
         {#if metric.count}
           <button
@@ -247,9 +258,9 @@
             {@render countLabel()}
           </span>
         {/if}
-        <span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.assistiveText}</span>
+        {#if metric.count}<span id={`${descriptionId}-${metric.id}`} class="sr-only">{metric.presentation.explanation}</span>{/if}
       {/each}
-      <p class="metric-note">{findings ? 'Showing findings first. Restore overview to see all coverage counts.' : 'Complete and limited describe evidence coverage; neither state establishes safety.'}</p>
+      {#if findings}<p class="metric-note">Showing disagreements and unresolved items.</p>{/if}
     </div>
   </header>
 
@@ -291,6 +302,7 @@
     </section>
   {/if}
 
+  {#if !compact}
   {#if openQuestions.length}
     <details class="open-questions" bind:this={questionsPanel}>
       <summary>Questions needing evidence ({openQuestions.length})</summary>
@@ -308,7 +320,7 @@
             <strong>{question.question}</strong>
             {#if question.requirements.length}
               <ul>{#each question.requirements as requirement (requirement.id)}
-                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement)}</span></li>
+                <li><a href={requirement.href} data-lookup-question-source>{requirement.label}</a><span> — {requirement.mode === 'local_review' ? 'local review' : 'source evidence'} · {requirementStateLabel(requirement, fast)}</span></li>
               {/each}</ul>
             {:else}<a href={question.href} data-lookup-question-source>Review the conflicting or limited sources</a>{/if}
           </li>
@@ -321,6 +333,7 @@
     <summary>Observations and next reviews</summary>
     {@render overviewReviews()}
   </details>
+  {/if}
 </section>
 
 {#snippet overviewReviews()}
@@ -379,6 +392,23 @@
 {/snippet}
 
 <style>
+  .compact.at-a-glance .glance-header{display:flex;gap:10px;flex-direction:column;align-items:stretch}
+  .compact.at-a-glance .glance-header .metrics{border:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:0 25px;width:100%;max-width:none}
+  .compact.at-a-glance .check-first{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;border:0;border-left:3px solid var(--amber);padding:8px 14px;border-radius:0}
+  .compact.at-a-glance .check-first :is(p,h5,a){margin:0;font-size:.89rem;line-height:1.6}
+  .compact.at-a-glance .check-first h5,.compact.at-a-glance .metric-note{display:none}
+  .compact.at-a-glance .check-first .check-first-question{font-weight:560}
+  .compact.at-a-glance .check-first a{display:flex;gap:8px}
+  .compact.at-a-glance .metrics .metric-trigger{display:flex;align-items:center;gap:6px;min-width:0;border:0;text-align:start;min-height:38px;margin:0;padding:0;background:none;font-size:.87rem}
+  .compact.at-a-glance .metrics button.metric-trigger:hover{text-decoration:underline;text-underline-offset:4px}
+  .compact.at-a-glance .metrics .metric-trigger strong{font:570 .94rem/1.2 var(--mono)}
+  .compact.at-a-glance .metric-label{font-weight:480}
+  @media(max-width:600px){.compact.at-a-glance .glance-header .metrics{display:grid;grid-template-columns:1fr 1fr;gap:0 5px}.compact.at-a-glance .metrics .metric-trigger{min-height:40px}}
+  @media(max-width:400px){
+    .compact.at-a-glance .metrics .metric-trigger :global(.metric-icon){display:none}
+    .compact.at-a-glance .metrics .metric-label{font-size:.8rem}
+  }
+
   .finding-controls,.question-nav { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; justify-content:space-between }
   .finding-controls button,.question-nav button { font-size:var(--text-xs); min-height:40px }
   .question-nav { justify-content:start; font-size:var(--text-xs); margin-block:8px }
@@ -490,5 +520,19 @@
   @media(max-width:520px){
     .signals{grid-template-columns:minmax(0,1fr)}
     .metric-items{grid-template-columns:minmax(0,1fr)}
+  }
+  .compact.at-a-glance {padding:0; background:transparent; border:0; border-radius:0; box-shadow:none}
+  .compact.at-a-glance .glance-header{gap:4px}
+  .compact.at-a-glance .glance-header .metrics{display:flex; gap:0 14px;justify-content:flex-start;flex-wrap:wrap;align-items:center}
+  .coverage-caption{font:650 .85rem/1.45 var(--font-sans)}
+  .compact.at-a-glance .metrics .metric-trigger strong{font:650 .87rem/1.3 var(--font-sans);font-variant-numeric:tabular-nums}
+  .compact.at-a-glance .metrics .metric-trigger{gap:4px;min-height:42px}
+  .compact.at-a-glance .metrics button.metric-trigger .metric-label{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--border-strong)}
+  .compact.at-a-glance .metrics .metric-trigger.selected .metric-label{text-decoration-color:var(--interface-accent);text-decoration-thickness:2px}
+  .compact.at-a-glance .check-first{padding:4px 10px;gap:0 10px}
+  .compact.at-a-glance .check-first[data-check-first-kind=omitted]{border:0;padding:0;gap:0 8px;color:var(--muted)}
+  @media(max-width:600px){
+    .compact.at-a-glance .glance-header .metrics{gap:0 10px}
+    .compact .coverage-caption {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   }
 </style>

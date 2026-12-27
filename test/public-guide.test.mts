@@ -227,6 +227,7 @@ test('navigation, tool guide, and reference guide use one canonical product voca
   assert.deepEqual(protectedDestinations, [...consoleNavigation, ...referenceResources]);
   assert.deepEqual(publicResources.map(({ href, label }) => ({ href, label })), [
     { href: '/resources', label: 'Resources' },
+    { href: '/', label: 'Public homepage' },
   ]);
   assert.deepEqual(referenceNavigation, [...referenceResources, ...publicResources]);
   assert.deepEqual(publicCommandNavigation.map(({ href, label }) => ({ href, label })), [

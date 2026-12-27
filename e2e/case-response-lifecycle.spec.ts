@@ -219,13 +219,13 @@ test('Quick and Advanced Case Response presentations keep one record and focus t
   await start.getByRole('button', { name: 'Record an observation', exact: true }).click();
   const quickObservation = workspace.getByRole('region', { name: 'Case observations', exact: true });
   await expect(quickObservation.getByRole('button', { name: 'Pin evidence', exact: true })).toBeVisible();
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   await workspace.getByText('Pin an observed fact', { exact: true }).click();
   const observation = workspace.locator('details[id^="case-response-observation-"]').first();
   await expect(observation).toHaveAttribute('open', '');
   await expect(observation.getByText('Pin an observed fact', { exact: true })).toBeFocused();
-  await expect(workspace.getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await expect(workspace.getByRole('button', { name: 'All tools', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   await expect(quickObservation.getByRole('button', { name: 'Pin evidence', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
@@ -247,7 +247,7 @@ test('observation drafts survive presentation changes and another stage save', a
   await sighting.getByLabel('Source', { exact: true }).fill('Retained sighting source');
   await sighting.getByLabel('Evidence category').selectOption('delegation');
   await sighting.getByLabel(/Limitations/).fill('Retained sighting limit');
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   await expect(pin.getByLabel('Label')).toHaveValue('Retained draft');
   await openCaseSection(page, 'Response');
   await workspace.getByLabel('Recipient or owner', { exact: true }).fill('Fixture internal reviewer');
@@ -256,7 +256,7 @@ test('observation drafts survive presentation changes and another stage save', a
   const saved = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 });
   expect(saved.records[0]!.value.actions).toHaveLength(1);
   expect(saved.records[0]!.value.actions[0]!.state).toBe('drafting');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   await openCaseSection(page, 'Evidence');
   await pin.locator(':scope > summary').click();
   await expect(sighting).toHaveAttribute('open', '');
@@ -582,7 +582,7 @@ test('committed Case status, tags and deletion reconcile when immediate rereads 
 
   await failNextBrowserLocalCollectionReadAfterWrite(page, 'cases');
   page.once('dialog', (dialog) => dialog.accept());
-  await page.getByText('Case details and options', { exact: true }).click();
+  await page.getByText('Manage Case', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete case' }).click();
   await expect(caseWorkspaceActionStatus(page).filter({
     hasText: 'Deleted the case for reconcile-target.invalid. The change was saved, but cases could not be reread',
@@ -821,14 +821,14 @@ test('append-only response review, exact authorisation, independent verification
   await decision.getByRole('button', { name: 'Record decision' }).click();
   await expect(workspace).toContainText('Escalate for reviewed reporting');
 
-  await workspace.getByRole('button', { name: 'Quick', exact: true }).click();
+  await workspace.getByRole('button', { name: 'Essentials', exact: true }).click();
   const nextRequirement = page.getByRole('status', { name: 'Next unanswered question' });
   await openCaseSection(page, 'Summary');
   await expect(nextRequirement).toHaveAttribute('data-status', 'not_started');
   await expect(nextRequirement).toContainText('Who needs to act, and by when?');
   await expect(nextRequirement.getByRole('button', { name: 'Open response decision', exact: true })).toBeVisible();
   await openCaseSection(page, 'Response');
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
 
   const action = workspace.locator('details', { hasText: 'Track append-only response actions' });
   await action.getByText('Track append-only response actions', { exact: true }).click();
@@ -978,7 +978,7 @@ test('append-only response review, exact authorisation, independent verification
   await quickResponse.getByRole('button', { name: 'Mark sent' }).click();
   await expect(caseWorkspaceActionStatus(page)).toContainText('Mark sent recorded');
 
-  await workspace.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await workspace.getByRole('button', { name: 'All tools', exact: true }).click();
   await action.getByText('Track append-only response actions', { exact: true }).click();
   await openCaseSection(page, 'Response');
   await action.getByRole('button', { name: 'Review or append event' }).click();

@@ -41,9 +41,8 @@ async function openResolverPanel(page: Page, hostname: string) {
   await page.locator('#query').fill(hostname);
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
-  const dns = page.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'DNS evidence' }) });
-  await expect(dns).toHaveCount(1);
-  if (await dns.getAttribute('open') === null) await dns.locator(':scope > summary').click();
+  const dns = page.getByRole('region', { name: 'DNS evidence', exact: true });
+  await expect(dns.getByRole('heading', { name: 'DNS evidence' })).toBeVisible();
   const panel = dns.locator('details').filter({ has: page.locator(':scope > summary', { hasText: 'Compare selected resolvers' }) });
   await panel.locator(':scope > summary').click();
   return { dns, panel };
@@ -136,7 +135,6 @@ test('selected resolver review uses the observed child hostname and leaves the o
   await page.locator('#query').fill('sibling.example.test');
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
   await expandLookupFamilies(page);
-  if (await dns.getAttribute('open') === null) await dns.locator(':scope > summary').click();
   if (await panel.getAttribute('open') === null) await panel.locator(':scope > summary').click();
   await expect(panel).toContainText('sibling.example.test');
   await expect(panel.getByRole('region', { name: 'Resolver comparison results' })).toHaveCount(0);
@@ -285,7 +283,7 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expandLookupFamilies(page);
     const card = page.locator('.dns-card');
-    if (await card.getAttribute('open') === null) await card.locator(':scope > summary').click();
+  await expect(card).toBeVisible();
     for (const [label, value] of Object.entries({ ...rows, AAAA: '2001:db8::1' })) {
       const row = card.locator('.dns-grid article').filter({ has: page.getByText(label, { exact: true }) }).locator('strong');
       await expect(row).toHaveText(value);
@@ -506,11 +504,8 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);
   const card = page.locator('.dns-card');
-  await expect(card).not.toHaveAttribute('open', '');
   await expect(card.getByRole('heading', { name: 'DNS evidence' })).toBeVisible();
-  await expect(card.locator(':scope > summary .evidence-status')).toHaveText('partial');
-  await expect(card.getByText('192.0.2.10', { exact: true })).toBeHidden();
-  await card.locator(':scope > summary').click();
+  await expect(card.locator(':scope > header .evidence-status')).toHaveText('partial');
   await expect(card.getByText('192.0.2.10', { exact: true })).toBeVisible();
   await expect(card.getByText('0 issue ca.example', { exact: true })).toBeVisible();
   await expect(card.getByText(/ns1\.example.*serial 2026072701/i)).toBeVisible();
@@ -521,9 +516,9 @@ test('deep DNS evidence distinguishes observed records from partial resolver fai
   await expect(serviceBinding).toContainText('port 443');
   await expect(serviceBinding).toContainText('IPv4 hints 192.0.2.10');
   await expect(serviceBinding).toContainText('Published ech');
-  await expect(card.getByText(/Service-binding targets and address hints are displayed but not followed/i)).toBeVisible();
+  await expect(card.getByText(/Service targets and address hints weren.t followed/i)).toBeVisible();
   await expect(card.getByText(/CNAME: resolver timed out/i)).toBeVisible();
-  await expect(card.getByText(/Verify shared infrastructure independently/i)).toBeVisible();
+  await expect(card.locator('.card-note').filter({ hasText: 'Resolver answers' })).toContainText('Delegation checks name their own domain.');
   await expect(card.getByRole('heading', { name: 'Authoritative DNS health' })).toBeVisible();
   await expect(card.getByText('Parent view and registry publication differ', { exact: true })).toBeVisible();
   await expect(card.getByText('1 nameserver could not be confirmed', { exact: true })).toBeVisible();
@@ -606,7 +601,7 @@ test('DNS rehearsal retains null MX and exposes incomplete intent in the view an
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);
   const card = page.locator('.dns-card');
-  await card.locator(':scope > summary').click();
+  await expect(card).toBeVisible();
   await expect(card.getByText('0 .', { exact: true })).toBeVisible();
   await card.getByText('Plan a domain control change', { exact: true }).click();
   for (const label of ['Proposed in-bailiwick glue', 'Critical intended addresses']) {
@@ -685,9 +680,10 @@ test('HTTP scope separates failed requests from retained final destinations', as
     await page.getByRole('navigation', { name: 'Result sections' })
       .getByRole('link', { name: 'Web & DNS', exact: true }).click();
     const card = page.locator('.http-card');
-    await expect(card.locator(':scope > summary .evidence-status')).toHaveText(shouldFail ? 'error' : 'success');
-    await card.locator(':scope > summary').focus();
-    if (await card.getAttribute('open') === null) await card.locator(':scope > summary').press('Enter');
+    const website = page.getByRole('group', { name: 'Web and DNS topics' }).getByRole('button', { name: 'Website', exact: true });
+    await website.press('Enter');
+    await expect(website).toHaveAttribute('aria-pressed', 'true');
+    await expect(card.locator(':scope > header .evidence-status')).toHaveText(shouldFail ? 'error' : 'success');
     const rows = card.locator('.http-grid > article');
     await expect(rows.filter({ has: page.getByText('Requested URL', { exact: true }) }).locator('strong')).toHaveText(requested);
     await expect(rows.filter({ has: page.getByText('Final URL', { exact: true }) }).locator('strong')).toHaveText(shouldFail ? 'Not retained' : final);
@@ -840,7 +836,8 @@ test('the service catalogue shows a generic title cue with its age and provider 
   // The same alias is only an indirect platform clue beside the registrar, never a chosen recipient.
   await page.getByRole('navigation', { name: 'Result sections' }).getByRole('link', { name: 'Registration', exact: true }).click();
   const authority = page.locator('details.authority');
-  await authority.locator(':scope > summary').click();
+  await page.getByRole('group', { name: 'Registration topics' }).getByRole('button', { name: 'Authority' }).click();
+  await expect(authority).toHaveJSProperty('open', true);
   await expect(authority).toContainText('Indirect only · the host aliases tenant.github.io, under the shared suffix github.io');
   await expect(authority).toContainText('It does not show who controls the page');
 });
@@ -1112,7 +1109,8 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await page.getByRole('radio', { name: /Deep/u }).check();
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expect(page.getByRole('heading', { name: 'http-evidence.test' })).toBeVisible();
-  await holdBrowserLocalReads(page, 8_000, '.family-web .family-summary > button');
+  await holdBrowserLocalReads(page, 8_000, '.local-nav a[href="#web-evidence"]');
+  await page.getByRole('button', { name: 'Snapshots and comparisons', exact: true }).click();
   const snapshots = page.locator('.snapshot-manager');
   await expect(snapshots.getByRole('button', { name: 'Save current snapshot' })).toBeDisabled();
   await expect(snapshots).toHaveAttribute('aria-busy', 'true');
@@ -1120,6 +1118,7 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(snapshots).not.toContainText('No observed certificate has been retained.');
   await expect(snapshots.getByRole('button', { name: 'Save current snapshot' })).toBeEnabled({ timeout: 12_000 });
   await expect(snapshots).toHaveAttribute('aria-busy', 'false');
+  await expandLookupFamilies(page);
   const sslblReviewLead = page.getByRole('complementary', { name: 'The observed leaf certificate matched the local SSLBL snapshot' });
   await expect(sslblReviewLead).toBeVisible();
   await expect(sslblReviewLead).toContainText('historical match does not establish current activity');
@@ -1129,21 +1128,22 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   const evidenceTargets = await page.locator('#web-evidence .evidence-component[id], #web-evidence .evidence-card[id]')
     .evaluateAll(elements => [...new Set(elements.map(element => `#${element.id}`))]);
   expect(evidenceTargets).toContain('#evidence-sslbl');
+  await page.getByRole('button', { name: 'One section', exact: true }).click();
   for (const target of evidenceTargets) {
-    await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-    await expect(page.locator(target)).toHaveCount(0);
+    await page.locator('.local-nav a[href="#overview"]').click();
+    await expect(page.locator(target)).toBeHidden();
     await page.evaluate(hash => {
       window.history.replaceState(window.history.state, '', window.location.pathname);
       window.location.hash = hash;
     }, target);
-    await expect(page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' })).toBeVisible();
+    await expect(page.locator('.local-nav a[href="#web-evidence"]'), target).toHaveAttribute('aria-current', 'location');
     await expect(page.locator(target)).toBeVisible();
     await expectLookupTargetAligned(page, target);
   }
   const card = page.locator('.http-card');
-  await expect(card).not.toHaveAttribute('open', '');
-  await expect(card.getByRole('heading', { name: 'HTTP evidence' })).toBeVisible();
-  const httpStatus = card.locator(':scope > summary .evidence-status');
+  await expandLookupFamilies(page);
+  await expect(card.getByRole('heading', { name: 'HTTP response' })).toBeVisible();
+  const httpStatus = card.locator(':scope > header .evidence-status');
   await expect(httpStatus).toHaveText('success');
   await expect(httpStatus).toHaveClass(/\bsuccess\b/u);
   const successColour = await page.evaluate(() => {
@@ -1155,8 +1155,6 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
     return colour;
   });
   await expect(httpStatus).toHaveCSS('color', successColour);
-  await expect(card.getByText('https://login.example.test/final', { exact: true })).toBeHidden();
-  await card.locator(':scope > summary').click();
   await expect(card.getByText('https://login.example.test/final', { exact: true })).toBeVisible();
   await expect(card.getByText('Cross-origin redirect', { exact: true })).toBeVisible();
   await card.getByText('Redirect chain · 1 hop', { exact: true }).click();
@@ -1257,9 +1255,8 @@ test('HTTP evidence presents bounded redirect provenance and response metadata',
   await expect(otherForm).toContainText('https://collect.example');
   await expect(otherForm).not.toContainText('Password:');
   const scope = credentialCard.locator('.profile-notes');
-  await scope.locator(':scope > summary').focus();
-  await scope.locator(':scope > summary').press('Enter');
-  await expect(scope).toContainText('not a phishing verdict');
+  await expect(scope).toBeVisible();
+  await expect(scope).toContainText('not a finding of unsafe or deceptive behaviour');
   await expect(credentialCard).not.toContainText('secret');
   if (captureVisualEvidenceEnabled()) {
     const viewport = page.viewportSize();
@@ -1594,12 +1591,9 @@ test('TLS evidence presents one-connection certificate evidence without narrow-w
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);
   const card = page.locator('.tls-card');
-  await expect(card).not.toHaveAttribute('open', '');
   await expect(card.getByRole('heading', { name: 'TLS and certificate evidence' })).toBeVisible();
-  await expect(card.locator(':scope > summary .evidence-status')).toHaveText('success');
-  await expect(card.getByText('192.0.2.34', { exact: true })).toBeHidden();
-  await card.locator(':scope > summary').click();
-  await expect(card.getByText('192.0.2.34', { exact: true })).toBeVisible();
+  await expect(card.locator(':scope > header .evidence-status')).toHaveText('success');
+  await expect(card.locator('.stat-grid > article > strong').filter({ hasText: /^192\.0\.2\.34$/u })).toBeVisible();
   await expect(card.getByText('TLSv1.3', { exact: true })).toBeVisible();
   await expect(card.getByText('Not authorised', { exact: true })).toBeVisible();
   await expect(card.getByText('Valid at observation', { exact: true })).toBeVisible();
@@ -1608,14 +1602,14 @@ test('TLS evidence presents one-connection certificate evidence without narrow-w
     'Certificate validity from 2026-07-01T00:00:00.000Z to 2026-08-01T00:00:00.000Z, observed 2026-07-13T00:00:00.000Z');
   await expect(card.getByText('Certificate not authorised', { exact: true })).toBeVisible();
   const leafCertificate = card.locator('.tls-detail').nth(0);
-  await leafCertificate.locator('summary').click();
-  await expect(leafCertificate.getByText('a'.repeat(64), { exact: true })).toBeVisible();
+  if (await leafCertificate.getAttribute('open') === null) await leafCertificate.locator('summary').click();
+  await expect(leafCertificate.locator('dd.http-hash')).toContainText(['a'.repeat(64)], { useInnerText: true });
   // The recheck basis comes from this leaf's own lifetime; revocation is never implied by missing OCSP data.
   await expect(leafCertificate).toContainText(/31 days valid · recheck from .+ \(a third of the lifetime left\)/u);
   await expect(leafCertificate).toContainText('Not checked · whether an OCSP location is listed was not retained');
-  await card.locator('.tls-detail').nth(1).locator('summary').click();
+  if (await card.locator('.tls-detail').nth(1).getAttribute('open') === null) await card.locator('.tls-detail').nth(1).locator('summary').click();
   await expect(card.getByText('*.example.test', { exact: true })).toBeVisible();
-  await card.locator('.tls-detail').last().locator('summary').click();
+  if (await card.locator('.tls-detail').last().getAttribute('open') === null) await card.locator('.tls-detail').last().locator('summary').click();
   await expect(card.getByText('UNABLE_TO_VERIFY_LEAF_SIGNATURE', { exact: true })).toBeVisible();
   const tlsScope = card.locator('details.evidence-scope-notes');
   await expect(tlsScope).not.toHaveAttribute('open', '');
@@ -1690,16 +1684,13 @@ test('IP results use network-specific RDAP labels instead of domain fields', asy
   await expect(rdapSection.locator('time[datetime="2001-02-03T04:05:06.000Z"]')).toBeVisible();
   await expect(rdapSection.getByText('Domain', { exact: true })).toHaveCount(0);
   const reverseDnsCard = page.locator('.dns-card');
-  await expect(reverseDnsCard).not.toHaveAttribute('open', '');
   await expect(reverseDnsCard.getByRole('heading', { name: 'Reverse DNS context' })).toBeVisible();
-  await expect(reverseDnsCard.locator(':scope > summary .evidence-status')).toHaveText('success');
-  await expect(reverseDnsCard.getByText('edge.example.test', { exact: true })).toBeHidden();
+  await expect(reverseDnsCard.locator(':scope > header .evidence-status')).toHaveText('success');
   await expect(
     page.getByRole('link', { name: 'Reverse DNS network success' }).locator('[data-icon="dns"]'),
   ).toBeVisible();
-  await reverseDnsCard.locator(':scope > summary').click();
   await expect(reverseDnsCard.getByText('edge.example.test', { exact: true })).toBeVisible();
-  await expect(reverseDnsCard.getByText(/controlled by the address operator and may be absent, stale, generic or misleading/i)).toBeVisible();
+  await expect(reverseDnsCard.getByText(/address operator supplies these PTR names. They can be outdated or shared/i)).toBeVisible();
   await page.locator('.export-menu > summary').click();
   await expect(page.getByRole('button', { name: 'Download report' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });

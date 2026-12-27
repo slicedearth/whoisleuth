@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { sectionStrip } from '#lib/section-strip.ts';
   import { page } from '$app/state';
   import { beforeNavigate, goto } from '$app/navigation';
-  import { onMount, tick, untrack, type Snippet } from 'svelte';
+  import { CASE_READING } from '#lib/case-reading.ts';
+  import { setContext, onMount, tick, untrack, type Snippet } from 'svelte';
   import EvidenceTimestamp from '#lib/components/EvidenceTimestamp.svelte';
   import CaseRelationships from '#lib/components/CaseRelationships.svelte';
   import CaseActivity from './CaseActivity.svelte';
@@ -70,6 +72,47 @@
     drafts: Snippet;
     switchList: Snippet;
   } = $props();
+  import { caseActivity, orderedCaseActivity } from '#lib/analysis/case-activity.ts';
+  import { rememberPlace } from '#lib/investigation.svelte.ts';
+  let savedOrigin = $state.raw<{ kind:'pin'|'decision'; id:string; y:number; origin:HTMLElement|null } | null>(null);
+  import {desk,inspect,addBrief,observationText,trace,type Reading} from '#lib/investigation.svelte.ts';
+
+  let metadata = $state<HTMLDetailsElement>();
+  const stageLabel=$derived(record.status==='resolved'?'Closed':record.status==='monitoring'?'Monitoring':
+    record.actions.length?'Responding':record.decisions.length?'Assessing':record.evidencePins.length?'Investigating':record.evidenceHistory.length?'Investigating':'New');
+  const checkPin=$derived(desk.highlight?.caseId===record.id?record.evidencePins.find(p=>p.id===desk.highlight?.pinId&&p.value===desk.highlight.value):null);
+  const pending=$derived(desk.noteTransfer?.caseId===record.id?observationText(desk.noteTransfer.item):'');
+  function pinReading(pin:CaseRecord['evidencePins'][number]):Reading{
+    return {tool:'Case',field:pin.label,source:pin.source,value:pin.value,subject:record.domain,id:pin.id,
+      time:pin.observedAt,limited:pin.truncated===true||pin.completeness!=='complete',state:pin.completeness,href:'',
+      note:[pin.completeness,pin.truncated?'Truncated':'',pin.observationHostname,...pin.limitations].filter(Boolean).join(' · ')};
+  }
+  $effect(()=>{
+    const label=record.domain,id=record.id;
+    untrack(()=>trace('Case · '+label,caseWorkspaceHref(id)));
+  });
+  $effect(()=>{
+    if(pending||desk.highlight?.caseId===record.id)void tick().then(()=>document.getElementById('pending-review')?.focus());
+  });
+  const recent = $derived.by(()=>{
+    const rows = orderedCaseActivity(caseActivity(record).events, 'All',false);
+    const latest = rows.find(item=>item.at);
+    return latest ? { ...latest, count:rows.filter(item=>item.at === latest.at).length } : null;
+  });
+  let brief: HTMLDialogElement;
+  async function returnToRecord() {
+    const from = savedOrigin;
+    if (!from) return;
+    await response?.openStage(from.kind==='pin'?'observation':'assessment');
+    await tick();
+    const original = [...document.querySelectorAll<HTMLElement>('[data-case-detail] [data-'+from.kind+']')]
+      .filter(node=>node.dataset[from.kind]===from.id && node.getClientRects().length);
+    savedOrigin = null;
+    if (original.length!==1) return;
+    const el = from.origin?.isConnected && original[0]?.contains(from.origin) ? from.origin : original[0];
+    el?.focus({preventScroll:true});
+    window.scrollTo({top:from.y,behavior:'instant'});
+  }
   const activeSection = $derived(caseWorkspaceSection(new URL(page.url.href)));
   const relationships = $derived(caseWorkspaceRelationships(allRecords, record.id));
   let response = $state<ReturnType<typeof CaseResponseWorkspace>>();
@@ -150,6 +193,7 @@
   let deepLinkNavigation: { href: string; caseId: string; origin: Element | null } | null = null;
   beforeNavigate(({ to }) => {
     const destination = to?.url;
+    if (destination?.pathname !== '/cases') rememberPlace({section:activeSection, href:caseWorkspaceHref(record.id,activeSection), label:'Case · '+record.domain, y:scrollY});
     const active = document.activeElement;
     deepLinkNavigation = destination?.pathname === '/cases'
       && destination.searchParams.get('case') === record.id
@@ -204,6 +248,26 @@
     return origin.closest('[data-case-detail]');
   }
 
+  setContext(CASE_READING, {
+    reveal: async (kind: 'pin' | 'decision', id: string) => {
+      const current = record;
+      const pin = kind === 'pin';
+      const sourceKind = pin ? 'decision' : 'pin';
+      const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const source = origin?.closest<HTMLElement>('[data-'+sourceKind+']');
+      const sourceId = source?.dataset[sourceKind];
+      const prior = sourceId ? {kind:sourceKind as 'pin'|'decision',id:sourceId,y:scrollY,origin} : null;
+      await response?.openStage(pin ? 'observation' : 'assessment');
+      await tick();
+      if (record !== current || activeSection !== (pin ? 'evidence' : 'assessment')) return;
+      const targets = [...document.querySelectorAll<HTMLElement>('[data-case-detail] [data-pin], [data-case-detail] [data-decision]')]
+        .filter(el => el.dataset[kind] === id && el.getClientRects().length);
+      if (targets.length !== 1) return;
+      savedOrigin = prior;
+      targets[0]!.focus({preventScroll:true});
+      targets[0]!.scrollIntoView({block:'center', behavior:'instant'});
+    }
+  });
   async function inspectCheckpoint(origin: HTMLElement, id: string) {
     const detail = actionOwner(origin);
     const navigation = selectSection('evidence');
@@ -336,29 +400,40 @@
       </button>
     {/if}
   </div>
+  {#if pending||desk.highlight?.caseId===record.id}
+    <section class="transfer-review" id="pending-review" tabindex="-1">
+      {#if pending}
+        <h3>Review before adding to {record.domain}</h3>
+        <p>{pending}</p>
+        {#if noteDraft.trim()}<p>Finish the current draft first.</p>{:else if pending.length>MAX_NOTE_LENGTH}<p>Too long for one note. Shorten it in Workpad first.</p>{/if}
+        <button class="btn" type="button" disabled={!!noteDraft.trim()||pending.length>MAX_NOTE_LENGTH} onclick={e=>{setNoteDraft(pending);desk.noteTransfer=null;void openNote(e.currentTarget,'editor')}}>Use as note draft</button>
+        <button class="text-link" type="button" onclick={()=>desk.noteTransfer=null}>Cancel</button>
+      {:else if checkPin}
+        <h3>Matched pin · {checkPin.label}</h3><p>{checkPin.value}</p>
+        <small>{checkPin.source} · {checkPin.observedAt??'Time unknown'} · {pinReading(checkPin).note}</small>
+        <button class="text-link" type="button" onclick={()=>inspect(pinReading(checkPin!))}>Inspect saved evidence</button>
+      {:else}<p>This observation has changed or is unavailable.</p>{/if}
+      {#if !pending}<button class="text-link" type="button" onclick={()=>desk.highlight=null}>Dismiss match</button>{/if}
+    </section>
+  {/if}
   <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
-    <h1>{record.domain}</h1>
-    {#if record.title}<h2>{record.title}</h2>{/if}
+    <h1 class="desk-case-name">{record.domain}</h1>
+    {#if record.title && record.title !== record.domain}<h2>{record.title}</h2>{/if}
     <div class="case-identity">
       <span class="case-number" title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span>
       <span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span>
       <span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span>
     </div>
   </div>
-  {#if next && !bench}
-    <div class="case-next" data-status={next.status} role="status" aria-label="Next unanswered question">
-      <span class="caption">Next unanswered question</span>
-      <strong>{next.question}</strong>
-      <p>{next.detail}</p>
-      <button class="btn small" type="button" onclick={() => void openNext()}>{next.openLabel}</button>
-    </div>
-  {/if}
+
   <div class="case-actions">
+    <details class="case-more">
+      <summary class="utility-action">Manage Case</summary>
+      <div>
     <a class="btn" href={`/lookup?q=${encodeURIComponent(caseLookupTarget(record))}&case=${encodeURIComponent(record.id)}`}>Look up {caseLookupTarget(record) === record.domain ? 'domain' : 'latest hostname'}</a>
     <a class="btn" href={`/monitor?view=inbox&queue=all&case-review=${encodeURIComponent(record.id)}`}>Review follow-up</a>
-    <details class="case-more">
-      <summary class="utility-action">Case details and options</summary>
+      </div>
       <div><span>Case record updated <EvidenceTimestamp value={record.updatedAt} label="Case update time" /></span><span>Source: {sourceLabel(record.source)}</span><span>Opened <EvidenceTimestamp value={record.createdAt} label="Case opening time" /></span><span class="complete-id">{caseNumber(record.id)}</span><button id={`case-delete-${record.id}`} class="btn danger" onclick={() => void removeCase(record)}>Delete case</button></div>
     </details>
     {@render drafts()}
@@ -372,14 +447,85 @@
         {/each}
       </div>
     {/if}
-    <nav class="workspace-view-nav" aria-label="Case sections">
-      <label class="mobile-section">Case section<select value={activeSection} onchange={event => { const section = CASE_WORKSPACE_SECTIONS.find(item => item.id === event.currentTarget.value); if (section) void selectSection(section.id); }}>{#each CASE_WORKSPACE_SECTIONS as section}<option value={section.id}>{section.label}</option>{/each}</select></label>
+    <div class="case-line">
+      <a href={`#case-head-${record.id}`} title={record.domain} aria-label={`Case overview: ${record.domain}`}><bdi dir="ltr">{record.domain}</bdi></a>
+      <button type="button" class="text-link brief-trigger" aria-haspopup="dialog" onclick={()=>brief.showModal()}>Brief</button>
+      {#if activeSection==='evidence'}<button class="text-link" onclick={()=>void response?.openStage('observation')}>Pin evidence</button>
+      {:else if activeSection==='assessment'}<button class="text-link" onclick={()=>void response?.openStage('assessment')}>Record decision</button>
+      {:else if activeSection==='response'}<button class="text-link" onclick={()=>void response?.openStage('response_decision')}>Review actions</button>
+      {:else if activeSection==='history'}<button class="text-link" onclick={event=>void openNote(event.currentTarget,'editor')}>Add a note</button>
+      {:else if stageLabel==='Closed'}
+          <button class="text-link" onclick={()=>void selectSection('history')}>View history</button>
+          <button class="text-link" onclick={()=>{if(metadata){metadata.open=true;metadata.querySelector('select')?.focus()}}}>Review status</button>
+        {:else if stageLabel==='Monitoring'}<button class="text-link" onclick={()=>void response?.openAdvancedStage('outcome_tracking')}>Review outcomes</button>
+        {:else if stageLabel==='Responding'}<button class="text-link" onclick={()=>void response?.openStage('response_decision')}>Review response</button>
+        {:else if stageLabel==='Assessing'}<button class="text-link" onclick={()=>void selectSection('assessment')}>Review decisions</button>
+        {:else}<button class="text-link" onclick={()=>void response?.openStage('observation')}>{record.evidencePins.length?'Review evidence':'Pin first observation'}</button>{/if}
+    </div>
+    {#if savedOrigin && ((savedOrigin.kind==='decision' && activeSection==='evidence') || (savedOrigin.kind==='pin' && activeSection==='assessment'))}
+      <button type="button" class="text-link" onclick={returnToRecord}>Return to {savedOrigin.kind}</button>
+    {/if}
+    <nav class="workspace-view-nav section-strip" {@attach sectionStrip} aria-label="Case sections">
       {#each CASE_WORKSPACE_SECTIONS as section}
         <a href={caseWorkspaceHref(record.id, section.id)} aria-current={activeSection === section.id ? 'page' : undefined}
           onclick={(event) => { if (handlesLocalLink(event)) { event.preventDefault(); void selectSection(section.id); } }}>{section.label}</a>
       {/each}
     </nav>
   </div>
+  {#if next && !bench && activeSection==='summary'}
+    <div class="case-next" data-status={next.status} role="status" aria-label="Next unanswered question">
+      <span class="caption">{stageLabel} · {record.status==='resolved'?'Closure review':'Next unanswered question'}</span>
+      <strong>{next.question}</strong>
+      <p>{next.detail}</p>
+      <button class="btn small" type="button" onclick={() => void openNext()}>{next.openLabel}</button>
+    </div>
+  {/if}
+  {#if ['evidence','assessment','response'].includes(activeSection)&& (record.evidencePins.length||record.decisions.length)}
+    <div class="case-reference-strip wide-action">
+      {#if record.evidencePins.length}
+      <label>Inspect a pin <select value="" onchange={e=>{
+        const pin=record.evidencePins.find(p=>p.id===e.currentTarget.value);
+        if(pin)inspect(pinReading(pin));
+        e.currentTarget.value='';
+      }}><option disabled value="">{record.evidencePins.length} available</option>
+        {#each record.evidencePins as p,i}<option value={p.id}>{i+1}. {p.label} · {p.source} · {p.observedAt??'Undated'}</option>{/each}
+      </select></label>
+      {/if}
+      {#if record.decisions.length}
+        <label>Add decision to brief <select value="" onchange={e=>{
+          const d=record.decisions.find(d=>d.id===e.currentTarget.value);
+          if(d)addBrief({tool:'Case',field:'Decision',subject:record.domain,source:'Case · '+caseNumber(record.id),value:d.summary,time:d.createdAt,note:d.rationale+' · '+d.confidence});
+          e.currentTarget.value='';
+        }}><option disabled value="">Choose decision</option>{#each record.decisions as d,i}<option value={d.id}>{i+1}. {d.summary.slice(0,88)}</option>{/each}</select></label>
+      {/if}
+    </div>
+  {/if}
+  <dialog class="brief" aria-label="Investigation brief" bind:this={brief}>
+    <header><h2>{record.domain}</h2><button type="button" class="btn" onclick={()=>brief.close()}>Close</button></header>
+    <p>{statusLabel(record.status)} · {dispositionLabel(record.disposition)}</p>
+    <h3>Progress</h3>
+    <ul>
+      <li>{record.evidenceHistory.length} {record.evidenceHistory.length===1 ? "snapshot":"snapshots"} · {record.evidencePins.length} evidence {record.evidencePins.length===1?"pin":"pins"}</li>
+      <li>{record.decisions.length ? record.decisions.length+' recorded '+(record.decisions.length===1?'decision':'decisions'):'Decision outstanding'}</li>
+      <li>{record.actions.length ? record.actions.length+' response '+(record.actions.length===1?'action':'actions'):'Response optional'}</li>
+    </ul>
+    {#if next}<h3>Next question</h3><p>{next.question}</p>
+      <button class="text-link" type="button" onclick={()=>{brief.close();void openNext()}}>{next.openLabel}</button>
+    {/if}
+    {#if recent}
+      <h3>Latest dated activity</h3>
+      <p>{recent.count>1 ? recent.count+' events at this time' : recent.title} · <EvidenceTimestamp value={recent.at} copyable={false}/></p>
+    {/if}
+    <footer>
+      <button class="btn" type="button" onclick={()=>{brief.close();void response?.openStage('assessment')}}>Record finding</button>
+      {#if record.evidencePins.length || record.decisions.length}
+        <button class="btn" type="button" onclick={()=>{brief.close();void response?.openAdvancedStage('evidence_handoff')}}>Prepare report</button>
+      {/if}
+      {#if record.actions.length}
+        <button class="btn" type="button" onclick={()=>{brief.close();void response?.openAdvancedStage('outcome_tracking')}}>Review response</button>
+      {/if}
+    </footer>
+  </dialog>
   <div class="case-panes" bind:this={paneGroup}>
   {#if bench}
     <nav class="case-sidebar subjects" data-case-pane="Subjects" aria-label="Bench subjects">
@@ -392,7 +538,7 @@
   <CaseResponseWorkspace bind:this={response} {record} onsaved={refreshCases} oncommitted={installCommittedCaseSnapshot} onmessage={setMessage}
     {activeSection} {selectSection} onopennote={openNote} {sourcePinTarget} advancedInitially={page.url.searchParams.get('response') === '1' || page.url.hash.startsWith('#case-response-')}>
     {#snippet summary()}
-      <details class="metadata-editor">
+      <details class="metadata-editor" bind:this={metadata}>
       <summary>Edit status, tags and Brand associations</summary>
       <div class="metadata-fields">
       <div class="field-grid">
@@ -410,8 +556,8 @@
       <TemporaryCaseboard {record} />
     {/snippet}
     {#snippet evidence()}
-      {#if comparisonOpened || (bench && record.evidenceHistory.length >= 2)}
-        <details class="bench-comparison" hidden={!bench} ontoggle={event => { if (event.currentTarget.open) comparisonOpened = true; }}>
+      {#if comparisonOpened || record.evidenceHistory.length >= 2}
+        <details class="bench-comparison" ontoggle={event => { if (event.currentTarget.open) comparisonOpened = true; }}>
           <summary>Compare checkpoints in this Case</summary>
           {#if comparisonOpened}
             <DeferredSurface load={() => import('./CaseCheckpointStage.svelte')} props={{ cases: [record], initialSelection }}
@@ -468,7 +614,6 @@
   .workpad .btn { min-height:44px; }
   .workpad textarea { min-width:0; max-width:100%; min-height:88px; resize:vertical; }
   .bench-comparison summary { min-height:44px; cursor:pointer; align-content:center; font-size:var(--text-sm); font-weight:650; }
-  .bench-comparison[hidden] { display:none; }
   .pane-controls,.toggle-workpad.btn { display:none; }
   @container case-space (width >= 61rem) {
     .bench .case-panes { display:grid; grid-template-columns:clamp(12rem,18%,17rem) minmax(0,1fr) clamp(15rem,23%,22rem); align-items:start; gap:clamp(16px,1.45cqi,24px); }
@@ -529,6 +674,44 @@
   .note-time { color: var(--muted); font-size: var(--text-xs); }
   .notes p { margin: 6px 0 0; font-size: var(--text-sm); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
   @media(max-width: 720px) { .field-grid { grid-template-columns: minmax(0,1fr); } }
-  .mobile-section{display:none}
-  @media(max-width: 600px) { .case-sections{display:block;padding-block:6px}.case-sections .workspace-view-nav{display:block}.case-sections .workspace-view-nav>a{display:none}.mobile-section{display:flex;align-items:center;gap:12px;font-size:var(--text-xs);font-weight:600}.mobile-section select{min-height:44px;flex:1;min-width:0;font:inherit}.tags-edit > div{flex-wrap:wrap} }
+  @media(max-width:600px){
+    .tags-edit > div{flex-wrap:wrap}
+  }
+  .case-detail .case-subject {border:0;box-shadow:none;background:none;border-radius:0;padding:4px 0;margin:0;gap:4px 16px}
+  .case-subject .case-actions{flex-basis:auto;gap:0 12px;align-items:baseline}
+  .case-more[open]{flex:1 0 100%}
+  .case-more > div {border:0;padding:6px 0}
+  .case-next{margin-block:14px;padding-left:12px}
+  .case-line a {text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:4px}
+  .case-sections{top:var(--reading-top,var(--console-toolbar-height));padding-top:0}
+  .case-line{display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:.84rem;border-block:1px solid var(--border);min-height:40px}
+  .case-line a{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:670 clamp(.95rem,2vw,1.22rem)/1.4 var(--mono);color:var(--text)}
+  .case-line button{flex:none;min-height:40px}
+  @media(max-width:740px){
+    .case-detail .case-identity{margin-top:4px}
+    .case-detail .case-actions > :global(details > summary){padding-block:6px;min-height:40px;font-size:.82rem}
+    .case-sections .workspace-view-nav { gap: 0; }
+    .case-detail .case-sections .workspace-view-nav a { padding-inline: 9px; }
+  }
+  @media(max-height:480px) {
+    .case-sections{position:static}
+  }
+  .brief {padding:16px 20px;width:min(31rem,calc(100% - 24px));font-size:var(--text-sm);background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:12px;overflow-wrap:anywhere}
+  .brief :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .brief :is(h2,h3){font-size:1rem;line-height:1.4}
+  .brief h3,.brief footer{margin-top:16px}
+  .brief p{margin-block:4px}
+  .brief ul{padding-left:16px}
+  .brief button,.case-sections button.text-link{min-height:44px}
+  .case-line .brief-trigger{margin-left:auto}
+  @media(max-width:540px){.case-line{gap:6px}.case-line button{font-size:var(--text-xs)}}
+  .case-reference-strip,.case-reference-strip label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-width:0;font-size:.89rem}
+  .case-reference-strip select{min-width:0;width:min(15rem,100%)}
+  .case-reference-strip{padding-block:10px}
+  .transfer-review{background:var(--panel-raised);padding:14px;overflow-wrap:anywhere;scroll-margin-top:110px}
+  .transfer-review p{white-space:pre-wrap}
+  .transfer-review button{margin:6px}
+  .case-subject .desk-case-name{font:560 1.32rem/1.4 var(--mono);overflow-wrap:anywhere;letter-spacing:0;margin:0}
+  @media(max-width:900px){.case-subject .desk-case-name{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
+  @media(min-width:901px){.case-detail .case-subject{padding:10px 14px}.case-sections .case-line>a:first-child{display:none}}
 </style>

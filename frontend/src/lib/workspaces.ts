@@ -277,7 +277,10 @@ export const publicCommandNavigation = [
   ...publicReferenceNavigation,
   ...publicPolicyNavigation,
 ] as const;
-export const publicResources = [publicResourcesPage] as const;
+export const publicResources = [
+  publicResourcesPage,
+  { ...publicHomepage, label: 'Public homepage' },
+] as const;
 
 export function publicReferenceSection(pathname: string) {
   if (pathname === publicCli.href || pathname.startsWith(`${publicCli.href}/`)) return publicCli;

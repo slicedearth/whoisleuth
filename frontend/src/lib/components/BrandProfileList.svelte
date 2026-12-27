@@ -86,7 +86,7 @@
   <section class="empty-state card">
     <InvestigationSketch scene="compare" />
     <h2>No brand profiles saved</h2>
-    <p>Add an official domain to compare similar names, Cases and checks against it.</p>
+    <p>Use an official domain to compare similar names and Cases.</p>
     {#if create}<button id="new-brand-profile" class="primary" type="button" disabled={busy} onclick={create}>New profile</button>{/if}
     <a href="/demo#demo-workspace">See a fictional example</a>
   </section>

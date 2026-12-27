@@ -275,6 +275,7 @@ test('a historical Case retains its identity and qualified response history afte
   await openLocalApplication(page, localApplication);
   await openCasesView(page);
   const controls = page.getByRole('region', { name: 'Case workspace controls' });
+  await page.locator('.file-tools > summary').click();
   await controls.getByLabel('Import Cases JSON').setInputFiles({ name: 'historical-case.json', mimeType: 'application/json', buffer: original });
   const preview = page.getByRole('region', { name: 'Case import preview', exact: true });
   await expect(preview).toContainText('1 new · 0 existing Cases changed · 0 skipped');
@@ -284,6 +285,7 @@ test('a historical Case retains its identity and qualified response history afte
   await localApplication.restart();
   await openLocalApplication(page, localApplication);
   await openCasesView(page);
+  await page.locator('.file-tools > summary').click();
   const pending = page.waitForEvent('download');
   await controls.getByRole('button', { name: 'Export Cases JSON' }).click();
   const exported = JSON.parse(Buffer.concat(await (await (await pending).createReadStream()).toArray()).toString()) as typeof source;
@@ -354,7 +356,7 @@ for (const theme of ['light', 'dark'] as const) {
     }
     const link = workspace.getByRole('link', { name: 'Local application setup and recovery', exact: true });
     await link.focus(); await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Console with a filesystem workspace', exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Optional filesystem console', exact: true })).toBeInViewport();
   });
 }
 

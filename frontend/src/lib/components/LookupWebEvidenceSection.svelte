@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadingChoice from './ReadingChoice.svelte';
   import type { Snippet } from 'svelte';
   import type { LookupWebSurfaces } from './lookup-web-surfaces.ts';
   import type { CheckpointFact } from '#lib/analysis/case-evidence-checkpoint.ts';
@@ -32,6 +33,7 @@
   type LookupAnalysis = ReturnType<typeof buildLookupRouteAnalysis>;
 
   let {
+    readingTopic=$bindable(''), full=false, target="",
     result,
     view,
     surfaces,
@@ -53,6 +55,7 @@
     sourceCheckpoint,
     missingSource,
   }: {
+    readingTopic?:string; full?:boolean;target?:string;
     result: LookupHttpResponse | null;
     view: LookupView;
     surfaces: LookupWebSurfaces;
@@ -113,6 +116,19 @@
     ),
   );
   const limitedSources = $derived(webSources.filter((entry) => entry.manualReviewSuggested));
+  type Topic = {key:string;label:string;ids: string[];visible:boolean};
+  const topics=$derived(([
+    {key:'dns',label:'DNS records',ids:['dns','reverse-dns'],visible:surfaces.dns.visible||surfaces.reverseDns.visible},
+    {key:'web',label:'Website',ids:['http','security-txt','posture'],visible:surfaces.http.visible||surfaces.disclosure.visible||surfaces.posture.visible},
+    {key:'tls',label:'Certificates',ids:['tls','certificate-policy','sslbl'],visible:surfaces.tls.visible||surfaces.sslbl.visible},
+    {key:'network',label:'Network',ids:['network'],visible:surfaces.network.visible},
+    {key:'identity',label:'Page identity',ids:['page','credential-surface','structured-identity','page-role'],visible:surfaces.page.visible||surfaces.credentials.visible||surfaces.structuredIdentity.visible||surfaces.behaviour.visible},
+    {key:'technology',label:'Technology',ids:['technology'],visible:surfaces.technology.visible},
+    {key:'compare',label:'Snapshots and comparisons',ids:['reference-comparison'],visible:result?.type==='domain'||surfaces.reference.visible||surfaces.comparison.visible||surfaces.brand.visible},
+  ] satisfies Topic[]).filter(t=>t.visible));
+  const active = $derived(topics.some(t=>t.key===readingTopic) ? readingTopic : (topics.find(t=>t.ids.some(id=>target==='#evidence-'+id))??topics[0])?.key??'');
+  function choose(key:string){readingTopic=key}
+  function showTopic(key:string){return full||active===key}
 </script>
 
 <LookupEvidenceSection
@@ -122,6 +138,7 @@
 >
   <LookupFamilySummary
     label={result?.type === 'domain' ? 'Web and DNS evidence' : 'DNS evidence'}
+    essential={limitedSources.length>0}
     description={limitedSources.length
       ? `Limited ${limitedSources.length === 1 ? 'source' : 'sources'}: ${limitedSources.map((entry) => `${entry.label} (${entry.statusLabel.toLowerCase()})`).join(', ')}.`
       : 'Review point-in-time network registration, DNS, HTTP, TLS, page identity, technology and passive posture evidence.'}
@@ -133,6 +150,8 @@
   />
   {#if expanded}
     {@render missingSource?.()}
+    {#if !full}<ReadingChoice title="Web and DNS topics" options={topics} {active} {choose}/>{/if}
+    <div class="topic" hidden={!showTopic('network')}>
     {#if surfaces.network.visible}
       <div class="evidence-component" id="evidence-network"
         ><DeferredSurface
@@ -163,6 +182,8 @@
       {@render sourceCheckpoint?.('network', 'Network')}
     {/if}
 
+
+    </div>
     {#if sslbl.sslblVersion === 1 && sslbl.verdict === 'listed'}
       <aside class="sslbl-review-lead" aria-labelledby="sslbl-review-lead-title">
         <div>
@@ -176,6 +197,7 @@
       </aside>
     {/if}
 
+    <div class="topic" hidden={!showTopic('dns')}>
     {#if surfaces.reverseDns.visible}
       <div class="evidence-component" id="evidence-reverse-dns"
         ><DeferredSurface
@@ -184,7 +206,7 @@
           unavailableLabel="Reverse-DNS evidence could not be loaded."
           {onready}
           props={{
-            headingId: 'reverse-dns-title',
+            headingId: 'reverse-dns-title', inReport: true,
             title: 'Reverse DNS context',
             summaryDetail: 'PTR names, provenance and limits',
             status: show(reverseDns.status),
@@ -192,12 +214,15 @@
             rows: networkDisplay.reverseDnsRows,
             failureDetail: networkDisplay.reverseDnsFailure,
             truncated: Boolean(reverseDns.truncated),
-            note: 'Point-in-time PTR evidence is controlled by the address operator and may be absent, stale, generic or misleading.',
+            note: 'The address operator supplies these PTR names. They can be outdated or shared.',
           }}
         /></div
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('dns')}>
     {#if surfaces.dns.visible}
       <div class="evidence-component" id="evidence-dns"
         ><DeferredSurface
@@ -206,7 +231,7 @@
           unavailableLabel="DNS evidence could not be loaded."
           {onready}
           props={{
-            headingId: 'dns-title',
+            headingId: 'dns-title', inReport: true,
             status: show(dnsEvidence.status),
             complete: dnsEvidence.complete !== false,
             rows: networkDisplay.dnsRows,
@@ -218,7 +243,7 @@
             domain: caseDomain,
             observationHostname: lookupObservationHostname(availability) ?? '',
             allowRehearsal: result?.type === 'domain',
-            note: `Point-in-time resolver evidence for ${observationHostname}. Registration-delegation checks retain their separately named domain. Service-binding targets and address hints are displayed but not followed. Verify shared infrastructure independently.`,
+            note: `Resolver answers for ${observationHostname}. Delegation checks name their own domain. Service targets and address hints weren’t followed.`,
           }}
         /></div
       >
@@ -245,6 +270,9 @@
       {/if}
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('web')}>
     {#if surfaces.http.visible}
       <div class="evidence-component" id="evidence-http"
         ><DeferredSurface
@@ -253,6 +281,7 @@
           unavailableLabel="HTTP evidence could not be loaded."
           {onready}
           props={{
+            inReport:true,
             status: statusLabel(show(httpEvidence.status)),
             complete: httpEvidence.complete !== false,
             rows: networkDisplay.httpRows,
@@ -273,6 +302,9 @@
       {@render sourceCheckpoint?.('http', 'HTTP')}
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('tls')}>
     {#if surfaces.tls.visible}
       <div class="evidence-component" id="evidence-tls"
         ><DeferredSurface
@@ -280,7 +312,7 @@
           loadingLabel="Loading TLS evidence…"
           unavailableLabel="TLS evidence could not be loaded."
           {onready}
-          props={lookupTlsProps(networkDisplay)}
+          props={{...lookupTlsProps(networkDisplay),inReport:true}}
         /></div
       >
       {@render sourceCheckpoint?.('tls', 'TLS')}
@@ -294,6 +326,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('tls')}>
     {#if surfaces.sslbl.visible}
       <div class="evidence-component" id="evidence-sslbl"
         ><DeferredSurface
@@ -323,6 +358,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('web')}>
     {#if surfaces.disclosure.visible}
       <div class="evidence-component" id="evidence-security-txt"
         ><DeferredSurface
@@ -351,6 +389,9 @@
       {@render sourceCheckpoint?.('disclosure', 'Disclosure contact')}
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('identity')}>
     {#if surfaces.page.visible}
       <div class="evidence-component" id="evidence-page"
         ><DeferredSurface
@@ -383,6 +424,9 @@
       {@render sourceCheckpoint?.('page_identity', 'Page identity')}
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('identity')}>
     {#if surfaces.credentials.visible}
       {const credentialSurface = $derived(pageDisplay.credentialSurface)}
       <div class="evidence-component" id="evidence-credential-surface"
@@ -407,6 +451,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('web')}>
     {#if surfaces.posture.visible}
       <div class="evidence-component" id="evidence-posture"
         ><DeferredSurface
@@ -424,6 +471,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('identity')}>
     {#if surfaces.structuredIdentity.visible}
       <div class="evidence-component" id="evidence-structured-identity"
         ><DeferredSurface
@@ -441,6 +491,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('technology')}>
     {#if surfaces.technology.visible}
       <div class="evidence-component" id="evidence-technology"
         ><DeferredSurface
@@ -477,6 +530,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('identity')}>
     {#if surfaces.behaviour.visible}
       <div class="evidence-component" id="evidence-page-role"
         ><DeferredSurface
@@ -500,6 +556,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('compare')}>
     {#if surfaces.comparison.visible}
       <div class="evidence-component"
         ><DeferredSurface
@@ -513,6 +572,9 @@
         /></div
       >
     {/if}
+
+    </div>
+    <div class="topic" hidden={!showTopic('compare')}>
     {#if surfaces.reference.visible}
       <div class="evidence-component" id="evidence-reference-comparison"
         ><DeferredSurface
@@ -523,6 +585,9 @@
         /></div
       >
     {/if}
+
+    </div>
+    <div class="topic" hidden={!showTopic('compare')}>
     {#if surfaces.brand.visible && brandMimicryReview}
       <div class="evidence-component"
         ><DeferredSurface
@@ -534,6 +599,9 @@
       >
     {/if}
 
+
+    </div>
+    <div class="topic" hidden={!showTopic('compare')}>
     <!-- Saved snapshots compare against the evidence above, so they follow it. -->
     {#if result?.type === 'domain'}
       <WebsiteSnapshotManager
@@ -547,10 +615,13 @@
         {buildSnapshot}
       />
     {/if}
+    </div>
+
   {/if}
 </LookupEvidenceSection>
 
 <style>
+  .topic:not([hidden]){display:contents}
   .evidence-component[id] {
     position: relative;
     scroll-margin-top: var(--local-nav-anchor-offset, 88px);

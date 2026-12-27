@@ -1,7 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { boundingBox, expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOverviewReviews, openLookupOptionalSources, readBrowserLocalCollection, useTheme } from './helpers';
+import { boundingBox, expandLookupFamilies, expectCentredStatusMarks, expectNoHorizontalOverflow, lookupDomainIdentity, migrateLegacyBrowserData, openLookupOverviewReviews, openLookupOptionalSources, openLookupOptions, readBrowserLocalCollection, useTheme } from './helpers';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/evidence-export';
@@ -653,10 +653,10 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
 
   await page.locator('#query').fill('registrar-source.example');
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('button', { name: 'Expand details: Web and DNS evidence' })).toBeVisible();
+  await expect(page.locator('.local-nav a[href="#web-evidence"]')).toBeVisible();
   await expandLookupFamilies(page);
 
-  const registrationSummary = page.locator('.family-summary').filter({ has: page.getByRole('button', { name: 'Collapse details: Registration evidence', exact: true }) });
+  const registrationSummary = page.locator('.family-summary').filter({ has: page.getByRole('button', { name: 'Collapse details: All registration source pairs evidence', exact: true }) });
   await expect(registrationSummary).toHaveCount(1);
   await expect(registrationSummary).toContainText('7 equivalent');
   await expect(registrationSummary).toContainText('1 conflict');
@@ -770,14 +770,17 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
     .getByRole('tab', { name: /^Evidence/ }).click();
   const networkSource = page.getByRole('list', { name: 'Evidence item status' }).locator('a[href="#evidence-network"]');
   await expect(networkSource).toHaveCount(1);
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-network')).toHaveCount(0);
+  await page.getByRole('group', { name: 'Reading layout' }).getByRole('button', { name: 'One section', exact: true }).click();
+  await expect(page.locator('#evidence-network')).toBeHidden();
+  await page.locator('.local-nav a[href="#relationships-history"]').click();
+  await page.getByRole('tablist', { name: 'Relationship and history view' })
+    .getByRole('tab', { name: /^Evidence/ }).click();
   await networkSource.focus();
   await networkSource.press('Enter');
   await expect(page).toHaveURL(/#evidence-network$/);
   await expect(page.locator('#evidence-network')).toBeInViewport();
-  await page.getByRole('button', { name: 'Collapse details: Web and DNS evidence' }).click();
-  await expect(page.locator('#evidence-network')).toHaveCount(0);
+  await page.locator('.local-nav a[href="#overview"]').click();
+  await expect(page.locator('#evidence-network')).toBeHidden();
   await page.evaluate(() => { window.location.hash = '#evidence-network-context'; });
   await expect(page).toHaveURL(/#evidence-network$/);
   await expect(page.locator('#evidence-network')).toBeInViewport();
@@ -792,6 +795,7 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   await expect(network.getByText(/Shared services and location-dependent DNS mean the address may not be the origin/i)).toBeVisible();
   await network.getByText('IP RDAP source', { exact: true }).click();
   await expect(network.getByText(/deliberately-long-provenance-segment-for-wrapping/)).toBeVisible();
+  await expandLookupFamilies(page);
   const responseRoutes = page.locator('.response');
   await expect(responseRoutes.locator('.response-actions').getByText('Observed endpoint network-registration contact', { exact: true })).toBeVisible();
   await expect(responseRoutes.getByText('abuse@network.example', { exact: true })).toBeVisible();
@@ -882,6 +886,8 @@ test('deep Lookup presents registrar and observed network RDAP as separate sourc
   );
   await expectNoHorizontalOverflow(page);
 
+  await openLookupOptions(page);
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   await page.getByLabel('Analyst question').selectOption('acquisition');
   await page.getByRole('button', { name: 'Create case' }).click();
   const checkpoint = page.locator('.checkpoint');
@@ -1360,9 +1366,9 @@ test('optional external intelligence searches are explicit, attributed, and mobi
   await expect(section.locator('article').filter({ hasText: 'URLscan archived verdicts' }).locator('.chip')).toHaveClass(/\bgood\b/);
   await expect(section.locator('article').filter({ hasText: 'URLhaus malware-host records' }).locator('.chip')).toHaveClass(/\bwarn\b/);
   await expect(section.locator('article').filter({ hasText: 'ThreatFox malware IOCs' }).locator('.chip')).toHaveClass(/\bunavailable\b/);
-  await expect(section.getByText(/do not decide availability/i)).toBeVisible();
+  await expect(section.getByText(/Risk changes only when at least two publisher families agree/u)).toBeVisible();
   await expect(section.getByText(new RegExp(`2 distinct publisher families contributed \\+18 under model v${RISK_MODEL_VERSION}`, 'i'))).toBeVisible();
-  await expect(section.getByText(/Publisher diversity does not establish independent underlying reports/u)).toBeVisible();
+  await expect(section.getByText(/may share the same underlying report/u)).toBeVisible();
   const riskExplanation = page.locator('.risk-band details.score-detail > summary');
   await riskExplanation.focus();
   await expect(riskExplanation).toBeFocused();
@@ -1465,10 +1471,10 @@ for (const unsupported of ['provider', 'envelope'] as const) {
     const advanced = page.locator('#advanced-evidence');
     await expect(advanced).toContainText('0 external provider results');
     await expect(advanced).toContainText('1 provider record withheld');
-    await page.getByRole('button', { name: 'Expand details: Advanced evidence' }).click();
+    await page.locator('.local-nav a[href="#advanced-evidence"]').click();
     const notice = page.getByRole('region', { name: 'Withheld external-intelligence records' });
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText('This is not evidence of no findings');
+    await expect(notice).toContainText('Some provider results are missing');
     await expect(notice).toContainText(unsupported === 'provider' ? 'Unsupported provider format' : 'unsupported version');
     await expect(notice).not.toContainText('Untrusted private');
     await expect(page.locator('.threat-intelligence article')).toHaveCount(0);
@@ -1792,7 +1798,7 @@ test('a slow browser keeps registry dates when the later WHOIS referral fails', 
   } }));
   await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.locator('[data-fact-id="registration.created"] dd')).toContainText('WHOIS · partial');
+  await expect(page.locator('[data-fact-id="registration.created"]')).toContainText('WHOIS · partial');
   await page.locator('.export-menu > summary').click();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download report' }).click();

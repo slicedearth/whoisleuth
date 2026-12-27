@@ -36,10 +36,18 @@
   const inspected = $derived(records.find(record => record.id === inspectedId) ?? null);
   const overview = $derived(inspected ? buildCaseDecisionOverview(inspected, new Date().toISOString()) : null);
   $effect(() => { if (inspectedId && !inspected) inspectedId = null; });
+  import { recheckPlanQuestions } from '#lib/analysis/case-recheck-questions.ts';
+  import { orderedCaseActivity,caseActivity } from '#lib/analysis/case-activity.ts';
+  let columns=$state<string[]>([]);
 </script>
 
 <AnalystWorkbench label="Saved Case review" selected={inspected?.id ?? null} detailTitle={inspected?.title || inspected?.domain || ''} onclose={() => inspectedId = null}>
 {#snippet queue()}
+<div class="list-columns wide-action" role="group" aria-label="Case columns">Show
+  {#each ['Next review','Last activity','Open questions','Evidence'] as label}
+    <label><input type="checkbox" bind:group={columns} value={label}/> {label}</label>
+  {/each}
+</div>
 <section class="case-list" aria-label="Saved Cases">
   <label class="cover-choice"><input type="checkbox" bind:checked={covers}>Preview Case covers</label>
   {#each records as record (record.id)}
@@ -58,7 +66,17 @@
       <a id={`case-head-${record.id}`} class="case-head" href={caseWorkspaceHref(record.id)} onclick={(event) => {
         if (handlesLocalLink(event)) { event.preventDefault(); selectCase(record); }
       }}>
-        {#if covers}<span class="cover-icon" aria-hidden="true"><IntelligenceIcon name="case" size={28} /></span>{/if}
+        {#if columns.length}
+        {const qs=$derived(recheckPlanQuestions([record],new Date().toISOString()))}
+        {const due=$derived(qs.map(q=>q.dueAt).filter(Boolean).sort()[0])}
+        <div class="list-columns wide-action">
+        {#if columns.includes('Next review')}<span>Next review: {due?formatDate(due):'None scheduled'}</span>{/if}
+        {#if columns.includes('Last activity')}<span>Latest: {orderedCaseActivity(caseActivity(record).events,'All',false)[0]?.title??'No dated event'}</span>{/if}
+        {#if columns.includes('Open questions')}<span>{qs.filter(q=>q.state!=='answered').length} open questions</span>{/if}
+        {#if columns.includes('Evidence')}<span>{record.evidencePins.length} pins · {record.evidenceHistory.length} snapshots</span>{/if}
+        </div>
+      {/if}
+      {#if covers}<span class="cover-icon" aria-hidden="true"><IntelligenceIcon name="case" size={28} /></span>{/if}
         <span class="case-domain"><strong>{#if record.title}{record.title}{:else}<DomainReading name={record.domain} />{/if}</strong>{#if record.title}<small><DomainReading name={record.domain} /></small>{/if}<small title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}{record.notes.length ? ` · ${record.notes.length} note${record.notes.length === 1 ? '' : 's'}` : ''}</small></span>
         <span class="badges"><span class={`badge status-${record.status}`}>{statusLabel(record.status)}</span><span class={`badge disposition-${record.disposition}`}>{dispositionLabel(record.disposition)}</span></span>
         <time class="updated" datetime={record.updatedAt}>{formatDate(record.updatedAt)}</time>
@@ -154,4 +172,5 @@
   .calibration-select input { width: 18px; height: 18px; }
   @container case-list (max-width: 900px) { .case-head { grid-template-columns: minmax(0,1fr) auto; } .cover .case-head { grid-template-columns: auto minmax(0,1fr); } .updated, .cover .badges { grid-column: 1/-1; } }
   @container case-list (max-width: 540px) { .case-head { grid-template-columns: minmax(0,1fr); gap: 7px; } }
+  .list-columns{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;line-height:1.6;margin-block:8px;color:var(--muted);font-size:.88rem}
 </style>

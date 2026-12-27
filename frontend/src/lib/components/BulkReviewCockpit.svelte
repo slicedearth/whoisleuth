@@ -17,8 +17,9 @@
   } from '#lib/analysis/bulk-review-cockpit.ts';
   import type { BulkRetryPlan } from '#lib/analysis/bulk-retry-plan.ts';
 
+  import ObservationMenu from './ObservationMenu.svelte';
   let {
-    rows,
+    queue: settings, rows: originalRows,
     caseRecords = [],
     caseGroups,
     selectIncident,
@@ -40,6 +41,7 @@
     caseAvailable = true,
     reviewAvailable = true,
   }: {
+    queue: {domain:string|null;advance:boolean;progress:boolean};
     rows: BulkReviewCockpitRow[];
     caseRecords?: CaseRecord[];
     /** The page's one exact-domain grouping of the same Case snapshot. */
@@ -47,7 +49,7 @@
     selectIncident: (domain: string, id: string) => boolean;
     retryPlan: BulkRetryPlan;
     retryStatus: string;
-    setReviewState: (resultIndex: number, state: string) => void;
+    setReviewState: (resultIndex: number, state: string) => Promise<void>;
     toggleSaved: (resultIndex: number) => void;
     trackCase: (resultIndex: number) => void | Promise<void>;
     caseOptions: readonly { value: string; label: string }[];
@@ -67,6 +69,35 @@
   let enabled = $state(false);
   let cockpit: HTMLElement;
   let focusedDomain = $state<string | null>(null);
+  let busy = $state(false);
+  let touch: Touch | undefined;
+  async function finish(state: 'reviewed'|'deferred') {
+    const row = current;
+    if (!row || busy) return;
+    const destination = rows[nextBulkReviewIndex(rows, cursor, 1)]?.domain;
+    busy = true;
+    try {
+      await setReviewState(row.resultIndex, state);
+      if (settings.advance && focusedDomain === row.domain && destination && destination !== row.domain &&
+          rows.find(entry=>entry.domain===row.domain)?.reviewState === state && rows.some(entry=>entry.domain===destination)) {
+        focusedDomain = destination;
+        queuePage = Math.floor(rows.findIndex(entry=>entry.domain===destination)/25)+1;
+      }
+    } finally { busy = false; }
+  }
+  function swipe(event: TouchEvent) {
+    const end = event.changedTouches[0];
+    if (touch && end && !busy && canMove && !event.touches.length && touch.identifier===end.identifier) {
+      const dx = touch.clientX - end.clientX;
+      if (Math.abs(dx)>75 && Math.abs(touch.clientY-end.clientY)<36) move(dx>0?1:-1);
+    }
+    touch = undefined;
+  }
+  let prioritise=$state(false);
+  const settled = (row:BulkReviewCockpitRow) => row.reviewState === 'reviewed' || row.reviewState === 'deferred';
+  const rows = $derived(prioritise
+    ? [...originalRows].sort((a,b) => Number(settled(a)) - Number(settled(b)))
+    : originalRows);
   let inspectionOpen = $state(true), queuePage = $state(1);
   const queuePages = $derived(Math.max(1, Math.ceil(rows.length / 25)));
   const currentQueuePage = $derived(Math.min(queuePage, queuePages));
@@ -75,15 +106,19 @@
   const cursor = $derived(current ? rows.indexOf(current) : -1);
   const currentCases = $derived(current ? casesInGroup(caseGroups, current.domain) : []);
   const officialLookupUrl = $derived(current ? officialRegistryLookupFor(current.domain) : null);
-  const unresolved = $derived(reviewAvailable?rows.filter((row) => row.reviewState !== 'reviewed' && row.reviewState !== 'deferred').length:0);
+  const unresolved = $derived(reviewAvailable?rows.filter(row => !settled(row)).length:0);
   const canMove = $derived(rows.length > 1 && nextBulkReviewIndex(rows, cursor, 1) !== cursor);
 
   $effect(() => {
     if (!rows.length) focusedDomain = null;
-    else if (focusedDomain === null) focusedDomain = rows[0]!.domain;
+    else if (focusedDomain === null) {
+      focusedDomain = rows.find(entry=>entry.domain===settings.domain)?.domain ?? rows[0]!.domain;
+      queuePage = Math.floor(rows.findIndex(entry=>entry.domain===focusedDomain)/25)+1;
+    }
     else if (!current) inspectionOpen = false;
   });
 
+  $effect(()=>{ if(current) settings.domain = current.domain; });
   function move(direction: -1 | 1): void {
     const next = nextBulkReviewIndex(rows, cursor, direction);
     if (next >= 0 && rows[next]) { focusedDomain = rows[next]!.domain; queuePage = Math.floor(next / 25) + 1; inspectionOpen = true; }
@@ -103,8 +138,8 @@
     if (event.code === 'ArrowRight' && canMove) move(1);
     else if (event.code === 'ArrowLeft' && canMove) move(-1);
     else if (!inspectionOpen) return;
-    else if (event.code === 'KeyR' && reviewAvailable) setReviewState(current.resultIndex, 'reviewed');
-    else if (event.code === 'KeyD' && reviewAvailable) setReviewState(current.resultIndex, 'deferred');
+    else if (event.code === 'KeyR' && reviewAvailable) void finish('reviewed');
+    else if (event.code === 'KeyD' && reviewAvailable) void finish('deferred');
     else if (event.code === 'KeyS' && shortlistAvailable) toggleSaved(current.resultIndex);
     else if (event.code === 'KeyI') void inspectDomain(current.resultIndex);
     else return;
@@ -115,22 +150,18 @@
 <svelte:window onkeydown={handleKeydown} />
 
 <section bind:this={cockpit} class="cockpit card" aria-labelledby="review-cockpit-title">
-  <header>
-    <div>
-      <p class="eyebrow">Focused review</p>
-      <h2 id="review-cockpit-title">Review one result</h2>
-      <p>Review one filtered domain at a time while the full list remains available in this scan. Nothing advances or changes state automatically.</p>
-    </div>
-    <button class={['btn', { active: enabled }]} type="button" aria-pressed={enabled} onclick={() => enabled = !enabled}>{enabled ? 'Disable shortcuts' : 'Enable shortcuts'}</button>
-  </header>
+  <h2 class="sr-only" id="review-cockpit-title">Review one result</h2>
 
   <AnalystWorkbench label="Bulk result review" selected={inspectionOpen && current ? String(current.resultIndex) : null} detailTitle="Retained result" onclose={() => inspectionOpen = false}>
     {#snippet queue()}
-      <ol class="result-queue">
+      <label class="wide-action"><input type="checkbox" bind:checked={prioritise} onchange={()=>queuePage=1}/> Unresolved first</label>
+        <ol class="result-queue">
         {#each queueRows as row (row.resultIndex)}
           <li class={{ inspected: inspectionOpen && current?.resultIndex === row.resultIndex }}>
-            <strong>{row.domain}</strong><span>{tokenLabel(row.availability)} · {reviewAvailable ? tokenLabel(row.reviewState) : 'Review state unavailable'}</span>
-            <button class="btn" type="button" aria-label={`Inspect retained ${row.domain}`} aria-pressed={inspectionOpen && current?.resultIndex === row.resultIndex} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => { focusedDomain = row.domain; inspectionOpen = true; })} onkeydown={event => openRetainedPeek(event, () => { focusedDomain = row.domain; inspectionOpen = true; })}>Inspect</button>
+            <button class="queue-choice" type="button" aria-describedby={`queue-state-${row.resultIndex}`} aria-label={`Inspect retained ${row.domain}`} aria-pressed={inspectionOpen && current?.resultIndex === row.resultIndex} aria-keyshortcuts="P" title="Preview retained evidence: P while this button is focused" onclick={event => activateRetainedControl(event.currentTarget, () => { focusedDomain = row.domain; inspectionOpen = true; })} onkeydown={event => openRetainedPeek(event, () => { focusedDomain = row.domain; inspectionOpen = true; })}>
+              <strong>{row.domain}</strong>
+            </button>
+            <span id={`queue-state-${row.resultIndex}`}>{tokenLabel(row.availability)} · {reviewAvailable ? tokenLabel(row.reviewState) : 'Review state unavailable'}</span>
           </li>
         {/each}
       </ol>
@@ -140,10 +171,23 @@
     {#if current}
     <div class="review-progress"><strong>{cursor + 1} of {rows.length}</strong><span>{reviewAvailable ? `${unresolved} unresolved` : 'Review state unavailable'}</span></div>
     {#if !shortlistAvailable || !caseAvailable || !reviewAvailable}<p class="source-warning">Some workspace actions are unavailable. Review, shortlist, and Case controls are disabled independently while result inspection remains available.</p>{/if}
-    <article class="current">
+    {#if settings.progress && reviewAvailable}
+        <progress aria-label="Reviewed or deferred" max={rows.length} value={rows.length-unresolved}></progress>
+      {/if}
+      <article class="current" ontouchstart={event=>{touch=event.touches.length===1 && !(event.target instanceof Element && event.target.closest('button,a,input,select,summary')) ? event.touches[0]:undefined}} ontouchend={swipe}>
       <div class="identity">
-        <div><small>Current domain</small><h3>{current.domain}</h3></div>
+        <div><h3 aria-live="polite">{current.domain}</h3></div>
+          <ObservationMenu item={{subject:current.domain,field:'Registration',value:current.availability,source:'Availability check',
+            time:current.sourceCoverage.find(item=>item.source==='availability')?.observedAt ?? null,note:current.confidence+' confidence · '+current.activity,tool:'Bulk'}}/>
         {#if reviewAvailable}<span class={`review-state state-${current.reviewState}`}>{current.reviewState}</span>{:else}<span class="review-state state-unavailable">Review unavailable</span>{/if}
+      </div>
+      <div class="review-controls">
+        <button class="btn" type="button" disabled={busy||!reviewAvailable} aria-keyshortcuts={enabled?'Alt+D':undefined} onclick={()=>finish('deferred')}>Defer</button>
+        <button class="btn primary" type="button" disabled={busy||!reviewAvailable} aria-keyshortcuts={enabled?'Alt+R':undefined} onclick={()=>finish('reviewed')}>Mark reviewed</button>
+        <div class="navigation">
+          <button class="btn" type="button" disabled={busy||!canMove} aria-keyshortcuts={enabled?'Alt+ArrowLeft':undefined} onclick={()=>move(-1)}>Previous unresolved</button>
+          <button class="btn" type="button" disabled={busy||!canMove} aria-keyshortcuts={enabled?'Alt+ArrowRight':undefined} onclick={()=>move(1)}>Next unresolved</button>
+        </div>
       </div>
       <dl>
         <div><dt>Registration</dt><dd>{current.availability} · {current.confidence} confidence</dd></div>
@@ -159,14 +203,10 @@
           <span>The domain is not added to this link. Enter it on the registry site if you choose to continue.</span>
         </div>
       {/if}
-      <div class="navigation">
-        <button class="btn" type="button" disabled={!canMove} aria-keyshortcuts={enabled && canMove ? 'Alt+ArrowLeft' : undefined} onclick={() => move(-1)}>Previous unresolved</button>
-        <button class="btn" type="button" disabled={!canMove} aria-keyshortcuts={enabled && canMove ? 'Alt+ArrowRight' : undefined} onclick={() => move(1)}>Next unresolved</button>
-      </div>
+
       <div class="actions">
         <button class="btn" type="button" disabled={!reviewAvailable} onclick={() => setReviewState(current.resultIndex, 'reviewing')}>Mark reviewing</button>
-        <button class="btn" type="button" disabled={!reviewAvailable} aria-keyshortcuts={enabled && reviewAvailable ? 'Alt+R' : undefined} onclick={() => setReviewState(current.resultIndex, 'reviewed')}>Mark reviewed</button>
-        <button class="btn" type="button" disabled={!reviewAvailable} aria-keyshortcuts={enabled && reviewAvailable ? 'Alt+D' : undefined} onclick={() => setReviewState(current.resultIndex, 'deferred')}>Defer</button>
+
         <button class="btn" type="button" disabled={!shortlistAvailable} aria-keyshortcuts={enabled && shortlistAvailable ? 'Alt+S' : undefined} aria-pressed={shortlistAvailable?current.shortlisted:undefined} onclick={() => toggleSaved(current.resultIndex)}>{shortlistAvailable?(current.shortlisted?'Remove shortlist':'Shortlist'):'Shortlist unavailable'}</button>
         {#if !caseAvailable}<span class="unavailable-action">Case unavailable</span>{:else if current.caseRecord}<a class="btn" href={caseWorkspaceHref(current.caseRecord.id)}>Open case</a>{:else if currentCases.length}<span>Choose an incident below.</span>{:else}<button class="btn" type="button" onclick={() => trackCase(current.resultIndex)}>Create case</button>{/if}
         <button class="btn accent" type="button" aria-keyshortcuts={enabled ? 'Alt+I' : undefined} onclick={() => inspectDomain(current.resultIndex)}>Inspect in Lookup</button>
@@ -211,6 +251,11 @@
   {/if}
     {/snippet}
   </AnalystWorkbench>
+  <div class="preferences">
+    <label><input type="checkbox" bind:checked={settings.advance}/> Advance after review or defer</label>
+    <label><input type="checkbox" bind:checked={settings.progress}/> Show progress</label>
+    <button class={['btn', { active: enabled }]} type="button" aria-pressed={enabled} onclick={() => enabled = !enabled}>{enabled ? 'Disable shortcuts' : 'Enable shortcuts'}</button>
+  </div>
 
   <div class="freshness" data-state={retryPlan.freshness.stale ? 'stale' : undefined}>
     <span>Local check age</span>
@@ -240,13 +285,22 @@
 <style>
   .cockpit{margin:16px 0;padding:var(--card-pad)}
   .result-queue { list-style: none; margin: 0; padding: 0; }
-  .result-queue li { display: grid; gap: .5rem; padding: .75rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-  .result-queue span { color: var(--muted); font-size: var(--text-xs); }
-  .result-queue button { justify-self: start; min-height: 44px; }
-  header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+  .result-queue li {
+    display:grid; position:relative; gap:2px; min-width:0; padding:10px 12px;
+    border-bottom:1px solid var(--border); border-inline-start:3px solid transparent; overflow-wrap:anywhere;
+  }
+  .result-queue span {color:var(--muted);font-size:var(--text-xs)}
+  .result-queue .queue-choice {
+    text-align:start; min-width:0; padding:0; border:0; background:none; font:inherit;
+    overflow-wrap:anywhere; white-space:normal; color:var(--text); cursor:pointer;
+  }
+  .queue-choice::after {content:'';position:absolute;inset:0}
+  .queue-choice strong {position:relative;z-index:1}
+  .result-queue li:hover {background:var(--panel-raised)}
+  .result-queue li.inspected {background:var(--selection-surface);border-inline-start-color:var(--interface-accent)}
+  .result-queue li:has(:focus-visible) {outline:2px solid var(--interface-accent);outline-offset:-2px}
+  .result-queue .queue-choice:focus-visible {outline:none}
   h2,p{margin:0}h2{margin-top:4px;font:700 var(--text-lg) var(--font-heading)}
-  header p:not(.eyebrow){max-width:720px;margin-top:7px;color:var(--muted);font-size:var(--text-sm);line-height:1.5}
-  header .active{border-color:var(--accent);color:var(--accent)}
   .review-progress{display:flex;gap:9px;margin-top:14px;color:var(--muted);font:var(--text-xs) var(--mono)}
   .review-progress strong{color:var(--accent)}
   .current{min-width:0;margin-top:8px;background:var(--panel)}
@@ -290,7 +344,6 @@
   .retry-plan .warning{color:var(--amber)}
   .retry-status{margin-top:9px;color:var(--accent)}
   @media(max-width:700px){
-    header{align-items:stretch;flex-direction:column}
     dl{grid-template-columns:1fr}
     .navigation,.actions{display:grid;grid-template-columns:1fr}
     .navigation>*,.actions>*{width:100%}
@@ -298,4 +351,23 @@
     .handoffs>.btn{width:100%}
     .freshness{align-items:flex-start;flex-wrap:wrap}
   }
+  .preferences,.review-controls,.review-controls .navigation{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
+  .preferences label,.preferences button,.review-controls button{display:flex;align-items:center;justify-content:center;min-height:44px;gap:6px;font-size:var(--text-sm);padding:4px 8px}
+  .review-controls>button{flex:1}
+  .review-controls .navigation{margin:0}
+  progress{width:100%;height:6px;accent-color:var(--interface-accent)}
+  .identity{align-items:center;gap:2px 6px}
+  .identity>div{flex:1 1 7rem}
+  @media(max-width:760px) {
+    .cockpit{padding:10px 12px}
+    .review-progress{margin-top:5px}
+    .review-controls .navigation{flex-basis:100%}
+    .review-controls .navigation button{flex:1;border:none;color:var(--interface-accent);font-size:var(--text-xs);padding-inline:2px;background:none}
+    .current,.current dl{margin-top:0}
+    .current dl>div{display:grid;grid-template-columns:6em minmax(0,1fr);gap:6px;align-items:baseline;padding-block:7px}
+    .current dt{text-transform:none;letter-spacing:0;font-family:var(--font-sans);font-weight:550}
+    .current dd{margin:0}
+    .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+
 </style>

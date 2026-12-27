@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, isLookupEndpointUrl, test } from './fixtures';
-import { currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, selectBulkResultView, useTheme } from './helpers';
+import { openConsoleSettings, currentBrandProfileBrowserStore, currentBrowserLocalDocument, expectNoHorizontalOverflow, expectOptionTextFits, failBrowserLocalCollectionReads, failBrowserLocalManifestWrites, holdNextBrowserLocalCommitAcknowledgement, migrateLegacyBrowserData, openBrandProfileList, openBulkFilters, openBulkWorkspaceTools, openDashboardSecondaryWorkspaces, readBrowserLocalCollection, reopenDisclosureAtOnce, requiredValue, selectBulkResultView, useTheme } from './helpers';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { WHOISLEUTH_APPLICATION_VERSION } from '../lib/application-version.mts';
@@ -394,8 +394,7 @@ test('Dashboard opens the named saved Bulk session at its results without collec
   await expect(page.getByText('retained-second.example', { exact: true })).toHaveCount(0);
 
   async function askToOpenOriginal() {
-    await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: /^Dashboard/u }).click();
+    await page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Dashboard' }).click();
     await sessions.getByRole('link', { name: /Retained Bulk workload/u }).click();
     await expect(page.getByRole('button', { name: 'Keep current work' })).toBeVisible();
   }
@@ -501,14 +500,14 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await page.goto('/dashboard');
 
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-  const homepage = page.getByRole('region', { name: 'Current investigation context' }).getByRole('link', { name: /View public homepage/u });
+  const homepage = page.getByRole('navigation', { name: 'Reference', exact: true }).getByRole('link', { name: /^Public homepage/u });
   await expect(homepage).toBeVisible();
   await expect(homepage).toHaveAttribute('href', '/');
   await expect(homepage).toHaveAttribute('target', '_blank');
   await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Try the fictional example/u })).toHaveAttribute('href', '/demo');
-  await expect(page.getByRole('textbox', { name: 'Investigate a target' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Start a lookup' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Start a guided investigation/u })).toBeVisible();
   await expect(page.getByRole('button', { name: /Import existing work/u })).toBeVisible();
   for (const [width, columns] of [[1440, 3], [1000, 2], [390, 1]] as const) {
@@ -523,7 +522,7 @@ test('the Dashboard waits for every collection and then presents only genuine fi
     await expectNoHorizontalOverflow(page);
   }
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(page.getByRole('region', { name: 'Recent Cases', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Continue a Case', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Continue saved work' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Follow a guided investigation' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Back up or move saved work' })).toHaveCount(0);
@@ -535,8 +534,23 @@ test('the Dashboard waits for every collection and then presents only genuine fi
   await expect(page.getByRole('combobox', { name: 'Guide' })).toBeVisible();
   await page.getByRole('button', { name: /Import existing work/u }).click();
   await expect(page.getByRole('heading', { name: 'Import a workspace', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download encrypted backup' })).toHaveCount(0);
   await expect(page.locator('.saved-file')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Review a saved file', exact: true })).toBeVisible();
+});
+
+test('Workspace opens both backup actions from Lookup below the fixed header', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/lookup');
+  const settings = await openConsoleSettings(page);
+  await settings.getByRole('link', { name: 'Backup and restore' }).press('Enter');
+  const title = page.getByRole('heading', { name: 'Back up or move saved work', exact: true });
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const header = await page.locator('.shell > header').boundingBox();
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(header!.height);
+  await expect(page.getByRole('button', { name: 'Download encrypted backup' })).toBeEnabled();
+  await expect(page.getByLabel('Review backup file', { exact: true })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test('the Dashboard keeps review counts neutral rather than implying an outcome in the dark theme', async ({ page }) => {
@@ -554,7 +568,7 @@ test('the Dashboard keeps review counts neutral rather than implying an outcome 
 
 test('the Dashboard never classifies an unavailable required collection as empty', async ({ page }) => {
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toBeVisible();
   await failBrowserLocalCollectionReads(page, 'analyst_review_state');
   const navigation = page.getByRole('navigation', { name: 'Console' });
   await navigation.getByRole('link', { name: /^Review inbox/u }).click();
@@ -565,7 +579,7 @@ test('the Dashboard never classifies an unavailable required collection as empty
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
 
   await expect(page.getByText(/cannot classify this workspace as empty/iu)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Get started' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Other ways to start' })).toHaveCount(0);
   await expect(page.getByText(/no work/iu)).toHaveCount(0);
 });
 
@@ -650,13 +664,14 @@ test('the Console navigation exposes semantic groups without changing link order
   await expect(investigate.getByRole('link', { name: /^Discover/ })).toBeFocused();
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(start).toBeVisible();
-  await expect(investigate).toBeVisible();
-  await expect(respond).toBeVisible();
-  await expect(assure).toBeVisible();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
+  const quick = page.getByRole('navigation', { name: 'Main destinations' });
+  await expect(quick.getByRole('link')).toHaveCount(4);
+  const destinations = await quick.getByRole('link').or(consoleNavigation.getByRole('link'))
+    .evaluateAll(links => links.map(link => link.getAttribute('href')).sort());
+  expect(destinations).toEqual(['/dashboard', '/lookup', '/discover', '/bulk', '/cases', '/monitor', '/monitor?view=watchlists', '/brands'].sort());
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Toggle navigation' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u })).toHaveAttribute('aria-expanded', 'false');
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 700 });
     await expectNoHorizontalOverflow(page);
@@ -673,9 +688,9 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   }, { destination: '/dashboard' });
   await openDashboardSecondaryWorkspaces(page);
   await page.getByLabel('Domain or URL').fill('https://user:secret@Sub.Example.Invalid:8443/private?token=secret#fragment');
-  await page.getByLabel('Destination').selectOption('external_https');
+  await page.getByLabel('Destination', { exact: true }).selectOption('external_https');
   await page.getByLabel('Disclose', { exact: true }).selectOption('sanitized_url');
-  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Destination', { exact: true }));
   await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await page.getByLabel('Exact endpoint').fill('https://analyst-service.invalid/review');
   await page.getByRole('button', { name: 'Prepare exact preview' }).click();
@@ -714,7 +729,7 @@ test('the privacy-safe browser handoff previews exact third-party disclosure bef
   expect(records.find(record => record.id === 'handoff-case-two')?.manualTrail).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'handoff' })]));
 
   await page.setViewportSize({ width: 320, height: 700 });
-  await expectOptionTextFits(page.getByLabel('Destination'));
+  await expectOptionTextFits(page.getByLabel('Destination', { exact: true }));
   await expectOptionTextFits(page.getByLabel('Disclose', { exact: true }));
   await expectNoHorizontalOverflow(page);
 });
@@ -760,7 +775,7 @@ test('the dashboard reports bounded browser-local counts and recent saved work',
 
   const openCount = page.getByRole('group', { name: 'Review counts' }).getByRole('link', { name: /Open Case$/u });
   await expect(openCount.locator('strong')).toHaveText('1');
-  const recent = page.getByRole('region', { name: 'Recent Cases' });
+  const recent = page.getByRole('region', { name: 'Continue a Case' });
   await expect(recent.getByRole('listitem')).toHaveCount(1);
   await expect(recent.getByRole('listitem').getByRole('link')).toHaveAttribute('href', '/cases?case=case-resolved');
   await expect(page.getByRole('list', { name: 'Items needing attention' }).getByRole('link', { name: /^Open Case for open\.invalid/u }))
@@ -938,6 +953,7 @@ test('workspace selection reuses verified content while preview and merge see pe
     expect(await checksumCalls()).toBe(archive.manifest.sectionCount);
 
     await peer.getByRole('link', { name: 'All Cases', exact: true }).click();
+    await peer.locator('.file-tools > summary').click();
     await peer.getByLabel('Import Cases JSON', { exact: true }).setInputFiles({
       name: 'same-incident.json', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify(archive.sections.cases)),

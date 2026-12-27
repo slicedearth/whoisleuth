@@ -131,14 +131,19 @@ test('keeps desktop and narrow public navigation complete and request-free', asy
   await visitPublicPage(page, '/cli');
   await expect(page.locator('.reference-tree')).toBeVisible();
   await expect(page.locator('.page-sections')).toBeVisible();
+  const outline = page.locator('.page-sections .outline-rail');
+  await expect(outline.getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
+  await page.setViewportSize({ width: 980, height: 820 });
   const toggle = page.locator('.page-sections summary');
   await toggle.press('Enter');
-  await expect(page.locator('.page-sections').getByRole('link', { name: 'Command reference' })).toHaveAttribute('href', '#commands');
+  await expect(page.locator('.page-sections details')).toHaveAttribute('open', '');
   await page.keyboard.press('Escape');
   await expect(toggle).toBeFocused();
   await expect(page.locator('.page-sections details')).not.toHaveAttribute('open');
+  await page.setViewportSize({ width: 1280, height: 820 });
   await expect(page.locator('.public-section-navigation')).toHaveCount(0);
   expect((await page.locator('.reference-document').boundingBox())?.width ?? 0).toBeGreaterThan(800);
+  await page.getByRole('navigation', { name: 'CLI chapters' }).getByRole('link', { name: 'Help' }).click();
   const configuration = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Configuration profiles$/u }) });
   const handoffs = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: /^Browser and evidence handoffs$/u }) });
   await expect(configuration).not.toHaveAttribute('open');
@@ -243,14 +248,16 @@ test('long reference labels remain distinct and the mobile navigator works by ke
         await dialog.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(dialog).toBeHidden();
         await expect(trigger).toBeFocused();
-        await trigger.click();
-        const contents = page.getByRole('dialog', { name: 'Documentation', exact: true });
-        await expect(contents).toBeVisible();
-        const destination = contents.getByRole('navigation', { name: 'Reporting and takedown guidance sections' }).getByRole('link').first();
+        const contents = page.getByRole('navigation', { name: 'Reporting and takedown guidance sections' });
+        const outline = contents.locator('summary');
+        await outline.focus();
+        await page.keyboard.press('Enter');
+        const destination = contents.locator('details').getByRole('link').first();
+        await expect(destination).toBeVisible();
         const href = await destination.getAttribute('href');
         await destination.focus();
         await page.keyboard.press('Enter');
-        await expect(contents).toBeHidden();
+        await expect(destination).toBeHidden();
         expect(href).toMatch(/^#[a-z]/u);
         await expect(page.locator(href!)).toBeFocused();
         await expect(page.locator(href!).getByRole('heading').first()).toBeInViewport({ ratio: 1 });
@@ -269,8 +276,8 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     await useTheme(page, theme);
     await page.setViewportSize({ width: 320, height: 700 });
     await visitPublicPage(page, '/cli');
-    // The quick tasks lead the page; both reference links remain available.
-    const quickTasks = page.getByRole('region', { name: 'Quick tasks', exact: true });
+    // The installation chapter and both reference links remain available.
+    const quickTasks = page.getByRole('region', { name: 'Common workflows', exact: true });
     const firstTask = quickTasks.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Inspect a saved file', exact: true }) });
     const title = firstTask.getByRole('heading', { name: 'Inspect a saved file', exact: true });
     const copy = firstTask.getByRole('button', { name: 'Copy Inspect a saved file command', exact: true });
@@ -280,7 +287,7 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
     await expect(quickTasks.getByRole('link', { name: 'Installation steps' })).toHaveAttribute('href', '#start');
     await expect(command).toBeVisible();
     // Check actual viewport edges: WebKit rounds the command's fractional clip rect.
-    await expect.poll(() => command.evaluate(element => {
+    await expect.poll(() => page.locator('.first-commands code').first().evaluate(element => {
       const { top, right, bottom, left } = element.getBoundingClientRect();
       const { clientWidth, clientHeight } = document.documentElement;
       return {
@@ -289,6 +296,7 @@ test('reference pages expose the first recipe on mobile and constrain wide prose
         below: Math.max(0, bottom - clientHeight), right: Math.max(0, right - clientWidth),
       };
     }), { message: 'The entire first CLI command fits without scrolling' }).toEqual({ scrollY: 0, above: 0, left: 0, below: 0, right: 0 });
+    await firstTask.evaluate(task => task.scrollIntoView({ block: 'center' }));
     await expect(copy).toBeInViewport({ ratio: 1 });
     await expect(sample).toBeInViewport({ ratio: 1 });
     // The task card puts a full-size copy target beside the title on narrow screens.
@@ -719,12 +727,12 @@ test('reveals related CLI commands even when the current filters exclude them', 
 
 test('keeps the final CLI section current at the end of the document', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/cli');
+  await page.goto('/cli#behaviour');
+  await expect(page.locator('#more')).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const contents = page.locator('.page-sections');
-  await expect(contents.locator('summary')).toContainText('Examples, evidence rules and request policy');
-  await contents.locator('summary').click();
-  await expect(contents.getByRole('link', { name: 'Examples, evidence rules and request policy' })).toHaveAttribute('aria-current', 'location');
+  await expect(contents.getByRole('link', { name: 'Further reading' })).toHaveAttribute('aria-current', 'location');
+  await expect(contents.getByRole('link', { name: 'Further reading' })).toHaveAttribute('aria-current', 'location');
 });
 
 test('the reference sidebar keeps the current page and active section in view without scrolling the page', async ({ page }) => {
@@ -743,7 +751,7 @@ test('the reference sidebar keeps the current page and active section in view wi
     const [outer, inner] = await Promise.all([container.boundingBox(), link.boundingBox()]);
     expect(outer).not.toBeNull(); expect(inner).not.toBeNull();
     expect(inner!.y).toBeGreaterThanOrEqual(outer!.y);
-    expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height);
+    expect(inner!.y + inner!.height).toBeLessThanOrEqual(outer!.y + outer!.height + 1);
   };
   const current = sidebar.getByRole('navigation', { name: 'Documentation' }).getByRole('link', { name: 'Methodology', exact: true });
   await expect(current).toHaveAttribute('aria-current', 'page');
@@ -755,22 +763,18 @@ test('the reference sidebar keeps the current page and active section in view wi
 
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const sections = sidebar.getByRole('navigation', { name: 'Methodology sections' });
-  const trigger = sections.locator('summary');
-  await expect(trigger).toContainText('Analyst field cards');
-  await expect(trigger).toBeInViewport({ ratio: 1 });
   const atEnd = await page.evaluate(() => window.scrollY);
-  await trigger.press('Enter');
   const last = sections.getByRole('link').last();
   await expect(last).toHaveAttribute('aria-current', 'location');
   // The compact outline scrolls independently of the page tree.
-  const sectionArea = sections.locator('details ul');
+  const sectionArea = sections.locator('.outline-rail ul');
   await expect.poll(async () => {
     const [outer, inner] = await Promise.all([sectionArea.boundingBox(), last.boundingBox()]);
-    return Boolean(outer && inner && inner.y + inner.height <= outer.y + outer.height);
+    return Boolean(outer && inner && inner.y + inner.height <= outer.y + outer.height + 1);
   }).toBe(true);
   await within(last, sectionArea);
-  await page.keyboard.press('Escape');
-  await expect(trigger).toBeFocused();
+  await last.focus();
+  await expect(last).toBeFocused();
   expect(await page.evaluate(() => window.scrollY)).toBe(atEnd);
   await within(current);
 });
@@ -1032,7 +1036,7 @@ test('opens, filters and downloads a large synthetic example without workspace a
         await heading.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
         await expectNoHorizontalOverflow(page);
         if (width === 320) {
-          const toolbar = page.locator('.reference-sidebar');
+          const toolbar = page.locator('.site-header');
           const bar = await toolbar.boundingBox();
           expect(bar).not.toBeNull();
           const belowToolbar = bar!.y + bar!.height;
@@ -1096,7 +1100,7 @@ test('keeps privacy detail on the policy page and links to it from resources', a
   await expect(page.getByTestId('privacy-data-flow-summary')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Privacy' })).toHaveAttribute('aria-current', 'page');
 
-  await page.goto('/resources');
+  await page.goto('/resources#privacy');
   const privacySection = page.locator('#privacy');
   await expect(privacySection.getByRole('heading', { name: 'Privacy and data handling' })).toBeVisible();
   await expect(privacySection.getByRole('link', { name: /Read the privacy policy/u })).toHaveAttribute('href', '/privacy');

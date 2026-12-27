@@ -257,7 +257,7 @@ test('the parsed result attributes direct and embedded addresses, and the worked
   expect(insideLeft!).toBeGreaterThan(directLeft!);
   await expect(results.getByRole('article', { name: 'Link 2 · inside another link', exact: true })).toContainText('Found insideLink 1');
 
-  const toggle = inspector.getByRole('button', { name: 'Show a fictional example', exact: true });
+  const toggle = inspector.getByRole('button', { name: 'Try this example', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
   const example = inspector.getByRole('region', { name: 'Fictional example', exact: true });
@@ -314,7 +314,7 @@ test('pasted text gets one scoped summary and the worked example opens by its to
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
     await page.setViewportSize({ width, height: 760 });
     await useTheme(page, theme);
-    const show = inspector.getByRole('button', { name: 'Show a fictional example', exact: true });
+    const show = inspector.getByRole('button', { name: 'Try this example', exact: true });
     await show.focus();
     await page.keyboard.press('Enter');
     const hide = inspector.getByRole('button', { name: 'Hide the fictional example', exact: true });

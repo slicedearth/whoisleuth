@@ -161,7 +161,7 @@
                   'tone-good': formatted.tone==='good',
                 }]}>
                   <strong>{formatted.label}</strong><span class="change-kind">{formatted.kind}</span>
-                  <span class="change-values"><span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><span>{formatted.afterText}</span></span>
+                  <span class="change-values"><span><span class="sr-only">Earlier: </span>{formatted.beforeText}</span><span class="change-arrow" aria-hidden="true"><IntelligenceIcon name="arrow-right" size={16} /></span><strong><span class="sr-only">Later: </span>{formatted.afterText}</strong></span>
                 </li>
               {/each}
             </ul>
@@ -222,7 +222,7 @@
   .timeline-badge{overflow-wrap:anywhere;white-space:normal}
   .timeline-detail{border:0;border-top:1px solid var(--border);border-radius:0;background:transparent}
   .evidence{padding-inline:0;border-inline:0;border-radius:0}
-  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values span{overflow-wrap:anywhere;word-break:break-word}.change-arrow{display:grid;place-items:center;color:var(--muted)}
+  .timeline-changes{gap:5px;margin-top:10px}.timeline-change{display:grid;grid-template-columns:minmax(100px,1fr) 80px minmax(0,1fr);gap:8px;padding:7px 9px;border-left:3px solid var(--border);font-size:var(--text-xs)}.timeline-change.tone-danger{border-color:var(--danger)}.timeline-change.tone-warn{border-color:var(--amber)}.timeline-change.tone-good{border-color:var(--accent2)}.change-kind{color:var(--muted);font-size:var(--text-2xs);text-transform:capitalize}.change-values{display:flex;flex-wrap:wrap;gap:4px;min-width:0}.change-values :is(span,strong){overflow-wrap:anywhere;word-break:break-word;min-width:0}.change-values strong{font-weight:660;text-decoration:underline var(--interface-accent);text-underline-offset:3px}.change-arrow{display:grid;place-items:center;color:var(--muted)}
   .timeline-detail{margin-top:10px;padding-block:10px}.timeline-group:not(:last-child){margin-bottom:10px}.timeline-group h4{margin:0 0 6px;color:var(--muted);font:600 var(--text-2xs) var(--mono);letter-spacing:.05em;text-transform:uppercase}.timeline-group dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0;font-size:var(--text-xs)}.timeline-group dt{color:var(--muted)}.timeline-group dd{margin:0;overflow-wrap:anywhere;word-break:break-word}.timeline-filter-note{margin-top:10px}
   @media(max-width:800px){.timeline-change,.timeline-group dl{grid-template-columns:1fr}.timeline-entry-head{align-items:flex-start;flex-direction:column}.timeline-toggle{width:100%;justify-content:flex-start}.change-values{display:grid;grid-template-columns:1fr}.change-arrow :global(svg){transform:rotate(90deg)}}
   @container(max-width:29rem){

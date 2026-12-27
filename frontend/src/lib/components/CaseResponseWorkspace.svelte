@@ -213,7 +213,7 @@
     heading?.focus({ preventScroll: true });
   }
 
-  async function openAdvancedStage(stage: CaseResponseStageId) {
+  export async function openAdvancedStage(stage: CaseResponseStageId) {
     presentationMode = 'advanced';
     await openStage(stage);
   }
@@ -299,8 +299,8 @@
 <section id={sectionId || `case-response-${record.id}`} class="response-workspace" aria-labelledby={`response-title-${record.id}`} tabindex="-1">
   <h2 id={`response-title-${record.id}`} class="visually-hidden">Case evidence, reasoning and actions</h2>
   <div class="presentation-switch" role="group" aria-label="Case response presentation" hidden={activeSection === 'summary' || activeSection === 'history'}>
-    <button type="button" aria-pressed={presentationMode === 'quick'} onclick={() => presentationMode = 'quick'}>Quick</button>
-    <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>Advanced</button>
+    <button type="button" aria-pressed={presentationMode === 'quick'} onclick={() => presentationMode = 'quick'}>Essentials</button>
+    <button type="button" aria-pressed={presentationMode === 'advanced'} onclick={() => presentationMode = 'advanced'}>All tools</button>
   </div>
   <div class="case-section" role="group" hidden={activeSection !== 'summary'} aria-label="Case summary">
   {#if !caseHasWork}
@@ -394,7 +394,7 @@
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'assessment'} aria-label="Case assessment workspace">
         {#if activeSection === 'assessment' || visited.assessment}
-            <CaseAssessmentStage {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} onpreparecorrection={prepareCorrection} />
+            <CaseAssessmentStage allowCheckpointPin {record} {mutationBusy} {persist} {onmessage} mode={presentationMode} onpreparecorrection={prepareCorrection} />
         {/if}
       </div>
       <div class="case-section" role="group" hidden={activeSection !== 'response'} aria-label="Case response workspace">

@@ -371,7 +371,7 @@ test('History always describes the list and the version that the page shows', as
     const section = document.querySelector('#watchlist-history');
     return section && {
       name: section.querySelector('h2')!.textContent!.replace(/^History of /u, ''), busy: section.getAttribute('aria-busy'),
-      domains: Number(/(\d+) current domain/u.exec(section.textContent!)?.[1]), options: [...section.querySelectorAll('option')].slice(1).map(option => option.value.replace(/\d+/u, '')),
+      domains: Number(/(\d+) current domain/u.exec(section.textContent!)?.[1]), options: [...section.querySelectorAll<HTMLOptionElement>('#watchlist-history-domain option')].slice(1).map(option => option.value.replace(/\d+/u, '')),
       latest: section.querySelector('.events article .event-head small')?.textContent ?? null,
     };
   };
@@ -422,7 +422,7 @@ test('a check with many changes shows them a page at a time, with every one of t
       await pages.getByRole('button', { name: 'Next', exact: true }).press('Enter');
       await expect(long.getByText(`Changes ${position} of 60`)).toBeFocused();
     }
-    seen.push(...await long.getByRole('listitem').locator('strong').allTextContents());
+    seen.push(...await long.getByRole('listitem').locator(':scope > strong').allTextContents());
   }
   expect(new Set(seen).size).toBe(60);
   await expect(pages.getByRole('button', { name: 'Next', exact: true })).toHaveAttribute('aria-disabled', 'true');
@@ -573,9 +573,7 @@ test('watchlist history focuses one domain without implying complete coverage', 
 
   await domainHistory.getByRole('button', { name: 'Open case' }).click();
   await expect(page).toHaveURL(/\/cases\?case=/u);
-  await page.getByRole('button', { name: 'Toggle navigation', exact: true }).click();
-  await expect(page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Cases', exact: true })).toHaveAttribute('aria-current', 'page');
-  await page.getByRole('button', { name: 'Close navigation', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Cases', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('article.case-detail')).toContainText('priority.invalid');
   await expect(page.getByRole('status', { name: 'Case workspace action status' })).toContainText('Watchlist history remains separately attributed');
   const returnLink = page.getByRole('link', { name: 'Return to Watchlist history' });

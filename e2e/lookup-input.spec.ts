@@ -22,23 +22,22 @@ test('a single domain can be entered normally', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Run lookup' })).toBeVisible();
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
   await expect(page.getByRole('radio', { name: /Deep/u })).not.toBeChecked();
-  await expect(page.locator('.input-help')).toContainText(/Lists accept commas, semicolons, tabs or new lines/u);
-  await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeVisible();
+  await expect(page.locator('.input-help')).toContainText('Lists: commas or new lines.');
+  const shortcut = page.locator('.shortcut-hint');
+  await expect(shortcut).toBeVisible();
+  await expect(shortcut).toContainText('+Enter');
   const submit = page.getByRole('button', { name: 'Run lookup', exact: true });
   await expect(submit).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
   await expect(submit).toHaveAccessibleDescription('Depth: Fast');
   await page.setViewportSize({ width: 320, height: 640 });
-  await expect(page.getByText('Press Ctrl+Enter or ⌘+Enter to run.')).toBeHidden();
+  await expect(shortcut).toBeHidden();
   await page.getByRole('radio', { name: /Deep/u }).check();
   await expect(submit).toHaveAccessibleDescription('Depth: Deep');
   await query.fill('https://portal.example.test/checkout');
   await page.getByRole('checkbox', { name: /^Collect the selected URL instead of the homepage/u }).check();
   await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
-  const options = page.locator('.optional-sources > summary');
-  await options.click();
-  await expect(options).toContainText('1 selected for Deep');
-  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
   await openLookupOptionalSources(page);
+  await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL');
   await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
   await expect(submit).toHaveAccessibleDescription('Depth: Deep · selected URL · 1 optional source');
   await expectNoHorizontalOverflow(page);
@@ -62,6 +61,7 @@ test('ordinary URL lookup sends only its full hostname and rejects credentials b
   });
   const query = page.locator('#query');
   const submit = page.getByRole('button', { name: 'Run lookup' });
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   for (const task of ['general', 'incident']) {
     await page.locator('.task-guidance').getByLabel('Analyst question').selectOption(task);
     await query.fill('https://synthetic:private@portal.example.test/private-path?private-query=present');
@@ -73,7 +73,7 @@ test('ordinary URL lookup sends only its full hostname and rejects credentials b
   await page.locator('.task-guidance').getByLabel('Analyst question').selectOption('general');
   await query.fill('https://portal.example.test:8443/private-path?private-query=present#private-fragment');
   await submit.click();
-  await expect(page.getByRole('heading', { name: 'Registered', exact: true })).toBeVisible();
+  await expect(page.locator('.result-head .chip')).toContainText('Registered');
   await expect(submit).toBeEnabled();
   expect(requests).toHaveLength(1);
   expect(new URL(requests[0]!).searchParams.get('q')).toBe('portal.example.test');
@@ -85,6 +85,7 @@ test('task guidance recommends evidence depth without submitting a lookup', asyn
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/api/lookup') lookupRequests.push(request.url());
   });
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   const guidance = page.locator('.task-guidance');
   const question = guidance.getByLabel('Analyst question');
   await expect(question).toHaveValue('general');
@@ -123,6 +124,7 @@ test('unanswered Lookup questions link to existing evidence without initiating c
       diagnostics: { version: 8, rdap: { status: 'success' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
     }) });
   });
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   await page.getByLabel('Analyst question').selectOption('incident');
   await page.locator('#query').fill('questions.invalid');
   await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
@@ -164,10 +166,12 @@ test('Check first names one existing unresolved item, links to its exact source 
   const overview = page.getByRole('region', { name: 'Checks and disagreements', exact: true });
   const checkFirst = overview.getByRole('region', { name: 'Check first', exact: true });
   const back = page.getByRole('button', { name: 'Back to question', exact: true });
+  await page.getByRole('radio', { name: /Deep/u }).check();
   const run = async (query: string) => {
     await page.locator('#query').fill(query);
     await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
     await expect(overview).toBeVisible();
+    await page.getByRole('button', { name: 'Review checks and questions' }).click();
   };
   const followAndReturn = async (link: ReturnType<typeof checkFirst.getByRole>, target: string) => {
     await link.focus();
@@ -192,7 +196,7 @@ test('Check first names one existing unresolved item, links to its exact source 
   await expect(checkFirst).toContainText('What does the registration authority establish?');
   const incomplete = checkFirst.getByRole('link', { name: 'Authority-aware availability decision Did not complete', exact: true });
   await expect(incomplete).toHaveAttribute('href', '#registry');
-  await expect(checkFirst).toContainText('Missing evidence doesn’t mean the answer is no.');
+  await expect(incomplete).toHaveAttribute('data-lookup-question-source', '');
   await followAndReturn(incomplete, '#registry');
 
   // Not recorded: no web observation is present in the response, so its state is genuinely unknown.
@@ -261,7 +265,7 @@ test('Check first names one existing unresolved item, links to its exact source 
   await expect(checkFirst).toContainText('Name servers');
   const conflict = checkFirst.getByRole('link', { name: 'Compare the sources Conflicting results', exact: true });
   await expect(conflict).toHaveAttribute('href', '#registry');
-  await expect(checkFirst).toContainText('The order shown doesn’t decide which source is right.');
+  await expect(checkFirst.locator('.check-first-detail')).not.toBeEmpty();
   for (const [width, theme] of [[1280, 'light'], [320, 'dark']] as const) {
     await page.setViewportSize({ width, height: 760 });
     await useTheme(page, theme);
@@ -292,6 +296,7 @@ test('Check first names one existing unresolved item, links to its exact source 
 
 test('acquisition deep-link guidance preserves the route and permits deliberate override', async ({ page }) => {
   await page.goto('/lookup?task=acquisition&depth=fast#query');
+  await page.getByRole('button', { name: 'Analyst question', exact: true }).click();
   const guidance = page.locator('.task-guidance');
   await expect(guidance.getByLabel('Analyst question')).toHaveValue('acquisition');
   await guidance.locator('summary').click();
@@ -351,7 +356,7 @@ test('the query keyboard shortcut uses the validated lookup submission', async (
   const query = page.locator('#query');
   await query.fill('shortcut.example.test');
   await query.press('Control+Enter');
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   expect(lookupRequests).toBe(1);
 });
 
@@ -377,7 +382,7 @@ test('fast lookup mode is explicit and sends the fast contract parameter', async
 
   await page.locator('#query').fill('example.test');
   await expect(page.getByRole('radio', { name: /Fast/u })).toBeChecked();
-  await expect(page.locator('.lookup-mode')).toContainText('Fast checks registration evidence');
+  await expect(page.locator('#lookup-depth-detail')).toContainText('Registration only, with DNS fallback');
 
   const requestPromise = page.waitForRequest((request) => {
     const url = new URL(request.url());
@@ -387,7 +392,7 @@ test('fast lookup mode is explicit and sends the fast contract parameter', async
   await requestPromise;
   await expect(page.getByText(/Fast lookup is checking authoritative registration evidence/u)).toBeVisible();
   releaseLookup?.();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
 });
 
 test('deep lookup reports pending elapsed time and final source settle timing', async ({ page }) => {
@@ -447,9 +452,9 @@ test('deep lookup reports pending elapsed time and final source settle timing', 
   await expect(skeleton).toHaveAttribute('aria-hidden', 'true');
   releaseLookup?.();
 
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   await expect(skeleton).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand details: Source quality evidence' }).click();
+  await page.locator('.local-nav a[href="#source-quality"]').click();
   const coverage = page.getByRole('region', { name: 'Evidence coverage' });
   await expect(coverage).toBeVisible();
   await expect(coverage.getByRole('group', { name: 'Evidence coverage summary' })).toContainText('2.4 s total');
@@ -534,7 +539,7 @@ test('browser-local profile failure does not block collected lookup evidence', a
   await page.locator('#query').fill('local-context.example.test');
   await page.getByRole('button', { name: 'Run lookup' }).click();
 
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
@@ -569,7 +574,7 @@ test('raw RDAP depth is omitted while the projected result remains portable', as
   await page.locator('#query').fill('portable-limit.example.test');
   await page.getByRole('button', { name: 'Run lookup' }).click();
 
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   await expect(page.locator('#result')).toBeVisible();
   await expect(page.getByText(/Portable evidence and readable report exports are unavailable/u)).toHaveCount(0);
   const evidenceDownloadPromise = page.waitForEvent('download');
@@ -905,7 +910,7 @@ test('keeps the current Lookup form and result during console navigation only', 
   await openLookupOptionalSources(page);
   await page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u }).check();
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
 
   const consoleNavigation = page.locator('#console-navigation');
   await consoleNavigation.getByRole('link', { name: /^Dashboard/ }).click();
@@ -915,7 +920,7 @@ test('keeps the current Lookup form and result during console navigation only', 
   await expect(page.getByRole('radio', { name: /Deep/u })).toBeChecked();
   await openLookupOptionalSources(page);
   await expect(page.getByRole('checkbox', { name: /Retrieve security\.txt contacts/u })).toBeChecked();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
   expect(requestCount).toBe(1);
 
   await page.reload();
@@ -1030,11 +1035,11 @@ test('does not show a saved Fast result after a same-domain Deep handoff', async
   await page.locator('#query').fill(domain);
   await page.getByRole('radio', { name: /Fast/u }).check();
   await page.getByRole('button', { name: 'Run lookup' }).click();
-  await expect(page.getByRole('heading', { name: 'registered' })).toBeVisible();
+  await expect(page.locator('.result-head .chip').filter({ hasText: /^Registered\b/u })).toBeVisible();
 
   await page.locator('#console-navigation').getByRole('link', { name: /^Bulk/ }).click();
   await page.locator('#domains').fill(domain);
-  await page.getByLabel('Scan mode').selectOption('deep');
+  await page.getByRole('radio', { name: 'Deep', exact: true }).check();
   await page.getByRole('button', { name: 'Scan 1 domain' }).click();
   await expect(page.locator('.results-table tbody tr')).toHaveCount(1);
   await page.getByRole('button', { name: `Open Lookup for ${domain}`, exact: true }).click();
@@ -1120,7 +1125,7 @@ test(`security.txt ${publication.state} collection retains its route deadline an
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await requestPromise;
 
-  await page.getByRole('button', { name: 'Expand details: Web and DNS evidence' }).click();
+  await page.locator('.local-nav a[href="#web-evidence"]').click();
   const disclosure = page.locator('details.security-txt');
   await expect(disclosure).not.toHaveAttribute('open', '');
   await disclosure.locator('summary').focus();

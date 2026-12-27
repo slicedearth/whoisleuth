@@ -661,7 +661,9 @@ test('shows exact saved website observations and distinct clocks without recolle
   await expect(first.getByText('Complete', { exact: true })).toBeVisible();
   await expect(second.getByText('Partial', { exact: true })).toBeVisible();
   await expect(manager.getByText(/A missing value does not prove/u)).toBeVisible();
-  await expect(manager.getByText('Complete → Partial', { exact: true })).toBeVisible();
+  const coverage = manager.getByRole('listitem').filter({ has: page.locator('code', { hasText: /^completeness$/u }) });
+  await expect(coverage.locator('.value-pair b')).toHaveText(['Earlier', 'Later']);
+  await expect(coverage.locator('.value-pair bdi')).toHaveText(['Complete', 'Partial']);
   for (const theme of ['light', 'dark'] as const) {
     await useTheme(page, theme);
     for (const width of [320, 1280]) {

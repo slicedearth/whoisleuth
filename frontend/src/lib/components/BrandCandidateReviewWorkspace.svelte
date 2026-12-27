@@ -403,7 +403,7 @@
         <p>{inspectedRow.lifecycle.reason}</p>
         {#if inspectedRow.trackedIn.length}<p>Tracked for this Brand in: {inspectedRow.trackedIn.join(', ')}.</p>{/if}
         {#if cases}<CasePriorSightings records={cases} hostname={inspectedRow.candidate.domain} includeCaseDomain />{/if}
-        {#if inspectedRow.declaration}<p>{inspectedRow.declaration}; not a safety verdict.</p>{/if}
+        {#if inspectedRow.declaration}<p>{inspectedRow.declaration}.</p>{/if}
         <h4>Next step</h4>
         <p>Use the selection below to shortlist, record a review decision or preview a Watchlist handoff. Inspection makes no target request.</p>
         <button class="btn" type="button" onclick={() => inspectedRow && toggle(inspectedRow.candidate.domain, !selected.has(inspectedRow.candidate.domain))} disabled={busy || disabled || !ready}>{selected.has(inspectedRow.candidate.domain) ? 'Remove inspected domain from selection' : 'Select inspected domain for review'}</button>

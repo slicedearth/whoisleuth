@@ -176,7 +176,7 @@ export async function openCaseResponseWorkspace(
   await expect(workspace).toBeVisible();
   const presentationControl = workspace
     .getByRole('group', { name: 'Case response presentation' })
-    .getByRole('button', { name: presentation === 'quick' ? 'Quick' : 'Advanced', exact: true });
+    .getByRole('button', { name: presentation === 'quick' ? 'Essentials' : 'All tools', exact: true });
   await expect(presentationControl).toBeVisible();
   if (await presentationControl.getAttribute('aria-pressed') !== 'true') await presentationControl.click();
   await expect(presentationControl).toHaveAttribute('aria-pressed', 'true');

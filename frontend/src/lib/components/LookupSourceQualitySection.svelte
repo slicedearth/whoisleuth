@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ReadingChoice from './ReadingChoice.svelte';
   import LookupEvidenceSection from './LookupEvidenceSection.svelte';
   import LookupFamilySummary from './LookupFamilySummary.svelte';
   import DeferredSurface from './DeferredSurface.svelte';
@@ -14,6 +15,7 @@
 
   type Analysis = ReturnType<typeof buildLookupRouteAnalysis>;
   let {
+    readingTopic=$bindable(''), full=false,
     view,
     analysis,
     surfaces,
@@ -24,6 +26,7 @@
     caseTarget,
     onpolicychange,
   }: {
+    readingTopic?:string; full?:boolean;
     view: LookupViewModel;
     analysis: Analysis;
     surfaces: ReturnType<typeof lookupSectionSurfaces>['source-quality'];
@@ -45,6 +48,7 @@
     lookupEvidenceDepth,
     lookupSummary,
   } = $derived(analysis);
+  const topic=$derived(readingTopic === 'records' ? 'records' : 'quality');
 </script>
 
 <LookupEvidenceSection id="source-quality" title="Source quality" family="quality">
@@ -63,6 +67,9 @@
     onhide={controls.onhide}
   />
   {#if controls.expanded && original}
+    {#if !full}<ReadingChoice title="Source quality" active={topic} choose={value=>readingTopic=value}
+      options={[{key:'quality',label:'Coverage and freshness'},{key:'records',label:'Recorded facts and source routes'}]}/>{/if}
+    <div hidden={!full && topic!=='quality'}>
     <DeferredSurface
       load={surfaces.quality.load}
       loadingLabel="Loading source-quality review…"
@@ -81,6 +88,8 @@
         onpolicychange: onpolicychange,
       }}
     />
+    </div>
+    <div hidden={!full && topic!=='records'}>
     <DeferredSurface
       load={surfaces.facts.load}
       loadingLabel="Loading evidence facts and diagnostics…"
@@ -91,5 +100,6 @@
         hasAssessment: availability.applicable !== false,
       }}
     />
+    </div>
   {/if}
 </LookupEvidenceSection>

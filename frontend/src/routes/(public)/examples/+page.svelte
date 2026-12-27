@@ -32,7 +32,7 @@
 >
   {#snippet actions()}
     <a class="primary" href="/cli">Open the CLI reference</a>
-    <a class="btn" href="/demo">Try the fictional example</a>
+    <a class="btn" href="/demo">Try this example</a>
   {/snippet}
 
   <p class="example-boundary">All examples use fixed fictional data. Opening or downloading them runs no command.</p>

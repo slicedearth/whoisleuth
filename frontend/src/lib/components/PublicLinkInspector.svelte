@@ -92,7 +92,7 @@
     </fieldset>
     <div class="field-head">
       <label for="public-link-input">{kind === 'link' ? 'Link to inspect' : 'Text containing links'}</label>
-      <button class="text-link" type="button" disabled={!ready} aria-expanded={exampleOpen} aria-controls={exampleOpen ? 'public-link-example' : undefined} onclick={() => { exampleOpen = !exampleOpen; }}>{exampleOpen ? 'Hide the fictional example' : 'Show a fictional example'}</button>
+      <button class="text-link" type="button" disabled={!ready} aria-expanded={exampleOpen} aria-controls={exampleOpen ? 'public-link-example' : undefined} onclick={() => { exampleOpen = !exampleOpen; }}>{exampleOpen ? 'Hide the fictional example' : 'Try this example'}</button>
     </div>
     <!-- Follows its toggle so it opens in view, and sits beside the fields where there is room. -->
     {#if exampleOpen && example.state === 'reviewed'}

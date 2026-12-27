@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, isLookupEndpointUrl } from './fixtures';
 import { holdFixtureResponse } from './held-response';
+import { richBulkSessionStore } from '../test/bulk-session-fixture.mts';
 import { currentBrowserLocalDocument, expectNoHorizontalOverflow, migrateLegacyBrowserData, readBrowserLocalCollection, useTheme } from './helpers';
 import { productionChunkPath } from './production-build';
 import { createCase, updateCase } from '../packages/cases/case-model.mts';
@@ -85,7 +86,12 @@ test('operations object scope is independent of report time window and excluded 
   const preparation = await holdFixtureResponse(page, url => url.pathname === workerPath, {
     status: 200, contentType: 'text/javascript', body: await readFile(`frontend/build${workerPath}`),
   });
-  await migrateLegacyBrowserData(page, { 'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: records() } }, { destination: '/monitor', clearStorage: true });
+  // A small review runs synchronously. Exercise the real worker boundary
+  // without changing the three Cases that define the report's scope.
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: records() },
+    'whoisleuth-bulk-sessions-v1': richBulkSessionStore(400),
+  }, { destination: '/monitor', clearStorage: true });
   await preparation.received;
   const disclosure = page.locator('details.monitor-reports');
   const summary = disclosure.locator(':scope > summary');

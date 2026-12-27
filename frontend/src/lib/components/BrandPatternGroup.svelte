@@ -29,7 +29,7 @@
             <div>
               <code>{row.candidate.domain}</code>
               <p>Review status: {row.status.replaceAll('_', ' ')} · {row.lifecycle.reason}</p>
-              {#if row.declaration}<p>Scoped declaration: {row.declaration}; not a safety verdict.</p>{/if}
+              {#if row.declaration}<p>Scoped declaration: {row.declaration}.</p>{/if}
               {#each row.exceptionStates as exception}
                 <p>Exact rule exception for <code>{exception.exception.ruleKey}</code> · {exception.state}: {exception.exception.reason} · expires {formatEvidenceDate(exception.exception.expiresAt)}.</p>
               {/each}

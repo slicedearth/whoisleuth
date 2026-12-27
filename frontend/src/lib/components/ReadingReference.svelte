@@ -95,11 +95,11 @@
 </details>
 
 <style>
-  section,details { margin-block:var(--section-gap);padding-block:16px;scroll-margin-top:6rem;border-top:1px solid var(--border);min-width:0 }
+  section,details { padding-block:var(--section-gap);scroll-margin-top:6rem;border-top:1px solid var(--border);min-width:0 }
   h2,h3,p,dl,dd { margin:0 }
   details { margin-block:0;padding:var(--section-gap) 0;border-inline:0;border-bottom:0;border-radius:0;background:transparent }
   summary { padding:0 0 16px }
-  summary h2 { display:inline;font:700 clamp(1.45rem,2.5vw,1.9rem)/1.3 var(--font-sans) }
+  summary h2 { display:inline }
   h3 { font-size:var(--text-md,1rem) }
   p,dl { margin-top:8px;font-size:var(--text-sm);line-height:1.55;overflow-wrap:anywhere }
   p { color:var(--muted) }

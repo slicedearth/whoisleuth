@@ -1,0 +1,474 @@
+/* Desktop workspace. Narrow containers keep the handheld reading order. */
+@media (max-width: 900px) {
+  .shell .wide-action,
+  .shell .wide-action.wide-action {
+    display: none !important;
+  }
+}
+@media (min-width: 1001px) {
+  .shell .presentation-workspace.with-desk {
+    display: grid;
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr) clamp(
+        310px,
+        var(--panel-width, 374px),
+        min(40vw, calc(100% - 466px))
+      );
+    gap: 20px;
+  }
+  .shell .presentation-workspace.with-desk > .investigation-content {
+    grid-row: 1;
+    grid-column: 1;
+  }
+}
+@media (min-width: 901px) {
+  .shell .desk-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.87rem;
+    min-height: var(--console-control-height);
+  }
+  .shell .desk-trigger span {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .shell .desk-trigger[aria-expanded='true'] {
+    background: var(--selection-surface);
+    border-color: var(--interface-accent);
+  }
+  .shell .report-mode {
+    justify-content: flex-start;
+    gap: 5px 20px;
+  }
+  .shell .report-mode button:last-of-type {
+    margin-left: auto;
+  }
+  .shell .result-root .result-head {
+    margin-top: 10px;
+    padding: 12px 16px;
+    align-items: center;
+  }
+}
+@media (min-width: 901px) {
+  .shell .key-facts .fact-tools {
+    display: flex;
+    align-items: center;
+    gap: 0;
+  }
+  .shell .fact-tools button {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    border: none;
+    background: none;
+    width: 30px;
+    height: 35px;
+    font-size: 0.73rem;
+    padding: 0;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  .shell .fact-tools button:is(:focus-visible, :hover) {
+    background: var(--selection-surface);
+    color: var(--interface-accent);
+    border-radius: 5px;
+  }
+  .shell .key-facts [data-fact-id] .fact {
+    grid-template-columns: 25% minmax(0, 1fr) auto;
+    padding: 8px;
+    gap: 8px;
+  }
+  .shell .key-facts .fact small.wide-action {
+    display: block;
+    font-family: var(--font-sans);
+  }
+  .shell .key-facts .fact bdi {
+    overflow-wrap: anywhere;
+  }
+  .shell .key-facts .fact span,
+  .shell .key-facts .fact small {
+    font-size: var(--type-supporting-size);
+  }
+  .shell .key-facts [data-fact-id].picked {
+    background: var(--selection-surface);
+  }
+  .shell #console-navigation .eyebrow {
+    font-family: var(--font-sans);
+    letter-spacing: 0.015em;
+    text-transform: none;
+    font-size: 0.83rem;
+  }
+  .shell #console-navigation .primaryOnly .eyebrow {
+    clip-path: inset(50%);
+    position: absolute;
+  }
+  .shell #console-navigation .primaryOnly .nav-heading {
+    justify-content: flex-end;
+  }
+  .shell .export-options,
+  .shell .case-more[open] > div {
+    box-shadow: 0 7px 22px #03091a16;
+  }
+}
+@media (min-width: 901px) and (hover: hover) {
+  .key-facts
+    [data-fact-id]:not(:hover, :focus-within, .here)
+    .fact-tools
+    button:first-child:not(:last-child) {
+    opacity: 0;
+  }
+}
+@container facts (min-width:935px) {
+  .shell
+    .key-facts
+    .columns
+    > div:has(.fact-group + .fact-group):not(:has(.qualification:nth-last-of-type(n + 4))) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px;
+    align-items: start;
+  }
+  .shell .key-facts .columns .fact-group + .fact-group {
+    margin: 0;
+  }
+  .shell .key-facts .fact-source {
+    min-height: 60px;
+    align-items: center;
+    gap: 8px;
+  }
+  .shell .key-facts .fact-source h5 {
+    display: block;
+    max-width: 60%;
+    margin: 0;
+  }
+  .shell .key-facts .fact-source small {
+    display: block;
+  }
+}
+@media (min-width: 901px) and (max-height: 840px) {
+  .shell #console-navigation .console-nav-group a,
+  .shell #console-navigation .reference-nav a {
+    min-height: 32px;
+    padding-block: 4px;
+  }
+  .shell #console-navigation .eyebrow {
+    margin-block: 4px;
+  }
+  .shell #console-navigation .console-nav-group {
+    padding-block: 2px;
+    margin: 0;
+  }
+  .shell #console-navigation .session {
+    padding-top: 6px;
+  }
+}
+@media print {
+  .shell .wide-action,
+  .shell .desk-trigger {
+    display: none !important;
+  }
+  .shell .presentation-workspace.with-desk {
+    display: block;
+  }
+}
+@media (min-width: 901px) {
+  .shell .queue.collapsed {
+    margin-block: 4px 10px;
+    padding-block: 6px;
+  }
+  .shell .queue.collapsed .run-summary {
+    gap: 4px 14px;
+    min-height: 38px;
+    padding-block: 2px;
+  }
+  .shell .triage .results-heading {
+    padding: 2px 0;
+    margin-block: 0;
+  }
+  .shell .triage .more-options {
+    display: none;
+  }
+  .shell .triage .result-bar {
+    margin-bottom: 2px;
+  }
+  .shell .triage .result-bar button {
+    min-height: 36px;
+  }
+  .shell .triage .list-tools {
+    padding: 3px 0;
+    gap: 5px 18px;
+  }
+  .shell .triage .results-table thead th {
+    font: 600 var(--type-supporting-size)/1.4 var(--font-sans);
+    letter-spacing: 0.01em;
+    text-transform: none;
+  }
+  .shell .triage .results-table td {
+    padding: 8px;
+    line-height: 1.4;
+    font-size: var(--type-data-size);
+  }
+  .shell .triage .results-table .domain-cell {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 2px 5px;
+    align-items: center;
+  }
+  .shell .triage .results-table .domain-cell > .source-label {
+    grid-column: 1/-1;
+    white-space: normal;
+  }
+  .shell .triage .domain-cell > .mobile-row-toggle {
+    grid-area: 1/3;
+  }
+  .shell .triage .domain-cell .domain {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .shell .triage .domain-cell .domain-content {
+    min-width: 0;
+  }
+  .shell .candidate-scroll th:first-child {
+    min-width: 3.5rem;
+    white-space: nowrap;
+  }
+  .shell .candidate-scroll th:nth-child(2) {
+    min-width: 10rem;
+  }
+  .shell .candidate-scroll th:last-child {
+    min-width: 6rem;
+  }
+  .shell .candidate-scroll td:nth-child(3) {
+    width: 37%;
+  }
+  .shell .candidate-scroll .active td:first-child {
+    border-inline-start: 2px solid var(--interface-accent);
+  }
+  .shell .candidate-grid aside strong {
+    font-size: 1.15rem;
+  }
+  .shell .triage .results-heading h2 {
+    font-size: 1.05rem;
+  }
+  .shell .triage .results-table .source-label {
+    font: 400 0.8rem/1.45 var(--font-sans);
+  }
+  .shell .results-table tr:focus-within {
+    background: var(--panel-raised);
+  }
+  .shell .triage .results-table td .source-label {
+    padding: 0;
+  }
+  .shell .triage .results-table .source-label::before {
+    display: none;
+  }
+  .shell .triage .results-table [data-label='Domain'] .star {
+    align-self: start;
+  }
+  .shell .cockpit .current .review-controls {
+    position: sticky;
+    z-index: 4;
+    top: calc(var(--console-toolbar-height, 64px) + 48px);
+    background: var(--panel);
+    padding-block: 6px;
+  }
+  .shell .cockpit .current .handoffs {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+    margin-top: 18px;
+  }
+  .shell .console-header-actions .command-control {
+    display: grid;
+    align-items: center;
+  }
+  .shell .console-header-actions :is(.workspace-trigger, .desk-trigger, .command-trigger) {
+    align-self: center;
+    box-shadow: none;
+    min-height: 40px;
+  }
+  .shell .console-header-actions .command-trigger {
+    font-size: 0.88rem;
+  }
+  .shell .key-facts .fact-source h5 small {
+    font: 450 0.8rem/1.4 var(--font-sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .shell .key-facts .fact-source {
+    align-items: flex-start;
+    padding-top: 5px;
+  }
+  .shell .key-facts .fact-source a {
+    padding-block: 0;
+  }
+  .shell .key-facts .fact-cue {
+    display: none;
+  }
+  .shell .key-facts .columns {
+    margin-top: 8px;
+  }
+}
+@container lookup (max-width:760px) {
+  .shell .result-root .report-mode .topic-link .full {
+    display: none;
+  }
+  .shell .result-root .report-mode .topic-link .short {
+    display: inline;
+  }
+}
+@media (min-width: 901px) and (max-width: 1199px) {
+  .shell .result-root .report-mode .topic-link .full {
+    display: none;
+  }
+  .shell .result-root .report-mode .topic-link .short {
+    display: inline;
+  }
+}
+@media (min-width: 901px) {
+  .shell .result-root .report-mode .topic-link:has(.full) {
+    min-width: 56px;
+  }
+  .shell .result-root .report-mode {
+    column-gap: 14px;
+  }
+  .shell .with-desk .result-root .report-mode .topic-link .full {
+    display: none;
+  }
+  .shell .with-desk .result-root .report-mode .topic-link .short {
+    display: inline;
+  }
+}
+
+@media (min-width: 901px) {
+  .shell .investigation-content:has(.triage) {
+    row-gap: 6px;
+  }
+  .shell .investigation-content:has(.triage) > .heading {
+    margin-bottom: 0;
+    padding-block: 0;
+  }
+  .shell .queue.card.collapsed {
+    margin-block: 0;
+    padding-block: 0;
+  }
+  .shell .triage .results-heading {
+    margin: 0;
+    min-height: 0;
+  }
+  .shell .triage .list-tools :is(button, select) {
+    min-height: 34px;
+    height: auto;
+    padding-block: 5px;
+  }
+  .shell .triage .bulk-tools {
+    min-height: 36px;
+  }
+  .shell .triage .result-bar {
+    margin: 0;
+  }
+  .shell .triage .results-heading > p {
+    font-size: 0.88rem;
+  }
+  .shell .triage .results-table td[data-label='Registrar'] {
+    overflow-wrap: anywhere;
+  }
+  .shell .triage .results-table td {
+    line-height: 1.35;
+  }
+}
+
+@media (min-width: 901px) {
+  .shell .key-facts .facts-heading {
+    min-height: 44px;
+    gap: 6px 14px;
+  }
+  .shell .facts-heading > .shelf {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    margin-inline-start: auto;
+  }
+  .shell .facts-heading > .shelf > .tools button {
+    min-height: 36px;
+    font-size: 0.85rem;
+  }
+  .shell .facts-heading > .shelf > .tools {
+    gap: 4px 12px;
+  }
+  .shell .facts-heading:has(.shelf) > span:first-of-type {
+    margin: 0;
+  }
+  .shell .site-header {
+    column-gap: 18px;
+  }
+  .shell :is(fieldset label, .mode-options label):has(input[name='lookup-depth']) {
+    position: relative;
+  }
+  .shell input[name='lookup-depth'] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    margin: 0;
+    cursor: pointer;
+  }
+  .shell label:has(input[name='lookup-depth']:focus-visible) {
+    outline: 2px solid var(--interface-accent);
+    outline-offset: 3px;
+  }
+  .shell button.text-link {
+    text-decoration: none;
+    font-weight: 570;
+  }
+  .shell button.text-link:hover,
+  .shell button.text-link:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .shell :is(button, .btn)[aria-pressed='true'] {
+    box-shadow: none;
+  }
+  .shell :is(dialog[open], .desk-panel dialog) {
+    box-shadow: 0 16px 58px #03081330;
+  }
+  .shell .heading .guide {
+    font-family: var(--font-sans);
+  }
+  .shell .triage .result-bar {
+    flex-wrap: wrap;
+  }
+  .shell .triage #result-output-toggle {
+    font: 570 0.9rem/1.4 var(--font-sans);
+    white-space: nowrap;
+    color: var(--interface-accent);
+    padding: 4px;
+    border: none;
+    background: transparent;
+    min-height: 36px;
+  }
+  .shell .triage #result-output-toggle[aria-expanded='true'] {
+    background: var(--selection-surface);
+  }
+  .shell .list.card.current {
+    background: var(--selection-surface);
+  }
+  .shell .results-table tr.marked td,
+  .shell .results-table tr.marked:hover td {
+    background: var(--selection-surface);
+  }
+  .shell .key-facts .picked .fact {
+    background: var(--selection-surface);
+  }
+  :root:not([data-contrast='high']) .shell #console-navigation {
+    background: color-mix(in srgb, var(--panel-raised) 52%, var(--bg));
+  }
+  :root[data-theme='light'] .shell #console-navigation {
+    background: color-mix(in srgb, var(--bg) 93%, #69889a);
+  }
+}
+@media (min-width: 901px) and (max-width: 1110px) {
+  .shell .facts-heading .shelf .tools button:not(:first-child, :last-child) {
+    padding-inline: 0;
+  }
+}

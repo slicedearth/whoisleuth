@@ -38,7 +38,7 @@
       </span>
     </summary>
     <div class="body evidence-body">
-      <p>Compare already-collected point-in-time DNS and TLS evidence. A mismatch is a review lead, not evidence of improper issuance or compromise.</p>
+      <p>The current DNS policy may differ from the one in force when the certificate was issued.</p>
       <div class="findings">
         {#each visible as finding (finding.id)}
           <article>
@@ -70,7 +70,6 @@
               {/if}
             {/each}
           </div>
-          <p>These parameters are current DNS policy, not a record of how the observed certificate was issued.</p>
         </details>
       {/if}
       <ul>{#each review.limitations as limitation}<li>{limitation}</li>{/each}</ul>
@@ -90,7 +89,6 @@
   .authorization-parameters{margin-top:10px;border-top:1px solid var(--border)}
   .authorization-parameters summary{padding:10px 0;color:var(--text);font:650 var(--text-xs) var(--font-heading);cursor:pointer}
   .authorization-parameters>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  .authorization-parameters>p{margin:9px 0 0;color:var(--muted);font-size:var(--text-2xs);line-height:1.45}
   article p,article small{display:block;color:var(--muted);font-size:var(--text-xs);line-height:1.45}
   dl{display:grid;gap:5px;margin:9px 0}
   dl div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:7px}

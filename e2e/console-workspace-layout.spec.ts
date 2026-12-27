@@ -18,10 +18,10 @@ test('desktop rail keeps labelled destinations across workspaces and restores fu
   await page.setViewportSize({ width: 1520, height: 880 });
   await page.goto('/dashboard');
   const sidebar = page.locator('#console-navigation');
-  const rail = sidebar.getByRole('button', { name: 'Collapse navigation' });
+  const rail = page.getByRole('button', { name: 'Collapse navigation' });
   const initial = await sidebar.evaluate(node => node.clientWidth);
   await rail.press('Enter');
-  await expect(sidebar.getByRole('button', { name: 'Expand navigation' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeFocused();
   expect(await sidebar.evaluate(node => node.clientWidth)).toBeLessThan(initial / 2);
   for (const [name, family] of [['Lookup', 'investigation'], ['Discover', 'triage'], ['Brands', 'management']] as const) {
     const link = sidebar.getByRole('link', { name, exact: true });
@@ -36,9 +36,10 @@ test('desktop rail keeps labelled destinations across workspaces and restores fu
   await page.keyboard.press('Escape');
   await expect(appearance).toBeHidden();
   await page.setViewportSize({ width: 320, height: 700 });
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(sidebar.getByRole('link', { name: 'Cases', exact: true }).locator('strong')).toBeVisible();
-  await expect(sidebar.locator('.rail-toggle')).toBeHidden();
+  await page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u }).click();
+  await expect(sidebar.getByRole('link', { name: 'Brands', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main destinations' }).getByRole('link', { name: 'Cases' })).toBeVisible();
+  await expect(page.locator('.rail-toggle')).toBeHidden();
   await expectNoHorizontalOverflow(page);
 });
 
@@ -120,19 +121,18 @@ test('optional Case covers and workspace markers stay temporary and retain exact
   await expect(cover.locator('.cover-context time')).toHaveAttribute('datetime', '2026-09-05T00:00:00.000Z');
   await expect(cover.locator('time.updated')).toHaveAttribute('datetime', '2026-09-20T00:00:00.000Z');
   await expect(header).toHaveAttribute('href', href!);
-  const workspace = page.getByRole('note', { name: 'Active workspace', exact: true });
-  const storage = page.locator('.console-context details.context-settings');
+  const workspace = page.getByRole('button', { name: /^Workspace: /u });
+  const storage = page.locator('#workspace-panel');
   await expect(storage).toHaveJSProperty('open', false);
-  await expect(storage.getByText('Workspace marker', { exact: true })).not.toBeVisible();
-  await storage.locator(':scope > summary').focus();
-  await storage.locator(':scope > summary').press('Enter');
-  await storage.getByText('Workspace marker', { exact: true }).click();
-  const marker = storage.getByRole('combobox', { name: 'Temporary marker', exact: true });
-  await expect(marker).toHaveValue('none');
-  await marker.selectOption('violet');
-  await expect(workspace.locator('.workspace-marker.violet')).toHaveCount(1);
+  const marker = storage.getByRole('radio', { name: 'violet' });
+  await workspace.press('Enter');
+  await expect(storage.getByRole('radio', { name: 'none' })).toBeChecked();
+  await marker.check();
+  await page.keyboard.press('Escape');
+  await expect(workspace).toBeFocused();
+  await expect(workspace.locator('.tab-marker.violet')).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(marker).toHaveValue('violet');
+  await expect(workspace.locator('.tab-marker.violet')).toBeVisible();
   expect(await readBrowserLocalCollection(page, 'cases')).toEqual(retained);
   expect(await page.evaluate(() => ({ local: Object.entries(localStorage).sort(), session: Object.entries(sessionStorage).sort() }))).toEqual(before);
   for (const width of [320, 1280]) for (const theme of ['light', 'dark'] as const) {
@@ -146,20 +146,20 @@ test('optional Case covers and workspace markers stay temporary and retain exact
   }
   await page.reload();
   await expect(covers).not.toBeChecked();
-  await storage.locator(':scope > summary').click();
-  await storage.getByText('Workspace marker', { exact: true }).click();
-  await expect(marker).toHaveValue('none');
+  await workspace.click();
+  await expect(storage.getByRole('radio', { name: 'none' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await page.goto('/dashboard#workspaces');
   const created = await createWorkspace(page, 'Temporary marker check');
   await switchWorkspace(page, created.name);
-  await storage.locator(':scope > summary').click();
-  await storage.getByText('Workspace marker', { exact: true }).click();
-  await expect(marker).toHaveValue('none');
+  await workspace.click();
+  await expect(storage.getByRole('radio', { name: 'none' })).toBeChecked();
+  await page.keyboard.press('Escape');
   const archive = await openArchive(page, true);
   await expect(archive.locator('.workspace-scope').getByRole('combobox')).toHaveCount(0);
 });
 
-test('Monitor tabs keep names and counts together as they wrap without changing the selected view', async ({ page }) => {
+test('Monitor tabs keep names and counts together as they scroll without changing the selected view', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/monitor');
   const inbox = page.getByRole('tab', { name: /^Inbox/u });
@@ -186,16 +186,16 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
     const before = page.url();
     await tabs.getByRole('tab').last().locator('.tab-label').evaluate(element => { element.textContent = 'A substantially longer translated navigation label'; });
     await expect.poll(() => tabs.evaluate(list => {
-      const bounds = list.getBoundingClientRect();
       const buttons = [...list.querySelectorAll('[role="tab"]')];
-      return buttons.length === 4 && new Set(buttons.map(element => element.getBoundingClientRect().top)).size > 1
+      return buttons.length === 4 && list.scrollWidth > list.clientWidth
+        && new Set(buttons.map(button => button.getBoundingClientRect().top)).size === 1
         && buttons.every(button => {
           const box = button.getBoundingClientRect();
           const parts = [...button.querySelectorAll('.tab-label, .tab-count')];
           if (parts.length !== 2) return false;
           const label = parts[0]!.getBoundingClientRect(), count = parts[1]!.getBoundingClientRect();
           const gap = Math.max(count.left - label.right, label.left - count.right);
-          return box.left >= bounds.left - 1 && box.right <= bounds.right + 1 && gap >= 3 && gap <= 10
+          return box.width <= list.clientWidth + 1 && gap >= 3 && gap <= 10
             && parts.every(part => part.getBoundingClientRect().left >= box.left && part.getBoundingClientRect().right <= box.right
               && part.scrollWidth <= part.clientWidth + 1);
         });
@@ -207,6 +207,8 @@ test('Monitor tabs keep names and counts together as they wrap without changing 
     const last = tabs.getByRole('tab').last();
     await expect(last).toBeFocused();
     await expect(last).toHaveAttribute('aria-selected', 'true');
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
     // Selection updates optimistically; reload only after navigation commits.
     await expect(page).toHaveURL(url => url.pathname === '/monitor' && url.searchParams.get('view') === 'rules');
     await page.reload();
@@ -249,7 +251,7 @@ test('an empty Tools destination creates a profile and returns focus to its save
   await page.getByLabel('Official domains', { exact: true }).fill('official.example');
   await page.getByRole('button', { name: 'Save profile', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Edit Navigation profile/u })).toBeFocused();
-  await expect(page.locator('#brand-workbench')).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Domain controls', exact: true })).toBeEnabled();
   await expect(page.getByRole('tab', { name: 'Tools', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -292,7 +294,7 @@ for (const theme of ['light', 'dark'] as const) {
         expect(box!.x).toBeGreaterThanOrEqual(0);
         expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
       }
-      for (const control of await page.locator('.top-actions > button, .top-actions > label, #brand-workbench').all()) {
+      for (const control of await page.locator('.top-actions > button, .top-actions > label, .workbench-launcher button').all()) {
         const box = await control.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.height).toBeGreaterThanOrEqual(44);
@@ -325,7 +327,7 @@ for (const theme of ['light', 'dark'] as const) {
       await page.evaluate(() => window.scrollTo(0, 0));
       if (captureVisualEvidenceEnabled()) { await page.screenshot({ path: testInfo.outputPath(`monitor-${theme}-${viewport.width}.png`) }); }
       if (viewport.width < 500) {
-        const toggle = page.getByRole('button', { name: 'Toggle navigation', exact: true });
+        const toggle = page.getByRole('button', { name: /^(?:Open navigation|More destinations)$/u });
         await toggle.click();
         const navigation = page.getByRole('navigation', { name: 'Console', exact: true });
         await expect(navigation).toBeInViewport();
@@ -389,7 +391,7 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
         await expect(details).toHaveAttribute('aria-expanded', 'true');
         await expect(risk.getByLabel(`Risk factors for ${targets[0]}:`)).toBeVisible();
       }
-      for (const field of [page.locator('#domains'), page.getByLabel('Scan mode'), page.getByLabel('Request pacing')]) {
+      for (const field of [page.locator('#domains'), page.getByRole('group', { name: 'Scan mode' }), page.getByRole('group', { name: 'Request pacing' })]) {
         const box = await field.boundingBox();
         expect(box).not.toBeNull();
         expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -406,10 +408,11 @@ test('Bulk keeps collection and result controls readable with a header-aware vie
       await page.mouse.move(viewport.width - 30, viewport.height - 60);
       if (scroll.available >= scroll.delta) {
         await page.mouse.wheel(0, scroll.delta);
-        await expect.poll(async () => nav.evaluate(element => {
-          const top = element.getBoundingClientRect().top;
-          const header = document.querySelector('.shell > header')?.getBoundingClientRect().bottom;
-          return header !== undefined && top >= header && top <= header + 9;
+        await expect.poll(() => nav.evaluate(element => {
+          const header = document.querySelector('.shell > header')!.getBoundingClientRect().bottom;
+          const bar = element.closest('.result-bar')!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return bar.top >= header - 1 && bar.top <= header + 9 && box.top >= bar.top && box.bottom <= bar.bottom + 1;
         })).toBe(true);
       } else {
         expect(viewport.height).toBeGreaterThan(1080);

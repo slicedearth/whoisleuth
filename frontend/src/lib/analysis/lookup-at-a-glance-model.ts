@@ -75,8 +75,8 @@ const AGGREGATE_SPECS: readonly AggregateSpec[] = Object.freeze([
     matches: (fact: DecisionFact) => fact.id.startsWith(EVIDENCE_PREFIX)
       && fact.evidenceState === 'observed',
     label: (count: number) => `complete check${count === 1 ? '' : 's'}`,
-    explanation: 'These bounded collectors or derived checks returned an observed usable result. Complete describes evidence collection, not whether the domain is safe.',
-    assistiveText: (count: number) => `${count} complete check${count === 1 ? '' : 's'}. Observed evidence is available; it does not establish safety, legitimacy, ownership, or a favourable result.`,
+    explanation: 'These checks returned usable evidence.',
+    assistiveText: (count: number) => `${count} complete check${count === 1 ? '' : 's'}. Usable evidence is available.`,
     presentation: DECISION_FACT_PRESENTATION_DESCRIPTORS.evidenceState.observed,
     emptyMessage: 'No evidence check returned an observed usable result.',
     destination: SOURCE_QUALITY_DESTINATION,
@@ -89,8 +89,8 @@ const AGGREGATE_SPECS: readonly AggregateSpec[] = Object.freeze([
         || fact.evidenceState === 'unavailable'
         || fact.evidenceState === 'unknown'),
     label: (count: number) => `limited check${count === 1 ? '' : 's'}`,
-    explanation: 'These checks are partial, unavailable, or unknown. Unsupported, not collected, and not observed in bounded evidence checks remain in Source quality but are not included in this count.',
-    assistiveText: (count: number) => `${count} limited check${count === 1 ? '' : 's'}. Partial, unavailable, or unknown evidence requires review and does not establish absence or safety.`,
+    explanation: 'These checks returned partial results or no usable answer. See Source quality for skipped and unsupported checks.',
+    assistiveText: (count: number) => `${count} limited check${count === 1 ? '' : 's'}. Some evidence is missing or incomplete.`,
     presentation: DECISION_FACT_PRESENTATION_DESCRIPTORS.evidenceState.partial,
     emptyMessage: 'No evidence check is currently partial, unavailable, or unknown.',
     destination: SOURCE_QUALITY_DESTINATION,
@@ -101,8 +101,8 @@ const AGGREGATE_SPECS: readonly AggregateSpec[] = Object.freeze([
     matches: (fact: DecisionFact) => fact.id.startsWith(DECISION_PREFIX)
       && fact.consistency === 'contradictory',
     label: (count: number) => `disagreement${count === 1 ? '' : 's'}`,
-    explanation: 'These separately attributed sources report different values. Source order does not resolve a disagreement automatically, and complete collection can still contain one.',
-    assistiveText: (count: number) => `${count} disagreement${count === 1 ? '' : 's'}. Separately attributed observations conflict, and their stable display order does not assign authority.`,
+    explanation: 'The sources report different values. Compare their scope and dates.',
+    assistiveText: (count: number) => `${count} disagreement${count === 1 ? '' : 's'}. Sources report different values.`,
     presentation: DECISION_FACT_PRESENTATION_DESCRIPTORS.consistency.contradictory,
     emptyMessage: 'No retained source comparison currently reports a disagreement.',
     destination: SOURCE_QUALITY_DESTINATION,
@@ -113,8 +113,8 @@ const AGGREGATE_SPECS: readonly AggregateSpec[] = Object.freeze([
     matches: (fact: DecisionFact) => fact.id.startsWith(DECISION_PREFIX)
       && fact.consistency === 'unknown',
     label: (count: number) => `unresolved item${count === 1 ? '' : 's'}`,
-    explanation: 'These comparisons remain incomplete or indeterminate. Open an item to review the separately attributed evidence that still needs interpretation.',
-    assistiveText: (count: number) => `${count} unresolved item${count === 1 ? '' : 's'}. The attributed evidence remains incomplete or indeterminate and supports no resolved conclusion.`,
+    explanation: 'These comparisons need more evidence.',
+    assistiveText: (count: number) => `${count} unresolved item${count === 1 ? '' : 's'}. More evidence is needed.`,
     presentation: DECISION_FACT_PRESENTATION_DESCRIPTORS.consistency.unknown,
     emptyMessage: 'No retained comparison is currently marked incomplete or indeterminate.',
     destination: SOURCE_QUALITY_DESTINATION,

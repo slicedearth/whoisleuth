@@ -65,13 +65,15 @@
     event.preventDefault();
     onclose();
   }
+  let split=$state(33);
 </script>
 
 <svelte:window onkeydown={keydown} />
 <section class="workbench" aria-label={label} bind:this={root} bind:clientWidth={width}>
-  <div class={['workbench-layout', { inspecting: selected !== null }]}>
+  <div style:--split={split+'%'} class={['workbench-layout', { inspecting: selected !== null }]}>
     <div class="workbench-queue" bind:this={queuePane} tabindex="-1" aria-label={`${label} queue`}>
       {@render queue()}
+      {#if selected!==null}<input class="divider" type="range" min="25" max="52" bind:value={split} aria-label={label+' queue width'} title="Adjust queue width"/>{/if}
     </div>
     <div class="workbench-reading" hidden={selected === null} data-presentation={presentation?.current ?? 'desk'} bind:this={readingPane}>
       {#if selected !== null}
@@ -117,4 +119,10 @@
   }
   @media print { header button { display: none; } .workbench-queue { max-height: none; } }
   @media (forced-colors: active) { .workbench-queue :global(.inspected) { outline: 1px solid CanvasText; outline-offset: -1px; } }
+  .divider{display:none}
+  @container workbench (min-width:701px){
+    .workbench-layout.inspecting{grid-template-columns:minmax(13rem,var(--split, 33%)) minmax(0,1fr)}
+    .workbench-layout .divider{display:block;max-width:100%;width:100%;height:12px;opacity:.65;margin:8px auto 0;accent-color:var(--interface-accent)}
+    .workbench-layout .divider:is(:hover,:focus){opacity:1}
+  }
 </style>
