@@ -321,8 +321,8 @@ function assertHistoricalQuality(entry: Record<string, unknown>, version: number
   })) throw new TypeError('Watch conditions require Watchlist schema 8; historical evidence was not reinterpreted.');
   if (version !== null && version < 8 && Array.isArray(entry.history) && entry.history.some(event => {
     const changes = plainRecord(event)?.changes;
-    return Array.isArray(changes) && changes.some(change => { const row = plainRecord(change); return row && (Object.hasOwn(row, 'observedAt') || Object.hasOwn(row, 'source')); });
-  })) throw new TypeError('The time and publisher of a recorded change require Watchlist schema 8; historical evidence was not reinterpreted.');
+    return Array.isArray(changes) && changes.some(change => { const row = plainRecord(change); return row && ['observedAt', 'source', 'riskModelVersion'].some(key => Object.hasOwn(row, key)); });
+  })) throw new TypeError('The time, publisher and risk model of a recorded change require Watchlist schema 8; historical evidence was not reinterpreted.');
   if (version !== null && version < 8 && [entry.results, entry.baseline].some(rows => Array.isArray(rows) && rows.some(value => {
     const row = plainRecord(value);
     return row && Object.hasOwn(row, 'observedAtBasis');

@@ -89,6 +89,9 @@ function buildWatchlistRows(
       truncated: sourceOmittedRows > 0,
       limitations: [
         ...limits,
+        ...(change.field === 'riskScore' ? [change.riskModelVersion === undefined
+          ? 'The version of the risk model that gave these scores was not recorded, so they cannot be compared with any other score.'
+          : `Risk model v${change.riskModelVersion} gave both scores. They cannot be compared with a score from another version.`] : []),
         'The earlier value is the last comparable retained baseline and may predate the immediately preceding watchlist check.',
         ...(change.observedAt ? [] : ['The time at which this domain itself was observed was not recorded. Only the time of the list check is known.']),
         ...(state === 'incomplete'

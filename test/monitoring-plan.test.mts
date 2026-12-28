@@ -573,6 +573,32 @@ test('an offline review records exactly the changes that were printed, and a lat
   assert.deepEqual(again.items.map((item: { domain: string; changes: number }) => [item.domain, item.changes]), [['alpha.example', 1], ['beta.example', 4]]);
 });
 
+test('an offline review names the risk model of each score and joins no two of them', async t => {
+  const h = await localHarness(t, selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' }));
+  let title = 'Parked';
+  h.setCollect(async () => { const base = await h.healthy(); return { ...base, availability: { ...base.availability, pageTitle: title } }; });
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  h.advance(24); title = 'Sign in';
+  assert.equal((await h.run(['--approve-network'])).code, 0);
+  // Local checks give no score, so a state with scores comes from a record that already held them.
+  const state = await h.readState(), member = state.scheduler.watchlists[0].entry.outstanding.members[0], step = member.changes[0].steps[0];
+  for (const version of [{ riskModelVersion: 1 }, { riskModelVersion: 2 }, {}]) {
+    member.changes.push({ field: 'riskScore', source: null, ...version, before: 10, steps: [80, 10].map(value => ({ ...step, n: ++member.n, value })) });
+  }
+  await writeFile(h.state, JSON.stringify(state));
+  const text = await h.review();
+  assert.equal(text.code, 0, text.stderr);
+  for (const model of ['v1', 'v2']) assert.ok(text.stdout.includes(`Risk score (model ${model}): 10 → 80 → 10 (back to the earlier value)`), text.stdout);
+  assert.match(text.stdout, /Risk score \(model not recorded\): 10 → 80 → 10$/mu);
+  const report = JSON.parse((await h.review(['--json'])).stdout);
+  const fields = report.items[0].fields as Array<{ label: string; riskModelVersion?: number | null; reversed: boolean }>;
+  assert.deepEqual(fields.filter(field => field.riskModelVersion !== undefined).map(field => [field.riskModelVersion, field.reversed]), [[1, true], [2, true], [null, false]]);
+  assert.equal(report.items[0].latestCheck.state, 'unconfirmed');
+  const recorded = await h.review(['--acknowledge', report.reviewCode, '--json']);
+  assert.equal(recorded.code, 0, recorded.stderr);
+  assert.equal(JSON.parse(recorded.stdout).waitingDomains, 0);
+});
+
 test('a review that cannot own the state file leaves it unchanged', async t => {
   const h = await localHarness(t, selection({ One: entry(['alpha.example']) }, { purpose: 'configuration' }));
   let mail = false;

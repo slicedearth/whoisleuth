@@ -253,10 +253,10 @@
           {#if opened}<p class="note relation">{sharedMemberText(opened, row.domain)}</p>{/if}
           {#if row.setAside}<p class="note"><strong>Set aside in the review inbox.</strong> {row.lifecycle.reason}</p>{/if}
           {#if changes.length}
-            <ul class="changes">{#each changes.slice(0, SHOWN_FIELDS) as item (item.field + item.source)}{@render change(item)}{/each}</ul>
+            <ul class="changes">{#each changes.slice(0, SHOWN_FIELDS) as item (item.label + item.source)}{@render change(item)}{/each}</ul>
             {#if changes.length > SHOWN_FIELDS}
               <details><summary>{changes.length - SHOWN_FIELDS} more changed {changes.length - SHOWN_FIELDS === 1 ? 'field' : 'fields'}</summary>
-                <ul class="changes">{#each changes.slice(SHOWN_FIELDS) as item (item.field + item.source)}{@render change(item)}{/each}</ul>
+                <ul class="changes">{#each changes.slice(SHOWN_FIELDS) as item (item.label + item.source)}{@render change(item)}{/each}</ul>
               </details>
             {/if}
           {/if}

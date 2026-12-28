@@ -1,6 +1,6 @@
 # Privacy notice
 
-Last updated: 27 December 2026.
+Last updated: 28 December 2026.
 
 This notice describes the public WHOISleuth deployment. A self-hosted operator
 must adapt it when hosting, authentication, enabled providers, retention or
@@ -172,7 +172,10 @@ earlier value, up to four later values with the time that domain was checked,
 and a count. The list also records when each Brand's changes were last reviewed.
 For reviewed changes and for values that were left out, it keeps their number
 and short codes calculated from them, so that another copy of the list can be
-compared without bringing them back.
+compared without bringing them back. A changed risk score also keeps the version
+of the risk model that gave it. The recent history keeps that version too, and a
+deliberately scheduled watchlist includes it. Older records do not name a
+version, and none is filled in.
 This detail can include page titles, registrar names, nameservers and dates. It
 is included in watchlist exports and workspace backups. Keeping it makes no
 additional requests. Watchlists are saved, exported and backed up in a compact

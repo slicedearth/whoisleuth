@@ -198,7 +198,7 @@ for (const [label, codecOf] of [
     const { codec } = await codecOf(), collections = [WATCHLISTS_COLLECTION, ANALYST_REVIEW_STATE_COLLECTION], part = await workspace(codec, { collections }), ordinary = await workspace(codec, { collections });
     const decide = ({ provider }: typeof part, item: AnalystReviewItem, shown?: WatchlistCollection, rationale = 'Expected change.') => {
       const { name, ...request } = item.watchlistReview!, input = { disposition: 'resolved' as const, rationale, reviewedAt: NOW, expiresAt: '2026-08-01T00:00:00.000Z' };
-      const change: WatchlistEdit = { kind: 'review', name, requests: [{ ...request, token: request.token, reviewedAt: NOW }] };
+      const change: WatchlistEdit = { kind: 'review', name, requests: [{ ...request, token: request.token, reviewedAt: NOW, requireConfirmation: true }] };
       return provider.updateMany(collections, (current, amended) => {
         const lists = current.get('watchlists') as WatchlistCollection, state = current.get('analyst_review_state') as AnalystReviewStateStore;
         const next = amended?.has('watchlists') ? { watchlists: lists, reviewState: setAnalystReviewDecision(state, item, input) } : applyWatchlistReviewDecision({ watchlists: lists, reviewState: state }, item, input);
@@ -213,10 +213,14 @@ for (const [label, codecOf] of [
     assert.deepEqual([part.storage.commits, part.calls.opened, saved.state.records.length], [1, 1, 1], 'only the decisions were opened');
     const next = await decide(part, second!, saved.lists);
     assert.deepEqual(next, await decide(ordinary, second!));
-    const held = structuredClone(part.storage.held);
-    await assert.rejects(decide(part, second!, next.lists), (cause: Error) => cause.message === refusal(() => applyWatchlistEdit(structuredClone(next.lists), review(saved.lists, 0, 1))));
-    await assert.rejects(decide(part, rows(next.lists)[0]!.item, next.lists, ''));
-    assert.deepEqual([part.storage.held, part.storage.commits], [held, 2]);
+    const stores = [part, ordinary], held = stores.map(({ storage }) => structuredClone(storage.held));
+    // The same decision again is out of date in both, and both refuse it for the same reason.
+    const refused = (decision: Promise<unknown>) => decision.then(() => assert.fail('the decision was accepted'), (cause: Error) => cause.message);
+    const [reason, expectedReason] = [await refused(decide(part, second!, next.lists)), await refused(decide(ordinary, second!))];
+    assert.equal(reason, expectedReason);
+    assert.match(reason, /no review was recorded/u);
+    for (const store of stores) await assert.rejects(decide(store, rows(next.lists)[0]!.item, store === part ? next.lists : undefined, ''));
+    assert.deepEqual(stores.map(({ storage }) => [storage.held, storage.commits]), held.map(value => [value, 2]));
   });
 }
 

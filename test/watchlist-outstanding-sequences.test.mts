@@ -15,7 +15,7 @@ import {
 import { packedMemberSize, packWaitingChanges, WatchlistDomains } from '../packages/workspace/watchlist-packed.mts';
 import { applyWatchlistReviewDecision, projectWatchlistReviews } from '../packages/monitoring/watchlist-context-review.mts';
 import { emptyAnalystReviewStateStore } from '../packages/monitoring/analyst-review-state.mts';
-import { createScheduledWatchlist } from '../packages/monitoring/scheduled-monitor-model.mts';
+import { createScheduledWatchlist, projectHostedWatchlistEntry } from '../packages/monitoring/scheduled-monitor-model.mts';
 import { brokenConditionText, conditionEvidence, confirmableWatchConditions, previewWatchConditions, reviewWatchConditions } from '../packages/workspace/watch-condition-review.mts';
 import { setWatchDomainContexts } from '../packages/workspace/candidate-watch-handoff.mts';
 import { buildWorkspaceArchive, mergeReadyWorkspaceArchiveData, previewWorkspaceArchive } from '../packages/workspace/workspace-archive.mts';
@@ -258,6 +258,137 @@ test('only a later equal value from the same publisher confirms a waiting change
   assert.ok(view(shortened)!.shortened);
   assert.match(status(shortened).detail, /cannot be compared/u);
   assert.doesNotMatch(status(shortened).detail, /Still the same/u);
+});
+
+type Scored = readonly [hour: number, score: number, model: unknown, title?: string];
+const scoredRow = ([hour, riskScore, riskModelVersion, pageTitle = 'Site A2']: Scored) => row(A, hour, { pageTitle, riskScore, riskModelVersion });
+const scored = (lists: WatchlistCollection, ...checks: readonly Scored[]) => checks.reduce((saved, check) => save(saved, [scoredRow(check)], check[0]), lists);
+/** One check changed the page title and the score, and the same version of the risk model gave both scores. */
+const titleAndScore = (model = 1) => scored({}, [0, 10, model, 'Site A'], [2, 80, model]);
+const scores = (lists: WatchlistCollection) => outstandingChangeSummaries(view(lists)!).filter(item => item.field === 'riskScore').map(item => [item.riskModelVersion, item.values, item.reversed]);
+/** The same list after each way in which it can be saved and read again. */
+const everyCopy = async (lists: WatchlistCollection): Promise<WatchlistCollection[]> => [lists, reread(lists), imported({}, lists), await restore({}, lists), await restore(lists, lists),
+  reread(applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', projectHostedWatchlistEntry(lists.Review!))))];
+
+test('only a score from the same risk model confirms, contradicts or reverses an earlier score', async () => {
+  const same = /Still the same at the latest check/u, other = /different value/u;
+  const cases: readonly { later: Scored; confirmed: boolean; scores: readonly unknown[] }[] = [
+    { later: [3, 80, 1], confirmed: true, scores: [[1, '10 → 80', false]] },
+    { later: [3, 80, 2], confirmed: false, scores: [[1, '10 → 80', false]] },
+    { later: [3, 60, 2], confirmed: false, scores: [[1, '10 → 80', false]] },
+    { later: [3, 10, 2], confirmed: false, scores: [[1, '10 → 80', false]] },
+    { later: [3, 80, null], confirmed: false, scores: [[1, '10 → 80', false]] },
+    { later: [3, 10, undefined], confirmed: false, scores: [[1, '10 → 80', false]] },
+  ];
+  for (const item of cases) for (const lists of await everyCopy(scored(titleAndScore(), item.later))) {
+    const label = JSON.stringify(item.later), { detail, completeness } = inbox(lists, 400)[0]!.item;
+    assert.deepEqual(scores(lists), item.scores, label);
+    assert.deepEqual([same.test(detail), completeness], item.confirmed ? [true, 'complete'] : [false, 'partial'], label);
+    assert.doesNotMatch(detail, other, label);
+    assert.doesNotMatch(detail, /back to the earlier value/u, label);
+    assert.match(detail, /Risk score \(model v1\): 10 → 80/u, label);
+  }
+  // The same model still shows that a score returned, and that a newer copy holds another one.
+  const returned = scored(titleAndScore(), [3, 10, 1]);
+  for (const lists of await everyCopy(returned)) assert.deepEqual(scores(lists), [[1, '10 → 80 → 10', true]]);
+  assert.match(inbox(imported(titleAndScore(), scored({}, [4, 60, 1])))[0]!.item.detail, other);
+  assert.doesNotMatch(inbox(imported(titleAndScore(), scored({}, [4, 60, 2])))[0]!.item.detail, other);
+});
+
+test('scores from two risk models stay apart through later checks, reviews and copies', async () => {
+  const first = titleAndScore(), changed = scored(first, [3, 80, 2], [4, 10, 2]);
+  const apart = [[1, '10 → 80', false], [2, '80 → 10', false]];
+  for (const lists of await everyCopy(changed)) {
+    assert.deepEqual(scores(lists), apart);
+    assert.equal(view(lists)!.count, 3);
+    // Every listed change has a name of its own, which is also how the page tells them apart.
+    const listed = outstandingChangeSummaries(view(lists)!).map(item => [item.label, item.source].join());
+    assert.equal(new Set(listed).size, 3);
+    assert.doesNotMatch(inbox(lists, 400)[0]!.item.detail, /back to the earlier value|different value|Still the same/u);
+    assert.deepEqual(imported(lists, changed), reread(lists), 'the same changes are not added twice');
+    assert.deepEqual(previewWatchConditions(lists.Review!, A, ['no_mail']).others, [{ label: 'Page title', count: 1 }, { label: 'Risk score', count: 2 }]);
+  }
+  assert.deepEqual(scores(scored(changed, [5, 80, 2])), [[1, '10 → 80', false], [2, '80 → 10 → 80', true]]);
+  // Copies that were checked apart, each with its own model, keep both.
+  assert.deepEqual(scores(imported(scored(first, [3, 80, 2], [4, 10, 2]), scored(first, [5, 30, 1]))), [[1, '10 → 80 → 30', false], [2, '80 → 10', false]]);
+
+  // A review covers exactly the scores that were shown, and the model is part of what was shown.
+  const stale = [{ domain: A, brandProfileId: null, token: outstandingReviewToken(view(first)!), reviewedAt: at(100) }];
+  assert.equal(view(reviewWatchlistChanges(scored(first, [3, 80, 2]), 'Review', stale)), null, 'a later score that changed nothing leaves the shown changes as they were');
+  const reviewed = reread(reviewWatchlistChanges(changed, 'Review', stale));
+  assert.deepEqual(shown(reviewed), ['Risk score (model v2): 80 → 10'], 'the later change was not shown and still waits');
+  assert.equal(new Set([titleAndScore(1), titleAndScore(2)].map(lists => outstandingReviewToken(view(lists)!))).size, 2);
+  assert.equal(new Set([titleAndScore(1), titleAndScore(2)].map(lists => view(lists)!.evidence)).size, 2);
+  // Resolving asks for confirming evidence. Marking as reviewed does not.
+  const resolve = (lists: WatchlistCollection, item = inbox(lists)[0]!.item) => applyWatchlistReviewDecision({ watchlists: lists, reviewState: emptyAnalystReviewStateStore() }, item,
+    { disposition: 'resolved', rationale: 'Checked the recorded change.', reviewedAt: at(200) });
+  const confirmed = scored(first, [3, 80, 1]), open = inbox(confirmed)[0]!.item;
+  assert.equal(view(resolve(confirmed).watchlists), null);
+  for (const later of [[4, 80, 2], [4, 60, 2], [4, 80, null]] as const) {
+    const lists = scored(confirmed, later);
+    assert.throws(() => resolve(lists), /cannot resolve/u);
+    assert.throws(() => resolve(lists, open), /no review was recorded/u, 'an item that was opened before the later check does not resolve it either');
+    assert.equal(view(review(lists)), null);
+  }
+});
+
+test('scores that were saved without their risk model stay listed and are never confirmed or reversed', async () => {
+  const withoutModel = (lists: WatchlistCollection): WatchlistCollection => {
+    const copy = structuredClone(lists.Review!);
+    for (const change of [...copy.history.flatMap(event => event.changes), ...copy.outstanding?.members.flatMap(member => member.changes) ?? []]) delete change.riskModelVersion;
+    return reread({ Review: copy });
+  };
+  const old = withoutModel(scored(titleAndScore(), [3, 10, 1])), later = scored(old, [4, 10, 1]);
+  // The names and the review token are those that the earlier format gave.
+  assert.deepEqual([outstandingReviewToken(view(old)!), view(old)!.evidence], ['3.5a6d0dfb4ac5ffd343e6207f', '8a884982f04c']);
+  const { outstanding: _none, ...entry } = old.Review!;
+  const published = { ...entry, history: entry.history.map(event => ({ ...event, changes: event.changes.map(({ observedAt: _at, source: _source, ...change }) => change) })) };
+  const document = { schema: 'whoisleuth.watchlists', version: 7, watchlists: { Review: published } }, upgraded = normalizeWatchlistStore(document).watchlists;
+  for (const start of [old, later, upgraded, scored(upgraded, [4, 10, 1])]) for (const lists of await everyCopy(start)) {
+    const { detail, completeness } = inbox(lists, 400)[0]!.item;
+    assert.deepEqual(scores(lists), [[null, '10 → 80 → 10', false]]);
+    assert.match(detail, /Risk score \(model not recorded\): 10 → 80 → 10/u);
+    assert.doesNotMatch(detail, /back to the earlier value|different value|Still the same|Found by/u);
+    assert.equal(completeness, 'partial');
+  }
+  // A later change under a known model starts its own sequence beside them.
+  assert.deepEqual(scores(scored(later, [5, 80, 1], [6, 10, 1])), [[null, '10 → 80 → 10', false], [1, '10 → 80 → 10', true]]);
+  // A version that is not valid is unknown, and the published format never recorded one.
+  for (const riskModelVersion of [null, 0, -1, 1.5, 1_001, '1']) {
+    const copy = structuredClone(titleAndScore().Review!), fields = [...copy.history.flatMap(event => event.changes), ...copy.outstanding!.members[0]!.changes].filter(change => change.field === 'riskScore');
+    for (const change of fields) Object.assign(change, { riskModelVersion });
+    assert.deepEqual(scores(reread({ Review: copy })), [[null, '10 → 80', false]], String(riskModelVersion));
+    assert.ok(normalizeWatchlistEntry(copy).history.every(event => event.changes.every(change => !Object.hasOwn(change, 'riskModelVersion'))));
+  }
+  const claimed = structuredClone(document);
+  for (const change of claimed.watchlists.Review.history.flatMap(event => event.changes)) if (change.field === 'riskScore') change.riskModelVersion = 1;
+  assert.throws(() => normalizeWatchlistStore(claimed), /schema 8/u);
+});
+
+test('many versions of the risk model keep a bounded record that still counts every change', () => {
+  let lists = scored({}, [0, 10, 1, 'Site A']), changes = 0;
+  for (let model = 1; model <= 9; model++) {
+    lists = scored(lists, [model * 3, 10, model], [model * 3 + 1, 80, model], [model * 3 + 2, 10, model]);
+    changes += 2;
+    const waitingView = view(lists)!, kept = scores(lists);
+    assert.equal(waitingView.count, changes + 1, 'the title and every score change are still counted');
+    assert.deepEqual(kept.map(([version]) => version), Array.from({ length: Math.min(4, model) }, (_, index) => Math.max(1, model - 3) + index), 'the latest versions keep their values');
+    assert.deepEqual(waitingView.shortened?.fields ?? [], model > 4 ? ['riskScore'] : []);
+    assert.deepEqual(reread(lists), lists, 'the saved record reads back as it was');
+    assert.deepEqual(imported(lists, lists), lists);
+  }
+  // Two copies with different versions join within the same bound.
+  const base = titleAndScore(), left = scored(base, [3, 10, 2], [4, 80, 2], [5, 10, 3], [6, 80, 3]), right = scored(base, [7, 10, 4], [8, 80, 4], [9, 10, 5], [10, 80, 5]);
+  const merged = imported(left, right);
+  assert.equal(scores(merged).length, 4);
+  assert.equal(view(merged)!.count, 6);
+  assert.deepEqual(imported(merged, right), merged);
+  // A supplied record with more sequences than that is read within it too.
+  const supplied = structuredClone(base.Review!), member = supplied.outstanding!.members[0]!, score = member.changes.find(change => change.field === 'riskScore')!;
+  member.changes.push(...Array.from({ length: 9 }, (_, index) => ({ ...score, riskModelVersion: index + 2, steps: score.steps.map(step => ({ ...step, n: index + 3 })) })));
+  const read = reread({ Review: supplied });
+  assert.deepEqual([scores(read).length, view(read)!.count], [4, 11]);
+  assert.deepEqual(reread(read), read);
 });
 
 test('a preview keeps the publisher of every registration change', () => {

@@ -51,6 +51,8 @@ export interface OutstandingChange {
   field: string;
   /** The publisher of a registration value. Null when the earlier format did not record one, or for other evidence. */
   source: OutstandingSource;
+  /** The version of the risk model that gave every score here. Absent when it was not recorded, or for other evidence. */
+  riskModelVersion?: number;
   /** The last comparable value before the first change that is still listed. Absent when that value was not kept. */
   before?: unknown;
   /** The kept changes in order of arrival. A reversal is a change. */
@@ -97,6 +99,7 @@ export interface ObservedWatchlistChange {
   domain: string;
   field: string;
   source: OutstandingSource;
+  riskModelVersion?: number;
   before: unknown;
   after: unknown;
   /** The domain's own observation time, or null when it is not known. */
@@ -109,6 +112,8 @@ export type ReviewContexts = (domain: string) => readonly (string | null)[];
 export interface OutstandingRules {
   /** The canonical stored value, or undefined when it is not valid for the field. */
   value: (field: string, value: unknown) => unknown;
+  /** The recorded version of the risk model, or undefined when it is not known or the field is not a score. */
+  riskModel: (field: string, version: unknown) => number | undefined;
   knownField: (field: string) => boolean;
 }
 
@@ -133,7 +138,10 @@ function ordinal(value: unknown): number | null {
   return Number.isSafeInteger(value) && Number(value) > 0 && Number(value) <= MAX_ORDINAL ? Number(value) : null;
 }
 
-const chainKey = (change: Pick<OutstandingChange, 'field' | 'source'>) => `${change.field}\0${change.source ?? ''}`;
+/** What one sequence is about. Two publishers, or two versions of the risk model, never share a sequence. */
+type Subject = Pick<OutstandingChange, 'field' | 'source' | 'riskModelVersion'>;
+const subjectOf = ({ field, source, riskModelVersion }: Subject): Subject => ({ field, source, ...(riskModelVersion === undefined ? {} : { riskModelVersion }) });
+const chainKey = ({ field, source, riskModelVersion }: Subject) => `${field}\0${source ?? ''}\0${riskModelVersion ?? ''}`;
 const times = (values: readonly (string | null)[]) => values.filter((time): time is string => time !== null).sort();
 
 const NAME_RE = /^[a-f0-9]{12}$/u, SET_RE = /^[1-9]\d{0,15}:[a-f0-9]{12}$/u;
@@ -147,14 +155,15 @@ const sumNames = (names: readonly string[]) => names.reduce((total, name) => (to
 const setKey = (total: number, sum: string) => `${total}:${sum}`;
 
 type StepIdentity = Pick<OutstandingStep, 'at' | 'recordedBy' | 'value'>;
-const stepName = (change: Pick<OutstandingChange, 'field' | 'source'>, prior: string, step: StepIdentity) =>
-  digest([change.field, change.source, prior, step.value, step.at, step.at === null ? step.recordedBy ?? null : null]);
+/** A change without a recorded model keeps the name that earlier records already gave it. */
+const stepName = ({ field, source, riskModelVersion }: Subject, prior: string, step: StepIdentity) =>
+  digest([field, source, prior, step.value, step.at, step.at === null ? step.recordedBy ?? null : null, ...(riskModelVersion === undefined ? [] : [riskModelVersion])]);
 
 /**
- * Names one change by its field, publisher, both values and time. The name is a short digest. Equal names are read as the
- * same change, which is overwhelmingly likely but not certain.
+ * Names one change by its field, publisher, risk model, both values and time. The name is a short digest. Equal names are
+ * read as the same change, which is overwhelmingly likely but not certain.
  */
-export function outstandingChangeName(change: Pick<OutstandingChange, 'field' | 'source' | 'before'>, step: StepIdentity): string {
+export function outstandingChangeName(change: Subject & Pick<OutstandingChange, 'before'>, step: StepIdentity): string {
   return stepName(change, digest(change.before), step);
 }
 
@@ -163,8 +172,8 @@ export function emptyWatchlistOutstanding(from: string | null = null, earlier: W
 }
 
 function change(value: OutstandingChange): OutstandingChange {
-  const { field, source, before, steps, skipped = [], unconfirmed = 0 } = value;
-  return { field, source, ...(before === undefined ? {} : { before }), steps, ...(skipped.length ? { skipped } : {}), ...(unconfirmed ? { unconfirmed: count(unconfirmed) } : {}) };
+  const { before, steps, skipped = [], unconfirmed = 0 } = value;
+  return { ...subjectOf(value), ...(before === undefined ? {} : { before }), steps, ...(skipped.length ? { skipped } : {}), ...(unconfirmed ? { unconfirmed: count(unconfirmed) } : {}) };
 }
 
 /** The name of the value before one kept change. */
@@ -434,7 +443,8 @@ export function outstandingOccurrence(view: Pick<OutstandingView, 'domain' | 'br
 /** Identifies what was shown. A review with this token cannot cover a change that arrived later. */
 export function outstandingReviewToken(view: OutstandingView): string {
   const shown = JSON.stringify([view.domain, view.brandProfileId,
-    view.changes.map(value => [value.field, value.source, value.before === undefined ? [] : [value.before], value.steps, value.skipped ?? []]), view.shortened]);
+    view.changes.map(({ field, source, before, steps, skipped = [], riskModelVersion }) =>
+      [field, source, before === undefined ? [] : [before], steps, skipped, ...(riskModelVersion === undefined ? [] : [riskModelVersion])]), view.shortened]);
   return `${view.through}.${sha256IdentityHex(new TextEncoder().encode(shown)).slice(0, 24)}`;
 }
 
@@ -541,23 +551,23 @@ export function recordOutstandingChanges(previous: WatchlistOutstanding, check: 
     let n = kept.n;
     const changes = new Map(kept.changes.map(value => [chainKey(value), value]));
     const moved = new Set<string>();
-    for (const { field, source, before, after: value, at } of observed) {
-      const key = chainKey({ field, source });
+    for (const item of observed) {
+      const { before, after: value, at } = item, key = chainKey(item);
       n = Math.min(n + 1, MAX_ORDINAL);
-      changes.set(key, boundSteps(addStep(changes.get(key), { field, source, before },
+      changes.set(key, boundSteps(addStep(changes.get(key), { ...subjectOf(item), before },
         { n, at, ...(at === null && check.at ? { recordedBy: check.at } : {}), mode: check.mode, value }), reviewEdges(kept.reviews)));
       moved.add(key);
     }
     if (check.checked.has(domain)) for (const [key, value] of changes) {
       if (!moved.has(key)) changes.set(key, change({ ...value, unconfirmed: check.confirms(domain, value) ? 0 : (value.unconfirmed ?? 0) + 1 }));
     }
-    members.set(domain, { ...kept, n, changes: [...changes.values()] });
+    members.set(domain, boundModels({ ...kept, n, changes: [...changes.values()] }));
   }
   return { ...previous, from: previous.from ?? check.at, members: [...members.values()] };
 }
 
 /** Add one change to its sequence. When its earlier value is not the latest kept one, it names that value instead of joining them. */
-function addStep(chain: OutstandingChange | undefined, item: Pick<OutstandingChange, 'field' | 'source' | 'before'>, step: OutstandingStep, prior = digest(item.before)): OutstandingChange {
+function addStep(chain: OutstandingChange | undefined, item: Subject & Pick<OutstandingChange, 'before'>, step: OutstandingStep, prior = digest(item.before)): OutstandingChange {
   if (!chain) return change({ ...item, steps: [item.before === undefined ? { ...step, prior } : step] });
   return change({ ...chain, steps: [...chain.steps, digest(chain.steps.at(-1)!.value) === prior ? step : { ...step, prior }], unconfirmed: 0 });
 }
@@ -657,7 +667,23 @@ export function mergeOutstanding(
 
 function boundMember({ shortened = [], ...member }: OutstandingMember): OutstandingMember {
   const edges = reviewEdges(member.reviews), runs = foldRuns(shortened, edges, joinSummaries);
-  return { ...member, changes: member.changes.map(value => boundSteps(value, edges)), ...(runs.length ? { shortened: runs } : {}) };
+  return boundModels({ ...member, changes: member.changes.map(value => boundSteps(value, edges)), ...(runs.length ? { shortened: runs } : {}) });
+}
+
+/** A field has one sequence for each risk model. Only as many of the latest keep their values as one sequence keeps changes. */
+function boundModels(member: OutstandingMember): OutstandingMember {
+  const byField = new Map<string, OutstandingChange[]>();
+  for (const value of member.changes) {
+    const key = chainKey({ field: value.field, source: value.source });
+    byField.set(key, [...byField.get(key) ?? [], value]);
+  }
+  const latest = ({ steps, skipped = [] }: OutstandingChange) => Math.max(...[...steps, ...skipped].map(item => item.n));
+  const dropped = new Set([...byField.values()].flatMap(values => values.length > MAX_WATCHLIST_OUTSTANDING_STEPS
+    ? [...values].sort((left, right) => latest(right) - latest(left)).slice(MAX_WATCHLIST_OUTSTANDING_STEPS) : []));
+  if (!dropped.size) return member;
+  const { domain, n, changes, shortened = [], ...rest } = member;
+  const runs = entriesOf({ changes: [...dropped] }).map(entry => ({ ...entry.run, fields: [...entry.fields] }));
+  return { domain, n, changes: changes.filter(value => !dropped.has(value)), shortened: foldRuns([...shortened, ...runs], reviewEdges(member.reviews), joinSummaries), ...rest };
 }
 
 /** Everything that both copies hold, at its full length. */
@@ -685,7 +711,7 @@ function withMissingChanges(mine: OutstandingMember, other: OutstandingMember, c
     const { prior: named, mayRepeat: _before, ...step } = chain.steps[index]!;
     const value = named === undefined ? index ? chain.steps[index - 1]!.value : chain.before : undefined;
     const prior = priorOf(chain, index), counted = before.get(key!)?.map(({ fields: _fields, ...run }) => run);
-    const longer = addStep(changes.get(key!), { field: chain.field, source: chain.source, before: value }, { ...step, n, ...(counted ? { prior } : {}), ...(missing.mayRepeat ? { mayRepeat: true as const } : {}) }, prior);
+    const longer = addStep(changes.get(key!), { ...subjectOf(chain), before: value }, { ...step, n, ...(counted ? { prior } : {}), ...(missing.mayRepeat ? { mayRepeat: true as const } : {}) }, prior);
     changes.set(key!, counted ? change({ ...longer, skipped: [...longer.skipped ?? [], ...counted] }) : longer);
     before.delete(key!);
   }
@@ -860,7 +886,7 @@ export function normalizeWatchlistOutstanding(value: unknown, rules: Outstanding
     const n = Math.max(ordinal(row.n) ?? 0, ...[...chains.values()].flatMap(value => [...value.steps, ...value.skipped ?? []]).concat(shortened).map(item => item.n));
     if (!n || !chains.size && !shortened.length) continue;
     const sets = [...new Set(Array.isArray(row.sets) ? row.sets.slice(-MAX_WATCHLIST_OUTSTANDING_SETS).filter((key): key is string => typeof key === 'string' && SET_RE.test(key)) : [])];
-    members.set(domain, { domain, n, changes: [...chains.values()], ...(shortened.length ? { shortened } : {}), reviews: reviews.filter(review => review.through <= n), ...(sets.length ? { sets } : {}) });
+    members.set(domain, boundModels({ domain, n, changes: [...chains.values()], ...(shortened.length ? { shortened } : {}), reviews: reviews.filter(review => review.through <= n), ...(sets.length ? { sets } : {}) }));
   }
   return { from: normalizeExplicitIsoTimestamp(input.from), earlier: input.earlier, members: [...members.values()] };
 }
@@ -890,7 +916,8 @@ function readChange(value: Record<string, unknown>, field: string, rules: Outsta
     if (prior === undefined && (!steps.length && before === undefined || skipped.some(run => run.n > last && run.n < n))) return null;
     steps.push({ n, at, ...(recordedBy ? { recordedBy } : {}), mode: step.mode as OutstandingMode, value: observed, ...(prior ? { prior } : {}), ...(step.mayRepeat === true ? { mayRepeat: true as const } : {}) });
   }
-  return change({ field, source: value.source as OutstandingSource, before, steps, skipped, unconfirmed: count(value.unconfirmed) });
+  const riskModelVersion = rules.riskModel(field, value.riskModelVersion);
+  return change({ field, source: value.source as OutstandingSource, ...(riskModelVersion === undefined ? {} : { riskModelVersion }), before, steps, skipped, unconfirmed: count(value.unconfirmed) });
 }
 
 function readNamesLeft(value: unknown): OutstandingNames | null {

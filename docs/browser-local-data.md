@@ -130,6 +130,14 @@ as newer. When the codes can neither match such a change nor rule it out, it is
 listed and marked as possibly reviewed before. Changes in the last 12 checks also
 record the domain's own check time and, for a registration value, its source.
 
+A changed risk score records the version of the risk model that gave both
+scores, in the last 12 checks and in the changes that await a review. Scores
+from different versions are kept as separate changes, for the four latest
+versions of each domain. Older ones are counted without their values. A later
+score can confirm, contradict or reverse an earlier one only when the same
+version gave both. Records from before this was kept do not name a version. Their
+scores stay listed, and no later check confirms them.
+
 A Brand context can also hold up to six fixed watch conditions, each with the
 time of the check that confirmed it and, for a registrar or nameservers, the
 value and source at that time. They are removed when the condition, its context

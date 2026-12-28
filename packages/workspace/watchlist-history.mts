@@ -93,6 +93,8 @@ export interface WatchlistChange {
   observedAt?: string | null;
   /** The publisher that both registration values came from. */
   source?: RegistrationSupplier;
+  /** The version of the risk model that gave both scores. Absent when it was not recorded, or for other fields. */
+  riskModelVersion?: number;
 }
 
 export interface WatchlistHistoryEvent {
@@ -483,17 +485,25 @@ export function hasComparableSupplier(field: string, source: string | null | und
   return !isRegistrationField(field) || Boolean(source && (!row || registrationFieldSource(row, field) === source));
 }
 
+/** The recorded version of the risk model that gave a score. Undefined when it is not known, and for every other field. */
+const scoreModel = (field: string, version: unknown): number | undefined => field === 'riskScore' ? normalizeRiskModelVersion(version) ?? undefined : undefined;
+
+/** Two scores can only be compared when the same known version of the risk model gave both. */
+export function hasComparableModel({ field, riskModelVersion }: Pick<OutstandingChange, 'field' | 'riskModelVersion'>, row: WatchlistComparableRecord): boolean {
+  return field !== 'riskScore' || riskModelVersion !== undefined && scoreModel(field, row.riskModelVersion) === riskModelVersion;
+}
+
 export type WaitingValueCheck = 'found' | 'confirmed' | 'different' | 'unconfirmed' | 'unordered';
 
 /**
- * What a saved row shows about the latest value of a waiting change. Only the same field from the same known publisher can
- * confirm it, and only a row observed after the change can be a later check.
+ * What a saved row shows about the latest value of a waiting change. Only the same field from the same known publisher, or a
+ * score from the same known risk model, can confirm it, and only a row observed after the change can be a later check.
  */
 export function checkWaitingValue(change: OutstandingChange, row: WatchlistComparableRecord | undefined): WaitingValueCheck {
   const step = latestOutstandingStep(change), observedAt = memberObservedAt(row), changedBy = step.at ?? step.recordedBy ?? null;
   if (!row || !observedAt || !changedBy || observedAt < changedBy || observedAt === changedBy && step.at === null) return 'unordered';
   const value = comparableWatchlistValue(change.field, row);
-  const comparable = value !== undefined && hasComparableSupplier(change.field, change.source, row);
+  const comparable = value !== undefined && hasComparableSupplier(change.field, change.source, row) && hasComparableModel(change, row);
   const equal = comparable && valuesEqual(change.field, step.value, value);
   if (observedAt === changedBy) return equal ? 'found' : 'unordered';
   return equal ? 'confirmed' : comparable ? 'different' : 'unconfirmed';
@@ -612,14 +622,12 @@ export function diffWatchlistBaseline(
       const before = previous[field];
       const after = next[field];
       if (!isComparable(field, before, previous) || !isComparable(field, after, next)) continue;
-      if (field === 'riskScore' && (
-        !Number.isInteger(previous.riskModelVersion)
-        || previous.riskModelVersion !== next.riskModelVersion
-      )) continue;
+      const riskModelVersion = scoreModel(field, next.riskModelVersion);
+      if (field === 'riskScore' && (riskModelVersion === undefined || previous.riskModelVersion !== riskModelVersion)) continue;
       if (valuesEqual(field, before, after)) continue;
       const source = isRegistrationField(field) ? registrationFieldSource(next, field) : null;
       changes.push({ domain: next.domain, field, before, after, ...classifyWatchlistChange(field, before, after),
-        observedAt: memberObservedAt(next), ...(source ? { source } : {}) });
+        observedAt: memberObservedAt(next), ...(source ? { source } : {}), ...(riskModelVersion === undefined ? {} : { riskModelVersion }) });
     }
   }
   return changes;
@@ -686,6 +694,7 @@ function sanitizeStoredChange(value: unknown): WatchlistChange | null {
   const after = normalizeStoredFieldValue(change.field, change.after);
   if (before === undefined || after === undefined) return null;
   const source = isRegistrationField(change.field) && ['rdap', 'whois', 'dns'].includes(change.source as string) ? change.source as RegistrationSupplier : null;
+  const riskModelVersion = scoreModel(change.field, change.riskModelVersion);
   return {
     domain,
     field: change.field,
@@ -697,6 +706,7 @@ function sanitizeStoredChange(value: unknown): WatchlistChange | null {
       : 'neutral',
     ...(change.observedAt === undefined ? {} : { observedAt: normalizeExplicitIsoTimestamp(change.observedAt) }),
     ...(source ? { source } : {}),
+    ...(riskModelVersion === undefined ? {} : { riskModelVersion }),
   };
 }
 
@@ -1014,6 +1024,7 @@ export function appendWatchlistScan(
 
 const OUTSTANDING_RULES: OutstandingRules = {
   value: normalizeStoredFieldValue,
+  riskModel: scoreModel,
   knownField: field => Object.hasOwn(FIELD_LABELS, field),
 };
 
@@ -1028,8 +1039,8 @@ export function watchlistReviewContexts(entry: { domainMetadata?: readonly Watch
 }
 
 /** The same change in the waiting record. What an earlier format did not record stays unknown there. */
-const waitingChange = ({ domain, field, before, after, source, observedAt }: WatchlistChange): ObservedWatchlistChange =>
-  ({ domain, field, before, after, source: source ?? null, at: observedAt ?? null });
+const waitingChange = ({ domain, field, before, after, source, observedAt, riskModelVersion }: WatchlistChange): ObservedWatchlistChange =>
+  ({ domain, field, before, after, source: source ?? null, at: observedAt ?? null, ...(riskModelVersion === undefined ? {} : { riskModelVersion }) });
 
 /**
  * Changes awaiting review. A list saved before they were recorded can offer only what its bounded history still holds, so
@@ -1060,6 +1071,12 @@ export function outstandingWeight(member: OutstandingMember): number {
 
 export function watchlistFieldLabel(field: string): string {
   return FIELD_LABELS[field] || field;
+}
+
+/** The name of one recorded change. A score also names its risk model, because scores from two models do not follow each other. */
+export function watchlistChangeLabel({ field, riskModelVersion }: Pick<WatchlistChange, 'field' | 'riskModelVersion'>): string {
+  const label = watchlistFieldLabel(field);
+  return field === 'riskScore' ? `${label} (${riskModelVersion === undefined ? 'model not recorded' : `model v${riskModelVersion}`})` : label;
 }
 
 export function formatWatchlistValue(field: string, value: unknown): string {

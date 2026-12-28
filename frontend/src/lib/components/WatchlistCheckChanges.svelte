@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import Pagination from '#lib/components/Pagination.svelte';
   import type { WatchlistEvent } from '#lib/watchlists.ts';
-  import { formatWatchlistValue, watchlistFieldLabel } from '../../../../packages/workspace/watchlist-history.mts';
+  import { formatWatchlistValue, watchlistChangeLabel } from '../../../../packages/workspace/watchlist-history.mts';
 
   let { changes, check, page = $bindable(1) }: {
     changes: WatchlistEvent['changes'];
@@ -28,8 +28,8 @@
 </script>
 
 {#if pageCount > 1}<p class="position" tabindex="-1" bind:this={position}>Changes {(first + 1).toLocaleString('en-AU')} to {(first + shown.length).toLocaleString('en-AU')} of {changes.length.toLocaleString('en-AU')} retained in this check</p>{/if}
-<ul>{#each shown as change}<li class={change.tone}><strong>{change.domain}</strong><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small>
-  <ObservationMenu lookup item={{tool:'Monitor',target:change.domain,subject:change.domain,field:watchlistFieldLabel(change.field),source:'Watchlist change',value:formatWatchlistValue(change.field,change.after),time:null,note:'Previous: '+formatWatchlistValue(change.field,change.before)}}/></li>{/each}</ul>
+<ul>{#each shown as change}<li class={change.tone}><strong>{change.domain}</strong><span>{watchlistChangeLabel(change)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small>
+  <ObservationMenu lookup item={{tool:'Monitor',target:change.domain,subject:change.domain,field:watchlistChangeLabel(change),source:'Watchlist change',value:formatWatchlistValue(change.field,change.after),time:null,note:'Previous: '+formatWatchlistValue(change.field,change.before)}}/></li>{/each}</ul>
 <Pagination {currentPage} {pageCount} {setPage} ariaLabel="Pages of changes, {check}" announcePage={false} />
 
 <style>

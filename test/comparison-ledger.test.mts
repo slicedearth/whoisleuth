@@ -895,6 +895,26 @@ describe('retained comparison adapters', () => {
     assert.match(pageTitle?.limitations.join(' ') ?? '', /does not retain field-level completeness/iu);
   });
 
+  test('states which risk model gave the scores of a retained watchlist change', () => {
+    const score = { field: 'riskScore', before: 10, after: 80, kind: 'high_risk', tone: 'danger' };
+    const input = {
+      watchlists: {
+        Scores: {
+          updatedAt: LATER,
+          results: ['known.reservation.invalid', 'older.reservation.invalid'].map(domain => ({ domain, scanDepth: 'deep', availability: 'registered' })),
+          baseline: [],
+          history: [watchlistEvent({ resultCount: 2, conclusiveCount: 2, changeCount: 2,
+            changes: [{ ...score, domain: 'known.reservation.invalid', riskModelVersion: 3 }, { ...score, domain: 'older.reservation.invalid' }] })],
+        },
+      },
+    };
+    const index = buildComparisonLedgerIndex(input);
+    const details = buildComparisonLedgerDetails(input, { itemIds: index.items[0]?.id });
+    const limits = (domain: string) => details.rows.find(row => row.entityId === domain && row.field === 'Risk score')?.limitations.join(' ') ?? '';
+    assert.match(limits('known.reservation.invalid'), /Risk model v3/u);
+    assert.match(limits('older.reservation.invalid'), /risk model .*not recorded/u);
+  });
+
   test('retains a capacity-pruned first watchlist event with position-independent IDs', () => {
     const events = Array.from({ length: 13 }, (_, index) => watchlistEvent({
       checkedAt: new Date(Date.parse(EARLIER) + index * 1_000).toISOString(),

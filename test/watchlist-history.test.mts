@@ -196,6 +196,13 @@ describe('watchlist history', () => {
     const riskChange = comparable.changes.find((change) => change.field === 'riskScore');
     assert.ok(riskChange);
     assert.equal(riskChange.kind, 'high_risk');
+    // Every view of the saved history can name the model, and an older record says that it is not known.
+    const labels = (entry: unknown) => requiredValue(history.projectWatchlistDomainHistory(entry, 'brand.example')).events
+      .flatMap(event => event.groups.flatMap(group => group.changes)).filter(change => change.field === 'riskScore').map(history.watchlistChangeLabel);
+    assert.deepEqual(labels(comparable.entry), ['Risk score (model v1)']);
+    const older = structuredClone(comparable.entry);
+    for (const change of older.history.flatMap(event => event.changes)) delete change.riskModelVersion;
+    assert.deepEqual(labels(older), ['Risk score (model not recorded)']);
   });
 
   test('stores and compares compact HTTP facts without retaining rich response material', () => {

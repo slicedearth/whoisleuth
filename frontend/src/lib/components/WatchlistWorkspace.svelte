@@ -17,7 +17,7 @@
   import type { WaitingWatchlistRow, WaitingWatchlistRows } from '#lib/analysis/watchlist-review-rows.ts';
   import { afterPaint } from '#lib/after-paint.ts';
   import { sameData } from '#lib/same-data.ts';
-  import { formatWatchlistValue, watchlistFieldLabel, watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
+  import { formatWatchlistValue, watchlistChangeLabel, watchlistOutstanding } from '../../../../packages/workspace/watchlist-history.mts';
   import {
     projectWatchlistDomainHistory,
     saveWatchlistReviews,
@@ -303,8 +303,8 @@
                 {#each event.groups as group}
                   <div class="change-group" role="group" aria-label={`${group.label} changes`}>
                     <h4>{group.label}</h4>
-                    <ul>{#each group.changes as change}<li class={change.tone}><span>{watchlistFieldLabel(change.field)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small>
-                    <ObservationMenu lookup item={{tool:'Monitor',target:domainHistory.domain,subject:domainHistory.domain,field:watchlistFieldLabel(change.field),source:'Retained watchlist change',value:formatWatchlistValue(change.field,change.after),time:event.observedAt ?? null,note:group.label}}/>
+                    <ul>{#each group.changes as change}<li class={change.tone}><span>{watchlistChangeLabel(change)}</span><small>{formatWatchlistValue(change.field, change.before)} → {formatWatchlistValue(change.field, change.after)}</small>
+                    <ObservationMenu lookup item={{tool:'Monitor',target:domainHistory.domain,subject:domainHistory.domain,field:watchlistChangeLabel(change),source:'Retained watchlist change',value:formatWatchlistValue(change.field,change.after),time:event.observedAt ?? null,note:group.label}}/>
                   </li>{/each}</ul>
                   </div>
                 {/each}

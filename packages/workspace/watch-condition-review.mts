@@ -212,8 +212,8 @@ function pastChanges(entry: WatchlistEntry, domain: string): PastChange[] {
       found.set(outstandingStepName(change, step), { field: change.field, source: change.source, at: step.at, mode: step.mode, value: step.value, before: previous });
     }
   }
-  for (const event of entry.history) for (const { domain: changed, field, before, after, source = null, observedAt = null } of event.changes) if (changed === domain) {
-    const name = outstandingChangeName({ field, source, before }, { at: observedAt, ...(observedAt === null && event.checkedAt ? { recordedBy: event.checkedAt } : {}), value: after });
+  for (const event of entry.history) for (const { domain: changed, field, before, after, source = null, observedAt = null, riskModelVersion } of event.changes) if (changed === domain) {
+    const name = outstandingChangeName({ field, source, ...(riskModelVersion === undefined ? {} : { riskModelVersion }), before }, { at: observedAt, ...(observedAt === null && event.checkedAt ? { recordedBy: event.checkedAt } : {}), value: after });
     found.set(name, { field, source, at: observedAt, mode: event.mode, before, value: after });
   }
   return [...found.values()].sort((left, right) => (left.at ?? '').localeCompare(right.at ?? ''));

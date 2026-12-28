@@ -88,7 +88,7 @@ export function packedMemberSize({ changes, shortened = [], reviews, sets = [] }
   const steps = changes.flatMap(change => change.steps), runs = [...changes.flatMap(change => change.skipped ?? []), ...shortened];
   const times = new Set([...steps.flatMap(step => [step.at, step.recordedBy]), ...runs.flatMap(run => [run.firstAt, run.lastAt])]);
   const sum = <T,>(items: readonly T[], size: (item: T) => number) => items.reduce((total, item) => total + size(item), 0);
-  return 6 + 5 * times.size + sum(changes, change => 6 + valueSize(change.before)) + sum(steps, step => 4 + valueSize(step.value) + (step.prior ? 8 : 0))
+  return 6 + 5 * times.size + sum(changes, change => 6 + valueSize(change.before) + (change.riskModelVersion === undefined ? 0 : 2)) + sum(steps, step => 4 + valueSize(step.value) + (step.prior ? 8 : 0))
     + sum(runs, run => 4 + namesSize(run)) + sum(shortened, run => run.fields.length) + sum(reviews, review => 16 + (review.settled ? namesSize(review.settled) : 0)) + 10 * sets.length;
 }
 

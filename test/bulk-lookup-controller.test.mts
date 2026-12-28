@@ -303,7 +303,7 @@ describe('Live Bulk check times', () => {
       assert.equal(confirmableWatchConditions(evidence).some(item => item.condition), supplied, `${label}: a watch condition needs an observation time`);
       const same = { id: 'registrar', confirmedAt: T1, source: 'rdap', value: 'Second' } as const;
       assert.equal(reviewWatchCondition(same, evidence, null).state, supplied ? 'holds' : 'unchecked', label);
-      assert.equal(reviewWatchCondition({ ...same, value: 'First' }, evidence, null).state, 'broken', `${label}: a different value is still work`);
+      assert.equal(reviewWatchCondition({ ...same, value: 'First' }, evidence, null).state, supplied ? 'broken' : 'unchecked', `${label}: only a dated answer shows that a value changed`);
 
       // The receipt still orders the checks, so a reopened older answer cannot replace this one.
       const before = JSON.stringify(lists);
