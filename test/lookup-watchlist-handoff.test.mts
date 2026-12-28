@@ -63,10 +63,10 @@ describe('Lookup watchlist handoff', () => {
     const domain = 'scope.example';
     const webCollectionQuality = capturedWebCollectionQuality('complete', 'complete');
     const homepage = buildLookupWatchlistRecord(domain, {
-      registrar: 'Earlier registrar', webCollectionQuality, pageTitle: 'Homepage', hasPasswordField: false,
+      registrationSource: 'rdap', registrar: 'Earlier registrar', webCollectionQuality, pageTitle: 'Homepage', hasPasswordField: false,
     }, 'deep');
     const selected = buildLookupWatchlistRecord(domain, {
-      webObservationMode: 'selected_url', registrar: 'Later registrar', webCollectionQuality,
+      webObservationMode: 'selected_url', registrationSource: 'rdap', registrar: 'Later registrar', webCollectionQuality,
       pageTitle: 'Sign in', hasPasswordField: true, riskModelVersion: 7, riskScore: 81,
     }, 'deep');
     const first = appendWatchlistScan(null, [homepage], { mode: 'deep', checkedAt: '2026-09-03T00:00:00Z' });

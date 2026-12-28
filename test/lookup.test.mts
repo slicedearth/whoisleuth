@@ -500,7 +500,8 @@ describe('runUnifiedLookup', () => {
     assert.equal(result.diagnostics.rdap.status, 'error');
     assert.equal(result.diagnostics.rdap.errorCode, 'RDAP_UPSTREAM_FAILED');
     assert.equal(result.diagnostics.whois.status, 'complete');
-    for (const insights of [result.registryInsights, buildLookupEvidence(result).analysis.registryInsights]) {
+    const evidence = buildLookupEvidence(createLookupHttpResponse(classifiedDomain.inputHostname!, classifiedDomain, result));
+    for (const insights of [result.registryInsights, evidence.analysis.registryInsights]) {
       const lifecycle = recordValue(requiredValue(insights).lifecycle);
       assert.equal(lifecycle.stage, 'unknown');
       assert.equal(lifecycle.pendingDelete, null);
@@ -508,7 +509,7 @@ describe('runUnifiedLookup', () => {
       assert.deepEqual(lifecycle.locks, { client: null, server: null, clientStatuses: [], serverStatuses: [] });
     }
     assert.match(formatTerminalLookup(result), /Lifecycle\s+Lifecycle unavailable/iu);
-    const report = buildLookupEvidenceReport(buildLookupEvidence(result));
+    const report = buildLookupEvidenceReport(evidence);
     assert.match(report.registryInterpretation.find(item => item.label === 'Lifecycle')?.value ?? '', /^Lifecycle unavailable$/iu);
   });
 
@@ -771,6 +772,24 @@ describe('runUnifiedLookup', () => {
     assert.equal(result.availability.state, 'unknown');
     assert.equal(result.diagnostics.availability.status, 'error');
     assert.equal(result.diagnostics.availability.errorCode, 'AVAILABILITY_CHECK_FAILED');
+  });
+
+  test('compact draft contacts must belong to the registration before its publication is omitted', async () => {
+    const domain = classifiedDomain.value;
+    const target = classifiedDomain.inputHostname!;
+    for (const name of [domain, target, 'other.test', undefined]) {
+      const contacts = { registrant: { email: 'holder@host.test' }, abuse: { email: 'reports@host.test' } };
+      const raw = createLookupHttpResponse(target, classifiedDomain, await runCompactLookup(classifiedDomain, {
+        compact: true, fast: true,
+        fetchRdapRecord: async () => ({ upstreamStatus: 200, parsed: { domain: name, ...contacts } }),
+        checkDomainAvailability: async () => ({ applicable: true, domain, source: 'rdap', state: 'registered', confidence: 'high', ...contacts }),
+      }));
+      const result = parseCompactLookupHttpResponse(raw, target);
+      assert.ok(result.ok);
+      const row = normalizeBulkScanResult(result.value, { targetDomain: target, mode: 'fast', profile: null, candidate: null });
+      assert.equal(row.registrant?.email ?? null, name === domain ? contacts.registrant.email : null);
+      assert.equal(row.abuseEvidence?.abuseEmail ?? null, name === domain ? contacts.abuse.email : null);
+    }
   });
 
   test('full and compact HTTP captures supply usable Case dates through their source evidence', async () => {

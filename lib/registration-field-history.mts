@@ -4,7 +4,7 @@
 
 import { registrationReadings, type RegistrationCandidate, type RegistrationFieldReading } from '../packages/evidence/registration-field-candidates.mts';
 import { REGISTRATION_HISTORY_FIELDS, type RegistrationHistoryField } from '../packages/evidence/registration-history-fields.mts';
-import { canonicalNameservers, registrationFieldSource, registrationPublications, compactRegistrationState, type CompactRegistrationField } from '../packages/evidence/registration-nameservers.mts';
+import { canonicalNameservers, registrationFieldSource, registrationPublications, compactRegistrationState, resolverNameservers, type CompactRegistrationField } from '../packages/evidence/registration-nameservers.mts';
 import { registrarComparisonKey } from '../packages/evidence/registration-object-scope.mts';
 import { registryDateIso } from '../packages/evidence/registry-dates.mts';
 import type { CaseEvidenceSnapshot, CaseRecord } from '../packages/cases/case-record-contracts.mts';
@@ -64,7 +64,7 @@ export function lookupRegistrationCopy(document: SavedLookupDocument, id: string
     id, kind: 'lookup', domain: document.registrableDomain, requestedHostname: typeof document.inputHostname === 'string' ? document.inputHostname : null,
     recordedAt: document.generatedAt, recordedAs: 'generated', omits: null,
     fields: registrationReadings(publications, { rdap: clock('Registry RDAP'), whois: clock('WHOIS') },
-      field => facts.find(fact => fact.id === `registration.${field}`), availability?.nameservers),
+      field => facts.find(fact => fact.id === `registration.${field}`), resolverNameservers(availability ?? {}, document.registrableDomain)),
   };
 }
 

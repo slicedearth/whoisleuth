@@ -261,8 +261,8 @@ test('Case pins retain registry nameservers at the apex and omit an unscoped fal
       assert.equal(pin?.observationHostname, 'example.test');
       assert.equal(pin?.value, 'ns.registry.example');
     } else {
-      assert.equal(retained?.value, 'ns.delegation.example');
-      assert.equal(pin, undefined, 'the displayed fallback is not an exact-host DNS observation');
+      assert.equal(retained, undefined, 'neither a repeated summary nor child DNS can supply the apex nameservers');
+      assert.equal(pin, undefined);
     }
   }
 });
@@ -446,6 +446,48 @@ test('replay retains only fields dated to its Case snapshot and keeps complete p
   assert.equal(mixed.caseEvidence?.hasPasswordField, null);
   assert.ok(buildLookupReplayCheckpointFacts(mixed).some(fact => fact.field === 'page.password_field'
     && fact.observedAt === '2026-08-01T00:00:00.000Z'));
+});
+
+test('a replay cannot move an availability decision onto another registration or an earlier clock', async () => {
+  const host = 'portal.tenant.example.test', root = 'example.test', tenant = 'tenant.example.test';
+  const start = '2026-08-01T00:00:00.000Z', end = '2026-08-01T00:01:10.000Z';
+  function capture(domain: string, name: string, state = 'registered', fetchedAt = start, declared: string | null = domain) {
+    return buildLookupEvidence({
+      type: 'domain', query: host, registrableDomain: domain, inputHostname: host, isSubdomain: true,
+      availability: { applicable: true, ...(declared ? { domain: declared } : {}), observationHostname: host, state, source: 'rdap',
+        confidence: 'medium', http: { status: 'success', complete: true, observedAt: end, finalUrl: 'https://' + host } },
+      rdap: { fetchedAt, parsed: { domain, ...(name ? { registrar: { name }, nameservers: [`ns.${name}.example`] } : {}) } },
+      diagnostics: { rdap: { status: 'success' }, whois: { status: 'skipped' } },
+    }, { generatedAt: end });
+  }
+  const read = (doc: unknown) => parseLookupEvidenceReplay(JSON.stringify(doc), { includeCasePageContext: true });
+  for (const [domain, wrong] of [[root, tenant], [tenant, root], [root, 'other.test']] as const) {
+    assert.throws(() => capture(domain, 'one', 'registered', start, wrong));
+    const changed = JSON.parse(JSON.stringify(capture(domain, 'one')));
+    changed.analysis.availability.domain = wrong;
+    await assert.rejects(read(changed), /collection contract/u);
+    await assert.rejects(verifyOfflineArtifact(JSON.stringify(changed)), /observation hostname binding/u);
+  }
+  const first = await read(capture(root, 'one'));
+  assert.equal(first.caseEvidence?.availability, 'registered');
+  for (const other of [await read(capture(tenant, 'one')), await read(capture(tenant, 'two'))]) {
+    for (const [left, right] of [[first, other], [other, first]] as const) {
+      const rows = buildLookupEvidenceReplayDiff(left, right).rows;
+      for (const field of ['domain', 'registrar', 'nameservers']) {
+        assert.equal(rows.find(row => row.id === 'fact:registration.' + field)?.kind, 'collection_quality_difference');
+      }
+      assert.equal(rows.find(row => row.id === 'fact:website.final-url')?.kind, 'unchanged');
+    }
+  }
+  const earlier = await read(capture(root, 'one', 'for_sale'));
+  assert.equal(earlier.caseEvidence?.availability, null);
+  assert.equal(earlier.caseEvidence?.registrar, 'one');
+  assert.equal((await read(capture(root, '', 'for_sale'))).caseEvidence, undefined);
+  const aligned = await read(capture(root, '', 'for_sale', end));
+  assert.equal(aligned.availability, 'for sale');
+  assert.equal(aligned.caseEvidence?.availability, 'for_sale');
+  assert.equal(normalizeEvidenceHistory([aligned.caseEvidence], { caseDomain: root })[0]?.availability, 'for_sale');
+  assert.equal((await read(capture(root, '', 'registered', start, null))).caseEvidence?.availability, 'registered');
 });
 
 test('a later export does not reorder Case observations or create a repeated observation', async () => {

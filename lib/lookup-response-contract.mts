@@ -10,6 +10,7 @@
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
 import { boundLookupClocks } from './lookup-collection-times.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
+import { registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_CATEGORIES,
@@ -1080,7 +1081,10 @@ function createLookupHttpResponse(
 function createLookupViewModel(response: LookupHttpResponse | null): LookupViewModel {
   const raw = record(response?.availability);
   const tlsEvidence = record(scopedLookupTls(raw, String(response?.registrableDomain ?? raw.domain ?? '')));
-  const availability = raw.tls && raw.tls !== tlsEvidence ? { ...raw, tls: tlsEvidence } : raw;
+  const scope = response?.type === 'domain' ? registrationContactScope(response) : null;
+  const scoped = scope && !scope.decision && (raw.registrant || raw.abuse)
+    ? { ...raw, registrant: null, abuse: null } : raw;
+  const availability = raw.tls && raw.tls !== tlsEvidence ? { ...scoped, tls: tlsEvidence } : scoped;
   const rdap = record(response?.rdap);
   const whois = record(response?.whois);
   const diagnostics = record(response?.diagnostics);
@@ -1089,7 +1093,16 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
     ? { ...publication, fetchedAt: null } : publication;
   const reverseDns = record(response?.reverseDns);
   const observedNetworkContext = record(response?.networkContext);
-  const registryInsights = record(response?.registryInsights);
+  const insights = record(response?.registryInsights);
+  const registryInsights = scope && Array.isArray(insights.abuseRouting)
+    ? { ...insights, abuseRouting: insights.abuseRouting.filter(route => {
+        const source = record(route).source;
+        if (typeof source !== 'string') return false;
+        if (source.startsWith('Registry RDAP ')) return scope.rdap;
+        if (source.startsWith('Registrar RDAP ')) return scope.registrarRdap;
+        return source.startsWith('WHOIS ') && scope.whois;
+      }) }
+    : insights;
   const registrarStanding = record(response?.registrarStanding);
   const securityTxt = record(response?.securityTxt);
   const sslbl = record(response?.sslbl);

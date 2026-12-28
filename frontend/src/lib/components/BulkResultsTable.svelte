@@ -11,6 +11,7 @@
   import { LOOKUP_INVALID_QUERY_MESSAGE } from '#lib/analysis/lookup-response.ts';
   import { CT_DATE_LABELS } from '../../../../packages/investigation/ct-results.mts';
   import { EVIDENCE_INELIGIBLE_LABELS } from '../../../../packages/evidence/evidence-eligibility.mts';
+  import { compactRegistrationState, registrationFieldSource } from '../../../../packages/evidence/registration-nameservers.mts';
   import { tokenLabel } from '../../../../packages/analysis/display-label.mts';
   import Pagination from '#lib/components/Pagination.svelte';
   import BulkRiskBreakdown from '#lib/components/BulkRiskBreakdown.svelte';
@@ -152,21 +153,26 @@
       return label+': '+(i===0&&raw?.saved.hasNullMx?'null MX':v===true?'recorded':v===false?'not seen':'unknown');
     }).join(' · ');
     const web=raw?.saved.activityStatus==='unknown'||!raw?.saved.activityStatus?'unknown':state('http');
-    return {source,time,state,mail,web};
+    const publisher = raw ? registrationFieldSource(raw.saved, 'registrarName') : null;
+    return {source,time,state,mail,web,publisher};
   }
   function compare(origin: HTMLButtonElement){
     if (!picked.length || picked.length > 4) return;
     desk.bulk=markedRows().map(row=>{
-      const {source,state,time,web,mail}=metadata(row);
+      const {source,state,time,web,mail,publisher}=metadata(row);
       const facts:Reading[]=[];
-      function add(id:string,field:string,value:string,origin:string,src:string){
+      function add(id:string,field:string,value:string,origin:string,src:string,quality:string=state(src)){
         facts.push({id,field,value,href:'',source:origin,tool:'Bulk',subject:row.domain,
-          time:time(src),state:state(src),limited:true,note:'Compact result · '+state(src)});
+          time:time(src),state:quality,limited:true,note:'Compact result · '+quality});
       }
       add('availability','Registration',row.availability,'Availability','availability');
       add('activity','Website',row.activity,'Website summary','http');
       add('mail','Mail',mail,'DNS','dns');
-      if(row.registrar!=='—')add('registration.registrar','Registrar',row.registrar,'Registration summary','registration');
+      if (row.registrar !== '—') {
+        const supplier = publisher === 'rdap' || publisher === 'whois' ? publisher : null;
+        add('registration.registrar', 'Registrar', row.registrar, supplier?.toUpperCase() ?? 'Publisher not recorded',
+          supplier ?? '', supplier ? compactRegistrationState(source, supplier) : 'unknown');
+      }
       return {id:'Bulk:'+row.domain,subject:row.domain,depth:'Bulk',time:time('availability'),facts,
         coverage:{...Object.fromEntries(source.map(s=>[s.source,s.state])),'Website summary':web}};
     });

@@ -44,7 +44,7 @@ import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.
 import { LOOKUP_TLS_PORT } from '../packages/analysis/lookup-network-evidence-bounds.mts';
 import { scopedLookupTls } from '../packages/evidence/lookup-tls-observation.mts';
 import { lookupTlsLeafObservation, type LookupTlsLeafObservation } from '../packages/evidence/tls-leaf-observation.mts';
-import { dnsAddressFamilyEvidence, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
+import { dnsAddressFamilyEvidence, dnsQueryLimited, lookupAddressObservation, lookupMxObservation, type LookupAddressObservation, type LookupMxObservation } from '../packages/evidence/dns-query-outcome.mts';
 import { CLI_LOOKUP_SCHEMA } from '../packages/contracts/cli-lookup.mts';
 import { compactHttpObservation, type CompactHttpSummary } from '../packages/cases/http-summary.mts';
 import { lookupEvidenceJsonText, RESTORATION_AWARE_LOOKUP_EVIDENCE_SCHEMA_VERSION } from '../packages/contracts/lookup-evidence.mts';
@@ -60,7 +60,7 @@ import { sha256ArtifactBytes } from '../packages/evidence/artifact-integrity.mts
 import { normalizeWebCollectionQuality, type WebCollectionQuality } from '../packages/evidence/collection-quality.mts';
 import { lookupEvidenceReplayPageFactComparable, sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import {
-  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationPublications, registrationSourceState, whoisPublicationLeads,
+  completePublishedNameservers, hasMultipleRegistrars, publishedValueLimited, publishedRegistration, registrationPublicationMatchesDomain, registrationPublications, registrationSourceState, resolverNameservers, whoisPublicationLeads,
 } from '../packages/evidence/registration-nameservers.mts';
 import { caseNameserverSet } from '../packages/cases/case-evidence-quality.mts';
 import { createPageBaseline } from '../packages/workspace/page-baseline.mts';
@@ -332,7 +332,7 @@ function replayOrigin(value: string | undefined): string | null {
 function buildLookupReplayCaseEvidence(
   replay: LookupEvidenceReplay,
   registrationNames: Readonly<Record<string, unknown>>,
-  availabilitySource: unknown,
+  availability: Record<string, unknown>,
 ): Record<string, unknown> | null {
   const observedAt = (id: string) => {
     const source = replay.sources.find(item => item.id === id);
@@ -354,7 +354,10 @@ function buildLookupReplayCaseEvidence(
     return fact && fact.sourceComplete !== false && observedAt(fact.sourceId) === capturedAt ? fact.value : undefined;
   };
   const pageValue = (id: string) => replay.pageResponseOrigin ? value(id) : undefined;
-  const availabilityAt = (availabilitySource === 'rdap' || availabilitySource === 'whois') && observedAt(availabilitySource) === capturedAt;
+  const { source, state } = availability;
+  // A sale assessment can depend on the subsequent page fetch. Do not backdate it to the registry answer.
+  const availabilityAt = (source === 'rdap' || source === 'whois') && observedAt(source) === capturedAt
+    && (state !== 'for_sale' || observedAt('http') === capturedAt);
   const snapshot = {
     source: 'import',
     capturedAt,
@@ -363,8 +366,8 @@ function buildLookupReplayCaseEvidence(
       ? { observationHostname: replay.observationHostname } : {}),
     ...(replay.webObservationMode ? { webObservationMode: replay.webObservationMode } : {}),
     scanDepth: 'unknown',
-    availability: availabilityAt ? replay.availability : null,
-    confidence: availabilityAt ? replay.confidence : null,
+    availability: availabilityAt ? text(state, 64) || null : null,
+    confidence: availabilityAt ? text(availability.confidence, 64) || null : null,
     registrar: value('registration.registrar') ?? null,
     createdDate: value('registration.created') ?? null,
     expiryDate: value('registration.expires') ?? null,
@@ -763,9 +766,10 @@ export async function parseLookupEvidenceReplay(
   }));
   addFact('registration.created', 'Created', ...created);
   addFact('registration.expires', 'Expires', ...dateCandidates('expiryDate'));
+  const resolverNames = resolverNameservers(availability, query.registrableDomain);
   addFact('registration.nameservers', 'Nameservers',
     ...registrationCandidates(rdapParsed.nameservers, whoisParsed.nameservers),
-    ['dns', availability.nameservers]);
+    ['dns', resolverNames, !dnsQueryLimited(dns, 'ns')]);
   const nameserverFact = facts.find(fact => fact.id === 'registration.nameservers');
   const nameserverSource = nameserverFact?.sourceId;
   const nameserverPublication = nameserverSource === 'rdap' ? rdapParsed : nameserverSource === 'whois' ? whoisParsed : null;
@@ -786,7 +790,7 @@ export async function parseLookupEvidenceReplay(
     field => {
       const shown = facts.find(fact => fact.id === `registration.${field}`);
       return shown && { source: shown.source, value: shown.value, sourceState: shown.sourceState, complete: shown.sourceComplete, observedAt: replaySourcesById.get(shown.sourceId)?.observedAt ?? null };
-    }, availability.nameservers) : null;
+    }, resolverNames) : null;
   if (registrarStanding && registrarAccreditation && registrarCompliance) {
     addFact('registration.registrar-accreditation', 'Registrar accreditation', ['registrar-accreditation', registrarAccreditation.state]);
     addFact('registration.registrar-compliance', 'Registrar compliance context', ['registrar-compliance', registrarStanding.assessment.label]);
@@ -967,6 +971,6 @@ export async function parseLookupEvidenceReplay(
     limitations,
   };
   const caseEvidence = options.includeCasePageContext && replay.caseDomain
-    ? buildLookupReplayCaseEvidence(replay, registryNames, availability.source) : null;
+    ? buildLookupReplayCaseEvidence(replay, registryNames, availability) : null;
   return caseEvidence ? { ...replay, caseEvidence } : replay;
 }

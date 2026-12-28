@@ -247,13 +247,17 @@ registration values. In a scheduled run that time is the observation time
 supplied with the result, or else the end of that member's own lookup, not the
 end of the run. RDAP and WHOIS can publish different values for the same
 registration, so a switch between them is not recorded as a registrar, date or
-nameserver change. For members saved before these details were kept, both stay
-unknown until a later check supplies them.
+nameserver change. A value without a recorded publisher cannot confirm a
+change or a condition. The first named answer sets that publisher's baseline.
+If an older condition has no recorded publisher, confirm it again from a named
+answer.
 
 If a scheduled result is older than a member's stored check, or differs from it
 at the same time, the stored check is kept. That lookup counts as limited, so
 the run is partial and its history shows how many results it could use. A run
-that keeps every stored check adds no history event.
+that keeps every stored check adds no history event. A partial website check
+does not reduce the registration count. History totals refer to membership at
+the time of each check, even after a list is shortened for scheduling.
 
 **Relationships** finds groups and similar pairs across saved website snapshots,
 with paged results that keep every domain in each group.

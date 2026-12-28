@@ -3,6 +3,28 @@ import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-cont
 import { expect, test } from './fixtures';
 import { expectNoHorizontalOverflow, expectOptionTextFits, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 
+test('the comparison table dates each registrar by its own publication', async ({ page }) => {
+  const domains = ['one.example', 'two.example'];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', registrar: { name: 'Example Registrar' },
+        source: domain === domains[0] ? 'rdap' : 'whois', observedAt: '2026-07-01T12:00:00.000Z' },
+      diagnostics: { version: 7, rdap: { status: 'success', fetchedAt: '2026-07-01T10:00:00.000Z' },
+        whois: { status: 'complete', queriedAt: '2026-07-01T11:30:00.000Z' }, availability: { status: 'complete' } },
+    } });
+  });
+  await page.goto('/bulk');
+  await runBulkScan(page, domains);
+  await selectBulkResultView(page, 'List');
+  for (const domain of domains) await page.locator('.results-table').getByLabel('Mark ' + domain, { exact: true }).check();
+  await page.getByRole('button', { name: 'Compare up to 4' }).click();
+  const table = page.getByRole('table', { name: 'Observed values' });
+  const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Registrar', exact: true }) });
+  await expect(row.getByRole('cell')).toHaveText([/RDAP.*10:00/isu, /WHOIS.*11:30/isu]);
+});
+
 test('saved Bulk columns survive reload without collecting targets or dropping result evidence', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route('**/api/lookup?*', async (route) => {

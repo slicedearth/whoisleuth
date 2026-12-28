@@ -23,6 +23,8 @@ import {
 } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import type { ScheduledWatchlist } from '../frontend/src/lib/analysis/scheduled-monitor-model.ts';
 import { selectScheduledMonitorTick } from '../packages/monitoring/scheduled-monitor-dispatcher.mts';
+import { appendWatchlistScan } from '../packages/workspace/watchlist-history.mts';
+import { applyReviewedHostedWatchlistRestore, planHostedWatchlistRestore } from '../packages/workspace/watchlist-store.mts';
 
 const NOW = '2026-07-16T08:00:00.000Z';
 const WATCHLIST_ID = 'watchlist-00000001';
@@ -299,7 +301,24 @@ test('compact history preserves a recorded web limit separately from zero and an
   const saved = watchlist({ entry: entry({ history }) });
   const reopened = scheduledMonitorPublicState(JSON.parse(JSON.stringify(state([saved]))));
   assert.deepEqual(required(reopened.watchlists[0]).entry.history.map(event => event.webComparisonLimitedCount),
-    [undefined, 0, 1, undefined, undefined]);
+    [undefined, 0, 1, undefined, 0]);
+});
+
+test('scheduling a smaller list keeps the original coverage, without restoring former members', () => {
+  for (const length of [MAX_SCHEDULED_DOMAINS, MAX_SCHEDULED_DOMAINS + 1, MAX_SCHEDULED_DOMAINS + 2]) {
+    const rows = Array.from({ length }, (_, index) => ({
+      domain: `member-${index}.example`, scanDepth: 'fast', availability: index ? 'registered' : 'error',
+    }));
+    const original = appendWatchlistScan(null, rows, { mode: 'fast', checkedAt: '2026-07-16T05:00:00.000Z' }).entry;
+    const reduced = appendWatchlistScan(original, rows.slice(0, 1), { mode: 'fast', checkedAt: NOW }).entry;
+    const saved = watchlist({ entry: reduced });
+    const projected = required(scheduledMonitorPublicState(JSON.parse(JSON.stringify(state([saved])))).watchlists[0]).entry;
+    const restored = required(applyReviewedHostedWatchlistRestore({}, planHostedWatchlistRestore({}, 'Review', projected)).Review);
+    for (const copy of [projected, restored, watchlist({ entry: restored }).entry]) {
+      assert.equal(copy.results.length, 1);
+      assert.deepEqual(copy.history.map(event => [event.conclusiveCount, event.resultCount]), [[length - 1, length], [0, 1]]);
+    }
+  }
 });
 
 test('filters baseline and history evidence to the scheduled membership', () => {

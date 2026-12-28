@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, open, rmdir, unlink } from 'node:fs/promises';
-import { isIP } from 'node:net';
 import path from 'node:path';
 
 import type { Browser, BrowserContext, Page, Route } from 'playwright';
+import { normalizeEvidenceDomain } from '../evidence/domain-name.mts';
 import { installPageObservationBoundary, collectPageElements, buildPageBehaviour } from './page-observation-boundary.mts';
 import type { PageRequestObservation } from '../investigation/page-behaviour.mts';
 import { CAPTURE_REQUEST_CHANNELS, MAX_CAPTURE_CHANNEL_OBSERVATIONS, emptyCaptureCoverage, type CaptureRequestAttempt, type CaptureRequestChannel } from '../investigation/capture-coverage.mts';
@@ -285,7 +285,7 @@ function canonicalUrlHost(url: URL): string {
 
 function captureTargetUrl(value: unknown): URL {
   const parsed = captureUrl(value);
-  if (isIP(canonicalUrlHost(parsed))) {
+  if (!normalizeEvidenceDomain(parsed.hostname)) {
     throw new Error('Rendered capture targets must use a domain hostname so the resulting evidence remains compatible with domain Cases.');
   }
   return parsed;

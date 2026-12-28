@@ -516,12 +516,12 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
 
   // One page was only partly collected. Its registration is still known, so the registrar and its change are kept.
   const mixed = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
-  assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 1, 2]);
+  assert.deepEqual([mixed.status, mixed.limited, mixed.event.conclusiveCount, mixed.event.resultCount], ['partial', 1, 2, 2]);
   assert.deepEqual(mixed.event.changes.map(change => [change.domain, change.field, change.after]), domains.map(domain => [domain, 'registrarName', 'Second']));
   assert.deepEqual(mixed.entry.results.map(row => [row.availability, row.registrarName]), domains.map(() => ['registered', 'Second']));
   assert.equal(mixed.event.webComparisonLimitedCount, 1);
   assert.deepEqual(mixed.readers, ['partial', 'partial', 'partial']);
-  assert.match(mixed.detail, /^Registration: 1 of 2 conclusive/u);
+  assert.match(mixed.detail, /^Registration: 2 of 2 conclusive/u);
 
   // Repeating the same limited answers adds no event and leaves the earlier one as it was.
   const repeated = await run(['Second', -2, 'partial'], ['Second', -1, 'complete']);
@@ -531,7 +531,7 @@ test('a Deep check that the run counts as limited is not a conclusive check in i
   const stale = await run(['Stale', -5, 'partial'], ['Third', 2 * day, 'complete']);
   assert.deepEqual([stale.limited, stale.event.conclusiveCount], [1, 1]);
   const failed = await run(null, ['Fourth', 3 * day, 'partial']);
-  assert.deepEqual([failed.limited, failed.event.conclusiveCount, failed.event.changes.map(change => change.after)], [2, 0, ['Fourth']]);
+  assert.deepEqual([failed.limited, failed.event.conclusiveCount, failed.event.changes.map(change => change.after)], [2, 1, ['Fourth']]);
 
   const complete = await run(['Fifth', 4 * day, 'complete'], ['Fifth', 4 * day, 'complete']);
   assert.deepEqual([complete.status, complete.limited, complete.event.conclusiveCount, complete.event.resultCount], ['complete', 0, 2, 2]);
@@ -738,10 +738,10 @@ test('scheduled runs alert only for comparable nameserver changes after persiste
     const summaries: number[] = [];
     let nameservers = initial;
     const h = await harness({
-      lookup: async () => ({ availability: { state: 'registered', nameservers } }),
+      lookup: async () => ({ availability: { state: 'registered', source: 'rdap', nameservers } }),
       onRunCompleted: summary => { summaries.push(summary.changes); },
     });
-    const first = scheduledLookupResult({ domain }, { availability: { state: 'registered', nameservers } });
+    const first = scheduledLookupResult({ domain }, { availability: { state: 'registered', source: 'rdap', nameservers } });
     assert.equal(first.nameservers.length, 12);
     await h.seed([createScheduledWatchlist({
       id: 'watchlist-00000001', name: 'Priority domains', intervalHours: 24,
@@ -1202,8 +1202,9 @@ test('hosted Fast changes outlast event rollover, and one shared review covers o
 });
 
 test('an uploaded list sends none of its own waiting changes, reviews or Brand details', async () => {
-  const saved = appendWatchlistScan(appendWatchlistScan(null, [{ domain: 'alpha.example', availability: 'registered', registrarName: 'First Registrar', scanDepth: 'fast' }],
-    { checkedAt: new Date(START - 2000).toISOString() }).entry, [{ domain: 'alpha.example', availability: 'registered', registrarName: 'Second Registrar', scanDepth: 'fast' }],
+  const row = { domain: 'alpha.example', availability: 'registered', registrationSource: 'rdap', scanDepth: 'fast' };
+  const saved = appendWatchlistScan(appendWatchlistScan(null, [{ ...row, registrarName: 'First Registrar' }],
+    { checkedAt: new Date(START - 2000).toISOString() }).entry, [{ ...row, registrarName: 'Second Registrar' }],
   { checkedAt: new Date(START - 1000).toISOString() }).entry;
   assert.equal(watchlistOutstanding(saved).members.length, 1);
   let body = '';

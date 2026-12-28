@@ -59,6 +59,19 @@ test('a saved Lookup and its evidence export name the same publication, times an
   }
 });
 
+test('DNS history uses the actual resolver answer rather than the registration summary', async () => {
+  const raw = answer(rdap({ nameservers: [] }), null, {
+    availability: { domain: 'shop.example', nameservers: ['ns.unknown.example'],
+      dns: { status: 'success', complete: true, observedAt: RDAP_AT, records: { ns: ['ns.resolver.example'] } } },
+  });
+  for (const item of [saved(raw), await exported(raw)]) {
+    const choice = item.fields.nameservers?.chosen;
+    assert.equal(choice?.source, 'DNS');
+    assert.deepEqual(choice?.names, ['ns.resolver.example']);
+    assert.equal(choice?.observedAt, RDAP_AT);
+  }
+});
+
 test('a publication that names another domain is passed over for that reason, not for its place in the order', async () => {
   const result = answer(rdap({ domain: 'other.example' }), whois());
   for (const item of [saved(result), await exported(result)]) {

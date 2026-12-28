@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
-import { isIP } from 'node:net';
 import path from 'node:path';
 
 import { hammingDistanceHex, decodeBoundedImagePixels, imagePixelsPerceptualHash } from '../../lib/perceptual-hash.mts';
 import { compareImagePixels, type PixelImage } from '../comparison/image-change.mts';
 import { compareObservationContexts, readCaptureConditions, readObservationLabel, type CaptureConditions } from '../comparison/capture-context.mts';
 import { MAX_EVIDENCE_IMAGE_REGIONS, type ImageRegion } from '../evidence/image-regions.mts';
-import { isValidAsciiHostname } from '../contracts/domain-name.mts';
+import { normalizeEvidenceDomain, normalizeRequestHost } from '../evidence/domain-name.mts';
 import { decodeBoundedUtf8, readBoundedRegularFile } from '../../lib/bounded-file.mts';
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
@@ -158,19 +157,19 @@ function timestamp(value: unknown, label: string): string {
 }
 
 function captureDomain(value: unknown, label: string): string {
-  const candidate = (boundedText(value, 253, label) ?? '').toLowerCase().replace(/\.$/u, '');
-  const unbracketed = candidate.startsWith('[') && candidate.endsWith(']') ? candidate.slice(1, -1) : candidate;
-  if (isIP(unbracketed)) return candidate;
-  if (!isValidAsciiHostname(candidate, { requireDot: false, requireLowercase: true })) {
-    throw new Error(`${label} must be a normalised hostname or IP address.`);
-  }
+  const candidate = typeof value === 'string' && value.length <= 253 && normalizeEvidenceDomain(value);
+  if (!candidate) throw new Error(`${label} must be a domain hostname.`);
   return candidate;
 }
 
 function stringList(value: unknown, maximum: number, label: string): string[] {
   if (!Array.isArray(value) || value.length > maximum) throw new Error(`${label} exceeds its item bound.`);
   const output = new Set<string>();
-  for (const item of value) output.add(captureDomain(item, label));
+  for (const item of value) {
+    const host = normalizeRequestHost(item);
+    if (!host) throw new Error(`${label} must contain only hostnames or IP addresses.`);
+    output.add(host);
+  }
   return [...output].sort();
 }
 

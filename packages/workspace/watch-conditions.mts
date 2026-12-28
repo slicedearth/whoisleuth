@@ -62,7 +62,7 @@ export function assessWatchCondition(condition: Pick<WatchCondition, 'id' | 'sou
     case 'registrar':
     case 'nameservers': {
       // Two publishers can state different values for one registration, so only the confirmed source can break this.
-      if (condition.source && seen.source !== condition.source) return 'unchecked';
+      if (!condition.source || seen.source !== condition.source) return 'unchecked';
       const equal = condition.id === 'registrar' ? registrarComparisonKey(condition.value) === registrarComparisonKey(value)
         : JSON.stringify(normalizeWatchNameservers(condition.value)) === JSON.stringify(normalizeWatchNameservers(value));
       return equal ? 'holds' : 'broken';

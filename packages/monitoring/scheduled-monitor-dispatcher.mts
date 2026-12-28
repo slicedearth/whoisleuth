@@ -549,7 +549,6 @@ export class ScheduledMonitorDispatcher {
         mode,
         // An uploaded or clock-shifted check may not be older. Keep that member instead of failing the whole run.
         unorderedMembers: 'retain',
-        limitedMembers: run.errorCount,
       });
       // A run that began before retained members were counted can hold a lower total.
       const limitedCount = Math.max(run.errorCount, appended.retainedMembers);

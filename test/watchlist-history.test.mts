@@ -39,7 +39,7 @@ describe('watchlist history', () => {
 
   test('non-Latin registrar names remain distinct even with a shared company suffix', () => {
     for (const suffix of ['', ' Ltd']) {
-      const row = { domain: 'brand.example', registrarName: '示例甲' + suffix };
+      const row = { domain: 'brand.example', registrationSource: 'rdap', registrarName: '示例甲' + suffix };
       const { entry } = history.appendWatchlistScan(null, [row], { checkedAt: '2026-08-01T00:00:00Z' });
       const next = history.appendWatchlistScan(entry, [{ ...row, registrarName: '示例乙' + suffix }],
         { checkedAt: '2026-08-02T00:00:00Z' });
@@ -49,7 +49,7 @@ describe('watchlist history', () => {
 
   test('limited registration answers and placeholder registrars never replace the comparable baseline', () => {
     const domain = 'brand.example';
-    const good = { domain, registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };
+    const good = { domain, registrationSource: 'rdap', registrarName: 'First registrar', nameservers: ['a.example', 'b.example'] };
     const first = history.appendWatchlistScan(null, [good], { checkedAt: '2026-08-01T00:00:00Z' });
     for (const registrarName of ['—', 'Partial registrar']) {
       const partial = history.appendWatchlistScan(first.entry, [{ domain, registrarName, nameservers: ['a.example'],
@@ -65,7 +65,7 @@ describe('watchlist history', () => {
 
   test('records material registration, infrastructure, and risk-signal changes', () => {
     const first = history.appendWatchlistScan(null, [{
-      domain: 'brand.example', availability: 'available', registrarName: 'Old Registrar',
+      domain: 'brand.example', availability: 'available', registrationSource: 'whois', registrarName: 'Old Registrar',
       nameservers: 'NS1.OLD.EXAMPLE; NS2.OLD.EXAMPLE', scanDepth: 'deep',
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       hasMx: false, hasSpf: false, hasDmarc: false, activityStatus: 'no_site',
@@ -74,7 +74,7 @@ describe('watchlist history', () => {
     }], { checkedAt: '2026-01-01T00:00:00.000Z', mode: 'deep' }).entry;
 
     const second = history.appendWatchlistScan(first, [{
-      domain: 'brand.example', availability: 'registered', registrarName: 'New Registrar',
+      domain: 'brand.example', availability: 'registered', registrationSource: 'whois', registrarName: 'New Registrar',
       nameservers: 'ns1.new.example;ns2.new.example', scanDepth: 'deep',
       webCollectionQuality: { version: 1, page: 'complete', favicon: 'complete', combined: 'complete' },
       hasMx: true, hasSpf: true, hasDmarc: false, activityStatus: 'active',
@@ -135,7 +135,7 @@ describe('watchlist history', () => {
     assert.equal(history.formatWatchlistValue('nameservers', firstEvent(legacy).changes[0]?.after), capped.join(', '));
     let day = 1;
     const scan = (entry: history.WatchlistEntry, nameservers: string[]) => history.appendWatchlistScan(
-      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers }], { mode: 'fast', checkedAt: new Date(Date.UTC(2026, 8, day++)).toISOString() });
+      JSON.parse(JSON.stringify(entry)), [{ domain, nameservers, registrationSource: 'rdap' }], { mode: 'fast', checkedAt: new Date(Date.UTC(2026, 8, day++)).toISOString() });
     const first = scan(legacy, usable);
     assert.deepEqual(first.changes, []);
     const partial = scan(first.entry, capped);
@@ -145,7 +145,7 @@ describe('watchlist history', () => {
     const changed = [...usable.slice(1), 'replacement.example'];
     const last = scan(partial.entry, changed);
     assert.deepEqual(last.changes, [{ domain, field: 'nameservers', before: usable, after: changed,
-      kind: 'infrastructure_changed', tone: 'warn', observedAt: null }]);
+      kind: 'infrastructure_changed', tone: 'warn', observedAt: null, source: 'rdap' }]);
   });
 
   test('fast scans retain the previous deep baseline and do not invent removed signals', () => {

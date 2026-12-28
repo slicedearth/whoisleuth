@@ -44,6 +44,26 @@ describe('undelegated nameserver preflight review', () => {
     assert.equal(result.rows[1]?.addressState, 'not_supplied');
   });
 
+  test('only a complete observation establishes whether glue is present', () => {
+    for (const state of ['observed', 'unavailable', 'partial']) {
+      for (const addresses of [[], ['93.184.216.34']]) {
+        const value = input();
+        Object.assign(value.observations[0]!, { state, addresses });
+        if (state === 'unavailable') {
+          Object.assign(value.observations[0]!, { servedNameservers: [], authoritative: null, soaPrimary: null, soaSerial: null });
+          if (addresses.length) {
+            assert.throws(() => reviewNameserverPreflight(value, NOW), /when unavailable/u);
+            continue;
+          }
+        }
+        const review = reviewNameserverPreflight(value, NOW);
+        assert.equal(review.rows[0]?.addressState, state !== 'observed' ? 'unknown' : addresses.length ? 'ready' : 'missing');
+        assert.equal(review.gate.pass, state === 'observed' && addresses.length > 0);
+        if (state === 'partial') assert.deepEqual(review.rows[0]?.publicAddresses, addresses);
+      }
+    }
+  });
+
   test('keeps missing, partial, non-public, and inconsistent evidence outside the gate', () => {
     const value = input();
     value.observations[0]!.addresses = ['10.0.0.1'];

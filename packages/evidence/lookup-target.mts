@@ -1,6 +1,7 @@
 // Ordinary collection retains a hostname, not a pasted URL's private path or query.
 // Registration classification and network-address safety remain separate.
 import { addressValue } from '../contracts/ip-address.mts';
+import { registrationPublicationMatchesDomain } from './registration-nameservers.mts';
 import { isValidAsciiHostname } from '../contracts/domain-name.mts';
 import { MAX_OUTBOUND_HTTP_URL_CHARACTERS } from '../contracts/http-url.mts';
 export const MAX_LOOKUP_INPUT_CHARACTERS = 2 * 1024 * 1024;
@@ -63,9 +64,11 @@ function validLookupObservationHostname(
 
 /** Bind collection identities without treating an omitted historical identity as new evidence. */
 export function validLookupObservationScope(
-  availability: Readonly<{ observationHostname?: unknown; webObservationMode?: unknown; http?: unknown; dns?: unknown }>,
+  availability: Readonly<{ domain?: unknown; observationHostname?: unknown; webObservationMode?: unknown; http?: unknown; dns?: unknown }>,
   query: Readonly<{ inputHostname?: unknown; registrableDomain?: unknown; submitted?: unknown }>,
 ): boolean {
+  if (availability.domain != null && query.registrableDomain != null
+    && !registrationPublicationMatchesDomain(availability.domain, query.registrableDomain)) return false;
   if (availability.observationHostname !== undefined && !validLookupObservationHostname(availability.observationHostname, query)) return false;
   if (!validWebObservationMode(availability.webObservationMode)) return false;
   if (availability.webObservationMode === 'selected_url') {

@@ -74,9 +74,11 @@ export function reviewWatchCondition(condition: WatchCondition, evidence: Condit
     state = 'unchecked';
     coverage = 'The latest check has no recorded observation time, so it cannot confirm this.';
   } else if (state === 'unchecked') {
-    coverage = now.value !== undefined && now.value !== null && condition.source && now.source !== condition.source
-      ? `The latest check used ${now.source ? now.source.toUpperCase() : 'an unrecorded source'}, and the confirmed value came from ${condition.source.toUpperCase()}.`
-      : unansweredReason(needs, evidence.latest);
+    if (isRegistrationField(field) && !condition.source) {
+      coverage = 'The confirmed value has no recorded source. Confirm it again from a named publication.';
+    } else if (now.value != null && condition.source && now.source !== condition.source) {
+      coverage = `The latest check used ${now.source ? now.source.toUpperCase() : 'an unrecorded source'}, and the confirmed value came from ${condition.source.toUpperCase()}.`;
+    } else coverage = unansweredReason(needs, evidence.latest);
     // A value that already broke the condition is not cleared by a check that could not answer.
     const known = earlier(field, evidence.baseline).find(value => assessWatchCondition(condition, value) !== 'unchecked');
     if (known) { shown = known; if (assessWatchCondition(condition, known) === 'broken') state = 'broken'; }
@@ -137,6 +139,7 @@ export function confirmableWatchConditions(evidence: ConditionEvidence): Confirm
   const confirmedAt = memberObservedAt(evidence.latest);
   return WATCH_CONDITIONS.map(({ id, label, field, needs }) => {
     const seen = observe(field, evidence.latest), stated = id === 'registrar' || id === 'nameservers';
+    if (stated && seen.value != null && !seen.source) return { id, label, condition: null, reason: 'The source of this value was not recorded.' };
     const recorded = stated ? { source: seen.source as RegistrationSupplier | null, value: seen.value as string | string[] } : {};
     const state = assessWatchCondition({ id, ...recorded }, seen), fact = describeConditionEvidence(id, seen, value => formatWatchlistValue(field, value));
     if (state === 'unchecked') return { id, label, condition: null, reason: seen.value === undefined || seen.value === null ? unansweredReason(needs, evidence.latest) : fact };
@@ -216,17 +219,16 @@ export function previewWatchConditions(entry: WatchlistEntry, domain: string, id
   for (const id of ids) {
     const { field, label } = watchConditionDefinition(id), changes = past.filter(change => change.field === field), registration = isRegistrationField(field);
     for (const change of changes) {
+      if (registration && !change.source) { unsourced += 1; continue; }
       // The value before each change stands in for the one that would have been confirmed, with the publisher of that value.
       const condition = { id, source: change.source, value: change.before as string | string[] };
       const state = (value: unknown, source: OutstandingSource) => assessWatchCondition(condition, { value, source });
       if (change.before === undefined) { if (state(change.value, change.source) !== 'holds') unknown += 1; continue; }
       if (state(change.before, change.source) !== 'holds' || state(change.value, change.source) !== 'broken') continue;
       // Only a later change that the same known publisher reported can show that the earlier value came back.
-      const comparable = !registration || change.source !== null;
-      const returned = comparable && change.at !== null
+      const returned = change.at !== null
         ? changes.find(later => later.source === change.source && later.at !== null && later.at > change.at! && state(later.value, later.source) === 'holds') : undefined;
-      if (!comparable) unsourced += 1;
-      else if (change.at === null) unordered += 1;
+      if (change.at === null) unordered += 1;
       used.add(change);
       if (returned) used.add(returned);
       prompts.push({ id, label, at: change.at, mode: change.mode, source: registration ? change.source : null,
@@ -246,7 +248,7 @@ export function previewWatchConditions(entry: WatchlistEntry, domain: string, id
     fast && ids.some(id => watchConditionDefinition(id).needs === 'deep') ? `${plural(fast, 'check was a Fast check', 'checks were Fast checks')} and could not test website or mail conditions.` : '',
     partial ? `${plural(partial, 'check')} had at least one domain without a conclusive registration answer. The history does not say which.` : '',
     undetailed ? `${plural(undetailed, 'change')} in this list ${undetailed === 1 ? 'was' : 'were'} counted without a domain.` : '',
-    unsourced ? `${plural(unsourced, 'change was', 'changes were')} saved without ${unsourced === 1 ? 'its' : 'their'} publisher, so this cannot show whether the earlier value came back.` : '',
+    unsourced ? `${plural(unsourced, 'change was', 'changes were')} saved without a publisher and cannot be tested against this condition.` : '',
     unordered ? `${plural(unordered, 'change was', 'changes were')} saved without a check time for this domain, so this cannot show whether the earlier value came back.` : '',
     dropped ? `${plural(dropped, 'change')} to this domain ${dropped === 1 ? 'was' : 'were'} kept without every value, so ${dropped === 1 ? 'it' : 'they'} cannot be tested.` : '',
   ].filter(Boolean);

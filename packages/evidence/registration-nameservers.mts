@@ -180,6 +180,13 @@ export function registrationPublicationMatchesDomain(publicationName: unknown, d
   return published !== null && published === canonicalPublishedName(domain);
 }
 
+/** Resolver answers are separate from delegation facts repeated by the registration decision. */
+export function resolverNameservers(availability: PublishedRecord, domain: unknown) {
+  const host = availability.observationHostname;
+  if (host != null && !registrationPublicationMatchesDomain(host, domain ?? availability.domain)) return null;
+  return record(record(availability.dns).records).ns;
+}
+
 /** WHOIS leads only when it names the domain and RDAP does not. */
 export function whoisPublicationLeads(domain: unknown, rdapName: unknown, whoisName: unknown): boolean {
   return registrationPublicationMatchesDomain(whoisName, domain) && !registrationPublicationMatchesDomain(rdapName, domain);
@@ -228,6 +235,22 @@ function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnost
 }
 
 export type RegistrationPublication = ReturnType<typeof registrationPublication>;
+
+/** Only the publication identifying this registration can supply an actionable contact.
+ * The registrar referral is a separate answer, not part of the registry's identity. */
+export function registrationContactScope(lookup: PublishedRecord) {
+  const { rdap, whois, decision } = registrationPublications(lookup);
+  const referral = registrationPublication('rdap', lookup.registrableDomain ?? record(lookup.availability).domain,
+    record(record(record(lookup.diagnostics).rdap).registrar), record(record(lookup.rdap).registrarRdap));
+  const usable = (item: RegistrationPublication) => item.identified && item.supportsDecision
+    && !item.contradicted && sourceEligibility(item.source).reason !== 'source_failed';
+  return {
+    rdap: usable(rdap),
+    whois: usable(whois),
+    registrarRdap: usable(referral),
+    decision: decision ? usable(decision) : !rdap.unbound && !whois.unbound && (usable(rdap) || usable(whois)),
+  };
+}
 
 /**
  * Both registration answers in a Lookup, and the one its registration decision names. `unbound` content names

@@ -233,12 +233,15 @@ test('evidence diff refuses mixed, cross-target and browse requests before compa
   const later = await file('later.json', await cliExport(file, 'later', laterLookup(), LATER));
   const other = JSON.parse(await cliExport(file, 'other', laterLookup(), LATER));
   Object.assign(other.query, { submitted: 'other.example.test', inputHostname: 'other.example.test', registrableDomain: 'other.example.test' });
+  const wrongDecision = await file('wrong-decision.json', JSON.stringify(other));
+  other.analysis.availability.domain = other.query.registrableDomain;
   const otherEvidence = await file('other.json', JSON.stringify(other));
   const savedLookup = await file('saved.json', JSON.stringify(saved));
 
   const cases: Array<[string[], RegExp]> = [
     [['diff', savedLookup, later], /Run whoisleuth export on the saved Lookup first/u],
     [['diff', earlier, otherEvidence], /same target/u],
+    [['diff', earlier, wrongDecision], /collection contract/u],
     // Without an interactive terminal, the existing browse guard refuses first.
     [['diff', earlier, later, '--browse'], /--browse/u],
     [['diff', earlier, later, '--left-session', 'one'], /Saved-session selectors apply only to Bulk session exports/u],

@@ -29,6 +29,8 @@ function registryRecord(overrides: Readonly<Record<string, unknown>> = {}) {
   return {
     fetchedAt: OBSERVED_AT,
     parsed: {
+      domain: 'example.test',
+      nameserversTruncated: false,
       dnssec: 'Signed',
       statuses: ['client transfer prohibited'],
       statusesTruncated: false,
@@ -384,6 +386,36 @@ describe('domain-posture collection orchestration', () => {
     });
     await checkDomainPosture('example.test', {}, unadvertised.dependencies);
     assert.equal(unadvertised.calls.some((call) => call.startsWith('MTA-STS ')), false);
+  });
+
+  test('reports DNS independently of the registry publisher, whole answer and individual set limits', async () => {
+    const ns = ['ns1.example.net', 'ns2.example.net'];
+    const short = { nameservers: ns.slice(0, 1) };
+    for (const rdap of [null, new Error('No response'), registryRecord({ ...short, domain: 'other.test' }),
+      registryRecord({ ...short, domain: null }), registryRecord({ ...short, serverTruncated: true }),
+      { ...registryRecord(short), complete: false }]) {
+      const report = await checkDomainPosture('example.test', {}, fixtureDependencies({ ns, rdap }).dependencies);
+      const check = checkById(report, 'nameservers');
+      assert.equal(check.status, 'pass');
+      assert.deepEqual(check.records, ns);
+      assert.match(check.detail, /comparison unavailable.*DS count unavailable/u);
+      assert.match(formatTerminalPosture(report), /DS count unavailable/u);
+      for (const id of ['dnssec', 'dnssec_delegation_consistency', 'registration_lock']) {
+        assert.equal(checkById(report, id).status, 'info');
+      }
+    }
+    for (const limited of ['ns', 'ds', 'neither']) {
+      const parsed = parseRdap('domain', {
+        ldhName: 'example.test',
+        nameservers: [{ ldhName: ns[0] }, ...(limited === 'ns' ? [{}] : [])],
+        secureDNS: { delegationSigned: false, dsData: limited === 'ds' ? [{}] : [] },
+      });
+      const report = await checkDomainPosture('example.test', {}, fixtureDependencies({ ns, rdap: { parsed } }).dependencies);
+      const check = checkById(report, 'nameservers');
+      assert.equal(check.status, limited === 'ns' ? 'pass' : 'warning');
+      assert.equal(check.detail.includes('comparison unavailable'), limited === 'ns');
+      assert.match(check.detail, limited === 'ds' ? /DS count unavailable/u : /0 registry DS records/u);
+    }
   });
 
   test('preserves DNS and RDAP nameserver disagreement as a review warning', async () => {

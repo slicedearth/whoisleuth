@@ -302,6 +302,8 @@ export function reviewDomainChange(inputRaw: unknown, generatedAtValue = new Dat
     ...insufficientAuthorityRows.map((row) => `Authority evidence is insufficient for ${row.owner} ${row.type}.`),
     ...(resolverSnapshots.length > 0 && observedResolverCount < 2
       ? ['Supplied resolver evidence requires at least two complete observations.'] : []),
+    ...(resolverSnapshots.length > 0 && !resolverMatrix.length
+      ? ['No comparable resolver query evidence was supplied.'] : []),
     ...differentResolverRows.map((row) => `Resolver observations differ for ${row.owner} ${row.type}.`),
     ...insufficientResolverRows.map((row) => `Resolver evidence is insufficient for ${row.owner} ${row.type}.`),
     ...incompleteVantages.map((item) => `${item.label} evidence is ${item.state}.`),

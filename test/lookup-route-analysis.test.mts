@@ -9,6 +9,7 @@ import {
   type LookupHttpResponse,
 } from '../lib/lookup-response-contract.mts';
 import { buildLookupKeyFacts, lookupKeyFactProvenance } from '../lib/lookup-key-facts.mts';
+import { buildRegistryInsights } from '../lib/registry-insights.mts';
 import { caseEvidenceIncomparableReasons, compareCaseEvidence, openOrCreateCase, updateCase } from '../packages/cases/case-model.mts';
 import {
   buildLookupRouteAnalysis,
@@ -127,6 +128,35 @@ describe('Lookup route analysis', () => {
     };
     const snapshot = (...input: Parameters<typeof analyse>) => analyse(...input).caseEvidence;
     const registration = ({ registrar, createdDate, expiryDate, privacyProtected }: ReturnType<typeof snapshot>) => [registrar, createdDate, expiryDate, privacyProtected];
+
+    test('each response destination belongs to its own publication, including the referral and repeated contact', () => {
+      for (const source of ['rdap', 'whois'] as const) for (const domain of ['example.test', 'portal.example.test', 'other.test', undefined]) {
+        const matched = domain === 'example.test';
+        const rdap = published('rdap', source === 'rdap' ? domain : 'example.test', 'R', { abuse: { email: 'registry@host.test' } });
+        const whois = published('whois', source === 'whois' ? domain : 'example.test', 'W', { abuseEmail: 'directory@host.test' });
+        const referral = published('rdap', domain, 'Referral', { abuse: { email: 'referral@host.test' } });
+        const result = {
+          ...response(),
+          rdap: { parsed: rdap, registrarRdap: { parsed: referral } }, whois: { parsed: whois, chain: [] },
+          registryInsights: buildRegistryInsights({
+            rdapParsed: rdap, rdapStatus: 'success', rdapFetchedAt: at,
+            registrarRdapParsed: referral, registrarRdapStatus: 'success', registrarRdapFetchedAt: at,
+            whoisParsed: whois, whoisStatus: 'complete', whoisQueriedAt: at,
+          }),
+        };
+        Object.assign(result.availability, { source, abuse: { email: 'fallback@host.test' }, registrant: { email: 'owner@host.test' } });
+        const admitted = parseLookupHttpResponse(JSON.parse(JSON.stringify(result)));
+        assert.ok(admitted.ok);
+        const review = buildLookupRouteAnalysis({ now: at, result: admitted.value, lookupView: createLookupViewModel(admitted.value),
+          profile: null, task: 'general', completedLookupDepth: 'deep' });
+        const contacts = review.abuseRecipientResolution.recipients.map(item => item.contact);
+        assert.equal(contacts.includes('registry@host.test'), source !== 'rdap' || matched);
+        assert.equal(contacts.includes('directory@host.test'), source !== 'whois' || matched);
+        assert.equal(contacts.includes('referral@host.test'), matched);
+        assert.equal(contacts.includes('fallback@host.test'), matched);
+        assert.equal(Boolean(review.outreach), matched);
+      }
+    });
 
     test('a lone publication must name the domain, including where the decision repeats it', () => {
       for (const id of ['rdap', 'whois'] as const) {
@@ -546,7 +576,7 @@ describe('Lookup route analysis', () => {
       now: new Date(Date.parse(entry.reviewAfter + 'T00:00:00Z') - 1).toISOString(),
       result, lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',
     }).abuseRecipientResolution.recipients.find(item => item.kind === 'registrar')?.observedAt;
-    assert.equal(review(), null);
+    assert.equal(review(), undefined, 'no publication identifies the registrar for this domain');
     Object.assign(result.whois.parsed!, { registrarIanaId: ianaId });
     assert.equal(review(), '2026-07-01T01:01:00.000Z');
     Object.assign(result.rdap.parsed!, { registrarIanaId: ianaId });
@@ -564,6 +594,7 @@ describe('Lookup route analysis', () => {
       const receivedAtMs = deadline + offset;
       const result = response({ generatedAt: new Date(deadline - 1).toISOString(),
         registrarStanding: { ianaId: String(entry.ianaIds[0]) } });
+      Object.assign(result.rdap.parsed!, { registrarIanaId: String(entry.ianaIds[0]) });
       const review = (elapsed: number) => buildLookupRouteAnalysis({
         now: new Date(receivedAtMs + elapsed).toISOString(), receivedAtMs, result,
         lookupView: createLookupViewModel(result), profile: null, task: 'general', completedLookupDepth: 'deep',

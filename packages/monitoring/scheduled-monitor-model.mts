@@ -274,11 +274,10 @@ export function projectHostedWatchlistEntry(value: unknown, intent: 'read' | 'wr
     return {
       checkedAt: event.checkedAt,
       mode: event.mode,
-      resultCount: Math.min(event.resultCount, MAX_SCHEDULED_DOMAINS),
-      conclusiveCount: Math.min(event.conclusiveCount, MAX_SCHEDULED_DOMAINS),
-      // An old or larger check cannot tell us how many of the projected results were limited.
-      ...(event.webComparisonLimitedCount !== undefined && event.resultCount <= MAX_SCHEDULED_DOMAINS
-        && event.webComparisonLimitedCount <= MAX_SCHEDULED_DOMAINS
+      // Already bounded by the history reader. These totals describe the original check, not today's membership.
+      resultCount: event.resultCount,
+      conclusiveCount: event.conclusiveCount,
+      ...(event.webComparisonLimitedCount !== undefined && event.webComparisonLimitedCount <= event.resultCount
         ? { webComparisonLimitedCount: event.webComparisonLimitedCount } : {}),
       changeCount: Math.min(
         MAX_WATCHLIST_CHANGES_PER_EVENT,

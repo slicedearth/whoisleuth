@@ -1,6 +1,7 @@
 // Pure acquisition-review projection shared by browser and CLI artefact consumers.
 import type { AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 import { dnsQueryLimited } from '../evidence/dns-query-outcome.mts';
+import { lookupObservationHostname } from '../evidence/lookup-target.mts';
 export type { AcquisitionReviewState, AcquisitionReviewItem, AcquisitionDueDiligence } from './lookup-artefact-inputs.mts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -236,7 +237,6 @@ function sourceComplete(evidence: UnknownRecord): boolean {
 }
 
 function transitionDependencies(
-  _availability: UnknownRecord,
   activation: UnknownRecord,
   dnsEvidence: UnknownRecord,
   dnsRecords: UnknownRecord,
@@ -399,15 +399,26 @@ export function buildAcquisitionDueDiligence(input: Readonly<{
   const lifecycle = record(insights.lifecycle);
   const publications = records(insights.publications);
   const registration = availabilityItem(availability);
+  const host = lookupObservationHostname(availability);
+  const differentHost = availability.observationHostname !== undefined && (!host || host !== availability.domain);
+  const outsideScope = (id: AcquisitionReviewItem['id'], label: string): AcquisitionReviewItem => ({
+    id, label, state: 'unavailable',
+    detail: 'The supporting checks were not for the registration domain. Review that domain before planning a transfer.',
+    provenance: host ? `Observation hostname: ${host}` : 'Observation hostname unavailable',
+  });
   const items = [
     registration,
     lifecycleItem(availability, lifecycle, publications, input.expiryWithheld === true),
     transferItem(lifecycle, publications),
-    operationsItem(record(input.activationContext)),
+    differentHost ? outsideScope('operations', 'Service dependencies not checked for the registration domain') : operationsItem(record(input.activationContext)),
     contactsItem(insights),
   ];
-  const dependencies = transitionDependencies(
-    availability,
+  const dependencies = differentHost ? [
+    outsideScope('nameservers', 'Nameserver dependencies unavailable'),
+    outsideScope('web', 'Web-routing dependencies unavailable'),
+    outsideScope('mail', 'Mail dependencies unavailable'),
+    outsideScope('tls', 'TLS evidence unavailable'),
+  ] : transitionDependencies(
     record(input.activationContext),
     record(input.dnsEvidence),
     record(input.dnsRecords),

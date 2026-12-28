@@ -81,6 +81,34 @@ test('each condition holds, stops holding or could not be checked, with the fact
   }
 });
 
+test('a named publication establishes a baseline before it can break an expectation', () => {
+  for (const field of ['nameservers', 'registrarName'] as const) {
+    const id = field === 'registrarName' ? 'registrar' : 'nameservers';
+    const check = (n: number, source: string) => row(n, {
+      registrationFieldSources: { [field]: source },
+      [field]: field === 'registrarName' ? 'Registrar ' + n : ['ns' + n + '.example'],
+    });
+    const unknown = append({}, check(0, 'not_recorded'), 0);
+    const options = confirmableWatchConditions(evidence(unknown.Review!));
+    assert.equal(options.find(item => item.id === id)?.condition, null);
+    assert.match(options.find(item => item.id === id)!.reason, /source/u);
+    const again = append(unknown, check(1, 'not_recorded'), 1);
+    const known = append(again, check(2, 'whois'), 2);
+    for (const list of [again, known]) assert.deepEqual(list.Review!.history.at(-1)?.changes, []);
+    const watched = watch(known, [id], 2);
+    const other = append(watched, check(3, 'rdap'), 3);
+    assert.equal(states(other)[id], 'unchecked');
+    const newer = append(other, check(4, 'whois'), 4);
+    assert.equal(states(newer)[id], 'broken');
+    assert.deepEqual(newer.Review!.history.at(-1)?.changes.map(item => [item.field, item.source]), [[field, 'whois']]);
+    const old = structuredClone(watched);
+    context(old).conditions![0]!.source = null;
+    const reopened = append(normalizeWatchlistStore(JSON.parse(serializeWatchlistStore(old))).watchlists, check(5, 'whois'), 5);
+    assert.equal(states(reopened)[id], 'unchecked');
+    assert.equal(result(reopened, id).waiting, false);
+  }
+});
+
 test('only the source that published the confirmed value can break a registration condition', () => {
   const lists = watch(append({}, row(0), 0), ['registrar', 'nameservers'], 0);
   const whois = append(lists, row(1, { registrationSource: 'whois', registrarName: 'EXAMPLE REGISTRAR PTY LTD' }), 1);

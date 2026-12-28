@@ -277,7 +277,8 @@ test('a preview keeps the publisher of every registration change', () => {
   const old = { ...entry, history: entry.history.map(event => ({ ...event, changes: event.changes.map(({ observedAt: _at, source: _source, ...change }) => change) })) };
   const read = normalizeWatchlistStore({ schema: 'whoisleuth.watchlists', version: 7, watchlists: { Review: old } }).watchlists;
   const preview = previewWatchConditions(read.Review!, A, ['registrar']);
-  assert.ok(preview.prompts.length > 0 && preview.prompts.every(item => !item.returned && item.at === null && item.publisher === 'publisher not recorded'));
+  assert.deepEqual(preview.prompts, []);
+  assert.deepEqual(preview.others, [{ label: 'Registrar', count: 3 }]);
   assert.ok(preview.limits.some(text => /publisher/iu.test(text)));
 });
 

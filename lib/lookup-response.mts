@@ -5,7 +5,7 @@ import { withoutHttpDeliveryMetadata } from './http-intelligence.mts';
 import { FULL_ONLY_AVAILABILITY_FIELDS } from './lookup-contract-primitives.mts';
 import { buildBulkComparisonEvidence } from './bulk-comparison-evidence.mts';
 import { registrationDate } from '../packages/evidence/registry-dates.mts';
-import { publishedRegistration, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
+import { publishedRegistration, registrationContactScope, registrationPublicationMatchesDomain } from '../packages/evidence/registration-nameservers.mts';
 import {
   failedReverseDnsIntelligence,
   skippedReverseDnsIntelligence,
@@ -417,6 +417,13 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     } : {}),
   };
 
+  // Check before dropping the publications: a compact row can otherwise
+  // offer a draft for the contact of a different registration.
+  if (classified.type === 'domain' && (availability.registrant || availability.abuse)
+    && !registrationContactScope({ registrableDomain: classified.registrableDomain ?? classified.value,
+      rdap, whois, diagnostics, availability }).decision) {
+    availability = { ...availability, registrant: null, abuse: null };
+  }
   // Bulk triage only consumes the derived availability evidence and source
   // diagnostics. Omitting raw RDAP JSON and multi-hop WHOIS bodies from that
   // opt-in response prevents large scans from downloading and retaining the

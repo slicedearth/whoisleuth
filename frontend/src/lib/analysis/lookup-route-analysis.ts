@@ -590,9 +590,12 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
   const { caseDomain, outreach, lookupObservedAt, evidenceCoverage, evidenceObservedAtById, comparison,
     registrarPublicationComparison, certificatePolicyReview, activationContext, profileSourceState, lookupAssetGraph } = analysis;
   const reviewTime = lookupReviewTime(result?.generatedAt, input.receivedAtMs, input.now);
+  const publications = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
+  const { rdap, whois, decision: origin } = publications;
+  const scopedId = scopedRegistrarIanaId(caseDomain, rdap.parsed, whois.parsed);
   const abuseRecipientResolution = resolveAbuseRecipients({
     registryInsights,
-    registrarIanaId: rec(registrarStanding).ianaId,
+    registrarIanaId: scopedId === registrarStanding.ianaId ? scopedId : null,
     registrationObservedAt: analysis.registrarIdObservedAt,
     availabilityAbuse: availability.abuse,
     securityTxt,
@@ -601,8 +604,6 @@ export function projectLookupDecision(context: ReturnType<typeof projectLookupPr
     ...(Number.isFinite(Date.parse(reviewTime)) ? { now: new Date(reviewTime) } : {}),
   });
   const hasCaseSection = Boolean(caseDomain) || Boolean(outreach) || abuseRecipientResolution.recipients.length > 0;
-  const publications = registrationPublications({ ...lookupView, registrableDomain: result?.registrableDomain });
-  const { rdap, whois, decision: origin } = publications;
   // An expiry date that a source or the decision states, but that is not used, leaves the timing unknown.
   // One from another domain's publication, or left beside a not-found result, says nothing about this domain.
   const expiryWithheld = analysis.lifecycleDates.expires === null

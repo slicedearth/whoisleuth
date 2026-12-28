@@ -12,6 +12,7 @@ import { classifyMxRecords } from './dns-mx.mts';
 import { collectDnsInheritanceReview } from './dns-inheritance-review.mts';
 import type { MxRecord } from './dns-mx.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
+import { publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../packages/evidence/registration-nameservers.mts';
 import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECK_RECORDS, POSTURE_CHECK_SOURCES, type DomainPostureCheck } from '../packages/evidence/domain-posture-context.mts';
 import { canonicalPostureRecords, normalizeResolverCaaRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
@@ -86,6 +87,7 @@ type MailProtectionProfile = 'defensive_no_mail' | 'parked' | 'standard';
 type RegistryPostureEvidence = {
   statuses: string[];
   nameservers: string[];
+  nameserversTruncated?: boolean;
   dsRecordCount: number;
   dsDataTruncated?: boolean;
   error: string | null;
@@ -741,6 +743,12 @@ function defensiveMailProfileCheck(profile: MailProtectionProfile, input: Postur
 function registrationLockCheck(registry: RegistryPostureEvidence): PostureCheck {
   if (registry.error) return queryFailureCheck('registration_lock', 'Registration controls', registry.error);
   const statuses = canonicalPostureRecords('registration_lock', registry.statuses) ?? [];
+  if (registry.statusesComplete === false) {
+    return check('registration_lock', 'Registration controls', 'info', 'Registry status evidence is incomplete', {
+      detail: 'The retained statuses cannot establish the full set of registry restrictions.',
+      records: registry.statuses,
+    });
+  }
   if (statuses.length === 0) {
     return check('registration_lock', 'Registration controls', 'info', 'Registry lock state is unavailable', {
       detail: 'No normalised EPP status was returned. This does not describe registrar account security.',
@@ -780,12 +788,16 @@ function nameserverCheck(query: DnsQuery, registry: RegistryPostureEvidence): Po
     });
   }
   const registryNameservers = new Set(registry.nameservers.map((value) => value.toLowerCase().replace(/\.+$/u, '')));
-  const differs = registryNameservers.size > 0
+  const comparable = !registry.error && !registry.nameserversTruncated && registryNameservers.size > 0;
+  const differs = comparable
     && (records.some((record) => !registryNameservers.has(record)) || registryNameservers.size !== records.length);
+  const dsDetail = registry.error || registry.dsDataTruncated
+    ? 'Registry DS count unavailable.'
+    : `${registry.dsRecordCount} registry DS record${registry.dsRecordCount === 1 ? '' : 's'} observed.`;
   return check('nameservers', 'Nameserver delegation', differs ? 'warning' : 'pass', differs
     ? 'DNS and registry nameserver sets differ'
     : `${records.length} nameserver${records.length === 1 ? '' : 's'} observed`, {
-    detail: `${registry.dsRecordCount} registry DS record${registry.dsRecordCount === 1 ? '' : 's'} observed.`
+    detail: (comparable ? '' : 'Registry nameserver comparison unavailable. ') + dsDetail
       + (differs ? ' The difference may be transient or publication-limited and should be reviewed before changing delegation.' : ''),
     records,
     remediation: differs ? 'Verify the intended delegation with both the registry and authoritative DNS provider.' : '',
@@ -958,32 +970,30 @@ async function collectDomainPosture(
     .finally(() => Promise.allSettled(enrichment));
   const { dmarcAuthorizations, checks: inheritanceChecks } = dnsReview;
   signal?.throwIfAborted();
-  const dnssec = !rdap
-    ? { value: null, error: 'RDAP did not return a domain record.' }
-    : 'error' in rdap
-      ? { value: null, error: rdap.error }
-    : {
-        value: rdap.parsed && 'dnssec' in rdap.parsed ? rdap.parsed.dnssec : null,
-        error: null,
-      };
-  const parsedDomain = rdap && !('error' in rdap) ? rdap.parsed : null;
+  const answer = rdap && !('error' in rdap) ? rdap : null;
+  const parsedDomain = answer?.parsed && registrationPublicationMatchesDomain(answer.parsed.domain, domain)
+    && !answer.parsed.serverTruncated && registrationSource({}, answer).complete !== false ? answer.parsed : null;
   const registry: RegistryPostureEvidence = parsedDomain
     ? {
         statuses: parsedDomain.statuses,
         nameservers: parsedDomain.nameservers,
+        nameserversTruncated: parsedDomain.nameserversTruncated !== false || publishedValueLimited(parsedDomain, 'nameservers'),
         dsRecordCount: parsedDomain.dsData.length,
-        dsDataTruncated: parsedDomain.dsDataTruncated,
+        dsDataTruncated: parsedDomain.dsDataTruncated !== false || publishedValueLimited(parsedDomain, 'dsData')
+          || (!parsedDomain.dsData.length && parsedDomain.dnssec === 'Unknown'),
         error: null,
-        observedAt: normalizeExplicitIsoTimestamp(rdap && !('error' in rdap) ? rdap.fetchedAt : null),
-        statusesComplete: parsedDomain.statusesTruncated === false && parsedDomain.serverTruncated === false,
+        observedAt: normalizeExplicitIsoTimestamp(answer?.fetchedAt),
+        statusesComplete: parsedDomain.statusesTruncated === false && !publishedValueLimited(parsedDomain, 'statuses'),
       }
     : {
         statuses: [],
         nameservers: [],
+        nameserversTruncated: true,
         dsRecordCount: 0,
-        dsDataTruncated: false,
-        error: rdap && 'error' in rdap ? rdap.error : 'RDAP did not return normalised domain evidence.',
+        dsDataTruncated: true,
+        error: rdap && 'error' in rdap ? rdap.error : 'No complete registry response identifying this domain was available.',
       };
+  const dnssec = { value: parsedDomain?.dnssec ?? null, error: registry.error };
   const externalDependencies: ExternalDependency[] = buildExternalDependencies({
     domain,
     nameservers,

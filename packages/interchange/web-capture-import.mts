@@ -1,4 +1,4 @@
-import { normalizeDomain } from '../evidence/domain-name.mts';
+import { normalizeEvidenceDomain, normalizeRequestHost } from '../evidence/domain-name.mts';
 import {
   EXTERNAL_FINDINGS_SCHEMA,
   EXTERNAL_FINDINGS_VERSION,
@@ -139,7 +139,7 @@ export function parseWebCaptureSummary(value: unknown): ExternalFindingsDocument
   for (const [index, raw] of root.captures.entries()) {
     const capture = record(raw);
     if (!capture || !onlyKeys(capture, CAPTURE_KEYS)) throw new Error(`Web capture ${index + 1} contains unsupported fields.`);
-    const domain = normalizeDomain(text(capture.domain, 253, `Web capture ${index + 1} domain`));
+    const domain = typeof capture.domain === 'string' && capture.domain.length <= 253 && normalizeEvidenceDomain(capture.domain);
     if (!domain) throw new Error(`Web capture ${index + 1} domain is invalid.`);
     const domainCount = (domainCounts.get(domain) ?? 0) + 1;
     if (domainCount > MAX_EXTERNAL_FINDINGS_PER_DOMAIN) {
@@ -294,7 +294,7 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     if (!capture || !onlyKeys(capture, MANIFEST_CAPTURE_KEYS)) {
       throw new Error(`Web capture manifest ${index + 1} contains unsupported fields or archive content.`);
     }
-    const domain = normalizeDomain(text(capture.domain, 253, `Web capture manifest ${index + 1} domain`));
+    const domain = typeof capture.domain === 'string' && capture.domain.length <= 253 && normalizeEvidenceDomain(capture.domain);
     if (!domain) throw new Error(`Web capture manifest ${index + 1} domain is invalid.`);
     const domainCount = (domainCounts.get(domain) ?? 0) + 1;
     if (domainCount > MAX_EXTERNAL_FINDINGS_PER_DOMAIN) {
@@ -307,22 +307,28 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     const observedAt = timestamp(capture.capturedAt, `Web capture manifest ${index + 1} time`);
     const conditions = readCaptureConditions(capture.conditions);
     const observerLabel = readObservationLabel(capture.observerLabel), vantageLabel = readObservationLabel(capture.vantageLabel);
-    const completeness = ['complete', 'inconclusive', 'partial', 'unknown'].includes(String(capture.completeness))
+    const hosts = capture.requestDomains === undefined ? [] : capture.requestDomains;
+    if (!Array.isArray(hosts) || hosts.length > MAX_CAPTURE_ORIGINS) throw new Error('Web capture request domains exceed their item bound.');
+    const admitted = hosts.map(host => {
+      text(host, 253, `Web capture manifest ${index + 1} request host`);
+      return normalizeRequestHost(host);
+    });
+    const omittedHosts = admitted.filter(host => !host).length;
+    const requestDomains = [...new Set(admitted.filter(Boolean))];
+    let completeness = ['complete', 'inconclusive', 'partial', 'unknown'].includes(String(capture.completeness))
       ? capture.completeness
       : 'unknown';
     const limit = captureLimitationLimit(root.schemaVersion);
     const limitations = stringList(capture.limitations, limit, 240, `Web capture manifest ${index + 1} limitations`);
     const pageBehaviour = readManifestPageBehaviour(capture.pageBehaviour, root.schemaVersion);
     if (pageBehaviour?.state === 'partial' && completeness === 'complete') throw new Error('Partial page observations cannot declare a complete capture.');
+    if (omittedHosts && completeness === 'complete') completeness = 'partial';
     const page = record(capture.page);
     if (page && !onlyKeys(page, PAGE_KEYS)) throw new Error(`Web capture manifest ${index + 1} page metadata contains unsupported fields.`);
     const pageTitle = text(page?.title, 300, `Web capture manifest ${index + 1} title`, true);
     const finalOrigin = origin(page?.finalOrigin, `Web capture manifest ${index + 1} final origin`);
     contexts.push({ domain, finalOrigin, observedAt, completeness: String(completeness), conditions, observerLabel, vantageLabel, pageBehaviour });
     const technologies = stringList(capture.technologies, MAX_CAPTURE_TECHNOLOGIES, 80, `Web capture manifest ${index + 1} technologies`);
-    const requestDomains = stringList(capture.requestDomains, MAX_CAPTURE_ORIGINS, 253, `Web capture manifest ${index + 1} request domains`)
-      .map((item) => normalizeDomain(item))
-      .filter((item): item is string => Boolean(item));
     if (!Array.isArray(capture.artifacts) || !capture.artifacts.length || capture.artifacts.length > 2) {
       throw new Error(`Web capture manifest ${index + 1} must contain one or two artefact metadata records.`);
     }
@@ -386,6 +392,7 @@ export function readWebCaptureManifest(value: unknown): Readonly<{
     findingCounts.set(domain, priorFindingCount + summaries.length);
     const retainedLimitations = retainExternalFindingLimitations(limitations, [
       'Imported capture metadata, not independently collected website evidence; artefact bytes and separate byte checks are not retained in these findings.',
+      ...(omittedHosts ? [`Invalid request hosts omitted: ${omittedHosts}. The request list is incomplete.`] : []),
     ], limit);
     for (const summary of summaries) {
       findings.push({

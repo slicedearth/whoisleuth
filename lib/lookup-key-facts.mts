@@ -8,7 +8,7 @@ import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packag
 import { DATE_ONLY_ORDER_UNKNOWN, rdapPublicationTime, registrationClockRejected, registrationDate, registrationTime, type RegistrationDateField } from '../packages/evidence/registry-dates.mts';
 import {
   AMBIGUOUS_REGISTRAR, contradictsOwnValues, registrationPublicationMatchesDomain, registrationPublications, registrationSource, registrationValueLimited,
-  type RegistrationPublication,
+  resolverNameservers, type RegistrationPublication,
 } from '../packages/evidence/registration-nameservers.mts';
 import { sourceEligibility } from '../packages/evidence/evidence-eligibility.mts';
 import { dnsQueryLimited } from '../packages/evidence/dns-query-outcome.mts';
@@ -298,7 +298,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const excluded = new Set(registration.filter(item => item.excluded).map(item => item.observed.source));
   if (whoisLeads) registration.reverse();
   const repeated = registration.find(item => item.fallback);
-  if (repeated) registration.push({ ...repeated, parsed: availability });
+  // Older summaries mixed resolver NS with published NS. Only the publication can attribute that field.
+  if (repeated) registration.push({ ...repeated, parsed: { ...availability, nameservers: undefined } });
   const registrationFact = (id: string, label: string, read: (parsed: JsonRecord) => FactValue,
     field?: 'registrar' | 'statuses' | 'nameservers'): LookupKeyFact => {
     const candidates = registration.map(item => ({
@@ -321,6 +322,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
   const issues = record(record(lookup.diagnostics).clockIssues);
   const dns = observation('DNS', availability.dns, lookup.generatedAt, !!issues.dns);
   const dnsRecords = record(record(availability.dns).records);
+  const published = registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers');
+  const resolver = listValue(resolverNameservers(availability, lookup.registrableDomain));
   const limitedAddresses = ['a', 'aaaa'].some(family => dnsQueryLimited(availability.dns, family));
   const http = observation('HTTP', availability.http, lookup.generatedAt, !!issues.http);
   const httpEvidence = record(availability.http);
@@ -335,7 +338,8 @@ export function buildLookupKeyFacts(document: unknown): readonly LookupKeyFact[]
     dateFact('createdDate', 'registration.created', 'Created'),
     dateFact('expiryDate', 'registration.expires', 'Expires'),
     registrationFact('registration.statuses', 'Statuses', (parsed) => listValue(parsed.statuses), 'statuses'),
-    registrationFact('registration.nameservers', 'Nameservers', (parsed) => listValue(parsed.nameservers), 'nameservers'),
+    published.value !== null || !resolver ? published : fact('registration.nameservers', 'Nameservers', resolver,
+      dnsQueryLimited(availability.dns, 'ns') ? { ...dns, complete: false } : dns, 'web-evidence'),
     fact('dns.addresses', 'IP addresses', listValue(addresses), limitedAddresses ? { ...dns, complete: false } : dns, 'web-evidence'),
     fact('http.final_origin', 'Final origin', websiteOrigin(httpEvidence.finalUrl), http, 'web-evidence'),
     fact('http.response_status', 'HTTP status', Number.isSafeInteger(status) ? String(status) : null, http, 'web-evidence'),

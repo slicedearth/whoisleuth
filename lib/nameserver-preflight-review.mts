@@ -119,7 +119,7 @@ export function reviewNameserverPreflight(inputRaw: unknown, generatedAtValue = 
     const observation = observations.find((item) => item.nameserver === nameserver) ?? null;
     const inBailiwick = nameserver === domain || nameserver.endsWith(`.${domain}`);
     const publicAddresses = observation?.addresses.filter((address) => !isPrivateAddress(address)) ?? [];
-    const addressState = !observation || observation.state === 'unavailable'
+    const addressState = !observation || observation.state !== 'observed'
       ? 'unknown' as const
       : !observation.addresses.length
         ? inBailiwick ? 'missing' as const : 'not_supplied' as const

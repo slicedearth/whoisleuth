@@ -480,7 +480,8 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
     faviconPHash,
     ...retainedHtmlSignals,
     securityPosture,
-    nameservers: nameservers.length || observationHostname !== domain ? nameservers : dnsIntelligence.records.ns,
+    // Keep the decision source's list separate. Resolver answers already have a home and a clock in dns.records.ns.
+    nameservers,
     dns: dnsIntelligence,
     tls: tlsIntelligence,
     hasMx: dnsIntelligence.hasMx,

@@ -123,8 +123,6 @@ export interface AppendWatchlistScanOptions {
   ignoredDomains?: Set<string>;
   /** What to do with a member whose stored check is not provably older. An unattended run keeps it instead of failing. */
   unorderedMembers?: 'reject' | 'retain';
-  /** How many submitted members the run itself counted as limited. Its event can report at most the rest as conclusive. */
-  limitedMembers?: number;
   /** Members that stay in the list although this check did not include them. */
   otherMembers?: readonly string[];
 }
@@ -519,9 +517,10 @@ function replacesRecorded(field: string, recorded: RegistrationProvenance, next:
 function comparisonReference(
   field: string, recorded: WatchlistComparableRecord, latest: WatchlistComparableRecord | undefined, next: WatchlistComparableRecord,
 ): WatchlistComparableRecord | null {
-  if (!isRegistrationField(field) || replacesRecorded(field, recorded, next)) return recorded;
+  if (!isRegistrationField(field)) return recorded;
   const source = registrationFieldSource(next, field);
   if (!source) return null;
+  if (registrationFieldSource(recorded, field) === source) return recorded;
   if (latest && registrationFieldSource(latest, field) === source && isComparable(field, latest[field], latest)) return latest;
   const alternate = recorded.registrationAlternates?.[field];
   return alternate?.source === source
@@ -983,11 +982,8 @@ export function appendWatchlistScan(
     checkedAt,
     mode,
     resultCount: current.length,
-    // The run's limited count can already include kept and unknown members, so it caps this count instead of reducing it.
-    conclusiveCount: Math.min(
-      accepted.filter((record) => hasString(CONCLUSIVE_AVAILABILITY, record.availability)).length,
-      Math.max(0, current.length - (options.limitedMembers ?? 0)),
-    ),
+    // A limited web check does not undo a conclusive registration answer.
+    conclusiveCount: accepted.filter(record => hasString(CONCLUSIVE_AVAILABILITY, record.availability)).length,
     changeCount: changes.length,
     omittedChanges: Math.max(0, changes.length - storedChanges.length),
     webComparisonLimitedCount: limitedWebComparisonCount(accepted, previous?.baseline),

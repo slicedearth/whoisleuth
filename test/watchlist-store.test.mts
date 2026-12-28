@@ -210,7 +210,8 @@ test('members saved before check times were kept stay undated until they are che
   const repeated = saveRows(old, [{ ...MEMBER_A, observedAt: NOW }]);
   assert.deepEqual([repeated.changes, repeated.watchlists.Review!.history], [[], old.Review!.history]);
   const next = saveRows(old, [{ ...MEMBER_A, registrarName: 'Second', observedAt: T1 }]);
-  assert.deepEqual(next.changes.map(change => change.field), ['registrarName']);
+  assert.deepEqual(next.changes, [], 'the first named source establishes the baseline');
+  assert.equal(next.watchlists.Review!.baseline[0]!.registrarName, 'Second');
   assert.deepEqual(memberTimes(reload(next.watchlists)), [['a.example', T1], ['b.example', null]]);
 
   for (const field of [{ observedAt: NOW }, { registrationSource: 'rdap' }, { registrationFieldSources: {} }, { registrationAlternates: {} }]) {
@@ -399,9 +400,9 @@ test('a newer check without a source neither replaces nor hides a registration v
     assert.deepEqual((await play([['A', first], ['B', second], ['Unsourced'], ['C', second]], persist)).reported.at(-1), registrar('B', 'C'));
     // A value first seen without a source is reported when the recorded source states it.
     assert.deepEqual((await play([['A', first], ['C'], ['C'], ['C', first], ['C', first]], persist)).reported, [[], [], [], registrar('A', 'C'), []]);
-    // A list that never named a source is still compared, until its recorded value has one.
+    // An unknown publisher cannot confirm a change. The first named answer establishes its own baseline.
     assert.deepEqual((await play([['A'], ['B'], ['C', first], ['D', first], ['E']], persist)).reported,
-      [[], registrar('A', 'B'), registrar('B', 'C'), registrar('C', 'D'), []]);
+      [[], [], [], registrar('C', 'D'), []]);
 
     // Each field keeps its own source, and evidence that is not a registration value follows the newer check.
     const nameserver = (name: string) => ({ scanDepth: 'deep', nameservers: [name], registrationFieldSources: { nameservers: second } }) as const;

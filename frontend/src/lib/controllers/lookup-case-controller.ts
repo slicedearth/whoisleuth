@@ -15,6 +15,7 @@ import type { reportedPublicationValues } from '../analysis/evidence-display.ts'
 import type { EvidenceChange } from '../cases.ts';
 import type { CaseRecheckAnswerContext } from '../../../../packages/cases/case-recheck-model.mts';
 import { CaseSelectionError } from '../../../../packages/cases/case-selection.mts';
+import { normalizeSnapshot } from '../../../../packages/cases/case-evidence-model.mts';
 import { MAX_CASE_OBJECTIVE_LENGTH } from '../../../../packages/contracts/case-portability.mts';
 import {
   abuseRecipientKindLabel,
@@ -171,11 +172,11 @@ export class LookupCaseController {
     selection: CaseOpenSelection = {},
   ): Promise<LookupCaseActionResult> {
     if (!domain) return { record: null, status: '', mutationOutcome: 'rejected' };
-    const importedEvidence = evidence ? {
+    const importedEvidence = evidence ? normalizeSnapshot({
       ...evidence,
       source: 'import',
       scanDepth: 'unknown',
-    } : null;
+    }, { caseDomain: domain }) : null;
     try {
       const { record, created, pruned } = await this.#api.open({
         domain,
@@ -189,13 +190,15 @@ export class LookupCaseController {
         const refreshed = await this.#api.edit(record.id, { evidence: importedEvidence });
         return {
           record: refreshed.record,
-          status: `Added the historical replay evidence to the Case for ${refreshed.record.domain}.${pruneSuffix(refreshed.pruned)}`,
+          status: refreshed.record.evidenceHistory.length
+            ? `Added the historical replay evidence to the Case for ${refreshed.record.domain}.${pruneSuffix(refreshed.pruned)}`
+            : 'No dated snapshot was added.',
           mutationOutcome: 'committed',
         };
       }
       return {
         record,
-        status: `Created a Case for ${record.domain}.${importedEvidence ? ' Historical replay evidence was added.' : ' No dated snapshot was added.'}${pruneSuffix(pruned)}`,
+        status: `Created a Case for ${record.domain}.${record.evidenceHistory.length ? ' Historical replay evidence was added.' : ' No dated snapshot was added.'}${pruneSuffix(pruned)}`,
         mutationOutcome: 'committed',
       };
     } catch (cause) {
