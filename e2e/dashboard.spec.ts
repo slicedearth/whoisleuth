@@ -1386,23 +1386,63 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
   await page.goto('/dashboard');
   await seedArchiveWorkspace(page);
   const { content } = await downloadWorkspaceArchive(page);
+  // The downloaded Case names no Brand. The linked backup has the same Brand, Campaign and setting, but its Case names that Brand.
+  const downloaded = JSON.parse(content) as WorkspaceArchiveDocument;
+  const { cases: { cases: [archivedCase] }, brandProfiles, campaigns, settings: archivedSettings } = downloaded.sections;
+  const unrelatedCase = requiredValue(archivedCase, 'The workspace fixture is missing its Case.');
+  expect(unrelatedCase.brandProfileIds).toEqual([]);
+  expect(archivedSettings.activeProfileId).toBe('archive-profile');
+  const linked = await buildWorkspaceArchive({
+    cases: updateCase([unrelatedCase], unrelatedCase.id, { brandProfileIds: ['archive-profile'] }, NOW).cases,
+    brandProfiles: brandProfiles.profiles, campaigns: campaigns.campaigns, settings: archivedSettings,
+  }, { generatedAt: NOW });
   await migrateLegacyBrowserData(page, {
-    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([profile('archive-profile', 'Local distinct profile')]),
+    'whois-rdap-brand-profiles-v1': currentBrandProfileBrowserStore([
+      profile('archive-profile', 'Local distinct profile'), profile('local-profile', 'Local active profile'),
+    ]),
+    'whois-rdap-active-brand-profile-v1': 'local-profile',
     'whois-rdap-cases-v1': { version: CASE_SCHEMA_VERSION, cases: [{ ...caseRecord('local-collision-case', 'local-collision.invalid', 'new'), brandProfileIds: ['archive-profile'] }] },
   }, { clearStorage: true });
-  await reviewWorkspaceBackup(page, {
-    name: 'workspace-profile-collision.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(content),
-  });
 
-  const preview = workspaceArchivePreview(page);
+  const savedRecords = async () => {
+    const [storedProfiles, storedCases, activeProfile] = await Promise.all([
+      readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 2 }),
+      readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 }),
+      page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1')),
+    ]);
+    return {
+      profiles: storedProfiles.records.map(record => record.value),
+      linkedCase: storedCases.records.find(record => record.value.id === 'local-collision-case')?.value,
+      activeProfile,
+    };
+  };
+  const original = await savedRecords();
+  expect(original.profiles.find(item => item.id === 'archive-profile')?.name).toBe('Local distinct profile');
+  expect(original.linkedCase?.brandProfileIds).toEqual(['archive-profile']);
+  expect(original.activeProfile).toBe('local-profile');
+
   const profiles = workspaceArchiveSections(page).filter({ hasText: 'Brand Profiles' });
   const cases = workspaceArchiveSections(page).filter({ hasText: 'Cases' });
   const settings = workspaceArchiveSections(page).filter({ hasText: 'Workspace settings' });
-  await expect(profiles).toContainText('Blocked');
-  await expect(cases).toContainText('Blocked');
-  await expect(settings).toContainText('Blocked');
+  const expectBlocked = async (section: Locator) => {
+    await expect(section).toContainText('Blocked');
+    await expect(section.getByRole('checkbox')).toBeDisabled();
+    await expect(section.getByRole('checkbox')).not.toBeChecked();
+  };
+  const addOnly = async (section: Locator) => {
+    const preview = workspaceArchivePreview(page);
+    for (const checkbox of await preview.getByRole('checkbox').all()) {
+      if (await checkbox.isChecked()) await checkbox.uncheck();
+    }
+    await section.getByRole('checkbox').check();
+    await preview.getByRole('button', { name: 'Add selected data' }).click();
+    await expect(workspaceArchiveStatus(page)).toContainText('Added backup data from 1 sections: 1 new');
+  };
+
+  await reviewWorkspaceBackup(page, {
+    name: 'workspace-linked-collision.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(linked)),
+  });
+  for (const section of [profiles, cases, settings]) await expectBlocked(section);
   expect(await profiles.locator('.state').evaluate((element) => {
     const probe = document.createElement('span');
     probe.style.color = 'var(--danger)';
@@ -1411,23 +1451,27 @@ test('workspace identifier collisions cannot rebind Cases or the active-profile 
     probe.remove();
     return matches;
   })).toBe(true);
-  await expect(profiles.getByRole('checkbox')).toBeDisabled();
-  await expect(cases.getByRole('checkbox')).toBeDisabled();
-  await expect(settings.getByRole('checkbox')).toBeDisabled();
+  await addOnly(workspaceArchiveSections(page).filter({ hasText: 'Campaigns' }));
+  const storedCampaigns = await readBrowserLocalCollection(page, 'campaigns', { minimumRecords: 1 });
+  expect(storedCampaigns.records.map(record => record.value.name)).toEqual(['Archive campaign']);
+  expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records).toHaveLength(1);
+  expect(await savedRecords()).toEqual(original);
 
-  for (const checkbox of await preview.getByRole('checkbox').all()) {
-    if (await checkbox.isChecked()) await checkbox.uncheck();
-  }
-  await workspaceArchiveSections(page).filter({ hasText: 'Campaigns' }).getByRole('checkbox').check();
-  await preview.getByRole('button', { name: 'Add selected data' }).click();
-  const [storedProfiles, storedCases, activeProfile] = await Promise.all([
-    readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 }),
-    readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 }),
-    page.evaluate(() => localStorage.getItem('whois-rdap-active-brand-profile-v1')),
-  ]);
-  expect(storedProfiles.records[0]?.value.name).toBe('Local distinct profile');
-  expect(storedCases.records[0]?.value.brandProfileIds).toEqual(['archive-profile']);
-  expect(activeProfile).toBeNull();
+  // The same collision does not hold back a Case that names no Brand.
+  await page.reload();
+  await reviewWorkspaceBackup(page, {
+    name: 'workspace-unrelated-case.json', mimeType: 'application/json', buffer: Buffer.from(content),
+  });
+  for (const section of [profiles, settings]) await expectBlocked(section);
+  await expect(cases).toContainText('Ready');
+  await expect(cases.getByRole('checkbox')).toBeChecked();
+  await addOnly(cases);
+  const restored = await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 });
+  expect(restored.records.map(record => record.value.id).sort()).toEqual([unrelatedCase.id, 'local-collision-case']);
+  expect(restored.records.find(record => record.value.id === unrelatedCase.id)?.value).toMatchObject({
+    domain: unrelatedCase.domain, brandProfileIds: [], notes: unrelatedCase.notes,
+  });
+  expect(await savedRecords()).toEqual(original);
 });
 
 test('a profile conflict blocks dependent Watchlists but not an unrelated restore', async ({ page }) => {

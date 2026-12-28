@@ -351,6 +351,7 @@ test('scans authenticated mobile assets, drawer and registry details', async ({ 
     'whois-rdap-active-brand-profile-v1': 'accessibility-asset-profile',
   }, { destination: '/brands?view=assets' });
   await expect(page.getByRole('region', { name: 'Brand asset register' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Assets 1 row', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expectNoAccessibilityViolations(page, testInfo, 'console-brand-assets-dark-mobile', { headingOrder: true });
 
   await page.goto('/lookup');

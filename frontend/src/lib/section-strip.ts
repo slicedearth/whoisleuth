@@ -36,18 +36,37 @@ export function sectionStrip(strip: HTMLElement) {
     if (item) revealSection(strip, item);
     edges();
   }
-  const size = new ResizeObserver(selected);
-  const selection = new MutationObserver(selected);
-  size.observe(strip);
-  for (const item of strip.children) size.observe(item);
+  // Measuring a changing tab during resize delivery can force a second
+  // layout while deferred styles are loading. Read the settled strip once.
+  let frame = 0;
+  const size = new ResizeObserver(() => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      selected();
+    });
+  });
+  // A view can replace its entire group without resizing the strip.
+  function observeItems() {
+    size.disconnect();
+    size.observe(strip);
+    for (const item of strip.children) size.observe(item);
+  }
+  const selection = new MutationObserver(changes => {
+    if (changes.some(change => change.type === 'childList' && change.target === strip)) observeItems();
+    if (changes.some(change => change.type === 'attributes')) selected();
+  });
+  observeItems();
   selection.observe(strip, {
     subtree: true,
+    childList: true,
     attributes: true,
-    attributeFilter: ['aria-current', 'aria-selected', 'aria-pressed'],
+    attributeFilter: ['aria-current', 'aria-selected', 'aria-pressed', 'dir'],
   });
   strip.addEventListener('scroll', edges, { passive: true });
   return () => {
     size.disconnect();
+    cancelAnimationFrame(frame);
     selection.disconnect();
     strip.removeEventListener('scroll', edges);
   };

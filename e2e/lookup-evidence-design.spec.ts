@@ -473,6 +473,7 @@ test('a data-heavy Lookup result groups evidence into navigable sections', {
   await expect(page.locator('#relationships-history .metric').filter({ hasText: 'mapped direct sources' })).toHaveText(`${directCount} mapped direct sources`);
   await expect(page.locator('#relationships-history .metric').filter({ hasText: 'mapped derived analyses' })).toHaveText(`${derivedCount} mapped derived analyses`);
   await expect(page.getByRole('tab', { name: /^Evidence/ }).locator('span')).toHaveText(String(mappedEvidenceCount));
+  await expect(page.getByRole('tab', { name: /^Evidence/ })).toHaveText(`Evidence ${mappedEvidenceCount}`);
   await expect(sourceRail.locator('.source-icon')).toHaveCount(await sourceRail.locator('li').count());
   await expect(page.locator('[id="dns-title"]')).toHaveCount(1);
   await expect(page.locator('[id="reverse-dns-title"]')).toHaveCount(1);

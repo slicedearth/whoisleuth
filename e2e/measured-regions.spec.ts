@@ -94,3 +94,60 @@ test('the Lookup result index follows its size while a stylesheet is still loadi
   expect(heights.size, 'the sizes must change the height of the index').toBeGreaterThan(1);
   await release();
 });
+
+test('the selected tab stays visible as a strip changes size while styles are loading', { tag: '@cross-browser-critical' }, async ({ page }) => {
+  await page.goto('/brands?view=tools');
+  const strip = page.locator('.brand-views');
+  const last = strip.getByRole('tab', { name: 'Tools', exact: true });
+  await expect(last).toHaveAttribute('aria-selected', 'true');
+  const release = await holdStylesheet(page);
+  const overflow = new Set<boolean>();
+  try {
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await strip.evaluate((node, narrow) => {
+        node.ownerDocument.documentElement.style.fontSize = narrow ? '200%' : '100%';
+      }, width < 600);
+      await expect.poll(() => strip.evaluate(node => {
+        const selected = node.querySelector('[aria-selected="true"]');
+        if (!selected) return false;
+        const tab = selected.getBoundingClientRect();
+        const bounds = node.getBoundingClientRect();
+        return tab.left >= bounds.left - 1 && tab.right <= bounds.right + 1;
+      })).toBe(true);
+      overflow.add(await strip.evaluate(node => node.scrollWidth > node.clientWidth));
+    }
+  } finally {
+    await release();
+  }
+  expect([...overflow].sort()).toEqual([false, true]);
+  await expect(last).toBeInViewport({ ratio: 0.99 });
+});
+
+test('a new Monitor tab group follows size and direction changes without taking over a scroll', { tag: '@cross-browser-critical' }, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/monitor?view=rules');
+  const strip = page.getByRole('tablist', { name: 'Monitor views' });
+  const rules = strip.getByRole('tab').last();
+  await expect(rules).toHaveId('tab-rules');
+  await expect(rules).toHaveAttribute('aria-selected', 'true');
+  await expect(rules.locator('.tab-count')).toHaveText(/^\d+$/u);
+  await expect(strip).toHaveAttribute('data-more-left', '');
+  await expect(rules).toBeInViewport({ ratio: 0.99 });
+  const original = await strip.evaluate(node => node.scrollWidth);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+  await expect.poll(() => strip.evaluate(node => node.scrollWidth)).toBeGreaterThan(original);
+  await expect(rules).toBeInViewport({ ratio: 0.99 });
+  await expect(strip).not.toHaveAttribute('data-more-right', '');
+
+  await strip.evaluate(node => { node.scrollLeft = 0; });
+  await expect(strip).not.toHaveAttribute('data-more-left', '');
+  await expect(strip).toHaveAttribute('data-more-right', '');
+  await expect(rules).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(url => url.searchParams.get('view') === 'rules');
+
+  await strip.evaluate(node => node.setAttribute('dir', 'rtl'));
+  await expect(rules).toBeInViewport({ ratio: 0.99 });
+  await expect(strip).toHaveAttribute('data-more-right', '');
+  await expect(strip).not.toHaveAttribute('data-more-left', '');
+});

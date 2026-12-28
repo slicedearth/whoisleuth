@@ -105,7 +105,7 @@
           class={{ active: view === option.id }}
           onclick={() => setview(option.id)}
           onkeydown={tabKeydown}
-        >{option.label}<span>{option.count}</span></button>
+        >{option.label} <span>{option.count}</span></button>
       {/each}
     </div>
   </div>

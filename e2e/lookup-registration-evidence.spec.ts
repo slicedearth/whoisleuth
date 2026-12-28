@@ -1604,39 +1604,42 @@ test('only deliberate Case creation and refresh retain the exact submitted hostn
   ]);
 });
 
-test('published response routes can be recorded in a local case with their provenance', async ({ page }) => {
-  await page.route('**/api/lookup?*', async (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      query: 'response-route.invalid',
-      type: 'domain',
-      registrableDomain: 'response-route.invalid',
-      availability: {
-        state: 'registered',
-        confidence: 'high',
-        domain: 'response-route.invalid',
-        deepScanComplete: true,
+/** A Lookup whose only contact comes from the registrar's own answer, which names `answeredDomain`. */
+function registrarContactLookup(domain: string, answeredDomain = domain) {
+  const fetchedAt = '2026-07-14T01:02:03.000Z';
+  const registrarFetchedAt = '2026-07-14T01:02:04.000Z';
+  const rdapParsed = parseRdap('domain', { objectClassName: 'domain', ldhName: domain });
+  const registrarRdapParsed = parseRdap('domain', {
+    objectClassName: 'domain', ldhName: answeredDomain,
+    entities: [{ objectClassName: 'entity', roles: ['abuse'], vcardArray: ['vcard', [
+      ['version', {}, 'text', '4.0'], ['fn', {}, 'text', 'Registrar abuse desk'], ['email', {}, 'text', 'abuse@example.test'],
+    ]] }],
+  });
+  return {
+    query: domain, type: 'domain', registrableDomain: domain,
+    availability: { state: 'registered', confidence: 'high', domain, deepScanComplete: true },
+    rdap: {
+      upstreamStatus: 200, fetchedAt, parsed: rdapParsed,
+      registrarRdap: {
+        status: 'success', upstreamStatus: 200, fetchedAt: registrarFetchedAt, parsed: registrarRdapParsed,
+        endpoint: `https://registrar.example.test/domain/${answeredDomain}`,
       },
-      rdap: { parsed: {} },
-      whois: { parsed: {}, chain: [] },
-      diagnostics: {
-        rdap: { status: 'success' },
-        whois: { status: 'success' },
-        availability: { status: 'complete' },
-      },
-      registryInsights: {
-        version: 1,
-        abuseRouting: [{
-          kind: 'registrar',
-          channel: 'email',
-          contact: 'abuse@example.test',
-          source: 'registrar RDAP entity',
-          limitations: ['Mailbox monitoring is not verified.'],
-        }],
-      },
+    },
+    whois: { parsed: {}, chain: [] },
+    diagnostics: {
+      rdap: { status: 'success', registrar: { status: 'success' } },
+      whois: { status: 'success' }, availability: { status: 'complete' },
+    },
+    registryInsights: buildRegistryInsights({
+      rdapParsed, rdapStatus: 'success', rdapFetchedAt: fetchedAt,
+      registrarRdapParsed, registrarRdapStatus: 'success', registrarRdapFetchedAt: registrarFetchedAt,
     }),
-  }));
+  };
+}
+
+test('published response routes can be recorded in a local case with their provenance', async ({ page }) => {
+  const fixture = registrarContactLookup('response-route.invalid');
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: fixture }));
 
   await page.locator('#query').fill('response-route.invalid');
   await page.getByRole('button', { name: 'Run lookup' }).click();
@@ -1655,7 +1658,8 @@ test('published response routes can be recorded in a local case with their prove
     expect.objectContaining({
       type: 'registrar_report',
       recipient: 'abuse@example.test',
-      contactSource: 'registrar RDAP entity',
+      contactSource: 'Registrar RDAP abuse entity',
+      routeObservedAt: fixture.rdap.registrarRdap.fetchedAt,
       state: 'drafting',
     }),
   ]);
@@ -1675,7 +1679,31 @@ test('published response routes can be recorded in a local case with their prove
   await expect(responseWorkspace.getByRole('region', { name: 'Case response actions', exact: true })).toBeVisible();
 });
 
+test('a registrar contact published for another domain stays visible but offers no route to record', async ({ page }) => {
+  const fixture = registrarContactLookup('response-route.invalid', 'another-route.invalid');
+  expect(fixture.registryInsights.abuseRouting.map(route => route.contact)).toEqual(['abuse@example.test']);
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: fixture }));
+
+  await page.locator('#query').fill('response-route.invalid');
+  await page.getByRole('button', { name: 'Run lookup' }).click();
+  await expandLookupFamilies(page);
+  const publication = page.locator('details.registrar-rdap');
+  await publication.locator(':scope > summary').press('Enter');
+  await publication.getByText('Published contacts · 1 role').click();
+  await expect(publication.getByText('Email: abuse@example.test')).toBeVisible();
+  await expect(page.getByText('0 published routes', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Create case' }).click();
+  await expect(page.getByText('Case saved', { exact: true })).toBeVisible();
+  await expect(page.locator('section.response')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Record in case' })).toHaveCount(0);
+  const stored = (await readBrowserLocalCollection(page, 'cases', { minimumRecords: 1 })).records[0]?.value;
+  expect(stored?.domain).toBe('response-route.invalid');
+  expect(stored?.actions).toEqual([]);
+});
+
 test('catalogue reporting guidance is not presented as recorded before a Case records the route', async ({ page }, testInfo) => {
+  const domain = 'guidance-route.invalid';
   const entry = REGISTRAR_REPORTING_ROUTE_CATALOGUE.find((item) => item.reportingNotes.length > 0);
   expect(entry, 'a catalogue entry with reporting notes').toBeDefined();
   const now = new Date(`${entry!.reviewedAt}T12:00:00.000Z`);
@@ -1685,18 +1713,18 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({
-      query: 'guidance-route.invalid',
+      query: domain,
       type: 'domain',
-      registrableDomain: 'guidance-route.invalid',
-      availability: { state: 'registered', confidence: 'high', domain: 'guidance-route.invalid' },
+      registrableDomain: domain,
+      availability: { state: 'registered', confidence: 'high', domain },
       registrarStanding: buildRegistrarStanding({ registrarIanaId: ianaId, now }),
-      rdap: { parsed: { registrarIanaId: ianaId } },
+      rdap: { parsed: { domain, registrarIanaId: ianaId } },
       whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'complete' } },
     }),
   }));
 
-  await page.locator('#query').fill('guidance-route.invalid');
+  await page.locator('#query').fill(domain);
   await page.getByRole('button', { name: 'Run lookup' }).click();
   await expandLookupFamilies(page);
   const guidance = page.locator('section.response details.route-guidance');

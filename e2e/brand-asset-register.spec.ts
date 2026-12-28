@@ -175,6 +175,21 @@ async function seedRegister(
   })).toBeVisible();
 }
 
+/** Compare the spoken name with the text on screen. Visually hidden text has a one-pixel box, but still counts as text content. */
+async function expectAssetsTab(page: Page, name: string, shown: string) {
+  const assets = page.getByRole('tab', { name: /^Assets/u });
+  await expect(assets).toHaveAccessibleName(name);
+  await expect.poll(() => assets.evaluate((tab) => {
+    const walker = document.createTreeWalker(tab, NodeFilter.SHOW_TEXT);
+    let text = '';
+    while (walker.nextNode()) {
+      const box = walker.currentNode.parentElement?.getBoundingClientRect();
+      if (box && box.width > 1 && box.height > 1) text += walker.currentNode.textContent;
+    }
+    return text.replace(/\s+/gu, ' ').trim();
+  })).toBe(shown);
+}
+
 test('allowlist impact previews exact draft entries without saving or reclassifying workspace Cases', async ({ page }) => {
   await seedRegister(page, '/brands');
   const manager = page.getByRole('region', { name: 'Allowlist', exact: true });
@@ -422,24 +437,38 @@ test('each empty Brand state leads to its first useful action, and the active sc
 test('the Assets count stays pending while the profile read is held', async ({ page }) => {
   await seedRegister(page, '/dashboard', { cases: [], relationships: [] });
   const release = await holdBrowserLocalTransaction(page);
-  const assets = page.getByRole('tab', { name: /Assets/u });
   try {
     await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: 'Brands' }).click();
-    await expect(assets).toHaveAccessibleName('Assets count pending');
-    await expect(assets).toContainText('—');
+    await expectAssetsTab(page, 'Assets count pending', 'Assets —');
   } finally {
     await release();
   }
-  await expect(assets).toHaveAccessibleName('Assets 3 rows');
+  await expectAssetsTab(page, 'Assets 3 rows', 'Assets 3');
+});
+
+test('the Assets tab counts no rows and a single row, and says when that row is a partial count', async ({ page }) => {
+  const seed = (destination: string, officialDomains: string[]) => seedRegister(page, destination, {
+    profile: profileFixture({ officialDomains, approvedPartnerDomains: [], allowlistedDomains: [] }), cases: [], relationships: [],
+  });
+  await seed('/brands', []);
+  await expectAssetsTab(page, 'Assets 0 rows', 'Assets 0');
+  await seed('/brands', ['official.example']);
+  await expectAssetsTab(page, 'Assets 1 row', 'Assets 1');
+
+  await seed('/dashboard', ['official.example']);
+  await failBrowserLocalCollectionReads(page, 'cases');
+  await page.getByRole('navigation', { name: 'Console' }).getByRole('link', { name: 'Brands' }).click();
+  await expectAssetsTab(page, 'Assets 1 row (partial)', 'Assets 1 row (partial)');
 });
 
 test('keeps no-active and unresolved-active states distinct without clearing the saved reference', async ({ page }) => {
   await seedRegister(page, '/brands?view=assets', { activeId: null });
   await expect(page.getByRole('heading', { name: 'No active Brand Profile' })).toBeVisible();
+  await expectAssetsTab(page, 'Assets count unavailable', 'Assets —');
 
   await seedRegister(page, '/brands?view=assets', { activeId: 'missing-profile' });
   await expect(page.getByRole('heading', { name: 'Active profile unresolved' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: 'Assets count unavailable' })).toContainText('—');
+  await expectAssetsTab(page, 'Assets count unavailable', 'Assets —');
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), ACTIVE_KEY)).toBe('missing-profile');
 });
 
@@ -453,7 +482,7 @@ test('shows independent Case and relationship failures as unavailable counts rat
   await expect(register.getByRole('alert').filter({ hasText: 'Cases could not be read' })).toBeVisible();
   await expect(register.getByRole('alert').filter({ hasText: 'Retained relationship observations could not be read' })).toBeVisible();
   await expect(register.getByText('Unavailable / Unavailable', { exact: true })).toHaveCount(2);
-  await expect(page.getByRole('tab', { name: /Assets/u })).toHaveAccessibleName(/^Assets \d+ rows \(partial\)$/u);
+  await expectAssetsTab(page, 'Assets 3 rows (partial)', 'Assets 3 rows (partial)');
   await expect(register.getByText('official.example', { exact: true }).first()).toBeVisible();
 });
 

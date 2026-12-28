@@ -297,9 +297,7 @@
     }),
   );
   const assetRowCount = $derived(['ready', 'partial'].includes(brandAssetRegister.state) ? brandAssetRegister.rows.length : null);
-  const assetCountLabel = $derived(assetRowCount === null
-    ? (brandAssetRegister.state === 'loading' ? 'count pending' : 'count unavailable')
-    : `${assetRowCount} rows${brandAssetRegister.state === 'partial' ? ' (partial)' : ''}`);
+  const assetRowNoun = $derived(assetRowCount === 1 ? 'row' : 'rows');
   const localContextStatus = $derived(
     [
       profileSourceState === 'unavailable' ? 'Saved Brand Profiles could not be read.' : null,
@@ -1185,7 +1183,29 @@
 {#if hasBrandWorkspace}
 <div class="brand-views workspace-view-nav section-strip" {@attach sectionStrip} role="tablist" aria-label="Brands views">
   {#each BRAND_VIEWS as view}
-    <button id={`brands-tab-${view.id}`} role="tab" aria-label={view.id === 'assets' ? `${view.label} ${assetCountLabel}` : undefined} aria-selected={brandsView===view.id} aria-controls="brands-view-panel" tabindex={brandsView===view.id?0:-1} onpointerenter={()=>preloadBrandsView(view.id)} onfocus={()=>preloadBrandsView(view.id)} onclick={()=>void selectBrandsView(view.id)} onkeydown={brandsViewKeydown}>{view.label}{#if view.id==='assets'} <span>{assetRowCount ?? '—'}{brandAssetRegister.state === 'partial' ? ' partial' : ''}</span>{/if}</button>
+    <button
+      id={`brands-tab-${view.id}`}
+      role="tab"
+      aria-selected={brandsView === view.id}
+      aria-controls="brands-view-panel"
+      tabindex={brandsView === view.id ? 0 : -1}
+      onpointerenter={() => preloadBrandsView(view.id)}
+      onfocus={() => preloadBrandsView(view.id)}
+      onclick={() => void selectBrandsView(view.id)}
+      onkeydown={brandsViewKeydown}
+    >
+      {view.label}
+      {#if view.id === 'assets'}
+        {#if assetRowCount === null}
+          <span aria-hidden="true">—</span>
+          <span class="sr-only">{brandAssetRegister.state === 'loading' ? 'count pending' : 'count unavailable'}</span>
+        {:else if brandAssetRegister.state === 'partial'}
+          <span>{assetRowCount} {assetRowNoun} (partial)</span>
+        {:else}
+          <span>{assetRowCount} <span class="sr-only">{assetRowNoun}</span></span>
+        {/if}
+      {/if}
+    </button>
   {/each}
 </div>
 {/if}
@@ -1324,6 +1344,7 @@
     border-style: dotted;
     color: var(--muted);
   }
+  .brand-views button { position:relative; }
   .brand-views button span { color:var(--muted); font-size:var(--text-xs); font-variant-numeric:tabular-nums; }
   .brand-profiles {
     margin: 12px 0;
@@ -1381,7 +1402,7 @@
   @media (max-width: 750px) {
     .top-actions { gap: 5px 10px; }
     .top-actions > :is(label,button){ font-size:var(--text-xs); padding-inline:8px; }
-    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px 2px;flex-wrap:wrap;overflow-wrap:anywhere; }
+    .brand-views button { min-height:44px;justify-content:center;font-size:var(--text-xs);gap:5px;padding:6px;flex-wrap:wrap;overflow-wrap:anywhere; }
     .workbench-launcher {
       align-items: stretch;
       flex-direction: column;
