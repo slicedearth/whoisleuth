@@ -118,6 +118,49 @@ describe('offline source-health composition', () => {
     }
   });
 
+  test('the registry fixture date, age and digest always describe the one file that limits the set', async () => {
+    const now = new Date('2026-07-02T00:00:00.000Z');
+    type Fixture = Readonly<{ name: string; verifiedAt: string; bytes?: 'changed' | 'missing' }>;
+    const recorded = (name: string) => createHash('sha256').update(name).digest('hex');
+    const reading = async (fixtures: readonly Fixture[]) => {
+      const report = await buildSourceHealthReport({ now, builders: { registryFixtures: () => buildRegistryFixtureFreshnessReport({
+        now: () => now, maxAgeDays: 180, capabilities: [],
+        provenance: fixtures.map(({ name, verifiedAt }) => ({ path: `fixtures/${name}.mts`, sourceDate: verifiedAt, verifiedAt,
+          sha256: recorded(name), sourceUrls: ['https://source.example/'], interpretation: 'Synthetic fixture.' })),
+        readFixture: async file => {
+          const fixture = fixtures.find(item => file.endsWith(`${item.name}.mts`))!;
+          if (fixture.bytes === 'missing') throw new Error('unreadable');
+          return Buffer.from(fixture.bytes === 'changed' ? 'other bytes' : fixture.name);
+        },
+      }) } });
+      return report.entries.find(item => item.id === 'registry_fixtures')!;
+    };
+    const older: Fixture = { name: 'older', verifiedAt: '2026-06-01' }, newer: Fixture = { name: 'newer', verifiedAt: '2026-07-01' };
+    const stale: Fixture = { name: 'stale', verifiedAt: '2025-12-01' }, future: Fixture = { name: 'future', verifiedAt: '2026-07-10' };
+    const cases: readonly (readonly [fixtures: readonly Fixture[], limiting: string, state: string, date: string, age: number | null, digest: RegExp])[] = [
+      [[older, newer], 'older', 'current', '2026-06-01', 31, /matches the file/u],
+      [[newer, stale], 'stale', 'stale', '2025-12-01', 213, /matches the file/u],
+      // The file with the problem limits the set even when another file was verified earlier.
+      [[stale, { ...newer, bytes: 'changed' }], 'newer', 'malformed', '2026-07-01', 1, /does not match the file/u],
+      [[stale, { ...newer, bytes: 'missing' }], 'newer', 'unavailable', '2026-07-01', 1, /could not be compared/u],
+      [[{ ...older, bytes: 'missing' }, { ...newer, bytes: 'changed' }], 'newer', 'malformed', '2026-07-01', 1, /does not match the file/u],
+      // Equal dates and states use the path, whatever order the files are listed in.
+      [[{ name: 'b', verifiedAt: '2026-06-01' }, { name: 'a', verifiedAt: '2026-06-01' }], 'a', 'current', '2026-06-01', 31, /matches the file/u],
+      // A date after the clock gives no age, and never hides a file that is really out of date.
+      [[newer, future], 'future', 'stale', '2026-07-10', null, /later than this clock.*matches the file/u],
+      [[future, stale], 'stale', 'stale', '2025-12-01', 213, /matches the file/u],
+    ];
+    for (const [fixtures, limiting, state, date, age, digest] of cases) {
+      for (const order of [fixtures, [...fixtures].reverse()]) {
+        const entry = await reading(order), label = order.map(item => item.name).join(', ');
+        assert.deepEqual([entry.state, entry.sourceObservedAt, entry.ageDays, entry.itemCount], [state, date, age, order.length], label);
+        assert.ok(entry.detail.includes(`fixtures/${limiting}.mts, verified ${date}`), label);
+        assert.ok(entry.detail.includes(`sha256:${recorded(limiting)}`), label);
+        assert.match(entry.detail, digest, label);
+      }
+    }
+  });
+
   test('keeps stale, malformed and unavailable states distinct and never replaces unavailable counts with zero', async () => {
     const now = daysAfterKevRelease(32);
     const builders: Partial<SourceHealthBuilders> = {

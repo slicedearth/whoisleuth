@@ -438,6 +438,92 @@ describe('release source identity', () => {
     }
   });
 
+  test('tools and settings that change shipped bytes block reuse of a version, and other tools do not', async () => {
+    const inputs = [
+      'LICENSES/example-parser-1.0.0.txt', 'tsconfig.json',
+      'frontend/build-identity.ts', 'frontend/tsconfig.json',
+      'tools/cli-package-contract.mts', 'tools/cli-package.mts', 'tools/cli-source-executable.mts', 'tools/frontend-worker-build.mts',
+      'tools/maintainer-tool-helpers.mts', 'tools/package-source.mts', 'tools/third-party-notices.mts',
+    ];
+    // These check, measure or limit an output, or build a companion with its own version.
+    const unrelated = [
+      'docs/application-guide.md', 'frontend/analysis-tsconfig.json', 'test/example.test.mts',
+      'tools/cli-footprint.mts', 'tools/local-application-package.mts', 'tools/package-resource-bounds.mts', 'tools/source-health.mts',
+    ];
+    const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-release-producers-'));
+    const change = async (file: string, contents: string) => {
+      await mkdir(path.dirname(path.join(directory, file)), { recursive: true });
+      await writeFile(path.join(directory, file), contents);
+    };
+    const refused = (label: string) => assert.throws(() => inspectReleaseVersionIdentity(directory, 'v2.1.0'), /already identifies different release inputs/u, label);
+    const accepted = (label: string) => assert.equal(inspectReleaseVersionIdentity(directory, 'v2.1.0').state, 'tagged_current_sources', label);
+    try {
+      const { packageManifest, lockfile } = manifests('2.1.0');
+      await change('package.json', JSON.stringify(packageManifest));
+      await change('package-lock.json', JSON.stringify(lockfile));
+      for (const file of [...inputs, ...unrelated]) await change(file, 'first\n');
+      git(directory, 'init', '--quiet');
+      git(directory, 'config', 'user.name', 'Release identity fixture');
+      git(directory, 'config', 'user.email', 'release-identity@example.test');
+      git(directory, 'add', '.');
+      git(directory, 'commit', '--quiet', '-m', 'Create fixture release');
+      git(directory, 'tag', 'v2.1.0');
+      accepted('unchanged release');
+
+      for (const file of unrelated) await change(file, 'second\n');
+      accepted('unrelated files changed in the worktree');
+      git(directory, 'add', '.');
+      accepted('unrelated files staged');
+      git(directory, 'commit', '--quiet', '-m', 'Change unrelated files');
+      accepted('unrelated files committed after the tag');
+
+      for (const file of inputs) {
+        await change(file, 'second\n');
+        refused(`${file} changed in the worktree`);
+        git(directory, 'add', file);
+        refused(`${file} staged`);
+        git(directory, 'commit', '--quiet', '-m', 'Change one release input');
+        refused(`${file} committed after the tag`);
+        git(directory, 'tag', '--force', 'v2.1.0');
+        accepted(`${file} released`);
+      }
+
+      await change('LICENSES/new-parser-1.0.0.txt', 'first\n');
+      refused('an untracked licence that the notices can copy');
+      await rm(path.join(directory, 'LICENSES/new-parser-1.0.0.txt'));
+      accepted('no licence added');
+
+      // Candidate assembly stops at the same boundary, before it writes anything.
+      await change('tools/third-party-notices.mts', 'third\n');
+      const artifactDirectory = path.join(directory, 'candidate');
+      await assert.rejects(checkCliPackage(directory, { publicationEnabled: true, expectedTag: 'v2.1.0', artifactDirectory }),
+        /already identifies different release inputs/u);
+      await assert.rejects(readFile(path.join(artifactDirectory, 'cli-package-report.json')), { code: 'ENOENT' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('each local module behind the CLI archive is a release input or a named tool that cannot change its bytes', async () => {
+    const root = path.resolve(import.meta.dirname, '..');
+    const pending = ['tools/cli-package.mts'], seen = new Set(pending), unlisted: string[] = [];
+    for (const file of pending) {
+      const source = await readFile(path.join(root, file), 'utf8');
+      for (const [, specifier] of source.matchAll(/from '(\.\.?\/[^']+)'/gu)) {
+        const imported = path.posix.join(path.posix.dirname(file), specifier!);
+        if (seen.has(imported)) continue;
+        seen.add(imported);
+        if (!RELEASE_IDENTITY_PATHS.some(input => imported === input || imported.startsWith(`${input}/`))) unlisted.push(imported);
+        else if (imported.startsWith('tools/')) pending.push(imported);
+      }
+    }
+    assert.ok(pending.includes('tools/package-source.mts'));
+    assert.deepEqual(unlisted.filter(file => !file.endsWith('-check.mts')).sort(), [
+      'tools/cli-archive-difference.mts', 'tools/cli-footprint.mts', 'tools/installed-dependency-evidence.mts',
+      'tools/optional-package.mts', 'tools/package-resource-bounds.mts',
+    ]);
+  });
+
   test('rejects malformed tag identities and repositories without Git history', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'whoisleuth-release-identity-'));
     try {

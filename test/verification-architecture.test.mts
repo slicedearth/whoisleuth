@@ -30,6 +30,7 @@ import {
   renderExecutionPlan,
   runFocusedCommands,
 } from '../tools/focused-verification.mts';
+import { compilerHeapOptions } from '../tools/compiler-heap.mts';
 import {
   buildBalancedBrowserShardPlan,
   buildVerificationTimingUpdateCandidate,
@@ -1001,6 +1002,15 @@ describe('verification architecture contracts', () => {
     assert.ok(lookup.focusedBrowserChecks.includes('e2e/lookup-anchor-navigation.spec.ts'));
     assert.ok(lookup.focusedBrowserChecks.includes('e2e/accessibility.spec.ts'));
     assert.equal(lookup.focusedBrowserChecks.includes('e2e/bulk-analysis.spec.ts'), false);
+  });
+
+  test('a focused check of changed tests runs the test compiler with the same heap as the full type check', () => {
+    const { commands } = buildFocusedVerificationExecution(buildVerificationOwnershipPlan(['test/typescript-boundary.test.mts']));
+    const command = commands.find((candidate) => candidate.id === 'typecheck (test/tsconfig.json)');
+    assert.ok(command);
+    const compiler = command.args.findIndex((argument) => argument.endsWith(path.join('typescript', 'bin', 'tsc')));
+    assert.deepEqual(command.args.slice(0, compiler), compilerHeapOptions('test/tsconfig.json'));
+    assert.deepEqual(command.args.slice(compiler + 1), ['--noEmit', '-p', 'test/tsconfig.json']);
   });
 
   test('consolidates a user-interface change into one bounded focused execution plan', () => {

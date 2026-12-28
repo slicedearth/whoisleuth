@@ -18,6 +18,8 @@ export type ExtractedLifecycleFixture = Readonly<{
   bytes: number;
   sha256: string;
   version: number;
+  /** The exact current sample that reading this earlier version must produce. */
+  expectedOutputFixtureId?: string;
 }>;
 
 export type ExtractedLifecycleFormat = Readonly<{
@@ -69,7 +71,6 @@ function contractState(format: ExtractedLifecycleFormat, version: number) {
 
 function fixtureRecord(format: ExtractedLifecycleFormat, fixture: ExtractedLifecycleFixture) {
   const state = contractState(format, fixture.version);
-  const output = format.fixtures.find((candidate) => candidate.version === format.descriptor.currentVersion);
   return {
     ...fixture,
     contentDigestSha256: null,
@@ -80,9 +81,7 @@ function fixtureRecord(format: ExtractedLifecycleFormat, fixture: ExtractedLifec
       : state.lifecycle === 'legacy' && format.descriptor.migration === 'normalize_to_current'
         ? 'normalises_to_current_output' as const
         : 'accepted_exact' as const,
-    expectedOutputFixtureId: state.lifecycle === 'legacy' && format.descriptor.migration === 'normalize_to_current'
-      ? output?.id ?? null
-      : null,
+    expectedOutputFixtureId: fixture.expectedOutputFixtureId ?? null,
     scope: 'repository' as const,
     shapeId: lifecycleShapeId(format, fixture.version),
   };

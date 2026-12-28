@@ -14,7 +14,7 @@ import {
 import { verifySslblArchive } from './sslbl-snapshot.mts';
 import { SSLBL_CERTIFICATE_SNAPSHOT } from '../lib/sslbl-certificates.generated.mts';
 import { buildCatalogStatus } from './cisa-kev-catalog-status.mts';
-import { buildRegistryFixtureFreshnessReport } from './registry-fixture-freshness.mts';
+import { buildRegistryFixtureFreshnessReport, limitingRegistryFixture } from './registry-fixture-freshness.mts';
 import { buildReviewedAccuracyStatus } from './reviewed-accuracy-status.mts';
 import { auditServiceDependencySignatures } from './service-dependency-signature-audit.mts';
 import { registrarStandingCatalogueHealth } from '../lib/registrar-standing.mts';
@@ -153,13 +153,6 @@ async function observedEntry(
   }
 }
 
-function latestDate(values: readonly (string | null | undefined)[]): string | null {
-  const valid = values
-    .filter((value): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value)))
-    .sort((left, right) => Date.parse(right) - Date.parse(left));
-  return valid[0] ?? null;
-}
-
 function maximumFinite(values: readonly (number | null | undefined)[]): number | null {
   const finite = values.filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
   return finite.length ? Math.max(...finite) : null;
@@ -282,16 +275,23 @@ export async function buildSourceHealthReport(options: BuildOptions = {}) {
           : counts.stale + profiles.stale > 0
             ? 'stale'
             : 'current';
+      const limiting = limitingRegistryFixture(report.files);
+      // A date later than this clock cannot give a review age.
+      const ageDays = limiting && limiting.ageDays >= 0 ? limiting.ageDays : null;
+      const digest = !limiting?.observedSha256 ? 'could not be compared with the file'
+        : limiting.observedSha256 === limiting.expectedSha256 ? 'matches the file' : 'does not match the file';
       return entry({
         id: 'registry_fixtures',
         label: 'Registry compatibility fixtures',
         kind: 'retained_dataset',
         state,
-        sourceObservedAt: latestDate(report.files.map((file) => file.verifiedAt)),
-        ageDays: maximumFinite(report.files.map((file) => file.ageDays)),
+        sourceObservedAt: limiting?.verifiedAt ?? null,
+        ageDays,
         itemCount: report.summary.files,
         detail: `Fixture files: ${counts.current} current, ${counts.stale} stale, ${counts.changed} changed, ${counts.inconclusive} unavailable. `
-          + `Profiles: ${profiles.current} current, ${profiles.stale} stale, ${profiles.changed} changed, ${profiles.inconclusive} unavailable.`,
+          + `Profiles: ${profiles.current} current, ${profiles.stale} stale, ${profiles.changed} changed, ${profiles.inconclusive} unavailable.`
+          + (limiting ? ` Date and age are for ${limiting.path}, verified ${limiting.verifiedAt}${ageDays === null ? ', which is later than this clock' : ''}; `
+            + `its recorded digest sha256:${limiting.expectedSha256} ${digest}.` : ''),
         limitation: report.policy.interpretation,
         action: state === 'current' ? 'No local maintenance action is currently indicated.' : 'Review fixture files and profile mappings before updating provenance.',
         strictCommand: 'npm run registry:fixtures',

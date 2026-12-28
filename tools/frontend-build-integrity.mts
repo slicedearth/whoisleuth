@@ -293,6 +293,12 @@ function buildConfigurationFiles(repositoryRoot: string, known: ReadonlySet<stri
   return additional;
 }
 
+/** Every directory and file the browser build reads, for checks that keep their own list of inputs. */
+export function frontendBuildInputPaths(repositoryRoot = DEFAULT_REPOSITORY_ROOT): readonly string[] {
+  const helpers = buildConfigurationFiles(repositoryRoot, new Set<string>(SOURCE_FILES), inventoryBudget());
+  return Object.freeze([...SOURCE_DIRECTORIES, ...SOURCE_FILES, ...helpers.map(file => file.path)]);
+}
+
 function sourceIdentity(repositoryRoot: string): TreeIdentity {
   const budget = inventoryBudget();
   const planned: PlannedFile[] = SOURCE_DIRECTORIES.flatMap((directory) => (

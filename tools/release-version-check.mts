@@ -48,14 +48,36 @@ export const MAX_RELEASE_VERSION_LENGTH = MAX_SEMANTIC_VERSION_LENGTH;
 export const MAX_RELEASE_MANIFEST_BYTES = 2 * 1024 * 1024;
 export const MAX_RELEASE_DERIVED_REPORTS = 1_000;
 export const MAX_RELEASE_TAGS = 1_000;
+/**
+ * Tools whose own code decides bytes that users receive: the embedded build
+ * identity, worker manifest and notices of the website, and the compiler
+ * settings, manifest, file list and notices of the CLI archive. Tools that only
+ * check, measure or refuse an output are not listed, and neither are the two
+ * locally assembled companions, which have versions of their own.
+ */
+const RELEASE_OUTPUT_PRODUCERS = Object.freeze([
+  'frontend/build-identity.ts',
+  'tools/cli-package-contract.mts',
+  'tools/cli-package.mts',
+  'tools/cli-source-executable.mts',
+  'tools/frontend-worker-build.mts',
+  'tools/maintainer-tool-helpers.mts',
+  'tools/package-source.mts',
+  'tools/third-party-notices.mts',
+] as const);
+/** This check also runs before installation, so the list is fixed and its test compares it with the real import graphs. */
 export const RELEASE_IDENTITY_PATHS = Object.freeze([
   '.nvmrc',
   ...CLI_PACKAGE_SUPPORT_FILES.map(([source]) => source),
+  ...RELEASE_OUTPUT_PRODUCERS,
+  // The notices copy a retained licence when an installed package has none.
+  'LICENSES',
   'bin',
   'cli',
   'frontend/package.json',
   'frontend/src',
   'frontend/static',
+  'frontend/tsconfig.json',
   'frontend/vite.config.ts',
   'lib',
   'netlify/functions',
@@ -64,6 +86,7 @@ export const RELEASE_IDENTITY_PATHS = Object.freeze([
   'package.json',
   'packages',
   'server.mts',
+  'tsconfig.json',
 ] as const);
 
 const FULL_SHA = /^[a-f0-9]{40}$/u;

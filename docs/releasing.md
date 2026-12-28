@@ -62,13 +62,18 @@ permit republishing changed bytes under an existing version.
 - the package remains private so npm cannot publish it accidentally; and
 - the corresponding tag name would be `v<version>`; and
 - an existing local tag with that name does not identify different application,
-  CLI, runtime, packaged-support, dependency, or deployment inputs.
+  CLI, runtime, packaged-support, dependency, build or deployment inputs.
 
 The identity check requires a non-shallow checkout with complete local tag
-history. Documentation, tests, and maintainer tooling that are not shipped in
-the application or CLI do not force a version change. Changes to a packaged CLI
-guide do, because republishing different package bytes under an existing version
-is not permitted.
+history. It compares the tag with the current commit and with staged, unstaged
+and untracked files. Documentation, tests, and maintainer tooling that do not
+change what users receive do not force a version change. Changes to a packaged
+CLI guide do, because republishing different package bytes under an existing
+version is not permitted. So do changes to the tools that write the website's
+build identity, worker manifest and notices or assemble the CLI archive, to the
+compiler settings, and to the retained licences that the notices can copy. The
+local application and capture companions are assembled separately and have
+versions of their own, so a change to their packaging tools does not count.
 
 Neither check creates a tag, commit, release, deployment, or package. Publishable
 CLI candidate assembly enforces strict source identity directly, even when called

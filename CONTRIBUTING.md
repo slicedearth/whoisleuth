@@ -127,10 +127,15 @@ and exit status or visible state, not just the error message. Record the exact
 snapshot, commands and platform, separating failures, skips and checks not run.
 
 For repeated compiler-only checks, use `npm run typecheck -- --incremental`.
-It checks the same five projects and regenerates Svelte's types before checking.
+It checks the same projects and regenerates Svelte's types before checking.
 The first run prepares a separate disposable compiler cache for each project
 under `node_modules/.cache/whoisleuth-typecheck`. The ordinary
 `npm run typecheck` command and hosted checks do not use that cache.
+
+The test project needs more memory than Node allows by default on a computer
+with 8 GB. Both type-check commands give that one compiler process a 3 GiB heap
+when the default is smaller. If you set a heap size yourself in `NODE_OPTIONS`,
+that size is used instead.
 
 For a fast all-domain feedback pass, use `npm run test:unit`. Repository-wide
 integration checks use the `.integration.test.mts` suffix and run through

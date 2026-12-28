@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { compilerHeapOptions } from './compiler-heap.mts';
+
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const COMPILER = path.join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc');
 const CACHE = path.join(ROOT, 'node_modules', '.cache', 'whoisleuth-typecheck');
@@ -29,7 +31,7 @@ function typecheck(args: readonly string[]): number {
       const cacheFile = `${project.replaceAll('/', '-').replace(/\.json$/u, '')}.tsbuildinfo`;
       flags.push('--incremental', '--tsBuildInfoFile', path.join(CACHE, cacheFile));
     }
-    const result = spawnSync(process.execPath, [COMPILER, ...flags], { cwd: ROOT, stdio: 'inherit' });
+    const result = spawnSync(process.execPath, [...compilerHeapOptions(project), COMPILER, ...flags], { cwd: ROOT, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) return result.status ?? 1;
   }

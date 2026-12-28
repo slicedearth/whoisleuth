@@ -22,6 +22,7 @@ import {
   summarizePlaywrightResults,
   isCleanPlaywrightRun,
 } from './playwright-results-summary.mts';
+import { compilerHeapOptions } from './compiler-heap.mts';
 import { inspectVerificationArtifacts } from './verification-artifact-status.mts';
 import { localPortIsFree, npmInvocation } from './maintainer-tool-helpers.mts';
 import { isNodeIntegrationTest } from './toolchain-compatibility.mts';
@@ -317,7 +318,7 @@ export function buildFocusedVerificationExecution(
     commands.push(Object.freeze({
       id: `typecheck (${project})`, executable: process.execPath,
       selectedBy,
-      args: Object.freeze([path.join(REPOSITORY_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', project]),
+      args: Object.freeze([...compilerHeapOptions(project), path.join(REPOSITORY_ROOT, 'node_modules/typescript/bin/tsc'), '--noEmit', '-p', project]),
     }));
   }
 

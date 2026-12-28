@@ -121,7 +121,9 @@ Reviewed registry fixtures have a separate versioned provenance manifest. Each
 record identifies the bounded fixture file, official source reference, source
 review date, and expected SHA-256 digest. `npm run sources:health` includes
 their local integrity and review-age state without contacting the registry;
-its entry names `npm run registry:fixtures` as the strict drill-down. A changed,
+its entry names `npm run registry:fixtures` as the strict drill-down. The date,
+age and digest in that entry all describe the one file that limits the set: the
+worst state first, then the oldest verification. A changed,
 stale, or unverifiable record fails that strict maintainer check but does not
 change runtime registry support, availability, or source-health conclusions.
 

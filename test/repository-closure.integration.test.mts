@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { before, describe, test } from 'node:test';
 import { SCHEMA_SOURCE_CLASSIFICATIONS } from '../fixtures/schema-source-classifications.mts';
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
@@ -234,6 +235,16 @@ describe('repository integration closure', () => {
     );
   });
 
+  test('checks out every registered fixture with LF endings, even when Git converts text files', () => {
+    // `text eol=lf` takes precedence over core.autocrlf and core.eol, so a checkout keeps the bytes behind each digest.
+    const paths = SCHEMA_LIFECYCLE_REGISTRY.flatMap((family) => family.fixtures.map((fixture) => fixture.path));
+    assert.ok(paths.length > 0);
+    const attributes = new Set(execFileSync('git', ['check-attr', '--stdin', 'text', 'eol'], {
+      cwd: new URL('../', import.meta.url), encoding: 'utf8', input: `${paths.join('\n')}\n`, timeout: 10_000,
+    }).split('\n'));
+    assert.deepEqual(paths.filter((file) => !attributes.has(`${file}: text: set`) || !attributes.has(`${file}: eol: lf`)), []);
+  });
+
   test('verifies every registered fixture, hook and canonical definition in the checkout', async () => {
     const snapshot = await prepareSchemaLifecycleRepositorySnapshot(SCHEMA_LIFECYCLE_REGISTRY, discovery);
     assert.doesNotThrow(() => validatePreparedSchemaLifecycleRepository(SCHEMA_LIFECYCLE_REGISTRY, snapshot));
@@ -263,6 +274,21 @@ describe('repository integration closure', () => {
     assert.throws(
       () => validatePreparedSchemaLifecycleRepository(wrongFixtureDigest as unknown as SchemaLifecycleRegistry, snapshot),
       /does not match its registered SHA-256/u,
+    );
+
+    // The version 2 command-line review never held the count that version 3 added.
+    const laterCounts = cloneRegistry();
+    const reviewShape = laterCounts
+      .flatMap((family) => ((family.metadata as Record<string, unknown> | undefined)?.shapes ?? []) as Array<{
+        id: string; objects: Array<{ path: string; requiredKeys: string[] }>;
+      }>)
+      .find((shape) => shape.id === 'domain-control-review.cli-document.v2');
+    const reviewCounts = reviewShape?.objects.find((object) => object.path === '$.review.counts');
+    assert.ok(reviewCounts);
+    reviewCounts.requiredKeys = [...reviewCounts.requiredKeys, 'not_due'];
+    assert.throws(
+      () => validatePreparedSchemaLifecycleRepository(laterCounts as unknown as SchemaLifecycleRegistry, snapshot),
+      /cli-domain-control-review-v2 does not match its declared shape: \$\.review\.counts is missing not_due/u,
     );
 
     const missingModule = cloneRegistry();

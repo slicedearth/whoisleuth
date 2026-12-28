@@ -46,7 +46,7 @@ export const MONITORING_PORTABILITY_LIFECYCLE_FAMILY = defineSchemaLifecycleFami
       requiredKeys: ['schema', 'version', 'watchlists', 'activeRun'],
       optionalKeys: [],
       hook: { module: 'packages/monitoring/scheduled-monitor-model.mts', exportName: 'normalizeScheduledMonitorState', role: 'normaliser', runtime: 'shared' },
-      fixtures: [{ id: 'scheduled-monitor-v1', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v1.json', bytes: 87, sha256: '1136a246c0483a3f352b7974ebc2f269050ffb1c86e259bf39040db5c762ba25', version: 1 },
+      fixtures: [{ id: 'scheduled-monitor-v1', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v1.json', bytes: 87, sha256: '1136a246c0483a3f352b7974ebc2f269050ffb1c86e259bf39040db5c762ba25', version: 1, expectedOutputFixtureId: 'scheduled-monitor-v2' },
         { id: 'scheduled-monitor-v2', path: 'test/fixtures/extracted-domain-lifecycle/scheduled-monitor-v2.json', bytes: 87, sha256: 'a9df0428ac69d284b0a9dd3f1bdde1a8df0bc3f31e78793875b17c905010262a', version: SCHEDULED_MONITOR_SCHEMA_VERSION }],
     },
     {

@@ -69,6 +69,7 @@ import { DOMAIN_CONTROL_SCHEMA_LIFECYCLE } from '../packages/contracts/domain-co
 import { SCHEMA_LIFECYCLE_REGISTRY } from '../packages/contracts/schema-lifecycle-registry.mts';
 import { defineSchemaLifecycleFamily } from '../packages/contracts/schema-lifecycle.mts';
 import { buildSchemaCompatibilityInventory } from '../tools/schema-compatibility.mts';
+import { schemaLifecycleShapeIssues } from '../tools/schema-lifecycle-repository.mts';
 
 const GENERATED_AT = '2026-08-20T00:00:00.000Z';
 
@@ -173,6 +174,36 @@ describe('domain-control review schema lifecycle', () => {
     assert.equal(cliReviewModule.buildCliDomainControlReview(
       rawById.get('cli-domain-control-review-input-v1')!, GENERATED_AT,
     ).version, CLI_DOMAIN_CONTROL_REVIEW_VERSION);
+  });
+
+  test('each frozen review holds exactly what its own version declares, and no other version accepts it', async () => {
+    const shapeOf = (schema: string, version: number) => {
+      const shape = DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.metadata.shapes
+        .find((candidate) => candidate.schema === schema && candidate.versions.includes(version));
+      assert.ok(shape, `${schema} ${version}`);
+      return shape;
+    };
+    for (const [schema, prefix] of [
+      [DOMAIN_CONTROL_REVIEW_SCHEMA, 'domain-control-review-v'],
+      [CLI_DOMAIN_CONTROL_REVIEW_SCHEMA, 'cli-domain-control-review-v'],
+    ] as const) {
+      for (const version of [1, 2, 3]) {
+        const fixture = DOMAIN_CONTROL_REVIEW_SCHEMA_LIFECYCLE.fixtures.find((candidate) => candidate.id === `${prefix}${version}`);
+        assert.ok(fixture, `${prefix}${version}`);
+        const document = JSON.parse(await readFile(new URL(`../${fixture.path}`, import.meta.url), 'utf8')) as Record<string, unknown>;
+        assert.deepEqual(schemaLifecycleShapeIssues(document, shapeOf(schema, version)), [], fixture.id);
+        for (const other of [1, 2, 3].filter((candidate) => candidate !== version)) {
+          assert.notDeepEqual(schemaLifecycleShapeIssues(document, shapeOf(schema, other)), [], `${fixture.id} against version ${other}`);
+        }
+        const { counts, limitations } = (schema === CLI_DOMAIN_CONTROL_REVIEW_SCHEMA ? document.review : document) as {
+          counts: Record<string, unknown>; limitations: unknown[];
+        };
+        assert.equal(Object.hasOwn(counts, 'not_due'), version === 3, fixture.id);
+        delete counts[Object.keys(counts)[0]!];
+        limitations.pop();
+        assert.equal(schemaLifecycleShapeIssues(document, shapeOf(schema, version)).length, 2, fixture.id);
+      }
+    }
   });
 
   test('reads back a review of CAA records that name no issuer', () => {

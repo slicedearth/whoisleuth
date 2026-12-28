@@ -10,7 +10,6 @@ import * as brand from '../packages/workspace/brand-profile-model.mts';
 import * as bulkReview from '../packages/workspace/bulk-review-model.mts';
 import * as bulkSession from '../packages/workspace/bulk-session-model.mts';
 import * as campaign from '../packages/workspace/campaign-model.mts';
-import * as ctHistory from '../packages/workspace/ct-history.mts';
 import * as detection from '../packages/workspace/detection-rule-model.mts';
 import * as template from '../packages/workspace/investigation-template-model.mts';
 import * as relationship from '../packages/workspace/relationship-observation-model.mts';
@@ -24,36 +23,10 @@ import {
   serialiseWorkspacePortableJson,
   serialiseWorkspacePortableJsonLine,
 } from '../packages/contracts/workspace-portability.mts';
+import { rewriteWorkspaceSample, WORKSPACE_NORMALIZERS } from './schema-lifecycle-samples.mts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXED = '2000-01-01T00:00:00.000Z';
-
-const NORMALIZERS = {
-  brand: brand.normalizeBrandProfileStore,
-  bulk: bulkSession.normalizeBulkSessionStore,
-  campaign: campaign.normalizeCampaignStore,
-  ct: ctHistory.normalizeCtHistoryStore,
-  detection: detection.normalizeDetectionRuleStore,
-  relationship: relationship.normalizeRelationshipObservationStore,
-  review: bulkReview.normalizeBulkReviewStore,
-  shortlist: shortlist.normalizeShortlistStore,
-  template: template.normalizeInvestigationTemplateStore,
-  watchlist: watchlist.normalizeWatchlistStore,
-  website: website.normalizeWebsiteSnapshotStore,
-} as const;
-
-const BUILDERS = {
-  brand: brand.buildBrandProfileExport,
-  bulk: bulkSession.buildBulkSessionExport,
-  campaign: campaign.buildCampaignExport,
-  detection: detection.buildDetectionRuleExport,
-  relationship: relationship.buildRelationshipObservationExport,
-  review: bulkReview.buildBulkReviewExport,
-  shortlist: shortlist.buildShortlistExport,
-  template: template.buildInvestigationTemplateExport,
-  watchlist: watchlist.buildWatchlistExport,
-  website: website.buildWebsiteSnapshotExport,
-} as const;
 
 const MERGERS = {
   brand: brand.mergeBrandProfiles,
@@ -67,19 +40,6 @@ const MERGERS = {
   watchlist: watchlist.mergeWatchlistStores,
   website: website.mergeWebsiteSnapshots,
 } as const;
-
-const PORTABLE_READERS: Record<keyof typeof BUILDERS, (raw: unknown) => unknown> = {
-  brand: (raw) => brand.mergeBrandProfiles([], raw, { nowIso: FIXED }).profiles,
-  bulk: (raw) => bulkSession.mergeBulkSessions([], raw).sessions,
-  campaign: (raw) => campaign.mergeCampaigns([], raw).campaigns,
-  detection: (raw) => detection.mergeDetectionRules([], raw).rules,
-  relationship: (raw) => relationship.mergeRelationshipObservations([], raw).observations,
-  review: (raw) => bulkReview.mergeBulkReviewStores([], raw).store,
-  shortlist: (raw) => shortlist.mergeShortlistStores([], raw).entries,
-  template: (raw) => template.mergeInvestigationTemplates([], raw).templates,
-  watchlist: (raw) => watchlist.mergeWatchlistStores({}, raw).watchlists,
-  website: (raw) => website.mergeWebsiteSnapshots([], raw).snapshots,
-};
 
 async function fixtureValue(path: string): Promise<unknown> {
   return JSON.parse(await readFile(resolve(ROOT, path), 'utf8'));
@@ -127,9 +87,6 @@ describe('workspace portability lifecycle', () => {
   test('normalises every registered version to its exact current fixture', async () => {
     const family = WORKSPACE_PORTABILITY_LIFECYCLE_FAMILY;
     for (const fixture of family.fixtures) {
-      const [, plane, slug] = fixture.id.split('.');
-      assert.ok(plane === 'browser' || plane === 'portable', fixture.id);
-      assert.ok(slug && Object.hasOwn(NORMALIZERS, slug), fixture.id);
       const contract = family.contracts.find((candidate) => (
         candidate.schema === fixture.schema && candidate.version === fixture.version
       ));
@@ -146,12 +103,7 @@ describe('workspace portability lifecycle', () => {
       assert.ok(expectedFixture, fixture.id);
       const raw = await fixtureValue(fixture.path);
       const expected = await fixtureValue(expectedFixture.path);
-      const actual = plane === 'browser'
-        ? NORMALIZERS[slug as keyof typeof NORMALIZERS](raw)
-        : BUILDERS[slug as keyof typeof BUILDERS](
-          PORTABLE_READERS[slug as keyof typeof PORTABLE_READERS](raw),
-          FIXED,
-        );
+      const actual = rewriteWorkspaceSample(fixture.id, raw, FIXED);
       assert.deepEqual(actual, expected, fixture.id);
     }
   });
@@ -200,7 +152,7 @@ describe('workspace portability lifecycle', () => {
     const sparse = new Array(2);
     sparse[1] = null;
     const oversized = Array.from({ length: MAX_WORKSPACE_INPUT_ARRAY_LENGTH + 1 }, () => null);
-    for (const [slug, normalise] of Object.entries(NORMALIZERS)) {
+    for (const [slug, normalise] of Object.entries(WORKSPACE_NORMALIZERS)) {
       assert.throws(() => normalise(accessor), /accessor properties/u, slug);
       assert.throws(() => normalise(sparse), /sparse arrays/u, slug);
       assert.throws(() => normalise(oversized), /length ceiling/u, slug);

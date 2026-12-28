@@ -24,6 +24,7 @@ import {
   cleanFrontendBuildArtifacts,
   FRONTEND_BUILD_INTEGRITY_MARKER,
   FRONTEND_BUILD_INTEGRITY_VERSION,
+  frontendBuildInputPaths,
   frontendProductionChunk,
   parseFrontendBuildIntegritySnapshot,
   recordFrontendBuildIntegrity,
@@ -35,6 +36,7 @@ import {
   runHostedBrowserWorkspace,
 } from '../tools/hosted-browser-workspace.mts';
 import { playwrightRunArtifacts } from '../tools/playwright-run-artifacts.mts';
+import { RELEASE_IDENTITY_PATHS } from '../tools/release-version-check.mts';
 
 const REVISION = '0123456789abcdef0123456789abcdef01234567';
 const ENVIRONMENT = Object.freeze({ WHOISLEUTH_BUILD_REVISION: REVISION });
@@ -522,6 +524,23 @@ describe('frontend build integrity', () => {
     assert.ok(snapshot.source.files.some((file) => file.path === 'tools/nested-helper.mts'));
     write(root, 'tools/nested-helper.mts', 'export const value = 2;\n');
     assert.throws(() => assertFrontendBuildIntegrity(root, ENVIRONMENT), /stale or mixed/u);
+  });
+
+  test('the release check lists every input of the real browser build', (context) => {
+    const unlisted = (files: readonly string[]) => files.filter(file => !RELEASE_IDENTITY_PATHS
+      .some(input => file === input || file.startsWith(`${input}/`)));
+    const inputs = frontendBuildInputPaths(path.resolve(import.meta.dirname, '..'));
+    // An empty or shallow import graph must not pass as complete.
+    for (const helper of ['frontend/build-identity.ts', 'tools/frontend-worker-build.mts', 'tools/third-party-notices.mts']) {
+      assert.ok(inputs.includes(helper), helper);
+    }
+    assert.deepEqual(unlisted(inputs), []);
+
+    const root = fixtureRepository(context);
+    write(root, 'frontend/vite.config.ts', 'import "../tools/new-output-helper.mts";\n');
+    write(root, 'tools/new-output-helper.mts', 'export {};\n');
+    write(root, 'tools/unrelated-helper.mts', 'export {};\n');
+    assert.deepEqual(unlisted(frontendBuildInputPaths(root)), ['tools/new-output-helper.mts']);
   });
 
   test('unrelated maintainer tools do not invalidate an otherwise identical build', (context) => {
