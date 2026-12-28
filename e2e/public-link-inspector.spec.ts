@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
+import { MAX_EMBEDDED_LINK_DEPTH } from '../packages/contracts/message-intake.mts';
 import type { Page } from '@playwright/test';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { MAX_PUBLIC_LINK_TEXT_BYTES, MAX_PUBLIC_LINK_URL_BYTES } from '../frontend/src/lib/analysis/public-link-inspector.ts';
@@ -230,6 +231,31 @@ test('a familiar prefix is shown apart from the registrable domain, and a messag
   await expect(results).toContainText('a channel you already trust');
   await page.setViewportSize({ width: 320, height: 800 });
   await expectNoHorizontalOverflow(page);
+});
+
+test('the link summary distinguishes excluded and unexamined nested links from none', async ({ page }) => {
+  const inspector = await openInspector(page, false);
+  const summary = inspector.getByRole('group', { name: 'Summary', exact: true });
+  const parent = 'https://portal.example/';
+  const within = (value: string) => parent + '?next=' + encodeURIComponent(value);
+  const inspect = async (url: string) => {
+    await page.getByLabel('Link to inspect', { exact: true }).fill(url);
+    await inspector.getByRole('button', { name: 'Review links', exact: true }).click();
+  };
+  await inspect(parent);
+  await expect(summary).toContainText('None found');
+  await inspect(within('https://notice.example:8443/'));
+  await expect(summary).toContainText('excluded from review');
+  await expect(summary).not.toContainText('None found');
+  let nested = 'https://notice.example/';
+  for (let depth = 0; depth < MAX_EMBEDDED_LINK_DEPTH; depth++) nested = within(nested);
+  await inspect(nested);
+  await expect(summary).not.toContainText('Only part of the input was examined');
+  await inspect(within(nested));
+  await expect(summary).toContainText('Only part of the input was examined');
+  await inspect(within('https://notice.example/'));
+  await expect(summary).toContainText('notice.example');
+  await expect(summary).not.toContainText('excluded from review');
 });
 
 test('the parsed result attributes direct and embedded addresses, and the worked example leaves the visitor review intact', async ({ page }) => {

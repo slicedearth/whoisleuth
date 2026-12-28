@@ -264,6 +264,21 @@ describe('bounded visualization models', () => {
       node.labelLines.join('').replaceAll(' ', '') === node.label.replaceAll(' ', '')));
   });
 
+  test('keeps a shared hub and connected domains when the map reaches capacity', () => {
+    const hub = { id: 'relationship-0', kind: 'relationship', label: 'Nameserver' };
+    for (const count of [47, 48, 50]) {
+      const domains = Array.from({ length: count }, (_, index) => ({
+        id: `domain-${index}`, kind: 'domain', label: `d${index}.example`,
+      }));
+      const links = domains.map(({ id }) => ({ id: `link-${id}`, source: hub.id, target: id }));
+      const graph = projectBoundedForceGraph([...domains, hub], links);
+      assert.equal(graph.links.length, Math.min(count, MAX_FORCE_GRAPH_NODES - 1));
+      assert.ok(graph.links.every(link => link.sourceId === hub.id));
+      assert.equal(graph.omittedLinkInputs, count - graph.links.length);
+      assert.equal(graph.truncated, count >= MAX_FORCE_GRAPH_NODES);
+    }
+  });
+
   test('bounds relationship states and rejects duplicate link keys', () => {
     const projected = projectBoundedForceGraph([
       { id: 'target', label: 'Target', kind: 'Target Node' },

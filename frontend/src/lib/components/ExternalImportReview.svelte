@@ -78,7 +78,7 @@
     <p class="metrics" role="group" aria-label="Observation conversion summary">{conversionReport.accepted} accepted · {conversionReport.rejected} rejected · {conversionReport.duplicates} duplicate · truncation {conversionReport.truncated ? 'reached' : 'not reached'}</p>
   {:else if intelligence}
     <p class="metrics" role="group" aria-label="External intelligence normalisation summary">{total} accepted · {intelligence.duplicatesSkipped} duplicate · {intelligence.conflicts.length} conflict · {intelligence.exclusions.length} excluded</p>
-    {#if intelligence.truncated}<p class="warning">Partial source preview: an object, exclusion or claim bound was reached.</p>{/if}
+    {#if intelligence.truncated}<p class="warning">Partial preview: additional conflicts, exclusions or claims are not shown.</p>{/if}
     {#if intelligence.limitations.length}<ul class="limitations">{#each intelligence.limitations as limitation}<li>{limitation}</li>{/each}</ul>{/if}
   {/if}
   {#if inspection}

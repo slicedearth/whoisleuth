@@ -336,6 +336,9 @@ describe('website-profile clusters', () => {
     const pairs = summary.clusters.filter((item) => item.kind === 'similarity');
     const exact = summary.clusters.filter((item) => item.kind !== 'similarity');
     assert.equal(pairs.length, 60 * 59 / 2);
+    const leads = pairs.filter(pair => pair.domains.includes('target-00.example'))
+      .map(pair => buildWebsiteClusterAssertion(pair, 'target-00.example').statement);
+    assert.equal(new Set(leads).size, 59, 'every same-score peer can be recorded as a separate lead');
     const domainPairs = pairs.map(pair => pair.domains.join(','));
     assert.deepEqual(domainPairs, [...domainPairs].sort());
     const reversed = buildWebsiteProfileClusters([...snapshots].reverse());

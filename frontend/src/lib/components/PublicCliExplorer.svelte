@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import DisclosureToggleIcon from './DisclosureToggleIcon.svelte';
   import CopyableCommand from '#lib/components/CopyableCommand.svelte';
@@ -282,13 +282,20 @@
     return index < 0 ? null : filtered[index + direction] ?? null;
   }
 
-  onMount(() => {
-    function openHashCommand() {
-      const selected = resolveCommandReferenceHash(location.hash);
-      if (selected) void revealCommand(selected.id, selected.anchor);
-      else clearCommandSelection();
-    }
+  function openHashCommand() {
+    const selected = resolveCommandReferenceHash(location.hash);
+    if (selected) void revealCommand(selected.id, selected.anchor);
+    else clearCommandSelection();
+  }
 
+  // Same-page search uses routed navigation, which need not emit a native hashchange.
+  afterNavigate(({ from, to }) => {
+    if (!from || !to || from.url.pathname !== to.url.pathname || changingCommand || from.url.hash === to.url.hash) return;
+    readFiltersFromLocation();
+    openHashCommand();
+  });
+
+  onMount(() => {
     readFiltersFromLocation();
     urlSyncReady = true;
     openHashCommand();

@@ -403,9 +403,9 @@
       if(!comparing && desk.shortcut && event.key===desk.shortcut && !event.shiftKey && !(event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')){
         event.preventDefault();
         const input=document.querySelector<HTMLTextAreaElement>('#query');
-        if(page.url.pathname!=='/lookup')void goto('/lookup').then(()=>tick()).then(()=>document.querySelector<HTMLElement>('#query')?.focus());
-        else if(input?.getClientRects().length)input.focus();
-        else document.querySelector<HTMLButtonElement>('.report-mode button')?.click();
+        if (page.url.pathname !== '/lookup') void goto('/lookup').then(() => tick()).then(() => desk.focusLookup?.());
+        else if (input?.getClientRects().length) input.focus();
+        else void desk.focusLookup?.();
         return;
       }
     }

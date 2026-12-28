@@ -115,6 +115,7 @@ export type ConsoleReferenceView = Readonly<{
 }>;
 let referenceView: ConsoleReferenceView = Object.freeze({ workspaceId: null, revision: 0, checkpoints: Object.freeze([]), visits: Object.freeze([]), favourites: Object.freeze([]) });
 let referenceGeneration = 0;
+let workspaceGeneration = 0;
 export type ConsoleReferenceScope = Readonly<{ workspaceId: string | null; generation: number }>;
 const referenceListeners = new Set<() => void>();
 function publishReferenceView(checkpoints = referenceView.checkpoints, visits = referenceView.visits, workspaceId = referenceView.workspaceId, favourites = referenceView.favourites) {
@@ -124,6 +125,12 @@ function publishReferenceView(checkpoints = referenceView.checkpoints, visits = 
   }
 }
 export function clearConsoleReferenceView(): void {
+  workspaceGeneration++;
+  clearConsoleNavigationHistory();
+}
+
+/** Clearing navigation cancels pending reference writes but does not end the investigation. */
+export function clearConsoleNavigationHistory(): void {
   referenceGeneration++;
   caseSourcePin = null;
   watchlistHistoryReturn = null;
@@ -144,6 +151,9 @@ export function readConsoleReferenceView(): ConsoleReferenceView {
 }
 export function captureConsoleReferenceScope(): ConsoleReferenceScope {
   return Object.freeze({ workspaceId: readConsoleReferenceView().workspaceId, generation: referenceGeneration });
+}
+export function captureInvestigationScope() {
+  return { ...captureConsoleReferenceScope(), workspaceGeneration };
 }
 export function subscribeConsoleReferenceView(listener: () => void): () => void {
   if (!inBrowser()) return () => {};

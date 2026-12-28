@@ -71,6 +71,43 @@ test('documentation search supports keyboard selection, focus recovery and priva
   expect(requests).toEqual([]);
 });
 
+test('same-page search reveals filtered commands and examples and follows history', async ({ page }) => {
+  const choose = async (query: string, href: string) => {
+    await page.getByRole('button', { name: 'Search documentation', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Search documentation', exact: true });
+    await dialog.getByRole('searchbox').fill(query);
+    await dialog.locator('a[href="' + href + '"]').press('Enter');
+    await expect(page).toHaveURL(href);
+  };
+  await page.goto('/cli/commands?q=lookup#command-lookup--inputs');
+  const inputs = page.locator('#command-lookup--inputs');
+  await expect(inputs).toBeVisible();
+  await choose('verify-artifact', '/cli/commands#command-verify-artifact');
+  const detail = page.locator('#command-verify-artifact');
+  await expect(detail).toBeFocused();
+  await expect(inputs).toHaveCount(0);
+  await page.goBack();
+  await expect(inputs).toBeFocused();
+  await page.goForward();
+  await expect(detail).toBeFocused();
+  await page.goto('/examples');
+  const gallery = page.getByTestId('public-example-gallery');
+  await gallery.getByRole('combobox', { name: 'Format', exact: true }).selectOption('JSON');
+  const button = gallery.locator('#example-lookup-preflight button').first();
+  await expect(button).toHaveCount(0);
+  await choose('Deep Lookup preflight', '/examples#example-lookup-preflight');
+  await expect(button).toBeFocused();
+  await expect(button).toBeInViewport();
+  const filter = gallery.getByRole('combobox', { name: 'Format', exact: true });
+  const first = gallery.locator('article[data-example]').first();
+  expect((await first.boundingBox())!.y).toBeGreaterThan(await filter.evaluate(node => node.getBoundingClientRect().bottom));
+  await page.goBack();
+  await expect(page).toHaveURL('/examples');
+  await gallery.getByRole('combobox', { name: 'Format', exact: true }).selectOption('JSON');
+  await page.goForward();
+  await expect(button).toBeFocused();
+});
+
 test('every indexed destination exists and hidden guide sections open on direct navigation', async ({ page }) => {
   const documents = documentationSearchDocuments();
   for (const pathname of new Set(documents.map(item => item.href.split('#')[0]!))) {

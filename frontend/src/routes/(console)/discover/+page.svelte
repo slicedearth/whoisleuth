@@ -544,7 +544,10 @@
     status = `Loaded discovery defaults from ${profile.name}.`;
   }
 
-  function selectMode(next:Mode){cancelHostedSearch();mode=next;candidates=[];generatedContext=[];selected=new Set();candidateMetadata=new Map();status='';error='';ctResultKind=null;ctCertificateGroups=[];ctCertificateGroupsTruncated=false;rdapSearchSummary=null;resetCandidateView();resetCtComparison();}
+  function selectMode(next: Mode) {
+    if (next !== mode) resetMethod(next);
+  }
+  function resetMethod(next:Mode){cancelHostedSearch();mode=next;candidates=[];generatedContext=[];selected=new Set();candidateMetadata=new Map();status='';error='';ctResultKind=null;ctCertificateGroups=[];ctCertificateGroupsTruncated=false;rdapSearchSummary=null;resetCandidateView();resetCtComparison();}
   function tabKeydown(event:KeyboardEvent){const order:Mode[]=['typosquat','keyword','certificate-transparency','nameserver'];const current=order.indexOf(mode);let index=-1;if(event.key==='ArrowRight')index=(current+1)%order.length;else if(event.key==='ArrowLeft')index=(current+order.length-1)%order.length;else if(event.key==='Home')index=0;else if(event.key==='End')index=order.length-1;if(index<0)return;const nextMode=order[index];if(!nextMode)return;event.preventDefault();selectMode(nextMode);const tablist=(event.currentTarget as HTMLButtonElement).closest('[role="tablist"]');requestAnimationFrame(()=>tablist?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus());}
 
   function generate() {
@@ -751,7 +754,7 @@
   }
 
   function useHistoryEntry(entry:CtHistoryEntry) {
-    selectMode('certificate-transparency');
+    resetMethod('certificate-transparency');
     seed = entry.query;
   }
 

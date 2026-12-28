@@ -138,6 +138,11 @@ test('Back from Bulk restores just the generated list and its original selection
   await expect(page.getByRole('tab', { name: 'Name ideas' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('checkbox', { name: /^getexample\.test /u })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: /^myexample\.test /u })).not.toBeChecked();
+  const current = page.getByRole('tab', { name: 'Name ideas' });
+  await current.click();
+  await current.press('Enter');
+  await current.press('Space');
+  await expect(page.getByRole('checkbox', { name: /^getexample\.test /u })).toBeChecked();
   await expect(transfer).toBeVisible();
   await transfer.click();
   await expect(page.locator('#domains')).toHaveValue('getexample.test');
@@ -184,6 +189,8 @@ test('mobile candidate selection shortlists names without a profile and keeps Un
   await expect(page.locator('.candidate-list.dense input:checked')).toHaveCount(1);
   await expect(filter).toHaveValue(unobserved);
   await layout.getByRole('button', { name: 'Cards' }).press('Enter');
+  await expect(page.locator('.candidate input:checked')).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Lookalikes' }).press('Home');
   await expect(page.locator('.candidate input:checked')).toHaveCount(1);
   const seedMatch = page.locator('.candidate').getByText('Visual match to seed: exampleshop.example', { exact: true });
   await expect(seedMatch).toBeVisible();

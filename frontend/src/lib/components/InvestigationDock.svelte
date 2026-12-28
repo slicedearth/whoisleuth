@@ -415,6 +415,7 @@
             ><input
               type="checkbox"
               checked={desk.selected.includes(r.id)}
+              disabled={chosen.length >= 4 && !desk.selected.includes(r.id)}
               onchange={() => choose(r)}
             />
             {r.subject}</label

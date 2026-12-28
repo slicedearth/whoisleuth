@@ -1635,8 +1635,11 @@
   async function reviewTogether(domains:string[],state:BulkReviewState) {
     if(!bulkReviewApi||bulkReviewSourceState!=='ready')return;
     const api=bulkReviewApi;
-    const visible=filtered.filter(row=>domains.includes(row.domain));
-    if(visible.length!==domains.length)return;
+    const visible = markedResults.filter(row => domains.includes(row.domain));
+    if (!visible.length || visible.length !== domains.length) {
+      bulkReviewStatus = 'The selection changed. Check the marked results before trying again.';
+      return;
+    }
     try{
       const {store,previous,updated}=await api.reviewTogether(new Map(visible.map(r=>[r.domain,bulkReviewStateByDomain.get(r.domain)||'unreviewed'])),state);
       bulkReviewStore=store;

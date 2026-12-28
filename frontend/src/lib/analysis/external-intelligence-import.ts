@@ -577,7 +577,7 @@ function parseStix(
     // or erase a restriction on a matching value. Superseded revisions stay out.
     candidates: candidates.filter(item => !heldMarkingIds.has(item.externalId!))
       .map(item => ({ ...item, markings: [...markingsById.get(item.externalId!)!].sort() })),
-    exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions,
     withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, URL, IP, ASN, certificate, and simple exact-match Indicator objects are supported.',
@@ -748,7 +748,7 @@ function parseMisp(
     sourceName,
     publisher,
     candidates,
-    exclusions: exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions,
     withdrawnExternalIds: [...withdrawnExternalIds].sort(),
     limitations: [
       'Only bounded domain, hostname, URL, IP, ASN, and SHA-256 certificate-fingerprint attributes are supported.',
@@ -773,8 +773,7 @@ function finalizePreview(
   }
   const conflicts = parsed.candidates
     .filter((candidate) => candidate.externalId && conflictKeys.has(candidate.externalId))
-    .map((candidate) => exclusion(candidate.externalId, candidate.entityType, 'Copies of this identifier disagree on the value, provenance or withdrawal.'))
-    .slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS);
+    .map((candidate) => exclusion(candidate.externalId, candidate.entityType, 'Copies of this identifier disagree on the value, provenance or withdrawal.'));
   const unique = new Map<string, ExternalIntelligenceItem>();
   let duplicatesSkipped = 0;
   for (const candidate of parsed.candidates) {
@@ -806,11 +805,13 @@ function finalizePreview(
     sourceDigestSha256,
     items,
     duplicatesSkipped,
-    conflicts,
-    exclusions: parsed.exclusions,
+    conflicts: conflicts.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
+    exclusions: parsed.exclusions.slice(0, MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS),
     // Case matching is bounded by the source object limit, not by the displayed-diagnostics cap.
     withdrawnExternalIds: parsed.withdrawnExternalIds.filter(id => !conflictKeys.has(id)).slice(0, MAX_EXTERNAL_INTELLIGENCE_OBJECTS),
-    truncated: all.length > items.length || parsed.exclusions.length >= MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
+    truncated: all.length > items.length
+      || conflicts.length > MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS
+      || parsed.exclusions.length > MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
     limitations: parsed.limitations,
   };
 }

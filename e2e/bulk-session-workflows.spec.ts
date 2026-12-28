@@ -921,6 +921,12 @@ test('a compared result outside the current filters is named, shown only on requ
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(row.getByRole('status')).toHaveText('Shown on its own from the domain comparison. It is outside the current filters, which are unchanged.');
   await expect(registrar.locator('option:checked')).toHaveText('Example Registrar');
+  await row.getByRole('checkbox', { name: 'Mark item0001.example', exact: true }).check();
+  for (const [label, state] of [['Mark reviewed', 'reviewed'], ['Defer', 'deferred']] as const) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect.poll(async () => (await readBrowserLocalCollection(page, 'bulk_review')).records.map(record => record.value))
+      .toMatchObject([{ kind: 'row', domain: 'item0001.example', state }]);
+  }
   for (const [width, theme] of [[320, 'light'], [320, 'dark'], [1280, 'light'], [1280, 'dark']] as const) {
     await page.setViewportSize({ width, height: 900 });
     await useTheme(page, theme);

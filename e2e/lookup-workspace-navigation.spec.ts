@@ -352,6 +352,94 @@ test('the tray keeps the exact boundary but offers a full copy for oversized nam
   await expect(tray).not.toContainText('oversized.test');
 });
 
+test('the focus shortcut returns from a secondary tool to the Lookup input', async ({ page }) => {
+  await page.goto('/lookup?tool=review-svg');
+  const tools = page.getByRole('group', { name: 'Lookup tools' });
+  const svg = tools.getByRole('button', { name: /SVG/u });
+  await expect(svg).toHaveAttribute('aria-pressed', 'true');
+  await svg.press('/');
+  await expect(page.locator('#query')).toBeFocused();
+  await expect(svg).toHaveAttribute('aria-pressed', 'false');
+  const query = page.locator('#query');
+  await query.press('/');
+  await expect(query).toHaveValue('/');
+  await query.fill('');
+  await svg.click();
+  for (const value of ['', 'l']) {
+    await page.getByRole('button', { name: /^Workspace:/u }).click();
+    await page.getByRole('combobox', { name: 'Focus Lookup', exact: true }).selectOption(value);
+    await page.getByRole('button', { name: 'Close workspace' }).click();
+    await svg.press('/');
+    await expect(svg).toHaveAttribute('aria-pressed', 'true');
+    await svg.press('l');
+    await expect(svg).toHaveAttribute('aria-pressed', value ? 'false' : 'true');
+  }
+  await expect(query).toBeFocused();
+});
+
+test('clearing navigation leaves the live reader, selections and unsaved investigation work intact', async ({ page }) => {
+  const id = 'visit-one', domain = 'workspace-evidence.invalid';
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await migrateLegacyBrowserData(page, {
+    'whois-rdap-cases-v1': currentBrowserLocalDocument('cases', { cases: [caseRecord({ id, domain })] }),
+  }, { destination: `/cases?case=${id}` });
+  await expect(page.locator(`#case-head-${id}`)).toBeVisible();
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: sectionedLookupFixture(domain) }));
+  await page.locator('.case-more > summary').click();
+  await page.getByRole('link', { name: 'Look up domain', exact: true }).click();
+  await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep result', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'Investigation', exact: true });
+  await panel.getByRole('button', { name: 'Workpad', exact: true }).click();
+  const draft = panel.getByLabel('Working text');
+  await draft.fill('First note');
+  await panel.getByRole('button', { name: /Keep in tab/u }).click();
+  await panel.getByRole('button', { name: 'Add to brief' }).click();
+  await draft.fill('Second draft');
+  await panel.getByRole('button', { name: 'Tab references' }).click();
+  const trail = page.locator('summary').filter({ hasText: 'Navigation trail' });
+  await trail.click();
+  await page.getByRole('button', { name: 'Clear all tab references, visits and favourites' }).click();
+  await expect(trail).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Working set', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close tab references' }).click();
+  await page.getByRole('button', { name: 'Working set', exact: true }).click();
+  await expect(panel.getByRole('checkbox', { name: domain })).toBeChecked();
+  await expect(panel.getByRole('button', { name: 'Brief 1' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Workpad', exact: true }).click();
+  await expect(panel).toContainText('First note');
+  await expect(draft).toHaveValue('Second draft');
+});
+
+test('four checked results are exactly the four columns after keyboard replacement', async ({ page }) => {
+  const subjects = ['one.test', 'two.test', 'three.test', 'four.test', 'five.test'];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/lookup');
+  const panel = page.getByRole('complementary', { name: 'Investigation', exact: true });
+  let index = 0;
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: sectionedLookupFixture(subjects[index++]!) }));
+  for (const name of subjects) {
+    if (name !== subjects[0]) {
+      await panel.getByRole('button', { name: 'Minimise' }).click();
+      await page.getByRole('button', { name: 'Edit target', exact: true }).click();
+    }
+    await page.locator('#query').fill(name);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    await page.getByRole('button', { name: 'Keep result', exact: true }).click();
+    await expect(panel.getByRole('checkbox', { name, exact: true })).toBeVisible();
+  }
+  const last = panel.getByRole('checkbox', { name: 'five.test' });
+  await expect(last).toBeDisabled();
+  await expect(last).not.toBeChecked();
+  await panel.getByRole('checkbox', { name: 'two.test' }).uncheck();
+  await last.press('Space');
+  await expect(panel.getByRole('checkbox', { checked: true })).toHaveCount(4);
+  await panel.getByRole('button', { name: 'Compare (4)' }).click();
+  const headers = panel.getByRole('table', { name: 'Observed values' }).getByRole('columnheader');
+  await expect(headers).toHaveCount(5);
+  await expect(headers).toContainText(['Observation', 'one.test', 'three.test', 'four.test', 'five.test']);
+});
+
 test('a retained comparison reopens the matching facts without collection and stays in one workspace', async ({ page }) => {
   const short = 'one.test';
   const long = 'long-subject-name-for-a-narrow-comparison.example';

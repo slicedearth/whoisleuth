@@ -29,7 +29,7 @@ export const CASE_TYPES = Object.freeze([
 
 export type CaseTypeId = typeof CASE_TYPES[number]['id'];
 const CASE_TYPE_IDS = new Set<string>(CASE_TYPES.map((item) => item.id));
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const CASE_REFERENCE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 export function readCaseTypes(value: unknown): CaseTypeId[] {
@@ -63,7 +63,7 @@ function encodeCaseReference(value: bigint, minimumLength: number): string {
 
 /**
  * Returns an unambiguous reference derived injectively from the immutable Case
- * id. UUIDs use their complete 128-bit value. Legacy ids use every UTF-8 byte,
+ * id. Lowercase UUIDs use all 128 bits. Other ids use every UTF-8 byte,
  * its encoded length and a distinct namespace, so no shared counter or server
  * is needed and imports retain the same reference.
  */

@@ -123,6 +123,27 @@ test('retries only the confirmed Fast rows and rejects an oversized Deep selecti
   await expect(page.getByRole('radio', { name: 'Fast', exact: true })).toBeChecked();
 });
 
+test('dense Bulk relationships keep the shared node visible and disclose omitted edges', async ({ page }) => {
+  await page.route('**/api/lookup?*', route => {
+    const domain = new URL(route.request().url()).searchParams.get('q');
+    return route.fulfill({ json: {
+      availability: { applicable: true, domain, state: 'registered', confidence: 'high', nameservers: ['ns1.group.example'] },
+      diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+    } });
+  });
+  await runBulkScan(page, Array.from({ length: 50 }, (_, index) => `d${index}.example`));
+  await selectBulkResultView(page, 'Analysis');
+  await page.getByRole('button', { name: /^Relationships\b/u }).click();
+  const map = page.getByRole('group', { name: 'Map summary' });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(map).toBeVisible();
+    await expect(map).toContainText('47 links');
+    await expect(map).toContainText('Partial visual');
+    await expectNoHorizontalOverflow(page);
+  }
+});
+
 test('non-public DNS matches stay disclosed when no public relationship group exists', async ({ page }, testInfo) => {
   let requests = 0;
   await page.route('**/api/lookup?*', route => {

@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { prepareCaseReportPreview } from '../packages/cases/case-report-preview.mts';
 import { createCase, normalizeCaseStore } from '../frontend/src/lib/analysis/case-model.ts';
 import {
+  MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS,
   MAX_EXTERNAL_INTELLIGENCE_TREE_DEPTH,
   assertExternalIntelligenceTreeBounds,
   mergeExternalIntelligenceIntoCase,
@@ -247,6 +248,22 @@ test('current interchange fixtures retain unknown observation times through the 
     assert.ok(unknown.length > 0);
     assert.ok(known.some((item) => item.observedAt === '2026-08-31T12:00:00.000Z'));
     assert.ok(unknown.every((item) => item.observedAt === null));
+  }
+});
+
+test('reports only actual omissions from each bounded conflict and exclusion list', () => {
+  const limit = MAX_EXTERNAL_INTELLIGENCE_EXCLUSIONS;
+  for (const count of [limit - 1, limit, limit + 1]) {
+    for (const kind of ['conflicts', 'exclusions'] as const) {
+      const objects = Array.from({ length: count }, (_, index) => ({
+        type: 'domain-name', id: 'domain-name--00000000-0000-4000-8000-000000000004',
+        value: kind === 'conflicts' ? `item-${index}.invalid` : 'not a domain',
+      }));
+      const preview = parseExternalIntelligenceDocument(stixBundle(objects), DIGEST);
+      assert.equal(preview[kind].length, Math.min(count, limit));
+      assert.equal(preview.truncated, count > limit);
+      assert.equal(preview.items.length, 0);
+    }
   }
 });
 

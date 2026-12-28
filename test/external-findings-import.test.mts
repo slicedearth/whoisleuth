@@ -61,7 +61,13 @@ describe('strict external findings import', () => {
     assert.equal(forward.findings.length, findings.length);
     assert.deepEqual(new Set(forward.findings.map(finding => JSON.stringify(finding))), new Set(reverse.findings.map(finding => JSON.stringify(finding))));
     const combined = mergeExternalFindingsIntoCases([], forward, NOW);
+    assert.equal(combined.casesCreated, 1);
+    assert.equal(combined.casesUpdated, 0);
     assert.equal(combined.findingsAdded, findings.length);
+    const replay = mergeExternalFindingsIntoCases(combined.cases, reverse, NOW);
+    assert.equal(replay.casesCreated, 0);
+    assert.equal(replay.casesUpdated, 0);
+    assert.equal(replay.duplicatesSkipped, findings.length);
     assert.equal(combined.cases[0]!.evidencePins.length, findings.length);
   });
 

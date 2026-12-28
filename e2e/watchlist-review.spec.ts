@@ -36,6 +36,28 @@ function monthAway(): WatchlistEntry {
   return entry;
 }
 
+test('timeline links restore local lists and clear a stale selection for a missing list', async ({ page }) => {
+  const lists = { Alpha: append(null, [row(CHANGED, 0)], 0), Beta: append(null, [row(SHARED, 1)], 1) };
+  await seed(page, lists, '/monitor?view=watchlists&watchlist=Alpha');
+  await expect(page.getByRole('heading', { name: 'History of Alpha' })).toBeVisible();
+  await page.getByRole('button', { name: 'Scheduled checks', exact: true }).click();
+  const local = page.getByRole('button', { name: 'Local lists', exact: true });
+  await expect(local).toHaveAttribute('aria-pressed', 'false');
+  await openConsoleView(page, 'timeline');
+  await page.getByRole('link', { name: 'Open Watchlist · Beta' }).first().click();
+  await expect(local).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#watchlist-history')).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'History of Beta' })).toBeVisible();
+
+  await openConsoleView(page, 'timeline');
+  // Follow a previously shared link whose local list no longer exists.
+  const link = page.getByRole('link', { name: 'Open Watchlist · Alpha' }).first();
+  await link.evaluate(anchor => anchor.setAttribute('href', '/monitor?view=watchlists&watchlist=Removed'));
+  await link.click();
+  await expect(page.locator('#missing-watchlist')).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'History of Beta' })).not.toBeVisible();
+});
+
 function countCollection(page: Page) {
   let count = 0;
   page.on('request', request => { if (/\/api\/(?:lookup|bulk|discover)/u.test(request.url())) count += 1; });

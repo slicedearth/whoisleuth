@@ -1,5 +1,5 @@
 import {
-  captureConsoleReferenceScope,
+  captureInvestigationScope,
   type LookupWorkflowState,
 } from './console-workflow-state.ts';
 import { sameValue, type Observation } from './investigation-observation.ts';
@@ -54,6 +54,7 @@ export const desk = $state({
   kind: 'Note',
   current: null as Reader | null,
   inspect: null as Reading | null,
+  focusLookup: null as (() => Promise<void>) | null,
   resume: null as ((entry: PinnedLookup) => Promise<void>) | null,
   noteTransfer: null as { caseId: string; item: Observation } | null,
   highlight: null as { caseId: string; pinId: string; value: string } | null,
@@ -135,7 +136,7 @@ export const study = $state({
   favourite: '',
   notice: '',
 });
-let scope: ReturnType<typeof captureConsoleReferenceScope> | undefined;
+let scope: ReturnType<typeof captureInvestigationScope> | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function resetStudy() {
@@ -164,9 +165,14 @@ export function resetStudy() {
   scope = undefined;
 }
 export function syncStudy() {
-  const next = captureConsoleReferenceScope();
-  if (scope && (scope.workspaceId !== next.workspaceId || scope.generation !== next.generation))
+  const next = captureInvestigationScope();
+  if (scope && (scope.workspaceId !== next.workspaceId || scope.workspaceGeneration !== next.workspaceGeneration)) {
     resetStudy();
+  } else if (scope && scope.generation !== next.generation) {
+    desk.trail = [];
+    study.places = [];
+    study.favourite = '';
+  }
   scope = next;
   return !!scope.workspaceId;
 }

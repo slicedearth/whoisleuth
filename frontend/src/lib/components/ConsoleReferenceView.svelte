@@ -3,7 +3,7 @@
   import { CONSOLE_PRESENTATION_CONTEXT, type ConsolePresentationContext } from '../appearance.ts';
   import { loadCases, type CaseRecord } from '#lib/cases.ts';
   import { subscribeBrowserLocalData } from '#lib/browser-local-data-service.ts';
-  import { readConsoleReferenceView, subscribeConsoleReferenceView, removeConsoleCaseCheckpoint, clearConsoleCaseCheckpoints, clearConsoleReferenceView,
+  import { readConsoleReferenceView, subscribeConsoleReferenceView, removeConsoleCaseCheckpoint, clearConsoleCaseCheckpoints, clearConsoleNavigationHistory,
     consoleInfrastructureHref, type ConsoleReferenceView, type PinnedCaseCheckpoint } from '#lib/console-workflow-state.ts';
   import { CASE_WORKSPACE_SECTIONS, caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
   import { formatEvidenceDate } from '#lib/analysis/evidence-time.ts';
@@ -64,7 +64,7 @@
     (document.getElementById('console-pinned-checkpoints') ?? document.getElementById('main-content'))?.focus();
   }
   async function clear() {
-    clearConsoleReferenceView(); await tick();
+    clearConsoleNavigationHistory(); await tick();
     document.getElementById('main-content')?.focus({ preventScroll: true });
   }
   onMount(() => {

@@ -52,6 +52,9 @@ describe('Case workflow metadata', () => {
 
   test('derives a stable, readable Case number from the complete immutable id', () => {
     const first = caseNumber('018f4e5a-9b2c-7d3e-8f10-112233445566');
+    const upper = '018F4E5A-9B2C-7D3E-8F10-112233445566';
+    assert.notEqual(first, caseNumber(upper));
+    assert.notEqual(formattedCaseNumber(upper), formattedCaseNumber(upper.toLowerCase()));
     assert.match(first, /^WS-[0-7][0-9A-HJKMNP-TV-Z]{25}$/u);
     assert.notEqual(first, caseNumber('018f4e5a-9b2c-7d3e-8f10-112233445567'));
     assert.equal(formattedCaseNumber('018f4e5a-9b2c-7d3e-8f10-112233445566').replaceAll('-', ''), first.replaceAll('-', ''));

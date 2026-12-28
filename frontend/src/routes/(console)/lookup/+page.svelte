@@ -531,7 +531,9 @@
     lookupSession.invalidateInput();
   }
   async function editTarget(deep = false) {
+    if (session.loading) return;
     preserveWork();
+    if (selectedTool) await selectTool('');
     if (deep) session.request.lookupMode = 'deep';
     lookupSetupOpen = true;
     await tick();
@@ -809,6 +811,7 @@
   onMount(() => {
     const unmount = pageLifecycle.mount(new URL(page.url.href),window);
     desk.resume = restoreWork;
+    desk.focusLookup = editTarget;
     const saved = readLookupWorkflowState()?.reading;
     if (saved && session.observation.response && saved.generation === captureConsoleReferenceScope().generation
       && (!page.url.hash || page.url.hash === saved.requestedSource) && !page.url.searchParams.has('tool')) {
@@ -818,6 +821,7 @@
     return () => {
       stopRestore?.();
       if (desk.resume === restoreWork) desk.resume = null;
+      if (desk.focusLookup === editTarget) desk.focusLookup = null;
       window.removeEventListener('popstate', historyViews.back);
       historyViews.reset();
       unmount();

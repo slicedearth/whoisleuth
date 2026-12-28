@@ -496,7 +496,9 @@ export function buildWebsiteClusterAssertion(
   return {
     kind: 'hypothesis',
     state: 'open',
-    statement: `Review the saved ${cluster.label.toLowerCase()} relationship for ${normalizedDomain}.`,
+    statement: cluster.kind === 'similarity'
+      ? `Review the saved ${cluster.label.toLowerCase()} relationship between ${cluster.domains.join(' and ')}.`
+      : `Review the saved ${cluster.label.toLowerCase()} relationship for ${normalizedDomain}.`,
     rationale: rationale(),
     evidencePinIds: [],
   };

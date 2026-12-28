@@ -121,6 +121,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   let watchlists=$state.raw<Watchlists>({});let selected=$state('');let focusedDomain=$state('');let changedOnly=$state(false);let message=$state('');
   // A link opened the selected list to lead to one of its parts.
   let watchlistLinked=$state(false);
+  let missingList = $state(false);
   /** The shared change that a link opened, for the list that it named. */
   let linkedComparison=$state('');
   let watchlistsSourceState=$state<'loading'|'ready'|'unavailable'>('loading');
@@ -135,7 +136,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     resultCount:event.resultCount,
     conclusiveCount:event.conclusiveCount,
   }))));
-  function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; linkedComparison = ''; }
+  function selectWatchlist(name: string, linked = false) { selected = name; focusedDomain = ''; watchlistLinked = linked; linkedComparison = ''; missingList = false; }
   async function refresh(){const hadSnapshot=watchlistsSourceState==='ready';watchlistsRefreshing=true;try{showWatchlists(await loadMeasuredWatchlists());watchlistsSourceState='ready';if(selected&&!Object.hasOwn(watchlists,selected))selectWatchlist('');}catch(cause){if(!hadSnapshot)watchlistsSourceState='unavailable';throw cause;}finally{watchlistsRefreshing=false;}}
   function date(value:string|null){return evidenceTime(value)?.readable ?? 'Time unknown';}
   async function reconcileCommittedWatchlists(committed:Watchlists,saved:string){
@@ -389,10 +390,17 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
     if (target.kind !== 'watchlist' && !returnId) { appliedMonitorRouteKey = routeKey; return; }
     if (watchlistState === 'loading') return;
     appliedMonitorRouteKey = routeKey;
+    scheduleOpen = false;
     const returning = returnId ? readWatchlistHistoryReturn(returnId) : null;
     const name = returnId ? returning?.name : target.kind === 'watchlist' ? target.name : undefined;
     if (watchlistState !== 'ready' || !name || !Object.hasOwn(loadedWatchlists, name)) {
-      if (returnId) selectWatchlist('');
+      selectWatchlist('');
+      missingList = watchlistState === 'ready';
+      if (missingList) {
+        watchlistFocusIds = ['missing-watchlist'];
+        await tick();
+        if (monitorRouteKey(new URL(page.url.href)) === routeKey) restoreWatchlistTarget();
+      }
       return;
     }
     selectWatchlist(name, true);
@@ -599,6 +607,7 @@ import { BrowserLocalDataError } from '#lib/browser-local-data-content.ts';
   </div>
   <div hidden={scheduleOpen}>
   {#if watchlistsSourceState==='ready'}
+    {#if missingList}<p id="missing-watchlist" role="status" tabindex="-1">The linked list is not available in this workspace. Choose a local list.</p>{/if}
     {#if watchlistsRefreshing}<p class="refresh-status" role="status" aria-live="polite">Refreshing watchlists while the last readable snapshot remains available.</p>{/if}
     <DeferredSurface load={()=>import('#lib/components/WatchlistWorkspace.svelte')} loadingLabel="Loading watchlist workspace…" unavailableLabel="The watchlist workspace could not be loaded." onready={restoreWatchlistTarget} props={{watchlists,storage:watchlistStorage,refreshing:watchlistsRefreshing,names,entry,selected,setSelected:selectWatchlist,focusedDomain,setFocusedDomain:(value:string)=>focusedDomain=value,changedOnly,setChangedOnly:(value:boolean)=>changedOnly=value,message,downloadWatchlists,importFile,clearAll,rescan,remove,brandNames:watchBrandNames,review:waitingRows,linked:watchlistLinked,comparison:linkedComparison,onreviewed:showWatchlists,openCase:openWatchlistCase,formatDate:date}} placeholder="workspace" />
     <DeferredSurface load={()=>import('#lib/components/MonitorActivity.svelte')} loadingLabel="Loading watchlist activity…" unavailableLabel="Watchlist activity could not be loaded." props={{events:watchlistActivity}} />

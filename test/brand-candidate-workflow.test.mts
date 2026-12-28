@@ -680,14 +680,19 @@ test('score-only and candidate-only updates do not create contextual activation 
 test('comparable delegation changes produce per-context activation without automatic priority writes', () => {
   const first = appendWatchlistScan(
     watched()['Example review']!,
-    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns1.example' }],
+    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns1.example', registrationSource: 'rdap' }],
     { checkedAt: NOW },
   ).entry;
-  const next = appendWatchlistScan(
+  const changed = (source?: string) => appendWatchlistScan(
     first,
-    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns2.example' }],
+    [{ domain: candidate.domain, availability: 'registered', nameservers: 'ns2.example',
+      ...(source ? { registrationSource: source } : {}) }],
     { checkedAt: LATER },
   ).entry;
+  for (const other of [changed(), changed('whois')]) {
+    assert.equal(projectWatchlistReviews({ 'Example review': other }, LATER).rows.length, 0);
+  }
+  const next = changed('rdap');
   const items = projectWatchlistReviews({ 'Example review': next }, LATER).rows.map(row => row.item);
   assert.equal(items.length, 1);
   assert.match(items[0]!.detail, /Nameservers: ns1\.example → ns2\.example/);

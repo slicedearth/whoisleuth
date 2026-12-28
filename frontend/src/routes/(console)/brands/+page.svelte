@@ -296,6 +296,10 @@
       },
     }),
   );
+  const assetRowCount = $derived(['ready', 'partial'].includes(brandAssetRegister.state) ? brandAssetRegister.rows.length : null);
+  const assetCountLabel = $derived(assetRowCount === null
+    ? (brandAssetRegister.state === 'loading' ? 'count pending' : 'count unavailable')
+    : `${assetRowCount} rows${brandAssetRegister.state === 'partial' ? ' (partial)' : ''}`);
   const localContextStatus = $derived(
     [
       profileSourceState === 'unavailable' ? 'Saved Brand Profiles could not be read.' : null,
@@ -1181,7 +1185,7 @@
 {#if hasBrandWorkspace}
 <div class="brand-views workspace-view-nav section-strip" {@attach sectionStrip} role="tablist" aria-label="Brands views">
   {#each BRAND_VIEWS as view}
-    <button id={`brands-tab-${view.id}`} role="tab" aria-selected={brandsView===view.id} aria-controls="brands-view-panel" tabindex={brandsView===view.id?0:-1} onpointerenter={()=>preloadBrandsView(view.id)} onfocus={()=>preloadBrandsView(view.id)} onclick={()=>void selectBrandsView(view.id)} onkeydown={brandsViewKeydown}>{view.label}{#if view.id==='assets'} <span aria-label={brandAssetRegister.state==='unavailable'?'count unavailable':`${brandAssetRegister.rows.length} rows`}>{brandAssetRegister.state==='unavailable'?'—':brandAssetRegister.rows.length}</span>{/if}</button>
+    <button id={`brands-tab-${view.id}`} role="tab" aria-label={view.id === 'assets' ? `${view.label} ${assetCountLabel}` : undefined} aria-selected={brandsView===view.id} aria-controls="brands-view-panel" tabindex={brandsView===view.id?0:-1} onpointerenter={()=>preloadBrandsView(view.id)} onfocus={()=>preloadBrandsView(view.id)} onclick={()=>void selectBrandsView(view.id)} onkeydown={brandsViewKeydown}>{view.label}{#if view.id==='assets'} <span>{assetRowCount ?? '—'}{brandAssetRegister.state === 'partial' ? ' partial' : ''}</span>{/if}</button>
   {/each}
 </div>
 {/if}
@@ -1208,7 +1212,7 @@
     <div class="profile-overview" hidden={brandsView!=='overview'}>
       {#if active}
         <nav class="profile-map" aria-label="Profile overview">
-          <a href="#brand-asset-summary-title"><strong>{['loading','unavailable','unresolved_active_profile'].includes(brandAssetRegister.state) ? '—' : brandAssetRegister.rows.length}</strong> Asset rows{brandAssetRegister.state==='partial'?' (partial)':''}</a>
+          <a href="#brand-asset-summary-title"><strong>{assetRowCount ?? '—'}</strong> Asset rows{brandAssetRegister.state==='partial'?' (partial)':''}</a>
           <a href="#brand-asset-summary-title"><strong>{brandAssetRegister.sources.cases.matchedCount ?? '—'}</strong> Linked Cases</a>
           <a href="#brand-review-title"><strong>{brandReviewInbox.activeProfile && Object.values(brandReviewInbox.sources).every(value=>value==='ready') ? brandReviewInbox.items.length : '—'}</strong> Review items</a>
         </nav>
