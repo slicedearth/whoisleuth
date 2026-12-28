@@ -1718,7 +1718,7 @@ test('catalogue reporting guidance is not presented as recorded before a Case re
       registrableDomain: domain,
       availability: { state: 'registered', confidence: 'high', domain },
       registrarStanding: buildRegistrarStanding({ registrarIanaId: ianaId, now }),
-      rdap: { parsed: { domain, registrarIanaId: ianaId } },
+      rdap: { fetchedAt: now.toISOString(), parsed: { domain, registrarIanaId: ianaId } },
       whois: { parsed: {}, chain: [] },
       diagnostics: { rdap: { status: 'success' }, whois: { status: 'success' }, availability: { status: 'complete' } },
     }),

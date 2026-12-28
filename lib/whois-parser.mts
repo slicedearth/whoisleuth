@@ -2,8 +2,9 @@
 // remain owned by the facade in whois.mts.
 
 import { registryDateIso } from './registry-dates.mts';
+import { whoisAnswerTime } from '../packages/evidence/registry-dates.mts';
 import { normalizedRegistrarIanaId } from './registrar-standing-contract.mts';
-import { analyzeWhoisChainAuthority, whoisHopFailure, whoisResponseMatchesDomain } from './whois-authority.mts';
+import { analyzeWhoisChainAuthority, whoisHopFailure, whoisHopIdentifiesDomain, whoisResponseMatchesDomain } from './whois-authority.mts';
 import { normalizeWhoisChain } from './whois-normalization.mts';
 import { applyWhoisCommonFormats } from './whois-common-formats.mts';
 import { applyWhoisDialects } from './whois-dialects.mts';
@@ -17,12 +18,15 @@ import {
 } from './whois-values.mts';
 import type {
   ParsedWhoisRecord,
+  WhoisAbuseContactHops,
   WhoisContact,
   WhoisLifecycle,
   WhoisScalarFields,
 } from './whois-contracts.mts';
 
-function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisRecord {
+const ABUSE_FIELDS = [['email', 'abuseEmail'], ['phone', 'abusePhone']] as const;
+
+function parseWhoisChain(chain: unknown, requestedDomain?: string, collectedAt?: string): ParsedWhoisRecord {
   const source = normalizeWhoisChain(chain);
   // Assess every hop, but never treat text in a failed response as
   // registration data, even if it contains recognisable record labels.
@@ -32,6 +36,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
   const expandedStreetFields = new Set<string>();
   const nameservers = new Set<string>();
   const registryStatuses = new Set<string>();
+  const abuseContactHops: WhoisAbuseContactHops = {};
   let registrarIdentifiers = 0;
 
   source.forEach((hop, hopIndex) => {
@@ -53,6 +58,16 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
     const statuses = hopIndex === 1 ? registryStatuses : new Set<string>();
     const dates = ['createdDate', 'expiryDate', 'updatedDate'] as const;
     const priorDates = dates.map(key => fields[key]);
+    // An answer that names the domain replaces an abuse value from one that does not. Otherwise the first value stays.
+    const identified = requestedDomain !== undefined && whoisHopIdentifiesDomain(hop, hopIndex, requestedDomain);
+    const priorAbuse = ABUSE_FIELDS.map(([channel, key]) => {
+      const prior = { value: fields[key], truncated: truncatedFields.has(key) };
+      if (identified && !abuseContactHops[channel]) {
+        delete fields[key];
+        truncatedFields.delete(key);
+      }
+      return prior;
+    });
     for (const [key, res] of Object.entries(WHOIS_FIELD_PATTERNS)) {
       // IANA's root hop describes the TLD and its operator, never a contact
       // for the queried registrable domain. Domain contacts therefore come
@@ -112,6 +127,15 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
       statuses,
       truncatedFields,
     });
+    ABUSE_FIELDS.forEach(([channel, key], index) => {
+      const prior = priorAbuse[index]!;
+      if (fields[key] === undefined && prior.value !== undefined) {
+        fields[key] = prior.value;
+        if (prior.truncated) truncatedFields.add(key);
+      } else if (fields[key] !== undefined && (fields[key] !== prior.value || identified && !abuseContactHops[channel])) {
+        abuseContactHops[channel] = isRootHop || identified ? hopIndex : null;
+      }
+    });
     if (hopIndex !== 1) {
       dates.forEach((key, index) => {
         if (priorDates[index] !== undefined) fields[key] = priorDates[index];
@@ -159,6 +183,11 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
       address: null, addresses: [], publicIds: [], links: [],
     }];
   }
+  // A time rejected at collection cannot support the contact later, even though the hop keeps it.
+  for (const [channel] of ABUSE_FIELDS) {
+    const hop = abuseContactHops[channel];
+    if (hop && collectedAt !== undefined && !whoisAnswerTime(source, hop, collectedAt)) abuseContactHops[channel] = null;
+  }
   return {
     ...fields,
     nameservers: [...nameservers],
@@ -168,6 +197,7 @@ function parseWhoisChain(chain: unknown, requestedDomain?: string): ParsedWhoisR
     updatedDateIso,
     lifecycle,
     contactsByRole,
+    ...(requestedDomain !== undefined && Object.keys(abuseContactHops).length ? { abuseContactHops } : {}),
     fieldsTruncated: [...truncatedFields].sort(),
     ...authority,
   };

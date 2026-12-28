@@ -22,7 +22,7 @@ const INTELLIGENCE_CAPABILITIES = {
 function sectionedLookupFixture(domain: string, nameservers = [`ns1.${domain}`, `ns2.${domain}`]) {
   const rdapParsed = { domain, nameservers, entitiesByRole: {}, lifecycle: { updatedDateIso: '2026-06-10T00:00:00.000Z' } };
   // The published route is written from this contact, so it stays only while the registrar's answer names the domain.
-  const abuse = { roles: ['abuse'], name: 'Registrar abuse desk', email: 'abuse@example.test', emails: ['abuse@example.test'] };
+  const abuse = { roles: ['abuse'], name: 'Registrar abuse desk', email: 'abuse@example.test', emails: ['abuse@example.test'], abuseContactOf: 'publisher' };
   const registrarRdapParsed = { domain, entitiesByRole: { abuse: [abuse] }, abuse };
   return {
     query: domain, type: 'domain', registrableDomain: domain,

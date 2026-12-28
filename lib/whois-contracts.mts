@@ -37,6 +37,12 @@ export type WhoisLifecycle = {
   updatedDateIso: string | null;
 };
 
+/**
+ * The chain position of the answer that published each registrar abuse value. 0 is the IANA answer, which describes the
+ * top-level domain, and null is an answer that does not establish this domain or a usable time. Absent means not recorded.
+ */
+export type WhoisAbuseContactHops = { email?: number | null; phone?: number | null };
+
 export type WhoisAuthority = {
   registrationStatus: 'registered' | 'not_found' | 'inconclusive';
   notFound: boolean;
@@ -152,5 +158,6 @@ export type ParsedWhoisRecord = Record<string, unknown> & Partial<{
   updatedDateIso: string | null;
   lifecycle: WhoisLifecycle;
   contactsByRole: Record<string, WhoisContact[]>;
+  abuseContactHops?: WhoisAbuseContactHops;
   fieldsTruncated: string[];
 } & WhoisAuthority;

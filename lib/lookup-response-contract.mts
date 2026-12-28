@@ -10,7 +10,9 @@
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
 import { boundLookupClocks } from './lookup-collection-times.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
-import { registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
+import { ABUSE_CONTACT_HOLDERS, registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
+import { publishedContactRoutes } from './registry-insights.mts';
+import { MAX_WHOIS_CHAIN_HOPS } from './whois-contracts.mts';
 import {
   THREAT_INTELLIGENCE_CONTRACT_VERSION,
   THREAT_INTELLIGENCE_CATEGORIES,
@@ -144,6 +146,10 @@ type LookupViewModel = {
   readonly timing: LookupTiming | null;
   readonly registryAccess: JsonObject;
   readonly registryInsights: JsonObject;
+  /** Contacts with a qualified recipient role and time, including for a response that carries no insights. */
+  readonly contactRoutes: readonly JsonObject[];
+  /** Every address that the registry's answer lists as its own, including one withheld because the registrar shares it. */
+  readonly registryContacts: readonly JsonObject[];
   readonly registrarStanding: JsonObject;
   readonly reverseDns: JsonObject;
   readonly reverseDnsRecords: JsonObject;
@@ -564,7 +570,8 @@ function validRdapContact(value: unknown): boolean {
       && validBoundedString(item.type, 160)
       && validBoundedString(item.identifier, 300))
     && validOptionalRecordArray(value.links, 10, validRdapLink)
-    && (value.contactSource === undefined || ['jscontact', 'conflicting', 'mixed_response'].includes(value.contactSource as string));
+    && (value.contactSource === undefined || ['jscontact', 'conflicting', 'mixed_response'].includes(value.contactSource as string))
+    && (value.abuseContactOf === undefined || ABUSE_CONTACT_HOLDERS.some(holder => holder === value.abuseContactOf));
 }
 
 function validRdapTextBlock(value: unknown): boolean {
@@ -631,6 +638,9 @@ function validWhoisParsed(value: unknown): boolean {
     || !validOptionalStringArray(value.statuses, 100, 160)
     || !validOptionalStringArray(value.nameservers, 200, 253)
     || !validOptionalStringArray(value.fieldsTruncated, 64, 80)) return false;
+  const hops = value.abuseContactHops;
+  if (hops !== undefined && (!isJsonObject(hops) || !Object.entries(hops).every(([channel, hop]) => (channel === 'email' || channel === 'phone')
+    && (hop === null || Number.isInteger(hop) && Number(hop) >= 0 && Number(hop) < MAX_WHOIS_CHAIN_HOPS)))) return false;
   const contactsByRole = value.contactsByRole;
   if (contactsByRole !== undefined) {
     if (!isJsonObject(contactsByRole) || Object.keys(contactsByRole).length > 5) return false;
@@ -1094,15 +1104,11 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
   const reverseDns = record(response?.reverseDns);
   const observedNetworkContext = record(response?.networkContext);
   const insights = record(response?.registryInsights);
-  const registryInsights = scope && Array.isArray(insights.abuseRouting)
-    ? { ...insights, abuseRouting: insights.abuseRouting.filter(route => {
-        const source = record(route).source;
-        if (typeof source !== 'string') return false;
-        if (source.startsWith('Registry RDAP ')) return scope.rdap;
-        if (source.startsWith('Registrar RDAP ')) return scope.registrarRdap;
-        return source.startsWith('WHOIS ') && scope.whois;
-      }) }
-    : insights;
+  // Read the routes and their times from the publications themselves. A stored route or time can state more than its record established.
+  const { routes: contactRoutes, registryContacts } = scope
+    ? publishedContactRoutes({ rdap: rdap.parsed, registrarRdap: publication.parsed, whois: whois.parsed }, scope.contactTimes)
+    : { routes: [], registryContacts: [] };
+  const registryInsights = scope && Array.isArray(insights.abuseRouting) ? { ...insights, abuseRouting: contactRoutes } : insights;
   const registrarStanding = record(response?.registrarStanding);
   const securityTxt = record(response?.securityTxt);
   const sslbl = record(response?.sslbl);
@@ -1152,6 +1158,8 @@ function createLookupViewModel(response: LookupHttpResponse | null): LookupViewM
     timing: normalizeLookupTiming(diagnostics.timing),
     registryAccess: record(diagnostics.registryAccess),
     registryInsights,
+    contactRoutes,
+    registryContacts,
     registrarStanding,
     reverseDns,
     reverseDnsRecords: record(reverseDns.records),

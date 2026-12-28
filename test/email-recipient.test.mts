@@ -6,7 +6,7 @@ import { resolveAbuseRecipients } from '../frontend/src/lib/analysis/abuse-recip
 
 function resolved(contact: string) {
   return resolveAbuseRecipients({ registryInsights: { version: 1, publications: [], abuseRouting: [
-    { kind: 'registrar', channel: 'email', contact, source: 'Fixture publication' },
+    { kind: 'registrar', channel: 'email', contact, source: 'Fixture publication', observedAt: '2026-01-01T01:02:03.000Z' },
   ] } }).recipients;
 }
 

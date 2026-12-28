@@ -518,6 +518,50 @@ describe('structured RDAP metadata', () => {
     assert.equal(requiredValue(parsed.abuse).handle, 'ABUSE-1');
   });
 
+  test('an abuse contact records whose contact it is only where the answer establishes it', () => {
+    const entity = (roles: unknown, email: string | null, entities: unknown[] = [], phone?: string) => ({
+      objectClassName: 'entity', roles, entities,
+      ...(email || phone ? { vcardArray: ['vcard', [
+        ...(email ? [['email', {}, 'text', email]] : []), ...(phone ? [['tel', {}, 'text', phone]] : []),
+      ]] } : {}),
+    });
+    const desk = (roles: unknown = ['abuse'], email = 'desk@example.test', phone?: string) => entity(roles, email, [], phone);
+    const party = (roles: unknown, entities: unknown[] = [], handle = 'PARTY-1') => ({ ...entity(roles, null, entities), handle });
+    const holders = (entities: unknown) => {
+      const parsed = parseFixture('domain', { ldhName: 'example.test', entities });
+      assert.deepEqual(parsed.abuse, parsed.entitiesByRole.abuse?.[0] ?? null);
+      return parsed.entitiesByRole.abuse?.map(contact => [contact.email, contact.abuseContactOf]);
+    };
+    const nested = [party(['registrar'], [desk()])];
+    const cases: readonly (readonly [string, unknown[], readonly string[]])[] = [
+      ['listed directly on the domain', [desk()], ['publisher']],
+      ['listed directly with another function', [desk(['abuse', 'technical'])], ['publisher']],
+      ['under the only registrar', nested, ['registrar']],
+      ['the registrar itself', [desk(['registrar', 'abuse'])], ['registrar']],
+      ['under a registrant', [party(['registrant'], [desk()])], ['unresolved']],
+      ['the registrant itself', [desk(['registrant', 'abuse'])], ['unresolved']],
+      ['under a reseller of the registrar', [party(['registrar'], [party(['reseller'], [desk()])])], ['unresolved']],
+      ['under a contact that names no party', [party(['registrar'], [party(['technical'], [desk()])])], ['unresolved']],
+      ['under a registrar that is also the registrant', [party(['registrar', 'registrant'], [desk()])], ['unresolved']],
+      ['under a registrar without any identity', [entity(['registrar'], null, [desk()])], ['unresolved']],
+      ['under one of two registrars', [...nested, party(['registrar'], [], 'PARTY-2')], ['unresolved']],
+      ['beside a registrar without any identity', [...nested, entity(['registrar'], null)], ['unresolved']],
+      ['beside a nested registrar', [...nested, party(['registrant'], [party(['registrar'], [], 'PARTY-2')], 'PARTY-3')], ['unresolved']],
+      ['under a parent with malformed roles', [party('registrar', [desk()])], ['unresolved']],
+      ['beside entities that were not read', [desk(['registrar', 'abuse']), ...Array.from({ length: 100 }, () => party(['technical']))], ['unresolved']],
+      // The holder does not depend on the address. A shared one is withheld when the routes are chosen.
+      ['the same address listed directly', [...nested, desk(['abuse'], 'DESK@example.test')], ['registrar', 'publisher']],
+      ['the same telephone listed for a registrant', [party(['registrar'], [desk(['abuse'], 'one@example.test', '+61 1')]),
+        party(['registrant'], [desk(['abuse'], 'two@example.test', '+61 1')])], ['registrar', 'unresolved']],
+      ['separate direct and registrar contacts', [desk(['abuse'], 'registry@example.test'), ...nested], ['publisher', 'registrar']],
+    ];
+    for (const [label, entities, expected] of cases) assert.deepEqual(holders(entities)?.map(([, holder]) => holder), expected, label);
+    // The published values stay readable, and only a domain's abuse contacts are marked.
+    assert.deepEqual(holders([party(['registrant'], [desk()])]), [['desk@example.test', 'unresolved']]);
+    assert.doesNotMatch(JSON.stringify(parseFixture('domain', { ldhName: 'example.test', entities: [desk(['technical'])] })), /abuseContactOf/u);
+    for (const type of ['ipv4', 'asn'] as const) assert.doesNotMatch(JSON.stringify(parseFixture(type, { entities: nested })), /abuseContactOf/u);
+  });
+
   test('bounds contacts per role, repeated vCard values, public IDs, and links', () => {
     const entities = Array.from({ length: 8 }, (_, index) => ({
       handle: `CONTACT-${index}`,

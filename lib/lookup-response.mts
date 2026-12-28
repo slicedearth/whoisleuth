@@ -227,7 +227,8 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
     whois = whoisStatus === 'unsupported' || whoisStatus === 'skipped'
       ? { status: whoisStatus, chain: whoisChain,
           detail: whoisChain[0]?.detail ?? 'IANA did not publish a domain WHOIS referral for this target.' }
-      : { chain: whoisChain, parsed: parseWhoisChain(whoisChain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined),
+      : { chain: whoisChain, parsed: parseWhoisChain(whoisChain, classified.type === 'domain' ? classified.registrableDomain ?? classified.value : undefined,
+          registrationCutoffs.whois ?? new Date().toISOString()),
           ...(whoisStatus === 'error' ? { error: boundedSourceDetail({ message: whoisChain[0]?.error }, 'WHOIS lookup failed') } : {}) };
   } else {
     whois = {
@@ -505,6 +506,7 @@ async function buildUnifiedLookupResponse(context: LookupResponseContext) {
         registrarRdapParsed,
         registrarRdapStatus: diagnostics.rdap.registrar?.status,
         registrarRdapFetchedAt: diagnostics.rdap.registrar?.fetchedAt,
+        contactTimes: registrationContactScope({ registrableDomain: targetDomain, rdap, whois, diagnostics, availability }).contactTimes,
       })
     : null;
   const registrarStanding = classified.type === 'domain' && !compact

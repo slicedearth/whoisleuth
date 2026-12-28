@@ -7,7 +7,7 @@
 import { resolveProviderReportingRoutes } from './provider-reporting-routes.ts';
 import { resolveRegistrarReportingRoute } from '../../../../packages/investigation/registrar-reporting-routes.mts';
 import { normalizeExplicitIsoTimestamp } from '../../../../packages/evidence/observation.mts';
-import { emailRecipient } from '../../../../packages/evidence/email-recipient.mts';
+import { contactDestinationKey, publishedEmailAddress } from '../../../../packages/evidence/registration-nameservers.mts';
 import { isSupportedRegistryInsightsVersion } from '../../../../packages/contracts/registry-insights.mts';
 import type { CaseRouteGuidance } from '../../../../packages/cases/case-route-guidance.mts';
 
@@ -42,6 +42,8 @@ export type ResolvedAbuseRecipient = Readonly<{
 export type AbuseRecipientResolution = Readonly<{
   version: 1;
   recipients: readonly ResolvedAbuseRecipient[];
+  /** The offered registry and registrar contacts that a registration source published, without catalogue guidance. */
+  publishedRoutes: readonly ResolvedAbuseRecipient[];
   coverage: readonly Readonly<{
     kind: AbuseRecipientKind;
     state: AbuseRecipientCoverageState;
@@ -63,8 +65,9 @@ const KINDS = [
 ] as const;
 
 const KIND_LABELS: Readonly<Record<AbuseRecipientKind, string>> = Object.freeze({
-  registrar: 'Registrar-published contact',
-  registry: 'Registry-published contact',
+  // The role only. Each route names the source that published it.
+  registrar: 'Registrar contact',
+  registry: 'Registry contact',
   security_txt: 'security.txt contact',
   application_platform: 'Application-platform reporting route',
   observed_edge: 'Observed edge-service reporting route',
@@ -103,14 +106,10 @@ function channelAndContact(value: unknown, hintedChannel: unknown = ''): {
   const raw = text(value);
   const hint = text(hintedChannel, 20).toLowerCase();
   if (!raw) return null;
-  const address = emailRecipient(raw);
-  if (address) return { channel: 'email', contact: address.toLowerCase() };
+  const address = publishedEmailAddress(raw);
+  if (address) return { channel: 'email', contact: address };
   try {
     const parsed = new URL(raw);
-    const recipient = parsed.protocol === 'mailto:' ? emailRecipient(decodeURIComponent(parsed.pathname)) : null;
-    if (recipient) {
-      return { channel: 'email', contact: recipient.toLowerCase() };
-    }
     if (parsed.protocol === 'tel:' && /^[+\d][\d ().-]{4,63}$/u.test(parsed.pathname)) {
       return { channel: 'phone', contact: parsed.pathname };
     }
@@ -165,22 +164,10 @@ function recipient(
 }
 
 function registryRecipients(registryInsightsRaw: unknown): ResolvedAbuseRecipient[] {
-  const registryInsights = record(registryInsightsRaw);
-  const publications = records(registryInsights.publications);
-  const publicationTime = (source: unknown): unknown => {
-    const label = text(source, 120).toLowerCase();
-    const sourceId = label.startsWith('registry rdap')
-      ? 'registry_rdap'
-      : label.startsWith('registrar rdap')
-        ? 'registrar_rdap'
-        : label.startsWith('whois')
-          ? 'whois'
-          : '';
-    return publications.find((item) => item.source === sourceId)?.observedAt;
-  };
-  return records(registryInsights.abuseRouting).slice(0, MAX_RECIPIENTS).flatMap((route) => {
+  return records(record(registryInsightsRaw).abuseRouting).slice(0, MAX_RECIPIENTS).flatMap((route) => {
     const kind = route.kind === 'registry' ? 'registry' : route.kind === 'registrar' ? 'registrar' : null;
-    if (!kind) return [];
+    // A route needs a usable time of its own. No other source's time stands in for one that is missing or invalid.
+    if (!kind || !normalizeExplicitIsoTimestamp(route.observedAt)) return [];
     const limitations = [
       ...records(route.limitations).map((item) => text(item.detail)),
       ...(Array.isArray(route.limitations) ? route.limitations.map((item) => text(item)) : []),
@@ -190,26 +177,13 @@ function registryRecipients(registryInsightsRaw: unknown): ResolvedAbuseRecipien
       route.contact,
       route.source,
       route.channel,
-      publicationTime(route.source),
+      route.observedAt,
       limitations.length ? limitations : [
         'Publication does not verify that the destination is monitored or appropriate for this incident.',
       ],
     );
     return resolved ? [resolved] : [];
   });
-}
-
-function fallbackRegistrarRecipient(availabilityAbuseRaw: unknown): ResolvedAbuseRecipient[] {
-  const abuse = record(availabilityAbuseRaw);
-  return [
-    recipient('registrar', abuse.email, 'availability registrar abuse field', 'email', null, [
-      'This compact field may duplicate a separately attributed RDAP or WHOIS route.',
-      'Mailbox monitoring and incident scope are not verified.',
-    ]),
-    recipient('registrar', abuse.phone, 'availability registrar abuse field', 'phone', null, [
-      'Phone reachability and incident scope are not verified.',
-    ]),
-  ].filter((item): item is ResolvedAbuseRecipient => Boolean(item));
 }
 
 function securityTxtRecipients(securityTxtRaw: unknown): ResolvedAbuseRecipient[] {
@@ -298,7 +272,8 @@ function registrarCatalogueRecipients(
 ): Readonly<{ recipients: ResolvedAbuseRecipient[]; resolution: ReturnType<typeof resolveRegistrarReportingRoute> }> {
   const resolution = resolveRegistrarReportingRoute(registrarIanaId, now);
   const route = resolution.route;
-  if (!route) return { recipients: [], resolution };
+  // The registration answer that names the registrar needs a usable time, as a published contact does.
+  if (!route || !normalizeExplicitIsoTimestamp(registrationObservedAt)) return { recipients: [], resolution };
   const item = recipient(
     'registrar',
     route.contact,
@@ -320,9 +295,10 @@ function registrarCatalogueRecipients(
 
 export function resolveAbuseRecipients(input: Readonly<{
   registryInsights?: unknown;
+  /** Every address that the registry lists as its own, including one withheld from the routes above. */
+  registryContacts?: unknown;
   registrarIanaId?: unknown;
   registrationObservedAt?: unknown;
-  availabilityAbuse?: unknown;
   securityTxt?: unknown;
   networkContext?: unknown;
   technologyProfile?: unknown;
@@ -334,11 +310,16 @@ export function resolveAbuseRecipients(input: Readonly<{
     input.registrationObservedAt,
     input.now ?? new Date(),
   );
+  // One destination for both the registry and the registrar does not establish which one receives a report.
+  const published = registryRecipients(input.registryInsights);
+  const registration = [...published, ...registrarCatalogue.recipients];
+  const destination = (item: ResolvedAbuseRecipient) => contactDestinationKey(item.channel, item.contact);
+  const registryHeld = new Set(records(input.registryContacts).map(item => contactDestinationKey(item.channel, text(item.contact))));
+  const contested = (item: ResolvedAbuseRecipient) => item.kind === 'registrar' && registryHeld.has(destination(item))
+    || registration.some(other => other.kind !== item.kind && destination(other) === destination(item));
   const byId = new Map<string, ResolvedAbuseRecipient>();
   for (const item of [
-    ...registryRecipients(input.registryInsights),
-    ...fallbackRegistrarRecipient(input.availabilityAbuse),
-    ...registrarCatalogue.recipients,
+    ...registration.filter(item => !contested(item)),
     ...securityTxtRecipients(input.securityTxt),
     ...provider.recipients,
     ...networkRecipients(input.networkContext),
@@ -419,6 +400,7 @@ export function resolveAbuseRecipients(input: Readonly<{
   return {
     version: 1,
     recipients,
+    publishedRoutes: published.filter(item => recipients.some(offered => offered.id === item.id)),
     coverage,
     limitations: [
       'Recipient resolution uses already-collected publication fields and small freshness-gated catalogues of official provider and registrar routes; it performs no contact discovery or reachability check.',

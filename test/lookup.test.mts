@@ -830,6 +830,49 @@ describe('runUnifiedLookup', () => {
     assert.equal(snapshot?.registrar, 'Fixture registrar');
   });
 
+  test('an abuse contact holder stays in the full record and leaves exports, Bulk rows and compact answers unchanged', async t => {
+    const fetchedAt = '2026-08-02T00:00:03.000Z', savedAt = '2026-08-02T00:00:06.000Z', address = 'desk@example.test';
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(savedAt) });
+    const target = classifiedDomain.inputHostname!, domain = classifiedDomain.value;
+    const desk = { objectClassName: 'entity', roles: ['abuse'], vcardArray: ['vcard', [['email', {}, 'text', address]]] };
+    for (const [holder, entities, kinds] of [
+      ['registrar', [{ objectClassName: 'entity', roles: ['registrar'], handle: 'PARTY-1', entities: [desk] }], ['registrar']],
+      ['publisher', [desk], ['registry']],
+      ['unresolved', [{ objectClassName: 'entity', roles: ['registrant'], handle: 'PARTY-1', entities: [desk] }], []],
+    ] as const) {
+      const parsed = parseRdap('domain', { objectClassName: 'domain', ldhName: domain, entities });
+      const collectors = {
+        featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+        fetchRdapRecord: async () => ({ upstreamStatus: 200, fetchedAt, parsed }),
+        fetchRegistrarRdapRecord: async () => null, buildWhoisChain: async () => [], collectObservedNetworkContext: async () => null,
+      };
+      const result = await runFullLookup(classifiedDomain, collectors);
+      const kindsOf = (document: unknown) => recordValue(recordValue(document).registryInsights).abuseRouting as { kind: string; contact: string }[];
+      assert.deepEqual(kindsOf(result).map(route => route.kind), kinds, holder);
+
+      // A private saved Lookup keeps the holder and reads back to the same routes.
+      const saved = parseSavedLookupDocument(serializeCliLookupDocument(buildCliLookupDocument(target, classifiedDomain, result, savedAt, 'deep')));
+      assert.equal(recordValue(recordValue(recordValue(saved.rdap).parsed).abuse).abuseContactOf, holder);
+      assert.deepEqual(kindsOf(saved), kindsOf(result), holder);
+
+      // The portable export carries neither the contact nor its holder, and still verifies and replays.
+      const response = createLookupHttpResponse(target, classifiedDomain, result);
+      const portable = JSON.stringify(buildLookupEvidence(response, { generatedAt: savedAt }));
+      assert.doesNotMatch(portable, /abuseContactOf|desk@example\.test/u);
+      assert.equal((await verifyOfflineArtifact(portable)).state, 'structure_valid');
+      assert.equal((await parseLookupEvidenceReplay(portable)).sources.find(source => source.id === 'rdap')?.state, 'success');
+
+      // Compact answers and Bulk rows keep the published address without a role.
+      const compact = createLookupHttpResponse(target, classifiedDomain, await runCompactLookup(classifiedDomain, { ...collectors, compact: true }));
+      const admitted = parseCompactLookupHttpResponse(JSON.parse(JSON.stringify(compact)), target);
+      assert.ok(admitted.ok);
+      const row = normalizeBulkScanResult(admitted.value, { targetDomain: domain, mode: 'deep', profile: null, candidate: null });
+      assert.equal(row.abuseEvidence?.abuseEmail, address);
+      assert.doesNotMatch(JSON.stringify([compact, row]), /abuseContactOf/u);
+      assert.equal(createCase(bulkCaseInput(row), savedAt).actions.length, 0);
+    }
+  });
+
   test('Lookup, saved CLI briefs and compact Bulk use the registry query time even after a failed referral', async t => {
     const discoveryAt = '2026-08-02T00:00:01.000Z';
     const between = '2026-08-02T00:00:02.000Z';
@@ -1317,7 +1360,7 @@ describe('runUnifiedLookup', () => {
         fetchRdapRecord: async () => ({
           upstreamStatus: 200, fetchedAt, data: { ldhName: 'EXAMPLE.COM' },
           parsed: {
-            domain: 'example.com', registrar: { name: 'Example Registrar' }, abuse: { email: 'abuse@example.com' },
+            domain: 'example.com', registrar: { name: 'Example Registrar' }, abuse: { email: 'abuse@example.com', abuseContactOf: 'publisher' },
             nameservers: ['ns1.example.com'], nameserversTruncated: false,
           },
         }),
@@ -1341,7 +1384,7 @@ describe('runUnifiedLookup', () => {
       assert.equal(full.value.rdap.fetchedAt, fetchedAt, 'the original still records the supplied time');
       assert.equal(result.diagnostics.rdap.fetchedAt, expected);
       assert.equal(result.registryInsights?.publications.find(item => item.source === 'registry_rdap')?.observedAt, expected);
-      assert.equal(view.abuseRecipientResolution.recipients.find(item => item.kind === 'registry')?.observedAt, expected);
+      assert.equal(view.abuseRecipientResolution.recipients.find(item => item.kind === 'registry')?.observedAt, expected ?? undefined, 'no route without a usable time');
       assert.equal(view.lookupAssetGraph.edges.find(edge => edge.kind === 'registered-via')?.observedAt, expected);
       assert.equal(savedLookupStamps(saved).find(item => item.source === 'rdap')?.observedAt, expected);
       assert.equal(control.fields.find(item => item.id === 'registry_nameservers')?.observedAt, expected);

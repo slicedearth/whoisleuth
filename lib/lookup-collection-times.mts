@@ -1,5 +1,6 @@
 import { normalizeExplicitIsoTimestamp, qualifyObservationTime } from '../packages/evidence/observation.mts';
 import { registrationClockRejected } from '../packages/evidence/registry-dates.mts';
+import { registrationContactScope } from '../packages/evidence/registration-nameservers.mts';
 import { parseLookupCollectionReceipt } from '../packages/evidence/lookup-collection-receipt.mts';
 import { recordOrEmpty as row, recordOrNull, type UnknownRecord as Row } from './json-record.mts';
 import { validLookupRegistrationTimes } from './lookup-registration-times.mts';
@@ -73,6 +74,7 @@ function boundCollectedRegistration(document: Row, generatedAt: string): Row {
       registrarRdapFetchedAt: registrationClockRejected('rdap', limitedRegistrar) ? '' : registrar.fetchedAt,
       whoisParsed: whois.parsed, whoisStatus: limitedDirectory.status,
       whoisQueriedAt: registrationClockRejected('whois', limitedDirectory) ? '' : directory.queriedAt,
+      contactTimes: registrationContactScope(result).contactTimes,
     });
   }
   return result;

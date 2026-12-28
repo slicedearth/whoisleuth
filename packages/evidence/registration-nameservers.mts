@@ -1,5 +1,7 @@
 import { isValidAsciiDomainName } from '../contracts/domain-name.mts';
 import { sourceEligibility } from './evidence-eligibility.mts';
+import { emailRecipient } from './email-recipient.mts';
+import { rdapPublicationTime, registrationClockRejected, whoisAnswerTime } from './registry-dates.mts';
 
 // Who a registration publication describes, and what limits it. Every consumer
 // reads these decisions here, so a surface cannot qualify the same answer in its
@@ -19,6 +21,36 @@ function record(value: unknown): PublishedRecord {
 export function hasMultipleRegistrars(publication: PublishedRecord): boolean {
   const registrars = record(publication.entitiesByRole).registrar;
   return publication.registrarAmbiguous === true || Array.isArray(registrars) && registrars.length > 1;
+}
+
+/**
+ * Whose abuse contact an RDAP answer lists: its own publisher's, its only registrar's, or one that it ties to neither.
+ * An older record states none of these, which establishes no holder.
+ */
+export const ABUSE_CONTACT_HOLDERS = Object.freeze(['publisher', 'registrar', 'unresolved'] as const);
+export type AbuseContactHolder = typeof ABUSE_CONTACT_HOLDERS[number];
+
+/** The one address in an email contact that is written as text or as a mail link. */
+export function publishedEmailAddress(value: string): string | null {
+  const address = emailRecipient(value);
+  if (address) return address.toLowerCase();
+  try {
+    const link = new URL(value);
+    return link.protocol === 'mailto:' ? emailRecipient(decodeURIComponent(link.pathname))?.toLowerCase() ?? null : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Where a published contact leads, to compare two of them and never to display one. Only the written form is set aside: a
+ * link prefix, letter case in an email address and visual separators in a telephone number. A number keeps its `+` and any
+ * extension, and no country code is inferred, so an international and a national form stay different.
+ */
+export function contactDestinationKey(channel: unknown, contact: string): string {
+  const destination = channel === 'phone' ? contact.trim().replace(/^tel:/iu, '').replace(/[\s().\p{Pd}]/gu, '')
+    : channel === 'email' ? publishedEmailAddress(contact) ?? contact.trim().toLowerCase() : contact;
+  return `${String(channel)}\u0000${destination}`;
 }
 
 const succeeded = (state: unknown) => sourceEligibility({ state, complete: null }).eligible;
@@ -236,18 +268,53 @@ function registrationPublication(id: 'rdap' | 'whois', domain: unknown, diagnost
 
 export type RegistrationPublication = ReturnType<typeof registrationPublication>;
 
+/**
+ * Whether an answer can support an action, not only be read: it is complete, identifies this domain and does not contradict
+ * itself. A WHOIS record joins several servers, so a failure or conflict at another one does not limit what this one answered.
+ */
+export function supportsRegistrationAction(
+  { id, parsed, source, identified, supportsDecision, contradicted }: RegistrationPublication, server: unknown = parsed.authoritativeHop,
+): boolean {
+  if (!identified || !supportsDecision || contradicted || source.complete === false) return false;
+  const limited = [parsed.failedHop, parsed.conflictingHop].filter(item => item != null);
+  return sourceEligibility(source).eligible
+    || id === 'whois' && source.state === 'partial' && server != null && limited.length > 0 && !limited.includes(server);
+}
+
+/** When each answer that can support an action was given. A null time offers no contact, which stays readable. */
+export type RegistrationContactTimes = Readonly<{
+  rdap: string | null;
+  registrarRdap: string | null;
+  /** One WHOIS record can combine several servers, so each contact has the time of the answer that published it. */
+  whois: Readonly<{ email: string | null; phone: string | null }>;
+}>;
+
 /** Only the publication identifying this registration can supply an actionable contact.
  * The registrar referral is a separate answer, not part of the registry's identity. */
-export function registrationContactScope(lookup: PublishedRecord) {
+export function registrationContactScope(lookup: PublishedRecord): { contactTimes: RegistrationContactTimes; decision: boolean } {
   const { rdap, whois, decision } = registrationPublications(lookup);
-  const referral = registrationPublication('rdap', lookup.registrableDomain ?? record(lookup.availability).domain,
-    record(record(record(lookup.diagnostics).rdap).registrar), record(record(lookup.rdap).registrarRdap));
+  const diagnostics = record(lookup.diagnostics), registry = record(diagnostics.rdap), registrar = record(registry.registrar);
+  const directory = record(diagnostics.whois);
+  const answer = record(lookup.rdap), referredAnswer = record(answer.registrarRdap), chain = record(lookup.whois).chain;
+  const referral = registrationPublication('rdap', lookup.registrableDomain ?? record(lookup.availability).domain, registrar, referredAnswer);
+  // An entity that was left out could be another registrar, so it limits every contact in the answer.
+  const answered = (item: RegistrationPublication, publication: PublishedRecord, diagnostic: PublishedRecord) =>
+    supportsRegistrationAction(item) && !publishedValueLimited(item.parsed, 'entities')
+      ? rdapPublicationTime(publication, diagnostic, lookup.generatedAt) || null : null;
+  const queried = (channel: 'email' | 'phone', field: string) => {
+    const hop = record(whois.parsed.abuseContactHops)[channel];
+    const server = Array.isArray(chain) && typeof hop === 'number' ? record(chain[hop]).server : null;
+    return !supportsRegistrationAction(whois, server) || publishedValueLimited(whois.parsed, field)
+      || hop === 1 && registrationClockRejected('whois', directory) ? null : whoisAnswerTime(chain, hop, lookup.generatedAt);
+  };
   const usable = (item: RegistrationPublication) => item.identified && item.supportsDecision
     && !item.contradicted && sourceEligibility(item.source).reason !== 'source_failed';
   return {
-    rdap: usable(rdap),
-    whois: usable(whois),
-    registrarRdap: usable(referral),
+    contactTimes: {
+      rdap: answered(rdap, answer, registry),
+      registrarRdap: answered(referral, referredAnswer, registrar),
+      whois: { email: queried('email', 'abuseEmail'), phone: queried('phone', 'abusePhone') },
+    },
     decision: decision ? usable(decision) : !rdap.unbound && !whois.unbound && (usable(rdap) || usable(whois)),
   };
 }

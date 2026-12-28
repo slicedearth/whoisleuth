@@ -1,3 +1,5 @@
+import type { AbuseContactHolder } from '../packages/evidence/registration-nameservers.mts';
+
 export const MAX_RDAP_STATUSES = 100;
 export const MAX_RDAP_REDACTIONS = 100;
 
@@ -92,6 +94,11 @@ export type RdapEntitySummary = {
    * Absent means jCard or none in a single-representation response.
    */
   contactSource?: 'jscontact' | 'conflicting' | 'mixed_response';
+  /**
+   * Set on a domain's abuse contacts. "publisher" is listed directly on the domain, "registrar" belongs to its only
+   * registrar, and "unresolved" is tied to neither. An address can repeat under several. Absent means not recorded.
+   */
+  abuseContactOf?: AbuseContactHolder;
   truncated: boolean;
 };
 

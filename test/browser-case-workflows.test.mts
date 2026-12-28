@@ -36,6 +36,13 @@ import { LocalRecordConflictError } from '../frontend/src/lib/local-mutation-out
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { normalizeShortlistRecord } from '../packages/workspace/shortlist-model.mts';
 import { emptyCtHistoryStore, recordCtHistorySearch } from '../packages/workspace/ct-history.mts';
+import type { ClassifiedQuery } from '../lib/classify.mts';
+import { resolveDomainRegistration } from '../lib/domain-registration.mts';
+import { networkFeaturePolicy } from '../lib/feature-policy.mts';
+import { runUnifiedLookup } from '../lib/lookup.mts';
+import { createLookupHttpResponse, createLookupViewModel, parseLookupHttpResponse } from '../lib/lookup-response-contract.mts';
+import { parseRdap } from '../lib/rdap.mts';
+import { buildLookupRouteAnalysis } from '../frontend/src/lib/analysis/lookup-route-analysis.ts';
 
 const NOW = '2026-09-01T00:00:00.000Z';
 const FILTERS: CaseViewFilters = { status: '', disposition: '', search: '', sort: 'updated' };
@@ -135,6 +142,145 @@ test('a Lookup link to a Case that cannot be selected never saves to another Cas
     await page.read();
     await page.actions.open();
     assert.deepEqual(observations().filter(([, count]) => count), [[title, 1]]);
+  }
+});
+
+test('a response draft names the contact holder that the answer established, and saved actions stay as recorded', async t => {
+  const domain = 'reference.test', address = 'desk@example.test';
+  const registryAt = '2026-08-13T01:02:03.000Z', referralAt = '2026-08-13T01:02:04.000Z', phone = '+61.212345678';
+  const lateAt = '2026-08-13T01:03:00.000Z', readAt = '2026-08-13T01:02:09.000Z';
+  // The IANA answer describes the top-level domain. The registry and then the registrar answer for this one.
+  const servers = [['whois.iana.org', '2026-08-13T01:02:05.000Z'], ['whois.registry.example', '2026-08-13T01:02:06.000Z'],
+    ['whois.registrar.example', '2026-08-13T01:02:07.000Z']] as const;
+  const query: ClassifiedQuery = { type: 'domain', value: domain, inputHostname: domain, registrableDomain: domain, isSubdomain: false };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(readAt) });
+  const other = 'help@example.test', card = (email: string, telephone?: string) =>
+    ({ vcardArray: ['vcard', [['email', {}, 'text', email], ...(telephone ? [['tel', {}, 'text', telephone]] : [])]] });
+  const contact = (email: string, telephone?: string) => ({ objectClassName: 'entity', roles: ['abuse'], ...card(email, telephone) });
+  const desk = contact(address);
+  const party = (role: string, entities: unknown[] = [desk], handle = 'PARTY-1', email?: string) =>
+    ({ objectClassName: 'entity', roles: [role], handle, entities, ...(email ? card(email) : {}) });
+  type Answer = { entities: unknown[]; domain?: string; at?: string; limit?: Record<string, unknown> };
+  type Hop = { email?: boolean; phone?: boolean; domain?: string | null; at?: string };
+  type Published = { registry: Answer; referral?: Answer; whois?: readonly Hop[]; older?: boolean };
+  const answer = ({ entities, domain: ldhName = domain, at, limit }: Answer, fallback: string) => ({
+    // A server's answer never shares an entity between two places.
+    upstreamStatus: 200, fetchedAt: at ?? fallback, parsed: parseRdap('domain', JSON.parse(JSON.stringify({ objectClassName: 'domain', ldhName, entities }))), ...limit,
+  });
+
+  const whoisAnswer = ({ email, phone: listed, domain: name = domain, at }: Hop, index: number) => ({
+    server: servers[index]![0], queriedAt: at ?? servers[index]![1],
+    response: [...(index === 0 ? ['domain: TEST', 'refer: whois.registry.example'] : [...(name ? ['Domain Name: ' + name] : []), 'Registrar: Fixture']),
+      ...(email ? ['Registrar Abuse Contact Email: ' + address] : []), ...(listed ? ['Registrar Abuse Contact Phone: ' + phone] : [])].join('\n'),
+  });
+
+  /** One Lookup through the response writer, the browser reader and the page's own analysis. */
+  async function recipients({ registry, referral, whois, older }: Published, fast: boolean) {
+    const rdapRecord = answer(registry, registryAt);
+    const collectors = {
+      fast,
+      featurePolicy: { ...networkFeaturePolicy({}), dns_intelligence: false, website_probe: false, tls_intelligence: false },
+      fetchRdapRecord: async () => rdapRecord,
+      fetchRegistrarRdapRecord: async () => referral
+        ? { status: 'success', endpoint: 'https://registrar.example/domain/' + domain, transportSecurity: 'https', ...answer(referral, referralAt) } : null,
+      buildWhoisChain: async () => (whois ?? []).map(whoisAnswer),
+      checkDomainAvailability: async () => ({ applicable: true, domain,
+        ...(await resolveDomainRegistration(domain, { fast, rdapRecord, whoisChain: null, dnsDelegation: null }, networkFeaturePolicy({}))).registration }),
+      collectObservedNetworkContext: async () => null,
+    };
+    const result = await runUnifiedLookup(query, collectors as unknown as Parameters<typeof runUnifiedLookup>[1]);
+    // A response from before the holder and position were recorded differs only in lacking them.
+    const wire = JSON.parse(JSON.stringify(createLookupHttpResponse(domain, query, result)),
+      (key, value: unknown) => older && ['abuseContactOf', 'abuseContactHops'].includes(key) ? undefined : value);
+    const admitted = parseLookupHttpResponse(wire);
+    assert.ok(admitted.ok);
+    // A contact that offers no action stays readable in the WHOIS record.
+    const directory = createLookupViewModel(admitted.value).whoisParsed;
+    if (!fast && whois?.some(hop => hop.email && hop.domain !== 'other.test')) assert.equal(directory.abuseEmail, address);
+    if (!fast && whois?.some(hop => hop.phone)) assert.equal(directory.abusePhone, phone);
+    return buildLookupRouteAnalysis({ now: readAt, result: admitted.value, lookupView: createLookupViewModel(admitted.value),
+      profile: null, task: 'general', completedLookupDepth: fast ? 'fast' : 'deep' }).abuseRecipientResolution.recipients;
+  }
+
+  const registryCopy = ['registrar_report', 'Registry RDAP abuse entity', registryAt, address] as const;
+  const root = ['registry_report', 'Registry RDAP abuse entity', registryAt, address] as const;
+  const referred = ['registrar_report', 'Registrar RDAP abuse entity', referralAt, address] as const;
+  const rootPhone = ['registry_report', 'Registry RDAP abuse entity', registryAt, phone] as const;
+  const copyPhone = ['registrar_report', 'Registry RDAP abuse entity', registryAt, phone] as const;
+  const copyOther = ['registrar_report', 'Registry RDAP abuse entity', registryAt, other] as const;
+  const directory = (hop: 1 | 2, contact = address) => ['registrar_report', 'WHOIS registrar abuse fields', servers[hop][1], contact] as const;
+  type Expected = readonly (readonly [string, string, string, string])[];
+  const underRegistrar = { entities: [party('registrar')] }, unresolved = { entities: [party('registrant')] };
+  const whois: readonly Hop[] = [{}, { email: true }];
+  type Sequence = readonly [string, Published, Expected, Expected];
+  const cases: readonly Sequence[] = [
+    ['the registrar contact in a registry answer', { registry: underRegistrar }, [registryCopy], [registryCopy]],
+    ['the registry contact', { registry: { entities: [desk] } }, [root], [root]],
+    ['a registrant contact', { registry: { entities: [party('registrant')] } }, [], []],
+    ['two registrars', { registry: { entities: [party('registrar'), party('registrar', [], 'PARTY-2')] } }, [], []],
+    ...[[desk, party('registrar')], [party('registrar'), desk]].flatMap((entities, index): Sequence[] => [
+      [`one address for the registry and its registrar ${index}`, { registry: { entities } }, [], []],
+      [`the same beside a separate referral ${index}`, { registry: { entities }, referral: { entities: [contact(other)] } },
+        [], [['registrar_report', 'Registrar RDAP abuse entity', referralAt, other]]],
+      [`the same beside WHOIS ${index}`, { registry: { entities }, whois: [{}, { email: true, phone: true }] }, [], [directory(1, phone)]],
+    ]),
+    ['a shared telephone in another form', { registry: { entities: [contact(address, 'tel:+61-2-1234-5678'), party('registrar', [contact(other, phone)])] } },
+      [copyOther, root], [copyOther, root]],
+    ['a shared email and the registry\'s own telephone', { registry: { entities: [party('registrar'), contact(address, phone)] } }, [rootPhone], [rootPhone]],
+    ['a shared email and the registrar\'s own telephone', { registry: { entities: [desk, party('registrar', [contact(address, phone)])] } }, [copyPhone], [copyPhone]],
+    ['a record without a holder', { registry: underRegistrar, older: true }, [], []],
+    ['a record without a holder or position', { registry: underRegistrar, whois, older: true }, [], []],
+    ['a registrant contact beside WHOIS', { registry: unresolved, whois }, [], [directory(1)]],
+    ['a referral that repeats the address', { registry: underRegistrar, referral: { entities: [desk] }, whois }, [registryCopy], [referred]],
+    ['a registry contact that the registrar also uses', { registry: { entities: [desk] }, referral: { entities: [desk] } }, [root], []],
+    ['the same address in other letter case', { registry: { entities: [desk] }, referral: { entities: [contact(address.toUpperCase())] } }, [root], []],
+    ['a registry contact that WHOIS gives for the registrar', { registry: { entities: [desk] }, whois: [{}, { email: true, phone: true }] }, [root], [directory(1, phone)]],
+    ['a shared address and the registrar\'s own', { registry: { entities: [desk] }, referral: { entities: [desk, party('registrar', [], 'PARTY-1', other)] } },
+      [root], [['registrar_report', 'Registrar RDAP registrar entity', referralAt, other]]],
+    ...[{ complete: false }, { truncated: true }, { status: 'partial' }].flatMap((limit): Sequence[] => [
+      [`a registry answer with ${JSON.stringify(limit)}`, { registry: { ...underRegistrar, limit }, whois }, [], [directory(1)]],
+      [`a referral with ${JSON.stringify(limit)}`, { registry: { entities: [desk] }, referral: { entities: [desk], limit } }, [root], [root]],
+    ]),
+    ['a registry answer without a time', { registry: { ...underRegistrar, limit: { fetchedAt: null } } }, [], []],
+    ['a registry answer with a rejected time', { registry: { ...underRegistrar, at: lateAt }, referral: { entities: [desk] } }, [], [referred]],
+    ['a referral about another domain', { registry: underRegistrar, referral: { entities: [desk], domain: 'other.test' } }, [registryCopy], [registryCopy]],
+    ['a referral with a rejected time', { registry: underRegistrar, referral: { entities: [desk], at: lateAt } }, [registryCopy], [registryCopy]],
+    ['a registry answer about another domain', { registry: { ...underRegistrar, domain: 'other.test' }, whois }, [], [directory(1)]],
+    ['WHOIS about another domain', { registry: unresolved, whois: [{}, { email: true, domain: 'other.test' }] }, [], []],
+    ['only the IANA answer', { registry: unresolved, whois: [{ email: true, phone: true }, {}, {}] }, [], []],
+    ['only the registrar answer', { registry: unresolved, whois: [{}, {}, { email: true, phone: true }] }, [], [directory(2), directory(2, phone)]],
+    ['an email and a telephone in different answers', { registry: unresolved, whois: [{}, { phone: true }, { email: true }] }, [], [directory(2), directory(1, phone)]],
+    ['the IANA answer and the registry', { registry: unresolved, whois: [{ email: true, phone: true }, { email: true }, {}] }, [], [directory(1)]],
+    ['a registrar answer that names no domain', { registry: unresolved, whois: [{}, {}, { email: true, phone: true, domain: null }] }, [], []],
+    ['a registrar answer for another domain', { registry: unresolved, whois: [{}, { phone: true }, { email: true, domain: 'other.test' }] }, [], [directory(1, phone)]],
+    ['a registrar answer with a rejected time', { registry: unresolved, whois: [{}, { phone: true }, { email: true, at: lateAt }] }, [], [directory(1, phone)]],
+    ['a registry copy beside an IANA contact', { registry: underRegistrar, whois: [{ email: true }, {}, {}] }, [registryCopy], [registryCopy]],
+  ];
+
+  const state = localStore(t, []);
+  for (const [label, published, fastRoutes, fullRoutes] of cases) for (const fast of [true, false]) {
+    const name = `${label}, ${fast ? 'fast' : 'full'}`, expected = fast ? fastRoutes : fullRoutes;
+    const routes = await recipients(published, fast);
+    assert.deepEqual(routes.map(route => [route.actionType, route.source, route.observedAt, route.contact]), expected, name);
+
+    // Record each route beside an action that an earlier release saved, then read the stored Case back.
+    state.documents.set('cases', []);
+    const opened = (await openCase({ domain })).record;
+    const earlier = (await editCase(opened.id, { action: { type: 'registry_report', recipient: address,
+      contactSource: 'Registry RDAP abuse entity', routeObservedAt: '2026-08-01T00:00:00.000Z', state: 'sent' } })).record.actions;
+    assert.equal(earlier.length, 1, name);
+    const controller = new LookupCaseController();
+    for (const route of routes) {
+      const current = (state.documents.get('cases') as CaseRecord[])[0]!;
+      const saved = await controller.recordRecipient(current, route);
+      assert.equal(saved.mutationOutcome, route.kind === 'registry' && route.contact === address ? 'rejected' : 'committed', name);
+    }
+    const stored = normalizeCaseStore(JSON.parse(serializeCaseStore(state.documents.get('cases') as CaseRecord[]))).cases[0]!;
+    assert.deepEqual(stored.actions.find(action => action.id === earlier[0]!.id), earlier[0], name);
+    // Actions saved at one instant have no set order.
+    const added = stored.actions.filter(action => action.id !== earlier[0]!.id)
+      .map(action => [action.type, action.contactSource, action.routeObservedAt, action.recipient].join(' | '));
+    assert.deepEqual(added.sort(), expected.filter(route => route !== root).map(route => route.join(' | ')).sort(), name);
   }
 });
 

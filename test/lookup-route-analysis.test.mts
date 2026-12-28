@@ -118,6 +118,7 @@ describe('Lookup route analysis', () => {
     const at = '2026-07-01T01:02:00.000Z';
     const dates = { createdDate: '2020-01-01T00:00:00.000Z', expiryDate: '2030-01-01T00:00:00.000Z' };
     type Source = 'rdap' | 'whois';
+    const directoryChain = ['whois.iana.org', 'whois.registry.example'].map(server => ({ server, queriedAt: at }));
     const published = (id: Source, name: string | undefined, registrar = 'Published Registrar', extra: JsonObject = {}): JsonObject => ({
       ...dates, registrar: id === 'rdap' ? { name: registrar } : registrar,
       ...(name === undefined ? {} : { [id === 'rdap' ? 'domain' : 'domainName']: name }),
@@ -128,7 +129,7 @@ describe('Lookup route analysis', () => {
       const admitted = parseLookupHttpResponse({
         query: 'portal.example.test', type: 'domain', inputHostname: 'portal.example.test', registrableDomain, generatedAt: '2026-07-03T00:00:00.000Z',
         rdap: publications.rdap ? { upstreamStatus: 200, fetchedAt: observedAt, parsed: publications.rdap } : { parsed: null },
-        whois: { parsed: publications.whois ?? null, chain: [] },
+        whois: { parsed: publications.whois ?? null, chain: publications.whois?.abuseContactHops ? directoryChain : [] },
         availability: { applicable: true, domain: 'example.test', state: 'registered', confidence: 'high', ...availability },
         diagnostics: { rdap: publications.rdap ? { status: 'success', fetchedAt: observedAt, ...sourceDiagnostics.rdap } : { status: 'error' },
           whois: publications.whois ? { status: 'complete', queriedAt: observedAt, ...sourceDiagnostics.whois } : { status: 'skipped' }, availability: { status: 'complete' } },
@@ -143,12 +144,13 @@ describe('Lookup route analysis', () => {
     test('each response destination belongs to its own publication, including the referral and repeated contact', () => {
       for (const source of ['rdap', 'whois'] as const) for (const domain of ['example.test', 'portal.example.test', 'other.test', undefined]) {
         const matched = domain === 'example.test';
-        const rdap = published('rdap', source === 'rdap' ? domain : 'example.test', 'R', { abuse: { email: 'registry@host.test' } });
-        const whois = published('whois', source === 'whois' ? domain : 'example.test', 'W', { abuseEmail: 'directory@host.test' });
-        const referral = published('rdap', domain, 'Referral', { abuse: { email: 'referral@host.test' } });
+        const rdap = published('rdap', source === 'rdap' ? domain : 'example.test', 'R', { abuse: { email: 'registry@host.test', abuseContactOf: 'publisher' } });
+        const whois = published('whois', source === 'whois' ? domain : 'example.test', 'W', { abuseEmail: 'directory@host.test', abuseContactHops: { email: 1 } });
+        const referral = published('rdap', domain, 'Referral', { abuse: { email: 'referral@host.test', abuseContactOf: 'publisher' } });
         const result = {
           ...response(),
-          rdap: { parsed: rdap, registrarRdap: { parsed: referral } }, whois: { parsed: whois, chain: [] },
+          rdap: { parsed: rdap, fetchedAt: at, registrarRdap: { parsed: referral, fetchedAt: at } }, whois: { parsed: whois, chain: directoryChain },
+          diagnostics: { ...response().diagnostics, rdap: { status: 'success', fetchedAt: at, registrar: { status: 'success', fetchedAt: at } } },
           registryInsights: buildRegistryInsights({
             rdapParsed: rdap, rdapStatus: 'success', rdapFetchedAt: at,
             registrarRdapParsed: referral, registrarRdapStatus: 'success', registrarRdapFetchedAt: at,
@@ -164,8 +166,114 @@ describe('Lookup route analysis', () => {
         assert.equal(contacts.includes('registry@host.test'), source !== 'rdap' || matched);
         assert.equal(contacts.includes('directory@host.test'), source !== 'whois' || matched);
         assert.equal(contacts.includes('referral@host.test'), matched);
-        assert.equal(contacts.includes('fallback@host.test'), matched);
+        // The decision's own copy names no publisher, so it adds no destination.
+        assert.equal(contacts.includes('fallback@host.test'), false);
         assert.equal(Boolean(review.outreach), matched);
+      }
+    });
+
+    test('a retained contact without a recorded holder supplies no destination, and valid sources are kept', () => {
+      const address = 'desk@host.test';
+      type Position = Readonly<{ abuseContactHops?: { email: number | string | null } }>;
+      const position = (email: number | string | null): Position => ({ abuseContactHops: { email } });
+      const destinations = (deep: boolean, holder: string | undefined, whoisDomain: string, rdapDomain = 'example.test', recorded = position(1)) => {
+        const abuse = { email: address, ...(holder ? { abuseContactOf: holder } : {}) };
+        const rdap = published('rdap', rdapDomain, 'R', { abuse, entitiesByRole: { abuse: [abuse] } });
+        const whois = published('whois', whoisDomain, 'W', { abuseEmail: address, ...recorded });
+        const result = { ...response(), rdap: { parsed: rdap, fetchedAt: at }, whois: { parsed: whois, chain: directoryChain },
+          // Routes written before the holder was recorded named the publisher as the recipient.
+          ...(deep ? { registryInsights: { ...buildRegistryInsights({ rdapParsed: rdap, whoisParsed: whois }, { version: 1 }), version: 3 } } : {}) };
+        Object.assign(result.availability, { source: 'rdap', abuse: { email: address } });
+        const admitted = parseLookupHttpResponse(JSON.parse(JSON.stringify(result)));
+        if (!admitted.ok) return null;
+        const view = createLookupViewModel(admitted.value);
+        // The contact itself stays readable in its own publication.
+        assert.equal((view.rdapParsed.abuse as JsonObject).email, address);
+        assert.equal(view.whoisParsed.abuseEmail, address);
+        return buildLookupRouteAnalysis({ now: at, result: admitted.value, lookupView: view, profile: null, task: 'general',
+          completedLookupDepth: deep ? 'deep' : 'fast' }).abuseRecipientResolution.recipients.map(item => [item.kind, item.source]);
+      };
+      const rdap = 'Registry RDAP abuse entity', whois = ['registrar', 'WHOIS registrar abuse fields'];
+      for (const deep of [true, false]) {
+        for (const holder of [undefined, 'unresolved']) {
+          assert.deepEqual(destinations(deep, holder, 'other.test'), [], `${deep} ${holder}`);
+          assert.deepEqual(destinations(deep, holder, 'example.test'), [whois], `${deep} ${holder}`);
+        }
+        assert.deepEqual(destinations(deep, 'publisher', 'other.test'), [['registry', rdap]]);
+        assert.deepEqual(destinations(deep, 'registrar', 'other.test'), [['registrar', rdap]]);
+        assert.deepEqual(destinations(deep, 'registrar', 'example.test', 'other.test'), [whois]);
+        assert.equal(destinations(deep, 'someone-else', 'example.test'), null);
+        // The IANA answer, an answer that did not name the domain and a position outside the chain offer nothing.
+        for (const hop of [0, null, 2]) assert.deepEqual(destinations(deep, 'unresolved', 'example.test', 'example.test', position(hop)), [], String(hop));
+        for (const hop of [-1, 1.5, 7, '1']) assert.equal(destinations(deep, 'unresolved', 'example.test', 'example.test', position(hop)), null, String(hop));
+        // A record from before the position was kept does not have the field at all.
+        assert.deepEqual(destinations(deep, 'unresolved', 'example.test', 'example.test', {}), []);
+      }
+    });
+
+    test('a draft needs a complete answer with its own accepted time, whatever the stored insights say', () => {
+      type Part = 'rdap' | 'referral' | 'whois';
+      type Change = Readonly<{ answer?: JsonObject; parsed?: JsonObject; diagnostic?: JsonObject; time?: unknown }>;
+      const generatedAt = '2026-07-03T00:00:00.000Z', stored = '2026-07-02T00:00:00.000Z';
+      const own: Readonly<Record<Part, readonly [string, string, string]>> = {
+        rdap: ['registry', 'registry@host.test', '2026-07-01T01:02:01.000Z'],
+        referral: ['registrar', 'referral@host.test', '2026-07-01T01:02:02.000Z'],
+        whois: ['registrar', 'directory@host.test', '2026-07-01T01:02:03.000Z'],
+      };
+      const offered = (deep: boolean, changes: Partial<Record<Part, Change>>) => {
+        const time = (part: Part) => { const change = changes[part]; return change && 'time' in change ? change.time : own[part][2]; };
+        const abuse = (part: Part) => ({ email: own[part][1], abuseContactOf: 'publisher' });
+        const rdap = published('rdap', 'example.test', 'R', { abuse: abuse('rdap'), ...changes.rdap?.parsed });
+        const referral = published('rdap', 'example.test', 'R', { abuse: abuse('referral'), ...changes.referral?.parsed });
+        const whois = published('whois', 'example.test', 'W', { abuseEmail: own.whois[1], abuseContactHops: { email: 1 }, ...changes.whois?.parsed });
+        const admitted = parseLookupHttpResponse(JSON.parse(JSON.stringify({
+          ...response({ generatedAt }),
+          rdap: { fetchedAt: time('rdap'), parsed: rdap, ...changes.rdap?.answer, registrarRdap: { fetchedAt: time('referral'), parsed: referral, ...changes.referral?.answer } },
+          whois: { parsed: whois, chain: [{ server: 'whois.iana.org', queriedAt: at }, { server: 'whois.registry.example', queriedAt: time('whois') }], ...changes.whois?.answer },
+          diagnostics: { availability: { status: 'complete' }, whois: { status: 'complete', ...changes.whois?.diagnostic },
+            rdap: { status: 'success', ...changes.rdap?.diagnostic, registrar: { status: 'success', ...changes.referral?.diagnostic } } },
+          // Every stored route and time looks usable.
+          ...(deep ? { registryInsights: { ...buildRegistryInsights({ rdapParsed: rdap, rdapStatus: 'success', rdapFetchedAt: stored,
+            registrarRdapParsed: referral, registrarRdapStatus: 'success', registrarRdapFetchedAt: stored, whoisParsed: whois, whoisStatus: 'complete', whoisQueriedAt: stored }),
+          abuseRouting: Object.values(own).map(([kind, contact]) => ({ kind, contact, channel: 'email', source: 'Registry RDAP abuse entity', observedAt: stored })) } } : {}),
+        })));
+        assert.ok(admitted.ok);
+        const review = buildLookupRouteAnalysis({ now: generatedAt, result: admitted.value, lookupView: createLookupViewModel(admitted.value), profile: null,
+          task: 'acquisition', completedLookupDepth: deep ? 'deep' : 'fast' });
+        const contacts = review.acquisitionDueDiligence!.items.find(item => item.id === 'contacts')!;
+        return { routes: review.abuseRecipientResolution.recipients.map(item => [item.kind, item.contact, item.observedAt].join(' ')).sort(), contacts };
+      };
+      const expected = (...parts: Part[]) => parts.map(part => own[part].join(' ')).sort();
+      const parts: readonly Part[] = ['rdap', 'referral', 'whois'];
+      const limits: readonly Change[] = [
+        { answer: { complete: false } }, { answer: { truncated: true } }, { parsed: { complete: false } }, { parsed: { truncated: true } },
+        { diagnostic: { complete: false } }, { diagnostic: { truncated: true } }, { diagnostic: { status: 'partial' } },
+        { time: undefined }, { time: null }, { time: 'yesterday' }, { time: '2026-07-03T00:00:00.001Z' },
+      ];
+      for (const deep of [true, false]) {
+        assert.deepEqual(offered(deep, {}).routes, expected(...parts));
+        for (const part of parts) for (const change of limits) {
+          const { routes, contacts } = offered(deep, { [part]: change }), kept = parts.filter(other => other !== part);
+          const label = `${deep ? 'deep' : 'fast'} ${part} ${JSON.stringify(change)}`;
+          assert.deepEqual(routes, expected(...kept), label);
+          if (deep) assert.match(contacts.label, new RegExp(`^${kept.length} `, 'u'), label);
+        }
+        // An entity that was left out could be another registrar, and a shortened contact is not the published one.
+        assert.deepEqual(offered(deep, { rdap: { parsed: { entitiesTruncated: true } } }).routes, expected('referral', 'whois'));
+        assert.deepEqual(offered(deep, { whois: { parsed: { fieldsTruncated: ['abuseEmail'] } } }).routes, expected('rdap', 'referral'));
+        // A failure or conflict at another server does not limit what the registry's own WHOIS answer published.
+        const servers = { authoritativeHop: 'whois.registry.example', failedHop: null, conflictingHop: null };
+        const partly = (limit: JsonObject, answer: JsonObject = {}): Change =>
+          ({ answer, parsed: { ...servers, ...limit, chainStatus: 'partial' }, diagnostic: { ...servers, ...limit, status: 'partial' } });
+        for (const field of ['failedHop', 'conflictingHop']) {
+          assert.deepEqual(offered(deep, { whois: partly({ [field]: 'whois.registrar.example' }) }).routes, expected(...parts), field);
+          assert.deepEqual(offered(deep, { whois: partly({ [field]: 'whois.registrar.example' }, { truncated: true }) }).routes, expected('rdap', 'referral'), field);
+          assert.deepEqual(offered(deep, { whois: partly({ [field]: 'whois.registry.example' }) }).routes, expected('rdap', 'referral'), field);
+        }
+        // The summary counts only what is offered.
+        const none = offered(deep, { rdap: { time: null }, referral: { time: null }, whois: { time: null } });
+        assert.deepEqual(none.routes, []);
+        assert.notEqual(none.contacts.state, 'observed');
       }
     });
 
@@ -592,10 +700,16 @@ describe('Lookup route analysis', () => {
     assert.equal(review(), '2026-07-01T01:01:00.000Z');
     Object.assign(result.rdap.parsed!, { registrarIanaId: ianaId });
     assert.equal(review(), '2026-07-01T01:02:00.000Z');
+    // The registry lists the same address as its own, beside its registrar's copy, so guidance does not settle the recipient.
+    const listed = ['publisher', 'registrar'].map(abuseContactOf => ({ abuseContactOf, email: entry.contact }));
+    Object.assign(result.rdap.parsed!, { abuse: listed[0], entitiesByRole: { abuse: listed } });
+    assert.equal(review(), undefined);
+    Object.assign(result.rdap.parsed!, { abuse: listed[1], entitiesByRole: { abuse: listed.slice(1) } });
+    assert.equal(review(), '2026-07-01T01:02:00.000Z');
     Object.assign(result.diagnostics.rdap!, { status: 'partial', fetchedAt: null });
     assert.equal(review(), '2026-07-01T01:01:00.000Z');
     Object.assign(result.whois.parsed!, { domainName: 'another.test' });
-    assert.equal(review(), null);
+    assert.equal(review(), undefined, 'an incomplete publication without a time supports no route');
   });
 
   test('a registration reporting route expires on the Lookup review clock, even with device skew', () => {

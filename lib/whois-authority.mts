@@ -89,10 +89,11 @@ function canonicalObjectName(value: string): string | null {
   return normalizeEvidenceHostname(value.trim().replace(/^["']|["'.]+$/gu, ''), false) || null;
 }
 
-/** An echoed object may qualify this response, never a different query. */
-export function whoisResponseMatchesDomain(text: string, requestedDomain: string): boolean {
+/** Whether a response names the requested domain, names another, or (null) names none. */
+function responseNamesDomain(text: string, requestedDomain: string): boolean | null {
   const expected = canonicalObjectName(requestedDomain);
   if (!expected) return false;
+  let named: true | null = null;
   const identityPatterns = [
     /^[ \t*]*(?:domain(?:[ \t]+name)?|domain_name|domainname)[ \t.]*:[ \t]*(\S[^\r\n]*)$/gimu,
     /^[ \t]*\[Domain Name\][ \t]*(\S[^\r\n]*)$/gimu,
@@ -104,6 +105,7 @@ export function whoisResponseMatchesDomain(text: string, requestedDomain: string
       // A few registries publish Unicode plus its parenthesised ASCII form.
       const names = (match[1] ?? '').split(/[ \t()]+/u).filter(Boolean);
       if (!names.length || names.some(name => canonicalObjectName(name) !== expected)) return false;
+      named = true;
     }
   }
   for (const pattern of LINE_NOT_FOUND_PATTERNS) {
@@ -112,9 +114,14 @@ export function whoisResponseMatchesDomain(text: string, requestedDomain: string
       if (names.some(name => canonicalObjectName(name) !== expected)) return false;
     }
   }
+  return named;
+}
+
+/** An echoed object may qualify this response, never a different query. */
+export function whoisResponseMatchesDomain(text: string, requestedDomain: string): boolean {
   // Known complete negative line formats without an echoed name retain their
   // existing meaning only within the exact IANA-referred registry response.
-  return true;
+  return responseNamesDomain(text, requestedDomain) !== false;
 }
 
 export function whoisHopFailure(hop: WhoisHop): 'error' | 'rate_limited' | null {
@@ -170,6 +177,12 @@ function classifyHopEvidence(hop: WhoisHop, index: number, requestedDomain?: str
     return 'positive';
   }
   return 'inconclusive';
+}
+
+/** Whether a registry or registrar answer names this domain without failing, denying it or contradicting itself. */
+export function whoisHopIdentifiesDomain(hop: WhoisHop, index: number, requestedDomain: string): boolean {
+  return index > 0 && responseNamesDomain(hop.response || '', requestedDomain) === true
+    && ['positive', 'inconclusive'].includes(classifyHopEvidence(hop, index, requestedDomain));
 }
 
 function normalizedWhoisServer(value: unknown): string | null {
