@@ -37,13 +37,21 @@ test('a shortened Case name reveals the full domain without widening the mobile 
       caseRecord({ id: 'long-name', domain }),
     ] }),
   }, { destination: '/cases?case=long-name&section=history' });
-  const link = page.getByRole('link', { name: 'Case overview: ' + domain, exact: true });
-  await expect(link).toBeVisible();
-  expect(await link.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-  await link.press('Enter');
+  const toggle = page.getByRole('button', { name: domain, exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await toggle.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await toggle.press('Enter');
   const name = page.getByRole('heading', { name: domain, level: 1 });
   await expect(name).toBeInViewport({ ratio: 1 });
   expect(await name.evaluate(el => el.clientHeight > 20 && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.goto('/cases?case=long-name&section=history#case-head-long-name');
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await name.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(1);
+  await toggle.click();
+  await expect(name).toBeInViewport({ ratio: 1 });
   await expectNoHorizontalOverflow(page);
 });
 

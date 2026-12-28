@@ -125,8 +125,8 @@
       <span class="evidence-status {evidenceStatusTone(status, { complete })}">{status}</span>
     </span>
 {/snippet}
-{#snippet answerText(value: string)}
-  {#if value.length <= 45 && value.includes(':')}
+{#snippet answerText(value: string, label: string)}
+  {#if label === 'AAAA' && value.length <= 45 && value.includes(':')}
     <!-- Allow breaks between IPv6 groups without changing the copied address. -->
     <bdi>{#each value.split(/(?<=:)(?!:)/u) as part, index}{#if index}<wbr>{/if}{part}{/each}</bdi>
   {:else}
@@ -137,15 +137,17 @@
   <div class="evidence-body">
     <div class="dns-grid stat-grid">
       {#each rows as row}
-        <article>
+        <article class={{ 'many-answers': (row.answers?.length ?? 0) > 3 }}>
           <small>{row.label}</small>
-          {#if row.answers}
+          {#if row.answers && row.answers.length > 1}
             <ul class="dns-answers" role="list">
-              {#each row.answers as answer}<li>{@render answerText(answer)}</li>{/each}
+              {#each row.answers as answer}<li>{@render answerText(answer, row.label)}</li>{/each}
             </ul>
             {#if row.note}<p>{row.note}</p>{/if}
           {:else}
-            <strong class={{ 'long-value': row.value.length > 32 }}>{@render answerText(row.value)}</strong>
+            <strong class={{ 'long-value': row.value.length > 32, answer: !!row.answers }}>
+              {@render answerText(row.answers?.[0] ?? row.value, row.label)}{#if row.note}{' · '}{row.note}{/if}
+            </strong>
           {/if}
         </article>
       {/each}
@@ -303,7 +305,10 @@
 
 
 <style>
-  .dns-answers{min-width:0;margin:0;padding:0;list-style:none;font:500 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .dns-grid {--stat-label-width:min(36%,10rem)}
+  .many-answers{grid-column:1/-1}
+  .dns-answers,.answer bdi{font:500 var(--text-sm)/1.5 var(--mono);overflow-wrap:anywhere}
+  .dns-answers{min-width:0;margin:0;padding:0;list-style:none}
   .dns-answers li + li{margin-top:4px;padding-top:4px;border-top:1px solid var(--border)}
   @media (max-width:600px){.dns-answers,.long-value{grid-column:1/-1}}
   .card-note{margin:12px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.55}

@@ -360,7 +360,18 @@ test('a committed Brand review with failed refresh retains drafts and retries on
   await expect(page.getByRole('button', { name: 'Save controls', exact: true })).toBeDisabled();
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await expect(allowlist.getByLabel('Add domains')).toHaveValue('unadded.example');
-  await expect(page.getByRole('region', { name: 'Brand review inbox', exact: true }).locator('.review-heading > strong')).toHaveText('Unavailable');
+  const metric = page.getByRole('region', { name: 'Brand review inbox', exact: true }).locator('.review-heading > strong');
+  await expect(metric).toHaveText('Unavailable');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 820 });
+    expect(await metric.evaluate(node => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      return text.getClientRects().length;
+    })).toBe(1);
+    await expectNoHorizontalOverflow(page);
+  }
+  await page.setViewportSize({ width: 1440, height: 820 });
   const committed = await readBrowserLocalCollection(page, 'brand_profiles', { minimumRecords: 1 });
   await page.getByRole('button', { name: 'Refresh saved profiles', exact: true }).click();
   await expect(page.getByRole('status', { name: 'Brand Profile action status' })).toContainText('Refreshed saved profiles');

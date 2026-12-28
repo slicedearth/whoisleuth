@@ -25,6 +25,7 @@ test('the Brand calendar prepares a Fast Lookup for the selected official domain
   await page.route('**/api/lookup?*', route => { queries.push(route.request().url()); return route.abort(); });
   const calendar = page.getByRole('region', { name: 'Renewal and posture calendar', exact: true });
   const link = calendar.getByRole('link', { name: 'Prepare expiry Lookup for second.example', exact: true });
+  expect(await link.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(24);
   const discover = page.locator('#brand-candidate-review').getByRole('link', { name: 'Open Discover', exact: true });
   await expect(discover).toHaveAttribute('href', '/discover');
   for (const [width, theme] of [[320, 'dark'], [1280, 'light']] as const) {

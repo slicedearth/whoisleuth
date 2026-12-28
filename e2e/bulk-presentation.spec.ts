@@ -339,6 +339,12 @@ test('a 101-result scan paginates 100 then 1, and Previous/Next update the page'
   await selectBulkResultView(page, 'Review');
   await selectBulkResultView(page, 'List');
   await expect(page.getByText('2 marked', { exact: true })).toBeVisible();
+  await first.uncheck();
+  await first.check();
+  await page.locator('.results-table .mark-row').last().click({ modifiers: ['Shift'] });
+  await expect(page.getByText('101 marked', { exact: true })).toBeVisible();
+  await expect(page.getByText('Review or defer up to 100 rows at a time.')).toBeVisible();
+  await expect(page.locator('.list-tools').getByRole('button', { name: 'Mark reviewed' })).toBeDisabled();
   await page.getByRole('button', { name: 'Clear marks' }).click();
   await expect(first).not.toBeChecked();
   await expect(pagination).toContainText('Page 1 of 2');

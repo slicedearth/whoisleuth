@@ -684,7 +684,7 @@ describe('Lookup route analysis', () => {
     const entry = analysis.lookupDecisionSupport.entries.find((item) => item.id === 'registry-whois-name-servers');
     assert.ok(entry);
     assert.ok(entry.detail.length <= 320);
-    assert.match(entry.detail, /… compared with .*…\.$/u);
+    assert.match(entry.detail, /… compared with .*…$/u);
     assert.equal(entry.href, '#registry');
     assert.ok(analysis.lookupReviewActionModel.recommendedNextReviews.rankedItems.some((action) => (
       action.contributingFactIds.includes('lookup-decision:registry-whois-name-servers')

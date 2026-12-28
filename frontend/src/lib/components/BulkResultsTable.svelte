@@ -123,9 +123,25 @@
     presentList({ marks: next });
     if(!e.shiftKey)anchor=domain;
   }
-  async function mark(state:BulkReviewState){
-    saving=true;
-    try{await reviewTogether(picked.map(r=>r.domain),state)}finally{saving=false}
+  let clearButton = $state<HTMLButtonElement>();
+  async function mark(state: BulkReviewState, origin: HTMLButtonElement) {
+    if (saving || !picked.length || picked.length > 100) return;
+    saving = true;
+    try {
+      await reviewTogether(picked.map(row => row.domain), state);
+    } finally {
+      saving = false;
+      await tick();
+      if (!origin.isConnected && actionOwnsFocus(origin)) clearButton?.focus();
+    }
+  }
+  function clearMarks() {
+    const first = tableRoot.querySelector<HTMLInputElement>('.mark-row:checked') ??
+      tableRoot.querySelector<HTMLInputElement>('.mark-row');
+    presentList({ marks: new Set() });
+    anchor = '';
+    if (first?.getClientRects().length) first.focus();
+    else focusFirstResult();
   }
   function metadata(row:BulkResultDisplayRow){
     const raw=detailsFor(row.resultIndex), source=raw?.sourceCoverage??[];
@@ -138,7 +154,7 @@
     const web=raw?.saved.activityStatus==='unknown'||!raw?.saved.activityStatus?'unknown':state('http');
     return {source,time,state,mail,web};
   }
-  function compare(){
+  function compare(origin: HTMLButtonElement){
     if (!picked.length || picked.length > 4) return;
     desk.bulk=markedRows().map(row=>{
       const {source,state,time,web,mail}=metadata(row);
@@ -154,7 +170,7 @@
       return {id:'Bulk:'+row.domain,subject:row.domain,depth:'Bulk',time:time('availability'),facts,
         coverage:{...Object.fromEntries(source.map(s=>[s.source,s.state])),'Website summary':web}};
     });
-    desk.selected=desk.bulk.map(r=>r.id);panel('Compare');
+    desk.selected=desk.bulk.map(r=>r.id);panel('Compare', true, origin);
   }
   let tableRoot: HTMLDivElement;
 
@@ -208,7 +224,7 @@
     }
   }
   onDestroy(() => endPendingCaseFocus(pendingCaseFocus));
-  function caseActionOwnsFocus(initiator: HTMLElement | null): boolean {
+  function actionOwnsFocus(initiator: HTMLElement | null): boolean {
     const active = document.activeElement;
     return !active || active === document.body || active === document.documentElement || active === initiator;
   }
@@ -218,7 +234,7 @@
     void tick().then(() => {
       if (pendingCaseFocus !== pending) return;
       endPendingCaseFocus(pending);
-      if (!caseActionOwnsFocus(pending.initiator)) return;
+      if (!actionOwnsFocus(pending.initiator)) return;
       const disposition = [...(tableRoot?.querySelectorAll<HTMLSelectElement>('select.case-disp') ?? [])]
         .find((control) => control.getAttribute('aria-label') === `Disposition for ${pending.domain}`);
       disposition?.focus();
@@ -298,16 +314,7 @@
       setColumns([...order]);
     }}><option value="">Standard</option>{#if preset === 'custom'}<option value="custom" disabled>Custom</option>{/if}{#each Object.keys(presets) as name}<option>{name}</option>{/each}</select></label>
     <button class="text-link" data-console-action="bulk-columns" type="button" aria-expanded={tools} onclick={()=>tools=!tools}>Arrange columns</button>
-    {#if marks.size}
-    <span>{picked.length} marked{#if picked.length !== marks.size}{' · '}{marks.size - picked.length} outside this view{/if}</span>
-    {#if picked.length}
-    <button class="text-link" type="button" disabled={picked.length>4} data-console-action="compare-picked" onclick={compare}>Compare up to 4</button>
-    {#if reviewAvailable}
-    <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('reviewed')}>Mark reviewed</button>
-    <button class="text-link" type="button" disabled={saving||picked.length>100} onclick={()=>mark('deferred')}>Defer</button>{/if}
-    {/if}
-    <button class="text-link" type="button" onclick={()=>{presentList({marks:new Set()});anchor=''}}>Clear marks</button>
-    {/if}</div>
+    </div>
     {#if tools}<div class="arrange wide-action">
     {#each ordered as c,i}
     <div><strong>{c}</strong>
@@ -319,7 +326,22 @@
     </div>{/if}
   {#if sharedModel}<p class="model-context">{sharedModel} · comparable cohort</p>{/if}
   <label class="compact-choice"><input type="checkbox" checked={compact} onchange={(event) => presentList({compact:event.currentTarget.checked})}> Collapse row controls</label>
-
+  <div class={['mark-actions', { 'wide-action': !marks.size }]}>
+    {#if marks.size}
+      <span>{picked.length} marked{#if picked.length !== marks.size}{' · '}{marks.size - picked.length} outside this view{/if}</span>
+      {#if picked.length}
+        <button class="text-link wide-action" type="button" disabled={picked.length > 4} data-console-action="compare-picked" onclick={event => compare(event.currentTarget)}>Compare up to 4</button>
+        {#if reviewAvailable}
+          <button class="text-link wide-action" type="button" disabled={picked.length > 100} aria-disabled={saving || picked.length > 100} onclick={event => mark('reviewed', event.currentTarget)}>Mark reviewed</button>
+          <button class="text-link wide-action" type="button" disabled={picked.length > 100} aria-disabled={saving || picked.length > 100} onclick={event => mark('deferred', event.currentTarget)}>Defer</button>
+          {#if picked.length > 100}<span class="wide-action">Review or defer up to 100 rows at a time.</span>{/if}
+        {/if}
+      {/if}
+      <button bind:this={clearButton} class="text-link" type="button" onclick={clearMarks}>Clear marks</button>
+    {:else}
+      <span>Mark rows to compare or review them together. Shift-click to mark a range.</span>
+    {/if}
+  </div>
 </div>
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -- keyboard users can scroll the named region when the table exceeds its frame. -->
 <div class={['table-wrap results-table', { 'compact-reading': compact }]} bind:this={tableRoot}
@@ -331,14 +353,14 @@
         {#each ordered as col (col)}
           {#if col === 'case' || col === 'review'}
             <th data-frozen={col === frozen} style:--chosen-width={widths[col] ? widths[col] + 'px' : undefined}>
-              {col === 'case' ? 'Case disposition' : 'Row review'}
+              <span class="fixed-heading">{col === 'case' ? 'Case disposition' : 'Row review'}</span>
             </th>
           {:else}
             {const key = $derived(col === 'registration' ? 'availability' : col === 'website' ? 'activity' : col)}
             {@render sortableHeading(columnLabels.get(col)!, key, col)}
           {/if}
         {/each}
-        {#if hasDraftActions}<th class="actions-heading">Actions</th>{/if}
+        {#if hasDraftActions}<th class="actions-heading"><span class="fixed-heading">Actions</span></th>{/if}
     </tr></thead>
     <tbody>
       {#each rows as row}
@@ -436,6 +458,7 @@
   .sort{display:inline-flex;gap:4px;align-items:center;min-height:28px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
   .local-source-warning{padding:9px 11px;border:1px dotted var(--muted);border-radius:var(--radius-sm);color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .domain{display:flex;gap:7px}
+  .domain-cell > :global(.value-actions){grid-column:1/-1;justify-self:start}
   .star{display:inline-flex;align-items:center;justify-content:center;min-width:24px;min-height:24px;padding:0;border:0;background:none;color:var(--amber);cursor:pointer}
   .star.unavailable{color:var(--muted);cursor:not-allowed}
   .domain-content{min-width:8rem}
@@ -524,9 +547,9 @@
     td .source-label { padding-left:31px; }
   }
   @container bulk-list (width >= 56rem) {
-    td[data-label="Risk"], td[data-label="Website"] { min-width:7.5rem; }
-    .case-cell { min-width:12rem; }
-    .review-state { min-width:8rem; }
+    .fixed-heading { display:inline-flex; align-items:center; min-height:28px; }
+    .case-cell { grid-template-columns:minmax(max-content,1fr); }
+    .case-disp,.review-state { min-width:max-content; }
   }
   @container bulk-list (56rem <= width < 72rem) {
     .results-table :is(th,td) { padding-inline:6px; }
@@ -636,12 +659,26 @@
   .arrange>div{border-bottom:1px solid var(--border);padding:4px 0}
   .arrange>div strong{text-transform:capitalize}
   .arrange input{width:100px;min-height:28px}
-  .mark-row{width:24px;min-width:24px;height:24px;align-self:center;cursor:pointer}
-  tr.marked td{background:var(--selection-surface)!important}
+  .mark-actions { display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;width:100%;min-height:36px;color:var(--muted) }
+  .mark-row{width:24px;min-width:24px;height:24px;margin:0;align-self:center;cursor:pointer}
+  @media (min-width:901px) {
+    .domain .star { align-self:center }
+    .results-table tbody tr.marked, .results-table tbody tr.marked:hover { background:var(--selection-surface) }
+    @container bulk-list (width >= 56rem) {
+      .results-table tbody tr.marked > :is(td[data-label="Domain"],td[data-frozen=true]) {
+        background:linear-gradient(var(--selection-surface),var(--selection-surface)),var(--panel);
+      }
+    }
+  }
+  @media (max-width:900px) {
+    .mark-actions {justify-content:space-between}
+    .mark-actions button {min-height:44px}
+  }
   @container bulk-list (width >= 56rem){
-    .results-table.results-table{--domain-width:clamp(16rem,25cqi,20rem);max-block-size:calc(100dvh - var(--console-toolbar-height,62px) - 128px)}
+    .results-table.results-table{--domain-width:clamp(12rem,21cqi,20rem);max-block-size:calc(100dvh - var(--console-toolbar-height,62px) - 128px)}
     .results-table td[data-label="Domain"],.results-table th:first-child{min-width:var(--domain-width);max-width:var(--domain-width)}
-    .results-table [data-frozen]{min-width:var(--chosen-width,7rem)}
+    .results-table [data-frozen]{min-width:var(--chosen-width,auto)}
+    .results-table td[data-label="Risk"]{min-width:var(--chosen-width,6.5rem)}
     .results-table [data-frozen=true]{position:sticky;left:var(--domain-width);z-index:1;background:var(--panel-raised);box-shadow:1px 0 var(--border)}
     .results-table th[data-frozen=true]{z-index:3}
     td .source-label{font-size:.78rem;line-height:1.4}

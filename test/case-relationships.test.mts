@@ -22,6 +22,7 @@ import {
   INVESTIGATION_PROJECTION_VERSION,
 } from '../frontend/src/lib/analysis/investigation-projection.ts';
 import { CASE_SCHEMA_VERSION } from '../frontend/src/lib/analysis/case-model.ts';
+import { compareCaseDomains } from '../frontend/src/lib/analysis/related-case-order.ts';
 import { CAMPAIGN_SCHEMA_VERSION } from '../frontend/src/lib/analysis/campaign-model.ts';
 import { buildInvestigationLineage } from '../packages/investigation/investigation-lineage.mts';
 import { buildRelationshipGraphDocument, buildRelationshipGraphExport } from '../packages/relationships/case-relationship-graph-export.mts';
@@ -131,6 +132,14 @@ describe('cross-case relationships', () => {
     assert.equal(requiredValue(result.groups[0]).type, 'nameserver_set');
     assert.equal(requiredValue(result.groups[0]).value, 'ns1.shared.invalid · ns2.shared.invalid');
     assert.deepEqual(requiredValue(result.groups[0]).cases.map((item) => item.domain), ['a.invalid', 'b.invalid']);
+  });
+
+  test('numeric domain order is for display, not the retained relationship', () => {
+    const result = buildCaseRelationships([10, 1, 2].map(n =>
+      caseRecord('case-' + n, 'related-' + n + '.invalid', [snapshot({ nameservers: ['ns.shared.invalid'] })])));
+    const members = requiredValue(result.groups[0]).cases;
+    assert.deepEqual([...members].sort(compareCaseDomains).map(item => item.id), ['case-1', 'case-2', 'case-10']);
+    assert.deepEqual(members.map(item => item.id), ['case-1', 'case-10', 'case-2']);
   });
 
   test('does not group partial or merely overlapping nameserver sets', () => {

@@ -1367,6 +1367,17 @@ test('Case presence, incident choice and the coverage filter use the loaded exac
     if (width === 320 && theme === 'light') await single.getByRole('button', { name: 'Show details for one-case.example' }).click();
     const disposition = single.getByRole('combobox', { name: 'Disposition for one-case.example' });
     await expectOptionTextFits(disposition, 'all');
+    await expectOptionTextFits(single.getByLabel('Review state for one-case.example'), 'all');
+    const actions = single.getByRole('button', { name: 'Value actions for Website · one-case.example' });
+    const risk = row('skipped-only.example').getByRole('button', { name: 'Risk factors for skipped-only.example: Inconclusive' });
+    for (const control of [actions, risk]) {
+      await expect(control).toBeVisible();
+      expect(await control.evaluate(button => {
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return text.getClientRects().length;
+      })).toBe(1);
+    }
     // A desktop list scrolls independently; focusing the field must reveal the entire control.
     await disposition.focus();
     await expect(disposition).toBeFocused();

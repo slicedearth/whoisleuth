@@ -47,6 +47,7 @@ export type Reader = {
 export const desk = $state({
   open: false,
   page: 'Work' as DeskPage,
+  compareOrigin: null as HTMLElement | null,
   revision: 0,
   width: 374,
   shortcut: '/',
@@ -66,8 +67,9 @@ export const desk = $state({
   brief: [] as Observation[],
   lookupId: '',
 });
-export function panel(page: DeskPage, focus = true) {
+export function panel(page: DeskPage, focus = true, compareOrigin: HTMLElement | null = null) {
   if (!syncStudy()) return;
+  desk.compareOrigin = compareOrigin;
   desk.page = page;
   desk.open = true;
   if (focus) desk.revision++;
@@ -164,6 +166,7 @@ export function resetStudy() {
   clearTimeout(timer);
   Object.assign(desk, {
     open: false,
+    compareOrigin: null,
     work: [],
     bulk: [],
     selected: [],
@@ -195,10 +198,10 @@ export function rememberPlace(place: Place) {
   if (!syncStudy()) return;
   study.places = [place, ...study.places.filter((p) => p.href !== place.href)].slice(0, 4);
 }
-export function notify(message: string) {
+export function notify(message: string, duration = 3200) {
   study.notice = message;
   clearTimeout(timer);
-  timer = setTimeout(() => (study.notice = ''), 3200);
+  timer = setTimeout(() => (study.notice = ''), duration);
 }
 export function sameValue(a: Observation, b: Observation) {
   return (
@@ -216,7 +219,7 @@ export function collect(item: Observation) {
   if (study.tray.some((other) => sameValue(item, other))) return notify('Already in this tray');
   if (study.tray.length >= trayLimit) return notify('Tray full. Remove a value first.');
   if ([item.value, item.subject, item.source, item.note].some((s) => s.length > 4096))
-    return notify('Value too long for the tray');
+    return notify('Not added. The tray limit is 4,096 characters per field. Use Copy value to keep the full text.', 6500);
   study.tray.push({ ...item });
   trace('Collected ' + item.field + ' · ' + item.subject, location.pathname);
   notify('Added to investigation tray');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareCaseDomains } from '#lib/analysis/related-case-order.ts';
   import type { CaseRecord } from '#lib/cases.ts';
   import type { CaseRelationshipSummary } from '#lib/analysis/case-relationships.ts';
 
@@ -20,7 +21,7 @@
           <code>{group.value}</code>
           <p>{group.description}</p>
           <div class="related-domains evidence-path">
-            {#each group.cases.filter((item)=>item.id!==record.id) as item}
+            {#each group.cases.filter(item => item.id !== record.id).sort(compareCaseDomains) as item}
               <div><button type="button" class="btn small" onclick={()=>openCase(item.id)}>Open {item.domain}</button></div>
             {/each}
           </div>

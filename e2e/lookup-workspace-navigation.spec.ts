@@ -25,6 +25,14 @@ test.describe('Touch navigation within a Lookup', () => {
     await expect(failure).toHaveCount(1);
     await expect(failure).toContainText('HTTP · error');
     await expect(failure.locator('time')).toHaveAttribute('datetime', http.observedAt);
+    const issuer = facts.locator('[data-fact-id="tls.issuer"]');
+    await expect(issuer).toBeVisible();
+    const issuerButton = issuer.getByRole('button', { name: /^TLS issuer/ });
+    await expect(issuerButton).toHaveAccessibleDescription('TLS');
+    await expect(issuer.getByText('TLS', { exact: true })).toHaveCount(1);
+    await issuerButton.tap();
+    await expect(issuerButton).toHaveAttribute('aria-expanded', 'true');
+    await expect(issuer.getByText('TLS', { exact: true })).toHaveCount(1);
     await facts.getByRole('button', { name: 'Select facts' }).tap();
     for (const label of ['Final origin', 'HTTP status']) {
       const box = facts.getByRole('checkbox', { name: 'Keep on comparison shelf: ' + label, exact: true });
@@ -276,6 +284,39 @@ test('optional sources are compact, keyboard accessible and retain explicit Deep
   await page.getByRole('button', { name: 'Request plan', exact: true }).click();
   await expect(plannedContacts.locator('small')).toHaveText('included');
   expect(collections).toBe(0);
+});
+
+test('the tray keeps the exact boundary but offers a full copy for oversized nameserver lists', async ({ page }) => {
+  const names = (extra: number) => Array.from({ length: 64 }, (_, index) =>
+    'ns' + String(index).padStart(2, '0') + '.' + 'x'.repeat(49 + (index === 0 ? extra : 0)) + '.example');
+  await page.route('**/api/lookup?*', route => {
+    const result = sectionedLookupFixture(new URL(route.request().url()).searchParams.get('q')!);
+    result.availability.nameservers = names(result.query === 'fits.test' ? 2 : 3);
+    return route.fulfill({ json: result });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/lookup');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    writeText: (value: string) => { document.body.dataset.copied = value; },
+  } }));
+  const facts = page.getByRole('region', { name: 'Key facts', exact: true });
+  for (const [domain, size] of [['fits.test', 4096], ['oversized.test', 4097]] as const) {
+    if (size > 4096) await page.getByRole('button', { name: 'Edit target', exact: true }).click();
+    await page.locator('#query').fill(domain);
+    await page.getByRole('button', { name: 'Run lookup', exact: true }).click();
+    const full = names(size - 4094).join(', ');
+    expect(full).toHaveLength(size);
+    await facts.getByRole('button', { name: /^Nameservers /u }).click();
+    await facts.getByRole('button', { name: 'Add to tray', exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: size === 4096 ? 'Added to investigation tray' : /4,096.*Copy value/u })).toBeInViewport();
+    await facts.getByRole('button', { name: 'Copy value', exact: true }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-copied', full);
+  }
+  await openConsoleSettings(page);
+  await page.getByRole('button', { name: 'Investigation tray (1)' }).click();
+  const tray = page.getByRole('dialog', { name: 'Investigation tray' });
+  await expect(tray).toContainText(names(2).join(', '));
+  await expect(tray).not.toContainText('oversized.test');
 });
 
 test('a retained comparison reopens the matching facts without collection and stays in one workspace', async ({ page }) => {

@@ -166,6 +166,8 @@
               {const here = $derived(highlighted===item.id)}
           {const continuation = $derived(sameFailure(item, group.facts[index - 1]))}
           {const sharedFailure = $derived(continuation || sameFailure(item, group.facts[index + 1]))}
+          {const qualified = $derived(!sharedFailure && (full || item.complete === false || item.registrarAmbiguous || !fact.checked))}
+          {const detailId = $derived(qualified ? 'lookup-detail-' + item.id : undefined)}
           {#if sharedFailure && !continuation}
             <p class="source-failure">
               <strong>{lookupKeyFactProvenance(item)}</strong>
@@ -178,10 +180,10 @@
                   <label><input type="checkbox" checked={selected.includes(item.id)} aria-describedby={item.dateOnlyOrderUnknown ? `lookup-date-only-${group.section}` : undefined} onchange={()=>toggle(item.id)} /><span class="sr-only">Keep on comparison shelf: {item.label}</span></label>
                   {#if origin === item}<button type="button" class="text-link" onclick={()=>{origin=null;returnToShelf(item.id)}}>Return to shelf</button>{/if}
                 {/if}
-                <button class="fact" type="button" aria-expanded={here} aria-describedby={item.dateOnlyOrderUnknown ? `lookup-date-only-${group.section}` : undefined} onclick={()=>{highlighted=here?'':item.id}}>
+                <button class="fact" type="button" aria-expanded={here} aria-describedby={[detailId, item.dateOnlyOrderUnknown && `lookup-date-only-${group.section}`].filter(Boolean).join(' ') || undefined} onclick={()=>{highlighted=here?'':item.id}}>
                   <span>{item.label}</span>
                   <bdi class={{ 'sr-only': sharedFailure }}>{#if fact.datetime}<time datetime={fact.datetime}>{fact.value}</time>{#if relativeDate(fact.datetime)} <small class="wide-action">{relativeDate(fact.datetime)}</small>{/if}{:else}{here ? fact.value : item.preview ?? fact.value}{/if}</bdi>
-                  <small class={{ 'sr-only': !!group.sharedSource || sharedFailure }}>{item.source}</small>
+                  {#if !qualified}<small class={{ 'sr-only': !!group.sharedSource || sharedFailure || here }}>{item.source}</small>{/if}
                 </button>
                 {#if desk.current}
             <div class="fact-tools wide-action">
@@ -189,10 +191,10 @@
               <button type="button" title="Inspect evidence" aria-label={'Inspect '+item.label} onclick={()=>{const r=desk.current?.report.facts.find(f=>f.id===item.id);if(r)inspect(r)}}><IntelligenceIcon name="ellipsis" size={18} /></button>
             </div>
             {/if}
-            {#if !sharedFailure && (full || item.complete===false || item.registrarAmbiguous || !fact.checked)}
-                  <div class="qualification"><LookupFactValue {item} explained={item.dateOnlyOrderUnknown===true} untimed={group.untimed.includes(item)} /></div>
+                {#if qualified}
+                  <div class="qualification" id={detailId}><LookupFactValue {item} explained={item.dateOnlyOrderUnknown===true} untimed={group.untimed.includes(item)} /></div>
                 {/if}
-                {#if here}<div class="phone-source">{#if !sharedFailure}<LookupFactValue {item}/>{/if}{#if item.value}
+                {#if here}<div class="phone-source">{#if !sharedFailure && !qualified}<LookupFactValue {item}/>{/if}{#if item.value}
                   <button type="button" class="text-link" onclick={async()=>notify(await copyValue(item.value!))}>Copy value</button>
                 {/if}
                 <a href={omitted ? (item.source==='TLS'?'#evidence-tls':item.source==='DNS'?'#evidence-dns':'#evidence-http') : '#'+item.section}>Inspect source</a>
@@ -242,7 +244,7 @@
   .question-source a {color:var(--interface-accent);text-decoration:underline;text-underline-offset:3px;padding-block:4px}
   .question-source span {color:var(--muted)}
   .fact-question,.qualification,.phone-source{width:100%;padding:0 14px 12px;font-size:var(--text-sm)}
-  .qualification :global(bdi),.phone-source :global(bdi),.qualification+.phone-source :global(small){display:none}
+  .qualification :global(bdi),.phone-source :global(bdi){display:none}
   label{display:grid;place-items:center;width:38px;min-height:44px;cursor:pointer}
   .phone-source{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;align-content:start}
   .fact-source{display:flex;align-items:baseline;gap:8px 16px;justify-content:space-between;flex-wrap:wrap;font-size:var(--text-xs)}

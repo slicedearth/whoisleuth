@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compareCaseDomains } from '#lib/analysis/related-case-order.ts';
   import { downloadLocalFile } from '#lib/download-local-file.ts';
   import {
     applyCaseRelationshipClusterAdjustments,
@@ -159,7 +160,7 @@
             <p class="catalogue-match"><strong>Known shared range</strong><span>{cluster.infrastructureMatches.map((match)=>match.sourceLabel).join(' · ')}</span></p>
           {/if}
           <div class="cases">
-            {#each cluster.cases as member}
+            {#each [...cluster.cases].sort(compareCaseDomains) as member}
               <span>{member.domain}<button type="button" onclick={() => splitCase(sourceClusterIdForCase(cluster.sourceClusterIds, member.id), member.id)} aria-label={`Split ${member.domain} from this review cluster`}>Split</button></span>
             {/each}
           </div>
@@ -192,6 +193,7 @@
 
 <style>
   .cluster-workspace{display:grid;gap:12px;margin:18px 0 24px}
+  .cases button{min-height:32px}
   .section-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
   .section-head h2{margin:0}.section-head p:not(.eyebrow){max-width:760px;margin:6px 0 0;color:var(--muted);font-size:var(--text-xs);line-height:1.5}
   .controls{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}

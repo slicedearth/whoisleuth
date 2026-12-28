@@ -190,8 +190,9 @@ test('comparison summaries bound both publications without changing the source v
       assert.equal(entry.detail.trim(), entry.detail);
       assert.equal(entry.href, '#registry');
       assert.equal(entry.state, 'conflict');
+      assert.equal(entry.title, 'Name servers differ between registration sources');
       assert.equal(entry.detail, length > 152
-        ? `${'a'.repeat(151)}… compared with ${'b'.repeat(151)}….`
+        ? `${'a'.repeat(151)}… compared with ${'b'.repeat(151)}…`
         : `${left || 'not published'} compared with ${right || 'not published'}.`);
     }
     assert.deepEqual({ registryComparison, registrarPublicationComparison }, original);

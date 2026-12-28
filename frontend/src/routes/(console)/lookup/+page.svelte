@@ -1702,7 +1702,7 @@
     gap:0 24px; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));
   }
   .reading-grid :global(.evidence-card .stat-grid > article:not([role],[tabindex])) {
-    display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);align-items:baseline;
+    display:grid;grid-template-columns:minmax(0,var(--stat-label-width,36%)) minmax(0,1fr);align-items:baseline;
     gap:4px 12px; padding:10px 0; margin:0;
     background:transparent; border:0; border-bottom:1px solid var(--border); border-radius:0;
     min-width:0;box-shadow:none;

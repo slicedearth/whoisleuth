@@ -272,7 +272,7 @@
   >
     <header>
       <h2 id="command-palette-title">Go to</h2>
-      <button type="button" class="palette-close" aria-label="Close command palette" onclick={close}>Close <kbd aria-hidden="true">Esc</kbd></button>
+      <span><button type="button" class="palette-close" aria-label="Close command palette" onclick={close}>Close</button> <kbd aria-hidden="true">Esc</kbd></span>
     </header>
     <div class="search-modes" role="group" aria-label="Search scope">
       <button type="button" aria-pressed={mode === 'pages'} onclick={() => void selectMode('pages')} aria-label="Pages and tools">Pages<span class="long-mode">{' and tools'}</span></button>
@@ -417,7 +417,7 @@
   kbd{margin-right:3px}
   @media (max-width:740px), (pointer:coarse) {
     .palette-close { min-width:44px; min-height:44px }
-    .palette-close kbd { display:none }
+    .palette-close + kbd { display:none }
   }
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   @media(max-width:600px){

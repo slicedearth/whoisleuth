@@ -22,7 +22,7 @@ export function hostnameSubstitution(before: string, after: string) {
 /** Display one side of an already comparable pair. Never normalise the evidence.
  * Short strings use a common subsequence; for long values mark just the middle
  * between the shared ends. Keep very long values intact without diffing them. */
-export function differenceRuns(value: string, other: string): readonly DifferenceRun[] {
+export function differenceRuns(value: string, other: string, hostname = false): readonly DifferenceRun[] {
   if (value === other || value.length > MAX_TEXT || other.length > MAX_TEXT) {
     return [{ text: value, changed: false }];
   }
@@ -50,6 +50,14 @@ export function differenceRuns(value: string, other: string): readonly Differenc
       const down = lengths[at(i + 1, j)]!, across = lengths[at(i, j + 1)]!;
       if (down > across || (down === across && value < other)) i++;
       else j++;
+    }
+  }
+  // The ASCII label marker identifies the encoding, not a changed character.
+  // These offsets match the grapheme indices only for ASCII hostnames.
+  if (hostname && comparableHostname(value)) {
+    for (const match of value.matchAll(/(?:^|\.)xn--/giu)) {
+      const end = match.index + match[0].length;
+      changed.fill(0, end - 4, end);
     }
   }
   const runs: DifferenceRun[] = [];

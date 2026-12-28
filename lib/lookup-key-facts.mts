@@ -65,9 +65,15 @@ function listValue(value: unknown): FactValue {
   if (!items.length) return null;
   if (items.some(item => item.length > 254)) return { value: null, limited: true };
   const full = items.join(', ');
-  if (items.length <= PREVIEW_ITEMS) return full;
-  const preview = items.slice(0, PREVIEW_ITEMS).join(', ') + ' +' + (items.length - PREVIEW_ITEMS) + ' more';
-  return { value: full, preview };
+  if (items.length <= PREVIEW_ITEMS && full.length <= MAX_VALUE_LENGTH) return full;
+  // Count whole omitted entries before the terminal applies its scalar bound.
+  for (let count = Math.min(PREVIEW_ITEMS, items.length); count > 0; count--) {
+    const prefix = items.slice(0, count).join(', ');
+    const suffix = count < items.length ? ` +${items.length - count} more` : '';
+    const budget = MAX_VALUE_LENGTH - suffix.length;
+    if (prefix.length <= budget || count === 1) return { value: full, preview: text(prefix, budget) + suffix };
+  }
+  return full;
 }
 
 function entityName(value: unknown): string | null {

@@ -145,6 +145,10 @@ test('the console command palette filters destinations and remains keyboard oper
   const search = dialog.getByRole('combobox', { name: 'Search pages and tools' });
   await expect(dialog).toBeVisible();
   const pages = dialog.getByRole('button', { name: 'Pages and tools', exact: true });
+  await expect(dialog.getByRole('button', { name: 'Close command palette' })).toHaveText('Close');
+  await expect(dialog.locator('header kbd')).toBeVisible();
+  const labels = await new AxeBuilder({ page }).include('[role="dialog"]').withRules(['label-content-name-mismatch']).analyze();
+  expect(labels.violations).toEqual([]);
   await expect(pages).toHaveText('Pages and tools', { useInnerText: true });
   await expect(search).toBeFocused();
   await expect(dialog.getByRole('listbox', { name: 'Console destinations' })).toBeVisible();
@@ -429,8 +433,10 @@ test('the console command palette keeps every destination heading readable on mo
     await expect(dialog).toBeVisible();
     const close = dialog.getByRole('button', { name: 'Close command palette' });
     await expect(close).toBeVisible();
-    await expect(close.locator('kbd')).toHaveCount(1);
-    await expect(close.locator('kbd')).toBeHidden();
+    await expect(close).toHaveText('Close');
+    const escapeHint = dialog.locator('header kbd');
+    await expect(escapeHint).toHaveText('Esc');
+    await expect(escapeHint).toBeHidden();
     await expect.poll(() => delayedFrame.evaluate(frame => frame.ready())).toBe(true);
     const options = dialog.getByRole('option');
     const headings = dialog.locator('.command-copy strong');

@@ -61,7 +61,7 @@
   async function remove(ref?: PinnedCaseCheckpoint) {
     if (ref) removeConsoleCaseCheckpoint(ref); else clearConsoleCaseCheckpoints();
     await tick();
-    (document.getElementById('console-pinned-checkpoints') ?? document.getElementById('main-content'))?.focus({ preventScroll: true });
+    (document.getElementById('console-pinned-checkpoints') ?? document.getElementById('main-content'))?.focus();
   }
   async function clear() {
     clearConsoleReferenceView(); await tick();

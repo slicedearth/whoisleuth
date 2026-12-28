@@ -20,7 +20,11 @@
     snapshotFieldGroups
   } from '#lib/analysis/evidence-display.ts';
 
-  let { record, onpincheckpoint }: { record: CaseRecord; onpincheckpoint?: (snapshotId: string) => void } = $props();
+  let { record, onpincheckpoint, pinFeedback }: {
+    record: CaseRecord;
+    onpincheckpoint?: (snapshotId: string) => void;
+    pinFeedback?: { caseId: string; snapshotId: string; message: string } | undefined;
+  } = $props();
   const presentation = getContext<ConsolePresentationContext | undefined>(CONSOLE_PRESENTATION_CONTEXT);
   let timelineExpanded = $state(true);
   let changedOnly = $state(false);
@@ -133,7 +137,14 @@
               </span>
               <span class="toggle-label">{isExpanded ? 'Hide details' : 'Details'}</span>
             </button>
-            {#if onpincheckpoint}<button type="button" class="btn small" aria-label={`Pin checkpoint ${entry.snapshot.id} for comparison`} onclick={() => onpincheckpoint?.(entry.snapshot.id)}>Pin checkpoint</button>{/if}
+            {#if onpincheckpoint}
+              <div data-focus-group>
+                <button type="button" class="btn small" aria-label={`Pin checkpoint ${entry.snapshot.id} for comparison`} onclick={() => onpincheckpoint?.(entry.snapshot.id)}>Pin checkpoint</button>
+                {#if pinFeedback?.caseId === record.id && pinFeedback.snapshotId === entry.snapshot.id}
+                  <p class="pin-feedback" role="status" {@attach node => { node.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }}>{pinFeedback.message}</p>
+                {/if}
+              </div>
+            {/if}
             <span class="timeline-badges">
               <span class="timeline-badge">{evidenceSourceLabel(entry.snapshot.source)}</span>
               <span class="timeline-badge">{scanDepthLabel(entry.snapshot.scanDepth)}</span>
@@ -218,6 +229,7 @@
   .toggle-label{color:var(--interface-accent);font-weight:650}
   .timeline-entry{container-type:inline-size;border:0;border-radius:var(--radius-sm)}
   .timeline-entry-head .btn,.timeline-controls button{min-height:44px}
+  .pin-feedback{max-width:38ch;margin:4px 0 0;font-size:var(--text-xs);scroll-margin-block:calc(var(--console-toolbar-height,0px) + 12px) calc(var(--dock-height,0px) + 12px)}
   .timeline-badges{min-width:0}
   .timeline-badge{overflow-wrap:anywhere;white-space:normal}
   .timeline-detail{border:0;border-top:1px solid var(--border);border-radius:0;background:transparent}

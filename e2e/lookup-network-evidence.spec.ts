@@ -264,6 +264,7 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
       a: { values: addresses, status: 'success', detail: 'records', limit: { discarded: 1 } },
       ns: { values: ['ns1.example.test', 'ns2.example.test'], status: 'success', detail: 'records' },
       spf: { values: [longPolicy], status: 'success', detail: 'records' },
+      caa: { values: [{ critical: 0, tag: 'iodef', value: 'mailto:report@example.test' }], status: 'success', detail: 'records' },
     }, rows: { SPF: longPolicy } },
     { name: 'contradictory-populated', layout: true, answers: {
       a: { values: ['192.0.2.1'], status: 'success', detail: 'timeout' },
@@ -295,6 +296,13 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
     if (name === 'multiple') {
       await expect(addressRow.getByRole('listitem')).toHaveText(addresses);
       await expect(addressRow.locator('p')).toContainText('withheld');
+      const caa = card.locator('.dns-grid bdi').filter({ hasText: 'mailto:report@example.test' });
+      await expect(caa).toHaveText('0 iodef mailto:report@example.test');
+      await expect(caa.locator('wbr')).toHaveCount(0);
+      const ipv6 = card.locator('.dns-grid bdi').filter({ hasText: '2001:db8::1' });
+      await expect(ipv6.locator('wbr').first()).toBeAttached();
+      const font = await addressRow.getByRole('listitem').first().evaluate(node => getComputedStyle(node).fontFamily);
+      await expect(caa).toHaveCSS('font-family', font);
     }
     for (const [label, value] of Object.entries({ ...rows, AAAA: '2001:db8::1' })) {
       const row = card.locator('.dns-grid article').filter({ has: page.getByText(label, { exact: true }) }).locator('strong');
@@ -319,6 +327,7 @@ test('DNS review separates IPv4 negative answers from working IPv6 and failed qu
               };
             });
             expect(layout.separate).toBe(true);
+            expect(await addressRow.evaluate(el => el.clientWidth / el.parentElement!.clientWidth)).toBeGreaterThan(0.95);
             if (viewport.width <= 390) {
               expect(layout.width).toBeGreaterThan(0.85);
               const policy = card.locator('.dns-grid strong').filter({ hasText: longPolicy });

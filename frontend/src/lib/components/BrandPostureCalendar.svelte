@@ -74,7 +74,7 @@
   table{width:100%;border-collapse:collapse;font-size:var(--text-xs)}
   th,td{padding:8px 10px;border-top:1px solid var(--border);text-align:left;vertical-align:top}
   tbody th{font-family:var(--mono);font-weight:600;overflow-wrap:anywhere}
-  .expiry-link{display:block;width:fit-content;margin-top:.25rem;font:var(--text-xs) var(--font-sans)}
+  .expiry-link{display:flex;align-items:center;min-height:32px;width:fit-content;margin-top:.25rem;font:var(--text-xs) var(--font-sans)}
   @media(max-width:640px){
     .events li{grid-template-columns:minmax(0,1fr) auto}.events time{grid-column:1/-1}
     /* Each domain becomes a labelled block instead of a sideways-scrolling row. */

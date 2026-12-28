@@ -163,6 +163,7 @@
     const destination=consoleNavigationGroups.flatMap(g=>g.items).find(i=>i.href===to?.url.pathname);
     if(destination && from?.url.pathname!==to?.url.pathname)trace(destination.label,destination.href);
     if (from && comparing) desk.open = false;
+    if (from) desk.compareOrigin = null;
     if (!from || from.url.pathname === to?.url.pathname) return;
     const leaving = consoleNavigationGroups.flatMap(group => group.items)
       .find(item => item.href === from.url.pathname);
@@ -372,8 +373,15 @@
     else void openNavigation();
   }
 
-  function closeDock(){
-    desk.open=false;
+  async function closeDock(){
+    const origin = desk.compareOrigin;
+    desk.compareOrigin = null;
+    desk.open = false;
+    await tick();
+    if (origin?.getClientRects().length && !origin.matches(':disabled')) {
+      origin.focus();
+      return;
+    }
     const target=document.querySelector<HTMLElement>('.desk-trigger');
     (target?.getClientRects().length?target:workspaceButton)?.focus({preventScroll:true});
   }

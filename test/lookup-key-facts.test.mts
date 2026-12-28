@@ -129,6 +129,19 @@ test('the TLS issuer comes from the collector\u2019s distinguished name', () => 
   assert.equal(facts.get('tls.issuer')?.value, 'Example Issuing CA · Example CA');
 });
 
+test('terminal key facts count exactly the nameservers omitted within the display budget', () => {
+  for (const count of [8, 9, 40, 200]) {
+    const nameservers = Array.from({ length: count }, (_, index) => `ns${index}.${'a'.repeat(56)}.example.test`);
+    const lookup = { type: 'domain', rdap: { parsed: { nameservers } }, diagnostics: { rdap: { status: 'success' } } };
+    const fact = byId(lookup).get('registration.nameservers')!;
+    assert.equal(fact.value, nameservers.join(', '));
+    const shown = nameservers.slice(0, 3).join(', ') + ' +' + (count - 3) + ' more';
+    assert.equal(fact.preview, shown);
+    const line = formatTerminalLookup(lookup).split('Key facts:')[1]!.split('\n').find(text => text.startsWith('Nameservers'));
+    assert.equal(line?.trim(), 'Nameservers    ' + shown + ' (Registry RDAP · success)');
+  }
+});
+
 test('an imprecise date is not a source failure and is never selected for inference', () => {
   for (const [status, partial, expected] of [
     ['complete', false, 'WHOIS · complete · unusable date'],

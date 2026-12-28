@@ -24,7 +24,8 @@
     type RetainedTimelineTimeFilter,
   } from '#lib/analysis/retained-evidence-timeline.ts';
 
-  const PAGE_SIZE = 50;
+  const PAGE_SIZE = 10;
+  let results = $state<HTMLOListElement>();
   let { timeline, recordNavigation = true }: { timeline: RetainedEvidenceTimeline; recordNavigation?: boolean } = $props();
   let entity = $state('');
   let caseId = $state('');
@@ -144,7 +145,7 @@
   <p class="result-count" role="status">{filtered.length} matching event{filtered.length === 1 ? '' : 's'}{family ? ` · ${RETAINED_TIMELINE_FAMILIES[family]}` : ''}</p>
 
   {#if visible.length}
-    <ol class="timeline-list">
+    <ol class="timeline-list" bind:this={results} tabindex="-1" start={(currentPage - 1) * PAGE_SIZE + 1}>
       {#each visible as item (item.id)}
         <li class={{ change: item.eventType === 'change', derived: item.derived }}>
           <div class="rail" aria-hidden="true"><span></span></div>
@@ -188,7 +189,11 @@
         </li>
       {/each}
     </ol>
-    <Pagination currentPage={currentPage} {pageCount} setPage={(value)=>page=value} ariaLabel="Investigation timeline pages" pageInputLabel="Investigation timeline page number" />
+    <Pagination {currentPage} {pageCount} setPage={value => page = value} ariaLabel="Investigation timeline pages"
+      pageInputLabel="Investigation timeline page number" onPageStart={() => {
+        results?.focus({ preventScroll: true });
+        results?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }} />
   {:else}
     <section class="empty card">
       <h3>No retained events match</h3>

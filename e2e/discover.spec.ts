@@ -726,7 +726,15 @@ test('Unicode lookalikes show both domain forms and support evidence-aware filte
   await page.getByRole('combobox', { name: 'Mutation family' }).selectOption('unicode_whole_label');
   await expect(page.locator('.candidate')).toHaveCount(1);
   const candidate = page.locator('.candidate');
-  await expect(candidate.locator('.candidate-name > strong')).toHaveText(/^xn--/u);
+  const ascii = candidate.locator('.candidate-name > strong');
+  await expect(ascii).toHaveText(/^xn--/u);
+  await expect(ascii.locator('mark').first()).toBeVisible();
+  expect(await ascii.evaluate(node => Array.from(node.querySelectorAll('mark'), mark => {
+    const prefix = document.createRange();
+    prefix.selectNodeContents(node);
+    prefix.setEndBefore(mark);
+    return prefix.toString().length;
+  }).every(offset => offset >= 4))).toBe(true);
   await expect(candidate).toContainText('Unicode: ѕсоре.invalid');
   await expect(candidate).toContainText('Scripts: Cyrillic, Latin');
   await expect(candidate).toContainText('Whole-label Unicode confusable');

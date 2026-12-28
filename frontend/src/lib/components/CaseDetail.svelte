@@ -154,16 +154,25 @@
       (Number.parseFloat(getComputedStyle(paneGroup).scrollMarginTop) || 0);
     window.scrollTo({ top: panePositions.get(target) ?? Math.max(0, top), behavior: 'instant' });
   }
+  let fullName = $derived(page.url.hash === `#case-head-${record.id}`);
+  let nameHeading: HTMLHeadingElement;
+  async function toggleName() {
+    fullName = !fullName;
+    await tick();
+    if (fullName) nameHeading?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+  let pinFeedback = $state<{ caseId: string; snapshotId: string; message: string }>();
   function pinCheckpoint(snapshotId: string) {
     const result = pinConsoleCaseCheckpoint({ caseId: record.id, snapshotId });
-    setMessage(result === 'added' ? 'Checkpoint pinned in this tab. Open Pinned checkpoints in the console context.'
+    const message = result === 'added' ? 'Checkpoint pinned. See Workspace → Tab references → Pinned checkpoints.'
       : result === 'already-pinned' ? 'This checkpoint is already pinned.'
       : result === 'full' ? 'Four checkpoints are already pinned. Remove one before adding another.'
-      : 'The current workspace is unavailable. No reference was pinned.');
+      : 'The current workspace is unavailable. No reference was pinned.';
+    pinFeedback = { caseId: record.id, snapshotId, message };
   }
   const returnContext = $derived(readCaseNavigationContext(record.id));
   let referenceRevision = $state(0);
-  onMount(() => subscribeConsoleReferenceView(() => { referenceRevision++; }));
+  onMount(() => subscribeConsoleReferenceView(() => { referenceRevision++; pinFeedback = undefined; }));
   const references = $derived.by(() => { referenceRevision; return readConsoleReferenceView(); });
   const sourceNavigationId = $derived(activeSection === 'evidence' ? caseSourcePinNavigationId(page.url.hash) : null);
   const sourcePinId = $derived.by(() => {
@@ -418,7 +427,7 @@
   {/if}
   <header class="case-subject card">
   <div id={`case-head-${record.id}`} class="case-heading" tabindex="-1">
-    <h1 class="desk-case-name">{record.domain}</h1>
+    <h1 id={`case-name-${record.id}`} bind:this={nameHeading} class={['desk-case-name', { expanded: fullName }]}>{record.domain}</h1>
     {#if record.title && record.title !== record.domain}<h2>{record.title}</h2>{/if}
     <div class="case-identity">
       <span class="case-number" title={`Complete Case number: ${caseNumber(record.id)}`}>Case …{caseNumber(record.id).slice(-8)}</span>
@@ -448,7 +457,8 @@
       </div>
     {/if}
     <div class="case-line">
-      <a href={`#case-head-${record.id}`} title={record.domain} aria-label={`Case overview: ${record.domain}`}><bdi dir="ltr">{record.domain}</bdi></a>
+      <button type="button" class="name-toggle" title={record.domain} aria-expanded={fullName}
+        aria-controls={`case-name-${record.id}`} onclick={toggleName}><bdi dir="ltr">{record.domain}</bdi></button>
       <button type="button" class="text-link brief-trigger" aria-haspopup="dialog" onclick={()=>brief.showModal()}>Brief</button>
       {#if activeSection==='evidence'}<button class="text-link" onclick={()=>void response?.openStage('observation')}>Pin evidence</button>
       {:else if activeSection==='assessment'}<button class="text-link" onclick={()=>void response?.openStage('assessment')}>Record decision</button>
@@ -565,7 +575,7 @@
           {/if}
         </details>
       {/if}
-      <EvidenceTimeline bind:this={timeline} {record} onpincheckpoint={pinCheckpoint} />
+      <EvidenceTimeline bind:this={timeline} {record} onpincheckpoint={pinCheckpoint} {pinFeedback} />
       <CaseAnalystContext {record} />
       <CaseRelationships {record} records={allRecords} summary={relationships} onselect={selectCase} />
     {/snippet}
@@ -682,10 +692,10 @@
   .case-more[open]{flex:1 0 100%}
   .case-more > div {border:0;padding:6px 0}
   .case-next{margin-block:14px;padding-left:12px}
-  .case-line a {text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:4px}
+  .case-line .name-toggle {flex:0 1 auto;padding:0;border:0;background:none;text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:4px}
   .case-sections{top:var(--reading-top,var(--console-toolbar-height));padding-top:0}
   .case-line{display:flex;align-items:center;gap:12px;justify-content:space-between;font-size:.84rem;border-block:1px solid var(--border);min-height:40px}
-  .case-line a{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:670 clamp(.95rem,2vw,1.22rem)/1.4 var(--mono);color:var(--text)}
+  .case-line .name-toggle{min-width:0;min-height:44px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font:670 clamp(.95rem,2vw,1.22rem)/1.4 var(--mono);color:var(--text)}
   .case-line button{flex:none;min-height:40px}
   @media(max-width:740px){
     .case-detail .case-identity{margin-top:4px}
@@ -712,6 +722,9 @@
   .transfer-review p{white-space:pre-wrap}
   .transfer-review button{margin:6px}
   .case-subject .desk-case-name{font:560 1.32rem/1.4 var(--mono);overflow-wrap:anywhere;letter-spacing:0;margin:0}
-  @media(max-width:900px){.case-subject .case-heading:not(:target) .desk-case-name{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
-  @media(min-width:901px){.case-detail .case-subject{padding:10px 14px}.case-sections .case-line>a:first-child{display:none}}
+  @media(max-width:900px){
+    .desk-case-name{scroll-margin-top:calc(var(--console-toolbar-height) + 12px)}
+    .desk-case-name:not(.expanded){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  }
+  @media(min-width:901px){.case-detail .case-subject{padding:10px 14px}.case-line .name-toggle{display:none}}
 </style>

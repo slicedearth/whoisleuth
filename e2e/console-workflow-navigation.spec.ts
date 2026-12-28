@@ -1,6 +1,7 @@
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { ALLOWED_ORIGIN, expect, test } from './fixtures';
 import AxeBuilder from '@axe-core/playwright';
+import type { Locator } from '@playwright/test';
 import { COMMAND_NAVIGATION_READINESS, openInboxReview, inboxReviewControls, openTabFavourites } from './console-navigation';
 import { beginBrowserInteractionReadiness, isBrowserInteractionReadinessMarked, readBrowserInteractionReadiness } from './performance-sampling';
 import { caseRecord, createCase, snapshot, openCaseResponseWorkspace } from './case-test-fixtures';
@@ -348,10 +349,25 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
   expect(retained.map(item => ({ at: item.capturedAt, title: item.pageTitle }))).toEqual(history.map(item => ({ at: item.capturedAt, title: item.pageTitle })));
   const ids = retained.map(item => item.id); expect(new Set(ids).size).toBe(5);
   const pin = (id: string) => page.getByRole('button', { name: `Pin checkpoint ${id} for comparison`, exact: true });
+  const expectUncovered = async (control: Locator) => {
+    await expect(control).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => control.evaluate(node => {
+      const { top, bottom, left, width } = node.getBoundingClientRect();
+      return [top + 3, bottom - 3].every(y => node.contains(document.elementFromPoint(left + width / 2, y)));
+    })).toBe(true);
+  };
   await expect(pin(ids[0]!)).toBeVisible(); await pin(ids[0]!).focus(); await page.keyboard.press('Enter');
-  for (const id of ids.slice(1, 4)) await pin(id).click();
+  for (const [index, id] of ids.slice(1, 4).entries()) {
+    await page.setViewportSize({ width: index === 0 ? 1440 : 390, height: 820 });
+    await pin(id).click();
+    const feedback = pin(id).locator('..').getByRole('status');
+    await expect(feedback).toContainText('Tab references');
+    await expectUncovered(feedback);
+  }
   await pin(ids[0]!).click(); await expect(page.getByRole('status').filter({ hasText: 'already pinned' })).toBeVisible();
   await pin(ids[4]!).click(); await expect(page.getByRole('status').filter({ hasText: 'Four checkpoints are already pinned' })).toBeVisible();
+  await expectUncovered(pin(ids[4]!).locator('..').getByRole('status'));
+  await page.setViewportSize({ width: 1440, height: 820 });
   await page.getByRole('navigation', { name: 'Console', exact: true }).getByRole('link', { name: 'Lookup', exact: true }).click();
   await openTabReferences(page);
   const pinnedSummary = page.getByText('Pinned checkpoints · 4 of 4', { exact: true }).and(page.locator('summary'));
@@ -359,7 +375,7 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
   const [pinsPosition, visitsPosition] = await Promise.all([boundingBox(pinnedSummary), boundingBox(visitSummary)]);
   expect(visitsPosition.x).toBeGreaterThan(pinsPosition.x + pinsPosition.width);
   expect(Math.abs(visitsPosition.y - pinsPosition.y)).toBeLessThanOrEqual(1);
-  const tray = pinnedSummary.locator('..');
+  const tray = page.locator('#console-pinned-checkpoints').locator('..');
   await pinnedSummary.click();
   const references = tray.getByRole('list', { name: 'Pinned Case checkpoint references', exact: true });
   await expect(references.locator('li')).toHaveCount(4);
@@ -373,6 +389,8 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
   const interval = stage.getByRole('combobox', { name: 'Interval to inspect', exact: true });
   await expect(interval).toBeVisible(); await interval.selectOption({ index: 1 });
   await expect(stage.getByRole('heading', { name: 'Selected checkpoint interval', exact: true })).toBeVisible();
+  const openEvidence = stage.getByRole('link', { name: 'Open Case evidence' });
+  expect(await openEvidence.evaluate(node => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(24);
   await expect(stage.getByRole('region', { name: 'Earlier selected checkpoint', exact: true })).toContainText(ids[0]!);
   await expect(stage.getByRole('region', { name: 'Later selected checkpoint', exact: true })).toContainText(ids[2]!);
   await stage.getByRole('button', { name: 'Clear comparison', exact: true }).click();
@@ -393,6 +411,11 @@ test('pinned checkpoints and successful Case visits survive Console navigation w
     }
   }
   expect((await readBrowserLocalCollection(page, 'cases', { minimumRecords: 2 })).manifest).toEqual(before.manifest);
+  await page.setViewportSize({ width: 390, height: 700 });
+  await references.getByRole('button', { name: `Remove pinned checkpoint tray-case ${ids[3]!}`, exact: true }).press('Enter');
+  const remaining = page.getByText('Pinned checkpoints · 3 of 4', { exact: true }).and(page.locator('summary'));
+  await expect(remaining).toBeFocused();
+  await expectUncovered(remaining);
   await page.setViewportSize({ width: 1280, height: 720 });
   const visits = page.getByText('Navigation trail · 1', { exact: true }).and(page.locator('summary')).locator('..');
   await visits.locator(':scope > summary').click();

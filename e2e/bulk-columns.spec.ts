@@ -1,6 +1,7 @@
+import AxeBuilder from '@axe-core/playwright';
 import { captureVisualEvidenceEnabled } from '../tools/playwright-execution-contract.mts';
 import { expect, test } from './fixtures';
-import { expectNoHorizontalOverflow, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
+import { expectNoHorizontalOverflow, expectOptionTextFits, openBulkFilters, openBulkWorkspaceTools, readBrowserLocalCollection, runBulkScan, selectBulkResultView, useTheme } from './helpers';
 
 test('saved Bulk columns survive reload without collecting targets or dropping result evidence', async ({ page }, testInfo) => {
   let requests = 0;
@@ -146,6 +147,74 @@ test('sorting a Bulk list by creation date shows each date with its source and k
   await expect(created.first()).toContainText('RDAP');
   await openBulkFilters(page);
   await expect(page.getByLabel('Mobile result sort')).toHaveValue('created');
+});
+
+test('Bulk marks keep row positions, separate targets and return focus beside the results', async ({ page }, testInfo) => {
+  const long = 'customer-service-' + 'n'.repeat(40) + '.example';
+  await page.route('**/api/lookup?*', route => route.fulfill({ json: {
+    availability: { applicable: true, domain: new URL(route.request().url()).searchParams.get('q'), state: 'registered', confidence: 'high' },
+    diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+  } }));
+  await page.goto('/bulk');
+  await runBulkScan(page, [long, 'short.example']);
+  await selectBulkResultView(page, 'List');
+  const table = page.locator('.results-table');
+  const mark = table.getByRole('checkbox', { name: 'Mark ' + long, exact: true });
+  const star = table.getByRole('button', { name: 'Add ' + long + ' to shortlist' });
+  const clear = page.getByRole('button', { name: 'Clear marks' });
+  const top = () => mark.evaluate(el => el.getBoundingClientRect().top + scrollY);
+  for (const width of [1001, 1100, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await useTheme(page, width === 1280 ? 'light' : 'dark');
+    await expect(mark).toBeVisible();
+    const box = await mark.boundingBox(), next = await star.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(24);
+    expect(box!.x + box!.width).toBeLessThan(next!.x);
+    expect(Math.abs(box!.y + box!.height / 2 - next!.y - next!.height / 2)).toBeLessThan(1);
+    const before = await top();
+    await mark.check();
+    await expect(clear).toBeVisible();
+    expect(Math.abs(await top() - before), 'First mark at ' + width).toBeLessThanOrEqual(1);
+    if (width >= 1280) {
+      const headings = table.locator('th .sort, th .fixed-heading');
+      const positions = await headings.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+      expect(positions.length).toBeGreaterThan(2);
+      expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
+      expect(await table.evaluate(node => node.scrollWidth - node.clientWidth), 'Standard columns at ' + width).toBeLessThanOrEqual(1);
+    }
+    if (captureVisualEvidenceEnabled()) await page.screenshot({ path: testInfo.outputPath(`marks-${width}.png`) });
+    await clear.press('Enter');
+    await expect(mark).toBeFocused();
+    expect(Math.abs(await top() - before)).toBeLessThanOrEqual(1);
+  }
+  await mark.check();
+  const targets = await new AxeBuilder({ page }).include('.results-table').withRules(['target-size']).analyze();
+  expect(targets.violations).toEqual([]);
+  const compare = page.getByRole('button', { name: 'Compare up to 4' });
+  await compare.press('Enter');
+  await page.getByRole('button', { name: 'Close comparison', exact: true }).press('Enter');
+  await expect(compare).toBeFocused();
+  const review = page.locator('.list-tools').getByRole('button', { name: 'Mark reviewed' });
+  await review.press('Enter');
+  await expect(table.getByLabel('Review state for ' + long)).toHaveValue('reviewed');
+  await expect(review).toBeFocused();
+  await table.getByRole('button', { name: 'Create case for ' + long }).click();
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectOptionTextFits(table.getByLabel('Disposition for ' + long), 'all');
+    await expectOptionTextFits(table.getByLabel('Review state for ' + long), 'all');
+    expect(await table.evaluate(node => node.scrollWidth - node.clientWidth), 'After Case creation at ' + width).toBeLessThanOrEqual(1);
+  }
+  for (const width of [900, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(page.getByText('1 marked', { exact: true })).toBeVisible();
+    await expect(clear).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  }
+  await clear.click();
+  await expect(clear).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(mark).not.toBeChecked();
 });
 
 test('marks and column arrangement follow the active results but never a replacement scan', async ({ page }) => {

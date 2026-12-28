@@ -164,7 +164,7 @@ export type LookupDnsRow = Readonly<{
 
 function dnsAnswerRow(label: string, answers: readonly string[], note = '', separator = ' | '): LookupDnsRow {
   const value = answers.join(separator) + (note ? ' · ' + note : '');
-  return answers.length > 1 ? { label, value, answers, note } : { label, value };
+  return { label, value, answers, note };
 }
 
 export function buildLookupDnsDisplay(input: LookupDnssecSources & {

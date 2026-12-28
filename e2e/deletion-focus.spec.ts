@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { manageWatchlists, openConsoleView, savedWatchlist } from './console-navigation';
 import {
@@ -318,7 +319,14 @@ test('campaign deletion advances to the next campaign and then the creation fiel
     }),
   }, { clearStorage: true });
 
-  await page.locator('#campaign-head-campaign-focus-first').click();
+  const firstHead = page.locator('#campaign-head-campaign-focus-first');
+  await expect(firstHead).toHaveAttribute('aria-expanded', 'false');
+  await expect(firstHead).not.toHaveAttribute('aria-controls');
+  const controls = await new AxeBuilder({ page }).include('.campaign-list').withRules(['aria-valid-attr-value']).analyze();
+  expect(controls.violations).toEqual([]);
+  await firstHead.click();
+  await expect(firstHead).toHaveAttribute('aria-controls', 'campaign-campaign-focus-first');
+  await expect(page.locator('#campaign-campaign-focus-first')).toBeVisible();
   const firstDelete = page.locator('#campaign-delete-campaign-focus-first');
   await expect(firstDelete).toBeVisible();
   await firstDelete.focus();
@@ -327,7 +335,7 @@ test('campaign deletion advances to the next campaign and then the creation fiel
   await expect(firstDelete).toBeFocused();
 
   page.once('dialog', (dialog) => dialog.accept());
-  await firstDelete.click();
+  await firstDelete.press('Enter');
   const secondHead = page.locator('#campaign-head-campaign-focus-second');
   await expect(secondHead).toBeVisible();
   await expect(secondHead).toBeFocused();
@@ -335,6 +343,7 @@ test('campaign deletion advances to the next campaign and then the creation fiel
   await secondHead.click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.locator('#campaign-delete-campaign-focus-second').click();
+  await expect(secondHead).toHaveCount(0);
   const creator = page.locator('#new-campaign');
   await expect(creator).toBeVisible();
   await expect(creator).toBeFocused();

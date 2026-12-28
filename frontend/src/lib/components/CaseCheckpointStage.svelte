@@ -117,6 +117,7 @@
 <style>
   .checkpoint-stage{min-width:0;margin-top:14px}
   header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  a{display:inline-flex;align-items:center;min-height:32px}
   h3,h4,h5{margin:0}
   h5{font-size:var(--text-sm)}
   p{font-size:var(--text-sm);color:var(--muted)}

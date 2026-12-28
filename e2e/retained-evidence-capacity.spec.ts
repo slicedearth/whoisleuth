@@ -39,8 +39,14 @@ for (const viewport of [
     expect(stored.records.reduce((count, record) => count + record.value.evidencePins.length, 0)).toBe(3_000);
     const timeline = page.getByRole('region', { name: 'Investigation timeline', exact: true });
     await expect(timeline).toContainText('3001 retained events');
-    await expect(timeline.locator('.timeline-list article')).toHaveCount(50);
-    await timeline.getByRole('spinbutton', { name: 'Investigation timeline page number' }).fill('61');
+    await expect(timeline.locator('.timeline-list article')).toHaveCount(10);
+    const pages = timeline.getByRole('navigation', { name: 'Investigation timeline pages' });
+    await pages.getByRole('button', { name: 'Next' }).click();
+    await expect(pages.getByRole('status')).toHaveText('Page 2 of 301');
+    await pages.getByRole('button', { name: 'First result on this page' }).click();
+    await expect(timeline.locator('.timeline-list')).toBeFocused();
+    await expect(timeline.locator('.timeline-list article').first()).toBeInViewport();
+    await timeline.getByRole('spinbutton', { name: 'Investigation timeline page number' }).fill('301');
     await timeline.getByRole('navigation', { name: 'Investigation timeline pages', exact: true }).getByRole('button', { name: 'Go', exact: true }).press('Enter');
     await expect(timeline.locator('.timeline-list article')).toHaveCount(1);
     await timeline.getByRole('combobox', { name: 'Event time', exact: true }).selectOption('7d');
