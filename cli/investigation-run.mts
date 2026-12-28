@@ -423,6 +423,24 @@ export function previewInvestigationRecipe(recipe: RunnableInvestigationPlanReci
   } as const;
 }
 
+/** Whether a selected file already holds a saved run. Its recipe, subject and steps are checked when it is resumed. */
+export function holdsInvestigationRun(input: string): boolean {
+  const text = input.replace(/^\uFEFF/u, '');
+  try {
+    scanBoundedJson(text);
+    const root = JSON.parse(text) as unknown;
+    return Boolean(root && typeof root === 'object' && 'schema' in root && root.schema === CLI_INVESTIGATION_RUN_SCHEMA);
+  } catch { return false; }
+}
+
+/** Read the exact text of a finished run as the next run would. Returns the failed step which that run would retry, if there is one. */
+export function readBackInvestigationRun(recipe: RunnableInvestigationPlanRecipe, subjectValue: string, content: string, generatedAt: string): string | null {
+  try { return prepareInvestigationInvocation(recipe, subjectValue, { resumeInput: content, generatedAt }).prior.retryableStepId; }
+  catch (cause) {
+    throw new CliUsageError(`This run cannot be resumed from its output, so none was written. ${cause instanceof CliUsageError ? cause.message : 'Its retained steps could not be read back.'}`);
+  }
+}
+
 export function formatInvestigationPreview(document: ReturnType<typeof previewInvestigationRecipe>): string {
   return [
     `Workflow preview: ${document.recipe}`, `Subject: ${document.subject}`,

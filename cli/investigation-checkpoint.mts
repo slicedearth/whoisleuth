@@ -12,5 +12,8 @@ export async function prepareInvestigationCheckpoint(options: Readonly<{
     ...options, source: options.resumeSource, label: 'Workflow state',
     maximumInputBytes: MAX_INVESTIGATION_RUN_BYTES, maximumOutputBytes: MAX_INVESTIGATION_RUN_BYTES,
   });
-  return Object.freeze({ resumeInput: checkpoint.sourceInput, publish: checkpoint.publish, release: checkpoint.release });
+  return Object.freeze({
+    resumeInput: checkpoint.sourceInput, replacedInput: checkpoint.destinationInput,
+    publish: checkpoint.publish, release: checkpoint.release,
+  });
 }

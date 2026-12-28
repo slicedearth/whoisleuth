@@ -237,11 +237,12 @@ output, and `registrar-route` lists the catalogue offline.
 Packet preflight checks the selected evidence, recipient scope, privacy,
 redactions, authority, freshness and contradictions, and drafts stay available
 with cautions. Authorisation covers the exact inputs you reviewed: changing a
-confirmation, or any material change, means authorising again.
-**Packet authorisation status** explains the next step and links to it, and
-**View full readiness matrix** shows every check. Generating a packet is a local
-export; WHOISleuth does not send it, and neither preparing nor exporting a packet
-or file package records delivery.
+confirmation, or any material change, means authorising again. **Packet
+authorisation status** explains the next step and links to it, and **View full
+readiness matrix** shows every check. A packet holds up to 20 evidence pins. If
+you select more, the packet stays blocked until you clear some; none are left
+out for you. Generating a packet is a local export; WHOISleuth does not send it,
+and neither preparing nor exporting a packet or file package records delivery.
 
 In the packet's **Review** phase, **Prepare original files separately** lets you
 choose original files, then **Check selected originals** against their recorded

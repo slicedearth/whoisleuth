@@ -47,7 +47,7 @@ test('readiness maps missing evidence and authority to their existing controls',
 });
 
 test('blocked input and lost-operation explanations remain separate from confirmation and material state', () => {
-  for (const [id, target] of [['required_incident_fields', 'incident'], ['packet_action', 'recipient']] as const) {
+  for (const [id, target] of [['required_incident_fields', 'incident'], ['packet_action', 'recipient'], ['evidence_pins', 'evidence']] as const) {
     const state = casePacketApprovalState({ ...ready, preflight: { canExport: false, checks: [{ id, state: 'block', label: 'Required', detail: 'Review this input.' }] } });
     assert.equal(state.target, target);
     assert.equal(state.message, 'Review this input.');

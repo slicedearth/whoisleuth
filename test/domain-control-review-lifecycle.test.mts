@@ -9,6 +9,8 @@ import * as monitorModule from '../cli/domain-control-monitor.mts';
 import * as cliReviewModule from '../cli/domain-control-observations.mts';
 import { formatJsonDocument } from '../cli/formatters/json.mts';
 import * as jsonFormatterModule from '../cli/formatters/json.mts';
+import { validateWorkflowResult } from '../cli/investigation-artifacts.mts';
+import { buildInvestigationPlan } from '../cli/investigation-plan.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import * as nodeReviewModule from '../lib/domain-control-manifest.mts';
@@ -171,6 +173,42 @@ describe('domain-control review schema lifecycle', () => {
     assert.equal(cliReviewModule.buildCliDomainControlReview(
       rawById.get('cli-domain-control-review-input-v1')!, GENERATED_AT,
     ).version, CLI_DOMAIN_CONTROL_REVIEW_VERSION);
+  });
+
+  test('reads back a review of CAA records that name no issuer', () => {
+    const caa = (values: readonly string[]) => nodeReviewModule.buildDomainControlManifest({
+      schema: DOMAIN_CONTROL_MANIFEST_INPUT_SCHEMA, version: DOMAIN_CONTROL_MANIFEST_INPUT_VERSION,
+      expiresAt: '2026-09-20T00:00:00.000Z', entries: [{ domain: 'example.test', caa: values }],
+    }, '2026-08-19T00:00:00.000Z');
+    const field = (review: { domains: readonly { comparisons: readonly { field: string; desired: readonly string[]; state: string }[] }[] }) =>
+      review.domains[0]!.comparisons.find((item) => item.field === 'caa')!;
+    for (const values of [
+      ['0 issue ";"'], ['0 issue ;'], ['0 issuewild ";"'], ['128 issue "ca.example;"'], ['0 issue ";"', '0 issuewild ca.example', '0 iodef mailto:review@example.test'],
+      ['0 issue "ca.example; policy=ev"'], ['0 issue ca.example'],
+    ]) {
+      const manifest = caa(values);
+      const review = nodeReviewModule.reviewDomainControlManifest({
+        schema: DOMAIN_CONTROL_REVIEW_INPUT_SCHEMA, version: DOMAIN_CONTROL_REVIEW_VERSION, manifest,
+        observations: [{ domain: 'example.test', fields: { caa: { state: 'observed', values, source: 'Saved DNS evidence', observedAt: GENERATED_AT } } }],
+      }, GENERATED_AT);
+      const saved = JSON.parse(formatJsonDocument(review));
+      assert.deepEqual(nodeReviewModule.validateDomainControlReviewDocument(saved), review, values.join(', '));
+      assert.equal(field(review).state, 'aligned');
+      assert.deepEqual(field(review).desired, manifest.entries[0]!.caa);
+      const step = buildInvestigationPlan('owned-domain-review', 'example.test', GENERATED_AT).steps.find((item) => item.command === 'domain-control')!;
+      assert.equal(validateWorkflowResult(step, saved, false).version, DOMAIN_CONTROL_REVIEW_VERSION);
+
+      // Only a CAA record in its own canonical form may keep that ending.
+      for (const change of [(item: string) => ` ${item}`, (item: string) => `${item}  `, (item: string) => `${item}\n`]) {
+        const altered = structuredClone(saved);
+        field(altered).desired = [change(field(altered).desired[0]!)];
+        assert.throws(() => nodeReviewModule.validateDomainControlReviewDocument(altered), /canonical/u);
+      }
+      const elsewhere = structuredClone(saved);
+      elsewhere.domains[0].comparisons.find((item: { field: string }) => item.field === 'mx').observed = ['0 issue ; '];
+      assert.throws(() => nodeReviewModule.validateDomainControlReviewDocument(elsewhere), /canonical/u);
+    }
+    assert.throws(() => caa(['0 issue ""']));
   });
 
   test('validates supported supplied manifest order and maximum DS and CAA presentations', () => {

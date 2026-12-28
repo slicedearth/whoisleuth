@@ -16,9 +16,7 @@
   import type { BrowserCaptureAttachmentReview } from '#lib/investigation-package-worker-model.ts';
   import { supportsArtifactPreview } from '#lib/artifact-preview.ts';
   import { MAX_INVESTIGATION_MANIFEST_ARTIFACTS } from '../../../../packages/investigation/investigation-manifest.mts';
-  import { retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
-  import { readCaseAttachment } from '../../../../packages/cases/case-attachment-model.mts';
-  import { sha256ArtifactBytes } from '../../../../packages/evidence/artifact-integrity.mts';
+  import { prepareCaptureAttachments, retainCaseAttachments, type SelectedCaseAttachment } from '#lib/case-attachments.ts';
   import type { PersistCaseOperation, PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { MAX_WEB_CAPTURE_MANIFEST_BYTES } from '../../../../packages/contracts/web-capture.mts';
   import CaptureComparison from './CaptureComparison.svelte';
@@ -158,24 +156,10 @@
     const generation = selectionGeneration, retainFiles = retainMatching;
     importing = true;
     try {
-      const files: SelectedCaseAttachment[] = [];
+      let files: readonly SelectedCaseAttachment[] = [];
       if (retainFiles) {
         if (!manifest) throw new Error('Select the capture manifest again before retaining its original bytes.');
-        const bytes = new Uint8Array(await manifest.arrayBuffer());
-        try {
-          files.push({ file: manifest, attachment: readCaseAttachment({ id: crypto.randomUUID(), fileName: manifest instanceof File ? manifest.name : 'capture-manifest.json',
-            mediaType: 'application/json', source: document.source.name, observedAt: null, retainedAt: new Date().toISOString(), byteLength: bytes.length, digestSha256: await sha256ArtifactBytes(bytes) }) });
-        } finally { bytes.fill(0); }
-        for (const [index, match] of (reviewed?.matches ?? []).entries()) {
-          if (match.state !== 'matched') continue;
-          const declaration = reviewed!.artifacts[index]!;
-          for (const id of match.matchingIds) {
-            const file = reviewed!.contents.get(id);
-            if (!file) throw new Error('A reviewed capture file is no longer available. Select the files again.');
-            files.push({ file, attachment: readCaseAttachment({ id: crypto.randomUUID(), fileName: declaration.fileName, mediaType: declaration.mimeType,
-              source: document.source.name, observedAt: declaration.observedAt, retainedAt: new Date().toISOString(), byteLength: declaration.bytes, digestSha256: `sha256:${declaration.sha256}` }) });
-          }
-        }
+        files = await prepareCaptureAttachments(manifest, document.source.name, reviewed, record.attachments?.length ?? 0);
       }
       if (generation !== selectionGeneration || record.id !== caseId) return;
       const success = retainFiles ? 'Imported capture metadata and retained the manifest and matching original files.' : 'Imported capture metadata. Original files were not retained.';
@@ -271,7 +255,7 @@
             <CaptureComparison active={visible && open} left={attachments} caseDomain={record.domain} {persist} {mutationBusy} />
           {/if}
           <label class="retain-files"><input type="checkbox" bind:checked={retainMatching} disabled={importing || checking || mutationBusy}> Retain this manifest and verified matching files in this workspace</label>
-          <p>{retainMatching ? 'The selected originals are stored unchanged using this workspace’s storage and encryption. Unmatched files are not included; you can retain them separately under Retained files.' : 'Only summaries and declared digests enter the Case. Retain the manifest to preserve its full page-observation set; otherwise originals stay in page memory.'} Matching bytes do not authenticate the capture or establish its accuracy.</p>
+          <p>{retainMatching ? 'The selected originals are stored unchanged using this workspace’s storage and encryption. Equal copies of a file are kept once. Unmatched files are not included; you can retain them separately under Retained files.' : 'Only summaries and declared digests enter the Case. Retain the manifest to preserve its full page-observation set; otherwise originals stay in page memory.'} Matching bytes do not authenticate the capture or establish its accuracy.</p>
           <div class="actions"><button class="primary" type="button" onclick={() => void importManifest()} disabled={importing || checking || mutationBusy}>{importing ? 'Importing…' : 'Import into this Case'}</button><button class="btn" type="button" onclick={clearPreview} disabled={importing}>Cancel</button></div>
         </section>
       {/if}

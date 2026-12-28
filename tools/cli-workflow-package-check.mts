@@ -60,9 +60,37 @@ export async function checkInstalledCliWorkflows(repositoryRoot: string, tempora
     || reviewedHandoff.completedSteps.length !== 3 || reviewedHandoff.networkApprovedForThisRun !== false) {
     throw new TypeError('Installed handoff did not finish offline after the selected review confirmation.');
   }
+  await checkInstalledWorkflowFiles(temporaryRoot, handoffEvidence, handoffCases, run);
   await checkInstalledIntakeAndContext(repositoryRoot, temporaryRoot, run);
   await checkInstalledLocalMmdb(repositoryRoot, temporaryRoot, run);
   await checkInstalledDomainFeed(temporaryRoot, run);
+}
+
+/** Saved workflow files through a failed step, its retry and a refused text report. Each file is read back by the installed command. */
+async function checkInstalledWorkflowFiles(temporaryRoot: string, evidence: string, cases: string, run: RunInstalledCli): Promise<void> {
+  const state = path.join(temporaryRoot, 'handoff-run.json');
+  const recipe = ['workflow-run', 'evidence-handoff', 'Example review'], save = ['--json', '--output', state];
+  const saved = async () => record(JSON.parse(await readFile(state, 'utf8')), 'Saved workflow file');
+  const steps = async (label: string) => {
+    const preview = record(JSON.parse(await run([...recipe, '--resume', state, '--preview', '--json'], label)), 'Saved workflow preview');
+    if (preview.recipe !== 'evidence-handoff' || preview.subject !== 'example review' || !Array.isArray(preview.steps)) throw new TypeError('A saved workflow file lost its identity.');
+    return preview.steps.map(step => record(step, 'Saved workflow step').state).join();
+  };
+  // Lookup evidence can be verified, but it holds no Cases to package.
+  const failed = await run([...recipe, '--select', `verify=${evidence}`, '--select', `package=${evidence}`, '--confirm-review', 'package', ...save],
+    'offline failed workflow step', 2, /The checkpoint was saved\./u);
+  const document = await saved();
+  if (failed || document.schema !== CLI_INVESTIGATION_RUN_SCHEMA || document.version !== CLI_INVESTIGATION_RUN_VERSION || document.state !== 'step_failed'
+    || await steps('offline failed workflow preview') !== 'retained_complete,retryable_failure,remaining') {
+    throw new TypeError('An installed workflow did not save its completed work and the failed step to retry.');
+  }
+  const before = await readFile(state, 'utf8');
+  await run([...recipe, '--resume', state, '--output', state, '--force'], 'offline text report over a saved workflow', 2, /--json/u);
+  if (await readFile(state, 'utf8') !== before) throw new TypeError('An installed text report replaced a saved workflow.');
+  await run([...recipe, '--resume', state, '--select', `package=${cases}`, '--confirm-review', 'package', ...save, '--force'], 'offline failed step retry');
+  if (await steps('offline retried workflow preview') !== 'retained_complete,retained_complete,remaining') throw new TypeError('An installed workflow did not retry its failed step.');
+  await run([...recipe, '--resume', state, '--confirm-review', 'lint', ...save, '--force'], 'offline workflow completion in place');
+  if ((await saved()).state !== 'complete') throw new TypeError('An installed workflow did not finish from its own saved file.');
 }
 
 /** Exercise the compiled reader's self-module worker without a database download. */

@@ -301,6 +301,9 @@ fixtures unchanged and add an independent current fixture when required.
 Declare its format and limits in the [collection manifest](packages/contracts/browser-local-collection-manifest.mts),
 then implement its adapter in
 [browser-local-data-definitions.ts](frontend/src/lib/browser-local-data-definitions.ts).
+A collection that the local application also saves takes its reader from
+[local-data-documents.mts](packages/workspace/local-data-documents.mts), so that opening
+a workspace and `--check-contents` accept the same records.
 Document and decoded-record types derive from the adapter; ordering derives from the manifest.
 Archive membership is a separate privacy decision: unfinished drafts and other
 local recovery state must not become portable merely because they are saved.

@@ -276,6 +276,30 @@ test('view reads a browser evidence download exactly as browser replay does', as
   assert.notEqual(JSON.parse(lookup.stdout).schema, CLI_LOOKUP_EVIDENCE_VIEW_SCHEMA);
 });
 
+test('view writes a saved Lookup only as JSON that view can open again', async t => {
+  const file = await files(t);
+  const lookup = JSON.parse(readFileSync(new URL('./fixtures/cli-lookup-v3.json', import.meta.url), 'utf8'));
+  const output = await file('copy.json', 'earlier copy');
+  // JSON written for a terminal escapes a line separator from three bytes to six.
+  const input = (character: string) => file('large.json', JSON.stringify({ ...lookup, extensionProbe: Array.from({ length: 1_600 }, () => character.repeat(1_000)) }));
+
+  const plain = await input('a');
+  const saves = await cli(['view', plain, '--json', '--output', output, '--force']);
+  assert.equal(saves.code, EXIT_CODES.SUCCESS, saves.stderr);
+  const copy = readFileSync(output, 'utf8');
+  assert.equal((await cli(['view', output, '--json'])).stdout, copy);
+
+  const separators = await input('\u2028');
+  assert.equal((await cli(['view', separators])).code, EXIT_CODES.SUCCESS, 'the source itself is within the reading limit');
+  for (const destination of [[], ['--output', output, '--force']]) {
+    const refused = await cli(['view', separators, '--json', ...destination]);
+    assert.equal(refused.code, EXIT_CODES.USAGE);
+    assert.equal(refused.stdout, '');
+    assert.match(refused.stderr, /can be opened again/u);
+  }
+  assert.equal(readFileSync(output, 'utf8'), copy);
+});
+
 test('view reports invalid evidence exports as usage errors without output', async t => {
   const file = await files(t);
   const evidence = JSON.parse(await cliExport(file, 'saved', saved, EARLIER));

@@ -4,7 +4,9 @@ import { captureRetainedFiles, readRetainedFileReference, type RetainedFileInput
 import { MAX_SELECTED_FILES } from '../../../packages/contracts/selected-file-limits.mts';
 import { BROWSER_LOCAL_COLLECTION_MANIFEST } from '../../../packages/contracts/browser-local-collection-manifest.mts';
 import {
+  LocalDataDocumentError,
   localDataRecordContent as canonicalRecordContent,
+  rebuildLocalDataDocument,
   type LocalDataStoredRecord as BrowserLocalStoredRecord,
   type LocalDataManifest as BrowserLocalCollectionManifest,
   type LocalDataCapture as CapturedLocalDataCollection,
@@ -557,22 +559,13 @@ export async function readLocalDataRecords<Item, Result>(
 export function reconstructLocalDataDocument<T>(
   definition: LocalDataCollectionDefinition<T>, manifest: BrowserLocalCollectionManifest, decoded: LocalDataRecord[], measured = false,
 ): MeasuredLocalDataDocument<T> {
-  let document: T, savedBytes: (() => number) | undefined, measure: (() => unknown) | undefined;
   try {
-    const raw = definition.join(decoded, manifest.schemaVersion);
-    if (definition.open) ({ document, serializedBytes: savedBytes, measure } = definition.open(raw));
-    else document = definition.normalize(raw);
+    const { document, measure } = rebuildLocalDataDocument(definition, manifest, decoded);
+    return { document, ...(measured ? measurementOf(measure) : {}) };
   } catch (cause) {
-    throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} could not be reconstructed.`, { cause });
+    if (cause instanceof LocalDataDocumentError) throw new BrowserLocalDataError(cause.code, cause.message, { cause: cause.cause });
+    throw cause;
   }
-  const current = manifest.schemaVersion === definition.schemaVersion;
-  if (!(current && savedBytes?.() === manifest.serializedBytes)) {
-    const serializedBytes = assertSerializedBound(definition.serialize(document), definition.maximumBytes, definition.label);
-    if (current && serializedBytes !== manifest.serializedBytes) {
-      throw new BrowserLocalDataError('LOCAL_DATA_INTEGRITY', `${definition.label} byte count does not match its verified manifest.`);
-    }
-  }
-  return { document, ...(measured ? measurementOf(measure) : {}) };
 }
 
 function measurementOf(measure: (() => unknown) | undefined): Readonly<{ measurement?: unknown }> {

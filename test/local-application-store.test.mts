@@ -9,10 +9,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
 import { checkLocalApplicationContents, checkLocalApplicationWorkspace, LocalApplicationStore, LocalWorkspaceError, LOCAL_WORKSPACE_FILE } from '../lib/local-application-store.mts';
-import { BrowserLocalDataError, BrowserLocalDataProvider } from '../frontend/src/lib/browser-local-data.ts';
-import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
+import { BrowserLocalDataError, BrowserLocalDataProvider, type AnyLocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
+import { FILESYSTEM_COLLECTIONS, CASES_COLLECTION, CASE_DRAFTS_COLLECTION, SHORTLIST_COLLECTION, WATCHLISTS_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { encodeLocalApplicationCommit, decodeLocalApplicationCommit, LOCAL_APPLICATION_MAX_TRANSFER_BYTES } from '../packages/workspace/local-application-protocol.mts';
-import { localDataRecordContent, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
+import { localDataRecordContent, type LocalDataManifest, type LocalDataStorage, type LocalDataStorageCommit } from '../packages/workspace/local-data-storage.mts';
 import { CURRENT_CASE_TIME, currentCaseFixture } from './support/current-case.mts';
 import { caseStoreAtCapacity } from './workspace-backup-capacity-fixture.mts';
 import { MAX_CASE_STORE_BYTES } from '../packages/contracts/case-portability.mts';
@@ -426,6 +426,8 @@ test('a contents check finds records and files that lost their collection, throu
   };
   await rejects("DELETE FROM collections WHERE id='cases'", 'LOCAL_DATA_INTEGRITY', /^Cases: this collection could not be verified/u);
   await rejects("DELETE FROM collections WHERE id='cases'; DELETE FROM records WHERE collection='cases'", 'LOCAL_DATA_INTEGRITY', /^Cases: this collection could not be verified/u);
+  await rejects(`UPDATE collections SET manifest=replace(manifest,'"legacyKey":"${CASES_COLLECTION.legacyKey}"','"legacyKey":"another-key"') WHERE id='cases'`,
+    'LOCAL_DATA_INTEGRITY', /^Cases: this collection could not be verified/u);
   await rejects("INSERT INTO records VALUES ('unlisted','key',0,'{}',2)", 'LOCAL_DATA_INTEGRITY', /records that belong to no saved collection/u);
   await rejects("INSERT INTO collections VALUES ('unlisted','{}')", 'LOCAL_DATA_FUTURE_SCHEMA', /collection that this version does not recognise/u);
   // A collection that was never saved and an original that is not here are both ordinary.
@@ -436,6 +438,130 @@ test('a contents check finds records and files that lost their collection, throu
   const passed = command();
   assert.deepEqual([passed.status, passed.stderr], [0, '']);
   assert.match(passed.stdout, /contents check passed.*\n(?:.*\n)*Cases: 1 record, 0 of 1 original files/u);
+}));
+
+type SavedRecords = readonly Readonly<{ id: string; value: unknown }>[];
+
+/** Leave a collection as another writer could have: any records, with a digest that matches them, and any other metadata. */
+function replaceCollection(directory: string, collection: string, records: SavedRecords | null, change: Partial<LocalDataManifest>) {
+  const database = new DatabaseSync(path.join(directory, LOCAL_WORKSPACE_FILE));
+  try {
+    const manifest = JSON.parse(String(database.prepare('SELECT manifest FROM collections WHERE id=?').get(collection)!.manifest)) as LocalDataManifest;
+    let content: Partial<LocalDataManifest> = {};
+    if (records) {
+      const stored = records.map((item, ordinal) => {
+        const payload = JSON.stringify(item);
+        return { key: [collection, item.id] as [string, string], collection, lookupKey: item.id, ordinal, codec: 'json-v1', payload, payloadBytes: Buffer.byteLength(payload) };
+      });
+      database.prepare('DELETE FROM records WHERE collection=?').run(collection);
+      const insert = database.prepare('INSERT INTO records VALUES (?,?,?,?,?)');
+      for (const item of stored) insert.run(collection, item.lookupKey, item.ordinal, item.payload, item.payloadBytes);
+      content = { recordCount: stored.length, digest: createHash('sha256').update(localDataRecordContent(stored)).digest('base64url') };
+    }
+    database.prepare('UPDATE collections SET manifest=? WHERE id=?').run(JSON.stringify({ ...manifest, ...content, ...change }), collection);
+  } finally { database.close(); }
+}
+
+/** What the application does with one collection: null once it is open, or the reason that it is not. */
+async function openingProblem(directory: string, collection: string): Promise<string | null> {
+  const provider = providerFor(await LocalApplicationStore.open(directory));
+  const definitions: readonly AnyLocalDataCollectionDefinition[] = FILESYSTEM_COLLECTIONS;
+  try {
+    await provider.initialize(definitions);
+    await provider.readMany(definitions.filter(({ id }) => id === collection));
+    return null;
+  } catch (cause) { return cause instanceof BrowserLocalDataError ? cause.code : String(cause); }
+  finally { await provider.close(); }
+}
+
+test('a contents check refuses the same saved metadata and records that the application cannot open', async () => withWorkspace(async directory => {
+  const provider = providerFor(await LocalApplicationStore.open(directory, { create: true }));
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [currentCaseFixture()], result: null }));
+  } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), sound = await readFile(file);
+  assert.equal(await openingProblem(directory, 'cases'), null);
+  assert.equal((await checkLocalApplicationContents(directory)).length, FILESYSTEM_COLLECTIONS.length);
+  await writeFile(file, sound);
+  const size = async (id: string) => {
+    const store = await LocalApplicationStore.open(directory);
+    try { return (await store.manifests([id]))[0]!.serializedBytes; } finally { store.close(); }
+  };
+  const caseBytes = await size('cases'), watchlistBytes = await size('watchlists');
+  const alterations: readonly (readonly [collection: string, label: string, records: SavedRecords | null, change: Partial<LocalDataManifest>])[] = [
+    ['cases', 'Cases', null, { serializedBytes: caseBytes + 1 }],
+    ['cases', 'Cases', null, { serializedBytes: caseBytes - 1 }],
+    ['cases', 'Cases', null, { legacyKey: 'another-key' }],
+    ['watchlists', 'Watchlists', null, { serializedBytes: watchlistBytes + 1 }],
+    // The digest matches these records. The first cannot be read, and the second would be left out of the opened document.
+    ['case_drafts', CASE_DRAFTS_COLLECTION.label, [{ id: 'draft', value: {} }], {}],
+    ['watchlists', WATCHLISTS_COLLECTION.label, [{ id: 'Fixture', value: 'not a watchlist' }], { serializedBytes: watchlistBytes + 40 }],
+    ['shortlist', SHORTLIST_COLLECTION.label, [{ id: 'example.invalid ', value: { domain: 'example.invalid' } }], {}],
+  ];
+  for (const [collection, label, records, change] of alterations) {
+    await writeFile(file, sound);
+    replaceCollection(directory, collection, records, change);
+    const altered = await readFile(file);
+    await assert.rejects(checkLocalApplicationContents(directory), (cause: unknown) => cause instanceof LocalWorkspaceError
+      && cause.code === 'LOCAL_DATA_INTEGRITY' && cause.message.startsWith(`${label}: this collection could not be verified`), `${collection} ${JSON.stringify(change)}`);
+    assert.deepEqual(await readFile(file), altered, 'the check wrote nothing');
+    assert.equal(await openingProblem(directory, collection), 'LOCAL_DATA_INTEGRITY', `${collection} ${JSON.stringify(change)}`);
+  }
+}));
+
+test('a contents check compares each original with the length that its Case records, apart from a missing one', async () => withWorkspace(async directory => {
+  const provider = providerFor(await LocalApplicationStore.open(directory, { create: true }));
+  const bytes = new TextEncoder().encode('original fixture'), reference = { digestSha256: `sha256:${sha(bytes)}`, byteLength: bytes.byteLength };
+  const attached = (byteLength: number) => currentCaseFixture({ attachments: [{ ...reference, byteLength, id: 'attachment', fileName: 'evidence.txt',
+    mediaType: 'application/octet-stream', source: null, observedAt: null, retainedAt: CURRENT_CASE_TIME }] });
+  try {
+    await provider.initialize(FILESYSTEM_COLLECTIONS);
+    await provider.update(CASES_COLLECTION, () => ({ document: [attached(bytes.byteLength)], result: null }), { files: [{ reference, file: new Blob([bytes]) }] });
+  } finally { await provider.close(); }
+  const files = async () => (await checkLocalApplicationContents(directory)).find(({ label }) => label === 'Cases')?.files;
+  assert.deepEqual(await files(), { checked: 1, missing: 0 });
+  for (const length of [bytes.byteLength + 1, bytes.byteLength - 1]) {
+    const item = attached(length);
+    replaceCollection(directory, 'cases', [{ id: item.id, value: item }], { serializedBytes: Buffer.byteLength(serializeCaseStore([item])) });
+    assert.equal(await openingProblem(directory, 'cases'), null, 'only the original differs');
+    await assert.rejects(files(), { code: 'LOCAL_DATA_INTEGRITY', message: /^Cases: an original file does not have the length that its Case records/u });
+  }
+  const database = new DatabaseSync(path.join(directory, LOCAL_WORKSPACE_FILE));
+  try { database.exec('DELETE FROM files'); } finally { database.close(); }
+  assert.deepEqual(await files(), { checked: 0, missing: 1 });
+}));
+
+test('a contents check accepts every earlier format that the application still opens, without migrating it', async () => withWorkspace(async directory => {
+  const provider = providerFor(await LocalApplicationStore.open(directory, { create: true }));
+  try { await provider.initialize(FILESYSTEM_COLLECTIONS); } finally { await provider.close(); }
+  const file = path.join(directory, LOCAL_WORKSPACE_FILE), empty = await readFile(file);
+  const fixture = async (name: string) => JSON.parse(await readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
+  const identified = (items: readonly { id: string }[]): SavedRecords => items.map(value => ({ id: value.id, value }));
+  const earlier: [collection: string, version: number, records: SavedRecords][] = [];
+  for (let version = 12; version < CASES_COLLECTION.schemaVersion; version++) {
+    earlier.push(['cases', version, identified((await fixture(`case-lifecycle/browser-case-v${version}.json`)).cases)]);
+  }
+  const populated = (await fixture('workspace-populated-v5-public.json')).sections, sourced = (await fixture('workspace-source-provenance-v8-public.json')).sections;
+  const baseline = (await fixture('workspace-html-baseline-v8-public.json')).sections;
+  earlier.push(['brand_profiles', populated.brandProfiles.version, identified(populated.brandProfiles.profiles)],
+    ['relationship_observations', sourced.relationshipObservations.version, identified(sourced.relationshipObservations.observations)],
+    ['bulk_sessions', sourced.bulkSessions.version, identified(sourced.bulkSessions.sessions)],
+    ['website_snapshots', baseline.websiteSnapshots.version, identified(baseline.websiteSnapshots.snapshots)],
+    ['watchlists', 2, []], ['analyst_review_state', 1, []]);
+  for (const [collection, version, records] of earlier) {
+    await writeFile(file, empty);
+    // The recorded size is what the earlier writer measured, which the current writer cannot repeat.
+    replaceCollection(directory, collection, records, { schemaVersion: version, serializedBytes: 1 });
+    const saved = await readFile(file), definition = FILESYSTEM_COLLECTIONS.find(({ id }) => id === collection)!;
+    const found = (await checkLocalApplicationContents(directory)).find(({ label }) => label === definition.label);
+    assert.deepEqual([found?.records, found?.savedVersion, found?.currentVersion], [records.length, version, definition.schemaVersion], `${collection} ${version}`);
+    assert.deepEqual(await readFile(file), saved, 'the check migrated nothing');
+    assert.equal(await openingProblem(directory, collection), null, `${collection} ${version}`);
+    // The same records under a version that no reader supports.
+    replaceCollection(directory, collection, records, { schemaVersion: definition.schemaVersion + 1 });
+    await assert.rejects(checkLocalApplicationContents(directory), { code: 'LOCAL_DATA_FUTURE_SCHEMA' });
+  }
 }));
 
 test('a damaged database fails the contents check, and opening it says what to do, without rewriting it', async () => withWorkspace(async directory => {

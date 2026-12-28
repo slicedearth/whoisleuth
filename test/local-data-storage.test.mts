@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import * as fc from 'fast-check';
 import { BrowserLocalDataError, BrowserLocalDataProvider, prepareLocalDataContent, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
 import { localDataManifestMatches, type LocalDataCapture, type LocalDataStorage, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { reconstructLocalDataDocument } from '../frontend/src/lib/browser-local-data-content.ts';
 import { BROWSER_LOCAL_COLLECTIONS, CASES_COLLECTION } from '../frontend/src/lib/browser-local-data-definitions.ts';
 import { deferred } from './deferred.mts';
 import { fastCheckParameters } from './helpers/fast-check-config.mts';
@@ -29,6 +30,28 @@ test('the established storage entry point preserves codec, error and preparation
   assert.equal(entry.plaintextJsonCodec, content.plaintextJsonCodec);
   assert.equal(entry.prepareLocalDataContent, content.prepareLocalDataContent);
   assert.equal(entry.decodeLocalDataSnapshots, content.decodeLocalDataSnapshots);
+});
+
+test('reading a collection measures only text, within its limit and against its recorded size', async () => {
+  const store = memoryStorage(), provider = new BrowserLocalDataProvider({ storageAdapter: store.adapter });
+  await provider.initialize([DEFINITION]);
+  await provider.update(DEFINITION, () => ({ document: ['é\u2028'], result: null }));
+  const { manifest } = store.collections.get(DEFINITION.id)!;
+  const read = (serialize: () => unknown, changes: Partial<LocalDataCapture['manifest']> = {}) =>
+    reconstructLocalDataDocument<string[]>({ ...DEFINITION, serialize: serialize as () => string }, { ...manifest, ...changes }, [{ id: '0', value: 'é\u2028' }]);
+  const saved = JSON.stringify(['é\u2028']);
+  assert.deepEqual(read(() => saved).document, ['é\u2028']);
+  for (const value of [undefined, null, 9, {}, [saved], new String(saved)]) {
+    assert.throws(() => read(() => value), { name: 'BrowserLocalDataError', code: 'INVALID_LOCAL_DATA', message: 'Fixture records did not serialise to text.' });
+  }
+  const widest = 'é'.repeat(DEFINITION.maximumBytes / 2);
+  assert.deepEqual(read(() => widest, { serializedBytes: DEFINITION.maximumBytes }).document, ['é\u2028']);
+  for (const schemaVersion of [1, 0]) {
+    assert.throws(() => read(() => `${widest}a`, { schemaVersion }),
+      { name: 'BrowserLocalDataError', code: 'LOCAL_DATA_QUOTA', message: 'Fixture records exceeds its 1024-byte application limit.' });
+  }
+  assert.throws(() => read(() => `${saved} `), { name: 'BrowserLocalDataError', code: 'LOCAL_DATA_INTEGRITY', message: 'Fixture records byte count does not match its verified manifest.' });
+  assert.deepEqual(read(() => `${saved} `, { schemaVersion: 0 }).document, ['é\u2028'], 'an older format is measured only against the limit');
 });
 
 test('adapter commits construct the same valid manifest when the supplied clock is invalid', async () => {

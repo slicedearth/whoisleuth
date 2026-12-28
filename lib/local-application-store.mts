@@ -13,7 +13,7 @@ import {
   localApplicationCaptureValue, parseLocalApplicationJson, readLocalApplicationCapture,
   readLocalApplicationManifest,
 } from '../packages/workspace/local-application-protocol.mts';
-import { localDataManifestMatches, type LocalDataCapture, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
+import { localDataManifestMatches, rebuildLocalDataDocument, type LocalDataCapture, type LocalDataDocumentReader, type LocalDataManifest, type LocalDataStorageCommit, type LocalDataStoredBinary } from '../packages/workspace/local-data-storage.mts';
 import { FILESYSTEM_COLLECTION_MANIFEST } from '../packages/contracts/browser-local-collection-manifest.mts';
 import { boundedJsonLimitsForBytes, parseBoundedJson } from '../packages/analysis/bounded-json.mts';
 import { LocalWorkspaceError } from './local-application-errors.mts';
@@ -59,13 +59,21 @@ function openingFailure(cause: unknown): unknown {
   return cause;
 }
 
-function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
-  const maximumBytes = localApplicationCollection('cases').maximumBytes;
+function savedRecords(capture: LocalDataCapture): { id: string; value: unknown }[] {
+  const maximumBytes = localApplicationCollection(capture.manifest.collection).maximumBytes;
   const options = { maximumBytes, limits: boundedJsonLimitsForBytes(maximumBytes) };
-  const originals = capture.records.map(stored => {
-    const decoded = exact(parseBoundedJson(stored.payload, options), ['id', 'value'], 'Case record');
-    const value = record(decoded.value, 'Case');
-    if (decoded.id !== stored.lookupKey || value.id !== decoded.id) throw new TypeError('Invalid saved Case identity.');
+  return capture.records.map(({ lookupKey, payload }) => {
+    const { id, value } = exact(parseBoundedJson(payload, options), ['id', 'value'], 'Saved record');
+    if (id !== lookupKey) throw new TypeError('Invalid saved record identity.');
+    return { id: lookupKey, value };
+  });
+}
+
+/** Digest and declared length of every original that the saved Cases refer to. */
+function caseFileReferences(capture: LocalDataCapture): Map<string, number> {
+  const originals = savedRecords(capture).map(saved => {
+    const value = record(saved.value, 'Case');
+    if (value.id !== saved.id) throw new TypeError('Invalid saved Case identity.');
     return value;
   });
   const { cases } = normalizeCaseStore({ version: capture.manifest.schemaVersion, cases: originals });
@@ -296,11 +304,19 @@ export class LocalApplicationStore {
     return Promise.all(values.map(readLocalApplicationCapture));
   }
 
-  /** Verify each collection and each original file in turn. Counts and formats only; no record content is returned. */
+  /**
+   * Verify each collection and each original file in turn, with the readers that open them in the application. Counts and
+   * formats only; no record content is returned.
+   */
   async contents(): Promise<readonly LocalWorkspaceContent[]> {
+    // Starting the application does not need these readers here, because its own pages load them.
+    const { LOCAL_DATA_DOCUMENT_READERS } = await import('../packages/workspace/local-data-documents.mts');
+    const readers: Readonly<Record<string, LocalDataDocumentReader | undefined>> = LOCAL_DATA_DOCUMENT_READERS;
     const found: LocalWorkspaceContent[] = [];
     let known = 0;
-    for (const { id, label, schemaVersion } of FILESYSTEM_COLLECTION_MANIFEST) {
+    for (const definition of FILESYSTEM_COLLECTION_MANIFEST) {
+      const { id, label, schemaVersion } = definition;
+      let problem = 'this collection could not be verified';
       try {
         if (!(await this.manifests([id]))[0]) {
           // A collection that was never saved has nothing here. Anything else lost its metadata, and starting the application would stop at it.
@@ -310,16 +326,27 @@ export class LocalApplicationStore {
           continue;
         }
         known += this.#count('records', id);
-        const [capture] = await this.capture([id]);
+        const capture = (await this.capture([id]))[0]!, { manifest } = capture, reader = readers[id];
+        if (!reader || manifest.legacyKey !== reader.legacyKey || capture.records.some(({ lookupKey }) => lookupKey.trim() !== lookupKey)) {
+          throw new TypeError('Unexpected saved collection metadata.');
+        }
+        rebuildLocalDataDocument({ ...definition, ...reader }, manifest, savedRecords(capture));
         let files: { checked: number; missing: number } | null = null;
         if (id === 'cases') {
           files = { checked: 0, missing: 0 };
-          for (const key of caseFileReferences(capture!).keys()) files[(await this.files('cases', [key]))[0] ? 'checked' : 'missing'] += 1;
+          for (const [key, declaredBytes] of caseFileReferences(capture)) {
+            const [original] = await this.files('cases', [key]);
+            if (original && original.payload.byteLength !== declaredBytes) {
+              problem = 'an original file does not have the length that its Case records';
+              throw new TypeError('Retained file length does not match its Case.');
+            }
+            files[original ? 'checked' : 'missing'] += 1;
+          }
         }
-        found.push(Object.freeze({ label, records: capture!.manifest.recordCount, savedVersion: capture!.manifest.schemaVersion, currentVersion: schemaVersion, files }));
+        found.push(Object.freeze({ label, records: manifest.recordCount, savedVersion: manifest.schemaVersion, currentVersion: schemaVersion, files }));
       } catch (cause) {
         if (cause instanceof LocalWorkspaceError && cause.code !== 'LOCAL_DATA_INTEGRITY' && cause.code !== 'LOCAL_DATA_BINARY_INTEGRITY') throw cause;
-        throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', `${label}: this collection could not be verified. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.`, { cause });
+        throw new LocalWorkspaceError('LOCAL_DATA_INTEGRITY', `${label}: ${problem}. Keep this folder as it is, then open a recovery copy or restore a workspace backup into a new folder.`, { cause });
       }
     }
     // The database can hold a collection that is not in this version's list. It was not verified, so the check cannot pass.

@@ -51,8 +51,10 @@ A partial collection
 pauses for review; resuming keeps that observation and does not collect it
 again. Later steps can finish without making the earlier evidence complete:
 the run still exits with code 4. Validation, usage and export failures remain
-failures and are retried on resume. Step diagnostics stay on stderr, separate
-from checkpoint JSON. New network steps still need `--approve-network`.
+failures and are retried on resume. If a step fails, a `--json --output` file
+still saves the completed steps and the failure, and the exit status is
+unchanged. Step diagnostics stay on stderr, separate from checkpoint JSON. New
+network steps still need `--approve-network`.
 
 Supply a hostname, not a URL, for a domain or candidate step. An empty
 resume file or a retained Lookup for a different hostname or collection
@@ -162,10 +164,14 @@ not source authenticity, truth or freshness. The checkpoint can contain
 selected local paths and evidence; review it before sharing.
 
 Use `--json --output state.json` for a resumable file, and add `--force` when
-replacing it. File output holds private adjacent `.workflow.lock` files for
-the selected resume and output paths until publication. Another writer is
-refused; changes to either file during execution prevent replacement. State
-files must be regular files without symbolic or additional hard links.
+replacing it. Without `--json`, a run refuses to replace a saved workflow,
+because a text report cannot be resumed. Checkpoint JSON is written on one line
+when only that fits the size that a resume accepts. If the result could not be
+resumed at all, the run fails without writing it to stdout or the file. File
+output holds private adjacent `.workflow.lock` files for the selected resume
+and output paths until publication. Another writer is refused; changes to
+either file during execution prevent replacement. State files must be regular
+files without symbolic or additional hard links.
 
 For long filenames the adjacent lock may use a digest of the name so it
 fits the same directory. Locks contain only a local process ID and are

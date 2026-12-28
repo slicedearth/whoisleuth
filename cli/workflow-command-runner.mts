@@ -5,7 +5,7 @@ import EXIT_CODES from './exit-codes.mts';
 import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { WorkflowStepInputs } from './investigation-artifacts.mts';
 import type { CliCommand } from './command-reference.mts';
-import { createBufferedOutput } from './output-file.mts';
+import { createBufferedOutput, formatReopenableJson } from './output-file.mts';
 import type { CliWorkflowContext, LookupDependency, CliDependencies } from './runner-types.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
@@ -22,6 +22,8 @@ export type WorkflowCommandDependencies = {
   environment?: TerminalEnvironment;
   signal?: AbortSignal;
   workflowResumeInput?: string;
+  /** The run that was just written ends in a failed step, and the resume reader accepts it. */
+  onRetryableWorkflow?: () => void;
   workflowQuestion?: (prompt: string) => Promise<string>;
   runUnifiedLookup?: LookupDependency;
   readExportInput?: (source?: string | null) => string | Promise<string>;
@@ -181,6 +183,7 @@ async function runMonitorOnceCommand(
   context.setFailureLabel('One-shot domain control review');
   const { MAX_OFFLINE_EVIDENCE_INPUT_BYTES } = await import('./offline-evidence-review.mts');
   const { formatDomainControlMonitor, runDomainControlMonitor } = await import('./domain-control-monitor.mts');
+  const { MAX_DOMAIN_CONTROL_MONITOR_INPUT_BYTES } = await import('../packages/contracts/domain-control-monitor.mts');
   const { formatCliJunit } = await import('./ci-report.mts');
   const { evaluateCliFailPolicies, formatFailPolicyNotice } = await import('./fail-policy.mts');
   let manifestInput: string;
@@ -220,7 +223,7 @@ async function runMonitorOnceCommand(
   }
   if (!args.quiet) {
     context.writeStdout(args.output === 'json'
-      ? formatJsonDocument(document)
+      ? formatReopenableJson(document, MAX_DOMAIN_CONTROL_MONITOR_INPUT_BYTES, 'The monitor checkpoint')
       : args.output === 'junit'
         ? formatCliJunit(document)
         : context.terminal(formatDomainControlMonitor(document), args.color));
@@ -264,7 +267,7 @@ async function runWorkflowRecipeCommand(
   context: CliWorkflowContext,
 ): Promise<number> {
   context.setFailureLabel('Investigation workflow');
-  const { MAX_INVESTIGATION_RUN_BYTES, formatInvestigationRun, investigationRunExitCode, runInvestigationRecipe,
+  const { MAX_INVESTIGATION_RUN_BYTES, formatInvestigationRun, investigationRunExitCode, readBackInvestigationRun, runInvestigationRecipe,
     previewInvestigationRecipe, formatInvestigationPreview } = await import('./investigation-run.mts');
   const input = (dependencies.stdin ?? process.stdin) as Parameters<typeof canReadInteractiveLine>[0];
   if (args.interactive && !canReadInteractiveLine(input, context.stderr, dependencies.environment)) {
@@ -329,11 +332,12 @@ async function runWorkflowRecipeCommand(
       }
     },
   });
-  if (!args.quiet) {
-    context.writeStdout(args.output === 'json'
-      ? formatJsonDocument(document)
-      : context.terminal(formatInvestigationRun(document), args.color));
-  }
+  if (!args.quiet && args.output === 'json') {
+    const content = formatReopenableJson(document, MAX_INVESTIGATION_RUN_BYTES, 'The workflow checkpoint');
+    const retryableStepId = readBackInvestigationRun(args.recipe, args.subject, content, document.generatedAt);
+    context.writeStdout(content);
+    if (retryableStepId !== null) dependencies.onRetryableWorkflow?.();
+  } else if (!args.quiet) context.writeStdout(context.terminal(formatInvestigationRun(document), args.color));
   return investigationRunExitCode(document);
 }
 

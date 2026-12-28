@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildCaseExport, mergeCases, normalizeCaseStore, projectCaseForAudience, serializeCaseStore, updateCase } from '../packages/cases/case-model.mts';
 import { buildCaseReport } from '../packages/cases/case-report.mts';
-import { buildCaseResponsePacket, buildCaseResponsePreflight, buildCaseResponseReviewDigest, buildCaseResponseReviewInputs, validateCaseResponseReviewInputs } from '../packages/cases/case-response-packet.mts';
+import { buildCaseResponsePacket, buildCaseResponsePreflight, buildCaseResponseReadiness, buildResponsePacketProfilePreview, buildCaseResponseReviewDigest, buildCaseResponseReviewInputs, validateCaseResponseReviewInputs } from '../packages/cases/case-response-packet.mts';
 import { correctionDelivery, deliveryReceiptForPacket, readCaseDeliveryPacketReceipt, readCasePacketCorrection } from '../packages/cases/case-packet-correction.mts';
 import { CASE_SELECTED_EVIDENCE_SOURCE_LIMITATION } from '../packages/cases/case-evidence-links.mts';
 import { buildCliCasePack, verifyCliCasePack } from '../cli/case-pack.mts';
@@ -16,7 +16,7 @@ import { applyCliCaseOperation } from '../cli/case-command.mts';
 import { parseCliArguments } from '../cli/arguments.mts';
 import { runCli } from '../cli/runner.mts';
 import { buildWorkspaceArchive, readWorkspaceArchive, mergeReadyWorkspaceArchiveData } from '../packages/workspace/workspace-archive.mts';
-import { CASE_SCHEMA_VERSION, CASE_RESPONSE_PACKET_SCHEMA, MAX_CASE_ACTIONS, serialiseCasePortableJson } from '../packages/contracts/case-portability.mts';
+import { CASE_SCHEMA_VERSION, CASE_RESPONSE_PACKET_SCHEMA, MAX_CASE_ACTIONS, MAX_CASE_EVIDENCE_PINS, MAX_RESPONSE_SELECTED_EVIDENCE, serialiseCasePortableJson } from '../packages/contracts/case-portability.mts';
 import { canonicalArtifactJsonV2 } from '../packages/evidence/artifact-integrity.mts';
 import { correctionFixture, CORRECTION_FIXTURE_TIME } from './case-delivery-correction-fixture.mts';
 
@@ -87,6 +87,46 @@ test('current correction evidence, recipient, purpose, route, privacy and author
   const expectedResponseContext = JSON.stringify(s.record);
   s.change({ note: 'New contrary evidence arrived while the preview was held.' });
   assert.throws(() => s.change({ action: s.correctionInput(delivery.event.id), expectedResponseContext }), /changed after preview/);
+});
+
+test('a packet holds 20 selected pins in any order, and a 21st is refused instead of dropped', async () => {
+  const s = correctionFixture(), delivery = await s.deliver(), action = append(s, delivery.event.id);
+  for (let index = 1; index <= MAX_RESPONSE_SELECTED_EVIDENCE; index += 1) {
+    s.change({ evidencePin: { label: `Further observation ${index}`, value: `Retained value ${index}`, source: 'Fixture review', completeness: 'complete', observedAt: CORRECTION_FIXTURE_TIME } });
+  }
+  const all = s.record.evidencePins.map(pin => pin.id), required = s.record.actions.find(item => item.id === action.id)!.correction!.evidencePinIds[0]!;
+  assert.equal(all.length, MAX_RESPONSE_SELECTED_EVIDENCE + 1);
+  const others = all.filter(id => id !== required), full = others.slice(1);
+  const preflight = (selectedEvidencePinIds: readonly unknown[]) =>
+    buildCaseResponsePreflight(s.record, { ...s.input(action.id), selectedEvidencePinIds }, s.time());
+
+  for (const selection of [[required, ...full], [...full, required], [...full, 'not-retained', full[0]!, required]]) {
+    assert.equal(preflight(selection).checks.find(row => row.id === 'evidence_pins')?.state, 'pass');
+    const { json } = await s.preparePacket(action.id, { selectedEvidencePinIds: selection });
+    assert.deepEqual(new Set(json.selectedEvidence.map(pin => pin.id)), new Set([required, ...full]));
+    validateOfflineArtifactStructure(CASE_RESPONSE_PACKET_SCHEMA, JSON.parse(JSON.stringify(json)));
+    assert.deepEqual(readCaseDeliveryPacketReceipt(JSON.parse(JSON.stringify(deliveryReceiptForPacket(json)))), deliveryReceiptForPacket(json));
+  }
+  const overlong = Array.from({ length: MAX_CASE_EVIDENCE_PINS + 1 }, (_, index) => all[index % full.length]!);
+  const refusals: readonly (readonly [selection: readonly string[], expected: RegExp])[] = [
+    [[required, ...others], /21 evidence pins are selected.*at most 20/u], [[...others, required], /21 evidence pins are selected.*at most 20/u],
+    [[...others, ...full, required], /21 evidence pins are selected.*at most 20/u], [overlong, /41 evidence selections.*at most 40/u],
+  ];
+  for (const [selection, expected] of refusals) {
+    const input = { ...s.input(action.id), selectedEvidencePinIds: selection }, blocked = preflight(selection);
+    assert.equal(blocked.canExport, false);
+    assert.equal(blocked.checks.find(row => row.id === 'evidence_pins')?.state, 'block');
+    assert.match(blocked.checks.find(row => row.id === 'evidence_pins')!.detail, expected);
+    // The draft stays readable and names the same reason.
+    assert.match(buildCaseResponseReadiness(s.record, input, s.time()).rows.find(row => row.id === 'selected_evidence')!.detail, expected);
+    assert.ok(buildResponsePacketProfilePreview(s.record, input).missingEvidence.some(item => expected.test(item)));
+    await assert.rejects(s.preparePacket(action.id, { selectedEvidencePinIds: selection }), expected);
+    assert.throws(() => buildCaseResponseReviewInputs(s.record, input, s.time()), expected);
+  }
+  assert.equal(preflight([null, 7, { id: required }, 'not a pin id']).checks.find(row => row.id === 'evidence_pins')?.state, 'caution');
+  const sent = await s.deliver(action.id, { selectedEvidencePinIds: [...full, required] });
+  const reloaded = normalizeCaseStore(JSON.parse(serializeCaseStore([s.record]))).cases[0]!;
+  assert.deepEqual(reloaded.actions.find(item => item.id === action.id)!.history.at(-1)!.packetReceipt, sent.receipt);
 });
 
 test('correction drafting and authorisation are not delivery, acceptance or independent restoration', async () => {

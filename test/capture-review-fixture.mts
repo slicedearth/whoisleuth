@@ -27,3 +27,11 @@ export function captureReviewFixture() {
   };
   return { manifest, screenshot, dom, manifestBytes: Buffer.from(JSON.stringify(manifest)) };
 }
+
+/** Captures of one page at different times that all declare the same screenshot bytes. */
+export function repeatedCaptureFixture(count: number) {
+  const { manifest, screenshot } = captureReviewFixture(), capture = manifest.captures[0]!;
+  const times = Array.from({ length: count }, (_, index) => new Date(Date.parse(WHEN) - index * 60_000).toISOString());
+  const captures = times.map(capturedAt => ({ ...capture, capturedAt, artifacts: [capture.artifacts[0]!] }));
+  return { screenshot, times, manifestBytes: Buffer.from(JSON.stringify({ ...manifest, captures })) };
+}

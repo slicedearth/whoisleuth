@@ -24,6 +24,7 @@
   import { caseInvestigationContext } from '../../../../packages/cases/case-incident-context.mts';
   import { caseResponseIncidentUrlDefaults } from '../../../../packages/cases/case-workflow-metadata.mts';
   import { caseTypeSummary } from '../../../../packages/cases/case-type-presentation.mts';
+  import { MAX_RESPONSE_SELECTED_EVIDENCE } from '../../../../packages/contracts/case-portability.mts';
   import type { CaseRecord } from '../cases.ts';
   import {
     buildCaseResponsePacket,
@@ -221,6 +222,8 @@
     };
   });
   const packetPreflight = $derived(packetReview.preflight);
+  const packetEvidenceCheck = $derived(packetPreflight.checks.find((check) => check.id === 'evidence_pins'));
+  const packetEvidenceCount = $derived(record.evidencePins.filter((pin) => packetSelectedEvidenceIds.includes(pin.id)).length);
   const packetProfilePreview = $derived(buildResponsePacketProfilePreview(record, packetInput()));
   const packetReadiness = $derived(packetReview.readiness);
   const packetReviewIsCurrent = $derived(Boolean(reviewState.digest) && reviewState.signature === packetMaterialSignature());
@@ -618,6 +621,7 @@
             packetEvidenceEdited = true;
             packetSelectedEvidenceIds = event.currentTarget.checked ? [...packetSelectedEvidenceIds, pin.id] : packetSelectedEvidenceIds.filter((id) => id !== pin.id);
           }}><CaseEvidenceFact {pin} /></label>{/each}{:else}<p class="notice">No evidence pins are retained in this Case. The draft will keep this unavailable.</p>{/if}</fieldset>
+          {#if record.evidencePins.length}<p class={packetEvidenceCheck?.state === 'block' ? 'notice' : 'packet-guidance'} aria-live="polite">{packetEvidenceCheck?.state === 'block' ? packetEvidenceCheck.detail : `${packetEvidenceCount} of at most ${MAX_RESPONSE_SELECTED_EVIDENCE} selected.`}</p>{/if}
           <p class="packet-guidance">Selected references use response-packet v{CASE_RESPONSE_PACKET_VERSION}; no new evidence is collected.</p>
         </section>
       {/if}
@@ -634,7 +638,7 @@
       {#if packetWizardStep === 2}
         <section id={`packet-wizard-step-${record.id}-4`} class="wizard-panel" tabindex="-1" aria-labelledby={`packet-wizard-title-${record.id}-4`}>
           <header><div><p class="eyebrow">Review</p><h4 id={`packet-wizard-title-${record.id}-4`}>Privacy, redaction and optional capture</h4></div><span>Phase 2</span></header>
-          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} {record} />{:else}<p>Complete the blocked incident and recipient inputs to preview the selected copy.</p>{/if}
+          {#if packetReview.material}<CasePacketDisclosure material={packetReview.material} {record} />{:else}<p>Complete the blocked incident, evidence and recipient inputs to preview the selected copy.</p>{/if}
           {#if packetReview.material}<CaseEvidenceLineage {record} pinIds={packetReview.material.selectedEvidence.map(pin => pin.id)} packet />{/if}
           {#if packetOpen && packetReview.material}<CasePacketAttachmentReview {record} material={packetReview.material} identity={packetMaterialSignature()} />{/if}
           <div class="privacy-review"><section><strong>Profile redactions</strong><ul>{#each packetProfilePreview.redactions as item}<li>{item}</li>{/each}</ul></section><section><strong>Profile exclusions</strong><ul>{#each packetProfilePreview.excludedEvidence as item}<li>{item}</li>{/each}</ul></section></div>

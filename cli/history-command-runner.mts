@@ -5,6 +5,7 @@ import { boundedCliErrorMessage, CliUsageError } from './errors.mts';
 import EXIT_CODES from './exit-codes.mts';
 import { formatJsonDocument } from '../packages/interchange/json-output.mts';
 import type { CliCommandContext } from './runner-types.mts';
+import { formatReopenableJson } from './output-file.mts';
 import { MAX_SAVED_LOOKUP_INPUT_BYTES, parseCliLookupDocument } from './saved-lookup.mts';
 import type { BoundedTextStream } from './bulk.mts';
 import type { TerminalEnvironment } from './terminal-presentation.mts';
@@ -90,7 +91,7 @@ async function runViewCommand(
     if (!args.quiet) context.writeStdout(args.output === 'json' ? formatJsonDocument(review) : context.terminal(formatCertificateEditionReview(review), args.color));
   } else if (browsing && browser) await browsing.browseLookupDocument(document, browser);
   else if (!args.quiet) context.writeStdout(args.output === 'json'
-    ? formatJsonDocument(document) : context.terminal(args.reading === 'plain'
+    ? formatReopenableJson(document, MAX_SAVED_LOOKUP_INPUT_BYTES, 'The saved Lookup as JSON') : context.terminal(args.reading === 'plain'
       ? (await import('./formatters/lookup-reading.mts')).plainSavedLookup(document)
       : (await import('./formatters/terminal.mts')).formatTerminalLookup(document, { detail: 'verbose' }), args.color));
   return EXIT_CODES.SUCCESS;

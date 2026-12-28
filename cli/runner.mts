@@ -386,6 +386,12 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
       });
       checkpoint = workflowCheckpoint;
       capturedSource = workflowCheckpoint.resumeInput;
+      if (args.output !== 'json' && workflowCheckpoint.replacedInput !== null) {
+        const { holdsInvestigationRun } = await import('./investigation-run.mts');
+        if (holdsInvestigationRun(workflowCheckpoint.replacedInput)) {
+          throw new CliUsageError('The output file holds a saved workflow, and a text report cannot be resumed. Add --json to update it, or choose another --output path.', 'conflicting_options');
+        }
+      }
     } else if (args.action === 'case') {
       const { prepareLocalDocumentWrite } = await import('./local-document-checkpoint.mts');
       const { MAX_EDITABLE_CASE_INPUT_BYTES, MAX_EDITABLE_CASE_OUTPUT_BYTES } = await import('../packages/contracts/case-portability.mts');
@@ -410,19 +416,23 @@ async function runCliCommand(argv: unknown, dependencies: CliDependencies = {}):
       checkpoint = indicatorCheckpoint;
       capturedSource = indicatorCheckpoint.sourceInput;
     }
+    // Only a run that was read back and ends in a failed step may be saved with a failing exit status.
+    let retryableWorkflow = false;
     const code = await runParsedCli(args, {
       ...dependencies, stdout: buffered.stream,
+      ...(args.action === 'workflow-run' ? { onRetryableWorkflow: () => { retryableWorkflow = true; } } : {}),
       ...(args.action === 'workflow-run' && args.resumeSource && capturedSource !== null
         ? { workflowResumeInput: capturedSource }
         : {}),
       ...(args.action === 'case' && capturedSource !== null ? { caseFileInput: capturedSource } : {}),
       ...(args.action === 'indicator-set' && capturedSource !== null ? { readArtifactInput: async () => capturedSource! } : {}),
     }, buffered.writeBinary);
-    if (code !== EXIT_CODES.SUCCESS && code !== EXIT_CODES.PARTIAL_FAILURE) return code;
+    if (code !== EXIT_CODES.SUCCESS && code !== EXIT_CODES.PARTIAL_FAILURE && !retryableWorkflow) return code;
     const content = buffered.value();
     if (checkpoint) {
       if (typeof content !== 'string') throw new TypeError('Local document output must be text.');
       await checkpoint.publish(content);
+      if (retryableWorkflow) write(stderr, 'The checkpoint was saved. Resuming it retries the failed step.\n');
     } else await (dependencies.writePrivateFile ?? writePrivateFile)(args.destination, content, {
       force: args.force === true,
       beforePublish: async () => { dependencies.signal?.throwIfAborted(); },

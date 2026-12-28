@@ -50,6 +50,12 @@ a known account channel. A reporting contact is not a recovery desk.
 
 ### Keep original files and rehearse recovery
 
+When you import a rendered capture and choose to retain its originals, the Case gets
+one file reference for the manifest and one for each attachment that the manifest
+declares and your files match. Captures that share the same bytes keep their own
+observation times. Selecting equal copies of a file adds no references. A Case holds
+up to 128 file references, and an import that needs more saves nothing.
+
 **Retained files** also accepts original files without a capture manifest. Check the
 file name, optional source and observation time, then choose **Retain selected
 files**. If a saved Case already retains a file with the same SHA-256 digest, the

@@ -15,7 +15,7 @@ import {
 } from './helpers';
 import { caseRecord, createCase, openCaseResponseWorkspace, openCasesView, openResponseEditor, openSeededTimelineCase } from './case-test-fixtures';
 import { addFixtureCasePin, caseWorkspaceActionStatus, currentActionFixture, openPacketWizardStep } from './case-response-fixtures';
-import { CASE_SCHEMA_VERSION } from '../packages/contracts/case-portability.mts';
+import { CASE_SCHEMA_VERSION, MAX_RESPONSE_SELECTED_EVIDENCE } from '../packages/contracts/case-portability.mts';
 import { readCaseAttachment } from '../packages/cases/case-attachment-model.mts';
 
 test.use({ timezoneId: 'UTC' });
@@ -61,6 +61,29 @@ test('packet suggestions apply once and do not replace deliberately cleared sele
   await expect(selectedPin).toBeChecked();
   await expect(selectedAction).toHaveValue(action.id);
   await expect(packet.getByLabel('Observed harm', { exact: true })).toHaveValue('');
+});
+
+test('packet evidence can be selected past the limit and is explained, not dropped', async ({ page }) => {
+  const at = '2026-09-10T10:00:00.000Z';
+  const pins = Array.from({ length: MAX_RESPONSE_SELECTED_EVIDENCE + 1 }, (_, index) => ({ id: `limit-pin-${index}`, checkpointId: null, field: 'http.status', category: 'http',
+    label: `Observation ${index + 1}`, value: 'A page was observed', source: 'Fixture review', sourceState: 'complete', sourceSchema: null,
+    observedAt: at, collectionDepth: 'deep', completeness: 'complete', truncated: false, transitionExpectation: null, limitations: [], createdAt: at }));
+  const record = caseRecord({ domain: 'packet-limit.example', evidencePins: pins });
+  await openSeededTimelineCase(page, record.domain, [record], CASE_SCHEMA_VERSION);
+  await openCaseResponseWorkspace(page, '', 'quick', 'Response');
+  const packet = page.locator('details[id^="case-response-preflight-"]');
+  await packet.locator('summary').click();
+  const selection = packet.getByRole('group', { name: 'Evidence selected for this exact packet', exact: true });
+  const count = packet.locator('.pin-references + p');
+  const choice = (index: number) => selection.getByRole('checkbox', { name: new RegExp(`^Pin ${index + 1}: `, 'u') });
+  for (let index = pins.length - 1; index > 0; index -= 1) await choice(index).check();
+  await expect(count).toHaveText(/^20 of at most 20/u);
+  await choice(0).check();
+  await expect(count).toContainText('21 evidence pins are selected');
+  await expect(selection.getByRole('checkbox', { checked: true })).toHaveCount(pins.length);
+  await choice(pins.length - 1).uncheck();
+  await expect(count).toHaveText(/^20 of at most 20/u);
+  await expect(choice(0)).toBeChecked();
 });
 
 test('an open Case updates due reviews as time advances without changing retained evidence', async ({ page }) => {

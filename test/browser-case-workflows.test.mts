@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createHash } from 'node:crypto';
 import { BrowserLocalDataError, BrowserLocalDataProvider, localDataUpdateResult, type BrowserLocalDataUpdater, type BrowserLocalDataUpdateOptions, type LocalDataCollectionDefinition } from '../frontend/src/lib/browser-local-data.ts';
-import { prepareCaseAttachmentFiles, readRetainedCaseFile, readRetainedCaseFiles, removeRetainedCaseAttachment, retainCaseAttachments } from '../frontend/src/lib/case-attachments.ts';
+import { prepareCaptureAttachments, prepareCaseAttachmentFiles, readRetainedCaseFile, readRetainedCaseFiles, removeRetainedCaseAttachment, retainCaseAttachments } from '../frontend/src/lib/case-attachments.ts';
 import { restoreRetainedCaseFile } from '../frontend/src/lib/case-attachment-recovery.ts';
 import { deleteCaseView, loadCaseViews, saveCaseView } from '../frontend/src/lib/case-views.ts';
-import { createCase, updateCase, type CaseRecord } from '../packages/cases/case-model.mts';
+import { createCase, normalizeCaseStore, serializeCaseStore, updateCase, type CaseRecord } from '../packages/cases/case-model.mts';
 import { emptyCaseViewsStore } from '../packages/workspace/case-views.mts';
 import { MAX_SELECTED_FILES, MAX_SELECTED_FILE_TOTAL_BYTES } from '../packages/contracts/selected-file-limits.mts';
 import type { CaseViewFilters } from '../packages/contracts/case-views-contract.mts';
@@ -30,6 +30,8 @@ import { prepareCaseTagBatch } from '../packages/cases/case-tag-batch.mts';
 import { clearWatchlists, deleteWatchlist } from '../frontend/src/lib/watchlists.ts';
 import { clearCtHistory, removeCtHistory } from '../frontend/src/lib/ct-history.ts';
 import { clearShortlist } from '../frontend/src/lib/shortlist.ts';
+import { runInvestigationPackageOperation, type BrowserCaptureAttachmentReview } from '../frontend/src/lib/investigation-package-worker-model.ts';
+import { repeatedCaptureFixture } from './capture-review-fixture.mts';
 import { LocalRecordConflictError } from '../frontend/src/lib/local-mutation-outcome.ts';
 import { normalizeWatchlistEntry } from '../packages/workspace/watchlist-history.mts';
 import { normalizeShortlistRecord } from '../packages/workspace/shortlist-model.mts';
@@ -551,6 +553,50 @@ test('selected files preserve exact bytes and independent provenance before one 
   assert.equal((await readRetainedCaseFiles(result.record.attachments!)).length, 2);
   await removeRetainedCaseAttachment(record.id, result.record.attachments![0]!);
   assert.deepEqual((state.documents.get('cases') as CaseRecord[])[0]!.attachments?.map(item => item.id), ['independent-reference']);
+});
+
+/** A capture manifest with the selected attachments, reviewed as the Case page does. */
+async function reviewCapture(manifest: Blob, files: Blob[]): Promise<BrowserCaptureAttachmentReview> {
+  const response = await runInvestigationPackageOperation({ kind: 'capture', input: { manifest, files } });
+  if (response.kind !== 'capture') assert.fail('Expected a capture review.');
+  return response.result;
+}
+
+test('retained captures keep one reference for each declared observation, however many equal copies are selected', async t => {
+  const record = createCase({ domain: 'capture.example' }, NOW);
+  const state = localStore(t, []);
+  for (const [captures, copies] of [[1, 1], [2, 1], [1, 2], [2, 2], [12, 12]] as const) {
+    const label = `${captures} captures with ${copies} copies`;
+    const { manifestBytes, screenshot, times } = repeatedCaptureFixture(captures), manifest = new File([manifestBytes], 'manifest.json');
+    const review = await reviewCapture(manifest, Array.from({ length: copies }, () => new Blob([screenshot])));
+    // The preview still names every copy that matches.
+    assert.deepEqual(review.matches.map(match => match.matchingIds.length), Array.from({ length: captures }, () => copies), label);
+    state.documents.set('cases', [record]);
+    const selected = await prepareCaptureAttachments(manifest, review.document.source.name, review, 0);
+    const saved = await retainCaseAttachments(record.id, selected, { findings: review.document });
+    const reopened = normalizeCaseStore(JSON.parse(serializeCaseStore([saved.record]))).cases[0]!;
+    const [first, ...attachments] = reopened.attachments!;
+    assert.equal(first!.fileName, 'manifest.json', label);
+    assert.deepEqual(attachments.map(item => item.observedAt), times, label);
+    assert.ok(attachments.every(item => item.fileName === 'screenshot.png' && item.mediaType === 'image/png' && item.source === review.document.source.name
+      && item.digestSha256 === attachments[0]!.digestSha256), label);
+    const bodies = state.options.files!;
+    assert.equal(bodies.length, 2, `${label}: the manifest and one shared body`);
+    assert.deepEqual(Buffer.from(await bodies[1]!.file.arrayBuffer()), Buffer.from(screenshot), label);
+  }
+});
+
+test('captures that do not fit the Case are refused with the real counts before any file is read', async () => {
+  const { manifestBytes, screenshot } = repeatedCaptureFixture(2), manifest = new File([manifestBytes], 'manifest.json');
+  const review = await reviewCapture(manifest, [new Blob([screenshot]), new Blob([screenshot])]);
+  const prepare = (file: Blob, retained: number) => prepareCaptureAttachments(file, review.document.source.name, review, retained);
+  assert.equal((await prepare(manifest, MAX_SELECTED_FILES - 3)).length, 3);
+  const unread = new File([manifestBytes], 'manifest.json');
+  Object.defineProperty(unread, 'arrayBuffer', { value: () => assert.fail('The capacity is checked first.') });
+  await assert.rejects(prepare(unread, MAX_SELECTED_FILES - 2), (cause: Error) => [3, MAX_SELECTED_FILES - 2, MAX_SELECTED_FILES].every(count => cause.message.includes(String(count))));
+  // Without a reviewed attachment, only the manifest is retained.
+  assert.equal((await prepareCaptureAttachments(manifest, 'Synthetic capture', null, MAX_SELECTED_FILES - 1)).length, 1);
+  await assert.rejects(prepareCaptureAttachments(manifest, 'Synthetic capture', { ...review, contents: new Map() }, 0), /no longer available/u);
 });
 
 test('attachment validation rejects invalid selections before reading or writing', async t => {

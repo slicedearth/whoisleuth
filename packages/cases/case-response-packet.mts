@@ -23,7 +23,7 @@ import { caseSelectedEvidenceSourceLimitations } from './case-evidence-links.mts
 import { sameCaseResponseObject } from './case-response-object.mts';
 import {
   CASE_RESPONSE_PACKET_SCHEMA, CASE_RESPONSE_PACKET_VERSION, CASE_RESPONSE_REVIEW_INPUTS_SCHEMA,
-  CASE_RESPONSE_REVIEW_INPUTS_VERSION, MAX_ABUSE_CATEGORY_LENGTH, MAX_ABUSIVE_URLS, MAX_AFFECTED_PARTY_LENGTH,
+  CASE_RESPONSE_REVIEW_INPUTS_VERSION, MAX_ABUSE_CATEGORY_LENGTH, MAX_ABUSIVE_URLS, MAX_AFFECTED_PARTY_LENGTH, MAX_CASE_EVIDENCE_PINS,
   MAX_EXACT_URL_LENGTH, MAX_RESPONSE_ACTION_HISTORY, MAX_RESPONSE_ARTEFACT_REFERENCES, MAX_RESPONSE_AUTHORISATION_CLOCK_SKEW_MS,
   MAX_RESPONSE_CONTRADICTIONS, MAX_RESPONSE_HARM_LENGTH, MAX_RESPONSE_SELECTED_EVIDENCE,
 } from '../contracts/case-portability.mts';
@@ -195,13 +195,28 @@ function selectedPacketAction(caseRecord: CaseRecord, input: CaseResponsePacketI
   return actionId ? caseRecord.actions.find((action) => action.id === actionId) ?? null : null;
 }
 
+/** Every distinct selected pin this Case retains, including any past the packet limit. A list longer than a Case can hold is not read. */
+function selectedEvidencePins(caseRecord: CaseRecord, value: unknown): CaseRecord['evidencePins'] {
+  if (!Array.isArray(value) || value.length > MAX_CASE_EVIDENCE_PINS) return [];
+  const selected = new Set(value.filter((id: unknown) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(id)));
+  return caseRecord.evidencePins.filter(pin => selected.has(pin.id));
+}
+
+function selectedEvidenceProblem(value: unknown, count: number): string | null {
+  if (Array.isArray(value) && value.length > MAX_CASE_EVIDENCE_PINS) {
+    return `${value.length} evidence selections were given, and a Case holds at most ${MAX_CASE_EVIDENCE_PINS} pins. Select the evidence again before continuing.`;
+  }
+  return count > MAX_RESPONSE_SELECTED_EVIDENCE
+    ? `${count} evidence pins are selected, and a packet holds at most ${MAX_RESPONSE_SELECTED_EVIDENCE}. Clear ${count - MAX_RESPONSE_SELECTED_EVIDENCE} before continuing.`
+    : null;
+}
+
 function assertAmendmentEvidence(caseRecord: CaseRecord, input: CaseResponsePacketInput): void {
   const action = selectedPacketAction(caseRecord, input);
-  const selected = new Set(Array.isArray(input.selectedEvidencePinIds) ? input.selectedEvidencePinIds : []);
-  assertPacketAmendmentSelection(caseRecord.actions, action?.id ?? null,
-    new Set(caseRecord.evidencePins.filter(pin => selected.has(pin.id)).map(pin => pin.id)));
+  const selectedPinIds = new Set(selectedEvidencePins(caseRecord, input.selectedEvidencePinIds).map(pin => pin.id));
+  assertPacketAmendmentSelection(caseRecord.actions, action?.id ?? null, selectedPinIds);
   if (action?.correction) correctionDelivery(caseRecord.actions, action, { caseId: caseRecord.id, target: caseRecord.domain,
-    profile: responsePacketProfile(input.profile).id, selectedPinIds: new Set(caseRecord.evidencePins.filter(pin => selected.has(pin.id)).map(pin => pin.id)) });
+    profile: responsePacketProfile(input.profile).id, selectedPinIds });
 }
 
 function packetActionLineage(caseRecord: CaseRecord, input: CaseResponsePacketInput) {
@@ -296,15 +311,7 @@ function bindPacketRoute(
 }
 
 function normalizeSelectedEvidence(caseRecord: CaseRecord, value: unknown): CaseResponsePacket['selectedEvidence'] {
-  if (!Array.isArray(value)) return [];
-  const ids = new Set<string>();
-  for (const candidate of value.slice(0, MAX_RESPONSE_SELECTED_EVIDENCE * 2)) {
-    if (typeof candidate === 'string' && /^[A-Za-z0-9_-]{1,64}$/u.test(candidate)) ids.add(candidate);
-    if (ids.size >= MAX_RESPONSE_SELECTED_EVIDENCE) break;
-  }
-  return caseRecord.evidencePins
-    .filter((pin) => ids.has(pin.id))
-    .slice(0, MAX_RESPONSE_SELECTED_EVIDENCE)
+  return selectedEvidencePins(caseRecord, value)
     .map((pin) => ({
       id: pin.id,
       label: text(pin.label, 80),
@@ -365,6 +372,7 @@ function buildResponseReadiness(
 ): CaseResponsePacket['readiness'] {
   const profile = responsePacketProfile(input.profile);
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
   const { items: contradictions, total, open } = contradictionReviewSet;
   const observedAt = timestamp(input.observedAt);
   const age = observedAt ? observationAge(observedAt, generatedAt) : null;
@@ -427,8 +435,8 @@ function buildResponseReadiness(
     },
     {
       id: 'selected_evidence', label: 'Selected evidence',
-      state: !selectedEvidence.length ? 'not_provided' : selectedEvidence.every((item) => item.completeness === 'complete') ? 'complete' : 'partial',
-      detail: selectedEvidence.length ? `${selectedEvidence.length} evidence pin${selectedEvidence.length === 1 ? ' is' : 's are'} explicitly selected.` : 'No evidence pin is explicitly selected.',
+      state: !selectedEvidence.length ? 'not_provided' : !evidenceProblem && selectedEvidence.every((item) => item.completeness === 'complete') ? 'complete' : 'partial',
+      detail: evidenceProblem ?? (selectedEvidence.length ? `${selectedEvidence.length} evidence pin${selectedEvidence.length === 1 ? ' is' : 's are'} explicitly selected.` : 'No evidence pin is explicitly selected.'),
       requiredForAuthorisation: true,
       limitations: selectedEvidence.flatMap((item) => item.limitations).slice(0, 8),
     },
@@ -532,10 +540,12 @@ export function buildResponsePacketProfilePreview(
   const profile = responsePacketProfile(input.profile);
   const binding = bindPacketRoute(caseRecord, input, caseRecord.updatedAt);
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
+  const selectedCount = selectedEvidencePins(caseRecord, input.selectedEvidencePinIds).length;
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedCount);
   const missingEvidence = [
     ...(urlProblem ? [urlProblem] : !urls.length ? ['At least one exact HTTP(S) URL'] : []),
     ...(!timestamp(input.observedAt) ? ['Observation time'] : []),
-    ...(!normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds).length ? ['Explicitly selected evidence pin'] : []),
+    ...(evidenceProblem ? [evidenceProblem] : !selectedCount ? ['Explicitly selected evidence pin'] : []),
     ...(profile.id !== 'internal_soc' && binding.actionBinding.state !== 'selected'
       ? ['Selected retained Case action']
       : []),
@@ -573,6 +583,7 @@ export function buildCaseResponsePreflight(
   catch (error) { amendmentError = error instanceof Error ? error.message : 'Review this amendment and its retained evidence.'; }
   const { urls, problem: urlProblem } = inspectUrls(input.abusiveUrls);
   const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
   const requiredComplete = Boolean(
     text(input.category, MAX_ABUSE_CATEGORY_LENGTH)
     && text(input.affectedParty, MAX_AFFECTED_PARTY_LENGTH)
@@ -602,10 +613,10 @@ export function buildCaseResponsePreflight(
     {
       id: 'evidence_pins',
       label: 'Selected evidence',
-      state: selectedEvidence.length ? 'pass' : 'caution',
-      detail: selectedEvidence.length
+      state: evidenceProblem ? 'block' : selectedEvidence.length ? 'pass' : 'caution',
+      detail: evidenceProblem ?? (selectedEvidence.length
         ? `${selectedEvidence.length} explicitly selected evidence pin${selectedEvidence.length === 1 ? '' : 's'} will remain separately attributable.`
-        : 'No evidence pin is selected for this exact draft; export remains a draft with a caution.',
+        : 'No evidence pin is selected for this exact draft; export remains a draft with a caution.'),
     },
     {
       id: 'analyst_decision',
@@ -845,10 +856,12 @@ export function buildCaseResponseReviewInputs(
   input: CaseResponsePacketInput,
   generatedAt: string,
 ) {
+  const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
+  const evidenceProblem = selectedEvidenceProblem(input.selectedEvidencePinIds, selectedEvidence.length);
+  if (evidenceProblem) throw new Error(evidenceProblem);
   assertAmendmentEvidence(caseRecord, input);
   const profile = buildResponsePacketProfilePreview(caseRecord, input);
   const category = text(input.category, MAX_ABUSE_CATEGORY_LENGTH);
-  const selectedEvidence = normalizeSelectedEvidence(caseRecord, input.selectedEvidencePinIds);
   const contradictions = normalizeContradictions(caseRecord);
   const binding = bindPacketRoute(caseRecord, input, generatedAt);
   const readiness = buildResponseReadiness(input, generatedAt, binding.contacts, binding.recipientRoute, selectedEvidence, contradictions);

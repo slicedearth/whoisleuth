@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { link, mkdir, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, link, mkdir, open, readFile, readdir, rename, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -8,6 +8,7 @@ import { assertPrivateOutput, privateTempDirectory } from './helpers/private-sto
 import { fileURLToPath } from 'node:url';
 
 import { prepareInvestigationCheckpoint } from '../cli/investigation-checkpoint.mts';
+import { previewInvestigationRecipe } from '../cli/investigation-run.mts';
 import { runCli } from '../cli/runner.mts';
 import EXIT_CODES from '../cli/exit-codes.mts';
 import { MAX_INVESTIGATION_RUN_BYTES } from '../packages/contracts/investigation-run.mts';
@@ -166,6 +167,163 @@ test('workflow execution refuses occupied output before collection and preserves
   assert.match(stderr, /state changed/u);
   assert.equal(await readFile(destination, 'utf8'), '{"fixture":"external"}\n');
   assert.deepEqual(await readdir(root), ['state.json']);
+});
+
+const SAVED_LOOKUP = new URL('./fixtures/cli-lookup-v3.json', import.meta.url);
+const LOOKUP_RESULT = { diagnostics: { rdap: { status: 'unsupported' }, whois: { status: 'skipped' } }, availability: {} };
+
+/** Call the CLI runner in this process, with stdout and stderr captured and only the lookup replaced. */
+async function run(args: readonly string[], dependencies: Parameters<typeof runCli>[1] = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+  let stdout = '', stderr = '';
+  const code = await runCli(args, {
+    stdout: { write(value: string) { stdout += value; } }, stderr: { write(value: string) { stderr += value; } },
+    now: () => '2026-08-05T05:00:00.000Z',
+    runUnifiedLookup: async () => { throw new Error('No lookup is expected'); },
+    ...dependencies,
+  });
+  return { code, stdout, stderr };
+}
+
+test('a text report never replaces a saved workflow, and JSON resumes in place repeatedly', async (context) => {
+  const root = await directory(context), state = join(root, 'run.json'), alias = join(root, 'alias');
+  await symlink(root, alias, 'dir');
+  const lookup = join(root, 'lookup.json');
+  await writeFile(lookup, await readFile(SAVED_LOOKUP));
+  const recipe = ['workflow-run', 'evidence-handoff', 'Fixture review'];
+  assert.equal((await run([...recipe, '--select', `verify=${lookup}`, '--json', '--output', state])).code, EXIT_CODES.SUCCESS);
+  const saved = await readFile(state);
+  assert.equal(JSON.parse(saved.toString()).completedSteps.length, 1);
+
+  for (const output of [state, join(alias, 'run.json'), `${root}/./run.json`]) for (const resume of [['--resume', state], []]) {
+    const refused = await run([...recipe, ...resume, '--output', output, '--force']);
+    assert.equal(refused.code, EXIT_CODES.USAGE);
+    assert.match(refused.stderr, /--json/u);
+    assert.deepEqual(await readFile(state), saved);
+  }
+  // A separate text report, and one that replaces an earlier text report, still work.
+  const report = join(root, 'report.txt');
+  for (const force of [[], ['--force']]) {
+    assert.equal((await run([...recipe, '--resume', state, '--output', report, ...force])).code, EXIT_CODES.SUCCESS);
+    assert.match(await readFile(report, 'utf8'), /^Investigation run: evidence-handoff/u);
+  }
+  assert.deepEqual(await readFile(state), saved);
+
+  for (let pass = 0; pass < 2; pass++) {
+    assert.equal((await run([...recipe, '--resume', state, '--output', state, '--force', '--json'])).code, EXIT_CODES.SUCCESS);
+    const preview = await run([...recipe, '--resume', state, '--preview', '--json']);
+    assert.equal(preview.code, EXIT_CODES.SUCCESS);
+    assert.equal(JSON.parse(preview.stdout).steps[0].state, 'retained_complete');
+  }
+  assert.deepEqual((await readdir(root)).sort(), ['alias', 'lookup.json', 'report.txt', 'run.json']);
+});
+
+test('a failed step keeps its checkpoint and exit status on stdout, in a new file and in place', async (context) => {
+  const root = await directory(context), lookup = join(root, 'lookup.json'), state = join(root, 'run.json');
+  await writeFile(lookup, await readFile(SAVED_LOOKUP));
+  const recipe = ['workflow-run', 'evidence-handoff', 'Fixture review'];
+  // A saved Lookup can be verified, but it holds no Cases to package.
+  const inputs = ['--select', `verify=${lookup}`, '--select', `package=${lookup}`];
+  const printed = await run([...recipe, ...inputs, '--confirm-review', 'package', '--json']);
+  assert.equal(printed.code, EXIT_CODES.USAGE);
+  const created = await run([...recipe, ...inputs, '--confirm-review', 'package', '--json', '--output', state]);
+  assert.equal(created.code, printed.code);
+  assert.equal(created.stdout, '');
+  assert.equal(await readFile(state, 'utf8'), printed.stdout);
+
+  const steps = async () => {
+    const preview = await run([...recipe, '--resume', state, '--preview', '--json']);
+    assert.equal(preview.code, EXIT_CODES.SUCCESS, preview.stderr);
+    return JSON.parse(preview.stdout).steps.map((step: { state: string }) => step.state);
+  };
+  assert.deepEqual((await steps()).slice(0, 2), ['retained_complete', 'retryable_failure']);
+  for (let pass = 0; pass < 2; pass++) {
+    assert.equal((await run([...recipe, '--resume', state, '--confirm-review', 'package', '--json', '--output', state, '--force'])).code, printed.code);
+    assert.deepEqual((await steps()).slice(0, 2), ['retained_complete', 'retryable_failure']);
+  }
+  const text = join(root, 'report.txt');
+  assert.equal((await run([...recipe, '--resume', state, '--confirm-review', 'package', '--output', text])).code, printed.code);
+  assert.deepEqual((await readdir(root)).sort(), ['lookup.json', 'run.json']);
+});
+
+test('a failed collection step is retried from its saved checkpoint', async (context) => {
+  const root = await directory(context), state = join(root, 'run.json');
+  const args = ['workflow-run', 'domain-triage', 'example.test', '--approve-network', '--json', '--output', state];
+  const failed = await run(args, { runUnifiedLookup: async () => { throw new Error('Fixture collector unavailable'); } });
+  assert.equal(failed.code, EXIT_CODES.LOOKUP_FAILED);
+  assert.equal(JSON.parse(await readFile(state, 'utf8')).state, 'step_failed');
+  let requests = 0;
+  const retried = await run([...args, '--resume', state, '--force'], { runUnifiedLookup: async () => { requests += 1; return LOOKUP_RESULT; } });
+  assert.notEqual(retried.code, EXIT_CODES.LOOKUP_FAILED);
+  assert.equal(requests, 1);
+  const after = JSON.parse(await readFile(state, 'utf8'));
+  assert.notEqual(after.state, 'step_failed');
+  assert.ok(after.completedSteps[0].artifact);
+});
+
+/** A Lookup within its own limits. Inside a checkpoint, more than 43 levels are nested too deeply to be read again. */
+function nestedLookup(depth: number) {
+  let nested: unknown = 'value';
+  for (let level = 0; level < depth; level++) nested = { nested };
+  return { ...LOOKUP_RESULT, availability: { nested } };
+}
+
+test('JSON on stdout is written only when the next run can resume it', async () => {
+  const args = ['workflow-run', 'domain-triage', 'example.test', '--approve-network'];
+  for (const [depth, readable] of [[0, true], [43, true], [44, false], [45, false]] as const) {
+    const runUnifiedLookup = async () => nestedLookup(depth);
+    const printed = await run([...args, '--json'], { runUnifiedLookup });
+    if (readable) {
+      assert.notEqual(printed.code, EXIT_CODES.USAGE);
+      const step = previewInvestigationRecipe('domain-triage', 'example.test', { resumeInput: printed.stdout, generatedAt: '2026-08-05T05:00:00.000Z' }).steps[0]!;
+      assert.match(step.state, /^retained_/u);
+    } else {
+      assert.equal(printed.code, EXIT_CODES.USAGE);
+      assert.equal(printed.stdout, '');
+      assert.match(printed.stderr, /cannot be resumed.*nesting limit/u);
+    }
+    // The text report and a quiet run are not checkpoints, so neither is refused.
+    assert.match((await run(args, { runUnifiedLookup })).stdout, /^Investigation run: domain-triage/u);
+    const quiet = await run([...args, '--quiet'], { runUnifiedLookup });
+    assert.notEqual(quiet.code, EXIT_CODES.USAGE);
+    assert.equal(quiet.stdout, '');
+  }
+});
+
+test('a run that cannot be saved leaves the earlier checkpoint as it was', async (context) => {
+  const root = await directory(context), state = join(root, 'run.json');
+  const args = ['workflow-run', 'domain-triage', 'example.test', '--approve-network', '--json', '--output', state, '--resume', state, '--force'];
+  assert.equal((await run(args.slice(0, 3).concat('--json', '--output', state))).code, EXIT_CODES.SUCCESS);
+  const saved = await readFile(state);
+  const unchanged = async () => assert.deepEqual(await readFile(state), saved);
+
+  const controller = new AbortController();
+  const cancelled = await run(args, { signal: controller.signal, runUnifiedLookup: async () => { controller.abort(); throw controller.signal.reason; } });
+  assert.equal(cancelled.code, EXIT_CODES.CANCELLED);
+  await unchanged();
+
+  const unreadable = await run(args, { runUnifiedLookup: async () => nestedLookup(44) });
+  assert.equal(unreadable.code, EXIT_CODES.USAGE);
+  assert.match(unreadable.stderr, /cannot be resumed/u);
+  await unchanged();
+
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const blocked = await run(args, { runUnifiedLookup: async () => { await chmod(root, 0o500); throw new Error('Fixture collector unavailable'); } });
+    await chmod(root, 0o700);
+    assert.notEqual(blocked.code, EXIT_CODES.SUCCESS);
+    assert.doesNotMatch(blocked.stderr, /checkpoint was saved/u);
+    await unchanged();
+    await rm(join(root, '.run.json.workflow.lock'));
+  }
+
+  const external = '{"fixture":"external"}\n';
+  const stale = await run(args, { runUnifiedLookup: async () => { await writeFile(state, external); throw new Error('Fixture collector unavailable'); } });
+  assert.equal(stale.code, EXIT_CODES.USAGE);
+  assert.equal(await readFile(state, 'utf8'), external);
+  // The same file is now a malformed checkpoint, which no step or save can follow.
+  const malformed = await run(args);
+  assert.equal(malformed.code, EXIT_CODES.USAGE);
+  assert.equal(await readFile(state, 'utf8'), external);
+  assert.deepEqual(await readdir(root), ['run.json']);
 });
 
 test('the runner resumes the locked snapshot and publishes one current checkpoint', async (context) => {

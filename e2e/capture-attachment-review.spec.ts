@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { createCase, openCasesView } from './case-test-fixtures';
 import { openCaseSection } from './console-navigation';
 import { openConsoleSettings, readBrowserLocalCollection, failNextBrowserLocalManifestWrite, expectNoHorizontalOverflow, useTheme } from './helpers';
-import { captureReviewFixture } from '../test/capture-review-fixture.mts';
+import { captureReviewFixture, repeatedCaptureFixture } from '../test/capture-review-fixture.mts';
 import { storedFiles, openRetainedFiles, failNextFileWrite } from './case-attachment-fixtures';
 import { createHash } from 'node:crypto';
 import { decode as decodePng, encode as encodePng } from 'fast-png';
@@ -496,6 +496,36 @@ test('explicit capture retention commits matching original files with the import
   expect(readWebCaptureManifest(JSON.parse(exportedBytes.toString()))).toEqual(readWebCaptureManifest(JSON.parse(manifestBytes.toString())));
   expect(JSON.stringify(saved)).not.toMatch(/annotatedAt|sessionDeclarations|signed_in|Analyst cannot determine/u);
   await files.getByRole('button', { name: 'Preview screenshot.png', exact: true }).click(); await expect(files.getByRole('img')).toBeVisible();
+});
+
+test('equal copies of a capture attachment are all previewed but add no Case references', async ({ page }) => {
+  await openCasesView(page); await createCase(page, 'capture.example'); await openCaseSection(page, 'Evidence');
+  const capture = page.locator('.capture-workspace'); await expand(capture);
+  // One reference for each match would need more than a Case can hold.
+  const copies = 12, { manifestBytes, screenshot, times } = repeatedCaptureFixture(12);
+  const before = await readBrowserLocalCollection(page, 'cases');
+  await capture.getByLabel('Select capture manifest', { exact: true }).setInputFiles({ name: 'manifest.json', mimeType: 'application/json', buffer: manifestBytes });
+  await capture.getByLabel('Select capture attachments to check', { exact: true }).setInputFiles(
+    Array.from({ length: copies }, (_, index) => ({ name: `copy-${index + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(screenshot) })));
+  const checks = capture.getByRole('region', { name: 'Selected capture attachment checks', exact: true }).getByRole('listitem');
+  await expect(checks).toHaveCount(times.length);
+  await expect(checks.last().getByRole('button')).toHaveCount(copies);
+  await capture.getByRole('checkbox', { name: 'Retain this manifest and verified matching files in this workspace', exact: true }).check();
+  await capture.getByRole('button', { name: 'Import into this Case', exact: true }).click();
+  await expect(capture.getByRole('heading', { name: 'Manifest evidence', exact: true })).toHaveCount(0);
+  const saved = await readBrowserLocalCollection(page, 'cases', { minimumRevision: before.manifest.revision + 1 });
+  const references = saved.records[0]!.value.attachments!;
+  expect(references.filter(item => item.fileName === 'manifest.json')).toHaveLength(1);
+  expect(references.filter(item => item.fileName === 'screenshot.png').map(item => item.observedAt)).toEqual(times);
+  expect(references).toHaveLength(times.length + 1);
+  const encoded = (bytes: Uint8Array | readonly number[]) => Buffer.from(bytes).toString('base64'), originals = [manifestBytes, screenshot].map(encoded).sort();
+  const bodies = async () => (await storedFiles(page, undefined, originals.length, Math.max(manifestBytes.length, screenshot.length))).map(row => encoded(row.bytes)).sort();
+  expect(await bodies()).toEqual(originals);
+  await page.reload();
+  const files = await openRetainedFiles(page);
+  await expect(files.getByRole('button', { name: 'Preview screenshot.png', exact: true })).toHaveCount(times.length);
+  expect((await readBrowserLocalCollection(page, 'cases')).records[0]!.value.attachments).toEqual(references);
+  expect(await bodies()).toEqual(originals);
 });
 
 test('Case capture attachments are checked separately and metadata import preserves its failure and retention boundaries', async ({ page }, testInfo) => {
