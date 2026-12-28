@@ -249,6 +249,13 @@ describe('searchCertificateTransparency', () => {
     assert.equal(result.observation.diagnostics.certificateRows, 2);
   });
 
+  test('an invalid wildcard beside a valid name cannot mark the certificate group', () => {
+    for (const name of ['*.', '*.bad host', '*.example.test', 'plain.example.test']) {
+      const report = summarizeCtResults([row({ id: 1, name_value: 'www.example.test\n' + name, common_name: '' })]);
+      assert.equal(report.certificateGroups[0]?.wildcardObserved, name === '*.example.test');
+    }
+  });
+
   test('marks a retained result partial when malformed source rows were excluded', async () => {
     const result = await searchCertificateTransparency('example', {
       fetcher: async () => new Response(JSON.stringify([
@@ -442,14 +449,15 @@ describe('searchCertificateTransparency', () => {
   });
 
   test('uses bounded, query-free errors for overload, malformed data and oversized results', async () => {
-    for (const [body, status, code, expectedCalls] of [
+    for (const [body, status, code, expectedCalls, range] of [
+      ['[]', 206, 'CT_INVALID_RESPONSE', 1], ['[]', 200, 'CT_INVALID_RESPONSE', 1, 'bytes 2-3/10'],
       ['', 503, 'CT_OVERLOADED', 3], ['private content', 200, 'CT_INVALID_RESPONSE', 1],
       [' '.repeat(5 * 1024 * 1024 + 1), 200, 'CT_QUERY_TOO_BROAD', 1],
       ['[]', 403, 'CT_UPSTREAM_ERROR', 1],
     ] as const) {
       let calls = 0;
       await assert.rejects(searchCertificateTransparency('privatekeyword', {
-        fetcher: async () => { calls++; return new Response(body, { status }); }, delay: async () => {},
+        fetcher: async () => { calls++; return new Response(body, { status, headers: range ? { 'content-range': range } : {} }); }, delay: async () => {},
       }), (error: unknown) => {
         assert.ok(error instanceof CtCollectionError);
         assert.equal(error.code, code);

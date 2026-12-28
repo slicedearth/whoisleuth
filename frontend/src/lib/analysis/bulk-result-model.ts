@@ -90,7 +90,7 @@ export interface ScanResult {
   faviconMatch: boolean | null;
   faviconNearMatch: boolean | null;
   reusesOfficialAssets: boolean | null;
-  hasPasswordField: boolean;
+  hasPasswordField: boolean | null;
   hasExternalFormAction: boolean | null;
   hasExternalPasswordForm: boolean | null;
   phishingLanguageMatch: string | null;

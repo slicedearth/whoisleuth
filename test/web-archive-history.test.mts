@@ -39,6 +39,22 @@ test('collects the earliest and latest homepage captures with only the domain se
   assert.match(formatWebArchiveHistory(report), /^Earliest capture: 2012-03-04T05:06:07\.000Z · HTTP 200$/mu);
 });
 
+test('a range or a postdated capture invalidates only its own query', async () => {
+  const captured = (stamp: string) => Response.json([['timestamp', 'statuscode'], [stamp, '200']]);
+  for (const invalid of ['1', '-1']) for (const response of [
+    () => Response.json([], { status: 206 }),
+    () => Response.json([], { headers: { 'content-range': 'bytes 0-1/200' } }),
+    () => captured('20261001000001'),
+  ]) {
+    const { calls, dependencies } = fixture(limit => limit === invalid ? response() : captured('20261001000000'));
+    const report = await collectWebArchiveHistory(DOMAIN, {}, dependencies);
+    const retained = readWebArchiveHistory(JSON.parse(JSON.stringify(report)), DOMAIN);
+    assert.equal(calls.length, 2);
+    assert.deepEqual(retained.queries.map(query => query.outcome),
+      invalid === '1' ? ['invalid_response', 'capture'] : ['capture', 'invalid_response']);
+  }
+});
+
 test('no captures, failures and malformed responses stay distinct rather than becoming absence', async () => {
   const empty = await collectWebArchiveHistory(DOMAIN, {}, fixture(() => Response.json([])).dependencies);
   assert.deepEqual(empty.queries.map((query) => query.outcome), ['no_capture', 'no_capture']);

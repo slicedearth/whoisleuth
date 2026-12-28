@@ -748,6 +748,13 @@ describe('saved Bulk sessions', () => {
       hasMx: false, hasSpf: false, hasPasswordField: false };
     const first = saved('first', FIRST, FIRST, {});
     const last = saved('last', LATER, LATER, next);
+    for (const hasPasswordField of [undefined, null]) {
+      const sparse = normalizeBulkSession(JSON.parse(JSON.stringify(saved('sparse', LATER, LATER, { hasPasswordField }))));
+      assert.ok(sparse);
+      assert.equal(sparse.results[0]?.hasPasswordField, null);
+      const compared = compareBulkSessions(first, sparse)!;
+      assert.ok(!compared.rows.some(row => row.changes.some(change => change.includes('Password field'))));
+    }
     const comparison = compareBulkSessions(first, last)!;
     assert.equal(comparison.changed, 1);
     assert.equal(comparison.unchanged, 0);

@@ -65,7 +65,7 @@ export type BulkResultDisplayRow = Readonly<{
   faviconMatch: boolean;
   faviconNearMatch: boolean;
   reusesOfficialAssets: boolean;
-  hasPasswordField: boolean;
+  hasPasswordField: boolean | null;
   phishingLanguageMatch: string;
   ct: Readonly<{
     firstObservedAt: string | null;

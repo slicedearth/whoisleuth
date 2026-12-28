@@ -173,13 +173,13 @@ describe('MTA-STS policy transport', () => {
   });
 
   test('rejects partial and non-200 successful policy responses', async () => {
-    for (const status of [201, 206]) {
+    for (const status of [200, 201, 206]) {
       const result = await fetchMtaStsPolicy('example.test', async () => new Response(
         'version: STSv1\nmode: enforce\nmx: mx.example.test\nmax_age: 86400\n',
-        { status, headers: { 'content-type': 'text/plain', ...(status === 206 ? { 'content-range': 'bytes 0-63/128' } : {}) } },
+        { status, headers: { 'content-type': 'text/plain', ...(status !== 201 ? { 'content-range': 'bytes 0-63/128' } : {}) } },
       ));
       assert.equal(result.text, '');
-      assert.match(requiredValue(result.error), new RegExp(`HTTP ${status}`, 'u'));
+      assert.match(requiredValue(result.error), status === 200 ? /partial response/u : new RegExp(`HTTP ${status}`, 'u'));
     }
   });
 });

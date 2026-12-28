@@ -323,8 +323,8 @@ test('the tray keeps the exact boundary but offers a full copy for oversized nam
   const names = (extra: number) => Array.from({ length: 64 }, (_, index) =>
     'ns' + String(index).padStart(2, '0') + '.' + 'x'.repeat(49 + (index === 0 ? extra : 0)) + '.example');
   await page.route('**/api/lookup?*', route => {
-    const result = sectionedLookupFixture(new URL(route.request().url()).searchParams.get('q')!);
-    result.availability.nameservers = names(result.query === 'fits.test' ? 2 : 3);
+    const domain = new URL(route.request().url()).searchParams.get('q')!;
+    const result = sectionedLookupFixture(domain, names(domain === 'fits.test' ? 2 : 3));
     return route.fulfill({ json: result });
   });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -361,8 +361,7 @@ test('a retained comparison reopens the matching facts without collection and st
   await page.route('**/api/lookup?*', async route => {
     const subject = queries[requests++];
     if (!subject) return route.abort();
-    const fixture = sectionedLookupFixture(subject);
-    if (subject === short) fixture.availability.nameservers = nameservers;
+    const fixture = sectionedLookupFixture(subject, subject === short ? nameservers : undefined);
     await route.fulfill({ json: fixture });
   });
 

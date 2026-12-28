@@ -177,7 +177,7 @@ describe('bounded native document evidence', () => {
   test('an over-bound source stays partial and does not inspect the suffix', async () => {
     const html = ' '.repeat(MAX_STATIC_HTML_CHARS) + '<form><input type=password></form>';
     const result = await extractHtmlSignals(html, 'example.test');
-    assert.equal(result.hasPasswordField, false);
+    assert.equal(result.hasPasswordField, null, 'a prefix cannot establish that the whole document lacks a password field');
     assert.equal(result.technologyProfile?.complete, false);
     assert.equal(result.pageIdentity?.fingerprints.exact.scope, 'captured-prefix');
     assert.equal(result.pageIdentity?.fingerprints.exact.bytes, MAX_STATIC_HTML_CHARS);

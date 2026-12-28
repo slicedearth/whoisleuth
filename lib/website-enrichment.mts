@@ -12,6 +12,7 @@ import { extractHtmlSignals } from './html-signals.mts';
 import { analyzeStaticHtml } from './static-html-analysis.mts';
 import { featureDecision, networkFeaturePolicy } from './feature-policy.mts';
 import { withoutHttpDeliveryMetadata, buildHttpObservation, failedHttpObservation, skippedHttpObservation } from './http-intelligence.mts';
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
 import { collectTlsIntelligence, skippedTlsObservation } from './tls-intelligence.mts';
 import { analyzeWebsiteSecurityPosture } from './website-security-posture.mts';
 import {
@@ -193,7 +194,7 @@ async function fetchHomepage(
       // not here) - a malicious site could otherwise send headers
       // immediately and then trickle or stall the body forever, hanging
       // this worker with no deadline once the timer above is disarmed.
-      if (res.ok) {
+      if (res.ok && !partialHttpRepresentation(res)) {
         const body = await readTextCapped(res, MAX_HOMEPAGE_BYTES, { includeSha256: true });
         return {
           text: body.text,
@@ -211,7 +212,7 @@ async function fetchHomepage(
           }),
         };
       }
-      // A non-2xx HTTP response still conclusively proves that a web service
+      // A partial or non-2xx response still shows that a web service
       // answered on this domain. It may block this probe (403), require auth
       // (401), have a broken homepage route (404), or be unhealthy (5xx), but
       // none of those are equivalent to "no website". We cannot inspect its
@@ -341,7 +342,7 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
   let htmlSignals: HtmlSignals = {
     domainSaleSignal: null,
     pageTitle: null,
-    hasPasswordField: false,
+    hasPasswordField: null,
     hasExternalPasswordForm: null,
     phishingLanguageMatch: null,
     hasExternalFormAction: null,
@@ -403,7 +404,8 @@ async function enrichWebsite(context: WebsiteContext, options: WebsiteEnrichment
   const pageCollectionComplete = homepage.http?.complete === true
     && homepage.http.response?.bodyTruncated !== true && Boolean(pageAnalysis)
     && !pageAnalysis?.inputLimitReached && !pageAnalysis?.tagLimitReached
-    && !pageAnalysis?.visibleTextLimitReached && !pageAnalysis?.forms.truncated;
+    && !pageAnalysis?.visibleTextLimitReached && !pageAnalysis?.forms.truncated
+    && htmlSignals.pageIdentity?.complete === true;
   pageAnalysis = undefined;
   const favicon = websiteProbeEnabled
     ? await fetchFaviconForDomain(observationHostname, {

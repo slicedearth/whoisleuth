@@ -715,10 +715,13 @@ describe('lookup terminal evidence browser', () => {
     input.emit('data', '?');
     input.emit('data', '/DNS\r');
     assert.match(output.value, /Match 1\//u);
-    // The first match is the DNS source label in Key facts; the next is in the DNS panel.
-    assert.match(output.value, /Key facts:/u);
-    input.emit('data', 'n');
-    assert.match(output.value, /› \[DNS\]:/u);
+    const frame = () => output.value.split('\u001b[2J\u001b[H').at(-1)!;
+    assert.match(frame(), /Key facts:/u);
+    assert.match(frame(), /› Nameservers.*\[DNS\]/u);
+    const heading = matches.matches.findIndex(hit => hit.heading && panels[hit.panelIndex]?.label === 'DNS');
+    assert.ok(heading > 0);
+    for (let index = 0; index < heading; index++) input.emit('data', 'n');
+    assert.match(frame(), /› \[DNS\]:/u);
     input.emit('data', 'Nq');
     await browsing;
   });

@@ -69,7 +69,7 @@ export function explainCliLookupRisk(
     availability: availability.state,
     ...signals(domain, availability),
     hasActiveBrandProfile: Boolean(profile),
-    idnReferenceMatch: profile ? Boolean(analyzeDomainIdn(domain, profile.officialDomains)?.referenceMatches.length) : null,
+    idnReferenceMatch: profile ? analyzeDomainIdn(domain, profile.officialDomains)?.referenceMatch ?? null : null,
     mutationTypes: document.mutationTypes,
     hasPasswordField: availability.hasPasswordField,
     hasExternalFormAction: availability.hasExternalFormAction,

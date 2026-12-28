@@ -205,6 +205,18 @@ test('QR payload categories distinguish unsupported content without offering it 
   assert.doesNotMatch(JSON.stringify(result.report), /secret|private|Private Person|bare\.example|not-a-link/u);
 });
 
+test('inline formatting cannot turn a visible URL into an exact target for its prefix', async () => {
+  for (const [tail, expected] of [
+    ['.other.example', 'alpha.test.other.example'],
+    ['<b>.other</b>.example', 'alpha.test.other.example'],
+    ['<br>.other.example', 'alpha.test'],
+    ['</p><p>.other.example', 'alpha.test'],
+  ] as const) {
+    const result = await reviewMessageInput(bytes('Content-Type: text/html\r\n\r\n<p>https://alpha.test' + tail + '</p>'), 'email', now);
+    assert.deepEqual(result.targets.map(item => item.exactUrl), ['https://' + expected + '/']);
+  }
+});
+
 test('email review separates claimed identities, reported authentication and actual links', async () => {
   const source = 'From: Example Support <private-sender@brand.example>\r\nReply-To: person@different.test\r\nAuthentication-Results: mail.example; spf=pass; dkim=fail; dmarc=fail\r\nSubject: private subject\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<a href="https://destination.test/secret?token=private-value">https://brand.example</a><script>https://not-executed.example/</script><p>Copy and paste into the terminal to verify you are human.</p>';
   const result = await reviewMessageInput(bytes(source), 'email', now);

@@ -16,6 +16,16 @@ function capture() {
   return { stream: new Writable({ write(value, _encoding, callback) { text += String(value); callback(); } }), value: () => text };
 }
 
+test('an unsolicited range is not evidence of an unlisted network', async () => {
+  for (const init of [{ status: 206 }, { headers: { 'content-range': 'bytes 0-10/2048' } }]) {
+    const result = await collectPeeringDirectory('AS64496', { permittedUse: true }, {
+      now: () => AT, fetch: async () => Response.json({ data: [] }, init),
+    });
+    assert.equal(result.state, 'unavailable');
+    assert.equal(result.failure, 'invalid_response');
+  }
+});
+
 test('single-ASN directory context is source-qualified, minimal and request-bounded', async () => {
   const calls: string[] = [];
   const result = await collectPeeringDirectory('as064496', { permittedUse: true }, {

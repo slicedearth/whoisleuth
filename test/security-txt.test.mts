@@ -297,6 +297,13 @@ describe('collectSecurityTxt', () => {
   test('maps missing, unsupported, upstream, and transport outcomes explicitly', async () => {
     const collect = (factory: FetchDetailed) => collectSecurityTxt('example.test', { now: () => now, fetchDetailed: factory });
     assert.equal((await collect(async (url) => responseResult(url, 404))).state, 'absent');
+    for (const [status, range] of [[206, null], [206, 'bytes 10-30/200'], [200, 'bytes 0-30/200']] as const) {
+      const answer = await collect(async url => responseResult(url, status, validBody, {
+        'content-type': 'text/plain', ...(range ? { 'content-range': range } : {}),
+      }));
+      assert.equal(answer.state, 'unavailable');
+      assert.deepEqual(answer.contacts, []);
+    }
     assert.equal((await collect(async (url) => responseResult(url, 200, validBody, { 'content-type': 'text/html' }))).state, 'unsupported');
     assert.equal((await collect(async (url) => responseResult(url, 200, validBody, { 'content-type': 'text/plain; charset=iso-8859-1' }))).state, 'unsupported');
     assert.equal((await collect(async (url) => responseResult(url, 503))).state, 'unavailable');

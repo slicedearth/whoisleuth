@@ -11,8 +11,8 @@ test('the comparison table dates each registrar by its own publication', async (
     return route.fulfill({ json: {
       availability: { applicable: true, domain, state: 'registered', confidence: 'high', registrar: { name: 'Example Registrar' },
         source: domain === domains[0] ? 'rdap' : 'whois', observedAt: '2026-07-01T12:00:00.000Z' },
-      diagnostics: { version: 7, rdap: { status: 'success', fetchedAt: '2026-07-01T10:00:00.000Z' },
-        whois: { status: 'complete', queriedAt: '2026-07-01T11:30:00.000Z' }, availability: { status: 'complete' } },
+      diagnostics: { version: 7, rdap: { status: domain === domains[0] ? 'success' : 'not_found', fetchedAt: '2026-07-01T10:00:00.000Z' },
+        whois: { status: domain === domains[0] ? 'partial' : 'complete', queriedAt: '2026-07-01T11:30:00.000Z' }, availability: { status: 'complete' } },
     } });
   });
   await page.goto('/bulk');
@@ -22,7 +22,23 @@ test('the comparison table dates each registrar by its own publication', async (
   await page.getByRole('button', { name: 'Compare up to 4' }).click();
   const table = page.getByRole('table', { name: 'Observed values' });
   const row = table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Registrar', exact: true }) });
-  await expect(row.getByRole('cell')).toHaveText([/RDAP.*10:00/isu, /WHOIS.*11:30/isu]);
+  const headers = table.getByRole('columnheader');
+  await expect(headers).toHaveCount(3);
+  const subjects = (await headers.allTextContents()).slice(1);
+  for (const [index, domain] of domains.entries()) {
+    const column = subjects.findIndex(label => label.includes(domain));
+    expect(column).toBeGreaterThanOrEqual(0);
+    await expect(row.getByRole('cell').nth(column)).toHaveText(index === 0 ? /RDAP.*10:00/isu : /WHOIS.*11:30/isu);
+  }
+  await page.getByRole('button', { name: 'Source coverage', exact: true }).click();
+  const sources = page.getByRole('table', { name: 'Source coverage' });
+  const registry = sources.getByRole('rowheader', { name: /^rdap$/i });
+  const directory = sources.getByRole('rowheader', { name: /^whois$/i });
+  await expect(registry).toBeVisible();
+  await expect(sources).toContainText(/not[ _-]found/iu);
+  await page.getByRole('checkbox', { name: 'Only gaps' }).check();
+  await expect(registry).toHaveCount(0);
+  await expect(directory).toBeVisible();
 });
 
 test('saved Bulk columns survive reload without collecting targets or dropping result evidence', async ({ page }, testInfo) => {

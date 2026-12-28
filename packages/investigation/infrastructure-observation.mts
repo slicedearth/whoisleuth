@@ -63,6 +63,10 @@ function at(raw: unknown): string { iso(raw, 'Infrastructure observation time');
 function flag(raw: unknown): boolean { boolean(raw, 'Infrastructure completeness'); return raw as boolean; }
 
 /** Exact current reader. Old Case pins lacking this field remain unknown, never reconstructed. */
+export function infrastructureDnsComplete(row: InfrastructureDnsObservation): boolean {
+  return row.complete && !row.truncated && row.outcome !== 'failed' && row.outcome !== 'not_checked';
+}
+
 export function readInfrastructureObservation(raw: unknown): InfrastructureObservation {
   // Bound hostile object traversal before serialisation or parsing work.
   const root = exact(raw, ['schema', 'version', 'id', 'target', 'observedAt', 'mode', 'scope', 'coverage', 'sources', 'dns', 'certificates', 'roles', 'limitations'], 'Infrastructure snapshot');
@@ -139,7 +143,7 @@ export function readInfrastructureObservation(raw: unknown): InfrastructureObser
   if (roles.some(row => row.subjectType === 'address' && !dns.some(answer => answer.values.includes(row.subject)))) throw new TypeError('Provider-role addresses must have explicit supporting DNS address observations within the snapshot.');
   const result: InfrastructureObservation = { schema: INFRASTRUCTURE_OBSERVATION_SCHEMA, version: INFRASTRUCTURE_OBSERVATION_VERSION, id: identifier(root.id, 'Snapshot ID'), target: hostname(root.target), observedAt: at(root.observedAt), mode: enumeration(root.mode, ['supplied', 'selected_lookup', 'certificate_log'] as const, 'Collection mode'), scope: { hostnames, dnsTypes, selection: enumeration(scope.selection, ['explicit_hosts', 'certificate_names'] as const, 'Selection scope') }, coverage: { state: enumeration(coverage.state, ['complete', 'partial', 'failed'] as const, 'Coverage state'), truncated: flag(coverage.truncated), detail: text(coverage.detail, 'Coverage detail', 500) }, sources, dns, certificates, roles, limitations: unique(strings(root.limitations, 'Infrastructure limitations', MAX_INFRASTRUCTURE_LIMITATIONS, 300), 'Infrastructure limitations') };
   if ([...dns, ...certificates, ...roles].some(row => row.observedAt > result.observedAt)) throw new TypeError('Snapshot time cannot precede one of its retained observations.');
-  if (result.coverage.state === 'complete' && (result.coverage.truncated || dns.some(row => !row.complete || row.truncated || ['failed', 'not_checked'].includes(row.outcome)) || certificates.some(row => !row.namesComplete) || roles.some(row => !row.complete))) throw new TypeError('Complete snapshot coverage cannot contain incomplete observations.');
+  if (result.coverage.state === 'complete' && (result.coverage.truncated || dns.some(row => !infrastructureDnsComplete(row)) || certificates.some(row => !row.namesComplete) || roles.some(row => !row.complete))) throw new TypeError('Complete snapshot coverage cannot contain incomplete observations.');
   if (result.coverage.state === 'complete' && hostnames.some(host => dnsTypes.some(type => !dns.some(row => row.queriedName === host && row.type === type)))) throw new TypeError('Complete DNS coverage requires every explicitly selected host/type pair.');
   if (new TextEncoder().encode(`${JSON.stringify(result)}\n`).byteLength > MAX_INFRASTRUCTURE_OBSERVATION_BYTES) throw new TypeError('Infrastructure snapshot exceeds its retained byte bound.');
   return result;
@@ -164,7 +168,7 @@ function observationCohorts(snapshot: InfrastructureObservation) {
     cohort.times.add(observedAt); cohort.complete &&= complete; cohorts.set(key, cohort);
   };
   for (const row of snapshot.dns) {
-    const complete = row.complete && !row.truncated && !['failed', 'not_checked'].includes(row.outcome);
+    const complete = infrastructureDnsComplete(row);
     add(dnsFactKey(row), row.observedAt, complete);
     add(JSON.stringify([row.sourceId, row.queriedName, row.ownerName, row.type, 'outcome']), row.observedAt, complete);
   }
@@ -178,8 +182,8 @@ export function infrastructureObservationFacts(raw: unknown) {
   const sources = new Map(snapshot.sources.map(source => [source.id, source]));
   const facts: { key: string; cohort: InfrastructureCohort; hostname: string; family: string; value: string; observedAt: string; source: InfrastructureSource; complete: boolean }[] = [];
   const dnsCohort = (row: InfrastructureDnsObservation, aspect: 'values' | 'outcome'): InfrastructureCohort => ({ kind: 'dns', sourceId: row.sourceId, queriedName: row.queriedName, ownerName: row.ownerName, type: row.type, aspect });
-  for (const row of snapshot.dns) for (const value of row.values) facts.push({ key: dnsFactKey(row), cohort: dnsCohort(row, 'values'), hostname: row.ownerName, family: row.type, value, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: row.complete && !row.truncated });
-  for (const row of snapshot.dns) facts.push({ key: JSON.stringify([row.sourceId, row.queriedName, row.ownerName, row.type, 'outcome']), cohort: dnsCohort(row, 'outcome'), hostname: row.ownerName, family: `${row.type}_outcome`, value: row.outcome, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: row.complete && !row.truncated && !['failed', 'not_checked'].includes(row.outcome) });
+  for (const row of snapshot.dns) for (const value of row.values) facts.push({ key: dnsFactKey(row), cohort: dnsCohort(row, 'values'), hostname: row.ownerName, family: row.type, value, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: infrastructureDnsComplete(row) });
+  for (const row of snapshot.dns) facts.push({ key: JSON.stringify([row.sourceId, row.queriedName, row.ownerName, row.type, 'outcome']), cohort: dnsCohort(row, 'outcome'), hostname: row.ownerName, family: `${row.type}_outcome`, value: row.outcome, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: infrastructureDnsComplete(row) });
   for (const row of snapshot.certificates) for (const value of row.names) facts.push({ key: JSON.stringify([row.sourceId, row.fingerprintSha256, 'certificate_names']), cohort: { kind: 'certificate_names', sourceId: row.sourceId, fingerprintSha256: row.fingerprintSha256 }, hostname: value, family: 'certificate_names', value, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: row.namesComplete });
   for (const row of snapshot.roles) facts.push({ key: roleFactKey(row), cohort: { kind: 'provider_role', sourceId: row.sourceId, subjectType: row.subjectType, subject: row.subject, role: row.role }, hostname: row.subject, family: row.role, value: `${row.providerId}: ${row.value}`, observedAt: row.observedAt, source: sources.get(row.sourceId)!, complete: row.complete });
   return { snapshot, facts };

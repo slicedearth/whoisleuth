@@ -64,7 +64,7 @@
   const shown = $derived(chosen.length ? chosen : current ? [current] : []);
   const sources = $derived([...new Set(shown.flatMap((r) => Object.keys(r.coverage)))]);
   const coverageRows = $derived(
-    failures ? sources.filter((k) => shown.some((r) => hasGap(r.coverage[k]))) : sources,
+    failures ? sources.filter((k) => shown.some((r) => !r.coverage[k]?.complete)) : sources,
   );
   const issues = $derived(current?.issues ?? []);
   const question = $derived(issues[step]);
@@ -120,9 +120,6 @@
       return comparisonTime(fact.value);
     }
     return fact.value;
-  }
-  function hasGap(value: string | undefined) {
-    return !value || !['complete', 'success', 'observed'].includes(value.toLowerCase());
   }
   function choose(r: Report) {
     if (desk.selected.includes(r.id)) desk.selected = desk.selected.filter((x) => x !== r.id);
@@ -310,8 +307,8 @@
               <tr
                 ><th scope="row">{k}</th>
                 {#each shown as r}
-                  <td class={{ gap: hasGap(r.coverage[k]) }}>
-                    {@render identity(r)}{r.coverage[k] || 'Not recorded'}
+                  <td class={{ gap: !r.coverage[k]?.complete }}>
+                    {@render identity(r)}{r.coverage[k]?.label || 'Not recorded'}
                   </td>
                 {/each}
               </tr>

@@ -497,6 +497,12 @@ describe('optional local rendered capture package', () => {
         scriptCount: 0,
         imageCount: 0,
       });
+      const reached = project({ maximumCharacters: 100, maximumElements: 2 });
+      assert.equal(reached.textTruncated, false);
+      assert.equal(reached.visibleText, 'retained fixture text');
+      const unreached = project({ maximumCharacters: 100, maximumElements: 1 });
+      assert.equal(unreached.textTruncated, true);
+      assert.equal(unreached.visibleText, '');
       const bounded = project({ maximumCharacters: 10, maximumElements: 10 });
       assert.equal(bounded.structure, 'html body');
       assert.equal(bounded.structureTruncated, true);
@@ -1056,6 +1062,8 @@ describe('optional local rendered capture package', () => {
       await writeFile(leftManifest, `${JSON.stringify(partialLeftManifest)}\n`);
       const partialComparison = await compareRenderedCaptures(leftManifest, rightManifest, '2026-08-01T00:10:00.000Z');
       assert.equal(partialComparison.partial, true);
+      assert.equal(partialComparison.pageBehaviour.state, 'inconclusive');
+      assert.equal((await compareRenderedCaptures(rightManifest, leftManifest)).pageBehaviour.state, 'inconclusive');
       assert.equal(partialComparison.page.requestDomains.state, 'unavailable');
       assert.deepEqual(partialComparison.page.requestDomains.shared, ['static.example.test']);
       assert.equal(partialComparison.page.technologies.state, 'unavailable');

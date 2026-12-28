@@ -46,6 +46,11 @@ test('explicit resolver collection keeps exact-host IPv4 and IPv6 answers and bo
 });
 
 test('negative, aliased, truncated, failed and malformed answers cannot become empty convergence', async () => {
+  for (const init of [{ status: 206 }, { headers: { 'content-range': 'bytes 0-199/2048' } }]) {
+    const partial = await collect({ now: () => AT, fetch: async url => Response.json(response(url), init) });
+    assert.equal(partial.rows.length, 2);
+    assert.ok(partial.rows.every(row => row.state === 'incomplete'));
+  }
   const soa = [{ name: 'example.test.', type: 6, TTL: 300, data: 'ns.example.test. hostmaster.example.test. 1 2 3 4 5' }];
   const cases = [
     { override: { Answer: [], Authority: soa }, outcome: 'no_data', state: 'converged' },

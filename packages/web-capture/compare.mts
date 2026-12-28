@@ -9,7 +9,7 @@ import { normalizeEvidenceDomain, normalizeRequestHost } from '../evidence/domai
 import { decodeBoundedUtf8, readBoundedRegularFile } from '../../lib/bounded-file.mts';
 import { parseBoundedJson } from '../analysis/bounded-json.mts';
 import { normalizeExplicitIsoTimestamp } from '../evidence/observation.mts';
-import { readManifestPageBehaviour, comparePageBehaviour, type PageBehaviour } from '../investigation/page-behaviour.mts';
+import { readManifestPageBehaviour, compareCapturedPageBehaviour, type PageBehaviour } from '../investigation/page-behaviour.mts';
 import {
   captureLimitationLimit,
   MAX_WEB_CAPTURE_MANIFEST_BYTES,
@@ -429,6 +429,10 @@ export async function compareRenderedCaptures(
   const screenshotDistance = hammingDistanceHex(left.manifest.screenshot.perceptualHash, right.manifest.screenshot.perceptualHash);
   const screenshotNear = screenshotDistance !== null && screenshotDistance <= 6;
   const capturePartial = left.manifest.completeness !== 'complete' || right.manifest.completeness !== 'complete';
+  // Older walkers could run out of elements before finding BODY without
+  // marking the empty text digest as truncated. Keep the original flags.
+  const textLimited = (dom: DomDigest) => dom.visibleText.truncated
+    || (dom.structure.truncated && dom.visibleText.bytes === 0);
   const partial = capturePartial
     || left.manifest.sequenceState === 'partial' || right.manifest.sequenceState === 'partial'
     || left.dom.structure.truncated || right.dom.structure.truncated || left.dom.visibleText.truncated || right.dom.visibleText.truncated;
@@ -452,7 +456,7 @@ export async function compareRenderedCaptures(
       left: { capture: left.manifest.limitations, domDigest: left.dom.limitations },
       right: { capture: right.manifest.limitations, domDigest: right.dom.limitations },
     },
-    pageBehaviour: comparePageBehaviour(left.manifest.pageBehaviour, right.manifest.pageBehaviour),
+    pageBehaviour: compareCapturedPageBehaviour(left.manifest, right.manifest),
     observationContext: compareObservationContexts([left, right].map(({ manifest }) => ({
       observedAt: manifest.capturedAt, observerLabel: manifest.observerLabel, vantageLabel: manifest.vantageLabel, conditions: manifest.conditions,
     }))),
@@ -476,9 +480,8 @@ export async function compareRenderedCaptures(
         rightTruncated: right.dom.structure.truncated,
       },
       visibleText: {
-        state: left.dom.visibleText.value === right.dom.visibleText.value
-          ? left.dom.visibleText.truncated || right.dom.visibleText.truncated ? 'unavailable' : 'same'
-          : 'different',
+        state: textLimited(left.dom) || textLimited(right.dom) ? 'unavailable'
+          : left.dom.visibleText.value === right.dom.visibleText.value ? 'same' : 'different',
         leftBytes: left.dom.visibleText.bytes,
         rightBytes: right.dom.visibleText.bytes,
         leftTruncated: left.dom.visibleText.truncated,

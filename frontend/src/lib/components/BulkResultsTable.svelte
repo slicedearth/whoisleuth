@@ -1,5 +1,6 @@
 <script lang="ts">
   import { handlesLocalLink } from '#lib/link-activation.ts';
+  import { isCompletedBulkSource } from '#lib/analysis/bulk-source-coverage.ts';
   import type { BulkListPresentation } from '#lib/controllers/bulk-view-state.ts';
   import ObservationMenu from './ObservationMenu.svelte';
   import { caseWorkspaceHref } from '#lib/analysis/case-response-stage.ts';
@@ -174,7 +175,10 @@
           supplier ?? '', supplier ? compactRegistrationState(source, supplier) : 'unknown');
       }
       return {id:'Bulk:'+row.domain,subject:row.domain,depth:'Bulk',time:time('availability'),facts,
-        coverage:{...Object.fromEntries(source.map(s=>[s.source,s.state])),'Website summary':web}};
+        coverage: {
+          ...Object.fromEntries(source.map(s => [s.source, { label: s.state, complete: isCompletedBulkSource(s.state) }])),
+          'Website summary': { label: web, complete: isCompletedBulkSource(web) },
+        }};
     });
     desk.selected=desk.bulk.map(r=>r.id);panel('Compare', true, origin);
   }

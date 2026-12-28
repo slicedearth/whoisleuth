@@ -526,8 +526,8 @@ test('Lookup describes pending collection without implying staged completion', a
 test('long untrusted values wrap inside result tiles without page overflow', async ({ page }) => {
   const longLabel = 'a'.repeat(63);
   const domain = `${longLabel}.invalid`;
-  const fixture = sectionedLookupFixture(domain);
-  fixture.availability.nameservers = [`${'n'.repeat(60)}.${domain}`];
+  const nameserver = `${'n'.repeat(60)}.${domain}`;
+  const fixture = sectionedLookupFixture(domain, [nameserver]);
   await page.route('**/api/lookup?*', (route) => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(fixture),
   }));
@@ -537,6 +537,7 @@ test('long untrusted values wrap inside result tiles without page overflow', asy
   await page.getByRole('button', { name: 'Run lookup' }).click();
 
   await expect(page.getByRole('heading', { name: domain })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('region', { name: 'Key facts', exact: true })).toContainText(nameserver);
   await expectNoHorizontalOverflow(page);
 });
 

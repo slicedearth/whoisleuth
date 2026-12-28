@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { comparePageBehaviour } from '../../../../packages/investigation/page-behaviour.mts';
+  import { compareCapturedPageBehaviour } from '../../../../packages/investigation/page-behaviour.mts';
   import { compareObservationContexts } from '../../../../packages/comparison/capture-context.mts';
   import type { CaptureManifestContext } from '../../../../packages/interchange/web-capture-import.mts';
   import type { PersistCaseResponse } from '#lib/analysis/case-response-stage.ts';
   import { sha256ArtifactDigestV2 } from '../../../../packages/evidence/artifact-integrity.mts';
   import Pagination from './Pagination.svelte';
   let { left, right, caseDomain, persist, mutationBusy }: { left: CaptureManifestContext; right: CaptureManifestContext; caseDomain: string; persist: PersistCaseResponse; mutationBusy: boolean } = $props();
-  const result = $derived(comparePageBehaviour(left.pageBehaviour, right.pageBehaviour));
+  const result = $derived(compareCapturedPageBehaviour(left, right));
   const context = $derived(compareObservationContexts([left, right]));
   const changes = $derived([...result.added.map(row => ({ ...row, change: 'Added observation' })), ...result.notReobserved.map(row => ({ ...row, change: 'Not re-observed' }))]);
   let page = $state(1), reason = $state(''), authorised = $state(false), saving = $state(false), message = $state('');

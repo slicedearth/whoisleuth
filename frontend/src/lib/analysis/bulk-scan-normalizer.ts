@@ -69,7 +69,6 @@ export function failedBulkScanResult(
   if (!domain) throw new TypeError('Bulk failure has no admitted target.');
   const idn = analyzeDomainIdn(domain, officialDomains);
   const mutationTypes = context.candidate?.mutationTypes ?? [];
-  const profileValue = ready ? false : null;
   return {
     domain,
     status: 'error',
@@ -90,10 +89,10 @@ export function failedBulkScanResult(
       nameservers: [],
       faviconHash: null,
       faviconPHash: null,
-      faviconMatch: profileValue,
-      faviconNearMatch: profileValue,
-      reusesOfficialAssets: profileValue,
-      idnReferenceMatch: ready ? Boolean(idn?.referenceMatches.length) : null,
+      faviconMatch: null,
+      faviconNearMatch: null,
+      reusesOfficialAssets: null,
+      idnReferenceMatch: idn?.referenceMatch ?? null,
       pageBaselineMatch: null,
       hasActiveBrandProfile: ready ? Boolean(context.profile) : null,
       riskFactors: [],
@@ -107,10 +106,10 @@ export function failedBulkScanResult(
     nameservers: [],
     faviconHash: null,
     faviconPHash: null,
-    faviconMatch: profileValue,
-    faviconNearMatch: profileValue,
-    reusesOfficialAssets: profileValue,
-    hasPasswordField: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
+    reusesOfficialAssets: null,
+    hasPasswordField: null,
     hasExternalFormAction: null,
     hasExternalPasswordForm: null,
     phishingLanguageMatch: null,
@@ -161,10 +160,10 @@ export function normalizeBulkScanResult(
   const pageComparison = profileContextReady
     ? comparePageBaselines(context.profile?.pageBaseline, createPageBaseline(domain, availability))
     : null;
-  const pageBaselineMatch = profileContextReady
+  const pageBaselineMatch = pageComparison && !pageComparison.partial
     ? hasStrongPageIdentityReviewMatch(pageComparison)
     : null;
-  const idnReferenceMatch = profileContextReady ? Boolean(idn?.referenceMatches.length) : null;
+  const idnReferenceMatch = idn?.referenceMatch ?? null;
   const scoring = {
     ...availability,
     ...matched,
@@ -277,7 +276,7 @@ export function normalizeBulkScanResult(
     faviconMatch: matched.faviconMatch,
     faviconNearMatch: matched.faviconNearMatch,
     reusesOfficialAssets: matched.reusesOfficialAssets,
-    hasPasswordField: saved.hasPasswordField === true,
+    hasPasswordField: saved.hasPasswordField ?? null,
     hasExternalFormAction,
     hasExternalPasswordForm: nullableBoolean(availability.hasExternalPasswordForm),
     phishingLanguageMatch: saved.phishingLanguageMatch ?? null,

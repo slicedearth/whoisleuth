@@ -7,6 +7,7 @@ import { promises as dns } from 'node:dns';
 import * as net from 'node:net';
 
 import { classifyMxRecords } from './dns-mx.mts';
+import { hasDmarcVersion, hasSpfVersion } from './domain-posture-parsers.mts';
 import { normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
   collectDnsDelegationHealth,
@@ -239,14 +240,16 @@ function normalizeMx(records: unknown): NormalizedRecords<MxRecord> {
   return { records: values.slice(0, MAX_RECORDS_PER_TYPE), truncated: values.length > MAX_RECORDS_PER_TYPE, discarded };
 }
 
-function normalizeTxtPolicies(records: unknown, prefix: string): NormalizedRecords<string> {
+function normalizeTxtPolicies(records: unknown, prefix: 'v=spf1' | 'v=dmarc1'): NormalizedRecords<string> {
+  const matches = prefix === 'v=spf1' ? hasSpfVersion : hasDmarcVersion;
   const values: string[] = [];
   let discarded = Array.isArray(records) ? 0 : 1;
   for (const chunks of Array.isArray(records) ? records : []) {
     if (!Array.isArray(chunks) || chunks.some((chunk) => typeof chunk !== 'string')) { discarded += 1; continue; }
     const value = chunks.join('').trim();
-    if (!value.toLowerCase().startsWith(prefix) || !value || value.length > MAX_POLICY_LENGTH || /[\u0000-\u001f\u007f]/.test(value)) {
-      if (value.toLowerCase().startsWith(prefix)) discarded += 1;
+    if (!matches(value)) continue;
+    if (value.length > MAX_POLICY_LENGTH || /[\u0000-\u001f\u007f]/.test(value)) {
+      discarded += 1;
       continue;
     }
     values.push(value);

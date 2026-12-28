@@ -85,6 +85,17 @@ function response(overrides: Partial<LookupHttpResponse> = {}): LookupHttpRespon
 }
 
 describe('Lookup route analysis', () => {
+  test('a registration alone does not claim the reference or page comparisons ran', () => {
+    const result = response({ availability: { applicable: true, state: 'registered', domain: 'example.test', source: 'rdap' } });
+    const review = buildLookupRouteAnalysis({
+      now: '2026-08-01T00:00:00.000Z', result, lookupView: createLookupViewModel(result), profile: null,
+      task: 'general', completedLookupDepth: 'fast',
+    });
+    assert.deepEqual(review.risk?.evidenceQuality.observedFamilies, ['registration']);
+    assert.equal(review.caseEvidence.idnReferenceMatch, null);
+    assert.equal(review.caseEvidence.pageBaselineMatch, null);
+  });
+
   test('the Case handoff cannot promote a truncated lifecycle or a repeated decision value', () => {
     const result = response({ observedAt: '2026-07-01T01:05:00.000Z' });
     const analyse = () => buildLookupRouteAnalysis({

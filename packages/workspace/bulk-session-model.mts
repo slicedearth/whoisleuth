@@ -163,7 +163,7 @@ export type BulkSessionResult = RegistrationProvenance & {
   faviconMatch: boolean | null;
   faviconNearMatch: boolean | null;
   reusesOfficialAssets: boolean | null;
-  hasPasswordField: boolean;
+  hasPasswordField: boolean | null;
   hasExternalFormAction: boolean | null;
   hasExternalPasswordForm: boolean | null;
   phishingLanguageMatch: string | null;
@@ -619,7 +619,7 @@ export function normalizeBulkSessionResult(
     faviconMatch: profileClaimsUsable ? nullableBoolean(item.faviconMatch) : null,
     faviconNearMatch: profileClaimsUsable ? nullableBoolean(item.faviconNearMatch) : null,
     reusesOfficialAssets: profileClaimsUsable ? nullableBoolean(item.reusesOfficialAssets) : null,
-    hasPasswordField: item.hasPasswordField === true,
+    hasPasswordField: nullableBoolean(item.hasPasswordField),
     hasExternalFormAction: nullableBoolean(item.hasExternalFormAction),
     hasExternalPasswordForm: nullableBoolean(item.hasExternalPasswordForm),
     phishingLanguageMatch: boundedText(item.phishingLanguageMatch, 300) || null,
@@ -901,7 +901,7 @@ export function bulkRetainedFieldDifferences(previous: BulkSessionResult, curren
       observation('MX observed', 'mail', row.hasMx, 'dns', dns),
       observation('SPF observed', 'mail', row.hasSpf, 'dns', dns),
       observation('Password field flag', 'website', row.hasPasswordField, 'http', http,
-        webCollectionAllowsComparison('hasPasswordField', row.webCollectionQuality, row.scanDepth)),
+        typeof row.hasPasswordField === 'boolean' && webCollectionAllowsComparison('hasPasswordField', row.webCollectionQuality, row.scanDepth)),
     ];
   };
   const later = fields(current);

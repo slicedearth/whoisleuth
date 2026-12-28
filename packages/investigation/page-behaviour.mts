@@ -99,10 +99,18 @@ export function pageBehaviourRows(input: PageBehaviour) {
   ];
 }
 
-export function comparePageBehaviour(before: PageBehaviour | null, after: PageBehaviour | null) {
+type CapturedPage = Readonly<{ completeness: string; pageBehaviour: PageBehaviour | null }>;
+
+export function compareCapturedPageBehaviour(before: CapturedPage, after: CapturedPage) {
+  const complete = before.completeness === 'complete' && after.completeness === 'complete';
+  return comparePageBehaviour(before.pageBehaviour, after.pageBehaviour, complete);
+}
+
+export function comparePageBehaviour(before: PageBehaviour | null, after: PageBehaviour | null, capturesComplete = true) {
   type Row = ReturnType<typeof pageBehaviourRows>[number] & { count: number };
   const counts = (input: PageBehaviour | null) => { const map = new Map<string, Row>(); for (const row of input ? pageBehaviourRows(input) : []) map.set(row.identity, { ...row, count: (map.get(row.identity)?.count ?? 0) + 1 }); return map; };
-  const left = counts(before), right = counts(after), complete = before?.state === 'observed' && after?.state === 'observed';
+  const left = counts(before), right = counts(after);
+  const complete = capturesComplete && before?.state === 'observed' && after?.state === 'observed';
   const difference = (a: Map<string, Row>, b: Map<string, Row>) => [...a.values()].filter(row => row.count > (b.get(row.identity)?.count ?? 0))
     .map(row => ({ ...row, count: row.count - (b.get(row.identity)?.count ?? 0) }));
   const added = difference(right, left), notReobserved = difference(left, right);

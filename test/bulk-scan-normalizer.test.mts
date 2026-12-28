@@ -74,7 +74,7 @@ describe('Bulk scan normalizer', () => {
       assert.equal(result.opportunity, null);
       assert.equal(result.saved.scanDepth, 'deep');
       assert.equal(result.saved.profileContext.sourceState, state);
-      assert.equal(result.saved.faviconMatch, state === 'ready' ? false : null);
+      assert.equal(result.saved.faviconMatch, null);
       assert.deepEqual(result.sourceCoverage, [{ source: 'lookup', state: 'error' }]);
       assert.deepEqual(result.mutationTypes, ['dictionary']);
       assert.equal(result.registrant, null);
@@ -95,6 +95,22 @@ describe('Bulk scan normalizer', () => {
       } as const satisfies CompactLookupHttpResponse;
       const row = normalizeBulkScanResult(body, context);
       assert.equal(row.saved.observedAt, observedAt === '2026-08-01T01:00:00+01:00' ? '2026-08-01T00:00:00.000Z' : null);
+    }
+  });
+
+  test('unknown and observed password flags survive display, save and reopen', () => {
+    const targetDomain = 'candidate.example';
+    for (const flag of [true, false, null, undefined]) {
+      const row = normalizeBulkScanResult({
+        availability: { applicable: true, domain: targetDomain, state: 'registered', confidence: 'high',
+          ...(flag !== undefined ? { hasPasswordField: flag } : {}) },
+        diagnostics: { version: 7, rdap: { status: 'complete' }, whois: { status: 'skipped' }, availability: { status: 'complete' } },
+      }, { targetDomain, mode: 'deep', profile: null, candidate: null });
+      const stored = normalizeBulkSessionResult(JSON.parse(JSON.stringify(toBulkSessionResult(row))));
+      assert.ok(stored);
+      for (const value of [row, row.saved, stored, fromBulkSessionResult(stored)]) {
+        assert.equal(value.hasPasswordField, flag ?? null);
+      }
     }
   });
 
@@ -164,8 +180,8 @@ describe('Bulk scan normalizer', () => {
     assert.equal(result.saved.profileContext.sourceState, 'ready');
     assert.equal(result.saved.profileContext.activeProfileId, null);
     assert.equal(result.saved.hasActiveBrandProfile, false);
-    assert.equal(result.faviconMatch, false);
-    assert.equal(result.reusesOfficialAssets, false);
+    assert.equal(result.faviconMatch, null);
+    assert.equal(result.reusesOfficialAssets, null);
     assert.ok(result.risk !== null && result.risk > 0);
     assert.ok(result.saved.riskModelVersion !== null);
     assert.ok(result.saved.riskFactors.length > 0);
@@ -177,7 +193,7 @@ describe('Bulk scan normalizer', () => {
     assert.equal(persisted.riskModelVersion, result.saved.riskModelVersion);
     assert.deepEqual(persisted.riskFactors, result.saved.riskFactors);
     assert.equal(persisted.trusted, null);
-    assert.equal(persisted.faviconMatch, false);
+    assert.equal(persisted.faviconMatch, null);
     assert.deepEqual(persisted.relationship.officialAssetHosts, []);
   });
 

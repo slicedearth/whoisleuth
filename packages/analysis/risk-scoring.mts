@@ -176,7 +176,7 @@ function hasBoolean(value: unknown): boolean {
 function scoreQuality(input: RiskInput): ScoreEvidenceQuality {
   const observedFamilies = ['registration'];
   const expectedFamilies = ['registration', 'operational-support'];
-  if (Array.isArray(input.mutationTypes) || hasBoolean(input.idnReferenceMatch)) observedFamilies.push('domain-resemblance');
+  if (mutationContext(input.mutationTypes) || hasBoolean(input.idnReferenceMatch)) observedFamilies.push('domain-resemblance');
   if (input.hasActiveBrandProfile === true) expectedFamilies.push('domain-resemblance', 'brand-presentation');
   if ([input.faviconMatch, input.faviconNearMatch, input.reusesOfficialAssets, input.pageBaselineMatch].some(hasBoolean)) {
     observedFamilies.push('brand-presentation');

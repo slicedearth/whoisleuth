@@ -663,9 +663,14 @@
     if(!response || session.observation.incidentUrl) return null;
     const subject=show(response.inputHostname || response.registrableDomain || response.query);
     const base={subject,tool:'Lookup' as const};
-    const coverage:Record<string,string>={};
-    for(const entry of lookupClaimReadiness.entries) for(const r of entry.requirements)
-      if(r.mode==='network_collection')coverage[r.label]=r.state==='skipped'?'Skipped':requirementStateLabel(r,lookupEvidenceDepth==='fast');
+    const coverage: Report['coverage'] = {};
+    for (const entry of lookupClaimReadiness.entries) for (const r of entry.requirements) {
+      if (r.mode !== 'network_collection') continue;
+      coverage[r.label] = {
+        label: r.state === 'skipped' ? 'Skipped' : requirementStateLabel(r, lookupEvidenceDepth === 'fast'),
+        complete: r.state === 'complete' || r.state === 'not_found',
+      };
+    }
     const facts:Reading[]=keyFacts.map(f=>{
       const checked=displayKeyFact(f).checked;
       return {...base,field:f.id === 'registration.nameservers' ? 'Registration nameservers' : f.label,
@@ -691,7 +696,7 @@
       for(const id of group.contributingFactIds){
         const item=checksById.get(id);
         if (!item) continue;
-        coverage[item.label]=item.statePresentation.label;
+        coverage[item.label] = { label: item.statePresentation.label, complete: group.id === 'complete' };
         if(group.id!=='complete')issue(item.statePresentation.label,item.label,'#checks','Source checks',[item.detail,...item.limitations].join(' · '));
       }
     }

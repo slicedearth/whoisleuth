@@ -56,10 +56,10 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
   let omittedAuthenticationHeaders = 0;
   let partialAuthentication = false;
   let reviewedParts = 0, unreviewedAttachments = 0, decodedBytes = 0;
-  const text = (value: string, source: 'text' | 'calendar', partId: string, includeIndicators = true) => {
+  const text = (value: string, source: 'text' | 'calendar', partId: string) => {
     for (const hint of requestedActionHints(value)) actionHints.add(hint);
     links.addText(value, source, kind === 'email' ? { partId, page: null } : undefined);
-    if (includeIndicators) indicators.addText(value, source, { partId, page: null });
+    indicators.addText(value, source, { partId, page: null });
   };
   async function html(value: string, partId: string, observer?: SelectedEmailObserver) {
     const { parse, defaultTreeAdapter } = await import('parse5');
@@ -75,7 +75,8 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
         createCommentNode(...args) { admit(); return defaultTreeAdapter.createCommentNode(...args); },
       } });
     } catch (cause) { if (cause !== htmlBound) throw cause; bounds.add('HTML nodes'); observer?.incomplete(); return; }
-    const queue: Array<DefaultTreeAdapterTypes.Node | null> = [tree];
+    type EndLink = { href: string; start: number };
+    const queue: Array<DefaultTreeAdapterTypes.Node | EndLink | null> = [tree];
     const indicatorText: string[] = [];
     let indicatorCharacters = 0, indicatorOverflow = false;
     const appendIndicatorText = (value: string) => {
@@ -93,29 +94,32 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     while (queue.length) {
       const node = queue.pop()!;
       if (node === null) { appendIndicatorText('\n'); continue; }
-      if (++nodes > MAX_MESSAGE_HTML_NODES) { bounds.add('HTML nodes'); observer?.incomplete(); break; }
+      if ('href' in node) {
+        const shown = indicatorOverflow ? '' : indicatorText.slice(node.start).join('').trim();
+        links.add(node.href, 'html_link', shown, null, 0, { partId, page: null });
+        continue;
+      }
+      if (++nodes > MAX_MESSAGE_HTML_NODES) {
+        bounds.add('HTML nodes');
+        indicators.markPartial();
+        observer?.incomplete();
+        return;
+      }
       if ('tagName' in node) {
+        if (node.tagName === 'script' || node.tagName === 'style') continue;
         const attrs = new Map(node.attrs.map(attr => [attr.name, attr.value]));
         if (node.tagName === 'a' && attrs.has('href')) {
-          const shown: string[] = [], children = [...node.childNodes];
-          let count = 0;
-          while (children.length && ++count <= MAX_MESSAGE_HTML_NODES) {
-            const child = children.pop()!;
-            if ('value' in child) shown.push(child.value);
-            if ('childNodes' in child) children.push(...child.childNodes);
-          }
-          links.add(attrs.get('href')!, 'html_link', shown.reverse().join('').trim(), null, 0, { partId, page: null });
+          // Read the label from the same bounded text stream as the message.
+          queue.push({ href: attrs.get('href')!, start: indicatorText.length });
         }
         if (node.tagName === 'form' && attrs.has('action')) links.add(attrs.get('action')!, 'html_form', '', null, 0, { partId, page: null });
         if ((node.tagName === 'iframe' || node.tagName === 'frame') && attrs.has('src')) links.add(attrs.get('src')!, 'html_frame', '', null, 0, { partId, page: null });
-        if (node.tagName === 'script' || node.tagName === 'style') continue;
         if (HTML_TEXT_BLOCK.test(node.tagName)) {
           appendIndicatorText('\n');
           queue.push(null);
         } else if (node.tagName === 'br' || node.tagName === 'td' || node.tagName === 'th') appendIndicatorText(' ');
       }
       if ('value' in node) {
-        text(node.value, 'text', partId, false);
         // Inline markup must not separate a credential label from its value.
         // Block boundaries keep unrelated visible paragraphs independently usable.
         appendIndicatorText(node.value.replace(/\s+/gu, ' '));
@@ -124,7 +128,7 @@ export async function reviewMessageInput(bytes: Uint8Array, kind: MessageIntakeK
     }
     if (!indicatorOverflow) {
       const visibleText = indicatorText.join('');
-      indicators.addText(visibleText, 'text', { partId, page: null });
+      text(visibleText, 'text', partId);
       observer?.text(visibleText, 'html');
     } else observer?.incomplete();
   }

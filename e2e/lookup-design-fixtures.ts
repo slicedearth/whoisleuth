@@ -18,7 +18,7 @@ const INTELLIGENCE_CAPABILITIES = {
 };
 
 
-function sectionedLookupFixture(domain: string) {
+function sectionedLookupFixture(domain: string, nameservers = [`ns1.${domain}`, `ns2.${domain}`]) {
   return {
     query: domain, type: 'domain', registrableDomain: domain,
     availability: {
@@ -27,7 +27,7 @@ function sectionedLookupFixture(domain: string) {
       createdDateIso: '2020-01-02T00:00:00.000Z',
       expiryDateIso: '2027-01-02T00:00:00.000Z',
       registrar: { name: 'Fixture Registrar LLC' },
-      nameservers: [`ns1.${domain}`, `ns2.${domain}`],
+      nameservers,
       dns: {
         status: 'partial', source: 'dns', scanMode: 'deep', complete: false, truncated: false,
         records: { a: ['192.0.2.10'], aaaa: [], cname: [], ns: [`ns1.${domain}`], mx: [], spf: [], dmarc: [], caa: [] },
@@ -56,7 +56,7 @@ function sectionedLookupFixture(domain: string) {
     },
     rdap: {
       upstreamStatus: 200,
-      parsed: { domain, entitiesByRole: {}, lifecycle: { updatedDateIso: '2026-06-10T00:00:00.000Z' } },
+      parsed: { domain, nameservers, entitiesByRole: {}, lifecycle: { updatedDateIso: '2026-06-10T00:00:00.000Z' } },
       registrarRdap: {
         status: 'success',
         endpoint: 'https://registrar.example.test/domain/sectioned-result.invalid',

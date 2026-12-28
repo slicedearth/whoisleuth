@@ -96,7 +96,7 @@ test('prepared matches preserve role priority and stay local to the selected pro
   assert.equal(current('origin.example', evidence).trusted, 'official');
   assert.equal(current('cdn.example', evidence).trusted, 'partner');
   assert.equal(other('origin.example', evidence).trusted, 'partner');
-  assert.equal(other('sub.origin.example', evidence).reusesOfficialAssets, false);
+  assert.equal(other('sub.origin.example', evidence).reusesOfficialAssets, null);
   assert.equal(current('sub.origin.example', evidence).reusesOfficialAssets, true);
 });
 
@@ -115,7 +115,7 @@ test('keeps exact, perceptual, and reused-asset profile signals independently ex
   }, profile), {
     trusted: null,
     faviconMatch: true,
-    faviconNearMatch: false,
+    faviconNearMatch: null,
     reusesOfficialAssets: true,
   });
   assert.deepEqual(profileSignals('candidate.example', {
@@ -126,19 +126,19 @@ test('keeps exact, perceptual, and reused-asset profile signals independently ex
     trusted: null,
     faviconMatch: false,
     faviconNearMatch: true,
-    reusesOfficialAssets: false,
+    reusesOfficialAssets: null,
   });
   assert.deepEqual(profileSignals('assets.example', {}, profile), {
     trusted: 'official',
-    faviconMatch: false,
-    faviconNearMatch: false,
-    reusesOfficialAssets: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
+    reusesOfficialAssets: null,
   });
   assert.deepEqual(profileSignals('candidate.example', {}, null), {
     trusted: null,
-    faviconMatch: false,
-    faviconNearMatch: false,
-    reusesOfficialAssets: false,
+    faviconMatch: null,
+    faviconNearMatch: null,
+    reusesOfficialAssets: null,
   });
 });
 

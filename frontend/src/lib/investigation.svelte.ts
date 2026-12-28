@@ -26,7 +26,7 @@ export type Report = {
   depth: string;
   facts: Reading[];
   issues?: Reading[];
-  coverage: Record<string, string>;
+  coverage: Record<string, { label: string; complete: boolean }>;
   time: string | null;
 };
 export type PinnedLookup = Report & { state: LookupWorkflowState };

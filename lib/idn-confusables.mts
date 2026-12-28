@@ -438,13 +438,16 @@ export function analyzeDomainIdn(rawDomain: unknown, referenceDomains: unknown =
   const skeleton = unicodeSkeleton(unicodeDomain);
   const referenceMatches: ReferenceMatch[] = [];
   const seenReferences = new Set<string>();
+  let compared = false;
   for (const rawReference of (Array.isArray(referenceDomains) ? referenceDomains : []).slice(0, MAX_REFERENCE_DOMAINS)) {
     const referenceAscii = normalizeAsciiDomain(rawReference);
     if (!referenceAscii || referenceAscii === asciiDomain || seenReferences.has(referenceAscii)) continue;
     seenReferences.add(referenceAscii);
     const referenceUnicode = unicodeDomainFromAscii(referenceAscii);
     const referenceSkeleton = referenceUnicode ? unicodeSkeleton(referenceUnicode) : null;
-    if (!skeleton || !referenceUnicode || !referenceSkeleton || skeleton !== referenceSkeleton) continue;
+    if (!skeleton || !referenceUnicode || !referenceSkeleton) continue;
+    compared = true;
+    if (skeleton !== referenceSkeleton) continue;
     referenceMatches.push({
       asciiDomain: referenceAscii,
       unicodeDomain: referenceUnicode,
@@ -476,6 +479,7 @@ export function analyzeDomainIdn(rawDomain: unknown, referenceDomains: unknown =
     detail: `The normalised visual skeleton matches ${referenceMatches.map((item) => item.asciiDomain).join(', ')}. This is similarity evidence, not proof of impersonation.`,
   });
 
+  const truncated = Array.isArray(referenceDomains) && referenceDomains.length > MAX_REFERENCE_DOMAINS;
   return {
     version: IDN_ANALYSIS_VERSION,
     mappingVersion: CONFUSABLE_MAPPING_VERSION,
@@ -487,8 +491,9 @@ export function analyzeDomainIdn(rawDomain: unknown, referenceDomains: unknown =
     mixedScript: mixedScriptLabels.length > 0,
     skeleton,
     referenceMatches,
+    referenceMatch: referenceMatches.length ? true : compared && !truncated ? false : null,
     findings,
-    truncated: Array.isArray(referenceDomains) && referenceDomains.length > MAX_REFERENCE_DOMAINS,
+    truncated,
     limitations: [
       'Confusable analysis uses a bounded generated mapping and cannot identify every visual similarity.',
       'Script mixing and skeleton matches are contextual indicators, not maliciousness verdicts.',

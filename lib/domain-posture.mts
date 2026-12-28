@@ -7,15 +7,18 @@ import { promises as dns } from 'node:dns';
 import { fetchRdapRecord } from './rdap.mts';
 import { nonEmptyErrorMessage } from './error-detail.mts';
 import { safeFetch, readTextCapped } from './safe-fetch.mts';
+import { partialHttpRepresentation } from '../packages/analysis/http-evidence-bounds.mts';
 import { whoisleuthRequestHeaders } from './outbound-identity.mts';
 import { classifyMxRecords } from './dns-mx.mts';
 import { collectDnsInheritanceReview } from './dns-inheritance-review.mts';
 import type { MxRecord } from './dns-mx.mts';
 import { normalizeExplicitIsoTimestamp } from '../packages/evidence/observation.mts';
 import { publishedValueLimited, registrationPublicationMatchesDomain, registrationSource } from '../packages/evidence/registration-nameservers.mts';
-import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECK_RECORDS, POSTURE_CHECK_SOURCES, type DomainPostureCheck } from '../packages/evidence/domain-posture-context.mts';
-import { canonicalPostureRecords, normalizeResolverCaaRecord } from '../packages/evidence/domain-control-runtime.mts';
+import { DOMAIN_POSTURE_COMPARISON_VERSION, MAX_POSTURE_CHECK_RECORDS, MAX_POSTURE_RECORD_LENGTH, POSTURE_CHECK_SOURCES, type DomainPostureCheck } from '../packages/evidence/domain-posture-context.mts';
+import { canonicalPostureRecords, normalizeResolverCaaRecord, normalizeResolverMxRecord } from '../packages/evidence/domain-control-runtime.mts';
 import {
+  hasDmarcVersion,
+  hasSpfVersion,
   parseSpfRecords,
   parseDmarcRecords,
   parseMtaStsDnsRecords,
@@ -121,20 +124,12 @@ function errorRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function asMxRecords(records: unknown[]): MxRecord[] {
-  return records as MxRecord[];
-}
-
 function completeMxRecords(records: unknown[]): MxRecord[] | null {
   const normalized: MxRecord[] = [];
   for (const raw of records) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const value = raw as Record<string, unknown>;
-    const exchange = typeof value.exchange === 'string' ? value.exchange.trim().toLowerCase().replace(/\.+$/u, '') : null;
-    const priority = Number(value.priority);
-    if (exchange === null || !Number.isInteger(priority) || priority < 0 || priority > 65_535) return null;
-    if (exchange && !normalizeAuditDomain(exchange)) return null;
-    normalized.push({ exchange, priority });
+    const record = normalizeResolverMxRecord(raw);
+    if (!record || (record.exchange === '.' && (record.priority !== 0 || records.length !== 1))) return null;
+    normalized.push(record);
   }
   return normalized;
 }
@@ -203,11 +198,32 @@ function withTimeout<T>(
   });
 }
 
+// Check the chunks before joining. A subset of a policy answer cannot establish validity or absence.
+function policyAnswer(records: unknown[], matches?: (text: string) => boolean): DnsQuery {
+  const selected: string[] = [];
+  const incomplete = { records: [], error: 'TXT policy evidence is incomplete: invalid data or record limits exceeded.' };
+  for (const raw of records) {
+    const chunks = Array.isArray(raw) ? raw : [raw];
+    let length = 0;
+    for (const chunk of chunks) {
+      if (typeof chunk !== 'string') return incomplete;
+      length += chunk.length;
+      if (length > MAX_POSTURE_RECORD_LENGTH) return incomplete;
+    }
+    const value = chunks.join('');
+    if (matches && !matches(value.trim())) continue;
+    if (selected.length >= MAX_POSTURE_CHECK_RECORDS) return incomplete;
+    selected.push(value);
+  }
+  return { records: selected, error: null };
+}
+
 async function resolveDns(
   label: string,
   factory: () => Promise<unknown[]>,
   timeoutMs = DNS_TIMEOUT_MS,
   timers?: Pick<DomainPostureCollectorDependencies, 'setTimer' | 'clearTimer'> & Partial<Pick<DomainPostureCollectorDependencies, 'now'>>,
+  matches?: (text: string) => boolean,
 ): Promise<DnsQuery> {
   const completed = (result: DnsQuery): DnsQuery => {
     let observedAt: string | null = null;
@@ -215,7 +231,8 @@ async function resolveDns(
     return { ...result, observedAt };
   };
   try {
-    return completed({ records: await withTimeout(factory(), label, timeoutMs, timers), error: null });
+    const records = await withTimeout(factory(), label, timeoutMs, timers);
+    return completed(label.startsWith('TXT ') ? policyAnswer(records, matches) : { records, error: null });
   } catch (err) {
     const error = errorRecord(err);
     if (typeof error.code === 'string' && MISSING_DNS_CODES.has(error.code)) return completed({ records: [], error: null });
@@ -224,6 +241,11 @@ async function resolveDns(
 }
 
 function check(id: string, label: string, status: CheckStatus, summary: string, { detail = '', records = [], remediation = '' }: CheckOptions = {}): PostureCheck {
+  // Some checks combine several selectors or append the lines of a fetched policy.
+  if (records.some(value => value.length > MAX_POSTURE_RECORD_LENGTH)
+    || (records.length > MAX_POSTURE_CHECK_RECORDS && !Object.hasOwn(POSTURE_CHECK_SOURCES, id))) {
+    return queryFailureCheck(id, label, 'Evidence is incomplete: the combined policy exceeds the report limits.');
+  }
   return { id, label, status, summary, detail, records, remediation };
 }
 
@@ -383,7 +405,8 @@ function dmarcCheck(query: DnsQuery, authorizations: DmarcExternalAuthorization[
 
 function mxCheck(query: DnsQuery): PostureCheck {
   if (query.error) return queryFailureCheck('mx', 'Mail exchange', query.error);
-  const mxRecords = asMxRecords(query.records);
+  const mxRecords = completeMxRecords(query.records);
+  if (!mxRecords) return queryFailureCheck('mx', 'Mail exchange', 'MX evidence is incomplete or inconsistent.');
   const classified = classifyMxRecords(mxRecords);
   const records = mxRecords.map((record) => `${record.priority} ${record.exchange || '.'}`);
   if (classified.hasNullMx) {
@@ -712,7 +735,8 @@ function defensiveMailProfileCheck(profile: MailProtectionProfile, input: Postur
   if (profile === 'standard') return null;
   const spf = input.spf.error ? null : parseSpfRecords(input.spf.records);
   const dmarc = input.dmarc.error ? null : parseDmarcRecords(input.dmarc.records);
-  const mx = input.mx.error ? null : classifyMxRecords(asMxRecords(input.mx.records));
+  const records = input.mx.error ? null : completeMxRecords(input.mx.records);
+  const mx = records && classifyMxRecords(records);
   const requirements = {
     nullMx: mx?.hasNullMx === true,
     restrictiveSpf: spf?.valid === true && spf.terminalPolicy === 'fail' && spf.authorizingTerms.length === 0,
@@ -722,7 +746,7 @@ function defensiveMailProfileCheck(profile: MailProtectionProfile, input: Postur
       && dmarc.nonexistentSubdomainPolicy === 'reject'
       && !dmarc.testMode,
   };
-  const unavailable = Boolean(input.spf.error || input.dmarc.error || input.mx.error);
+  const unavailable = Boolean(input.spf.error || input.dmarc.error || !mx);
   const passed = Object.values(requirements).filter(Boolean).length;
   return check('defensive_mail_profile', profile === 'parked' ? 'Parked-domain mail posture' : 'Defensive no-mail posture', unavailable
     ? 'info'
@@ -869,12 +893,13 @@ async function fetchMtaStsPolicy(
       signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
       headers: whoisleuthRequestHeaders({ Accept: 'text/plain' }),
     }, 0);
-    if (res.status !== 200) {
+    if (res.status !== 200 || partialHttpRepresentation(res)) {
       // Not reading this body - release it explicitly instead of leaving an
       // unconsumed stream (and the connection it's tied to) open until
       // undici's own idle-timeout eventually notices.
       await res.body?.cancel().catch(() => {});
-      return { text: '', contentType: res.headers.get('content-type'), error: `Policy endpoint returned HTTP ${res.status}.` };
+      return { text: '', contentType: res.headers.get('content-type'),
+        error: res.status === 200 ? 'Policy endpoint returned a partial response.' : `Policy endpoint returned HTTP ${res.status}.` };
     }
     const body = await readTextCapped(res, MAX_POLICY_BYTES);
     signal?.throwIfAborted();
@@ -912,8 +937,8 @@ async function collectDomainPosture(
   const { dkimSelectors: selectors, retiredDkimSelectors: retiredSelectors } = normalizeDkimSelectorGroups(dkimSelectors, retiredDkimSelectors);
   const normalizedMailProfile = normalizeMailProtectionProfile(mailProtectionProfile);
   const [spf, dmarc, mx, nameservers, caa, mtaStsDns, tlsRpt, bimi, dkim, rdap] = await Promise.all([
-    resolveDns(`TXT ${domain}`, () => dependencies.resolveTxt(domain), DNS_TIMEOUT_MS, dependencies),
-    resolveDns(`TXT _dmarc.${domain}`, () => dependencies.resolveTxt(`_dmarc.${domain}`), DNS_TIMEOUT_MS, dependencies),
+    resolveDns(`TXT ${domain}`, () => dependencies.resolveTxt(domain), DNS_TIMEOUT_MS, dependencies, hasSpfVersion),
+    resolveDns(`TXT _dmarc.${domain}`, () => dependencies.resolveTxt(`_dmarc.${domain}`), DNS_TIMEOUT_MS, dependencies, hasDmarcVersion),
     resolveDns(`MX ${domain}`, () => dependencies.resolveMx(domain), DNS_TIMEOUT_MS, dependencies),
     resolveDns(`NS ${domain}`, () => dependencies.resolveNs(domain), DNS_TIMEOUT_MS, dependencies),
     resolveDns(`CAA ${domain}`, () => dependencies.resolveCaa(domain), DNS_TIMEOUT_MS, dependencies),

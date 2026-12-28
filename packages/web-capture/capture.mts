@@ -838,7 +838,8 @@ export function installDomProjectionIntrinsics({ boundaryName, maximumCharacters
       const textParts: string[] = [];
       let textLength = 0;
       let textNodes = 0;
-      let textTruncated = false;
+      // An element walk that stopped before BODY has not observed empty text.
+      let textTruncated = !body && elementTraversalTruncated;
       if (body) {
         const textWalker = apply(createTreeWalker, capturedDocument, [body, 4]);
         while (textLength < maximumCharacters && textNodes < maximumElements) {

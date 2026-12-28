@@ -480,8 +480,8 @@ export function projectLookupProfile(observation: ReturnType<typeof projectLooku
       allowlisted: profile?.allowlistedDomains ?? [],
     },
   });
-  const pageBaselineMatch = profileContextReady ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
-  const idnReferenceMatch = profileContextReady ? Boolean(idnAnalysis?.referenceMatches.length) : null;
+  const pageBaselineMatch = pageComparison && !pageComparison.partial ? hasStrongPageIdentityReviewMatch(pageComparison) : null;
+  const idnReferenceMatch = idnAnalysis?.referenceMatch ?? null;
   const scoredAvailability = {
     ...availability,
     ...profileSignals,
